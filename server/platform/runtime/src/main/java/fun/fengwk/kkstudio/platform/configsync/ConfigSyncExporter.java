@@ -72,13 +72,25 @@ public final class ConfigSyncExporter {
     }
     putIfNotEmpty(document, ConfigSyncKind.MODELS, models);
 
+    List<Agent> availableAgents =
+        snapshot.agents().stream().filter(snapshot::agentAvailable).toList();
+    Set<String> availableAgentKeys = new LinkedHashSet<>();
+    availableAgents.forEach(agent -> availableAgentKeys.add(snapshot.agentKey(agent)));
+    for (Agent agent : snapshot.agents()) {
+      if (!snapshot.agentAvailable(agent)
+          && !availableAgentKeys.contains(snapshot.agentKey(agent))
+          && selected.contains(
+              ConfigSyncRefs.ref(ConfigSyncKind.AGENTS, snapshot.agentKey(agent)))) {
+        snapshot.requireAgentAvailable(agent);
+      }
+    }
     Map<UUID, String> environmentNames = new HashMap<>();
-    for (Environment env : snapshot.environments()) {
+    for (Environment env : snapshot.availableEnvironments()) {
       environmentNames.put(env.getId(), env.getName());
     }
     List<Object> agents = new ArrayList<>();
     for (Agent agent :
-        snapshot.agents().stream().sorted(Comparator.comparing(snapshot::agentKey)).toList()) {
+        availableAgents.stream().sorted(Comparator.comparing(snapshot::agentKey)).toList()) {
       if (selected.contains(ConfigSyncRefs.ref(ConfigSyncKind.AGENTS, snapshot.agentKey(agent)))) {
         agents.add(exportAgent(agent, environmentNames, snapshot));
       }
@@ -86,7 +98,7 @@ public final class ConfigSyncExporter {
     putIfNotEmpty(document, ConfigSyncKind.AGENTS, agents);
 
     List<Object> environments = new ArrayList<>();
-    for (Environment env : snapshot.environments()) {
+    for (Environment env : snapshot.availableEnvironments()) {
       if (selected.contains(ConfigSyncRefs.ref(ConfigSyncKind.ENVIRONMENTS, env.getName()))) {
         environments.add(exportEnvironment(env));
       }

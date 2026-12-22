@@ -33,7 +33,7 @@ final class ConfigSyncAgentPlanning {
         .forEach(key -> skippedAgents.add(ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, key)));
     Set<String> agentPool = new LinkedHashSet<>();
     for (var agent : snapshot.agents()) {
-      if (!agent.deleted()
+      if (snapshot.agentAvailable(agent)
           && !skippedAgents.contains(
               ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, snapshot.agentKey(agent)))) {
         agentPool.add(ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, snapshot.agentKey(agent)));

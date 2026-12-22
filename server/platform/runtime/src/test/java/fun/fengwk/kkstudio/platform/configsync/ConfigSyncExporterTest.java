@@ -24,11 +24,11 @@ import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigCodec;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * Exported user files contain portable configuration only, never credentials or runtime identity.
@@ -47,11 +47,13 @@ class ConfigSyncExporterTest {
 
   @Test
   void localAgentWithDeletedEnvironmentRequiresRebindBeforeExport() {
+    var deletedEnvironment = ConfigSyncFixtures.environment("deleted-env");
+    deletedEnvironment.setDeletedAt(Instant.now());
     Agent local =
         Agent.builder()
             .name("orphan")
             .driver("local")
-            .environmentId(UUID.randomUUID())
+            .environmentId(deletedEnvironment.getId())
             .runtime("claude")
             .build();
     DomainException error =
@@ -59,8 +61,8 @@ class ConfigSyncExporterTest {
             DomainException.class,
             () ->
                 exporter.export(
-                    snapshot(List.of(), List.of(), List.of(local), List.of()),
-                    List.of(ref(ConfigSyncKind.AGENTS, "orphan"))));
+                    snapshot(List.of(), List.of(), List.of(local), List.of(deletedEnvironment)),
+                    List.of(ref(ConfigSyncKind.AGENTS, "deleted-env/orphan"))));
     assertEquals("CONFLICT", error.code().toString());
     assertEquals("AGENT_ENVIRONMENT_UNAVAILABLE", error.reason());
   }

@@ -49,7 +49,7 @@ class ConfigSyncSnapshotReaderTest {
     when(providerRepository.listAll(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(List.of());
     when(modelRepository.listAll(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(List.of());
     when(agentRepository.listAll(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(List.of());
-    when(environmentRepository.listNewestFirst(ConfigSyncFixtures.OWNER_USER_ID))
+    when(environmentRepository.listIncludingDeleted(ConfigSyncFixtures.OWNER_USER_ID))
         .thenReturn(List.of());
     when(pluginConfigurationRepository.findAll(ConfigSyncFixtures.OWNER_USER_ID))
         .thenReturn(List.of());
@@ -64,7 +64,7 @@ class ConfigSyncSnapshotReaderTest {
         .thenReturn(List.of(ownerProvider));
     when(modelRepository.listAll(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(List.of(ownerModel));
     when(agentRepository.listAll(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(List.of());
-    when(environmentRepository.listNewestFirst(ConfigSyncFixtures.OWNER_USER_ID))
+    when(environmentRepository.listIncludingDeleted(ConfigSyncFixtures.OWNER_USER_ID))
         .thenReturn(List.of(ownerEnvironment));
     when(pluginConfigurationRepository.findAll(ConfigSyncFixtures.OWNER_USER_ID))
         .thenReturn(List.of());

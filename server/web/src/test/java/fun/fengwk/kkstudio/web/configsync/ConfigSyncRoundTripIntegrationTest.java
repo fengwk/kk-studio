@@ -38,6 +38,118 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
   @Autowired private JdbcTemplate jdbc;
 
   @Test
+  void deletedEnvironmentDoesNotPoisonOtherConfigurationOperations() throws Exception {
+    User owner = createUser("retired-environment-owner");
+    ConfigSyncYaml yaml = new ConfigSyncYaml();
+    String contents =
+        yaml.dump(
+            Map.of(
+                "format", "kk-studio-user-config-v1",
+                "providers", List.of(Map.of("name", "p", "providerType", "openai")),
+                "models",
+                    List.of(
+                        Map.of(
+                            "kind",
+                            "MODEL",
+                            "name",
+                            "m",
+                            "providerName",
+                            "p",
+                            "modelId",
+                            "test",
+                            "config",
+                            yaml.toMap(modelConfig("{}", "1.25"), "model.config"))),
+                "environments", List.of(Map.of("name", "retired", "daemonConfig", Map.of())),
+                "agents",
+                    List.of(
+                        Map.of(
+                            "name",
+                            "a",
+                            "driver",
+                            "local",
+                            "environmentName",
+                            "retired",
+                            "runtime",
+                            "pi"),
+                        Map.of("name", "a", "driver", "builtin", "defaultModelName", "m"),
+                        Map.of(
+                            "name",
+                            "root",
+                            "driver",
+                            "builtin",
+                            "defaultModelName",
+                            "m",
+                            "subagents",
+                            List.of(Map.of("name", "a", "environment", "retired"))))));
+    importYaml(owner.cookie(), contents, false);
+    UUID ownerId =
+        jdbc.queryForObject(
+            "select owner_user_id from environment where name = 'retired' and deleted_at is null",
+            UUID.class);
+    jdbc.update(
+        "update environment set deleted_at = current_timestamp where owner_user_id = ? and name = 'retired'",
+        ownerId);
+    JsonNode inventory =
+        data(
+            mockMvc
+                .perform(get("/api/me/config-sync").cookie(owner.cookie()))
+                .andExpect(status().isOk())
+                .andReturn());
+    assertFalse(named(inventory.path("items"), "retired/a"));
+    assertFalse(named(inventory.path("items"), "root"));
+    assertFalse(named(inventory.path("items"), "retired"));
+    assertTrue(named(inventory.path("items"), "a"));
+    assertTrue(exportYaml(owner.cookie(), "agents", "a").contains("builtin"));
+    mockMvc
+        .perform(
+            post("/api/me/config-sync/export")
+                .cookie(owner.cookie())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "items",
+                            StreamSupport.stream(inventory.path("items").spliterator(), false)
+                                .map(
+                                    item ->
+                                        Map.of(
+                                            "kind",
+                                            item.path("kind").asText(),
+                                            "name",
+                                            item.path("name").asText()))
+                                .toList()))))
+        .andExpect(status().isOk());
+    mockMvc
+        .perform(
+            post("/api/me/config-sync/check-import")
+                .cookie(owner.cookie())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "yaml",
+                            "format: kk-studio-user-config-v1\nenvironments:\n  - name: fresh\n    daemonConfig: {}\n"))))
+        .andExpect(status().isOk());
+    for (String name : List.of("retired/a", "root")) {
+      String body =
+          mockMvc
+              .perform(
+                  post("/api/me/config-sync/export")
+                      .cookie(owner.cookie())
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content(
+                          objectMapper.writeValueAsString(
+                              Map.of("items", List.of(Map.of("kind", "agents", "name", name))))))
+              .andExpect(status().isConflict())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+      assertTrue(body.contains("AGENT_ENVIRONMENT_UNAVAILABLE"));
+      assertTrue(body.contains("rebound"));
+    }
+  }
+
+  @Test
   void localAgentRoundTripsBetweenOwnersWithFlatPortableFieldsAndRejectsBuiltinFields()
       throws Exception {
     User source = createUser("config-sync-local-source");
