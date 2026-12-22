@@ -1,4 +1,5 @@
 import { agentSelectOptions } from '@/shared/lib/agent-groups'
+import type { AgentDTO } from '@/shared/api/generated/contracts'
 import { useQuery, type QueryStatus } from '@tanstack/react-query'
 import { agentService } from '@/shared/api/agent-service'
 import { useI18n } from '@/shared/i18n'
@@ -41,7 +42,7 @@ export function useSpacePlacementOptions(spaceId: string, userId: string, enable
     return { value: asset.id, label: `${asset.name} (${t(owned ? 'chatSpace.owned' : 'chatSpace.shared')})` }
   }
 
-  const agents = new Map<string, Pick<import('@/shared/api/generated/contracts').AgentDTO, 'id' | 'name' | 'driver' | 'environmentId' | 'environmentName' | 'environmentReady'> & { owned: boolean }>((personal.data ?? []).map(agent => [agent.id, { ...agent, owned: true }]))
+  const agents = new Map<string, Pick<AgentDTO, 'id' | 'name' | 'driver' | 'environmentId' | 'environmentName' | 'environmentReady'> & { owned: boolean }>((personal.data ?? []).map(agent => [agent.id, { ...agent, owned: true }]))
   for (const agent of spaceAgents.data ?? []) {
     if (!agents.has(agent.id)) agents.set(agent.id, { ...agent, owned: agent.ownerId === userId })
   }

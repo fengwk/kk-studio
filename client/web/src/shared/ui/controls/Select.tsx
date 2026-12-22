@@ -1,4 +1,5 @@
 import { ChevronDown } from 'lucide-react'
+import type { OptionGroupInfo } from './OptionGroup'
 import { useId, useRef, useState } from 'react'
 import { useI18n } from '@/shared/i18n'
 import { SelectMenu } from './SelectMenu'
@@ -10,7 +11,7 @@ export interface SelectOption {
   value: string
   label: string
   /** 触发器上显示的短文案；缺省时沿用 label。选项文案与可访问名始终是 label。 */
-  group?: import('./OptionGroup').OptionGroupInfo | null
+  group?: OptionGroupInfo | null
   triggerLabel?: string
   disabled?: boolean
 }
