@@ -115,6 +115,20 @@ final class PostgresqlJoinStore implements JoinStore {
   }
 
   @Override
+  public List<ThreadJoin> loadIncompleteChildren(UUID parentThreadId) {
+    tx.checkOpen();
+    Objects.requireNonNull(parentThreadId, "parentThreadId");
+    return tx.queryList(
+        """
+        select * from harness_thread_join
+        where parent_thread_id = ? and terminal_entry_id is null and delivery = 'NOTIFY_PARENT'
+        order by created_at, invocation_id
+        """,
+        PostgresqlHarnessRows.JOIN,
+        parentThreadId);
+  }
+
+  @Override
   public int countIncompleteChildren(UUID parentThreadId) {
     tx.checkOpen();
     Objects.requireNonNull(parentThreadId, "parentThreadId");
