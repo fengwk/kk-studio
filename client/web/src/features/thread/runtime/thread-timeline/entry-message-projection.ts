@@ -127,7 +127,9 @@ function projectAssistantMessage(
   }
   // 价格是读取投影（entry.usageCost），不属于历史 payload；usage 的 token 事实仍来自
   // assistantMetadata。保留原始形态，空对象和非法值不能先压成“无模型调用”。
+  context.stepMetadata = payload.assistantMetadata
   const usage = parseAssistantUsage(payload.assistantMetadata, entry.usageCost)
+  if (usage && usage.contextWindow == null && typeof context.stepStart?.contextWindow === 'number') usage.contextWindow = context.stepStart.contextWindow
   if (usage != null) {
     context.pendingTurnUsage = accumulateTurnUsage(context.pendingTurnUsage ?? null, usage)
     context.pendingTurnSummary = createTurnUsageMetaMessage(

@@ -2,6 +2,17 @@ import type { LocaleCatalog } from '@/shared/i18n/types'
 
 /** 对话空间：Thread 运行时、编辑区、历史分支、人工交互与首次配置引导。 */
 export const chatCatalog = {
+  'ai.footer.cache': { 'en-US': 'Cache', 'zh-CN': '缓存' },
+  'ai.footer.context': { 'en-US': 'Context', 'zh-CN': '上下文' },
+  'ai.footer.input': { 'en-US': 'Input tokens', 'zh-CN': '输入 token' },
+  'ai.footer.output': { 'en-US': 'Output tokens', 'zh-CN': '输出 token' },
+  'ai.footer.reasoning': { 'en-US': 'Reasoning tokens', 'zh-CN': '推理 token' },
+  'ai.footer.read': { 'en-US': 'Cache read', 'zh-CN': '缓存读取' },
+  'ai.footer.write': { 'en-US': 'Cache write', 'zh-CN': '缓存写入' },
+  'ai.footer.estimated': { 'en-US': 'Estimated by local runtime', 'zh-CN': '本机程序估算' },
+  'ai.footer.catalog': { 'en-US': 'Calculated from catalog prices', 'zh-CN': '目录价计算' },
+  'ai.footer.missing': { 'en-US': '{{count}} steps without usage', 'zh-CN': '{{count}} 个步骤没有用量' },
+  'ai.footer.excludesJobs': { 'en-US': 'Excludes subtasks', 'zh-CN': '不含子任务' },
   'ai.runtime.job.command': { 'en-US': 'Command', 'zh-CN': '命令' },
   'ai.runtime.job.task': { 'en-US': 'Task', 'zh-CN': '任务' },
   'ai.runtime.job.status.RUNNING': { 'en-US': 'Running', 'zh-CN': '运行中' },
