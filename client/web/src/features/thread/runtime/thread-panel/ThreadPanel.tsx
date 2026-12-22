@@ -14,11 +14,10 @@ import type {
   QueuedThreadMessage,
 } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import type { QueuedCustomMessage } from '@/features/thread/runtime/state/queued-custom-messages'
+import { LiveJobs } from './messages/LiveJobs'
 import { JobViewsProvider } from './messages/JobViewsProvider'
 import type { JobRuntime } from './messages/JobViewsContext'
 import './thread-conversation.css'
-
-import { LiveJobs } from './messages/LiveJobs'
 
 /**
  * Transcript 区域：持久 timeline + 实时 mailbox 消息。

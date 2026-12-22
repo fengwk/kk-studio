@@ -3,6 +3,7 @@ import { request } from '@/shared/api/client'
 import type { ChatSpaceDTO, HarnessActorThreadDTO, InteractionDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import { formatBackendDate } from '@/shared/lib/date-format'
+import { isAcceptingExecutionInput } from '@/shared/lib/thread-execution-status'
 import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { useResourceSync } from '@/platform/app-events/useResourceSync'
@@ -16,8 +17,6 @@ import './status-panel.css'
 type OpenThread = (spaceId: string, threadId: string) => void
 
 const actorThreadsKey = ['chatSpace', 'actor-threads'] as const
-
-import { isAcceptingExecutionInput } from '@/shared/lib/thread-execution-status'
 
 /** The workspace's account-scoped query client owns the snapshot; the shared socket invalidates it. */
 export function StatusPanel({ spaces, onOpenThread }: { spaces: ChatSpaceDTO[]; onOpenThread: OpenThread }) {
