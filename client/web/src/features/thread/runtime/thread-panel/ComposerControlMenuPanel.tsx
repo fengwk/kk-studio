@@ -90,36 +90,36 @@ export function ComposerControlMenuPanel({
       >
         {optionRuns(items).map(run => {
           const children = run.indices.map(index => {
-          const item = items[index]
-          const active = item.id === activeId
-          const current = currentOf(item.id)
-          return (
-            <Fragment key={item.id}>
-              <li>
-              <button
-                type="button"
-                role="option"
-                aria-selected={active}
-                aria-current={current ? 'true' : undefined}
-                aria-disabled={item.disabled || undefined}
-                disabled={item.disabled}
-                className={active ? 'active' : undefined}
-                onMouseMove={() => onActiveIdChange(item.id)}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => onSelect(item.id)}
-              >
-                <span className="thread-composer-menu-item-copy">
-                  <span>{item.label}</span>
-                  {item.detail ? <small>{item.detail}</small> : null}
-                </span>
-                {item.badge ? <small className="thread-composer-menu-badge">{item.badge}</small> : null}
-                {current ? <Check aria-hidden="true" /> : null}
-              </button>
+            const item = items[index]
+            const active = item.id === activeId
+            const current = currentOf(item.id)
+            return (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  aria-current={current ? 'true' : undefined}
+                  aria-disabled={item.disabled || undefined}
+                  disabled={item.disabled}
+                  className={active ? 'active' : undefined}
+                  onMouseMove={() => onActiveIdChange(item.id)}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => onSelect(item.id)}
+                >
+                  <span className="thread-composer-menu-item-copy">
+                    <span>{item.label}</span>
+                    {item.detail ? <small>{item.detail}</small> : null}
+                  </span>
+                  {item.badge ? <small className="thread-composer-menu-badge">{item.badge}</small> : null}
+                  {current ? <Check aria-hidden="true" /> : null}
+                </button>
               </li>
-            </Fragment>
-          )
+            )
           })
-          return run.group ? <OptionGroup as="li" key={run.indices[0]} group={run.group}>{children}</OptionGroup> : <Fragment key={run.indices[0]}>{children}</Fragment>
+          return run.group
+            ? <OptionGroup as="li" key={run.indices[0]} group={run.group}>{children}</OptionGroup>
+            : <Fragment key={run.indices[0]}>{children}</Fragment>
         })}
       </ul>
     </div>

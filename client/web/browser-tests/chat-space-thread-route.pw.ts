@@ -100,12 +100,10 @@ function mockThreadSnapshot(
   const localEntries: HarnessThreadSnapshotDTO['entries'] = localTurn ? [
     { entryId: LOCAL_USER_ENTRY_ID, sessionId, parentEntryId: ROOT_ENTRY_ID, entryType: 'MESSAGE',
       payload: { message: { role: 'USER', contents: [{ type: 'text', text: LOCAL_USER_TEXT }] } },
-      localHistory: { sharedContextInjected: true, nativeToolCallCount: 0, nativeTools: [] }, createdAt: 1, usageCost: null },
+      createdAt: 1, usageCost: null },
     { entryId: LOCAL_ASSISTANT_ENTRY_ID, sessionId, parentEntryId: LOCAL_USER_ENTRY_ID, entryType: 'MESSAGE',
       payload: { message: { role: 'ASSISTANT', contents: [{ type: 'text', text: LOCAL_ASSISTANT_TEXT }] } },
-      localHistory: { sharedContextInjected: false, nativeToolCallCount: 1, nativeTools: [
-        { toolName: 'BASH', inputSummary: 'RECORDED', outputSummary: 'RECORDED', status: 'COMPLETED', exitCode: 0, fileChangeCount: 2 },
-      ] }, createdAt: 2, usageCost: null },
+      createdAt: 2, usageCost: null },
     { entryId: LOCAL_TURN_END_ENTRY_ID, sessionId, parentEntryId: LOCAL_ASSISTANT_ENTRY_ID, entryType: 'TURN_END',
       payload: { reason: 'COMPLETED' }, createdAt: 3, usageCost: null },
   ] : []

@@ -26,6 +26,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.beans.factory.ObjectProvider;
 
+import fun.fengwk.kkstudio.harness.runtime.processor.ShellJobProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionDrain;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionLifecycle;
@@ -45,6 +46,7 @@ class HarnessRuntimeLifecycleTest {
 
   private static final Duration DRAIN_TIMEOUT = Duration.ofSeconds(60);
   private static final Duration LEASE_DURATION = Duration.ofSeconds(30);
+  private final ShellJobProcessor shellJobs = mock(ShellJobProcessor.class);
 
   private HarnessRuntimeLifecycle defaultLifecycle(
       boolean workersEnabled,
@@ -59,6 +61,7 @@ class HarnessRuntimeLifecycleTest {
         dispatcher,
         executionLifecycle,
         toolProcessor,
+        shellJobs,
         daemonServerProvider,
         drainTimeout,
         () -> LEASE_DURATION);
@@ -83,6 +86,7 @@ class HarnessRuntimeLifecycleTest {
     verify(executionLifecycle).start();
     verify(dispatcher).start();
     verify(dispatcher).stop();
+    verify(shellJobs).drain(any());
     verify(executionLifecycle).awaitDrain(any());
     verify(executionLifecycle).drain(any());
     verify(executionLifecycle).close();
@@ -329,6 +333,7 @@ class HarnessRuntimeLifecycleTest {
             dispatcher,
             executionLifecycle,
             toolProcessor,
+            mock(ShellJobProcessor.class),
             provider(daemonServer),
             Duration.ZERO,
             () -> Duration.ofMillis(200));
@@ -409,6 +414,7 @@ class HarnessRuntimeLifecycleTest {
             dispatcher,
             executionLifecycle,
             toolProcessor,
+            mock(ShellJobProcessor.class),
             provider(daemonServer),
             DRAIN_TIMEOUT,
             () -> LEASE_DURATION);
@@ -516,6 +522,7 @@ class HarnessRuntimeLifecycleTest {
                 dispatcher,
                 executionLifecycle,
                 toolProcessor,
+                mock(ShellJobProcessor.class),
                 daemonServerProvider,
                 Duration.ofSeconds(-1),
                 () -> LEASE_DURATION));
@@ -525,6 +532,7 @@ class HarnessRuntimeLifecycleTest {
             dispatcher,
             executionLifecycle,
             toolProcessor,
+            mock(ShellJobProcessor.class),
             daemonServerProvider,
             DRAIN_TIMEOUT,
             () -> Duration.ofSeconds(-1));

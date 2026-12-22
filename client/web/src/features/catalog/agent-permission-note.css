@@ -1,0 +1,8 @@
+.agent-permission-note {
+  color: var(--fg-muted);
+  font-size: var(--font-size-xs);
+}
+
+.agent-permission-note.is-warning {
+  color: var(--warning);
+}

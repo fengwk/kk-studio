@@ -53,7 +53,7 @@ describe('AssistantMessageBlock', () => {
     expect(screen.getByText('第二段')).toBeInTheDocument()
   })
 
-  it('keeps whitespace-only provider text in the copyable assistant shell', () => {
+  it('omits whitespace-only assistant shells', () => {
     const { container } = render(
       <AssistantMessageBlock
         message={{
@@ -67,8 +67,8 @@ describe('AssistantMessageBlock', () => {
       />,
     )
 
-    expect(container.querySelector('.thread-assistant-shell')).toBeInTheDocument()
-    expect(container.querySelector('.thread-assistant-copy')).toBeInTheDocument()
+    expect(container.querySelector('.thread-assistant-shell')).not.toBeInTheDocument()
+    expect(container.querySelector('.thread-assistant-copy')).not.toBeInTheDocument()
   })
 })
 

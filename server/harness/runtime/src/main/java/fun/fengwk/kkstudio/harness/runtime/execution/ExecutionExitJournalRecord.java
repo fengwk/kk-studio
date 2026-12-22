@@ -72,9 +72,9 @@ public record ExecutionExitJournalRecord(
     kind = Objects.requireNonNull(kind, "kind");
     requireLocationMatchesKind(kind, executionId, parentExecutionId, environmentId);
     if (capability != null) {
-      if (kind != ExecutionExitKind.REMOTE) {
+      if (kind != ExecutionExitKind.REMOTE && kind != ExecutionExitKind.JOB) {
         throw new IllegalArgumentException(
-            "only a remote execution can have an invocation capability");
+            "only a remote or job execution can have an invocation capability");
       }
       new EnvironmentCapabilityId(capability);
     }
@@ -99,8 +99,10 @@ public record ExecutionExitJournalRecord(
     if (parentExecutionId != null) {
       throw new IllegalArgumentException("only a remote execution has a parent execution");
     }
-    if (environmentId != null) {
-      throw new IllegalArgumentException("only a remote execution has an environment id");
+    if (kind == ExecutionExitKind.LOCAL_TURN || kind == ExecutionExitKind.JOB) {
+      Objects.requireNonNull(environmentId, "environmentId");
+    } else if (environmentId != null) {
+      throw new IllegalArgumentException("a Studio execution cannot have an environment id");
     }
   }
 
@@ -111,8 +113,10 @@ public record ExecutionExitJournalRecord(
       ExecutionExitState targetState,
       Instant confirmedAt) {
     if (stage == ExecutionExitJournalStage.PREPARED) {
-      if (kind == ExecutionExitKind.REMOTE) {
-        throw new IllegalArgumentException("a remote execution has no local prepared lifecycle");
+      if (kind == ExecutionExitKind.REMOTE
+          || kind == ExecutionExitKind.LOCAL_TURN
+          || kind == ExecutionExitKind.JOB) {
+        throw new IllegalArgumentException("an external execution has no local prepared lifecycle");
       }
       if (targetState != null) {
         throw new IllegalArgumentException("a prepared execution has no exit evidence");
@@ -126,12 +130,16 @@ public record ExecutionExitJournalRecord(
     if (!targetState.confirmed()) {
       throw new IllegalArgumentException("journal target must be real exit evidence");
     }
-    if (targetState == ExecutionExitState.REMOTE_ACKNOWLEDGED && kind != ExecutionExitKind.REMOTE) {
+    boolean external =
+        kind == ExecutionExitKind.REMOTE
+            || kind == ExecutionExitKind.LOCAL_TURN
+            || kind == ExecutionExitKind.JOB;
+    if (targetState == ExecutionExitState.REMOTE_ACKNOWLEDGED && !external) {
       throw new IllegalArgumentException("only a remote execution can be remote-acknowledged");
     }
     if ((targetState == ExecutionExitState.STUDIO_EXITED
             || targetState == ExecutionExitState.OWNER_EXITED)
-        && kind == ExecutionExitKind.REMOTE) {
+        && external) {
       throw new IllegalArgumentException("a remote execution cannot claim a local exit");
     }
     Objects.requireNonNull(confirmedAt, "confirmedAt");

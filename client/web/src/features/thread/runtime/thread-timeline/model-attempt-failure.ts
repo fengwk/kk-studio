@@ -4,7 +4,7 @@ interface ModelAttemptFailureMessageInput {
   id: string
   subjectEntryId: string | null
   createdAt: ModelAttemptFailureDialogueMessage['createdAt']
-  attempt: number
+  attempt: ModelAttemptFailureDialogueMessage['attempt']
   sequence: string
   text: string
   thinking: string

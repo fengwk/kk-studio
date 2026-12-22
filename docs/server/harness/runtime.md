@@ -85,7 +85,7 @@ flowchart TD
 
 ### 物理退出账本
 
-停止回执说明 Server 已处理停止请求。要判断能否继续，还需分别核对本地驱动（`DRIVER`）、本地工具（`TOOL`）、远端调用（`REMOTE`）和原生进程范围（`LOCAL_TURN`）每次执行的退出记录。
+停止回执说明 Server 已处理停止请求。要判断能否继续，还需分别核对本地驱动（`DRIVER`）、本地工具（`TOOL`）、远端调用（`REMOTE`）、原生进程范围（`LOCAL_TURN`）和后台 shell（`JOB`）每次执行的退出记录。
 
 | 记录 | 确认范围 |
 | --- | --- |
@@ -108,6 +108,26 @@ flowchart TD
 - **工具调用**：`task` 优先查已有 Join。远端工具仅在该次尝试有唯一、环境匹配且带能力标识的远端记录，状态为 `UNCONFIRMED` 或 `REMOTE_ACKNOWLEDGED` 时尝试重新连接原执行（默认窗口 **10 分钟**）。无可用 Join 或重连依据时记 `UNKNOWN`，不重新执行。只有明确标为可重试的失败、工具只读或幂等且策略允许时，才从 `RUNNING` 回到 `READY`。
 - **Local 原生回合**：向 Daemon 核对原执行，区分尚未启动、仍在运行、逻辑结束和进程退出。启动已发但未获确认时不重复启动。
 
+### 后台 shell 执行
+
+后台 shell 的权威状态来自 `harness_shell_job`，不从 Work 行推断。Job ID 同时用作 Daemon invocation ID 和 `JOB` 退出记录 ID。登记与调度入口已经具备，但模型 `shell` 工具尚未接入后台模式。
+
+处理器按 Thread → Tool（仍存在时）→ ShellJob → Work 顺序加锁。启动前及每次心跳均使用 owning Thread 的真实 Session 和根 Thread，复核 TURN_START 冻结身份、账号授权代次和当前访问资格；失效时登记 `ACCESS_REVOKED` 取消意图。READY 已取消或过期时不调用 Daemon，否则在同一事务内变为 RUNNING 并登记退出事实，提交后才发送 `process.exec`，超时使用登记时冻结的 deadline 剩余时间。
+
+- 发送前 Busy 确定失败；发送前 Unavailable 确定未执行，允许回到 READY，保留原 deadline 和取消意图。
+- 发送结果不确定或节点接管时只使用 `attach`，找不到原调用记 UNKNOWN，绝不重新启动。
+- 重新挂接时环境不可用则保持 RUNNING 并重排；重新处理时若已超过 deadline 加 **1 分钟**宽限且仍联系不上，记 UNKNOWN。持有句柄时由心跳检查同一上界。
+- 取消使用句柄的协作 `cancel`，每次心跳重新读取取消意图并可重复发送。真实终态前保持 RUNNING；已有取消意图时真实结果保存不变，任务状态记 CANCELLED。宽限结束仍缺真实终态则记 UNKNOWN，不伪造退出证明。
+- 远端结果沿用工具结果 JSON，包括原始 `process.exec` details，编码后上限 **1 MiB**。退出确认独立调用公共确认器，不以任务结果或回执交付推断退出。
+
+每个节点每秒执行一次环境无关的清扫，按 deadline 顺序最多选择 32 项，条件为 deadline 加 1 分钟退出宽限、再加 1 分钟调度余量已过。每项独立事务按 Thread → ShellJob → Work 加锁，复核期限、状态与租约；有有效租约则跳过，否则 READY 记 TIMED_OUT、RUNNING 记 UNKNOWN 并删除 Work。READY 的取消无需等环境上线，在取消事务内直接记 CANCELLED；确定未发送而回退的 READY 同样适用。READY 的未确认 JOB 退出记录一并确认为 NOT_STARTED，RUNNING 的 UNKNOWN 不提供退出证据。
+
+Processor、取消入口与清扫共用 `ShellJobs.finish`。`ShellJobs` 实例持有 `TerminalListener`，终态提交调用唯一的事务内 `onTerminal(tx, thread, job)` 接入点。默认实现为空，不写历史、不请求线程推进；任务行保留，`delivery_command_sequence = null` 表示尚未交付。
+
+关停移交停止心跳、释放 Work 领取并停止旧节点写结果，不调用会向远端发送取消的 `terminate`。Transport 仍可能持有旧 listener，迟到的退出确认仍可落账；任务结果由新节点挂接后写入。
+
+真实 Go Daemon 验收默认包含在 Maven `test` 中，可定向运行 `mvn -f server/pom.xml -pl web -am test -Dtest=EnvironmentExecProcessIntegrationTest#durableShellJobsUseRealDaemonResultsCancellationReattachAndAdmission -Dsurefire.failIfNoSpecifiedTests=false`。测试复用隔离 PostgreSQL 与真实 CLI 启动方式，覆盖输出和退出码、非零退出、超时、取消子进程树、断线重连取回结果及 64 个真实并发调用占满后的失败；结束时取消探针并等待终态、关闭 Daemon。无需付费模型或额外开关。
+
 ## 上下文压缩
 
 Builtin 摘要压缩让后续模型请求读取摘要和保留段，原历史仍可查。Local 的原生压缩由原生程序处理，`NATIVE_COMPACTION` 只记录这次操作，不充当 Builtin 摘要。
@@ -119,9 +139,9 @@ Builtin 摘要压缩让后续模型请求读取摘要和保留段，原历史仍
 
 [运行时源码](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness) 以 `HarnessRuntime` 提供会话管理、命令、控制与查询，操作被拒时可查[冲突原因](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/HarnessConflictReason.java)。`api` 定义快照和事件，`codec` 负责严格 JSON 编解码。`runtime` 通过 `HarnessStore`、`WorkStore` 等接口使用平台存储与调度能力。`tool`、`contributor` 和 `prompt` 不得导入 `runtime.*`。
 
-`ExecutionActivity.read` 在同一事务中读取活动步骤、续写、输入、owner 压缩、未完成子 Join、Driver 存活运行和退出记录，统一供快照、状态列表、执行树、输入控制、Join 终态冻结及删除准入使用。Join 冻结前重新读取本事务最新 ThreadState；嵌套子任务尚未完成时不冻结父 Join。自有步骤尚未关闭时，即使 Driver 已清理私有状态，也保留活动身份以允许 Stop 收尾。此评估优先报告活动步骤；STOPPED 的未完成子任务或未确认退出为 `EXIT_PENDING`，否则保留维护压缩的 `RUNNING`；未停止且只剩后台任务时为 `WAITING`，先于残留退出记录。只有 `IDLE` 表示已收敛。身份从自有步骤、续写步骤、Driver 运行锚点、排队用户消息、最近关闭的自有步骤依次解析；STOPPED 或 IDLE 不返回身份，没有执行身份的内部线程允许为空。
+`ExecutionActivity.read` 在同一事务中读取活动步骤、续写、输入、owner 压缩、未完成子 Join、Driver 存活运行和退出记录，统一供快照、状态列表、执行树、输入控制、Join 终态冻结及删除准入使用。Join 冻结前重新读取本事务最新 ThreadState；嵌套子任务尚未完成时不冻结父 Join。通知可位于步骤输入段或两个步骤之间；输入需求只按命令及接纳水位判断，不因历史中出现通知再次唤醒，原生程序已消费的本地通知不构成新的 KK 输入。自有步骤尚未关闭时，即使 Driver 已清理私有状态，也保留活动身份以允许 Stop 收尾。此评估优先报告活动步骤；STOPPED 的未完成子任务或未确认退出为 `EXIT_PENDING`，否则保留维护压缩的 `RUNNING`；未停止且只剩后台任务时为 `WAITING`，先于残留退出记录。只有 `IDLE` 表示已收敛。定时输入按整棵执行树检查收敛，并额外等待排队的控制命令归约，避免越过设置变更。身份从自有步骤、续写步骤、Driver 运行锚点、排队用户消息、最近关闭的自有步骤依次解析；STOPPED 或 IDLE 不返回身份，没有执行身份的内部线程允许为空。
 
-Driver 可通过 `liveExecution` 返回运行 ID、首个 `TURN_START` 锚点、等待标记及任务列表，身份只从历史锚点读取。本地 Driver 仅返回未停止线程上没有 `journal.stop` 标记的未结束运行。其自身及以它为父的退出记录不阻塞该活动评估；任务列表目前只含 Driver 提供的任务。
+Driver 可通过 `liveExecution` 返回运行 ID、首个 `TURN_START` 锚点、等待标记及任务列表，身份只从历史锚点读取。本地 Driver 仅返回未停止线程上没有 `journal.stop` 标记的未结束运行。宿主内 kk-cli 的本地来源权限按此运行 ID 校验，身份从运行的首个步骤锚点解析，不要求该锚点等于当前打开步骤；跨步骤和后台等待不切换执行身份，停止或撤权后立即失效。其自身及以它为父的退出记录不阻塞该活动评估；任务列表目前只含 Driver 提供的任务。
 
 `AgentDriver` 声明是否支持 Fork 和手动压缩模式（`UNSUPPORTED` / `IDLE_SUMMARY` / `IDLE_NATIVE`）。驱动接收回合时可拒绝（`Rejected`）、处理压缩（`Compaction`）、要求先压缩再试（`CompactionRequired`），或接受并生成任务（`Accepted`）。驱动自行管理私有表的锁、停止、响应写入和两阶段删除，通用存储不引用驱动私有结构。
 

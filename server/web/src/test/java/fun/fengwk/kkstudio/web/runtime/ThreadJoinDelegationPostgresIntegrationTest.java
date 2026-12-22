@@ -1015,15 +1015,17 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                             .equals(ThreadJoinCompletion.notificationId(grandChildInvocationId)))
             .findFirst()
             .orElseThrow();
-    var childNotificationTurn =
-        childEntries.stream()
-            .filter(entry -> notification.id().equals(entry.parentEntryId()))
-            .map(Entry::payload)
-            .filter(TurnStartPayload.class::isInstance)
-            .map(TurnStartPayload.class::cast)
-            .filter(start -> start.reason() == TurnStartReason.INPUT)
-            .findFirst()
-            .orElseThrow();
+    var ancestor = notification;
+    while (!(ancestor.payload() instanceof TurnStartPayload)) {
+      var parentId = ancestor.parentEntryId();
+      ancestor =
+          childEntries.stream()
+              .filter(entry -> entry.id().equals(parentId))
+              .findFirst()
+              .orElseThrow();
+    }
+    var childNotificationTurn = (TurnStartPayload) ancestor.payload();
+    assertEquals(TurnStartReason.INPUT, childNotificationTurn.reason());
     assertEquals(dispatch, childNotificationTurn.identity());
 
     // 孙代与子代都记录同一个不可变执行根。

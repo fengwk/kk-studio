@@ -1,6 +1,6 @@
 # Platform 数据模型
 
-Platform 独占 PostgreSQL 中的 **35 张业务表**（完整 DDL 定义在唯一基线 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)，由自动化架构门禁按表归属强制校验模块写权限，列清单受 `check.mjs` 自动核对）。
+Platform 独占 PostgreSQL 中的 **36 张业务表**（完整 DDL 定义在唯一基线 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)，由自动化架构门禁按表归属强制校验模块写权限，列清单受 `check.mjs` 自动核对）。
 
 ## 持久化表分层总览
 
@@ -61,7 +61,7 @@ title: 执行表
 block-beta
   columns 1
 
-  block:hcore["L3 · Harness 执行适配（10 表）"]
+  block:hcore["L3 · Harness 执行适配（11 表）"]
     columns 2
     H1["harness_session"]
     H2["harness_entry"]
@@ -72,7 +72,8 @@ block-beta
     H7["harness_thread_stop_receipt"]
     H8["harness_execution_exit"]
     H9["harness_env_operation_exit"]
-    H10["realtime_subscription"]
+    H10["harness_shell_job"]
+    H11["realtime_subscription"]
   end
 
   block:hdrv["L3 · Driver 私有（3 表）"]
@@ -100,11 +101,11 @@ block-beta
 | **L2 存储**（5） | `storage_blob`、`storage_upload`、`storage_image_model_view`、`storage_object_cleanup`、`session_blob_ref` | 正引用 Blob 按 `(sha256, size_bytes)` 部分唯一去重；`storage_upload` 只保存 Blob 上传；清理表按 `next_attempt_at` 安排 S3 删除 |
 | **L2 插件**（3） | `plugin_configuration`、`plugin_credential`、`plugin_auth_attempt` | 主键均为 `(owner_user_id, plugin_id)`；配置与凭据各自维护独立乐观锁 `version`；凭据另含 `generation` 与刷新租约列 |
 | **L1 集群**（1） | `cluster_node` | `id` 主键，仅登记合法 `https` 内部 origin 与数据库时钟 `lease_until` |
-| **L3 执行适配**（10） | `harness_session`、`harness_entry`、`harness_thread`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`realtime_subscription` | `harness_entry` 同 Session 父子复合外键与单 ROOT 唯一索引；专用撤权部分索引快速定位候选；两张退出表记录不可伪造的退出证据 |
+| **L3 执行适配**（11） | `harness_session`、`harness_entry`、`harness_thread`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`harness_shell_job`、`realtime_subscription` | `harness_entry` 同 Session 父子复合外键与单 ROOT 唯一索引；专用撤权部分索引快速定位候选；两张退出表记录不可伪造的退出证据 |
 | **L3 Driver 私有**（3） | `builtin_model_invocation`、`local_thread_binding`、`local_turn_execution` | 由 Builtin 与 Local 各自私有存储适配器通过注册工厂隔离表结构访问，并与公共 Harness 共享同一数据库物理事务 |
 | **L3 编排临时上传**（2） | `temp_upload`、`temp_upload_archive` | 宿主临时文件回执与会话内归档；绑定会话的回执随会话级联删除，全部回执由过期扫描回收；归档随会话 Blob 引用删除 |
 
-## 逐表字段结构（35 表）
+## 逐表字段结构（36 表）
 
 ### L2 账号认证（2 表）
 
@@ -406,7 +407,7 @@ block-beta
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度），注册和心跳时维护 |
 
-### L3 Harness 执行适配（10 表）
+### L3 Harness 执行适配（11 表）
 
 #### `harness_session`
 
@@ -520,6 +521,35 @@ block-beta
 | `stopped_turn_end_entry_id` | `uuid` | 可空 | 本次 Stop 关闭活跃 turn 时产生的 TURN_END Entry（若有） |
 | `created_at` | `timestamptz(3)` | `NOT NULL` | 回执创建时间（毫秒精度） |
 
+#### `harness_shell_job`
+
+后台 shell 的请求、状态、首次取消意图与有界结果；运行中取消投影为 STOPPING，不另存停止状态。登记时在 Thread 锁内精确限制每线程 16 个 READY/RUNNING；每环境 32 个使用无锁行计数，允许并发登记短暂超额。两个限制统一定义于 `ShellJobLimits`。
+
+| 字段 | 类型 | 约束与默认 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `uuid` | PK，`NOT NULL` | 任务身份；无外键：预分配的后台 shell 调用身份，也是退出记录身份 |
+| `thread_id` | `uuid` | `NOT NULL` | 所属 Thread |
+| `turn_start_entry_id` | `uuid` | `NOT NULL` | 发起回合的 TURN_START Entry |
+| `environment_id` | `uuid` | `NOT NULL` | 冻结的执行环境 |
+| `tool_call_id` | `varchar(256)` | 可空 | 无外键：上游模型生成的工具调用身份 |
+| `title` | `varchar(200)` | `NOT NULL` | 后台 shell 标题 |
+| `request` | `jsonb` | `NOT NULL` | 冻结的执行请求 |
+| `status` | `varchar(16)` | `NOT NULL` | 任务状态：READY/RUNNING/SUCCEEDED/FAILED/TIMED_OUT/CANCELLED/UNKNOWN |
+| `cancel_reason` | `varchar(16)` | 可空 | 首次取消原因：USER/MODEL/OWNER_STOPPED/ACCESS_REVOKED |
+| `result` | `jsonb` | 可空 | 有界执行结果 |
+| `delivery_command_sequence` | `bigint` | 可空 | 结果交付的命令序号 |
+| `created_at` | `timestamptz(3)` | `NOT NULL` | 登记时间 |
+| `updated_at` | `timestamptz(3)` | `NOT NULL` | 最近修改时间 |
+| `started_at` | `timestamptz(3)` | 可空 | 执行开始时间 |
+| `ended_at` | `timestamptz(3)` | 可空 | 首次终态时间 |
+| `deadline_at` | `timestamptz(3)` | `NOT NULL` | 登记时冻结的截止时间；包含等待启动与运行时间 |
+
+后台 shell 通过 `JOB` Work 执行，Job ID 与 Daemon invocation ID、JOB 退出记录 ID 相同。READY 仅在未取消且期限未到时转 RUNNING；只有 Transport 明确保证首次调用未发送，才允许 RUNNING 回到 READY，保留 deadline 与取消意图。其余 RUNNING 恢复只挂接原调用，不重放命令。
+
+终态结果使用现有工具结果 JSON，保留 `process.exec` 的输出与 details，编码后不超过 1 MiB。终态行保留；`delivery_command_sequence` 为空表示待交付。终态回调与任务更新、Work 完成同事务，默认回调不写历史或唤醒线程。取消意图不代表进程已经退出；超过 deadline 加 1 分钟仍无真实终态时记 UNKNOWN，保留未确认退出事实。
+
+未结束行的部分索引 `idx_harness_shell_job_deadline(deadline_at, id)` 支持环境无关的批量超期清扫。候选排除有效 Work 租约，逐项事务按 Thread → ShellJob → Work 加锁后再次核对。deadline 加 2 分钟后，无有效租约的 READY 记 TIMED_OUT、RUNNING 记 UNKNOWN，并删除 Work；READY 取消在原事务内立即记 CANCELLED。READY 的未确认退出事实确认为 NOT_STARTED，RUNNING 不推断物理退出。三条终态入口共用同一事务内回调。
+
 #### `harness_execution_exit`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
@@ -530,10 +560,10 @@ block-beta
 | `invocation_id` | `uuid` | `NOT NULL` | 无外键：关联多态的逻辑 Driver 或 Tool 调用 |
 | `attempt` | `integer` | `NOT NULL` | 该 invocation 的具体执行代次，从 1 开始 |
 | `owner_lease_token` | `uuid` | `NOT NULL` | 登记时持有的 Work lease token UUID |
-| `kind` | `varchar(16)` | `NOT NULL` | DRIVER、TOOL、Local 回合受管范围 LOCAL_TURN 或跨环境 REMOTE |
+| `kind` | `varchar(16)` | `NOT NULL` | DRIVER、TOOL、Local 回合受管范围 LOCAL_TURN、后台 shell JOB 或跨环境 REMOTE |
 | `parent_execution_id` | `uuid` | 可空 | REMOTE 的父执行代次；调用方验证父范围与来源 |
 | `environment_id` | `uuid` | 可空 | Daemon 受管执行所在 Environment UUID；Studio 本地执行为空 |
-| `capability` | `varchar(128)` | 可空 | REMOTE 调用能力标识；非远端执行为空 |
+| `capability` | `varchar(128)` | 可空 | REMOTE 或 JOB 调用能力标识；其他执行为空 |
 | `status` | `varchar(32)` | `NOT NULL` | 退出证据：未确认、Studio 退出、本地所有者退出、远端 ACK、确定未启动，或用户显式放弃（ABANDONED 不代表物理退出） |
 | `confirmed_at` | `timestamptz(3)` | 可空 | 真实退出证据确认时间（毫秒精度）；未确认或放弃时为空 |
 | `abandoned_at` | `timestamptz(3)` | 可空 | 用户显式放弃确认的时间（毫秒精度）；只有 ABANDONED 必填，后续真实确认保留 |

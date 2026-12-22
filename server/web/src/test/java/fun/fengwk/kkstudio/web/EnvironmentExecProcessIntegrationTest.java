@@ -38,6 +38,9 @@ import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.ShellJob;
+import fun.fengwk.kkstudio.harness.api.job.ShellJobCancelReason;
+import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
@@ -50,6 +53,7 @@ import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCall;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCatalog;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionHandle;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest.Execution;
@@ -59,14 +63,17 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityR
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.ShellJobs;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.execution.RemoteExitReconciler;
+import fun.fengwk.kkstudio.harness.runtime.processor.ShellJobProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessResult;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
@@ -103,6 +110,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -132,6 +140,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   @MockitoSpyBean private RelayGrants relayGrants;
   @Autowired private HarnessStore store;
   @Autowired private HarnessRuntime runtime;
+  @Autowired private ShellJobProcessor shellJobProcessor;
+  @Autowired private ShellJobs shellJobs;
   @Autowired private ThreadProcessor threadProcessor;
   @Autowired private EnvironmentCapabilityTransport capabilityTransport;
   @Autowired private ExecutionExitConfirmer exitConfirmer;
@@ -158,6 +168,188 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   @AfterEach
   void disarmHooks() {
     hooks.disarm();
+  }
+
+  @Test
+  void durableShellJobsUseRealDaemonResultsCancellationReattachAndAdmission(@TempDir Path temp)
+      throws Exception {
+    URI studio = URI.create("http://127.0.0.1:" + port);
+    HttpClient http = HttpClient.newHttpClient();
+    var admin = accounts.login("kkstudio", PASSWORD);
+    var environment = createEnvironment(http, studio, admin.token(), "shell-jobs");
+    UUID space = chatSpaces.create(ADMIN_ID, "shell-jobs").id();
+    UUID agent =
+        jdbc.queryForObject(
+            "select id from agent where owner_user_id = ? and name = 'default-assistant'",
+            UUID.class,
+            ADMIN_ID);
+    chatSpaceShares.share(ADMIN_ID, space, AssetKind.ENVIRONMENT, environment.id().value());
+    chatSpaceShares.share(ADMIN_ID, space, AssetKind.AGENT, agent);
+    Path binary = DaemonBinary.build(DaemonBinary.repositoryRoot(), temp.resolve("kk-cli"));
+    Path workdir = Files.createDirectory(temp.resolve("workspace"));
+    Path cards = temp.resolve("cards");
+    DaemonBinary.provisionCard(cards, bind(http, studio, admin.token(), environment));
+    var disconnect = new AtomicReference<Runnable>();
+    hooks.onAdmission.set((registration, close) -> disconnect.set(close));
+    try (var daemon = startDaemon(binary, environment, cards, workdir)) {
+      awaitReady(environment.id());
+      Seed seed = seedRunningShell(environment.id().value(), space, workdir.toString());
+      UUID success = startShellJob(seed, environment.id(), "printf shell-job-output", 30);
+      awaitJob(success, ShellJobStatus.SUCCEEDED);
+      String result = shellJob(success).result();
+      assertTrue(result.contains("shell-job-output"), result);
+      assertEquals(
+          0,
+          mapper.readTree(result).path("details").path("process").path("exitCode").asInt(-1),
+          result);
+      UUID failed = startShellJob(seed, environment.id(), "exit 7", 30);
+      awaitJob(failed, ShellJobStatus.FAILED);
+      // Daemon maps code=FAILED results to FAILED frames, preserving text rather than details.
+      assertTrue(
+          shellJob(failed).result().contains("[Command exited with code 7.]"),
+          shellJob(failed).result());
+      UUID timeout = startShellJob(seed, environment.id(), "sleep 30", 1);
+      awaitJob(timeout, ShellJobStatus.TIMED_OUT);
+      Path childFile = workdir.resolve("child.pid");
+      UUID cancelled =
+          startShellJob(seed, environment.id(), "sleep 45 & echo $! > child.pid; wait", 30);
+      awaitMarker(childFile);
+      long child = Long.parseLong(Files.readString(childFile).trim());
+      try {
+        store.transaction(
+            tx -> {
+              tx.threads().lock(seed.threadId()).orElseThrow();
+              shellJobs.requestCancel(tx, cancelled, ShellJobCancelReason.USER);
+              return null;
+            });
+        shellJobProcessor.cancel(cancelled);
+        awaitJob(cancelled, ShellJobStatus.CANCELLED);
+        assertEventually(
+            () -> ProcessHandle.of(child).map(p -> !p.isAlive()).orElse(true),
+            "child process survived cancellation");
+      } finally {
+        ProcessHandle.of(child)
+            .filter(ProcessHandle::isAlive)
+            .ifPresent(ProcessHandle::destroyForcibly);
+      }
+      UUID reconnect =
+          startShellJob(
+              seed,
+              environment.id(),
+              "printf x >> reconnect-starts; sleep 2; printf reattached-output",
+              30);
+      var priorConnection = daemonServer.routeGeneration(environment.id()).orElseThrow();
+      disconnect.get().run();
+      assertEventually(
+          () ->
+              daemonServer
+                  .routeGeneration(environment.id())
+                  .filter(identity -> !identity.equals(priorConnection))
+                  .isPresent(),
+          "daemon did not reconnect");
+      awaitReady(environment.id());
+      awaitJob(reconnect, ShellJobStatus.SUCCEEDED);
+      assertTrue(shellJob(reconnect).result().contains("reattached-output"));
+      assertEquals("x", Files.readString(workdir.resolve("reconnect-starts")));
+      var handles = new ArrayList<EnvironmentCapabilityExecutionHandle>();
+      var terminals = new CountDownLatch(64);
+      try {
+        for (int i = 0; i < 64; i++) {
+          final int index = i;
+          handles.add(
+              capabilityTransport.invoke(
+                  environment.id(),
+                  new EnvironmentCapabilityExecutionRequest(
+                      EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.PROCESS_EXEC),
+                      new EnvironmentCapabilityCall(
+                          UUID.randomUUID().toString(),
+                          mapper.writeValueAsString(
+                              Map.of(
+                                  "command",
+                                  "touch slot-" + index + "; sleep 40",
+                                  "workdir",
+                                  workdir.toString()))),
+                      Duration.ofSeconds(45),
+                      new Execution(UUID.randomUUID(), seed.turnId(), seed.cwd())),
+                  new EnvironmentCapabilityExecutionListener() {
+                    public void onComplete(EnvironmentCapabilityResult value) {
+                      terminals.countDown();
+                    }
+
+                    public void onError(Throwable error) {
+                      terminals.countDown();
+                    }
+
+                    public void onExitConfirmed() {}
+                  }));
+          awaitMarker(workdir.resolve("slot-" + i));
+        }
+        UUID busy = startShellJob(seed, environment.id(), "printf must-not-run", 20);
+        awaitJob(busy, ShellJobStatus.FAILED);
+        assertTrue(
+            shellJob(busy).result().contains("too many concurrent capability invocations"),
+            shellJob(busy).result());
+      } finally {
+        handles.forEach(EnvironmentCapabilityExecutionHandle::cancel);
+        assertTrue(
+            terminals.await(15, TimeUnit.SECONDS), "capacity probe processes did not finish");
+      }
+    }
+  }
+
+  private UUID startShellJob(Seed seed, EnvironmentId environment, String command, int seconds) {
+    UUID id =
+        store.transaction(
+            tx -> {
+              tx.threads().lock(seed.threadId()).orElseThrow();
+              UUID start =
+                  jdbc.queryForObject(
+                      "select id from harness_entry where session_id = ? and kind = 'TURN_START'",
+                      UUID.class,
+                      seed.sessionId());
+              UUID jobId = tx.nextId();
+              var now = tx.now();
+              ShellJobs.register(
+                  tx,
+                  new ShellJob(
+                      jobId,
+                      seed.threadId(),
+                      start,
+                      environment,
+                      jobId.toString(),
+                      "integration",
+                      mapper.writeValueAsString(Map.of("command", command, "workdir", seed.cwd())),
+                      ShellJobStatus.READY,
+                      null,
+                      null,
+                      null,
+                      now,
+                      now,
+                      null,
+                      null,
+                      now.plusSeconds(seconds)));
+              return jobId;
+            });
+    shellJobProcessor.process(claimShellJob());
+    return id;
+  }
+
+  private ClaimedWork claimShellJob() {
+    return store.transaction(
+        tx ->
+            tx.work()
+                .claimNext(
+                    WorkTargetType.JOB, UUID.randomUUID(), Duration.ofSeconds(30), nodeInstanceId)
+                .orElseThrow());
+  }
+
+  private ShellJob shellJob(UUID id) {
+    return store.transaction(tx -> tx.shellJobs().find(id).orElseThrow());
+  }
+
+  private void awaitJob(UUID id, ShellJobStatus status) throws Exception {
+    assertEventually(() -> shellJob(id).status().terminal(), "shell job did not finish");
+    assertEquals(status, shellJob(id).status(), shellJob(id).result());
   }
 
   @Test

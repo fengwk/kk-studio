@@ -139,6 +139,8 @@ final class InMemoryWorkStore implements WorkStore {
         throw new IllegalArgumentException("work target does not exist: " + target);
       }
       threadId = tool.threadId();
+    } else if (WorkTargetType.JOB.equals(target.type())) {
+      threadId = tx.shellJobs().find(target.id()).orElseThrow().threadId();
     } else {
       UUID ownerThreadId = state.driverRowOwners.get(target.id());
       if (!state.driverRows.containsKey(target.id()) || ownerThreadId == null) {
@@ -155,6 +157,8 @@ final class InMemoryWorkStore implements WorkStore {
       exists = state.threads.containsKey(target.id());
     } else if (WorkTargetType.TOOL.equals(target.type())) {
       exists = state.toolInvocations.containsKey(target.id());
+    } else if (WorkTargetType.JOB.equals(target.type())) {
+      exists = tx.shellJobs().find(target.id()).isPresent();
     } else {
       exists = state.driverRows.containsKey(target.id());
     }

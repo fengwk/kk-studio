@@ -1,3 +1,4 @@
+import { LOCAL_STEP_ERROR_CODES } from './model-failure-summary'
 import { stepAgentLabel, stepModelLabel } from './step-footer'
 import {
   asRecord,
@@ -159,6 +160,20 @@ function projectTurnBoundary(
     footer.stepLabel = execution && execution === context.previousExecution && label === context.previousStepLabel ? '' : label
     context.previousStepLabel = label
     context.previousExecution = execution
+    const native = asRecord(asRecord(context.stepMetadata).nativeStep)
+    const notice = (suffix: string, title: string): DialogueMessage => ({
+      id: `notice-${entry.entryId}-${suffix}`, role: 'entry', kind: 'process_notice',
+      subjectEntryId: entry.entryId, createdAt: entry.createdAt, title, text: '',
+    })
+    if (native.gapBefore === true) {
+      messages.splice(
+        context.stepContentIndex ?? messages.length, 0,
+        notice('gap', translate('ai.runtime.message.historyGapBefore')),
+      )
+    }
+    if (native.truncated === true) {
+      messages.push(notice('truncated', translate('ai.runtime.message.stepTruncated')))
+    }
     messages.push(footer)
     return
   }
@@ -170,6 +185,7 @@ function projectTurnBoundary(
   if (entry.entryType === 'TURN_START' && getString(payload.reason) !== 'COMPACTION') {
     projectTurnStartSettings(entry, payload, messages, context)
   }
+  context.stepContentIndex = messages.length
 }
 
 /** 非压缩 TURN_START 的设置差值与模型回退，并推进 settings 基准。 */
@@ -275,16 +291,16 @@ function projectAssistantError(
 ): void {
   const error = asRecord(payload.error)
   const attempt = parseAttemptSnapshot(payload.attempt)
-  if (attempt != null) {
+  if (attempt != null || LOCAL_STEP_ERROR_CODES.some(code => code === getString(error.code))) {
     messages.push(
       createModelAttemptFailureMessage({
         id: entry.entryId,
         subjectEntryId: entry.entryId,
         createdAt: entry.createdAt,
-        attempt: attempt.attempt,
-        sequence: attempt.sequence,
-        text: attempt.text,
-        thinking: attempt.thinking,
+        attempt: attempt?.attempt ?? null,
+        sequence: attempt?.sequence ?? '0',
+        text: attempt?.text ?? '',
+        thinking: attempt?.thinking ?? '',
         errorCode: getString(error.code),
         errorMessage: getString(error.message) || translate('ai.runtime.message.assistantFailed'),
         failedAt: entry.createdAt,

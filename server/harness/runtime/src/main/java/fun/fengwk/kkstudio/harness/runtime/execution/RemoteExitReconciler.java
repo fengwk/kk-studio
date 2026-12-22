@@ -138,6 +138,17 @@ public final class RemoteExitReconciler {
                       || (envOperations != null && envOperations.includes(fact.executionId()))) {
                     continue;
                   }
+                  if (fact.kind() == ExecutionExitKind.JOB) {
+                    boolean running =
+                        tx.shellJobs()
+                            .find(fact.executionId())
+                            .map(job -> !job.status().terminal())
+                            .orElse(false);
+                    if (!running) {
+                      attachable.add(fact);
+                    }
+                    continue;
+                  }
                   // 父执行为 DRIVER 的远端事实留给对应 Driver 自己恢复，此处只处理父执行为 TOOL 的 REMOTE 事实。
                   boolean isToolParent =
                       tx.exits()

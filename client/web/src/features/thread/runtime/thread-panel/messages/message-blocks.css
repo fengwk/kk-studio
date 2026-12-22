@@ -86,3 +86,18 @@
 .thread-attempt-failure-retry {
   color: var(--fg-muted);
 }
+
+.thread-process-notice {
+  padding: var(--space-2) var(--space-4);
+  color: var(--fg-muted);
+  font-size: var(--font-size-xs);
+}
+
+.thread-attempt-error-details {
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
+
+.thread-attempt-error-details pre {
+  white-space: pre-wrap;
+}

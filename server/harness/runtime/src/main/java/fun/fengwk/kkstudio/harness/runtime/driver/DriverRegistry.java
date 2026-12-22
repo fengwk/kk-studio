@@ -77,7 +77,9 @@ public final class DriverRegistry implements DriverThreadDeletion {
       for (DriverWork work : driver.works()) {
         Objects.requireNonNull(work, "driver work");
         WorkTargetType type = work.type();
-        if (WorkTargetType.THREAD.equals(type) || WorkTargetType.TOOL.equals(type)) {
+        if (WorkTargetType.THREAD.equals(type)
+            || WorkTargetType.TOOL.equals(type)
+            || WorkTargetType.JOB.equals(type)) {
           throw new IllegalArgumentException(
               "driver " + driver.id() + " must not register kernel work type " + type);
         }

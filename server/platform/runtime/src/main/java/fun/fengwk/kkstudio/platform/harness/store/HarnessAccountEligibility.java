@@ -128,6 +128,8 @@ public class HarnessAccountEligibility {
             select child_thread_id from harness_thread_join
               where terminal_entry_id is null and superseded_by_invocation_id is null
             union all
+            %s
+            union all
             select thread_id from harness_execution_exit where status = 'UNCONFIRMED'
               and access_revoked_at is null
             union all
@@ -136,7 +138,8 @@ public class HarnessAccountEligibility {
         ) live join harness_thread t on t.id = live.thread_id
         where t.root_thread_id > :after
         order by t.root_thread_id limit :limit
-        """)
+        """
+                    .formatted(LiveJobThreads.SQL))
             .param("after", after)
             .param("limit", limit)
             .query(UUID.class)

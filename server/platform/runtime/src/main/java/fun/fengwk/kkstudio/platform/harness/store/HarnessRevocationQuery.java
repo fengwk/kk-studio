@@ -23,7 +23,7 @@ import java.util.stream.Stream;
 @Repository
 public class HarnessRevocationQuery {
   // Keep the two partial index expressions in V1 aligned with these shortlist predicates.
-  private static final String KEYS =
+  static final String KEYS =
       """
       array['actor:' || (payload #>> '{identity,actorId}'),
             'owner:' || (payload #>> '{identity,agent,ownerId}'),
@@ -54,12 +54,19 @@ public class HarnessRevocationQuery {
           select t.root_thread_id,
                  case when p.kind = 'TURN_START' then p.payload -> 'identity'
                       when continuation.id is not null then continuation.payload -> 'identity'
-                      else q.identity end as identity
+                      when q.identity is not null then q.identity
+                      else waiting.payload -> 'identity' end as identity
           from head_path p join candidate_threads t on t.id = p.thread_id
           left join harness_entry continuation on p.kind = 'TURN_END'
               and not p.passed_non_control and p.payload ->> 'continueModel' = 'true'
               and continuation.id = (p.payload ->> 'turnStartEntryId')::uuid
               and continuation.payload ->> 'ownerThreadId' = t.id::text
+          left join harness_entry waiting on p.kind = 'TURN_END'
+              and waiting.id = (p.payload ->> 'turnStartEntryId')::uuid
+              and waiting.payload ->> 'ownerThreadId' = t.id::text
+              and (exists (select 1 from (%s) live_jobs where live_jobs.thread_id = t.id)
+                  or exists (select 1 from harness_execution_exit x
+                      where x.thread_id = t.id and x.status = 'UNCONFIRMED'))
           left join lateral (
               select c.payload -> 'identity' as identity from harness_thread_command c
               where c.thread_id = t.id and c.applied_entry_id is null and c.cancelled_at is null
@@ -72,9 +79,10 @@ public class HarnessRevocationQuery {
                  or (p.kind = 'TURN_START' and p.payload ->> 'reason' = 'COMPACTION'))
             and (p.kind <> 'TURN_START' or p.payload ->> 'ownerThreadId' = t.id::text)
       )
-      """;
+      """
+          .formatted(LiveJobThreads.SQL);
 
-  private static final String SELECT =
+  static final String SELECT =
       """
       with recursive matched_entries as materialized (
           select id, (payload ->> 'ownerThreadId')::uuid as thread_id, payload -> 'identity' as identity
@@ -86,7 +94,7 @@ public class HarnessRevocationQuery {
               select 1 from harness_entry e where e.kind = 'TURN_END'
                 and e.payload ->> 'turnStartEntryId' = m.id::text
                 and e.payload ->> 'continueModel' = 'false'
-          )
+          ) or exists (select 1 from (%3$s) live_jobs where live_jobs.thread_id = m.thread_id)
           union
           select thread_id from harness_thread_command
           where applied_entry_id is null and cancelled_at is null and payload -> 'identity' is not null
@@ -203,7 +211,8 @@ public class HarnessRevocationQuery {
     if (shortlist.isEmpty()) {
       return new Selection(Set.of(), Set.of(), Map.of(), Set.of());
     }
-    return jdbc.sql(SELECT.formatted(String.join(" or ", shortlist), ACTIVE_TURNS))
+    return jdbc.sql(
+            SELECT.formatted(String.join(" or ", shortlist), ACTIVE_TURNS, LiveJobThreads.SQL))
         .params(parameters)
         .query(
             rs -> {

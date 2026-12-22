@@ -10,6 +10,9 @@ import type {
   ModelDTO,
   ToolCatalogEntryDTO,
 } from '@/shared/api/generated/contracts'
+import { subagentSelectionIssue, SUBAGENT_ISSUE_KEYS } from '@/features/catalog/subagent-selection'
+import { groupAgents } from '@/shared/lib/agent-groups'
+import { translate } from '@/shared/i18n'
 
 /** Tool 与 Subagent 的候选以及已选但暂不可用的条目。 */
 export interface AgentCapabilityCandidates {
@@ -28,6 +31,7 @@ export function agentCapabilityCandidates(input: {
   mode: 'create' | 'edit'
   toolCatalog: ToolCatalogEntryDTO[]
   agents: AgentDTO[]
+  parentId?: string
 }): AgentCapabilityCandidates {
   const { draft, toolCatalog, agents } = input
 
@@ -36,12 +40,20 @@ export function agentCapabilityCandidates(input: {
   const visibleToolValues = new Set(tools.map((option) => option.value))
   const selectedTools = draft.tools.filter((id) => visibleToolValues.has(id.trim()))
 
-  const subagentCatalog = buildSubagentCandidates(agents)
-  const selfId = agents.find((agent) => agent.name === draft.name)?.id
-  const subagents = withSelectedOrphans(
-    subagentCatalog.filter((candidate) => candidate.value !== selfId),
-    draft.subagentIds,
+  const selected = agents.filter(agent => draft.subagentIds.includes(agent.id))
+  const subagentCatalog = groupAgents(agents, [], true).flatMap(group =>
+    buildSubagentCandidates(group.agents).map(candidate => {
+      const agent = agents.find(agent => agent.id === candidate.value)!
+      const issue = subagentSelectionIssue(agent, selected, input.parentId)
+      return {
+        ...candidate,
+        group: group.name || translate(group.id === 'builtin' ? 'ai.catalog.group.builtin' : 'ai.catalog.form.environmentUnavailable'),
+        groupReady: group.ready,
+        issue: issue ? translate(SUBAGENT_ISSUE_KEYS[issue]) : undefined,
+      }
+    }),
   )
+  const subagents = withSelectedOrphans(subagentCatalog, draft.subagentIds)
 
   return { tools, selectedTools, subagents }
 }

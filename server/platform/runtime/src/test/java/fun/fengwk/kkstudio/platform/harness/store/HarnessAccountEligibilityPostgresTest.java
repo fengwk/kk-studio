@@ -16,22 +16,34 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
+import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.RevocationIdentityTestAccess;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -44,6 +56,7 @@ import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.local.LocalActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.task.HarnessAccessRevocationListener;
 import fun.fengwk.kkstudio.platform.harness.task.HarnessAccountEligibilitySweep;
+import fun.fengwk.kkstudio.platform.orchestration.RevokedDependencies;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -260,6 +273,288 @@ class HarnessAccountEligibilityPostgresTest {
     assertFalse(runtime.findThreadState(root).orElseThrow().executionControl().isStopped());
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"OPEN", "CONTINUATION", "QUEUED", "WAITING", "EXIT_PENDING", "STOPPED"})
+  void sqlAndRuntimeResolveTheSameExecutionIdentity(String state) {
+    var root = openTurn(false);
+    var identity = runtime.findActiveThreadTurn(root).orElseThrow();
+    if (!state.equals("OPEN")) {
+      store.transaction(
+          tx -> {
+            var thread = tx.threads().lock(root).orElseThrow();
+            var start = thread.headEntryId();
+            var input = tx.nextId();
+            tx.entries()
+                .insert(
+                    new Entry(
+                        input,
+                        thread.sessionId(),
+                        start,
+                        StoreTestSupport.userMessagePayload(),
+                        tx.now()));
+            var assistant = tx.nextId();
+            tx.entries()
+                .insert(
+                    new Entry(
+                        assistant,
+                        thread.sessionId(),
+                        input,
+                        StoreTestSupport.assistantPayload(),
+                        tx.now()));
+            var end = tx.nextId();
+            tx.entries()
+                .insert(
+                    new Entry(
+                        end,
+                        thread.sessionId(),
+                        assistant,
+                        new TurnEndPayload(
+                            start,
+                            TurnEndOutcome.COMPLETED,
+                            state.equals("CONTINUATION"),
+                            null,
+                            null),
+                        tx.now()));
+            tx.threads().update(thread.advanceHead(end, tx.now()));
+            if (state.equals("EXIT_PENDING")) {
+              ExecutionExitLedger.register(
+                  tx,
+                  tx.nextId(),
+                  root,
+                  tx.nextId(),
+                  1,
+                  tx.nextId(),
+                  ExecutionExitKind.LOCAL_TURN,
+                  null,
+                  EnvironmentId.of(environment),
+                  start);
+            }
+            if (state.equals("STOPPED")) {
+              var current = tx.threads().find(root).orElseThrow();
+              tx.threads()
+                  .update(
+                      current.reserveCommandSequencesAndSetControl(
+                          1, ThreadExecutionControl.STOPPED, tx.now()));
+            }
+            return null;
+          });
+    }
+    if (state.equals("QUEUED") || state.equals("WAITING")) {
+      var child = state.equals("WAITING") ? seedThreadBaseline(store).threadId() : root;
+      store.transaction(
+          tx -> {
+            var thread = tx.threads().lock(child).orElseThrow();
+            var sequence = thread.nextCommandSequence();
+            tx.threads()
+                .update(
+                    thread.reserveCommandSequencesAndSetControl(
+                        1, thread.executionControl(), tx.now()));
+            tx.commands()
+                .insert(
+                    List.of(
+                        new ThreadCommand(
+                            child,
+                            sequence,
+                            new UserMessageCommandPayload(
+                                AgentMessage.user("input"), identity, null),
+                            tx.nextId(),
+                            "0".repeat(64),
+                            null,
+                            null,
+                            null,
+                            tx.now())));
+            if (state.equals("WAITING")) {
+              tx.joins()
+                  .insert(
+                      new ThreadJoin(
+                          tx.nextId(),
+                          "0".repeat(64),
+                          root,
+                          child,
+                          sequence,
+                          "agent",
+                          null,
+                          0,
+                          null,
+                          null,
+                          null,
+                          tx.now(),
+                          tx.now(),
+                          JoinDelivery.NOTIFY_PARENT,
+                          null));
+            }
+            return null;
+          });
+    }
+    var sql =
+        "with recursive candidate_threads as (select id, root_thread_id, head_entry_id, execution_control from harness_thread where id = :thread), "
+            + HarnessRevocationQuery.ACTIVE_TURNS
+            + " select identity::text from active";
+    var actual =
+        JdbcClient.create(jdbc)
+            .sql(sql)
+            .param("thread", root)
+            .query(String.class)
+            .optional()
+            .orElse(null);
+    var expected =
+        store.transaction(
+            tx ->
+                RevocationIdentityTestAccess.read(
+                    tx,
+                    tx.threads().find(root).orElseThrow(),
+                    new DriverRegistry(new FakeAgentDriver("builtin"))));
+    assertEquals(
+        expected,
+        actual == null ? null : HarnessJson.STRICT.readValue(actual, TurnIdentity.class),
+        state);
+  }
+
+  @Test
+  void revocationShortlistKeepsItsPartialGinIndex() {
+    var root = openTurn(false);
+    var start = runtime.findThreadState(root).orElseThrow().headEntryId();
+    jdbc.update(
+        """
+        insert into harness_entry(id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count)
+        select gen_random_uuid(), session_id, parent_entry_id, kind,
+            jsonb_set(payload, '{identity,actorId}', to_jsonb(gen_random_uuid()::text)), path_turn_count, path_tool_call_count
+        from harness_entry cross join generate_series(1, 4000) where id = ?
+        """,
+        start);
+    jdbc.execute("analyze harness_entry");
+    var query =
+        HarnessRevocationQuery.SELECT
+            .formatted(
+                HarnessRevocationQuery.KEYS + " && array['actor:" + actor + "']",
+                HarnessRevocationQuery.ACTIVE_TURNS,
+                LiveJobThreads.SQL)
+            .replace(":remoteIds", "'{}'::uuid[]");
+    var plan =
+        store.transaction(
+            tx -> {
+              jdbc.execute("set local enable_seqscan = off");
+              return String.join("\n", jdbc.queryForList("explain " + query, String.class));
+            });
+    assertTrue(plan.contains("idx_harness_entry_revocation_keys"), plan);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"ACTOR", "AGENT_SHARE", "ENVIRONMENT"})
+  void revokingWaitingExecutionStopsItsChild(String kind) {
+    var space = UUID.randomUUID();
+    var root = openTurn(false, space);
+    var identity = runtime.findActiveThreadTurn(root).orElseThrow();
+    var child =
+        store.transaction(
+            tx -> {
+              var parent = tx.threads().lock(root).orElseThrow();
+              var input = tx.nextId();
+              tx.entries()
+                  .insert(
+                      new Entry(
+                          input,
+                          parent.sessionId(),
+                          parent.headEntryId(),
+                          StoreTestSupport.userMessagePayload(),
+                          tx.now()));
+              var assistant = tx.nextId();
+              tx.entries()
+                  .insert(
+                      new Entry(
+                          assistant,
+                          parent.sessionId(),
+                          input,
+                          StoreTestSupport.assistantPayload(),
+                          tx.now()));
+              var end = tx.nextId();
+              tx.entries()
+                  .insert(
+                      new Entry(
+                          end,
+                          parent.sessionId(),
+                          assistant,
+                          new TurnEndPayload(
+                              parent.headEntryId(), TurnEndOutcome.COMPLETED, false, null, null),
+                          tx.now()));
+              tx.threads().update(parent.advanceHead(end, tx.now()));
+              var session = tx.nextId();
+              var childId = tx.nextId();
+              var head = tx.nextId();
+              tx.sessions().insert(StoreTestSupport.session(session));
+              tx.entries().insert(StoreTestSupport.rootEntry(head, session));
+              var base =
+                  StoreTestSupport.threadState(childId, session, head, 1, 0, tx.now(), tx.now());
+              tx.threads()
+                  .insert(
+                      new ThreadState(
+                          childId,
+                          session,
+                          root,
+                          head,
+                          base.creationRequestHash(),
+                          base.name(),
+                          root,
+                          null,
+                          ThreadKind.SUBAGENT,
+                          base.constraints(),
+                          base.executionControl(),
+                          0,
+                          2,
+                          base.version(),
+                          base.createdAt(),
+                          base.updatedAt()));
+              tx.commands()
+                  .insert(
+                      List.of(
+                          new ThreadCommand(
+                              childId,
+                              1,
+                              new UserMessageCommandPayload(
+                                  AgentMessage.user("child"), identity, null),
+                              tx.nextId(),
+                              "0".repeat(64),
+                              null,
+                              null,
+                              null,
+                              tx.now())));
+              tx.joins()
+                  .insert(
+                      new ThreadJoin(
+                          tx.nextId(),
+                          "0".repeat(64),
+                          root,
+                          childId,
+                          1,
+                          "child",
+                          null,
+                          0,
+                          null,
+                          null,
+                          null,
+                          tx.now(),
+                          tx.now(),
+                          JoinDelivery.NOTIFY_PARENT,
+                          null));
+              return childId;
+            });
+    assertEquals("WAITING", runtime.getThreadSnapshot(root).runtimeStatus().name());
+    assertFalse(runtime.isTreeConverged(root));
+    var dependencies =
+        switch (kind) {
+          case "ACTOR" -> RevokedDependencies.account(actor, List.of());
+          case "AGENT_SHARE" -> RevokedDependencies.space(
+              space, null, agentOwner, List.of(identity.agent().agentId()), List.of());
+          case "ENVIRONMENT" -> RevokedDependencies.asset(true, environment);
+          default -> throw new IllegalArgumentException(kind);
+        };
+    var selection = new HarnessRevocationQuery(JdbcClient.create(jdbc)).select(dependencies);
+    assertTrue(selection.roots().contains(root));
+    runtime.stopRevokedTurns(selection.roots(), dependencies::matches, (turn, fact) -> false);
+    assertTrue(runtime.findThreadState(root).orElseThrow().executionControl().isStopped());
+    assertTrue(runtime.findThreadState(child).orElseThrow().executionControl().isStopped());
+  }
+
   private void disableAndRestore(UUID userId) {
     jdbc.update(
         """
@@ -277,8 +572,22 @@ class HarnessAccountEligibilityPostgresTest {
   }
 
   private UUID openTurn(boolean work) {
+    return openTurn(work, null);
+  }
+
+  private UUID openTurn(boolean work, UUID space) {
     var root = seedThreadBaseline(store);
     var agent = agent(root.rootEntryId());
+    String authorizationSource =
+        space == null
+            ? "{}"
+            : "{\"spaceId\":\""
+                + space
+                + "\",\"agent\":{\"source\":\"SHARED\",\"ownerId\":\""
+                + agentOwner
+                + "\",\"asset\":{\"id\":\""
+                + agent.agentId()
+                + "\"}}}";
     store.transaction(
         tx -> {
           tx.threads().lockTree(root.threadId());
@@ -289,7 +598,7 @@ class HarnessAccountEligibilityPostgresTest {
                   actor,
                   agent,
                   new TurnIdentity.Placement(environment, "/work"),
-                  "{}",
+                  authorizationSource,
                   root.rootEntryId(),
                   tx.freezeAuthorizationEpoch());
           var start =

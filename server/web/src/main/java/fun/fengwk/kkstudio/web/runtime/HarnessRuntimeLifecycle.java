@@ -4,6 +4,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.SmartLifecycle;
 
+import fun.fengwk.kkstudio.harness.runtime.processor.ShellJobProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionLifecycle;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
@@ -38,6 +39,7 @@ final class HarnessRuntimeLifecycle implements SmartLifecycle {
   private final HarnessWorkDispatcher dispatcher;
   private final LocalExecutionLifecycle executionLifecycle;
   private final ToolProcessor toolProcessor;
+  private final ShellJobProcessor shellJobProcessor;
   private final ObjectProvider<EnvironmentDaemonServer> daemonServerProvider;
   private final Duration drainTimeout;
   private final Supplier<Duration> leaseDurationProvider;
@@ -52,6 +54,7 @@ final class HarnessRuntimeLifecycle implements SmartLifecycle {
       HarnessWorkDispatcher dispatcher,
       LocalExecutionLifecycle executionLifecycle,
       ToolProcessor toolProcessor,
+      ShellJobProcessor shellJobProcessor,
       ObjectProvider<EnvironmentDaemonServer> daemonServerProvider,
       Duration drainTimeout,
       Supplier<Duration> leaseDurationProvider) {
@@ -59,6 +62,7 @@ final class HarnessRuntimeLifecycle implements SmartLifecycle {
     this.dispatcher = Objects.requireNonNull(dispatcher, "dispatcher");
     this.executionLifecycle = Objects.requireNonNull(executionLifecycle, "executionLifecycle");
     this.toolProcessor = Objects.requireNonNull(toolProcessor, "toolProcessor");
+    this.shellJobProcessor = Objects.requireNonNull(shellJobProcessor);
     this.daemonServerProvider =
         Objects.requireNonNull(daemonServerProvider, "daemonServerProvider");
     Objects.requireNonNull(drainTimeout, "drainTimeout");
@@ -127,6 +131,7 @@ final class HarnessRuntimeLifecycle implements SmartLifecycle {
                   () -> {
                     try {
                       daemonServerProvider.ifAvailable(EnvironmentDaemonServer::drain);
+                      shellJobProcessor.drain(remainingUntil(deadlineNanos));
                       toolProcessor.drain(remainingUntil(deadlineNanos));
                     } catch (Throwable failure) {
                       recordFailure(stopFailure, "remote cleanup", failure);

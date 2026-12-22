@@ -10,6 +10,7 @@ import { SystemContextBlock } from '@/features/thread/runtime/thread-panel/messa
  * 而不是 Harness DTO、controller 或 query state。
  */
 export function EntryMessageBlock({ message }: { message: EntryEventDialogueMessage }) {
+  if (message.kind === 'process_notice') return <div className="thread-process-notice">{message.title}</div>
   if (message.kind === 'system') return <SystemContextBlock message={message} />
   if (message.kind === 'compaction_separator') {
     // 保留段分隔线：说明以上历史已被摘要，不伪装成回合或对话消息。

@@ -1,3 +1,5 @@
+import { subagentSelectionIssue, SUBAGENT_ISSUE_KEYS } from '@/features/catalog/subagent-selection'
+import type { AgentDTO } from '@/shared/api/generated/contracts'
 import { toUserFacingErrorMessage } from '@/shared/lib/user-facing-error'
 import type {
   AgentDraft,
@@ -132,6 +134,7 @@ export function validateResourceDraft(
     modelGroupDraft: ModelGroupDraft
     agentDraft: AgentDraft
   },
+  agents: AgentDTO[] = [],
 ): ResourceFormValidationResult {
   try {
     if (modal.kind === 'provider') {
@@ -143,7 +146,7 @@ export function validateResourceDraft(
       }
       return validateModelDraft(drafts.modelDraft)
     }
-    return validateAgentDraft(modal, drafts.agentDraft)
+    return validateAgentDraft(modal, drafts.agentDraft, agents)
   } catch (error) {
     return mapError(error)
   }
@@ -238,6 +241,7 @@ function validateModelDraft(draft: ModelDraft): ResourceFormValidationResult {
 function validateAgentDraft(
   modal: ResourceModal,
   draft: AgentDraft,
+  agents: AgentDTO[],
 ): ResourceFormValidationResult {
   if (!draft.name.trim()) {
     return {
@@ -265,6 +269,16 @@ function validateAgentDraft(
       ok: false,
       message: translate('ai.catalog.validation.localRuntime'),
       fields: { runtime: translate('ai.catalog.validation.localRuntime') },
+    }
+  }
+  const selected = draft.driver === 'builtin' ? agents.filter(agent => draft.subagentIds.includes(agent.id)) : []
+  for (const agent of selected) {
+    const issue = subagentSelectionIssue(
+      agent, selected, modal.kind === 'agent' && modal.mode === 'edit' ? modal.id : undefined,
+    )
+    if (issue) {
+      const message = translate(SUBAGENT_ISSUE_KEYS[issue])
+      return { ok: false, message, fields: { subagentIds: message } }
     }
   }
   if (modal.mode === 'edit') {

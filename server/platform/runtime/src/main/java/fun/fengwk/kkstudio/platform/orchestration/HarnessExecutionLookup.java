@@ -17,7 +17,7 @@ import java.util.UUID;
 
 /** Joins the frozen Harness identity with current space authorization in one read snapshot. */
 @Component
-class HarnessExecutionLookup implements ExecutionLookup {
+public class HarnessExecutionLookup implements ExecutionLookup {
   private final ObjectProvider<HarnessRuntime> runtimes;
   private final SpaceAccess access;
   private final AgentAccessQuery agents;
@@ -38,7 +38,7 @@ class HarnessExecutionLookup implements ExecutionLookup {
         : runtime.findActiveExecution(executionId).flatMap(this::authorize);
   }
 
-  private Optional<Execution> authorize(ActiveExecution active) {
+  public Optional<Execution> authorize(ActiveExecution active) {
     var turn = active.turn();
     var actor = turn.actorId();
     var current = access.visiblePlacement(actor, ItemKind.SESSION, active.sessionId()).orElse(null);

@@ -1,6 +1,12 @@
 import type { TranslationKey } from '@/shared/i18n'
 
 export const modelFailureKindKeys: ReadonlyMap<string, TranslationKey> = new Map([
+  ['LOCAL_INPUT_UNANSWERED', 'ai.runtime.message.LOCAL_INPUT_UNANSWERED'],
+  ['LOCAL_INPUT_HANDLED', 'ai.runtime.message.LOCAL_INPUT_HANDLED'],
+  ['HISTORY_GAP', 'ai.runtime.message.HISTORY_GAP'],
+  ['LOCAL_PROTOCOL_ERROR', 'ai.runtime.message.LOCAL_PROTOCOL_ERROR'],
+  ['RUNTIME_EXITED', 'ai.runtime.message.RUNTIME_EXITED'],
+
   ['TRANSIENT', 'ai.runtime.message.modelFailureTransient'],
   ['CONTEXT_LIMIT', 'ai.runtime.message.modelFailureContextLimit'],
   ['REQUEST_BODY_LIMIT', 'ai.runtime.message.modelFailureRequestBodyLimit'],
@@ -13,3 +19,5 @@ export const modelFailureKindKeys: ReadonlyMap<string, TranslationKey> = new Map
   ['NO_AVAILABLE_MODEL', 'ai.runtime.message.modelFailureNoAvailableModel'],
   ['OUTBOUND_PROXY_CONFLICT', 'ai.runtime.message.modelFailureOutboundProxyConflict'],
 ])
+
+export const LOCAL_STEP_ERROR_CODES = ['LOCAL_INPUT_UNANSWERED', 'LOCAL_INPUT_HANDLED', 'HISTORY_GAP', 'LOCAL_PROTOCOL_ERROR', 'RUNTIME_EXITED'] as const

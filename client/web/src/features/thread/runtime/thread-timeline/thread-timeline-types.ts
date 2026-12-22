@@ -16,6 +16,7 @@ export type ToolAttachmentType = 'image' | 'audio' | 'video' | 'file'
 type MetaMessageKind = 'turn_usage'
 /** Durable Entry 的非对话审计事件；未知值也必须留在时间线中。 */
 type EntryEventKind =
+  | 'process_notice'
   | 'system'
   | 'root'
   | 'settings_change'
@@ -136,7 +137,8 @@ export interface TextDialogueMessage extends BaseDialogueMessage {
 /** Model attempt 失败审计：partial 与具体错误分离，避免把 partial 当成错误 raw text。 */
 export interface ModelAttemptFailureDialogueMessage extends BaseDialogueMessage {
   role: 'model_attempt_failure'
-  attempt: number
+  /** 本地步骤错误不对应任何模型请求，为 null。 */
+  attempt: number | null
   /** bigint-safe 的 canonical 非负十进制 sequence。 */
   sequence: string
   text: string

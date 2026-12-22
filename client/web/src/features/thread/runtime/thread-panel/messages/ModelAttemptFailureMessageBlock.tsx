@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ThinkingBlock } from '@/features/thread/runtime/thread-panel/messages/ThinkingBlock'
 import { retryCountdownSeconds } from '@/features/thread/runtime/thread-panel/messages/retry-countdown'
-import { modelFailureKindKeys } from '@/features/thread/runtime/thread-timeline/model-failure-summary'
+import { LOCAL_STEP_ERROR_CODES, modelFailureKindKeys } from '@/features/thread/runtime/thread-timeline/model-failure-summary'
 import type {
   ModelAttemptFailureDialogueMessage,
 } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
@@ -22,7 +22,6 @@ export function ModelAttemptFailureMessageBlock({
   const { t } = useI18n()
   const text = message.text
   const hasText = text.length > 0
-  const terminal = message.nextAttempt == null
   const liveRetry = message.generationId != null
   const retry = useRetryCountdown(liveRetry ? message.retryAt : null)
   const errorCode = message.errorCode.trim()
@@ -35,30 +34,36 @@ export function ModelAttemptFailureMessageBlock({
           <strong className="thread-attempt-failure-title">
             {t(kindKey ?? 'ai.runtime.message.modelRequestFailed')}
           </strong>
-          <span className="thread-attempt-failure-number">
-            {t('ai.runtime.message.attemptNumber', {
-              attempt: message.attempt,
-            })}
-          </span>
-          {!terminal ? (
+          {message.attempt == null ? null : (
+            <span className="thread-attempt-failure-number">
+              {t('ai.runtime.message.attemptNumber', { attempt: message.attempt })}
+            </span>
+          )}
+          {message.nextAttempt != null ? (
             <span className="thread-attempt-failure-retry">
               {!liveRetry
                 ? t('ai.runtime.message.retryScheduledHistory', {
-                    nextAttempt: message.nextAttempt ?? message.attempt + 1,
+                    nextAttempt: message.nextAttempt,
                   })
                 : retry.remainingSeconds > 0
                 ? t('ai.runtime.message.retryScheduled', {
-                    nextAttempt: message.nextAttempt ?? message.attempt + 1,
+                    nextAttempt: message.nextAttempt,
                     seconds: retry.remainingSeconds,
                   })
                 : t('ai.runtime.message.retryingNow', {
-                    nextAttempt: message.nextAttempt ?? message.attempt + 1,
+                    nextAttempt: message.nextAttempt,
                   })}
             </span>
           ) : null}
           {kindKey == null && errorCode ? <code>{errorCode}</code> : null}
         </div>
       </section>
+      {LOCAL_STEP_ERROR_CODES.some(code => code === errorCode) ? (
+        <details className="thread-attempt-error-details">
+          <summary>{t('ai.runtime.event.detail.errorCode')}</summary>
+          <pre>{errorCode}{'\n'}{message.errorMessage}</pre>
+        </details>
+      ) : null}
       <ThinkingBlock thinking={message.thinking} />
       {hasText ? (
         <section className="thread-block thread-block-assistant thread-assistant-shell">

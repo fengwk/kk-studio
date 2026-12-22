@@ -9,5 +9,7 @@ public enum ExecutionExitKind {
   /** 一次实际 transport invocation；必须关联本地 TOOL 或 DRIVER 代次。 */
   REMOTE,
   /** The Daemon-supervised process scope of a Local turn, independent of its Worker. */
-  LOCAL_TURN
+  LOCAL_TURN,
+  /** Daemon-supervised background shell invocation, independent of its Worker. */
+  JOB
 }
