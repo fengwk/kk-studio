@@ -363,9 +363,9 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
 
     switch (revocation) {
       case REMOVE_EDGE -> agents.updateAgent(
-          ownerId, parentAgent.getName(), builtinAgentUpdate(parentAgent.getVersion(), List.of()));
+          ownerId, parentAgent.getId(), builtinAgentUpdate(parentAgent.getVersion(), List.of()));
       case DELETE_PARENT -> agents.deleteAgent(
-          ownerId, parentAgent.getName(), parentAgent.getVersion());
+          ownerId, parentAgent.getId(), parentAgent.getVersion());
     }
 
     boolean stopParent = revocation == DelegationRevocation.DELETE_PARENT;
@@ -413,7 +413,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     if (revocation == DelegationRevocation.REMOVE_EDGE) {
       agents.updateAgent(
           ownerId,
-          parentAgent.getName(),
+          parentAgent.getId(),
           builtinAgentUpdate(parentAgent.getVersion() + 1, List.of(childAgent.getId())));
     }
     assertEquals(ThreadExecutionControl.STOPPED, threadState(childThreadId).executionControl());

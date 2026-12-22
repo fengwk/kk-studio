@@ -206,8 +206,13 @@ public class HarnessThreadService {
           visibility.requireThread(actor, threadId);
           var nodes = PublicExecutionTreeQuery.get(runtime, threadId);
           var threadIds = nodes.stream().map(node -> node.thread().id()).toList();
-          return HarnessRuntimeResponseMapper.toThreadTreeDtos(
-              nodes, treeActorQuery.currentActors(threadIds));
+          var result =
+              HarnessRuntimeResponseMapper.toThreadTreeDtos(
+                  nodes, treeActorQuery.currentActors(threadIds));
+          var names = treeActorQuery.agentEnvironmentNames(threadIds);
+          result.forEach(
+              dto -> dto.setAgentEnvironmentName(names.get(UUID.fromString(dto.getThreadId()))));
+          return result;
         });
   }
 
@@ -302,6 +307,12 @@ public class HarnessThreadService {
     if (snapshots.isEmpty()) {
       return List.of();
     }
+    var environmentNames =
+        treeActorQuery.agentEnvironmentNames(
+            snapshots.stream()
+                .map(captured -> captured.snapshot().thread().id())
+                .distinct()
+                .toList());
     Map<UUID, HarnessUsageCostDTO> usageCosts = new HashMap<>();
     for (var captured : snapshots) {
       var snapshot = captured.snapshot();
@@ -311,6 +322,8 @@ public class HarnessThreadService {
     List<HarnessThreadSnapshotDTO> responses = new ArrayList<>(snapshots.size());
     for (var captured : snapshots) {
       var dto = HarnessRuntimeResponseMapper.toSnapshotDto(captured.snapshot(), usageCosts);
+      applyAgentEnvironment(
+          dto.getThread(), environmentNames.get(captured.snapshot().thread().id()));
       dto.setLocalRuntimeCapabilities(captured.local());
       responses.add(dto);
     }
@@ -362,8 +375,11 @@ public class HarnessThreadService {
                         target.threadId(), actor.userId(), active.turnId(), active));
               });
     }
-    return HarnessRuntimeResponseMapper.toCompactResultDto(
-        result, readSnapshot(actor, result.thread().id(), null));
+    var dto =
+        HarnessRuntimeResponseMapper.toCompactResultDto(
+            result, readSnapshot(actor, result.thread().id(), null));
+    withAgentEnvironment(dto.getThread());
+    return dto;
   }
 
   private static HarnessManualCompactionDTO disabledCompaction(String reason) {
@@ -393,7 +409,8 @@ public class HarnessThreadService {
               turnIdentity(threadId, turnId),
               () -> runtime.setTurnYolo(threadId, turnId, actor.userId(), command.enabled()));
     }
-    return HarnessRuntimeResponseMapper.toThreadDto(readSnapshot(actor, updated.id(), null));
+    return withAgentEnvironment(
+        HarnessRuntimeResponseMapper.toThreadDto(readSnapshot(actor, updated.id(), null)));
   }
 
   /** 停止目标 Thread 与完整后代，并回读 Stop 后的权威快照。 */
@@ -405,8 +422,11 @@ public class HarnessThreadService {
               turnAuthorization.lockActiveForStop(actor.userId(), command.threadId(), target);
               return runtime.stopTurn(command);
             });
-    return HarnessRuntimeResponseMapper.toStopResultDto(
-        result, readSnapshot(actor, result.thread().id(), null));
+    var dto =
+        HarnessRuntimeResponseMapper.toStopResultDto(
+            result, readSnapshot(actor, result.thread().id(), null));
+    withAgentEnvironment(dto.getThread());
+    return dto;
   }
 
   private TurnIdentity turnIdentity(UUID threadId, UUID turnId) {
@@ -457,7 +477,19 @@ public class HarnessThreadService {
     Map<UUID, HarnessUsageCostDTO> usageCosts =
         usageCostProjectionService.project(snapshot.entrySlice(), snapshot.entryState());
     HarnessThreadSnapshotDTO dto = HarnessRuntimeResponseMapper.toSnapshotDto(snapshot, usageCosts);
+    withAgentEnvironment(dto.getThread());
     environmentWaitProjectionService.project(List.of(dto));
     return dto;
+  }
+
+  private HarnessThreadDTO withAgentEnvironment(HarnessThreadDTO dto) {
+    UUID id = UUID.fromString(dto.getThreadId());
+    applyAgentEnvironment(dto, treeActorQuery.agentEnvironmentNames(List.of(id)).get(id));
+    return dto;
+  }
+
+  private static void applyAgentEnvironment(HarnessThreadDTO dto, @Nullable String name) {
+    dto.setAgentEnvironmentName(name);
+    dto.getBranchSettings().setAgentEnvironmentName(name);
   }
 }

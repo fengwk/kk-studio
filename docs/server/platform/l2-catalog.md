@@ -21,7 +21,7 @@ erDiagram
 
 单模型和模型组都保存在 `MODEL` 中。只有单模型直接绑定 Provider，只有 Builtin Agent 需要默认模型。
 
-- **名称与引用。** 每个用户分别管理 Provider、Model 和 Agent，归一化名称在个人的同类资产中唯一，单模型与模型组共用名称。管理接口按名称寻址，库内用 ID 关联，复合外键限制关联双方属于同一用户。Model 改名不影响引用，Provider 与 Agent 名称创建后不可改。
+- **名称与引用。** 每个用户分别管理 Provider、Model 和 Agent，Provider 与 Model 的归一化名称在个人的同类资产中唯一，单模型与模型组共用名称；Agent 在同一用户的同一环境内名称唯一，内置 Agent 的空环境单独成组。Agent 的读取、修改与删除接口按 ID 寻址，Provider 与 Model 管理接口按名称寻址，库内用 ID 关联，复合外键限制关联双方属于同一用户。Model 改名不影响引用，Provider 与 Agent 名称创建后不可改。
 - **统一乐观锁与固定锁序**：所有修改与删除均校验 `expectedVersion`（CAS）。涉及多表的互斥写入固定遵循 **`Agent → Provider → 单 MODEL（UUID 升序）→ GROUP → 成员与冷却从属行`** 锁顺序，避免逆序等待。
 
 ## Provider、Model 与 Model Group
@@ -43,9 +43,11 @@ erDiagram
   - `builtin`：指定同所有者 `defaultModelId`（单模型或模型组），配置变体、系统提示词、工具列表、技能与同所有者子代理列表（禁止自环）。
   - `local`：无默认模型与系统提示词，绑定 `environmentId` 和该主机的 `runtime`，可配置模型、思考强度、`nativeAgent`（仅 `claude`）、`launchArgs` 和平台技能。该绑定存于 `agent.environment_id`，通过同所有者复合外键关联环境，不存入 `agent.config`。Builtin 的环境列为空，Local（含软删除行）的环境列必填。环境软删除后保留原绑定，直到所有者重新绑定；物理删除被引用环境会被拒绝。该绑定不授予环境使用权。
 - **技能选择**：两个驱动均保存有序名称，不保存安装路径和版本。按名称精确匹配，优先选用工作目录的同名技能；缺失项不注入，也不从配置移除。内置 Agent 需启用 `read`；本地 Agent 需支持追加系统提示词。
-- **导入和导出**：配置文件使用 `environmentName` 表示 Local 绑定，先导入环境再按名称解析为 ID。不导出宿主机程序和技能文件。绑定环境被删除时，导出返回 `AGENT_ENVIRONMENT_UNAVAILABLE`，需先重新绑定。
+- **子 Agent 引用**：关系表持久化 Agent ID，改名不会改变引用。一个父 Agent 内模型可见的子 Agent 名称必须唯一；本地子 Agent 的绑定必须与父执行环境一致。保存时校验可确定的冲突，执行委派时再次校验本地子 Agent 与父执行环境一致，失败返回 `LOCAL_ENVIRONMENT_MISMATCH`。冻结列表中的名称只供模型选择，目标身份使用冻结的 Agent ID。
+- **展示投影**：Agent 列表携带绑定环境的 ID、名称与在线状态；`lastModel` 可空且暂恒为 null，后续由本地投影的实际模型记录提供。线程的 Agent 名称保留历史快照，环境名称按冻结执行身份中的环境 ID（尚无执行身份时为空）批量读取，不按 Agent 名称反查。
+- **导入和导出**：配置文件使用 `environmentName` 表示 Local 绑定，先导入环境再按名称解析为 ID。本地 Agent 的选择、冲突检测和排序键是「环境名/Agent 名称」，内置 Agent 的键仍为名称。子 Agent 和插件的可移植引用中，内置 Agent 写名称，本地 Agent 写 `{name, environment}`，导入后解析为 ID。仅名称的引用优先匹配文档内的内置 Agent；文档内仅有一个同名本地定义时也可解析，多个同名本地定义必须明确环境。格式标识为 `kk-studio-user-config-v1`。不导出宿主机程序和技能文件。绑定环境被删除时，导出返回 `AGENT_ENVIRONMENT_UNAVAILABLE`，需先重新绑定。
 - **委派更新**：子代理按集合比较，仅插入新增的边、删除移除的边。集合不变时不写委派关系；只对移除的边发出 `AgentDelegationRemoved`。
-- **直接删除与外键软删降级**：删除接口（`DELETE /api/platform/agents/{name}?expectedVersion=`）按三步完成：
+- **直接删除与外键软删降级**：删除接口（`DELETE /api/platform/agents/{id}?expectedVersion=`）按三步完成：
   1. 若仍被其他活跃 Agent 引用为子代理，直接拒绝并返回 **`409 IN_USE`**；
   2. 在短事务内开启数据库 `SAVEPOINT` 尝试物理删除。若命中历史定时排期或会话的外键约束（`ON DELETE RESTRICT`），回滚保存点并自动降级为软删除：写入 `deleted_at`、清空 `default_model_id` 并删除其出向子代理边，绝不阻塞旧模型或原下属子代理的清理。
   3. 部分唯一索引（`where deleted_at is null`）立即释放同名名额，`AssetUnavailable(AGENT)` 的监听器在提交后清理共享、暂停排期并停止失权运行。

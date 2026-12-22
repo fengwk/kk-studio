@@ -268,7 +268,7 @@ describe('useAiConsoleResourceController', () => {
     await user.click(screen.getByRole('button', { name: 'submit' }))
     await waitFor(() => {
       expect(agentService.updateAgent).toHaveBeenCalledWith(
-        'default-assistant',
+        '00000000-0000-4000-8000-000000000010',
         expect.objectContaining({ description: 'updated agent', expectedVersion: '0' }),
       )
       expect(screen.getByTestId('modal-open')).toHaveTextContent('closed')
@@ -483,7 +483,7 @@ function ResourceControllerHarness() {
       <button type="button" onClick={() => controller.editorActions.createAgent()}>
         create-agent
       </button>
-      <button type="button" onClick={() => controller.editorActions.editAgent('default-assistant')}>
+      <button type="button" onClick={() => controller.editorActions.editAgent('00000000-0000-4000-8000-000000000010')}>
         open-agent
       </button>
       <form onSubmit={editor.onSubmit}>

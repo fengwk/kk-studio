@@ -54,14 +54,14 @@ public final class ConfigSyncGraph {
     }
     for (Agent agent : snapshot.agents()) {
       if (!agent.deleted()) {
-        edges.put(agentRef(agent), agentDependencies(agent, environmentNames));
+        edges.put(agentRef(agent, snapshot), agentDependencies(agent, environmentNames, snapshot));
       }
     }
     for (Environment env : snapshot.environments()) {
       edges.put(environmentRef(env), List.of());
     }
     for (PluginConfigurationRow plugin : snapshot.plugins()) {
-      edges.put(pluginRef(plugin), pluginDependencies(plugin, snapshot.agents()));
+      edges.put(pluginRef(plugin), pluginDependencies(plugin, snapshot));
     }
     return new Graph(edges);
   }
@@ -70,7 +70,7 @@ public final class ConfigSyncGraph {
     List<ConfigSyncRef> refs = new ArrayList<>();
     snapshot.providers().forEach(provider -> refs.add(providerRef(provider)));
     snapshot.models().forEach(model -> refs.add(ConfigSyncRefs.model(model.name())));
-    snapshot.agents().forEach(agent -> refs.add(agentRef(agent)));
+    snapshot.agents().forEach(agent -> refs.add(agentRef(agent, snapshot)));
     snapshot.environments().forEach(env -> refs.add(environmentRef(env)));
     snapshot.plugins().forEach(plugin -> refs.add(pluginRef(plugin)));
     return refs;
@@ -134,7 +134,8 @@ public final class ConfigSyncGraph {
     return List.copyOf(deps);
   }
 
-  private List<ConfigSyncRef> agentDependencies(Agent agent, Map<UUID, String> environmentNames) {
+  private List<ConfigSyncRef> agentDependencies(
+      Agent agent, Map<UUID, String> environmentNames, ConfigSyncSnapshot snapshot) {
     Set<ConfigSyncRef> deps = new LinkedHashSet<>();
     var model = BuiltinConfigSyncAdapter.model(agent.execution());
     if (model != null) {
@@ -146,24 +147,30 @@ public final class ConfigSyncGraph {
         deps.add(ConfigSyncRefs.ref(ConfigSyncKind.ENVIRONMENTS, environmentName));
       }
     }
-    for (String subagent : agent.subagentNames()) {
-      deps.add(ConfigSyncRefs.ref(ConfigSyncKind.AGENTS, subagent));
+    for (UUID subagent : agent.subagentIds()) {
+      Agent child =
+          snapshot.agents().stream().filter(a -> a.id().equals(subagent)).findFirst().orElse(null);
+      deps.add(
+          child == null
+              ? ConfigSyncRefs.ref(ConfigSyncKind.AGENTS, subagent.toString())
+              : agentRef(child, snapshot));
     }
     return List.copyOf(deps);
   }
 
   private List<ConfigSyncRef> pluginDependencies(
-      PluginConfigurationRow plugin, List<Agent> agents) {
+      PluginConfigurationRow plugin, ConfigSyncSnapshot snapshot) {
     Set<ConfigSyncRef> deps = new LinkedHashSet<>();
     for (UUID agentId :
         pluginAgentDependencies.declaredAgentIds(
             plugin.pluginId(), plugin.version(), plugin.valuesJson())) {
       Agent agent =
-          agents.stream()
+          snapshot.agents().stream()
               .filter(candidate -> agentId.equals(candidate.id()))
               .findFirst()
               .orElse(null);
-      String name = agent == null || agent.deleted() ? agentId.toString() : agent.name();
+      String name =
+          agent == null || agent.deleted() ? agentId.toString() : snapshot.agentKey(agent);
       deps.add(ConfigSyncRefs.ref(ConfigSyncKind.AGENTS, name));
     }
     return List.copyOf(deps);
@@ -173,8 +180,8 @@ public final class ConfigSyncGraph {
     return ConfigSyncRefs.ref(ConfigSyncKind.PROVIDERS, provider.name());
   }
 
-  private static ConfigSyncRef agentRef(Agent agent) {
-    return ConfigSyncRefs.ref(ConfigSyncKind.AGENTS, agent.name());
+  private static ConfigSyncRef agentRef(Agent agent, ConfigSyncSnapshot snapshot) {
+    return ConfigSyncRefs.ref(ConfigSyncKind.AGENTS, snapshot.agentKey(agent));
   }
 
   private static ConfigSyncRef environmentRef(Environment env) {

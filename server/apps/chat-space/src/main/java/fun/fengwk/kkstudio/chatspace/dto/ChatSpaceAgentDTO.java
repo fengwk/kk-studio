@@ -12,4 +12,7 @@ public record ChatSpaceAgentDTO(
     @Nullable String description,
     String driver,
     @Nullable String runtime,
-    @Nullable UUID environmentId) {}
+    @Nullable UUID environmentId,
+    @Nullable String environmentName,
+    @Nullable Boolean environmentReady,
+    @Nullable String lastModel) {}

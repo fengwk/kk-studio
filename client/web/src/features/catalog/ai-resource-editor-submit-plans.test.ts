@@ -51,6 +51,7 @@ describe('ai-resource-editor-submit-plans', () => {
       {
         kind: 'agent',
         mode: 'edit',
+        id: 'assistant-id',
         name: 'assistant',
         expectedVersion: '8',
       },
@@ -68,7 +69,7 @@ describe('ai-resource-editor-submit-plans', () => {
     expect(plan).toMatchObject({
       kind: 'agent',
       mode: 'edit',
-      name: 'assistant',
+      id: 'assistant-id',
       data: {
         expectedVersion: '8',
         description: 'updated description',

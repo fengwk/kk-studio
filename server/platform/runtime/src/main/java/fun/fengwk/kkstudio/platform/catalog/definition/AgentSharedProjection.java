@@ -10,6 +10,8 @@ public record AgentSharedProjection(
     String description,
     String driver,
     UUID environmentId,
-    String runtime) {
+    String runtime,
+    String environmentName,
+    Boolean environmentReady) {
   public record Key(UUID ownerId, UUID id) {}
 }

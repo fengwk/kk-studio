@@ -8,6 +8,7 @@ import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentNameReference;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
@@ -18,13 +19,13 @@ import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
-import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 
 import java.net.URI;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -76,9 +77,10 @@ public final class ConfigSyncExporter {
       environmentNames.put(env.getId(), env.getName());
     }
     List<Object> agents = new ArrayList<>();
-    for (Agent agent : snapshot.agents()) {
-      if (selected.contains(ConfigSyncRefs.ref(ConfigSyncKind.AGENTS, agent.name()))) {
-        agents.add(exportAgent(agent, environmentNames));
+    for (Agent agent :
+        snapshot.agents().stream().sorted(Comparator.comparing(snapshot::agentKey)).toList()) {
+      if (selected.contains(ConfigSyncRefs.ref(ConfigSyncKind.AGENTS, snapshot.agentKey(agent)))) {
+        agents.add(exportAgent(agent, environmentNames, snapshot));
       }
     }
     putIfNotEmpty(document, ConfigSyncKind.AGENTS, agents);
@@ -94,7 +96,7 @@ public final class ConfigSyncExporter {
     List<Object> plugins = new ArrayList<>();
     for (PluginConfigurationRow plugin : snapshot.plugins()) {
       if (selected.contains(ConfigSyncRefs.ref(ConfigSyncKind.PLUGINS, plugin.pluginId()))) {
-        plugins.add(exportPlugin(plugin, snapshot.agents()));
+        plugins.add(exportPlugin(plugin, snapshot.agents(), environmentNames));
       }
     }
     putIfNotEmpty(document, ConfigSyncKind.PLUGINS, plugins);
@@ -107,17 +109,19 @@ public final class ConfigSyncExporter {
    *
    * <p>秘密、受保护 instanceId 与凭据状态都不属于普通值，绝不进入文件。
    */
-  private Map<String, Object> exportPlugin(PluginConfigurationRow plugin, List<Agent> agents) {
+  private Map<String, Object> exportPlugin(
+      PluginConfigurationRow plugin, List<Agent> agents, Map<UUID, String> environmentNames) {
     Map<String, Object> map = new LinkedHashMap<>();
     map.put("pluginId", plugin.pluginId());
     String portableValues =
         pluginAgentDependencies.exportPortableValues(
-            plugin.pluginId(), plugin.version(), plugin.valuesJson(), agents);
+            plugin.pluginId(), plugin.version(), plugin.valuesJson(), agents, environmentNames);
     Plugin installed = pluginRegistry.find(plugin.pluginId()).orElseThrow();
     Set<URI> destinations;
     try {
       destinations =
-          installed.outboundDestinations(new PluginConfig(plugin.version(), portableValues));
+          installed.outboundDestinations(
+              PluginAgentDependencies.portableInspectionConfig(plugin.version(), portableValues));
     } catch (IllegalArgumentException error) {
       throw DomainException.validation(
           "config_sync", "plugins entry is invalid: " + plugin.pluginId());
@@ -166,7 +170,8 @@ public final class ConfigSyncExporter {
     return map;
   }
 
-  private Map<String, Object> exportAgent(Agent agent, Map<UUID, String> environmentNames) {
+  private Map<String, Object> exportAgent(
+      Agent agent, Map<UUID, String> environmentNames, ConfigSyncSnapshot snapshot) {
     Map<String, Object> map = new LinkedHashMap<>();
     map.put("name", agent.name());
     putIfNotNull(map, "description", agent.description());
@@ -185,7 +190,17 @@ public final class ConfigSyncExporter {
       putIfNotNull(map, "systemPrompt", agent.systemPrompt());
       map.put("tools", agent.tools());
       map.put("skills", agent.skills());
-      map.put("subagents", agent.subagentNames());
+      map.put(
+          "subagents",
+          agent.subagentIds().stream()
+              .map(
+                  id ->
+                      snapshot.agents().stream()
+                          .filter(a -> a.id().equals(id))
+                          .findFirst()
+                          .orElseThrow())
+              .map(a -> AgentNameReference.fromKey(snapshot.agentKey(a)).portableValue())
+              .toList());
     } else if ("local".equals(agent.driver())) {
       String environmentName = environmentNames.get(agent.environmentId());
       if (environmentName == null) {

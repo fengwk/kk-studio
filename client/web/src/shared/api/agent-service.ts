@@ -65,6 +65,9 @@ export const agentService = {
   refreshModelCatalog: (): Promise<ModelCatalogPageDTO> =>
     request('POST /api/platform/model-catalog/refresh', {}),
 
+  getAgent: (id: string, signal?: AbortSignal): Promise<AgentDTO> =>
+    request('GET /api/platform/agents/{id}', { path: { id } }, { signal }),
+
   listAgents: (signal?: AbortSignal): Promise<AgentDTO[]> =>
     request('GET /api/platform/agents', {}, { signal }),
 
@@ -74,12 +77,12 @@ export const agentService = {
   createAgent: (data: AgentCreateDTO): Promise<AgentDTO> =>
     request('POST /api/platform/agents', { body: data }),
 
-  updateAgent: (name: string, data: AgentUpdateDTO): Promise<AgentDTO> =>
-    request('PUT /api/platform/agents/{name}', { path: { name }, body: data }),
+  updateAgent: (id: string, data: AgentUpdateDTO): Promise<AgentDTO> =>
+    request('PUT /api/platform/agents/{id}', { path: { id }, body: data }),
 
-  deleteAgent: (name: string, expectedVersion: string): Promise<void> =>
-    request('DELETE /api/platform/agents/{name}', {
-      path: { name },
+  deleteAgent: (id: string, expectedVersion: string): Promise<void> =>
+    request('DELETE /api/platform/agents/{id}', {
+      path: { id },
       query: { expectedVersion },
     }),
 }

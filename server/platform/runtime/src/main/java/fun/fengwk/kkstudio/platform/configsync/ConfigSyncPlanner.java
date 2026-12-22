@@ -177,7 +177,7 @@ public final class ConfigSyncPlanner {
     for (String agent :
         pluginAgentDependencies.declaredPortableAgentNames(
             spec.pluginId(), version, spec.valuesJson())) {
-      if (!agentPool.contains(agent)) {
+      if (!agentPool.contains(ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, agent))) {
         return "missing agent: " + agent;
       }
     }

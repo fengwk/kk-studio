@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { formatAgentLabel } from '@/shared/lib/agent-label'
 import { Share2 } from 'lucide-react'
 import { AgentSpaceSharingDialog } from './AgentSpaceSharingDialog'
 import { Button } from '@/shared/ui/controls/Button'
@@ -41,6 +42,7 @@ export function AgentResourceCard({
   const model = models.find((item) => item.id === agent.defaultModelId)
   const environmentId = agent.driver === 'local' ? agent.environmentId ?? null : null
   const environment = environmentId ? environments.find((item) => item.id === environmentId) : undefined
+  const label = formatAgentLabel(agent.name, environment?.name)
   const rows: ResourceCardRow[] = [
     [t('ai.catalog.form.agentDriver'), agent.driver],
     [t('ai.catalog.card.effectiveModel'), formatEffectiveModel(model, agent.defaultModelId ?? '', agent.variant ?? null)],
@@ -65,17 +67,17 @@ export function AgentResourceCard({
   return <>
     <ResourceCardLayout
       icon="agent"
-      title={agent.name}
-      subtitle={agent.description || agent.systemPrompt || agent.name}
+      title={label}
+      subtitle={agent.description || agent.systemPrompt || label}
       rows={rows}
       extraAction={<Button variant="secondary" size="compact"
-        aria-label={t('chatSpace.agentSharingTitle', { name: agent.name })} onClick={() => setSharing(true)}>
+        aria-label={t('chatSpace.agentSharingTitle', { name: label })} onClick={() => setSharing(true)}>
         <Share2 aria-hidden="true" />{t('chatSpace.agentSharing')}
       </Button>}
       onEdit={onEdit}
       onDelete={onDelete}
       deletePending={deletePending}
     />
-    {sharing && <AgentSpaceSharingDialog agent={agent} onClose={() => setSharing(false)} />}
+    {sharing && <AgentSpaceSharingDialog agent={agent} environmentName={environment?.name} onClose={() => setSharing(false)} />}
   </>
 }

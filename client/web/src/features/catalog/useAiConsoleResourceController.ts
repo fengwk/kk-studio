@@ -93,7 +93,7 @@ export function useAiConsoleResourceController(
       return
     }
     if (plan.mode === 'edit') {
-      mutations.updateAgent(plan.name, plan.data)
+      mutations.updateAgent(plan.id, plan.data)
     } else {
       mutations.createAgent(plan.data)
     }
@@ -160,7 +160,7 @@ export function useAiConsoleResourceController(
         onConfirm: () => mutations.deleteAgent(name, expectedVersion),
       },
     } as const
-    deleteConfirmState.requestDelete({ ...actions[kind], name })
+    deleteConfirmState.requestDelete({ ...actions[kind], name: kind === 'agent' ? agents.find(a => a.id === name)?.name ?? name : name })
   }
 
   return {

@@ -561,7 +561,14 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
     var transaction = new TransactionTemplate(transactionManager);
     transaction.executeWithoutResult(
         status -> {
-          agents.deleteAgent(actorUserId, AGENT, agentVersion);
+          agents.deleteAgent(
+              actorUserId,
+              agents.listAgents(actorUserId).stream()
+                  .filter(a -> a.getName().equals(AGENT))
+                  .findFirst()
+                  .orElseThrow()
+                  .getId(),
+              agentVersion);
           // Agent archive writes only the agent row; downstream listeners run after commit.
           assertEquals(
               ThreadExecutionControl.RUNNABLE,
@@ -590,7 +597,14 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
             Integer.class,
             configuredAgentId));
 
-    agents.deleteAgent(actorUserId, AGENT, agentVersion);
+    agents.deleteAgent(
+        actorUserId,
+        agents.listAgents(actorUserId).stream()
+            .filter(a -> a.getName().equals(AGENT))
+            .findFirst()
+            .orElseThrow()
+            .getId(),
+        agentVersion);
     awaitRevocation(taskId, nodeId);
 
     assertEquals(
@@ -641,7 +655,14 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
     long version =
         jdbc.queryForObject(
             "select version from agent where id = ?", Long.class, configuredAgentId);
-    agents.deleteAgent(actorUserId, AGENT, version);
+    agents.deleteAgent(
+        actorUserId,
+        agents.listAgents(actorUserId).stream()
+            .filter(a -> a.getName().equals(AGENT))
+            .findFirst()
+            .orElseThrow()
+            .getId(),
+        version);
     awaitRevocation(taskId, nodeId);
 
     var stopped = runtime.getThreadSnapshot(taskId);

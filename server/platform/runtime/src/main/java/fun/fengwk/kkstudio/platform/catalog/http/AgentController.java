@@ -20,6 +20,7 @@ import fun.fengwk.kkstudio.platform.catalog.dto.AgentDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO;
 
 import java.util.List;
+import java.util.UUID;
 
 /** Owner-scoped Agent catalog HTTP contract. */
 @AllArgsConstructor
@@ -39,20 +40,25 @@ public class AgentController {
     return agentService.createAgent(principal.userId(), createDTO);
   }
 
-  @PutMapping("/{name}")
-  public AgentDTO updateAgent(
-      StudioPrincipal principal,
-      @PathVariable("name") String name,
-      @RequestBody AgentUpdateDTO updateDTO) {
-    return agentService.updateAgent(principal.userId(), name, updateDTO);
+  @GetMapping("/{id}")
+  public AgentDTO getAgent(StudioPrincipal principal, @PathVariable("id") UUID id) {
+    return agentService.getAgent(principal.userId(), id);
   }
 
-  @DeleteMapping("/{name}")
+  @PutMapping("/{id}")
+  public AgentDTO updateAgent(
+      StudioPrincipal principal,
+      @PathVariable("id") UUID id,
+      @RequestBody AgentUpdateDTO updateDTO) {
+    return agentService.updateAgent(principal.userId(), id, updateDTO);
+  }
+
+  @DeleteMapping("/{id}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void deleteAgent(
       StudioPrincipal principal,
-      @PathVariable("name") String name,
+      @PathVariable("id") UUID id,
       @RequestParam("expectedVersion") long expectedVersion) {
-    agentService.deleteAgent(principal.userId(), name, expectedVersion);
+    agentService.deleteAgent(principal.userId(), id, expectedVersion);
   }
 }

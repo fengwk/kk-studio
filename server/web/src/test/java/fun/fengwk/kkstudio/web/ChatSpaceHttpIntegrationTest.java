@@ -602,7 +602,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     String agentName =
         jdbc.queryForObject("select name from agent where id=?", String.class, agentId);
     mvc.perform(
-            delete("/api/platform/agents/" + agentName)
+            delete("/api/platform/agents/" + agentId)
                 .cookie(alice)
                 .header("Origin", ORIGIN)
                 .param("expectedVersion", "0"))

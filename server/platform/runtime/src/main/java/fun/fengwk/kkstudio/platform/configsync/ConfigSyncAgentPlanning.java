@@ -28,37 +28,42 @@ final class ConfigSyncAgentPlanning {
       RuntimeToolCatalog toolCatalog,
       List<ConfigSyncSkipped> skipped,
       List<ConfigSyncRef> imported) {
-    Set<String> skippedAgents = ConfigSyncSkippedNames.of(skipped, ConfigSyncKind.AGENTS);
+    Set<String> skippedAgents = new LinkedHashSet<>();
+    ConfigSyncSkippedNames.of(skipped, ConfigSyncKind.AGENTS)
+        .forEach(key -> skippedAgents.add(ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, key)));
     Set<String> agentPool = new LinkedHashSet<>();
     for (var agent : snapshot.agents()) {
-      if (!agent.deleted() && !skippedAgents.contains(agent.name())) {
-        agentPool.add(agent.name());
+      if (!agent.deleted()
+          && !skippedAgents.contains(
+              ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, snapshot.agentKey(agent)))) {
+        agentPool.add(ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, snapshot.agentKey(agent)));
       }
     }
-    candidates.forEach(spec -> agentPool.add(spec.name()));
+    candidates.forEach(
+        spec -> agentPool.add(ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, spec.key())));
     AgentDependencies dependencies =
         new AgentDependencies(availableModelKeys, availableEnvironmentNames, toolCatalog);
     boolean agentPoolChanged = true;
     while (agentPoolChanged) {
       agentPoolChanged = false;
       for (AgentSpec spec : candidates) {
-        if (agentPool.contains(spec.name())
+        if (agentPool.contains(ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, spec.key()))
             && dependencies.unsatisfiedReason(agentPool, spec) != null) {
-          agentPool.remove(spec.name());
+          agentPool.remove(ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, spec.key()));
           agentPoolChanged = true;
         }
       }
     }
     List<AgentSpec> agents = new ArrayList<>();
     for (AgentSpec spec : candidates) {
-      if (agentPool.contains(spec.name())) {
+      if (agentPool.contains(ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, spec.key()))) {
         agents.add(spec);
-        imported.add(ConfigSyncRefs.ref(ConfigSyncKind.AGENTS, spec.name()));
+        imported.add(ConfigSyncRefs.ref(ConfigSyncKind.AGENTS, spec.key()));
       } else {
         skipped.add(
             new ConfigSyncSkipped(
                 ConfigSyncKind.AGENTS,
-                spec.name(),
+                spec.key(),
                 dependencies.unsatisfiedReason(agentPool, spec)));
       }
     }
@@ -81,11 +86,11 @@ final class ConfigSyncAgentPlanning {
           BuiltinConfigSyncAdapter.variantIssue(selection, model.kind(), model.config());
       if (issue == VariantIssue.GROUP_VARIANT) {
         throw DomainException.validation(
-            RESOURCE, "agent references a model group with variant: " + spec.name());
+            RESOURCE, "agent references a model group with variant: " + spec.key());
       }
       if (issue == VariantIssue.UNKNOWN_VARIANT) {
         throw DomainException.validation(
-            RESOURCE, "agent references unknown model variant: " + spec.name());
+            RESOURCE, "agent references unknown model variant: " + spec.key());
       }
     }
   }
@@ -108,7 +113,7 @@ final class ConfigSyncAgentPlanning {
         }
       }
       for (String subagent : spec.subagentNames()) {
-        if (!agentPool.contains(subagent)) {
+        if (!agentPool.contains(ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, subagent))) {
           return "missing subagent: " + subagent;
         }
       }
