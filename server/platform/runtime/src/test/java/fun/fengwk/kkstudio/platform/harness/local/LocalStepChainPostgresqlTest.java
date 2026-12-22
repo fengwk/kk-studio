@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.local;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -8,6 +9,8 @@ import static org.mockito.Mockito.*;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.history.*;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
@@ -361,6 +364,109 @@ class LocalStepChainPostgresqlTest {
           throw new AssertionError(exception);
         }
       }
+    }
+  }
+
+  @Test
+  void steerReceiptsNeverMaterializeOrApplyInputsEvenIfInputWasAlreadyApplied() {
+    for (boolean applied : List.of(false, true)) {
+      var store = resetStore();
+      var environment = EnvironmentId.of(UUID.randomUUID());
+      seedEnvironment(environment.value());
+      UUID runId = UUID.randomUUID();
+      var seed = seedLocalTurn(store, environment, runId);
+      UUID node = UUID.randomUUID();
+      var route = new Route(environment.value(), UUID.randomUUID(), UUID.randomUUID());
+      connectEnvironment(environment, node, route.instance(), route.generation());
+      var preparation = mock(PostgresqlLocalTurnJournal.Preparation.class);
+      var journal =
+          new PostgresqlLocalTurnJournal(
+              store,
+              node,
+              ignored -> {},
+              preparation,
+              () -> new DriverRegistry(new FakeAgentDriver("local")));
+      store.transaction(
+          tx -> {
+            tx.threads().lock(seed.threadId()).orElseThrow();
+            tx.work().request(new WorkTarget(LocalTurnWorker.TYPE, runId), environment);
+            return null;
+          });
+      ClaimedWork claim =
+          store.transaction(
+              tx ->
+                  tx.work()
+                      .claimNext(
+                          LocalTurnWorker.TYPE, UUID.randomUUID(), Duration.ofMinutes(2), node)
+                      .orElseThrow());
+      final UUID[] head = new UUID[1];
+      store.transaction(
+          tx -> {
+            var thread = tx.threads().lock(seed.threadId()).orElseThrow();
+            head[0] = thread.headEntryId();
+            var run = privateStore(tx).find(runId).orElseThrow();
+            tx.commands()
+                .insert(
+                    List.of(
+                        new ThreadCommand(
+                            thread.id(),
+                            1,
+                            new UserMessageCommandPayload(
+                                ((MessagePayload) userMessagePayload()).message()),
+                            UUID.randomUUID(),
+                            "0".repeat(64),
+                            null,
+                            null,
+                            null,
+                            tx.now())));
+            tx.commands().loadQueued(thread.id());
+            if (applied) {
+              tx.commands()
+                  .update(
+                      List.of(
+                          tx.commands()
+                              .find(thread.id(), 1)
+                              .orElseThrow()
+                              .markApplied(run.startEntryId())));
+            }
+            privateStore(tx).lock(runId).orElseThrow();
+            privateStore(tx).authorize(runId, route.instance(), route.generation());
+            var data = (ObjectNode) HarnessJson.STRICT_DECIMAL.readTree(run.journal());
+            data.put("pendingSteer", "steer:1");
+            privateStore(tx).journal(runId, data.toString());
+            return null;
+          });
+      assertTrue(
+          journal.recordSteer(
+              claim,
+              route,
+              new LocalTurnWorker.Steer(1, "steer:1", null, false),
+              new Snapshot(
+                  State.RUNNING,
+                  History.COMPLETE,
+                  "e",
+                  0,
+                  0,
+                  "",
+                  "{\"kind\":\"accepted\"}",
+                  "",
+                  null,
+                  false,
+                  NoStart.UNSPECIFIED)));
+      store.transaction(
+          tx -> {
+            assertEquals(head[0], tx.threads().find(seed.threadId()).orElseThrow().headEntryId());
+            var command = tx.commands().find(seed.threadId(), 1).orElseThrow();
+            assertEquals(applied, command.appliedEntryId() != null);
+            assertEquals(
+                "DELIVERED",
+                HarnessJson.STRICT_DECIMAL
+                    .readTree(privateStore(tx).find(runId).orElseThrow().journal())
+                    .path("steerReceipts")
+                    .path("steer:1")
+                    .asString());
+            return null;
+          });
     }
   }
 

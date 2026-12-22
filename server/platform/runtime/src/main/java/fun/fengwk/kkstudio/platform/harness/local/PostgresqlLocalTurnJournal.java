@@ -43,7 +43,6 @@ import fun.fengwk.kkstudio.harness.local.LocalTurnStore.Turn;
 import fun.fengwk.kkstudio.harness.local.LocalTurnWorker;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
-import fun.fengwk.kkstudio.harness.runtime.DriverCommits;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.spi.RealtimeEventSink;
@@ -455,12 +454,9 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
         route,
         work -> {
           if (work.stopped()
-              || work.queued.isEmpty()
-              || work.queued.getFirst().sequence() != steer.sequence()
               || !steer.requestId().equals(work.data.path("pendingSteer").asString())) {
             return false;
           }
-          var command = work.queued.getFirst();
           var receipt =
               reply.receipt().isEmpty()
                   ? null
@@ -488,26 +484,6 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                   delivered ? "DELIVERED" : queued ? "QUEUED" : "DELIVERY_UNKNOWN");
           if (unsupported) {
             work.data.withObjectProperty("sessionCapabilities").put("steer", false);
-          }
-          if (!queued) {
-            // Uncertain delivery must not turn into a second prompt. Only a positive receipt
-            // adds a user message to the shared history; the command and receipt track uncertainty.
-            work.tx.commands().update(List.of(command.markApplied(work.turn.startEntryId())));
-          }
-          if (delivered) {
-            var message = (UserMessageCommandPayload) command.payload();
-            var writer = DriverCommits.of(work.tx, LocalAgentDriver.ID, work.thread.id());
-            UUID entry = writer.nextId();
-            writer.insertEntry(
-                new Entry(
-                    entry,
-                    work.turn.sessionId(),
-                    work.thread.headEntryId(),
-                    new MessagePayload(message.message(), null, null),
-                    writer.now()));
-            work.tx.threads().update(work.thread.advanceHead(entry, writer.now()));
-          } else if (!queued || unsupported) {
-            work.tx.threads().update(work.thread.touchVersion(work.tx.now()));
           }
           work.save();
           return delivered || queued;
@@ -869,12 +845,16 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
       if (queued.isEmpty() || stopped() || turn.endEntryId() != null) {
         return null;
       }
-      var first = queued.getFirst();
-      return first.payload() instanceof UserMessageCommandPayload message
-              && identity().turnId().equals(message.appendToTurnId())
-              && !data.path("steerReceipts").has("steer:" + first.sequence())
-          ? first
-          : null;
+      for (var command : queued) {
+        if (data.path("steerReceipts").has("steer:" + command.sequence())) {
+          continue;
+        }
+        return command.payload() instanceof UserMessageCommandPayload message
+                && identity().turnId().equals(message.appendToTurnId())
+            ? command
+            : null;
+      }
+      return null;
     }
 
     boolean pendingSteer(ThreadCommand command) {
