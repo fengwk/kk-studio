@@ -413,6 +413,20 @@ public class HarnessThreadService {
         HarnessRuntimeResponseMapper.toThreadDto(readSnapshot(actor, updated.id(), null)));
   }
 
+  public void cancelJob(StudioPrincipal actor, UUID threadId, String jobId, UUID turnId) {
+    visibility.requireThread(actor, threadId);
+    UUID invocation;
+    try {
+      invocation = UUID.fromString(jobId);
+      if (!invocation.toString().equalsIgnoreCase(jobId)) {
+        throw HarnessVisibility.notFound();
+      }
+    } catch (IllegalArgumentException invalid) {
+      throw HarnessVisibility.notFound();
+    }
+    runtime.cancelJob(threadId, invocation, actor.userId(), turnId);
+  }
+
   /** 停止目标 Thread 与完整后代，并回读 Stop 后的权威快照。 */
   public HarnessThreadStopResultDTO stop(StudioPrincipal actor, TurnStopCommand command) {
     TurnIdentity target = turnIdentity(command.threadId(), command.turnId());
