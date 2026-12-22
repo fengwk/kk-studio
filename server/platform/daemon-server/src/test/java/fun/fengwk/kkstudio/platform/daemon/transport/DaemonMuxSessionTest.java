@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxException;
@@ -136,12 +137,12 @@ class DaemonMuxSessionTest {
           select(
               capabilities,
               catalog(
-                  descriptor("file", 2),
-                  descriptor("fs.read", 2),
-                  descriptor("exec", 2 + 1),
-                  descriptor("mcp", 4),
+                  descriptor("file", version("file")),
+                  descriptor("fs.read", version("fs.read")),
+                  descriptor("exec", version("exec") + 1),
+                  descriptor("mcp", version("mcp")),
                   descriptor("unknown", 1),
-                  descriptor("ide", 2).toBuilder().setRuntimeBuild("other").build())));
+                  descriptor("ide", version("ide")).toBuilder().setRuntimeBuild("other").build())));
       assertFalse(sessions.applied.isDone());
       assertRefused(connection.peer.open("relay", 1, EMPTY), "stream unavailable");
       apply(capabilities);
@@ -412,6 +413,14 @@ class DaemonMuxSessionTest {
     assertEquals("capabilities", stream.name());
     assertArrayEquals(EMPTY, stream.parameters());
     stream.acknowledge(EMPTY);
+  }
+
+  /** 随构建打包的能力版本清单；能力升级时测试跟随，不写死版本号。 */
+  private static int version(String name) throws IOException {
+    try (var manifest =
+        DaemonMuxCapabilities.class.getResourceAsStream("/capability-versions.json")) {
+      return JsonMapper.shared().readTree(manifest).path(name).path("version").asInt();
+    }
   }
 
   private static CapabilityDescriptor descriptor(String name, int version) {
