@@ -74,9 +74,9 @@ Daemon 的启动等待为 60 秒，只持续到首个 `session`；启动请求�
 
 日志保留窗口为 24 小时，存活运行不参与过期清理；按已有授权对账时，已持久化的记录优先于授权年龄判断。事件体的短时背压只影响记录交付，不是进程空闲时限。
 
-### Local Agent v5 帧与控制
+### Local Agent 帧与控制
 
-控制协议版本为 10，`local-agent` 能力版本为 5。协议中的 `run_id` 标识一次本地进程运行，不是 relay 执行身份中的 `turn_id`。
+控制协议版本为 1，`local-agent` 能力版本为 1。协议中的 `run_id` 标识一次本地进程运行，不是 relay 执行身份中的 `turn_id`。
 
 bridge 输出帧支持 `session`、`text`、`thinking`、`tool`、`step`、`job`、`input`、`waiting`、`resumed`、`compaction`、`question` 和 `ended`。`session` 必须是第一帧且不能重复；同一流的 epoch 固定，序号从 1 连续递增。未知类型被拒绝。Daemon 验证帧封装后将完整 JSON 写入日志并交付订阅者，不重建业务字段。
 

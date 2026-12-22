@@ -108,7 +108,7 @@ class DaemonMuxSessionTest {
         new ByteArrayInputStream(
             "{\"codeServerVersion\":\"4.0-kk.test\"}".getBytes(StandardCharsets.UTF_8));
     String expected = ManagedRuntimeManifest.readCodeServerBuild(manifest);
-    int ideVersion = 2;
+    int ideVersion = version("ide");
     assertTrue(DaemonMuxCapabilities.matches(ideVersion, "ide", "4.0-kk.test", expected));
     assertFalse(DaemonMuxCapabilities.matches(ideVersion, "ide", "4.0-kk.other", expected));
     assertFalse(DaemonMuxCapabilities.matches(ideVersion, "ide", "4.0-kk.test", null));
@@ -200,7 +200,7 @@ class DaemonMuxSessionTest {
 
   @ParameterizedTest
   @ValueSource(
-      strings = {"version", "previous-version", "scope", "uuid", "protobuf", "admission", "retry"})
+      strings = {"version", "other-version", "scope", "uuid", "protobuf", "admission", "retry"})
   void rejectsRegistrationWithoutOpeningAControlSession(String reason) throws Exception {
     // Malformed/mismatched registration must not reach admission; explicit denial also has no ACK.
     var sessions = new Sessions();
@@ -208,8 +208,11 @@ class DaemonMuxSessionTest {
     byte[] auth =
         switch (reason) {
           case "version" -> register.setProtocolVersion(0).build().toByteArray();
-            // A v2.0.0 Daemon must fail before acquiring a lease, not later at SETTINGS.
-          case "previous-version" -> register.setProtocolVersion(6).build().toByteArray();
+            // A Daemon with a different protocol version must fail before acquiring a lease.
+          case "other-version" -> register
+              .setProtocolVersion(ControlProtocolCodec.PROTOCOL_VERSION + 1)
+              .build()
+              .toByteArray();
           case "scope" -> register
               .setEnvironmentId(UUID.randomUUID().toString())
               .build()
@@ -356,7 +359,8 @@ class DaemonMuxSessionTest {
           case "duplicate", "blank", "zero" -> {
             var invalid =
                 switch (mode) {
-                  case "duplicate" -> catalog(descriptor("file", 2), descriptor("file", 2));
+                  case "duplicate" -> catalog(
+                      descriptor("file", version("file")), descriptor("file", version("file")));
                   case "blank" -> catalog(descriptor("", 1));
                   default -> catalog(descriptor("file", 0));
                 };
@@ -369,12 +373,16 @@ class DaemonMuxSessionTest {
             assertEquals(Set.of(), await(sessions.applied));
           }
           case "not-applied" -> {
-            assertEquals(List.of("file"), select(capabilities, catalog(descriptor("file", 2))));
+            assertEquals(
+                List.of("file"),
+                select(capabilities, catalog(descriptor("file", version("file")))));
             write(capabilities, catalog());
             assertThrows(IOException.class, () -> capabilities.input().read());
           }
           case "wrong-family" -> {
-            assertEquals(List.of("file"), select(capabilities, catalog(descriptor("file", 2))));
+            assertEquals(
+                List.of("file"),
+                select(capabilities, catalog(descriptor("file", version("file")))));
             apply(capabilities);
             await(sessions.applied);
             capabilities.output().write(ControlProtocolCodec.encodeFrame(correlatedError()));

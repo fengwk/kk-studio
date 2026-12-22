@@ -1,6 +1,6 @@
 {
   "agent.context": {
-    "version": 4,
+    "version": 1,
     "files": {
       "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/agent.context.output.json": "e69a38db9ad88c94641641452f0caa70df49a80a4617190600b9fc77086f9801",
       "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/agent.context.schema.json": "95986fea885967d6b685a6201ed17ca247028197e121f3fcf811f798599b88c7",
@@ -8,84 +8,84 @@
     }
   },
   "exec": {
-    "version": 2,
+    "version": 1,
     "files": {
       "server/platform/daemon-server/src/main/protocol/exec.proto": "7ef899c860b5dc94f303cf78ddb0234060c8d8d94100ba79885b9d31eb4974fa",
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"
     }
   },
   "file": {
-    "version": 2,
+    "version": 1,
     "files": {
       "server/platform/daemon-server/src/main/protocol/file.proto": "489929006e4c9dbecb1475db5bd6cab8032191eba49f324e7741475f5489c091",
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"
     }
   },
   "fs.edit": {
-    "version": 3,
+    "version": 1,
     "files": {
       "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/fs.edit.schema.json": "40a97a3118fefe2bf963434fd5a129748743c2f3085a99ee4cf30767c3f6c18c",
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"
     }
   },
   "fs.edit.preview": {
-    "version": 3,
+    "version": 1,
     "files": {
       "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/fs.edit.preview.schema.json": "40a97a3118fefe2bf963434fd5a129748743c2f3085a99ee4cf30767c3f6c18c",
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"
     }
   },
   "fs.find-files": {
-    "version": 3,
+    "version": 1,
     "files": {
       "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/fs.find-files.schema.json": "1762f34940023a38ec349a6979daaf4b1e299aaadd8845865f7e01bb5cd9f9f1",
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"
     }
   },
   "fs.grep": {
-    "version": 3,
+    "version": 1,
     "files": {
       "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/fs.grep.schema.json": "c34d2663422b0a67594dd19ee86ac2c908bce012d15a9ba1d8d11607bfac9af8",
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"
     }
   },
   "fs.read": {
-    "version": 3,
+    "version": 1,
     "files": {
       "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/fs.read.schema.json": "2f553f1e98f6daa63777eda9982baf784147b1ea2a475412a128b2c932356e4e",
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"
     }
   },
   "fs.write": {
-    "version": 3,
+    "version": 1,
     "files": {
       "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/fs.write.schema.json": "73852a26527765e16e2f9510a2a681916cd8630adb2b8feab54d1583dd8552a6",
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"
     }
   },
   "fs.write.preview": {
-    "version": 3,
+    "version": 1,
     "files": {
       "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/fs.write.preview.schema.json": "632c1741fcb1b091f805b343907752e4a985a9dd554e6a1216ed3f16b02915a0",
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"
     }
   },
   "host.directories": {
-    "version": 2,
+    "version": 1,
     "files": {
       "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/host.directories.schema.json": "b6d5c8bf86f33650943a577d126f178866454b32970e0ef528cdda3fbcb4cfe4",
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"
     }
   },
   "ide": {
-    "version": 2,
+    "version": 1,
     "files": {
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c",
       "server/platform/daemon-server/src/main/protocol/ide.proto": "9673fe1de69b1baece9b09b69e22dd23e18b2b7a3a757352585f774f506e9e7e"
     }
   },
   "local-agent": {
-    "version": 6,
+    "version": 1,
     "files": {
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c",
       "server/platform/daemon-server/src/main/protocol/host_configuration.proto": "f1b81124e0b40738fdc3ccc90f493409fc114f5d412acb3500cedff91a656b36",
@@ -93,7 +93,7 @@
     }
   },
   "lsp": {
-    "version": 4,
+    "version": 1,
     "files": {
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c",
       "server/platform/daemon-server/src/main/protocol/host_configuration.proto": "f1b81124e0b40738fdc3ccc90f493409fc114f5d412acb3500cedff91a656b36",
@@ -101,28 +101,28 @@
     }
   },
   "lsp.goto-definition": {
-    "version": 3,
+    "version": 1,
     "files": {
       "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/lsp.goto-definition.schema.json": "c82cf27de87868171976b28291b6825b9d85c49b23f4dfa6b60b1ac7428a49e2",
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"
     }
   },
   "lsp.java-decompile": {
-    "version": 3,
+    "version": 1,
     "files": {
       "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/lsp.java-decompile.schema.json": "5d4ca2e911a26c6204ee07cf0cd92dd61b40f5f3efa8f5c3fec92382a9a9e97c",
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"
     }
   },
   "lsp.workspace-symbols": {
-    "version": 3,
+    "version": 1,
     "files": {
       "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/lsp.workspace-symbols.schema.json": "fcd3e7a4c941a928954880948cd330236c38fdfadbe7eaecbb88149b1f85ada2",
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"
     }
   },
   "mcp": {
-    "version": 4,
+    "version": 1,
     "files": {
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c",
       "server/platform/daemon-server/src/main/protocol/host_configuration.proto": "f1b81124e0b40738fdc3ccc90f493409fc114f5d412acb3500cedff91a656b36",
@@ -130,7 +130,7 @@
     }
   },
   "process.exec": {
-    "version": 3,
+    "version": 1,
     "files": {
       "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/process.exec.schema.json": "a65d52d6657823aa317b82832958e7b32213757edfba4e9396fe6bf967ee271c",
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"

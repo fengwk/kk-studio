@@ -14,12 +14,18 @@ const MANIFEST = 'server/platform/daemon-server/src/main/protocol/capability-ver
 const GO_COPY = 'environment/internal/capability/capability-versions.json'
 const PROTOCOL_DIR = 'server/platform/daemon-server/src/main/protocol'
 const SOURCE = `${PROTOCOL_DIR}/file.proto`
+const PROTOCOL_CODEC = 'server/platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/protocol/ControlProtocolCodec.java'
 const REQUIRED_PROTOS = ['host.proto', 'host_configuration.proto', 'exec.proto', 'file.proto', 'ide.proto', 'local_agent.proto', 'lsp.proto', 'mcp.proto']
 const SCHEMA_IDS = [
   'agent.context', 'fs.edit', 'fs.edit.preview', 'fs.find-files', 'fs.grep', 'fs.read',
   'fs.write', 'fs.write.preview', 'host.directories', 'lsp.goto-definition',
   'lsp.java-decompile', 'lsp.workspace-symbols', 'process.exec',
 ]
+
+function writeProtocolVersion(root, version) {
+  mkdirSync(path.dirname(path.join(root, PROTOCOL_CODEC)), { recursive: true })
+  writeFileSync(path.join(root, PROTOCOL_CODEC), `public final class ControlProtocolCodec {\n  public static final int PROTOCOL_VERSION = ${version};\n}\n`)
+}
 
 function fixture(body) {
   const root = mkdtempSync(path.join(tmpdir(), 'kk-capability-versions-'))
@@ -35,6 +41,7 @@ function fixture(body) {
   }
   const outputSchema = 'server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/agent.context.output.json'
   writeFileSync(path.join(root, outputSchema), '{"title":"agent.context output"}\n')
+  writeProtocolVersion(root, 10)
   try {
     body(root)
   } finally {
@@ -181,6 +188,66 @@ test('test intent: bumping affected version allows refresh and check to pass', (
     const check = run(root, '--check', baseline)
     assert.equal(check.status, 0, check.stderr)
     assert.equal(readFileSync(path.join(root, GO_COPY), 'utf8'), readFileSync(manifestPath, 'utf8'))
+  })
+})
+
+test('test intent: restarting protocol numbering resets the baseline and allows capability version one', () => {
+  fixture((root) => {
+    refresh(root)
+    const manifestPath = path.join(root, MANIFEST)
+    const copyPath = path.join(root, GO_COPY)
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+    for (const entry of Object.values(manifest)) {
+      entry.version = 3
+    }
+    const serialized = `${JSON.stringify(manifest, null, 2)}\n`
+    writeFileSync(manifestPath, serialized)
+    writeFileSync(copyPath, serialized)
+    const baseRef = commitSnapshot(root, 'base with protocol 10')
+    writeProtocolVersion(root, 1)
+    writeFileSync(path.join(root, SOURCE), 'syntax = "proto3"; // changed\n')
+    const reset = JSON.parse(readFileSync(manifestPath, 'utf8'))
+    for (const entry of Object.values(reset)) {
+      entry.version = 1
+    }
+    writeFileSync(manifestPath, `${JSON.stringify(reset, null, 2)}\n`)
+    refresh(root, baseRef)
+    const check = run(root, '--check', baseRef)
+    assert.equal(check.status, 0, check.stderr)
+    const written = JSON.parse(readFileSync(manifestPath, 'utf8'))
+    assert.ok(Object.values(written).every((entry) => entry.version === 1))
+  })
+})
+
+test('test intent: unchanged protocol still rejects version decrease and unbumped digests', () => {
+  fixture((root) => {
+    refresh(root)
+    const manifestPath = path.join(root, MANIFEST)
+    const copyPath = path.join(root, GO_COPY)
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+    for (const entry of Object.values(manifest)) {
+      entry.version = 2
+    }
+    const serialized = `${JSON.stringify(manifest, null, 2)}\n`
+    writeFileSync(manifestPath, serialized)
+    writeFileSync(copyPath, serialized)
+    const baseRef = commitSnapshot(root, 'base with protocol 10')
+    const lowered = JSON.parse(readFileSync(manifestPath, 'utf8'))
+    for (const entry of Object.values(lowered)) {
+      entry.version = 1
+    }
+    writeFileSync(manifestPath, `${JSON.stringify(lowered, null, 2)}\n`)
+    const decrease = run(root, '--write', baseRef)
+    assert.notEqual(decrease.status, 0)
+    assert.match(decrease.stderr, /version must not decrease/)
+    for (const entry of Object.values(lowered)) {
+      entry.version = 2
+    }
+    writeFileSync(manifestPath, `${JSON.stringify(lowered, null, 2)}\n`)
+    writeFileSync(path.join(root, SOURCE), 'syntax = "proto3"; // changed\n')
+    const unbumped = run(root, '--check', baseRef)
+    assert.notEqual(unbumped.status, 0)
+    assert.match(unbumped.stderr, /digest changed without a version bump/)
   })
 })
 
