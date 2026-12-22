@@ -389,8 +389,7 @@ class LocalTurnWorkerTest {
   }
 
   private static Event terminal(long cursor) {
-    return new Event(
-        TURN_ID, EPOCH, cursor, EventKind.TERMINAL, "{\"type\":\"turn_ended\"}", false);
+    return new Event(TURN_ID, EPOCH, cursor, EventKind.TERMINAL, "{\"type\":\"ended\"}", false);
   }
 
   private static Event exit(long cursor) {

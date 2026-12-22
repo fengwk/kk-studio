@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.common.schema.SchemaJsonCodec;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
@@ -120,6 +121,74 @@ class ModelRequestMaterializerTest {
       new BranchSettings("agent", BuiltinExecution.of(ModelSelection.model("model", "v1")));
   private static final ModelRequestMaterializer MATERIALIZER = new ModelRequestMaterializer();
   private static final ModelRequestSpecJsonCodec CODEC = new ModelRequestSpecJsonCodec();
+
+  @Test
+  void localCloudLocalBaselinesDoNotLeakIntoCloudRequestsIncludingBranchHistory() {
+    var local = new BranchSettings("local", new ExecutionSelection("local", "{}"));
+    for (boolean branch : List.of(false, true)) {
+      List<Entry> entries = new ArrayList<>();
+      entries.add(entry(1, 0, new RootPayload(local)));
+      entries.add(
+          entry(
+              2,
+              1,
+              new SystemPayload(
+                  Map.of("platform", "PRIVATE_LOCAL_PLATFORM", "4-skills", "PRIVATE_LOCAL_SKILLS"),
+                  List.of(),
+                  List.of(),
+                  true)));
+      entries.add(entry(3, 2, new TurnStartPayload(TurnStartReason.INPUT, local, OWNER)));
+      entries.add(entry(4, 3, user("local question")));
+      entries.add(entry(5, 4, assistant("local answer")));
+      entries.add(
+          entry(6, 5, new TurnEndPayload(id(3), TurnEndOutcome.COMPLETED, false, null, null)));
+      long head = 6;
+      if (branch) {
+        entries.add(entry(7, head, ForkPayload.branch(id(6))));
+        head = 7;
+      }
+      entries.add(
+          entry(
+              8,
+              head,
+              new SystemPayload(Map.of("agent", "CLOUD_ROLE"), List.of(), List.of(), true)));
+      entries.add(entry(9, 8, resolvedStart(TurnStartReason.INPUT, null)));
+      entries.add(entry(10, 9, user("cloud question")));
+      var cloudPath = new EntryPath(entries);
+      assertTrue(cloudPath.systemContext("local").isEmpty());
+      var request =
+          MATERIALIZER.materialize(
+              cloudPath,
+              spec(
+                  ProviderType.OPENAI,
+                  descriptor(),
+                  variant(),
+                  1024,
+                  "CLOUD_ROLE",
+                  List.of(),
+                  List.of()));
+      assertEquals("CLOUD_ROLE", request.systemInstruction());
+      String snapshot = request.systemInstruction() + request.messages();
+      assertFalse(snapshot.contains("PRIVATE_LOCAL_PLATFORM"));
+      assertFalse(snapshot.contains("PRIVATE_LOCAL_SKILLS"));
+      assertTrue(snapshot.contains("local answer"));
+      entries.add(entry(11, 10, assistant("cloud answer")));
+      entries.add(
+          entry(12, 11, new TurnEndPayload(id(9), TurnEndOutcome.COMPLETED, false, null, null)));
+      entries.add(
+          entry(
+              13,
+              12,
+              new SystemPayload(
+                  Map.of("platform", "NEW_LOCAL_PLATFORM"), List.of(), List.of(), true)));
+      entries.add(entry(14, 13, new TurnStartPayload(TurnStartReason.INPUT, local, OWNER)));
+      var localPath = new EntryPath(entries);
+      assertTrue(localPath.systemContext("builtin").isEmpty());
+      assertEquals(
+          Map.of("platform", "NEW_LOCAL_PLATFORM"),
+          localPath.systemContext("local").orElseThrow().sections());
+    }
+  }
 
   /** 成员切换使用各自冻结的留存档位及实际 Session 身份，之后变更配置来源不影响快照。 */
   @Test

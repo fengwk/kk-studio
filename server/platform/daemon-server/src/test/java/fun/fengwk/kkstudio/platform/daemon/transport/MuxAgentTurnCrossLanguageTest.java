@@ -349,16 +349,16 @@ class MuxAgentTurnCrossLanguageTest {
                   AgentTurnEvent event = subscription.readEvent();
                   if (event.hasTerminal()) {
                     JsonNode json = new JsonMapper().readTree(event.getTerminal().getEventJson());
-                    assertEquals("turn_ended", json.path("type").asString());
+                    assertEquals("ended", json.path("type").asString());
                     terminal = true;
                   } else if (event.hasExit()) {
-                    assertTrue(terminal, "turn_ended must precede independent exit");
+                    assertTrue(terminal, "ended must precede independent exit");
                     assertTrue(event.getExit().getConfirmed());
                     exited = true;
                   }
                   subscription.acknowledge(event.getCursor());
                 }
-                assertTrue(terminal, "Go fixture did not emit turn_ended");
+                assertTrue(terminal, "Go fixture did not emit ended");
                 assertTrue(
                     peer.waitFor(10, TimeUnit.SECONDS), "Go fixture did not exit after ACKs");
               }

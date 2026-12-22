@@ -9,5 +9,5 @@ local_turn_result {
   stream_epoch: "fixture-epoch"
   acked_cursor: 40
   last_cursor: 41
-  terminal { event_json: '{"type":"turn_ended"}' }
+  terminal { event_json: '{"type":"ended"}' }
 }
