@@ -9,7 +9,6 @@ import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.ThreadTreeNode;
-import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
@@ -18,6 +17,7 @@ import fun.fengwk.kkstudio.harness.api.generation.FailureProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
@@ -39,6 +39,7 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessBranchSettingsDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessCancelledInputDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessExecutionExitDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessGenerationFailureDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessJobDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessManualCompactionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessSessionEntryDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessStoppedThreadReceiptDTO;
@@ -309,8 +310,7 @@ public final class HarnessRuntimeResponseMapper {
             entry -> toEntryDto(entry, usageCosts.get(entry.id()))));
     dto.setQueuedCommands(
         mapAll(snapshot.queuedCommands(), HarnessRuntimeResponseMapper::toCommandDto));
-    var turn =
-        TurnIdentity.active(snapshot.thread(), snapshot.entryState(), snapshot.queuedCommands());
+    var turn = snapshot.activeIdentity();
     if (turn != null) {
       dto.setActiveTurnId(turn.turnId().toString());
       dto.setCurrentActorId(turn.actorId().toString());
@@ -323,6 +323,7 @@ public final class HarnessRuntimeResponseMapper {
     dto.setGenerationFailures(
         mapAll(
             snapshot.generationFailures(), failure -> toGenerationFailureDto(failure, generation)));
+    dto.setJobs(mapAll(snapshot.jobs(), HarnessRuntimeResponseMapper::toJobDto));
     dto.setStopReceipts(toStopReceiptDtos(snapshot.stopReceipts()));
     dto.setUnconfirmedExecutions(
         mapAll(snapshot.unconfirmedExecutions(), HarnessRuntimeResponseMapper::toExecutionExitDto));
@@ -477,6 +478,25 @@ public final class HarnessRuntimeResponseMapper {
     dto.setCancelledCommandCount(receipt.cancelledCommandCount());
     dto.setCancelledInputs(
         mapAll(receipt.cancelledInputs(), HarnessRuntimeResponseMapper::toCancelledInputDto));
+    return dto;
+  }
+
+  private static HarnessJobDTO toJobDto(JobView job) {
+    var dto = new HarnessJobDTO();
+    dto.setJobId(job.jobId());
+    dto.setKind(job.kind());
+    dto.setStatus(job.status());
+    dto.setTitle(job.title());
+    dto.setToolCallId(job.toolCallId());
+    dto.setAgent(job.agent());
+    dto.setModel(job.model());
+    dto.setActivity(job.activity());
+    dto.setTurns(job.turns());
+    dto.setToolCalls(job.toolCalls());
+    dto.setStartedAt(job.startedAt());
+    dto.setDeadlineAt(job.deadlineAt());
+    dto.setStoppable(job.stoppable());
+    dto.setChildThreadId(job.childThreadId() == null ? null : job.childThreadId().toString());
     return dto;
   }
 }

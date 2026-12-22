@@ -48,6 +48,7 @@ import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.OutboundProxyConflictException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -74,6 +75,20 @@ class VisibleHistoryTest {
     assertEquals("old-tool", visible.path("removedTools").get(0).asText());
     assertFalse(visible.path("baseline").asBoolean());
     assertFalse(visible.toString().contains("秘密"));
+  }
+
+  @Test
+  void systemProjectionPublishesToolNamesWithoutTheirDefinitions() {
+    var tool =
+        new ProviderToolDefinition(
+            "private_tool",
+            "秘密说明",
+            "{\"type\":\"object\",\"properties\":{},\"required\":[],\"additionalProperties\":false}");
+    var visible =
+        VisibleHistory.publicPayload(
+            new SystemPayload(Map.of("1-role", "角色"), List.of(tool), List.of(), true));
+    assertEquals("[{\"name\":\"private_tool\"}]", visible.path("addedTools").toString());
+    assertEquals("[]", visible.path("addedHostedTools").toString());
   }
 
   @Test

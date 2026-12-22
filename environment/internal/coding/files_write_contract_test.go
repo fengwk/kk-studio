@@ -1,3 +1,4 @@
+// Contract source: pi-base docs/tools/write.md; src/write-core.ts (KK additionally refuses symlinks and no-op writes).
 package coding
 
 import (
@@ -288,5 +289,28 @@ func TestWriteGBKTextThatIsValidUTF8RoundTrips(t *testing.T) {
 	third := "<?xml version=\"1.0\" encoding=\"GBK\"?>\n<name>茅3</name>\n"
 	if data := mustRead(t, path); !bytes.Equal(data, declaredBytes(t, "GBK", third)) {
 		t.Fatalf("bytes=%x want=%x", data, declaredBytes(t, "GBK", third))
+	}
+}
+
+// Source: pi-base docs/tools/write.md and edit.md, file-change queue semantics.
+// Independent calls observe prior success; a later rejection does not roll it back.
+func TestWriteThenEditCallsUseCommittedContent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sequence.txt")
+	created := invokeCoding(t, Provider{}, "fs.write", map[string]any{"path": path, "content": "alpha\r\n"}, nil)
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.Error || created.Contents[0].Text != "Created "+resolved+" successfully." {
+		t.Fatalf("create=%#v", created)
+	}
+	edited := invokeCoding(t, Provider{}, "fs.edit", editArgs(path, replace("alpha\n", "beta\n")), nil)
+	if edited.Error || edited.Contents[0].Text != "Edited successfully.\nReplacements: 1" || string(mustRead(t, path)) != "beta\r\n" {
+		t.Fatalf("edit=%#v", edited)
+	}
+	unchanged := invokeCoding(t, Provider{}, "fs.edit", editArgs(path, replace("beta", "beta")), nil)
+	want := "No changes to apply: the edits would not change the file." + editRejectedTail
+	if !unchanged.Error || unchanged.Contents[0].Text != want || string(mustRead(t, path)) != "beta\r\n" {
+		t.Fatalf("no-op=%#v", unchanged)
 	}
 }

@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.ThreadLifecycleCoordinator;
 import fun.fengwk.kkstudio.harness.runtime.ThreadTreeLocks;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.history.FinalAnswerEntry;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
@@ -288,7 +289,10 @@ public final class ExecutionExitLedger {
    * THREAD Work，无 Join 则不安排任何推进；STOPPED Thread 递归结算已收敛祖先。重复 ACK 不触碰任何状态。
    */
   public static void advanceAfterConfirmation(
-      HarnessStore.Transaction tx, UUID threadId, Confirmation confirmation) {
+      HarnessStore.Transaction tx,
+      UUID threadId,
+      Confirmation confirmation,
+      DriverRegistry drivers) {
     Objects.requireNonNull(tx, "tx");
     Objects.requireNonNull(confirmation, "confirmation");
     if (!confirmation.changed()) {
@@ -301,7 +305,7 @@ public final class ExecutionExitLedger {
     ThreadState observed = thread.touchVersion(tx.now());
     tx.threads().update(observed);
     if (thread.executionControl() == ThreadExecutionControl.RUNNABLE) {
-      if (settleClosedTurn(tx, observed)) {
+      if (settleClosedTurn(tx, observed, drivers)) {
         return;
       }
       if (hasActionableIncompleteJoin(tx, observed.id())
@@ -310,7 +314,7 @@ public final class ExecutionExitLedger {
       }
       return;
     }
-    settleStoppedAncestors(tx, threadId);
+    settleStoppedAncestors(tx, threadId, drivers);
   }
 
   private static boolean releasesLocalOperationBarrier(
@@ -342,7 +346,8 @@ public final class ExecutionExitLedger {
    * 普通终态已经物化、只因未确认执行挡住 Join 时，在最后一次确认的同一事务内补结算。边界只取本 Thread 当前路径上属于自己的最近终态，允许其后追加
    * SETTINGS/NOTIFICATION 等尾部控制 Entry；不借用其它 Thread 的历史。
    */
-  private static boolean settleClosedTurn(HarnessStore.Transaction tx, ThreadState thread) {
+  private static boolean settleClosedTurn(
+      HarnessStore.Transaction tx, ThreadState thread, DriverRegistry drivers) {
     if (tx.joins().loadIncomplete(thread.id()).isEmpty()) {
       return false;
     }
@@ -375,11 +380,12 @@ public final class ExecutionExitLedger {
     UUID finalAnswerEntryId =
         FinalAnswerEntry.resolve(end.outcome(), end.continueModel(), precedingEntry);
     ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
-        tx, thread, terminal.id(), finalAnswerEntryId, tx.now(), false);
+        tx, thread, terminal.id(), finalAnswerEntryId, tx.now(), false, drivers);
     return true;
   }
 
-  private static void settleStoppedAncestors(HarnessStore.Transaction tx, UUID threadId) {
+  private static void settleStoppedAncestors(
+      HarnessStore.Transaction tx, UUID threadId, DriverRegistry drivers) {
     Objects.requireNonNull(tx, "tx");
     Objects.requireNonNull(threadId, "threadId");
     for (UUID ancestorId : tx.threads().findAncestorChain(threadId)) {
@@ -400,7 +406,7 @@ public final class ExecutionExitLedger {
         return;
       }
       ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
-          tx, thread, receipt.stoppedTurnEndEntryId(), null, tx.now(), true);
+          tx, thread, receipt.stoppedTurnEndEntryId(), null, tx.now(), true, drivers);
     }
   }
 }

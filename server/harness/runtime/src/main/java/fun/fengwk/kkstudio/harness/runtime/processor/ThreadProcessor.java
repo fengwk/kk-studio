@@ -142,7 +142,7 @@ public final class ThreadProcessor {
     this.threadContextProbe = new ThreadContextProbe(driverRegistry);
     this.coordinator = new ThreadLifecycleCoordinator();
     this.compactionGate = new CompactionGate(config.compactionProvider());
-    this.ownerTurnSettlement = new OwnerTurnSettlement();
+    this.ownerTurnSettlement = new OwnerTurnSettlement(driverRegistry);
   }
 
   /**
@@ -220,6 +220,8 @@ public final class ThreadProcessor {
     }
     // A queued append can retain its wake after the logical end. The managed Local scope
     // and its remote children each need independent exit evidence before collecting it.
+    // 保留此物理退出围栏：逻辑 TURN_END 后 liveExecution 已为空，活动判据只能给出 EXIT_PENDING，
+    // 不能区分应在此等待的 LOCAL_TURN/REMOTE 与不阻止普通输入的其它退出事实。
     if (openTurn.isEmpty()
         && tx.exits().loadUnconfirmed(thread.id()).stream()
             .anyMatch(
@@ -442,7 +444,7 @@ public final class ThreadProcessor {
       }
       if (terminal) {
         ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
-            tx, advancedThread, head, finalAnswerEntryId, now, false);
+            tx, advancedThread, head, finalAnswerEntryId, now, false, driverRegistry);
       }
     }
     // final fence 最后执行：损失抛内部信号，整事务回滚，绝无带 mutation 的 LOST 提交。

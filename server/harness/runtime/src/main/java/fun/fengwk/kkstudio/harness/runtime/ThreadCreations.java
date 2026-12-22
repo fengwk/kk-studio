@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
@@ -93,7 +94,8 @@ final class ThreadCreations {
       SpawnRequest request,
       String creationRequestHash,
       AcceptancePreflight preflight,
-      boolean userRequestedCompaction) {
+      boolean userRequestedCompaction,
+      DriverRegistry driverRegistry) {
     SpawnRequest.SameSessionBranch branch = request.sameSessionBranch();
     ThreadState parent =
         tx.threads()
@@ -103,7 +105,8 @@ final class ThreadCreations {
       throw new IllegalArgumentException("COMPACTION threads cannot spawn children");
     }
     if (parent.executionControl().isStopped()
-        && !(userRequestedCompaction && AcceptCommandsValidation.resumeConverged(tx, parent))) {
+        && !(userRequestedCompaction
+            && ExecutionActivity.read(tx, parent, driverRegistry).converged())) {
       throw new IllegalArgumentException("join parent is stopped");
     }
     if (!parent.sessionId().equals(request.sessionId())) {

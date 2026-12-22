@@ -1,8 +1,19 @@
-import { render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render as renderBare, screen } from '@testing-library/react'
+import type { ReactElement, ReactNode } from 'react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { AgentsPanel, ModelsPanel, ProvidersPanel } from '@/features/catalog/AiConsolePanels'
 import type { ModelConfigDTO, ModelDTO } from '@/shared/api/generated/contracts'
+
+function render(ui: ReactElement) {
+  const client = new QueryClient()
+  return renderBare(ui, {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  })
+}
 
 const baseConfig: ModelConfigDTO = {
   limit: { context: 128000, output: 8192 },

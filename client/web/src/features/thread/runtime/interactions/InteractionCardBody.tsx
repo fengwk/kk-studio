@@ -41,7 +41,7 @@ export function InteractionCardBody({
         threadId={item.threadId}
         argumentsJson={item.argumentsJson}
         localQuestion={{
-          turnId: item.turnId,
+          runId: item.runId,
           questionId: item.questionId,
           answerStatus: item.answerStatus,
           answerRequestId: item.answerRequestId ?? null,

@@ -1,3 +1,5 @@
+import type { JobStatus } from '@/shared/api/generated/contracts'
+import { LOCALIZED_TOOL_VERBS } from '@/shared/i18n/tool-verbs'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { act, renderHook } from '@testing-library/react'
@@ -104,8 +106,11 @@ describe('i18n catalog locale alignment', () => {
 })
 
 // 有限值分别来自表单字段、协议枚举和界面状态；不得用前缀通配保留未使用文案。
+const jobStatuses = ['RUNNING', 'STOPPING', 'COMPLETED', 'FAILED', 'TIMED_OUT', 'CANCELLED', 'UNKNOWN'] as const satisfies readonly JobStatus[]
 const dynamicKeys = new Set([
   ...Object.values(SYSTEM_SECTION_LABELS).map(value => `ai.context.${value}`),
+  ...jobStatuses.map(value => `ai.runtime.job.status.${value}`),
+  ...LOCALIZED_TOOL_VERBS.map(value => `ai.runtime.tool.verb.${value}`),
   ...["basics", "limits", "pricing", "execution", "prompt", "capabilities"].map(value => `ai.catalog.section.${value}`),
   ...["1", "2", "3", "4", "5", "6", "7"].map(value => `ai.catalog.form.weekday.${value}`),
   ...["pricingOverlapTokens", "pricingDuplicateTier", "pricingOverlapTime"].map(value => `ai.catalog.form.${value}`),
@@ -122,7 +127,6 @@ const dynamicKeys = new Set([
   ...["ide", "file", "exec", "localAgent", "available", "unavailable", "unknown"].map(value => `environment.capability.${value}`),
   ...["COMPLETED", "FAILED", "STOPPED", "CANCELLED"].map(value => `ai.runtime.agentTree.outcome.${value}`),
   ...["preparing", "queued", "running", "succeeded", "failed", "cancelled", "unknown"].map(value => `ai.runtime.tool.${value}`),
-  ...["running", "completed", "failed", "cancelled"].map(value => `ai.runtime.tool.task.${value}`),
   ...["one", "other"].map(value => `ai.runtime.mutation.lossyDecode.write.${value}`),
   ...["one", "other"].map(value => `ai.runtime.mutation.lossyDecode.edit.${value}`),
   ...["failed", "tooLarge", "unsupported"].map(value => `ai.resource.openInIde.${value}`),

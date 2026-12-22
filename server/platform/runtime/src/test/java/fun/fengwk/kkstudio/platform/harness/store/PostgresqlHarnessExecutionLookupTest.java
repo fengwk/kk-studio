@@ -56,6 +56,7 @@ import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -115,7 +116,8 @@ class PostgresqlHarnessExecutionLookupTest {
     store = PostgresqlHarnessStoreFixture.resetAndCreate();
     PostgresqlHarnessStoreFixture.seedEnvironment(
         UUID.fromString("11111111-1111-1111-1111-111111111111"));
-    runtime = new HarnessRuntime(store, new DriverRegistry(), () -> null);
+    runtime =
+        new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
   }
 
   @Test
@@ -355,7 +357,11 @@ class PostgresqlHarnessExecutionLookupTest {
             store.afterCommit(action);
           }
         };
-    var ledger = new PostgresqlEnvOperationLedger(cachingStore, jdbc);
+    var ledger =
+        new PostgresqlEnvOperationLedger(
+            cachingStore,
+            jdbc,
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
 
     assertFalse(ledger.register(registration));
     assertTrue(ledger.find(operationId).isEmpty());
@@ -386,7 +392,8 @@ class PostgresqlHarnessExecutionLookupTest {
     store = PostgresqlHarnessStoreFixture.resetAndCreate();
     PostgresqlHarnessStoreFixture.seedEnvironment(
         UUID.fromString("11111111-1111-1111-1111-111111111111"));
-    runtime = new HarnessRuntime(store, new DriverRegistry(), () -> null);
+    runtime =
+        new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
     Seed stopped = seedRunningShell();
     store.transaction(
         tx -> {
@@ -489,7 +496,7 @@ class PostgresqlHarnessExecutionLookupTest {
     var processor =
         new ThreadProcessor(
             store,
-            new DriverRegistry(),
+            new DriverRegistry(new FakeAgentDriver("builtin")),
             new ThreadProcessorConfig(() -> Duration.ofSeconds(1), () -> null));
     processor.process(claim);
     assertTrue(store.readSnapshot(tx -> tx.work().find(wake)).isEmpty());
@@ -766,7 +773,14 @@ class PostgresqlHarnessExecutionLookupTest {
     var route = new PostgresqlEnvOperationLedger.Route(environment, instance, generation);
     var daemon =
         new Daemon(environment, instance, generation, RelayTypes.encodePublicKey(new byte[32]));
-    return new TargetFixture(new PostgresqlEnvOperationLedger(store, jdbc), route, daemon, node);
+    return new TargetFixture(
+        new PostgresqlEnvOperationLedger(
+            store,
+            jdbc,
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin"))),
+        route,
+        daemon,
+        node);
   }
 
   private static EnvOperationReceipt execReceipt(EnvOperationKey key, ExecOutcome.State state) {
@@ -794,7 +808,7 @@ class PostgresqlHarnessExecutionLookupTest {
           var settings = StoreTestSupport.branchSettings();
           var identity =
               new TurnIdentity(
-                  turn,
+                  tx.nextId(),
                   tx.nextId(),
                   new TurnIdentity.AgentSnapshot(
                       tx.nextId(), tx.nextId(), "v1", "local", settings, "{}"),

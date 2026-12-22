@@ -1,4 +1,5 @@
 import type { HarnessActorThreadDTO, InteractionDTO } from '@/shared/api/generated/contracts'
+import { isAcceptingExecutionInput } from './thread-execution-status'
 import { interactionIdentity } from './interactions'
 
 const key = (userId: string) => `kk-studio:notifications:${userId}`
@@ -38,7 +39,7 @@ export function newExecutionNotifications(
     } else {
       next.set(thread.threadId, {
         lastKnownEndEntryId: before?.lastKnownEndEntryId ?? null,
-        ownRunObserved: before?.ownRunObserved === true || (thread.status === 'RUNNING' && thread.currentActorId === userId),
+        ownRunObserved: before?.ownRunObserved === true || (isAcceptingExecutionInput(thread.status) && thread.currentActorId === userId),
       })
     }
   }

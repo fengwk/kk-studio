@@ -13,12 +13,10 @@ import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seed
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedThreadAt;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedToolBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.setWaitingApproval;
-import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.settings;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.turnEndEntry;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.turnStartEntry;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessageCommand;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessageEntry;
-import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessagePayload;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -31,15 +29,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
-import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
-import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
-import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
-import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
@@ -51,15 +41,8 @@ import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathTestMetrics;
 import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
-import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
-import fun.fengwk.kkstudio.harness.api.job.JobKind;
-import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
-import fun.fengwk.kkstudio.harness.api.job.JobStatus;
-import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadLiveState;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -200,164 +183,6 @@ class ThreadSnapshotTest {
   }
 
   @Test
-  void setOnlyQueuedCommandsDoNotMakeThreadRunning() {
-    // 测试意图：SET_* 控制命令不创建模型任务义务，也不构成 turn 需求，在 RUNNABLE 下快照状态仍为 IDLE。
-    HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    ThreadCommand setCommand =
-        new ThreadCommand(
-            baseline.threadId(),
-            1L,
-            new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")),
-            TestIds.id(1),
-            "0".repeat(64),
-            null,
-            null,
-            null,
-            T5);
-    ThreadSnapshot base = runtime.getThreadSnapshot(baseline.threadId());
-    ThreadSnapshot setOnlySnapshot =
-        new ThreadSnapshot(
-            base.thread(),
-            EntryCurrentState.from(fullPath(base)),
-            new EntrySlice(null, fullPath(base).entries()),
-            List.of(setCommand),
-            null,
-            List.of(),
-            Map.of(),
-            ThreadLiveState.IDLE_OR_HISTORICAL,
-            List.of(),
-            0,
-            false,
-            List.of(),
-            false);
-    assertEquals(ThreadRuntimeStatus.IDLE, setOnlySnapshot.runtimeStatus());
-  }
-
-  @Test
-  void queuedCustomMessageOrNotificationMakesThreadRunning() {
-    // 测试意图：QUEUED 的 CUSTOM_MESSAGE 与 NOTIFICATION 均代表真实待启动输入需求，在 RUNNABLE 下快照状态为 RUNNING。
-    HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    ThreadSnapshot base = runtime.getThreadSnapshot(baseline.threadId());
-
-    ThreadCommand customMsgCommand =
-        new ThreadCommand(
-            baseline.threadId(),
-            1L,
-            new CustomMessageCommandPayload(AgentMessage.user("custom-input")),
-            TestIds.id(1),
-            "0".repeat(64),
-            null,
-            null,
-            null,
-            T5);
-    ThreadSnapshot customMsgSnapshot =
-        new ThreadSnapshot(
-            base.thread(),
-            EntryCurrentState.from(fullPath(base)),
-            new EntrySlice(null, fullPath(base).entries()),
-            List.of(customMsgCommand),
-            null,
-            List.of(),
-            Map.of(),
-            ThreadLiveState.IDLE_OR_HISTORICAL,
-            List.of(),
-            0,
-            false,
-            List.of(),
-            false);
-    assertEquals(ThreadRuntimeStatus.RUNNING, customMsgSnapshot.runtimeStatus());
-
-    ThreadCommand notificationCommand =
-        new ThreadCommand(
-            baseline.threadId(),
-            2L,
-            new NotificationCommandPayload(
-                TestIds.id(100),
-                NotificationKind.JOB_RESULT,
-                TestIds.id(101),
-                AgentMessage.user("notification-input"),
-                new JobReceipt(
-                    "job",
-                    JobKind.SUBAGENT,
-                    JobStatus.COMPLETED,
-                    "agent",
-                    null,
-                    null,
-                    null,
-                    null,
-                    null),
-                null),
-            TestIds.id(2),
-            "0".repeat(64),
-            null,
-            null,
-            null,
-            T5);
-    ThreadSnapshot notificationSnapshot =
-        new ThreadSnapshot(
-            base.thread(),
-            EntryCurrentState.from(fullPath(base)),
-            new EntrySlice(null, fullPath(base).entries()),
-            List.of(notificationCommand),
-            null,
-            List.of(),
-            Map.of(),
-            ThreadLiveState.IDLE_OR_HISTORICAL,
-            List.of(),
-            0,
-            false,
-            List.of(),
-            false);
-    assertEquals(ThreadRuntimeStatus.RUNNING, notificationSnapshot.runtimeStatus());
-  }
-
-  @Test
-  void unconsumedAppliedNotificationWatermarkMakesThreadRunningWhenRunnable() {
-    // 测试意图：APPLIED 通知超过输入水位（unconsumedAppliedNotifications=true）在 RUNNABLE 下表示待启动输入，投影为 RUNNING。
-    HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    ThreadSnapshot base = runtime.getThreadSnapshot(baseline.threadId());
-    ThreadSnapshot runningWithWatermark =
-        new ThreadSnapshot(
-            base.thread(),
-            EntryCurrentState.from(fullPath(base)),
-            new EntrySlice(null, fullPath(base).entries()),
-            List.of(),
-            null,
-            List.of(),
-            Map.of(),
-            ThreadLiveState.IDLE_OR_HISTORICAL,
-            List.of(),
-            0,
-            true,
-            List.of(),
-            false);
-    assertEquals(ThreadRuntimeStatus.RUNNING, runningWithWatermark.runtimeStatus());
-  }
-
-  @Test
-  void idleThreadWithIncompleteChildJoinsMapsToWaiting() {
-    // 测试意图：本地已让出执行且存在未返回的直接 NOTIFY_PARENT 子任务，投影为 WAITING。
-    HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    ThreadSnapshot base = runtime.getThreadSnapshot(baseline.threadId());
-    ThreadSnapshot waiting =
-        new ThreadSnapshot(
-            base.thread(),
-            EntryCurrentState.from(fullPath(base)),
-            new EntrySlice(null, fullPath(base).entries()),
-            List.of(),
-            null,
-            List.of(),
-            Map.of(),
-            ThreadLiveState.IDLE_OR_HISTORICAL,
-            List.of(),
-            1,
-            false,
-            List.of(),
-            false);
-    assertEquals(ThreadRuntimeStatus.WAITING, waiting.runtimeStatus());
-  }
-
-  @Test
   void waitingThreadWithLocalTurnEndDoesNotExposeCompletedOutcome() {
     // 测试意图：非 IDLE outcome 不得声明 COMPLETED；本地回合虽已到达 TURN_END，但子任务未完成时 outcome 为 null。
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
@@ -372,109 +197,13 @@ class ThreadSnapshotTest {
             null,
             List.of(),
             Map.of(),
-            ThreadLiveState.IDLE_OR_HISTORICAL,
             List.of(),
-            1,
-            false,
             List.of(),
-            false);
+            ThreadRuntimeStatus.WAITING,
+            null,
+            List.of());
     assertEquals(ThreadRuntimeStatus.WAITING, waitingWithTurnEnd.runtimeStatus());
     assertNull(waitingWithTurnEnd.outcome());
-  }
-
-  @Test
-  void stoppedThreadWithNotificationDemandDoesNotSelfStartAsRunning() {
-    // 测试意图：executionControl 正交；STOPPED 下有未消费通知不得显示为待启动 RUNNING（保留通知不自启，明确义务与控制关系）。
-    HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    markActive(baseline.threadId(), ThreadExecutionControl.STOPPED);
-    ThreadSnapshot stoppedBase = runtime.getThreadSnapshot(baseline.threadId());
-    assertEquals(ThreadExecutionControl.STOPPED, stoppedBase.thread().executionControl());
-
-    // 1. 存在已 APPLIED 但未被消费的通知水位（watermark > inputThroughSequence）
-    ThreadSnapshot stoppedWithWatermark =
-        new ThreadSnapshot(
-            stoppedBase.thread(),
-            EntryCurrentState.from(fullPath(stoppedBase)),
-            new EntrySlice(null, fullPath(stoppedBase).entries()),
-            List.of(),
-            null,
-            List.of(),
-            Map.of(),
-            ThreadLiveState.IDLE_OR_HISTORICAL,
-            List.of(),
-            0,
-            true,
-            List.of(),
-            false);
-    assertEquals(ThreadRuntimeStatus.IDLE, stoppedWithWatermark.runtimeStatus());
-
-    // 2. 存在排队中的系统通知命令
-    ThreadSnapshot stoppedWithQueuedNotification =
-        new ThreadSnapshot(
-            stoppedBase.thread(),
-            EntryCurrentState.from(fullPath(stoppedBase)),
-            new EntrySlice(null, fullPath(stoppedBase).entries()),
-            List.of(
-                new ThreadCommand(
-                    baseline.threadId(),
-                    1L,
-                    new NotificationCommandPayload(
-                        TestIds.id(100),
-                        NotificationKind.JOB_RESULT,
-                        TestIds.id(101),
-                        AgentMessage.user("child result"),
-                        new JobReceipt(
-                            "job",
-                            JobKind.SUBAGENT,
-                            JobStatus.COMPLETED,
-                            "agent",
-                            null,
-                            null,
-                            null,
-                            null,
-                            null),
-                        null),
-                    TestIds.id(102),
-                    "0".repeat(64),
-                    null,
-                    null,
-                    null,
-                    T5)),
-            null,
-            List.of(),
-            Map.of(),
-            ThreadLiveState.IDLE_OR_HISTORICAL,
-            List.of(),
-            0,
-            false,
-            List.of(),
-            false);
-    assertEquals(ThreadRuntimeStatus.IDLE, stoppedWithQueuedNotification.runtimeStatus());
-  }
-
-  @Test
-  void stoppedThreadWithIncompleteOwnerChildJoinStaysRunning() {
-    // 测试意图：STOPPED 只表达执行控制；尚未冻结的 owner 压缩结算义务仍投影为 RUNNING，不能提前 IDLE。
-    HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    markActive(baseline.threadId(), ThreadExecutionControl.STOPPED);
-    ThreadSnapshot stoppedBase = runtime.getThreadSnapshot(baseline.threadId());
-
-    ThreadSnapshot awaitingOwnerSettlement =
-        new ThreadSnapshot(
-            stoppedBase.thread(),
-            EntryCurrentState.from(fullPath(stoppedBase)),
-            new EntrySlice(null, fullPath(stoppedBase).entries()),
-            List.of(),
-            null,
-            List.of(),
-            Map.of(),
-            ThreadLiveState.IDLE_OR_HISTORICAL,
-            List.of(),
-            0,
-            false,
-            List.of(),
-            true);
-    assertEquals(ThreadRuntimeStatus.RUNNING, awaitingOwnerSettlement.runtimeStatus());
   }
 
   @Test
@@ -497,12 +226,11 @@ class ThreadSnapshotTest {
                 ownerSnapshot.generation(),
                 List.of(),
                 Map.of(),
-                ThreadLiveState.IDLE_OR_HISTORICAL,
                 List.of(),
-                0,
-                false,
                 List.of(),
-                false));
+                ThreadRuntimeStatus.IDLE,
+                null,
+                List.of()));
   }
 
   private enum InvalidGenerationScope {
@@ -677,172 +405,6 @@ class ThreadSnapshotTest {
   }
 
   @Test
-  void evaluateRuntimeStatusValidatesInputsAndIsControlSensitive() {
-    // 测试意图：四态纯值投影对 null 控制与非负子 Join 计数 fail-fast；输入需求只在 RUNNABLE 下表达为 RUNNING。
-    HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    ThreadSnapshot base = runtime.getThreadSnapshot(baseline.threadId());
-    assertThrows(
-        NullPointerException.class,
-        () ->
-            ThreadSnapshot.evaluateRuntimeStatus(
-                null,
-                ThreadLiveState.IDLE_OR_HISTORICAL,
-                base.entryState(),
-                baseline.threadId(),
-                List.of(),
-                false,
-                0,
-                false,
-                false));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            ThreadSnapshot.evaluateRuntimeStatus(
-                ThreadExecutionControl.RUNNABLE,
-                ThreadLiveState.IDLE_OR_HISTORICAL,
-                base.entryState(),
-                baseline.threadId(),
-                List.of(),
-                false,
-                -1,
-                false,
-                false));
-    assertEquals(
-        ThreadRuntimeStatus.RUNNING,
-        ThreadSnapshot.evaluateRuntimeStatus(
-            ThreadExecutionControl.RUNNABLE,
-            ThreadLiveState.IDLE_OR_HISTORICAL,
-            base.entryState(),
-            baseline.threadId(),
-            List.of(),
-            true,
-            0,
-            false,
-            false));
-    assertEquals(
-        ThreadRuntimeStatus.IDLE,
-        ThreadSnapshot.evaluateRuntimeStatus(
-            ThreadExecutionControl.STOPPED,
-            ThreadLiveState.IDLE_OR_HISTORICAL,
-            base.entryState(),
-            baseline.threadId(),
-            List.of(),
-            true,
-            0,
-            false,
-            false));
-  }
-
-  @Test
-  void unconfirmedExecutionProjectsExitPendingInsteadOfRunningOrIdle() {
-    // 测试意图：没有真实活跃流程时，未确认退出在 RUNNABLE/STOPPED 下都投影 EXIT_PENDING，不冒充 RUNNING 或 IDLE。
-    HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    ThreadSnapshot base = runtime.getThreadSnapshot(baseline.threadId());
-    for (ThreadExecutionControl control : ThreadExecutionControl.values()) {
-      assertEquals(
-          ThreadRuntimeStatus.EXIT_PENDING,
-          ThreadSnapshot.evaluateRuntimeStatus(
-              control,
-              ThreadLiveState.IDLE_OR_HISTORICAL,
-              base.entryState(),
-              baseline.threadId(),
-              List.of(),
-              false,
-              0,
-              false,
-              true),
-          control.name());
-    }
-  }
-
-  @Test
-  void activeDriverAndToolFlowsTakePrecedenceOverExitPendingButContinuationDoesNot() {
-    // 测试意图：活跃 Driver/Tool 与终态物化属于真实在途流程；续作/输入/compaction 不能盖住未确认退出。
-    HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    ThreadSnapshot base = runtime.getThreadSnapshot(baseline.threadId());
-    for (ThreadLiveState active :
-        List.of(
-            ThreadLiveState.DRIVER_ACTIVE,
-            ThreadLiveState.DRIVER_RESPONSE_PENDING,
-            ThreadLiveState.TOOL_ACTIVE,
-            ThreadLiveState.TOOL_TERMINAL_PENDING)) {
-      assertEquals(
-          ThreadRuntimeStatus.RUNNING,
-          ThreadSnapshot.evaluateRuntimeStatus(
-              ThreadExecutionControl.RUNNABLE,
-              active,
-              base.entryState(),
-              baseline.threadId(),
-              List.of(),
-              false,
-              0,
-              false,
-              true),
-          active.name());
-    }
-    assertEquals(
-        ThreadRuntimeStatus.EXIT_PENDING,
-        ThreadSnapshot.evaluateRuntimeStatus(
-            ThreadExecutionControl.RUNNABLE,
-            ThreadLiveState.CONTINUATION_DUE,
-            base.entryState(),
-            baseline.threadId(),
-            List.of(),
-            false,
-            0,
-            false,
-            true));
-    assertEquals(
-        ThreadRuntimeStatus.EXIT_PENDING,
-        ThreadSnapshot.evaluateRuntimeStatus(
-            ThreadExecutionControl.RUNNABLE,
-            ThreadLiveState.IDLE_OR_HISTORICAL,
-            base.entryState(),
-            baseline.threadId(),
-            List.of(
-                new ThreadCommand(
-                    baseline.threadId(),
-                    1L,
-                    userMessagePayload("queued"),
-                    TestIds.id(3),
-                    "0".repeat(64),
-                    null,
-                    null,
-                    null,
-                    T5)),
-            false,
-            2,
-            true,
-            true));
-  }
-
-  @Test
-  void evaluateRuntimeStatusTreatsEveryLiveStateExceptIdleAsRunning() {
-    // 测试意图：无未确认退出时，除 IDLE_OR_HISTORICAL 外的活跃/续作阶段一律投影为 RUNNING，不回退为 IDLE/WAITING。
-    HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    ThreadSnapshot base = runtime.getThreadSnapshot(baseline.threadId());
-    for (ThreadLiveState liveState : ThreadLiveState.values()) {
-      ThreadRuntimeStatus expected =
-          liveState == ThreadLiveState.IDLE_OR_HISTORICAL
-              ? ThreadRuntimeStatus.IDLE
-              : ThreadRuntimeStatus.RUNNING;
-      assertEquals(
-          expected,
-          ThreadSnapshot.evaluateRuntimeStatus(
-              ThreadExecutionControl.RUNNABLE,
-              liveState,
-              base.entryState(),
-              baseline.threadId(),
-              List.of(),
-              false,
-              0,
-              false,
-              false),
-          liveState.name());
-    }
-  }
-
-  @Test
   void runtimeStatusValuesAreExactlyTheFourPublicStates() {
     // 测试意图：对外运行时状态只有 RUNNING / EXIT_PENDING / WAITING / IDLE 四态，与 executionControl 正交。
     assertEquals(
@@ -852,60 +414,6 @@ class ThreadSnapshotTest {
             ThreadRuntimeStatus.WAITING,
             ThreadRuntimeStatus.IDLE),
         Set.of(ThreadRuntimeStatus.values()));
-  }
-
-  @Test
-  void stoppedThreadWithQueuedDemandAndIncompleteChildJoinsMapsToWaiting() {
-    // 测试意图：STOPPED 只是执行控制；仍有未返回的直接子任务时不得因输入需求不自启就降级为 IDLE，投影为 WAITING。
-    HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    markActive(baseline.threadId(), ThreadExecutionControl.STOPPED);
-    ThreadSnapshot base = runtime.getThreadSnapshot(baseline.threadId());
-    ThreadCommand queuedUserMessage =
-        new ThreadCommand(
-            baseline.threadId(),
-            1L,
-            userMessagePayload("queued"),
-            TestIds.id(1),
-            "0".repeat(64),
-            null,
-            null,
-            null,
-            T5);
-    ThreadSnapshot waiting =
-        new ThreadSnapshot(
-            base.thread(),
-            EntryCurrentState.from(fullPath(base)),
-            new EntrySlice(null, fullPath(base).entries()),
-            List.of(queuedUserMessage),
-            null,
-            List.of(),
-            Map.of(),
-            ThreadLiveState.IDLE_OR_HISTORICAL,
-            List.of(),
-            1,
-            false,
-            List.of(),
-            false);
-    assertEquals(1, waiting.queuedCommands().size());
-    assertEquals(ThreadRuntimeStatus.WAITING, waiting.runtimeStatus());
-
-    // 对照：同一 STOPPED 输入需求下没有未完成子任务时不自启，仍是 IDLE。
-    ThreadSnapshot idleWithoutIncompleteChild =
-        new ThreadSnapshot(
-            base.thread(),
-            EntryCurrentState.from(fullPath(base)),
-            new EntrySlice(null, fullPath(base).entries()),
-            List.of(queuedUserMessage),
-            null,
-            List.of(),
-            Map.of(),
-            ThreadLiveState.IDLE_OR_HISTORICAL,
-            List.of(),
-            0,
-            false,
-            List.of(),
-            false);
-    assertEquals(ThreadRuntimeStatus.IDLE, idleWithoutIncompleteChild.runtimeStatus());
   }
 
   @Test
@@ -919,98 +427,6 @@ class ThreadSnapshotTest {
     assertTrue(snapshot.hasUnconfirmedExecution());
     assertEquals(ThreadRuntimeStatus.EXIT_PENDING, snapshot.runtimeStatus());
     assertNull(snapshot.outcome());
-  }
-
-  @Test
-  void openOwnerCompactionTurnKeepsThreadRunning() {
-    // 测试意图：自身 open owner compaction 属于本地未结束流程：RUNNABLE 下投影 RUNNING，STOPPED 下同样不虚构外部退出。
-    HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    markActive(baseline.threadId(), ThreadExecutionControl.STOPPED);
-    ThreadSnapshot base = runtime.getThreadSnapshot(baseline.threadId());
-    UUID compactionStartId = UUID.randomUUID();
-    Entry compactionStart =
-        new Entry(
-            compactionStartId,
-            baseline.sessionId(),
-            base.thread().headEntryId(),
-            new TurnStartPayload(
-                TurnStartReason.COMPACTION,
-                settings(),
-                baseline.threadId(),
-                100_000,
-                16_384,
-                CompactionStart.pending(CompactionTrigger.THRESHOLD, base.thread().headEntryId()),
-                null),
-            T5);
-    EntryPath compactionPath = new EntryPath(List.of(fullPath(base).head(), compactionStart));
-    assertEquals(
-        ThreadRuntimeStatus.RUNNING,
-        ThreadSnapshot.evaluateRuntimeStatus(
-            ThreadExecutionControl.RUNNABLE,
-            ThreadLiveState.IDLE_OR_HISTORICAL,
-            EntryCurrentState.from(compactionPath),
-            baseline.threadId(),
-            List.of(),
-            false,
-            0,
-            false,
-            false));
-    ThreadSnapshot compactionSnapshot =
-        new ThreadSnapshot(
-            base.thread().advanceHead(compactionStartId, T5),
-            EntryCurrentState.from(compactionPath),
-            new EntrySlice(null, compactionPath.entries()),
-            List.of(),
-            null,
-            List.of(),
-            Map.of(),
-            ThreadLiveState.IDLE_OR_HISTORICAL,
-            List.of(),
-            0,
-            false,
-            List.of(),
-            false);
-    assertEquals(ThreadRuntimeStatus.RUNNING, compactionSnapshot.runtimeStatus());
-  }
-
-  @Test
-  void foreignOwnerCompactionTurnIsNotALocalObligation() {
-    // 测试意图：只有本 Thread 发起的 open COMPACTION 才是本地义务；fork 复制来的他 Thread compaction turn 不得把空闲线程投影为
-    // RUNNING。
-    HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    ThreadSnapshot base = runtime.getThreadSnapshot(baseline.threadId());
-    UUID compactionStartId = UUID.randomUUID();
-    Entry foreignOwnedCompactionStart =
-        new Entry(
-            compactionStartId,
-            baseline.sessionId(),
-            base.thread().headEntryId(),
-            new TurnStartPayload(
-                TurnStartReason.COMPACTION,
-                settings(),
-                UUID.randomUUID(),
-                100_000,
-                16_384,
-                CompactionStart.pending(CompactionTrigger.THRESHOLD, base.thread().headEntryId()),
-                null),
-            T5);
-    EntryPath path = new EntryPath(List.of(fullPath(base).head(), foreignOwnedCompactionStart));
-    ThreadSnapshot snapshot =
-        new ThreadSnapshot(
-            base.thread().advanceHead(compactionStartId, T5),
-            EntryCurrentState.from(path),
-            new EntrySlice(null, path.entries()),
-            List.of(),
-            null,
-            List.of(),
-            Map.of(),
-            ThreadLiveState.IDLE_OR_HISTORICAL,
-            List.of(),
-            0,
-            false,
-            List.of(),
-            false);
-    assertEquals(ThreadRuntimeStatus.IDLE, snapshot.runtimeStatus());
   }
 
   /** 以固定 Driver 活动投影读取当前 open turn。 */
@@ -1059,35 +475,11 @@ class ThreadSnapshotTest {
         generation,
         base.toolSiblings(),
         base.toolChildThreadIds(),
-        base.liveState(),
         base.stopReceipts(),
-        base.incompleteChildJoins(),
-        base.unconsumedAppliedNotifications(),
         base.unconfirmedExecutions(),
-        base.hasIncompleteOwnerChildJoin());
-  }
-
-  @Test
-  void snapshotRejectsNegativeIncompleteChildJoins() {
-    HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    ThreadSnapshot base = runtime.getThreadSnapshot(baseline.threadId());
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new ThreadSnapshot(
-                base.thread(),
-                EntryCurrentState.from(fullPath(base)),
-                new EntrySlice(null, fullPath(base).entries()),
-                List.of(),
-                null,
-                List.of(),
-                Map.of(),
-                ThreadLiveState.IDLE_OR_HISTORICAL,
-                List.of(),
-                -1,
-                false,
-                List.of(),
-                false));
+        base.runtimeStatus(),
+        base.activeIdentity(),
+        base.jobs());
   }
 
   @Test
@@ -1134,12 +526,11 @@ class ThreadSnapshotTest {
         null,
         List.of(),
         Map.of(),
-        ThreadLiveState.IDLE_OR_HISTORICAL,
         List.of(),
-        0,
-        false,
         List.of(),
-        false);
+        ThreadRuntimeStatus.IDLE,
+        null,
+        List.of());
   }
 
   @Test
@@ -1183,12 +574,11 @@ class ThreadSnapshotTest {
             null,
             List.of(),
             Map.of(),
-            ThreadLiveState.IDLE_OR_HISTORICAL,
             List.of(),
-            0,
-            false,
             List.of(),
-            false);
+            ThreadRuntimeStatus.IDLE,
+            null,
+            List.of());
     assertEquals(ThreadRuntimeStatus.IDLE, trailingSnapshot.runtimeStatus());
     assertNull(trailingSnapshot.outcome());
   }
@@ -1209,12 +599,11 @@ class ThreadSnapshotTest {
                 null,
                 List.of(),
                 Map.of(),
-                ThreadLiveState.IDLE_OR_HISTORICAL,
                 List.of(),
-                0,
-                false,
                 List.of(),
-                false));
+                ThreadRuntimeStatus.IDLE,
+                null,
+                List.of()));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -1226,12 +615,11 @@ class ThreadSnapshotTest {
                 null,
                 List.of(),
                 Map.of(),
-                ThreadLiveState.IDLE_OR_HISTORICAL,
                 List.of(),
-                0,
-                false,
                 List.of(),
-                false));
+                ThreadRuntimeStatus.IDLE,
+                null,
+                List.of()));
     Entry otherEntry =
         userMessageEntry(differentId, baseline.sessionId(), base.thread().headEntryId(), T5);
     assertThrows(
@@ -1245,12 +633,11 @@ class ThreadSnapshotTest {
                 null,
                 List.of(),
                 Map.of(),
-                ThreadLiveState.IDLE_OR_HISTORICAL,
                 List.of(),
-                0,
-                false,
                 List.of(),
-                false));
+                ThreadRuntimeStatus.IDLE,
+                null,
+                List.of()));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -1262,29 +649,11 @@ class ThreadSnapshotTest {
                 null,
                 List.of(),
                 Map.of(),
-                ThreadLiveState.IDLE_OR_HISTORICAL,
                 List.of(),
-                0,
-                false,
                 List.of(),
-                false));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new ThreadSnapshot(
-                base.thread(),
-                base.entryState(),
-                base.entrySlice(),
-                List.of(),
+                ThreadRuntimeStatus.IDLE,
                 null,
-                List.of(),
-                Map.of(),
-                ThreadLiveState.IDLE_OR_HISTORICAL,
-                List.of(),
-                -1,
-                false,
-                List.of(),
-                false));
+                List.of()));
   }
 
   @Test
@@ -1314,12 +683,11 @@ class ThreadSnapshotTest {
                     null,
                     List.of(),
                     Map.of(),
-                    ThreadLiveState.IDLE_OR_HISTORICAL,
                     List.of(),
-                    0,
-                    false,
                     List.of(),
-                    false));
+                    ThreadRuntimeStatus.IDLE,
+                    null,
+                    List.of()));
     assertTrue(error.getMessage().contains("entry slice must end at the current head"));
   }
 

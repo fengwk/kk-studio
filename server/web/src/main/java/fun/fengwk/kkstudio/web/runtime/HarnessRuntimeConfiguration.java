@@ -8,6 +8,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.DependsOn;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
@@ -49,6 +50,7 @@ import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotificati
 import fun.fengwk.kkstudio.platform.harness.store.HarnessAccountEligibility;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlDriverStorageFactory;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessExecutionLookup;
+import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceGateway;
 import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
@@ -136,7 +138,8 @@ public class HarnessRuntimeConfiguration {
       @Qualifier("nodeInstanceId") UUID nodeInstanceId,
       RealtimeEventSink realtime,
       LocalLaunchPreparation preparation,
-      ObjectProvider<EnvironmentDaemonServer> daemon) {
+      ObjectProvider<EnvironmentDaemonServer> daemon,
+      ObjectProvider<DriverRegistry> drivers) {
     return PostgresqlLocalTurnJournal.driver(
         store,
         nodeInstanceId,
@@ -144,7 +147,8 @@ public class HarnessRuntimeConfiguration {
         new DaemonLocalTurnGateway(
             environment ->
                 daemon.stream().findFirst().flatMap(server -> server.localTurn(environment))),
-        preparation);
+        preparation,
+        drivers::getObject);
   }
 
   /** Plugin 资源端口需要 Session Blob 引用与存储装配，由组合根创建；媒体传输构造前先安装统一代理。 */
@@ -341,5 +345,11 @@ public class HarnessRuntimeConfiguration {
         daemonServerProvider,
         properties.getDrainTimeout(),
         () -> processorLeaseConfigProvider.get().leaseDuration());
+  }
+
+  @Bean
+  public PostgresqlEnvOperationLedger envOperationLedger(
+      HarnessStore store, JdbcClient jdbc, ObjectProvider<DriverRegistry> drivers) {
+    return new PostgresqlEnvOperationLedger(store, jdbc, drivers::getObject);
   }
 }

@@ -44,8 +44,7 @@ public final class ActiveExecutionQuery {
             entry -> {
               if (entry.payload() instanceof TurnStartPayload start
                   && start.ownerThreadId().equals(thread.id())
-                  && start.identity() != null
-                  && (!local || executionId.equals(start.identity().turnId()))) {
+                  && start.identity() != null) {
                 return Optional.of(
                     new ActiveExecution(
                         start.identity(), thread.sessionId(), root.id(), source.environmentId()));

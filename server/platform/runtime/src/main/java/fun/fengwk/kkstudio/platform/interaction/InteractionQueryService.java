@@ -202,6 +202,7 @@ public class InteractionQueryService {
                               thread.root().rootId().toString(),
                               source(thread),
                               row.turnId().toString(),
+                              row.runId().toString(),
                               row.questionId(),
                               row.answerStatus(),
                               row.answerRequestId(),

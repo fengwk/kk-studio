@@ -103,7 +103,8 @@ final class TurnPlanBuilder {
     TurnIdentity identity =
         inheritedIdentity != null
             ? inheritedIdentity
-            : identityForTurn(sourcePath, reason, consumedCommands, pendingAppliedNotifications);
+            : identityForTurn(
+                threadId, sourcePath, reason, consumedCommands, pendingAppliedNotifications);
     if (reason == TurnStartReason.INPUT && consumedCommands.size() < plannedCommands.size()) {
       cutoffSequence = plannedCommands.get(consumedCommands.size()).sequence() - 1;
     }
@@ -139,29 +140,21 @@ final class TurnPlanBuilder {
       List<ThreadCommand> plannedCommands,
       boolean pendingNotificationInput) {
     List<ThreadCommand> consumedCommands = new ArrayList<>();
-    UserMessageCommandPayload firstExplicitInput = null;
-    TurnIdentity notificationDispatch = null;
+    TurnIdentity inputIdentity = null;
     for (ThreadCommand command : plannedCommands) {
-      if (reason == TurnStartReason.INPUT
-          && command.payload() instanceof UserMessageCommandPayload message
-          && message.identity() != null) {
-        if (notificationDispatch != null
-            || (firstExplicitInput != null
-                && (firstExplicitInput.appendToTurnId() == null
-                    || !firstExplicitInput.appendToTurnId().equals(message.appendToTurnId())))) {
-          break;
+      if (reason == TurnStartReason.INPUT) {
+        TurnIdentity nextIdentity =
+            switch (command.payload()) {
+              case UserMessageCommandPayload message -> message.identity();
+              case NotificationCommandPayload notification -> notification.dispatchIdentity();
+              default -> null;
+            };
+        if (nextIdentity != null) {
+          if (inputIdentity != null && !inputIdentity.turnId().equals(nextIdentity.turnId())) {
+            break;
+          }
+          inputIdentity = nextIdentity;
         }
-        firstExplicitInput = message;
-      } else if (reason == TurnStartReason.INPUT
-          && firstExplicitInput == null
-          && command.payload() instanceof NotificationCommandPayload notification
-          && notification.dispatchIdentity() != null) {
-        var dispatch = notification.dispatchIdentity();
-        if (notificationDispatch != null
-            && !notificationDispatch.turnId().equals(dispatch.turnId())) {
-          break;
-        }
-        notificationDispatch = dispatch;
       }
       if (isConsumed(reason, command)) {
         consumedCommands.add(command);
@@ -177,6 +170,7 @@ final class TurnPlanBuilder {
   }
 
   private static TurnIdentity identityForTurn(
+      UUID threadId,
       EntryPath sourcePath,
       TurnStartReason reason,
       List<ThreadCommand> consumedCommands,
@@ -190,9 +184,20 @@ final class TurnPlanBuilder {
             && message.identity() != null) {
           return message.identity();
         }
+      }
+      for (ThreadCommand command : inputs) {
         if (command.payload() instanceof NotificationCommandPayload notification
             && notification.dispatchIdentity() != null) {
-          return notificationIdentity(sourcePath, notification);
+          return sourcePath.entries().reversed().stream()
+              .map(Entry::payload)
+              .filter(TurnStartPayload.class::isInstance)
+              .map(TurnStartPayload.class::cast)
+              .filter(start -> threadId.equals(start.ownerThreadId()))
+              .map(TurnStartPayload::identity)
+              .filter(Objects::nonNull)
+              .findFirst()
+              .orElseThrow(
+                  () -> new IllegalStateException("notification has no execution identity"));
         }
       }
     } else if (reason == TurnStartReason.CONTINUATION
@@ -210,19 +215,6 @@ final class TurnPlanBuilder {
       }
     }
     return null;
-  }
-
-  private static TurnIdentity notificationIdentity(
-      EntryPath sourcePath, NotificationCommandPayload notification) {
-    var dispatch = notification.dispatchIdentity();
-    return new TurnIdentity(
-        notification.notificationId(),
-        dispatch.actorId(),
-        dispatch.agent(),
-        dispatch.placement(),
-        dispatch.authorizationSource(),
-        sourcePath.head().id(),
-        dispatch.authorizationEpoch());
   }
 
   /** INPUT 先追加历史规范化 suffix，再追加挂在 suffix 末尾的 TURN_START。 */

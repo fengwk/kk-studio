@@ -38,6 +38,7 @@ import fun.fengwk.kkstudio.harness.spi.driver.DriverApplied;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCapabilities;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCapabilities.ManualCompaction;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverExecution;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverStopResult;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverStorage;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverWork;
@@ -61,6 +62,17 @@ public final class LocalAgentDriver implements AgentDriver {
   private static final ObjectMapper JSON = new ObjectMapper();
 
   private final LocalTurnWorker worker;
+
+  @Override
+  public Optional<DriverExecution> liveExecution(DriverStorage storage, ThreadState thread) {
+    if (thread.executionControl().isStopped()) {
+      return Optional.empty();
+    }
+    return storage.privateStorage(LocalTurnStore.class).openTurns(thread.id()).stream()
+        .filter(turn -> !JSON.readTree(turn.journal()).path("stop").asBoolean(false))
+        .findFirst()
+        .map(turn -> new DriverExecution(turn.id(), turn.startEntryId(), false, List.of()));
+  }
 
   public LocalAgentDriver(LocalTurnWorker worker) {
     this.worker = Objects.requireNonNull(worker, "worker");
@@ -176,7 +188,7 @@ public final class LocalAgentDriver implements AgentDriver {
       if (!hasRuntimeVersion(identity)
           || !LocalRuntimeEvidence.from(identity.agent()).compact(null)
           || !canResume(
-              previous, binding(thread, identity, identity.acceptedHeadEntryId(), null))) {
+              previous, binding(thread, identity, runInputHead(path, anchor.id()), null))) {
         return rejected("Local compaction requires a supported, reusable native session.");
       }
       var plan =
@@ -192,7 +204,7 @@ public final class LocalAgentDriver implements AgentDriver {
               appendSystemPrompt,
               List.of(),
               true);
-      return new Accepted(thread.sessionId(), identity.turnId(), placement.environmentId(), plan);
+      return new Accepted(thread.sessionId(), placement.environmentId(), plan);
     }
     List<LocalTurnPlan.Input> inputs = new ArrayList<>();
     boolean hasUsableInput = false;
@@ -223,7 +235,7 @@ public final class LocalAgentDriver implements AgentDriver {
     if (reminder.isBlank()) {
       return rejected("The Local turn has no frozen system reminder.");
     }
-    var next = binding(thread, identity, identity.acceptedHeadEntryId(), null);
+    var next = binding(thread, identity, runInputHead(path, anchor.id()), null);
     boolean reuse = hasRuntimeVersion(identity) && canResume(previous, next);
     String nativeSessionId = reuse ? previous.nativeSessionId() : null;
     var plan =
@@ -242,7 +254,19 @@ public final class LocalAgentDriver implements AgentDriver {
     if (inputAndContextSize(plan) > 256 * 1024) {
       return rejected("The frozen Local turn exceeds the Daemon request limit.");
     }
-    return new Accepted(thread.sessionId(), identity.turnId(), placement.environmentId(), plan);
+    return new Accepted(thread.sessionId(), placement.environmentId(), plan);
+  }
+
+  /** Head preceding this run's first step, excluding trailing control entries. */
+  public static UUID runInputHead(EntryPath path, UUID startEntryId) {
+    for (int index = 1; index < path.entries().size(); index++) {
+      if (path.entries().get(index).id().equals(startEntryId)) {
+        return EntryCurrentState.from(new EntryPath(path.entries().subList(0, index)))
+            .headIgnoringTrailingControlEntries()
+            .id();
+      }
+    }
+    throw new IllegalArgumentException("run start is not in history");
   }
 
   private static boolean canResume(Binding previous, Binding next) {
@@ -396,13 +420,12 @@ public final class LocalAgentDriver implements AgentDriver {
         && thread.id().equals(start.ownerThreadId())
         && start.identity() != null) {
       var turns = storage.privateStorage(LocalTurnStore.class);
-      UUID id = start.identity().turnId();
-      var turn = lock ? turns.lock(id) : turns.find(id);
+      var turn = lock ? turns.lock(thread.id(), anchor.id()) : turns.find(thread.id(), anchor.id());
       if (turn.isPresent() && turn.get().endEntryId() == null) {
         var journal = JSON.readTree(turn.get().journal());
         return new State(
             new GenerationProjection(
-                id,
+                turn.get().id(),
                 anchor.id(),
                 thread.headEntryId(),
                 GenerationStatus.RUNNING,
@@ -543,7 +566,7 @@ public final class LocalAgentDriver implements AgentDriver {
     }
   }
 
-  private record Accepted(UUID sessionId, UUID turnId, UUID environmentId, LocalTurnPlan plan)
+  private record Accepted(UUID sessionId, UUID environmentId, LocalTurnPlan plan)
       implements TurnResolution.Accepted {
     @Override
     public Integer contextWindow() {
@@ -579,12 +602,13 @@ public final class LocalAgentDriver implements AgentDriver {
     @Override
     public List<DriverWorkRequest> install(
         DriverCommit commit, UUID threadId, UUID turnStartEntryId, UUID requestHeadEntryId) {
+      UUID runId = commit.nextId();
       String frozen = JSON.valueToTree(plan).toString();
       commit
           .privateStorage(LocalTurnStore.class)
           .insert(
               new LocalTurnStore.Turn(
-                  turnId,
+                  runId,
                   sessionId,
                   threadId,
                   turnStartEntryId,
@@ -601,7 +625,7 @@ public final class LocalAgentDriver implements AgentDriver {
                   null));
       return List.of(
           new DriverWorkRequest(
-              new WorkTarget(LocalTurnWorker.TYPE, turnId), EnvironmentId.of(environmentId)));
+              new WorkTarget(LocalTurnWorker.TYPE, runId), EnvironmentId.of(environmentId)));
     }
   }
 }

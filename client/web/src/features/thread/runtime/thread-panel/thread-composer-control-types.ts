@@ -1,4 +1,5 @@
 import type { ModelDTO } from '@/shared/api/generated/contracts'
+import type { SelectOption } from '@/shared/ui/controls/Select'
 
 /**
  * Composer 底栏设置菜单的输入契约。
@@ -34,7 +35,7 @@ export interface ThreadComposerSettingsInput {
   agent?: {
     label: string
     value: string
-    options: { value: string; label: string }[]
+    options: SelectOption[]
     disabled: boolean
     onChange: (id: string) => void
   }

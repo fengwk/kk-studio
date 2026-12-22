@@ -119,3 +119,14 @@ describe('model create kind tabs', () => {
     expect(modelTab).toHaveAttribute('aria-selected', 'true')
   })
 })
+
+it('keeps backend subagent errors at the field and reveals them', () => {
+  setLocale('zh-CN')
+  const props = baseProps()
+  render(<ResourceEditorModal {...props}
+    modal={{ kind: 'agent', mode: 'edit', id: 'parent', name: 'Parent', expectedVersion: '1' }}
+    formError="Backend subagent rejection" fieldErrors={{ subagentIds: 'Backend subagent rejection' }} />)
+  const field = screen.getByRole('group', { name: '子 Agent' })
+  expect(within(field).getByText('Backend subagent rejection')).toBeInTheDocument()
+  expect(within(field).getByText('Backend subagent rejection')).toHaveAttribute('tabindex', '-1')
+})

@@ -165,7 +165,7 @@ describe('buildThreadEventTimeline', () => {
   })
   it('summarizes SYSTEM section and tool changes instead of exposing its payload as the summary', () => {
     const [event] = build([entry('system-delta', 'SYSTEM', {
-      sections: { updated: 'content' },
+      sections: [{ name: 'updated', bytes: 7 }],
       removedSections: ['removed'],
       addedTools: [{ name: 'added' }],
       removedTools: ['deleted'],
@@ -208,7 +208,7 @@ describe('buildThreadEventTimeline', () => {
         },
         ownerThreadId: 't1',
       }),
-      entry('system-1', 'SYSTEM', { baseline: true, sections: { base: 'system text' } }),
+      entry('system-1', 'SYSTEM', { baseline: true, sections: [{ name: 'base', bytes: 11 }] }),
       entry('native-compact-1', 'NATIVE_COMPACTION', {
         trigger: 'CONTEXT_LIMIT', preTokens: 100, postTokens: 40,
         cumulativeDroppedTokens: 60, durationMs: 12,

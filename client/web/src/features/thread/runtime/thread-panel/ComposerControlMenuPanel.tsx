@@ -1,3 +1,5 @@
+import { OptionGroup } from '@/shared/ui/controls/OptionGroup'
+import { optionRuns } from '@/shared/ui/controls/option-runs'
 import { Fragment } from 'react'
 import { Check, ChevronLeft } from 'lucide-react'
 import type { KeyboardEvent, ReactNode, RefObject } from 'react'
@@ -86,36 +88,38 @@ export function ComposerControlMenuPanel({
         aria-label={listLabel}
         onKeyDown={onKeyDown}
       >
-        {items.map((item, index) => {
-          const active = item.id === activeId
-          const current = currentOf(item.id)
-          const startsGroup = item.group != null && item.group !== items[index - 1]?.group
-          return (
-            <Fragment key={item.id}>
-              {startsGroup ? <li className="thread-composer-menu-group" role="presentation">{item.group}</li> : null}
-              <li>
-              <button
-                type="button"
-                role="option"
-                aria-selected={active}
-                aria-current={current ? 'true' : undefined}
-                aria-disabled={item.disabled || undefined}
-                disabled={item.disabled}
-                className={active ? 'active' : undefined}
-                onMouseMove={() => onActiveIdChange(item.id)}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => onSelect(item.id)}
-              >
-                <span className="thread-composer-menu-item-copy">
-                  <span>{item.label}</span>
-                  {item.detail ? <small>{item.detail}</small> : null}
-                </span>
-                {item.badge ? <small className="thread-composer-menu-badge">{item.badge}</small> : null}
-                {current ? <Check aria-hidden="true" /> : null}
-              </button>
+        {optionRuns(items).map(run => {
+          const children = run.indices.map(index => {
+            const item = items[index]
+            const active = item.id === activeId
+            const current = currentOf(item.id)
+            return (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  aria-current={current ? 'true' : undefined}
+                  aria-disabled={item.disabled || undefined}
+                  disabled={item.disabled}
+                  className={active ? 'active' : undefined}
+                  onMouseMove={() => onActiveIdChange(item.id)}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => onSelect(item.id)}
+                >
+                  <span className="thread-composer-menu-item-copy">
+                    <span>{item.label}</span>
+                    {item.detail ? <small>{item.detail}</small> : null}
+                  </span>
+                  {item.badge ? <small className="thread-composer-menu-badge">{item.badge}</small> : null}
+                  {current ? <Check aria-hidden="true" /> : null}
+                </button>
               </li>
-            </Fragment>
-          )
+            )
+          })
+          return run.group
+            ? <OptionGroup as="li" key={run.indices[0]} group={run.group}>{children}</OptionGroup>
+            : <Fragment key={run.indices[0]}>{children}</Fragment>
         })}
       </ul>
     </div>

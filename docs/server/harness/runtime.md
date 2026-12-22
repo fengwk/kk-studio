@@ -6,7 +6,7 @@
 
 会话（Session）保存一棵只追加的历史树，每个节点（Entry）通过 `parentEntryId` 指向父记录，只有 `ROOT` 没有父节点。对话分支（Thread）持有 `headEntryId`，从这个指针沿父链回到根，就能找到本分支的历史。追加记录只推进当前分支的指针。
 
-用户启动的回合（Turn）有自己的 `turnId`。它标识本次执行，关联发起人、Agent 快照、执行环境和工作目录。历史里的 `TURN_START` 和 `TURN_END` 标记的是一次响应的起止，`TURN_END.turnStartEntryId` 指回对应的开始节点。**同一 `turnId` 可以跨多次响应**。例如，下面一次请求包含三次响应：
+用户启动的回合（Turn）有自己的 `turnId`。它标识本次执行，关联发起人、Agent 快照、执行环境和工作目录。历史里的 `TURN_START` 和 `TURN_END` 标记的是一次响应的起止，`TURN_END.turnStartEntryId` 指回对应的开始节点。**同一执行的全部响应原样复用冻结的 `TurnIdentity`**，追加输入不创建新执行身份；`acceptedHeadEntryId` 始终表示执行开始时的历史指针。输入回执按命令序号区分追加请求，幂等重放返回原回执。例如，下面一次请求包含三次响应：
 
 | 响应 | 分支上依次追加的内容 | 后续动作 |
 | --- | --- | --- |
@@ -31,15 +31,20 @@
 
 分支的命令邮箱接收用户消息、定制消息、执行设置（`SET_EXECUTION`）和内部通知。`THREAD` 后台任务串行处理，设置本身不触发模型；续写只消费排队的设置，消息和通知留给下一次输入处理。停止、审批、问卷提交和切换免审批走专用控制接口，**无需排在当前工具之后**。
 
+输入步骤按执行身份合并连续的排队消息与通知，遇到不同 `turnId` 时截止，剩余命令留待后续步骤。本次输入中有携带身份的用户消息时优先采用其身份，包括排在已应用旧通知之后的新输入；只有通知时，携带派发身份的通知唤醒沿用最近一个由当前分支发起的 `TURN_START` 中的执行身份，不以通知 ID 创建执行身份。
+
 `RUNNABLE` / `STOPPED` 控制能否自动开工，`yoloEnabledBy` 记录谁开启免审批。对外状态另按下表从上到下取第一个匹配项：
 
 | 条件 | 公开状态 |
 | --- | --- |
-| 驱动或工具活跃，或其结果待写入历史（`DRIVER_ACTIVE`、`DRIVER_RESPONSE_PENDING`、`TOOL_ACTIVE`、`TOOL_TERMINAL_PENDING`） | `RUNNING` |
-| 有尚未确认退出的执行，与停止开关无关 | `EXIT_PENDING` |
-| 有待续写、自身未完成的压缩或由本分支负责结算的子 Join | `RUNNING` |
-| `RUNNABLE` 且排有消息、通知或有已写入但未消费的通知 | `RUNNING` |
-| 仍有未完成的子 Join | `WAITING` |
+| 自有步骤尚未关闭、驱动或工具活跃、结果待写入历史，或 Driver 存活运行未处于后台等待 | `RUNNING` |
+| `STOPPED` 且仍有未完成子任务或未确认退出 | `EXIT_PENDING` |
+| `STOPPED` 且仍有 owner 压缩义务 | `RUNNING` |
+| `STOPPED` 的其余情况 | `IDLE` |
+| 有存活子任务或 Driver 后台等待，且有续写、owner 压缩或输入需求 | `RUNNING` |
+| 仅剩存活子任务或 Driver 后台等待 | `WAITING` |
+| 有尚未确认退出的执行 | `EXIT_PENDING` |
+| 有续写、owner 压缩或输入需求 | `RUNNING` |
 | 其余情况 | `IDLE` |
 
 所以等待人工审批时，工具仍属活跃流程，不能靠 `WAITING` 查找审批。仅当状态为 `IDLE` 且实际指针指向 `TURN_END` 时，才展示该响应的结果（`COMPLETED`、`FAILED`、`STOPPED` 或 `CANCELLED`）。
@@ -91,6 +96,8 @@ flowchart TD
 
 本地日志按 `1 / 2 / 4 / 8 / 16 / 30` 秒退避重放，身份或不变量冲突每 30 秒核对。远端按 `1 / 2 / 4 / 8 / 15` 秒退避探测，总预算为 `EXEC 652 秒`、`COPY 2150 秒`。
 
+删除要求 `converged()`，并额外拒绝已放弃退出、排队命令、未消费通知或未完成 Join。Worker 在逻辑步骤已关闭但 LOCAL_TURN 或 REMOTE 退出尚未确认时完成当前 claim，等待真实退出证据唤醒；Driver 的 `liveExecution` 不包含已逻辑结束的运行，不能替代这一物理退出围栏。
+
 本分支无未确认执行且直接子 Join 和压缩结算均已完成后，新的用户或定制消息可让停止的分支恢复为 `RUNNABLE`。通知或设置不会自动恢复它。
 
 ### 后台任务被重新认领时
@@ -127,6 +134,10 @@ Builtin 摘要压缩让后续模型请求读取摘要和保留段，原历史仍
 ## 内核边界与模块分工
 
 [运行时源码](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness) 以 `HarnessRuntime` 提供会话管理、命令、控制与查询，操作被拒时可查[冲突原因](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/HarnessConflictReason.java)。`api` 定义快照和事件，`codec` 负责严格 JSON 编解码。`runtime` 通过 `HarnessStore`、`WorkStore` 等接口使用平台存储与调度能力。`tool`、`contributor` 和 `prompt` 不得导入 `runtime.*`。
+
+`ExecutionActivity.read` 在同一事务中读取活动步骤、续写、输入、owner 压缩、未完成子 Join、Driver 存活运行和退出记录，统一供快照、状态列表、执行树、输入控制、Join 终态冻结及删除准入使用。Join 冻结前重新读取本事务最新 ThreadState；嵌套子任务尚未完成时不冻结父 Join。自有步骤尚未关闭时，即使 Driver 已清理私有状态，也保留活动身份以允许 Stop 收尾。此评估优先报告活动步骤；STOPPED 的未完成子任务或未确认退出为 `EXIT_PENDING`，否则保留维护压缩的 `RUNNING`；未停止且只剩后台任务时为 `WAITING`，先于残留退出记录。只有 `IDLE` 表示已收敛。身份从自有步骤、续写步骤、Driver 运行锚点、排队用户消息、最近关闭的自有步骤依次解析；STOPPED 或 IDLE 不返回身份，没有执行身份的内部线程允许为空。
+
+Driver 可通过 `liveExecution` 返回运行 ID、首个 `TURN_START` 锚点、等待标记及任务列表，身份只从历史锚点读取。本地 Driver 仅返回未停止线程上没有 `journal.stop` 标记的未结束运行。其自身及以它为父的退出记录不阻塞该活动评估；任务列表目前只含 Driver 提供的任务。
 
 `AgentDriver` 声明是否支持 Fork 和手动压缩模式（`UNSUPPORTED` / `IDLE_SUMMARY` / `IDLE_NATIVE`）。驱动接收回合时可拒绝（`Rejected`）、处理压缩（`Compaction`）、要求先压缩再试（`CompactionRequired`），或接受并生成任务（`Accepted`）。驱动自行管理私有表的锁、停止、响应写入和两阶段删除，通用存储不引用驱动私有结构。
 

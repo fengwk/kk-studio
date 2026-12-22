@@ -37,7 +37,7 @@ import fun.fengwk.kkstudio.harness.api.session.AttachmentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadLiveState;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport;
@@ -405,7 +405,8 @@ class HarnessRuntimeAcceptThreadTest {
         store.transaction(tx -> tx.threads().find(live.threadId()).orElseThrow());
     assertEquals(live.turnStartEntryId(), liveThread.headEntryId());
     assertEquals(
-        ThreadLiveState.DRIVER_ACTIVE, liveRuntime.getThreadSnapshot(live.threadId()).liveState());
+        ThreadRuntimeStatus.RUNNING,
+        liveRuntime.getThreadSnapshot(live.threadId()).runtimeStatus());
 
     // 场景二：IDLE 但有 THREAD Work 行 —— 接受且只推进 cursor。
     HarnessRuntimeTestSupport.Baseline idle = seedBaseline(store);

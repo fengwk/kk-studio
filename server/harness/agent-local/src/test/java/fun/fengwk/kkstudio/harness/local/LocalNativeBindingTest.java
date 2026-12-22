@@ -1,27 +1,131 @@
 package fun.fengwk.kkstudio.harness.local;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.environment.LocalRuntimeIds;
 import fun.fengwk.kkstudio.harness.local.LocalTurnStore.Binding;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverStorage;
 
 import java.lang.reflect.Proxy;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 class LocalNativeBindingTest {
+
+  @ParameterizedTest
+  @CsvSource({
+    "false,false,false,false",
+    "true,false,false,true",
+    "true,true,false,false",
+    "true,false,true,false"
+  })
+  void liveExecutionTracksOpenRunsAndStop(
+      boolean hasRun, boolean stopped, boolean stopMarker, boolean expected) {
+    UUID threadId = id(41);
+    var thread =
+        new ThreadState(
+            threadId,
+            id(42),
+            null,
+            id(43),
+            "a".repeat(64),
+            "local",
+            threadId,
+            null,
+            ThreadKind.USER,
+            ThreadConstraints.NONE,
+            stopped ? ThreadExecutionControl.STOPPED : ThreadExecutionControl.RUNNABLE,
+            0,
+            1,
+            0,
+            Instant.EPOCH,
+            Instant.EPOCH);
+    var run =
+        new LocalTurnStore.Turn(
+            id(44),
+            id(42),
+            threadId,
+            id(45),
+            id(46),
+            "{}",
+            "{\"stop\":" + stopMarker + "}",
+            null,
+            null,
+            false,
+            null,
+            0,
+            null,
+            null,
+            null);
+    var turns =
+        (LocalTurnStore)
+            Proxy.newProxyInstance(
+                LocalTurnStore.class.getClassLoader(),
+                new Class<?>[] {LocalTurnStore.class},
+                (proxy, method, args) -> {
+                  if (method.getName().equals("openTurns")) {
+                    assertEquals(threadId, args[0]);
+                    return hasRun ? List.of(run) : List.of();
+                  }
+                  throw new AssertionError(method.getName());
+                });
+    var storage =
+        new DriverStorage() {
+          @Override
+          public <T> T privateStorage(Class<T> type) {
+            return type.cast(turns);
+          }
+        };
+    var live = driver().liveExecution(storage, thread);
+    assertEquals(expected, live.isPresent());
+    if (expected) {
+      assertEquals(run.id(), live.orElseThrow().executionId());
+      assertEquals(run.startEntryId(), live.orElseThrow().turnStartEntryId());
+      assertFalse(live.orElseThrow().waiting());
+      assertTrue(live.orElseThrow().jobs().isEmpty());
+    }
+  }
+
+  @Test
+  void runInputHeadIgnoresTrailingSettingsBeforeTheRun() {
+    var settings = new BranchSettings("local", new ExecutionSelection("local", "{}"));
+    var root = new Entry(id(21), id(20), null, new RootPayload(settings), Instant.EPOCH);
+    var control =
+        new Entry(id(22), id(20), root.id(), new SettingsPayload(settings, id(1)), Instant.EPOCH);
+    var start =
+        new Entry(
+            id(23),
+            id(20),
+            control.id(),
+            new TurnStartPayload(
+                TurnStartReason.INPUT, settings, id(1), null, null, null, null, null, null),
+            Instant.EPOCH);
+    assertEquals(
+        root.id(),
+        LocalAgentDriver.runInputHead(new EntryPath(List.of(root, control, start)), start.id()));
+  }
 
   @Test
   void bindingFingerprintAllowsReuseForSameAppendPrompt() {

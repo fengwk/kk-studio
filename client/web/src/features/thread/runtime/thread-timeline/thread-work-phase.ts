@@ -29,6 +29,10 @@ interface ThreadWorkSnapshot {
 
 /** Snapshot facts alone determine the strip copy and whether its dot may animate. */
 export function deriveThreadWorkPhase(snapshot: ThreadWorkSnapshot): ThreadWorkPhase {
+  if (snapshot.thread?.status === 'WAITING') {
+    return { kind: 'waiting', reason: 'async-result' }
+  }
+
   if (snapshot.activeAssistantOutput?.status === 'RUNNING') {
     return { kind: 'model-running' }
   }
@@ -77,10 +81,6 @@ export function deriveThreadWorkPhase(snapshot: ThreadWorkSnapshot): ThreadWorkP
     || snapshot.thread?.status === 'RUNNING'
   ) {
     return { kind: 'next-step' }
-  }
-
-  if (snapshot.thread?.status === 'WAITING') {
-    return { kind: 'waiting', reason: 'async-result' }
   }
 
   return { kind: 'none' }

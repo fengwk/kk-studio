@@ -50,8 +50,20 @@ func TestSchemas_DeclareEveryCapability(t *testing.T) {
 	if err := json.Unmarshal(schemas["fs.grep"], &grep); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := grep.Properties["glob"]; !ok {
-		t.Fatal("fs.grep schema does not declare glob")
+	if _, ok := grep.Properties["include"]; !ok {
+		t.Fatal("fs.grep schema does not declare include")
+	}
+
+	for _, id := range []string{"fs.grep", "fs.find-files"} {
+		var schema struct {
+			Properties map[string]json.RawMessage `json:"properties"`
+		}
+		if err := json.Unmarshal(schemas[id], &schema); err != nil {
+			t.Fatal(err)
+		}
+		if _, exists := schema.Properties["glob"]; exists {
+			t.Fatalf("%s still declares glob", id)
+		}
 	}
 
 	var position struct {
@@ -66,7 +78,7 @@ func TestSchemas_DeclareEveryCapability(t *testing.T) {
 	if err := json.Unmarshal(definition.Properties["character"], &position); err != nil {
 		t.Fatal(err)
 	}
-	if position.Description != "1-based character offset at the target position. Defaults to 1." {
+	if position.Description != "1-based Unicode code-point column at the target position. Defaults to 1." {
 		t.Fatalf("character description=%q", position.Description)
 	}
 }

@@ -52,8 +52,8 @@ final class ThreadTreeProjector {
           new ThreadTreeNode(
               thread,
               current.entryState().baseSettings(),
-              current.runtimeStatus(),
-              ThreadSnapshot.evaluateOutcome(current.runtimeStatus(), current.entryState()),
+              current.activity().status(),
+              ThreadSnapshot.evaluateOutcome(current.activity().status(), current.entryState()),
               tx.entries().loadPathMetrics(thread.headEntryId())));
     }
     nodes.sort(

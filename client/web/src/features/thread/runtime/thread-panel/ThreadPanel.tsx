@@ -1,5 +1,3 @@
-import { JobViewsProvider } from './messages/JobViewsProvider'
-import type { JobRuntime } from './messages/JobViewsContext'
 import { type ReactNode, type Ref, type RefObject } from 'react'
 import { ThreadConversationView } from '@/features/thread/runtime/thread-panel/ThreadConversationView'
 import { ThreadErrorPanel } from '@/features/thread/runtime/thread-panel/ThreadErrorPanel'
@@ -16,6 +14,9 @@ import type {
   QueuedThreadMessage,
 } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import type { QueuedCustomMessage } from '@/features/thread/runtime/state/queued-custom-messages'
+import { LiveJobs } from './messages/LiveJobs'
+import { JobViewsProvider } from './messages/JobViewsProvider'
+import type { JobRuntime } from './messages/JobViewsContext'
 import './thread-conversation.css'
 
 /**
@@ -93,6 +94,7 @@ export interface ThreadPanelComposerInput {
 export interface ThreadPanelActivityInput {
   working: boolean
   workingLabel?: string
+  workingAction?: ReactNode
   animated?: boolean
   widgets?: ReactNode
   actionError?: string | null
@@ -151,6 +153,8 @@ export function ThreadPanel({ transcript, mainView, controls, activity, slots, h
         {mainView?.debug == null ? <ThreadWidgetStack
           working={activity.working}
           workingLabel={activity.workingLabel}
+          workingAction={activity.workingAction}
+          workingDetails={<LiveJobs />}
           animated={activity.animated}
           queuedMessages={transcript.queuedMessages}
           queuedCustomMessages={transcript.queuedCustomMessages}

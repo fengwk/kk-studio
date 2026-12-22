@@ -1,4 +1,6 @@
+import type { AgentDTO } from '@/shared/api/generated/contracts'
 import { useQuery, type QueryStatus } from '@tanstack/react-query'
+import { agentSelectOptions } from '@/shared/lib/agent-groups'
 import { agentService } from '@/shared/api/agent-service'
 import { useI18n } from '@/shared/i18n'
 import type { SelectOption } from '@/shared/ui/controls/Select'
@@ -40,13 +42,14 @@ export function useSpacePlacementOptions(spaceId: string, userId: string, enable
     return { value: asset.id, label: `${asset.name} (${t(owned ? 'chatSpace.owned' : 'chatSpace.shared')})` }
   }
 
-  // Own assets stay first and keep their owner label when also shared with this space.
-  const agents = new Map<string, SelectOption>()
-  for (const agent of personal.data ?? []) {
-    agents.set(agent.id, option(agent, true))
-  }
+  type PlacementAgent = Pick<AgentDTO,
+    'id' | 'name' | 'driver' | 'environmentId' | 'environmentName' | 'environmentReady'
+  > & { owned: boolean }
+  const agents = new Map<string, PlacementAgent>(
+    (personal.data ?? []).map(agent => [agent.id, { ...agent, owned: true }]),
+  )
   for (const agent of spaceAgents.data ?? []) {
-    if (!agents.has(agent.id)) agents.set(agent.id, option(agent, agent.ownerId === userId))
+    if (!agents.has(agent.id)) agents.set(agent.id, { ...agent, owned: agent.ownerId === userId })
   }
 
   const environmentByAgent = new Map<string, string | null>()
@@ -67,7 +70,11 @@ export function useSpacePlacementOptions(spaceId: string, userId: string, enable
   // Do not select a shared default while the personal inventory is still in flight.
   const agentChoices: PlacementAgentChoices = {
     status: personal.isError || spaceAgents.isError ? 'error' : personal.isPending || spaceAgents.isPending ? 'pending' : 'success',
-    options: personal.isSuccess && spaceAgents.isSuccess ? [...agents.values()] : [],
+    options: personal.isSuccess && spaceAgents.isSuccess ? agentSelectOptions([...agents.values()], environments.data ?? [], {
+      builtin: t('ai.catalog.group.builtin'),
+      unavailable: t('ai.catalog.form.environmentUnavailable'),
+      ownership: agent => t(agent.owned ? 'chatSpace.owned' : 'chatSpace.shared'),
+    }) : [],
     ...(personal.isSuccess && spaceAgents.isSuccess ? { environmentByAgent } : {}),
   }
   const environmentChoices: PlacementChoices = {

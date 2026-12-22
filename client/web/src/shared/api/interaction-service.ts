@@ -39,11 +39,11 @@ async function submitToolInput(
 
 function submitLocalQuestion(
   threadId: string,
-  turnId: string,
+  runId: string,
   body: LocalQuestionControllerAnswerRequest,
 ): Promise<LocalAnswerReceiptDTO> {
-  return request('POST /api/harness/threads/{threadId}/local-turns/{turnId}/question', {
-    path: { threadId, turnId },
+  return request('POST /api/harness/threads/{threadId}/local-turns/{runId}/question', {
+    path: { threadId, runId },
     body,
   })
 }

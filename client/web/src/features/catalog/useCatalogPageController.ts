@@ -1,3 +1,4 @@
+import { formatAgentLabel } from '@/shared/lib/agent-label'
 import { useDeferredValue, useMemo, useState } from 'react'
 import { toUserFacingErrorMessage } from '@/shared/lib/user-facing-error'
 import {
@@ -86,7 +87,7 @@ export function useCatalogPageController(scope: CatalogPageScope) {
     agentPanelProps: {
       agents,
       searching: Boolean(deferredSearch),
-      agentNames: new Map(resources.agents.map(agent => [agent.id, agent.name])),
+      agentNames: new Map(resources.agents.map(agent => [agent.id, formatAgentLabel(agent.name, agent.environmentName)])),
       models: resources.models,
       environments: resources.environments,
       deletePending: deletePending.agent,

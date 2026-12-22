@@ -1,4 +1,7 @@
 import { useState } from 'react'
+import { AgentPermissionNote } from '@/features/catalog/AgentPermissionNote'
+import { agentPermissionMode } from '@/features/catalog/agent-permissions'
+import { useLocalPermissionMode } from '@/features/catalog/useLocalPermissionMode'
 import { formatAgentLabel } from '@/shared/lib/agent-label'
 import { Share2 } from 'lucide-react'
 import { AgentSpaceSharingDialog } from './AgentSpaceSharingDialog'
@@ -42,6 +45,11 @@ export function AgentResourceCard({
   const model = models.find((item) => item.id === agent.defaultModelId)
   const environmentId = agent.driver === 'local' ? agent.environmentId ?? null : null
   const environment = environmentId ? environments.find((item) => item.id === environmentId) : undefined
+  const permission = useLocalPermissionMode(
+    environmentId,
+    agent.runtime,
+    (environment?.ready ?? agent.environmentReady) === true,
+  )
   const label = formatAgentLabel(agent.name, environment?.name)
   const rows: ResourceCardRow[] = [
     [t('ai.catalog.form.agentDriver'), agent.driver],
@@ -50,6 +58,12 @@ export function AgentResourceCard({
       : formatEffectiveModel(model, agent.defaultModelId ?? '', agent.variant ?? null)],
     [t('ai.catalog.card.sharedSpaces'), String(agent.sharedSpaceCount)],
   ]
+  if (agent.driver === 'local' && agentPermissionMode(agent.launchArgs, permission)) {
+    rows.push([
+      t('ai.catalog.permission.label'),
+      <AgentPermissionNote args={agent.launchArgs} probed={permission} />,
+    ])
+  }
   if (agent.runtime) rows.push([t('ai.catalog.form.agentRuntime'), agent.runtime])
   if (agent.driver === 'local' && agent.lastModel) rows.push([t('ai.catalog.card.lastModel'), agent.lastModel])
   if (agent.tools.length) rows.push({ label: t('ai.catalog.form.agentTools'), tags: agent.tools, limit: 2 })

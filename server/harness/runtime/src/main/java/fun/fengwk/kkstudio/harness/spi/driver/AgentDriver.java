@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -27,6 +28,11 @@ public interface AgentDriver {
 
   /** Driver 唯一标识符，匹配 ^[a-z][a-z0-9-]{0,31}$。 */
   String id();
+
+  /** 当前事务内的存活私有执行；默认没有后台执行。 */
+  default Optional<DriverExecution> liveExecution(DriverStorage storage, ThreadState thread) {
+    return Optional.empty();
+  }
 
   /** Driver 声明的能力集。 */
   DriverCapabilities capabilities();

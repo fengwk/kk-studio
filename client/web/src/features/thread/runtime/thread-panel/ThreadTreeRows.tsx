@@ -1,3 +1,4 @@
+import { formatAgentLabel } from '@/shared/lib/agent-label'
 import { Clock3 } from 'lucide-react'
 import { LoadingSpinner } from '@/shared/ui/feedback/LoadingSpinner'
 import '@/shared/ui/layout/list-row.css'
@@ -35,7 +36,7 @@ export function ThreadTreeRows({ rows, currentThreadId }: {
                 <span className={`is-branch${row.isLast ? ' is-last' : ''}`} />
               </span>
               <span className="thread-tree-content ui-list-row">
-                <strong className="thread-tree-identity ui-list-row-label">{node.agentName}</strong>
+                <strong className="thread-tree-identity ui-list-row-label">{formatAgentLabel(node.agentName, node.agentEnvironmentName)}</strong>
                 {node.name !== 'main' && node.name !== node.agentName
                   ? <span className="thread-tree-detail">{node.name}</span> : null}
                 {node.status === 'RUNNING' ? (

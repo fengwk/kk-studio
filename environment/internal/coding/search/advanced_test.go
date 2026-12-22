@@ -339,7 +339,7 @@ func TestMultilineGrepSkipsOversizeFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	outcome, err := GrepContextWithReadLease(context.Background(), root, `foo\nbar`, false, false, "", 0, unmanagedReadLease)
-	if err != nil || !reflect.DeepEqual(outcome.Skipped, []string{"large.txt"}) {
+	if err != nil || !reflect.DeepEqual(outcome.TooLarge, []string{"large.txt"}) {
 		t.Fatalf("outcome=%#v err=%v", outcome, err)
 	}
 }

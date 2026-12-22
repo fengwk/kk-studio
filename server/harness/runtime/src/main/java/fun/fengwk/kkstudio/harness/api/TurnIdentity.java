@@ -1,19 +1,16 @@
 package fun.fengwk.kkstudio.harness.api;
 
-import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.history.Entry;
-import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
-import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 
-import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Immutable execution facts supplied by the platform before the Harness lock is entered. */
+/**
+ * Execution facts frozen when an execution starts and reused unchanged by all its steps.
+ *
+ * <p>{@code acceptedHeadEntryId} is the history head at execution admission, not the head at an
+ * appended input or subsequent step.
+ */
 public record TurnIdentity(
     UUID turnId,
     UUID actorId,
@@ -29,35 +26,6 @@ public record TurnIdentity(
     Objects.requireNonNull(agent, "agent");
     Objects.requireNonNull(authorizationSource, "authorizationSource");
     Objects.requireNonNull(acceptedHeadEntryId, "acceptedHeadEntryId");
-  }
-
-  /** Derives the current explicit turn from one coherent Thread snapshot. */
-  public static TurnIdentity active(
-      ThreadState thread, EntryCurrentState state, List<ThreadCommand> queued) {
-    if (thread.executionControl().isStopped()) {
-      return null;
-    }
-    Entry anchor = state.openTurnStartEntry();
-    if (anchor == null
-        && state.headIgnoringTrailingControlEntries().payload() instanceof TurnEndPayload end
-        && end.continueModel()
-        && state.referencedTurnStartEntry().payload() instanceof TurnStartPayload start
-        && start.ownerThreadId().equals(thread.id())) {
-      anchor = state.referencedTurnStartEntry();
-    }
-    if (anchor != null) {
-      return anchor.payload() instanceof TurnStartPayload start
-              && start.ownerThreadId().equals(thread.id())
-          ? start.identity()
-          : null;
-    }
-    for (ThreadCommand command : queued) {
-      if (command.payload() instanceof UserMessageCommandPayload message
-          && message.identity() != null) {
-        return message.identity();
-      }
-    }
-    return null;
   }
 
   /** Parameters are an opaque, immutable serialization and must not contain credentials. */

@@ -10,6 +10,7 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProces
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.plainRequest;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.requestThreadWork;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedBaseline;
+import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedChildCommand;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedClosedTurn;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedCommand;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.successResponse;
@@ -110,9 +111,9 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     assertEquals(ThreadProcessResult.COMPLETED, processor.process(claim));
   }
 
-  /** The admitted initial input starts a turn; an append is retained for a later safe boundary. */
+  /** Inputs already queued for one execution are harvested together at the same safe boundary. */
   @Test
-  void admittedInitialInputDefersLaterAppend() {
+  void admittedInitialInputHarvestsSameExecutionAppend() {
     Fixture fixture = fixture();
     var baseline = seedBaseline(fixture.store);
     UUID first =
@@ -131,18 +132,30 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
 
     EntryPath path = path(fixture.store, baseline.threadId());
-    assertEquals(4, path.entries().size());
-    assertEquals(
-        1,
+    assertEquals(5, path.entries().size());
+    var starts =
         path.entries().stream()
-            .filter(entry -> entry.payload() instanceof TurnStartPayload)
-            .count());
-    MessagePayload user = (MessagePayload) path.head().payload();
-    assertEquals("first", ((TextMessageContent) user.message().contents().getFirst()).text());
+            .map(Entry::payload)
+            .filter(TurnStartPayload.class::isInstance)
+            .map(TurnStartPayload.class::cast)
+            .toList();
+    assertEquals(1, starts.size());
+    assertEquals(
+        ((UserMessageCommandPayload) command(fixture.store, baseline.threadId(), first).payload())
+            .identity(),
+        starts.getFirst().identity());
+    assertEquals(
+        List.of("first", "second"),
+        path.entries().stream()
+            .map(Entry::payload)
+            .filter(MessagePayload.class::isInstance)
+            .map(MessagePayload.class::cast)
+            .map(message -> ((TextMessageContent) message.message().contents().getFirst()).text())
+            .toList());
     assertEquals(
         ThreadCommandState.APPLIED, command(fixture.store, baseline.threadId(), first).state());
     assertEquals(
-        ThreadCommandState.QUEUED, command(fixture.store, baseline.threadId(), second).state());
+        ThreadCommandState.APPLIED, command(fixture.store, baseline.threadId(), second).state());
   }
 
   /**
@@ -817,7 +830,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
 
     // 排队一个 USER 消息与一个设置命令
     UUID userCommand =
-        seedCommand(
+        seedChildCommand(
             fixture.store,
             baseline.threadId(),
             new UserMessageCommandPayload(userMessage("hello fake driver")));

@@ -1895,7 +1895,7 @@ function checkPackageInfo() {
 }
 
 /** 源码、配置与文档中不得出现会话过程用语；AGENTS.md 是 Agent 工作规则，不在此列。 */
-const sessionArtifactTerms = ['本切片', 'Branch B']
+const sessionArtifactTerms = ['本切片', 'Branch B', '/.workspace/']
 const sessionArtifactExcludedPaths = new Set(['scripts/dev/verify/repository/check.mjs'])
 const sessionArtifactExcludedPrefixes = ['scripts/dev/verify/repository/tests/']
 const sessionArtifactExtensions = new Set([

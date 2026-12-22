@@ -100,23 +100,27 @@ public final class AgentSpawner {
           driverRegistry, request.settings(), request.commands());
     }
     if (request.sameSessionBranch() != null) {
-      return spawnSameSessionBranch(tx, request, preflight, userRequestedCompaction);
+      return spawnSameSessionBranch(
+          tx, request, preflight, userRequestedCompaction, driverRegistry);
     }
-    var prepared = freezeNotificationDispatch(tx, request, preflight);
+    var prepared = freezeNotificationDispatch(tx, request, preflight, driverRegistry);
     return request.continuation() == null
         ? spawnNew(tx, request, prepared)
         : spawnOnExisting(tx, request, prepared, driverRegistry);
   }
 
   private static AcceptancePreflight freezeNotificationDispatch(
-      HarnessStore.Transaction tx, SpawnRequest request, AcceptancePreflight preflight) {
+      HarnessStore.Transaction tx,
+      SpawnRequest request,
+      AcceptancePreflight preflight,
+      DriverRegistry driverRegistry) {
     if (request.delivery() != JoinDelivery.NOTIFY_PARENT) {
       return preflight;
     }
     // Only a new acceptance calls preflight, after the locked parent head is validated.
     return (session, commands, copiedEntries, settings) -> {
       var parent = tx.threads().find(request.parentThreadId()).orElseThrow();
-      var dispatch = TurnAdmission.current(tx, parent);
+      var dispatch = TurnAdmission.current(tx, parent, driverRegistry);
       return preflight.prepare(session, commands, copiedEntries, settings).stream()
           .map(
               command ->
@@ -196,7 +200,8 @@ public final class AgentSpawner {
       HarnessStore.Transaction tx,
       SpawnRequest request,
       AcceptancePreflight preflight,
-      boolean userRequestedCompaction) {
+      boolean userRequestedCompaction,
+      DriverRegistry driverRegistry) {
     SpawnRequest.SameSessionBranch branch = request.sameSessionBranch();
     String creationRequestHash =
         ThreadCreationRequestHash.forSameSessionBranch(
@@ -227,7 +232,7 @@ public final class AgentSpawner {
     return SpawnTickets.attach(
         tx,
         ThreadCreations.createSameSessionBranchWithThread(
-            tx, request, creationRequestHash, preflight, userRequestedCompaction),
+            tx, request, creationRequestHash, preflight, userRequestedCompaction, driverRegistry),
         request);
   }
 

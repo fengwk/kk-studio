@@ -7,7 +7,7 @@
     },
     "content": {
       "type": "string",
-      "description": "Complete file content to preview, written exactly as provided: line endings are not rewritten, and an existing file's encoding and BOM are preserved."
+      "description": "Complete file content to preview, written exactly as provided: line endings are not rewritten, and an existing BOM and its encoding are preserved. Without a BOM, the content declaration selects the encoding (default UTF-8); explicitly retain or replace an existing non-UTF-8 declaration."
     }
   },
   "required": ["path", "content"],

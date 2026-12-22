@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { AgentDTO } from '@/shared/api/generated/contracts'
 import { ApiError } from '@/shared/api/client'
 import { toUserFacingErrorMessage } from '@/shared/lib/user-facing-error'
 import { emptyModelGroupDraft } from '@/features/catalog/ai-model-group-draft-codec'
@@ -681,4 +682,20 @@ describe('ai-resource-form-validation', () => {
       ).toHaveProperty('defaultModelId')
     })
   })
+})
+
+it('rejects duplicate normalized subagent names and self references before serialization', () => {
+  const agents = [
+    { id: 'one', name: 'pi' }, { id: 'two', name: ' ＰＩ ' },
+  ] as AgentDTO[]
+  const drafts = { providerDraft: provider(), modelDraft: model(), modelGroupDraft: emptyModelGroupDraft(), agentDraft: agent({ subagentIds: ['one', 'two'] }) }
+  expect(validateResourceDraft({ kind: 'agent', mode: 'create' }, drafts, agents).fields).toHaveProperty('subagentIds')
+  drafts.agentDraft.subagentIds = ['one']
+  expect(validateResourceDraft({ kind: 'agent', mode: 'edit', id: 'one', name: 'pi', expectedVersion: '1' }, drafts, agents).fields).toHaveProperty('subagentIds')
+})
+
+it('validates the name and membership of a model group', () => {
+  const modal = { kind: 'model', mode: 'create', resourceKind: 'GROUP' } as const
+  expect(validate(modal, { modelGroupDraft: emptyModelGroupDraft() }).fields).toHaveProperty('name')
+  expect(validate(modal, { modelGroupDraft: { ...emptyModelGroupDraft(), name: 'group' } }).fields).toHaveProperty('group')
 })

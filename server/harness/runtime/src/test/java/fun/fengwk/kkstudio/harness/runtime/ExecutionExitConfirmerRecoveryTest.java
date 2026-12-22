@@ -12,6 +12,7 @@ import org.junit.jupiter.api.io.TempDir;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournal;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournalException;
@@ -22,6 +23,7 @@ import fun.fengwk.kkstudio.harness.runtime.execution.FileExecutionExitJournal;
 import fun.fengwk.kkstudio.harness.runtime.execution.MemoryExecutionExitJournal;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverThreadDeletion;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionIdentity;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionRecovery;
@@ -214,7 +216,12 @@ class ExecutionExitConfirmerRecoveryTest {
                   }
                   return method.invoke(memory, args);
                 });
-    ExecutionExitConfirmer confirmer = new ExecutionExitConfirmer(failing, journal, clock);
+    ExecutionExitConfirmer confirmer =
+        new ExecutionExitConfirmer(
+            failing,
+            journal,
+            clock,
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
 
     LocalExecutionRecovery report = confirmer.recoverPreviousRun();
     assertEquals(List.of(fact.executionId()), report.retained());
@@ -368,7 +375,11 @@ class ExecutionExitConfirmerRecoveryTest {
 
   private static ExecutionExitConfirmer confirmer(
       HarnessStore store, ExecutionExitJournal journal, Clock clock) {
-    return new ExecutionExitConfirmer(store, journal, clock);
+    return new ExecutionExitConfirmer(
+        store,
+        journal,
+        clock,
+        () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
   }
 
   private static Clock fixedClock() {

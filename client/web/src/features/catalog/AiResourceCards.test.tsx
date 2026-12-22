@@ -1,10 +1,21 @@
-import { render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render as renderBare, screen } from '@testing-library/react'
+import type { ReactElement, ReactNode } from 'react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { AgentResourceCard } from '@/features/catalog/AiAgentResourceCard'
 import { ModelResourceCard } from '@/features/catalog/AiModelResourceCard'
 import { ProviderResourceCard } from '@/features/catalog/AiProviderResourceCard'
 import type { AgentDTO, ProviderDTO, SingleModelDTO } from '@/shared/api/generated/contracts'
+
+function render(ui: ReactElement) {
+  const client = new QueryClient()
+  return renderBare(ui, {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  })
+}
 
 vi.mock('@/features/catalog/AgentSpaceSharingDialog', () => ({
   AgentSpaceSharingDialog: ({ onClose }: { onClose: () => void }) => <button onClick={onClose}>Close sharing</button>,

@@ -21,7 +21,7 @@ describe('ThreadWidgetStack', () => {
     const workingBox = screen.getByText('执行中').closest('.thread-working')
     const queueBox = screen.getByRole('list', { name: '等待处理的消息' })
     expect(workingBox).not.toBeNull()
-    expect(workingBox?.nextElementSibling).toBe(queueBox)
+    expect(workingBox?.parentElement?.nextElementSibling).toBe(queueBox)
     expect(workingBox).not.toContainElement(queueBox)
   })
 

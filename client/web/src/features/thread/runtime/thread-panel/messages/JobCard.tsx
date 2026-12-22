@@ -4,6 +4,7 @@ import { CircleCheck, CircleSlash, CircleX, LoaderCircle } from 'lucide-react'
 import type { JobCardView } from '../../thread-timeline/job-views'
 import type { ToolDialogueMessage } from '../../thread-timeline/thread-timeline-types'
 import { JobViewsContext, jobAnchorId } from './JobViewsContext'
+import { useJobClock } from './job-clock-context'
 import { ThreadDisclosure } from './ThreadDisclosure'
 import { ThreadInspectionButton } from '../../panes/ThreadInspectionButton'
 import { SystemMessageBody } from './SystemMessageBody'
@@ -14,26 +15,12 @@ import { useI18n } from '@/shared/i18n'
 import './job-card.css'
 
 function JobElapsed({ startedAt, endedAt, active }: { startedAt: number | null; endedAt: number | null; active: boolean }) {
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    if (!active) return
-    let timer: ReturnType<typeof setInterval> | undefined
-    const sync = () => {
-      clearInterval(timer)
-      if (!document.hidden) {
-        setNow(Date.now())
-        timer = setInterval(() => setNow(Date.now()), 1000)
-      }
-    }
-    document.addEventListener('visibilitychange', sync)
-    sync()
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', sync) }
-  }, [active])
+  const now = useJobClock()
   if (startedAt == null || (!active && endedAt == null)) return null
   return <span>{formatDurationMillis(Math.max(0, Math.floor(((endedAt ?? now) - startedAt) / 1000)) * 1000)}</span>
 }
 
-export function JobCard({ job, call, identity }: { job: JobCardView; call: ToolDialogueMessage; identity: string }) {
+export function JobCard({ job, call, identity }: { job: JobCardView; call?: ToolDialogueMessage; identity: string }) {
   const { t } = useI18n()
   const runtime = useContext(JobViewsContext)
   const [expanded, setExpanded] = useState(false)
@@ -49,8 +36,8 @@ export function JobCard({ job, call, identity }: { job: JobCardView; call: ToolD
     if (previousStatus.current !== job.status) setAnnouncement(status)
     previousStatus.current = job.status
   }, [job.status, status])
-  const canonical = canonicalTool(call)
-  const command = parseToolArguments(canonical.arguments).values.command
+  const canonical = call ? canonicalTool(call) : null
+  const command = canonical ? parseToolArguments(canonical.arguments).values.command : undefined
   const agent = job.kind === 'SHELL' ? `$ ${typeof command === 'string' ? command.split(/\r?\n/)[0] : job.title}` : job.agent || t('ai.runtime.job.task')
   const Icon = active ? LoaderCircle : failed ? CircleX : job.status === 'CANCELLED' ? CircleSlash : CircleCheck
   const activity = active ? [job.activity, job.model,
@@ -69,15 +56,15 @@ export function JobCard({ job, call, identity }: { job: JobCardView; call: ToolD
   return <div id={jobAnchorId(identity)} tabIndex={-1} className="thread-job-card">
     <span className="thread-job-announcement" aria-live="polite">{announcement}</span>
     <ThreadDisclosure expanded={expanded} onExpandedChange={setExpanded} tone={failed ? 'error' : 'neutral'}
-      hasDetails={Boolean(job.report || call.arguments)} label={`${agent} · ${job.title} · ${status}`}
-      header={<span className="thread-job-header"><Icon size={14} aria-label={status} /><strong>{agent}</strong><span className="thread-job-title" title={job.title}>{job.title}</span><JobElapsed startedAt={job.startedAt} endedAt={job.endedAt} active={active} /></span>}
+      hasDetails={Boolean(job.report || call?.arguments)} label={`${agent} · ${job.title} · ${status}`}
+      header={<span className="thread-job-header"><Icon size={14} aria-label={status} /><strong>{agent}</strong>{command === undefined && job.kind === 'SHELL' ? null : <span className="thread-job-title" title={job.title}>{job.title}</span>}<JobElapsed startedAt={job.startedAt} endedAt={job.endedAt} active={active} /></span>}
       actions={<>
         {job.childThreadId ? <ThreadInspectionButton threadId={job.childThreadId}>{t('ai.runtime.notification.entry.viewSubagentExecution')}</ThreadInspectionButton> : null}
         {job.stoppable && active ? <button type="button" disabled={pending || job.status === 'STOPPING' || !runtime.turnId || !runtime.threadId || !runtime.onCancelJob} onClick={() => void stop()}>{pending || job.status === 'STOPPING' ? t('ai.runtime.job.status.STOPPING') : t('ai.runtime.job.stop')}</button> : null}
       </>}
       preview={activity ? <div>{activity}</div> : undefined}
       error={error || (failed && job.error) ? <div className="thread-disclosure-error" role="alert">{error ?? job.error?.split(/\r?\n/)[0]}</div> : undefined}
-      body={expanded ? <><TaskToolRenderer message={call} />{job.report ? <SystemMessageBody content={job.report} /> : null}{job.error ? <div>{job.error}</div> : null}</> : undefined}
+      body={expanded ? <>{call ? <TaskToolRenderer message={call} /> : null}{job.report ? <SystemMessageBody content={job.report} /> : null}{job.error ? <div>{job.error}</div> : null}</> : undefined}
     />
   </div>
 }

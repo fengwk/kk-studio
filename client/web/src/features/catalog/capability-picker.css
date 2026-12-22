@@ -102,6 +102,11 @@
   margin-inline-end: var(--space-1);
 }
 
+.capability-choice > .inline-hint {
+  align-self: center;
+  padding-inline: var(--space-2) var(--space-3);
+}
+
 .capability-details {
   grid-column: 1 / -1;
   margin: 0;

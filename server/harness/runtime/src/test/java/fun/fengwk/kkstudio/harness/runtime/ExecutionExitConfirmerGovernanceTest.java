@@ -18,6 +18,7 @@ import org.slf4j.LoggerFactory;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournal;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournalConflictException;
@@ -28,6 +29,7 @@ import fun.fengwk.kkstudio.harness.runtime.execution.FileExecutionExitJournal;
 import fun.fengwk.kkstudio.harness.runtime.execution.TestExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverThreadDeletion;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
@@ -59,7 +61,8 @@ class ExecutionExitConfirmerGovernanceTest {
         new ExecutionExitConfirmer(
             countingStore(fixture.store, databaseTransactions, new AtomicInteger()),
             journal,
-            fixture.clock);
+            fixture.clock,
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
 
     assertThrows(
         ExecutionExitJournalException.class,
@@ -86,7 +89,8 @@ class ExecutionExitConfirmerGovernanceTest {
         new ExecutionExitConfirmer(
             countingStore(fixture.store, databaseTransactions, new AtomicInteger()),
             journal,
-            fixture.clock);
+            fixture.clock,
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
 
     confirmer.replayPending();
 
@@ -113,7 +117,10 @@ class ExecutionExitConfirmerGovernanceTest {
     AtomicInteger failures = new AtomicInteger(1);
     ExecutionExitConfirmer confirmer =
         new ExecutionExitConfirmer(
-            countingStore(fixture.store, databaseTransactions, failures), journal, fixture.clock);
+            countingStore(fixture.store, databaseTransactions, failures),
+            journal,
+            fixture.clock,
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
 
     assertThrows(
         IllegalStateException.class,
@@ -149,7 +156,8 @@ class ExecutionExitConfirmerGovernanceTest {
         new ExecutionExitConfirmer(
             countingStore(fixture.store, transactions, new AtomicInteger()),
             journal,
-            fixture.clock);
+            fixture.clock,
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
 
     assertThrows(
         ExecutionExitJournalConflictException.class,
@@ -177,7 +185,8 @@ class ExecutionExitConfirmerGovernanceTest {
         new ExecutionExitConfirmer(
             countingStore(fixture.store, transactions, new AtomicInteger()),
             journal,
-            fixture.clock);
+            fixture.clock,
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
 
     try (LogCapture logs = LogCapture.attach()) {
       assertThrows(
@@ -231,7 +240,8 @@ class ExecutionExitConfirmerGovernanceTest {
         new ExecutionExitConfirmer(
             countingStore(fixture.store, databaseTransactions, new AtomicInteger()),
             journal,
-            fixture.clock);
+            fixture.clock,
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
 
     try (LogCapture logs = LogCapture.attach()) {
       confirmer.replayPending();
@@ -269,7 +279,10 @@ class ExecutionExitConfirmerGovernanceTest {
     AtomicInteger failures = new AtomicInteger();
     ExecutionExitConfirmer confirmer =
         new ExecutionExitConfirmer(
-            countingStore(fixture.store, databaseTransactions, failures), journal, fixture.clock);
+            countingStore(fixture.store, databaseTransactions, failures),
+            journal,
+            fixture.clock,
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
 
     confirmer.replayPending();
     assertEquals(1, databaseTransactions.get());
@@ -306,7 +319,10 @@ class ExecutionExitConfirmerGovernanceTest {
     AtomicInteger failures = new AtomicInteger(3);
     ExecutionExitConfirmer confirmer =
         new ExecutionExitConfirmer(
-            countingStore(fixture.store, databaseTransactions, failures), journal, fixture.clock);
+            countingStore(fixture.store, databaseTransactions, failures),
+            journal,
+            fixture.clock,
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
 
     assertThrows(
         IllegalStateException.class,
@@ -347,7 +363,11 @@ class ExecutionExitConfirmerGovernanceTest {
     journal.failWrites = 1;
     journal.failLoads = true;
     ExecutionExitConfirmer confirmer =
-        new ExecutionExitConfirmer(fixture.store, journal, fixture.clock);
+        new ExecutionExitConfirmer(
+            fixture.store,
+            journal,
+            fixture.clock,
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
 
     assertThrows(
         ExecutionExitJournalException.class,
@@ -395,7 +415,8 @@ class ExecutionExitConfirmerGovernanceTest {
         new ExecutionExitConfirmer(
             countingStore(fixture.store, databaseTransactions, new AtomicInteger()),
             journal,
-            fixture.clock);
+            fixture.clock,
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
 
     try (LogCapture logs = LogCapture.attach()) {
       assertEquals(
@@ -436,7 +457,11 @@ class ExecutionExitConfirmerGovernanceTest {
     FaultJournal journal = new FaultJournal(TestExecutionExitConfirmer.memoryJournal());
     journal.failAfterDelegateWrites = 2;
     ExecutionExitConfirmer confirmer =
-        new ExecutionExitConfirmer(fixture.store, journal, fixture.clock);
+        new ExecutionExitConfirmer(
+            fixture.store,
+            journal,
+            fixture.clock,
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
 
     assertThrows(
         ExecutionExitJournalException.class,
@@ -472,7 +497,11 @@ class ExecutionExitConfirmerGovernanceTest {
     FaultJournal journal = new FaultJournal(TestExecutionExitConfirmer.memoryJournal());
     journal.failWrites = 1;
     ExecutionExitConfirmer confirmer =
-        new ExecutionExitConfirmer(fixture.store, journal, fixture.clock);
+        new ExecutionExitConfirmer(
+            fixture.store,
+            journal,
+            fixture.clock,
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
 
     assertThrows(
         ExecutionExitJournalException.class,
@@ -503,7 +532,12 @@ class ExecutionExitConfirmerGovernanceTest {
         LogCapture logs = LogCapture.attach()) {
       journal.write(recordFor(fixture.fact));
       ExecutionExitConfirmer confirmer =
-          new ExecutionExitConfirmer(fixture.store, journal, fixture.clock);
+          new ExecutionExitConfirmer(
+              fixture.store,
+              journal,
+              fixture.clock,
+              () ->
+                  new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
 
       confirmer.replayPending();
 

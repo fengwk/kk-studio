@@ -152,3 +152,32 @@
   70% { transform: scale(1.4); opacity: 0; }
   100% { transform: scale(0.85); opacity: 0; }
 }
+
+.thread-working-group {
+  background: var(--surface-raised);
+}
+
+.thread-stop-all {
+  flex-shrink: 0;
+}
+
+.thread-live-jobs {
+  padding: var(--space-2) var(--space-5);
+  color: var(--fg-muted);
+  font-size: var(--font-size-xs);
+  max-height: min(36vh, calc(var(--space-8) * 10));
+  overflow-y: auto;
+}
+
+.thread-live-jobs > summary {
+  cursor: pointer;
+  padding: var(--space-2) 0;
+}
+
+.thread-live-jobs .thread-job-card {
+  margin-top: var(--space-2);
+}
+
+.thread-working > span:nth-child(2) {
+  flex: 1;
+}
