@@ -6,15 +6,18 @@ import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
+import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.ShellJobCancelReason;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
@@ -127,6 +130,72 @@ final class StopControl {
     var commit =
         converge(tx, command, locked.get(child.id()), contexts, null, TurnEndReason.USER_STOP);
     store.afterCommit(() -> afterCommit.accept(commit));
+  }
+
+  String cancelOwnJob(UUID threadId, UUID jobId, Consumer<Commit> afterCommit) {
+    return store.transaction(
+        tx -> {
+          ThreadTreeLocks.lockForThread(tx, threadId);
+          var parent = tx.threads().find(threadId).orElseThrow();
+          var join =
+              tx.joins()
+                  .find(jobId)
+                  .filter(
+                      j ->
+                          threadId.equals(j.parentThreadId())
+                              && j.delivery() == JoinDelivery.NOTIFY_PARENT)
+                  .orElse(null);
+          if (join != null) {
+            if (join.matched()) {
+              return "Already finished.";
+            }
+            var child = tx.threads().find(join.childThreadId()).orElseThrow();
+            if (!child.executionControl().isStopped()) {
+              UUID stopId = tx.nextId();
+              var tree = StopTreeCollector.collect(tx, child, stopId);
+              var locked = lockSessionsAndThreads(tx, tree);
+              var command = new StopCommand(child.id(), stopId, locked.get(child.id()).version());
+              var candidates = requireUnusedStopIdentities(tx, tree, locked);
+              var contexts = lockStopRows(tx, candidates);
+              var commit =
+                  converge(
+                      tx, command, locked.get(child.id()), contexts, null, TurnEndReason.USER_STOP);
+              store.afterCommit(() -> afterCommit.accept(commit));
+            }
+            return "Cancellation requested.";
+          }
+          var shell =
+              tx.shellJobs()
+                  .find(jobId)
+                  .filter(job -> threadId.equals(job.threadId()))
+                  .orElse(null);
+          if (shell != null) {
+            if (shell.status().terminal()) {
+              return "Already finished.";
+            }
+            tx.threads().lock(threadId).orElseThrow();
+            new ShellJobs(new ShellJobDelivery())
+                .requestCancel(tx, jobId, ShellJobCancelReason.MODEL);
+            return "Cancellation requested.";
+          }
+          boolean finished =
+              tx.commands().listQueued(threadId).stream()
+                  .anyMatch(
+                      command ->
+                          command.payload() instanceof NotificationCommandPayload notification
+                              && notification.job() != null
+                              && jobId.toString().equals(notification.job().jobId()));
+          if (!finished) {
+            finished =
+                tx.entries().loadPath(parent.headEntryId()).entries().stream()
+                    .anyMatch(
+                        entry ->
+                            entry.payload() instanceof NotificationPayload notification
+                                && notification.job() != null
+                                && jobId.toString().equals(notification.job().jobId()));
+          }
+          return finished ? "Already finished." : "Not found.";
+        });
   }
 
   void cancelJob(

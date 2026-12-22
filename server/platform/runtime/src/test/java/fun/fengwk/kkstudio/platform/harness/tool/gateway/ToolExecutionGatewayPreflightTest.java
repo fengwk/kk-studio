@@ -66,6 +66,36 @@ class ToolExecutionGatewayPreflightTest {
   }
 
   @Test
+  void ownJobToolsBypassApprovalAndShellPermissionRules() {
+    var catalog = ToolGatewayTestSupport.defaultCatalog();
+    var transport = new ToolGatewayTestSupport.FakeTransport();
+    var gateway =
+        ToolGatewayTestSupport.gateway(
+            catalog,
+            transport,
+            new ToolGatewayTestSupport.FakeResourceStager(),
+            ToolGatewayTestSupport.settings(PermissionAction.DENY));
+    for (String name : List.of("job_list", "job_cancel")) {
+      var contribution = catalog.findTool(name).orElseThrow();
+      var binding =
+          new ToolBinding(
+              contribution.definition(),
+              new ContributorBinding("builtin", contribution.id().localName()),
+              EnvironmentSupport.NONE,
+              null,
+              null,
+              null);
+      var input =
+          name.equals("job_list") ? "{}" : "{\"ids\":[\"00000000-0000-0000-0000-000000000001\"]}";
+      assertInstanceOf(
+          ToolGateway.Allow.class,
+          gateway.preflight(
+              new ToolInvocationRequest(new ToolCall("jobs", name, input), binding), SCOPE));
+    }
+    assertTrue(transport.invocations.isEmpty());
+  }
+
+  @Test
   void allowWhenRulesAllow() {
     ToolGateway.PreflightResult result = preflight(PermissionAction.ALLOW);
     assertInstanceOf(ToolGateway.Allow.class, result);

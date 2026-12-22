@@ -120,7 +120,8 @@ class DatabaseAgentTurnContextResolverTest {
     assertTrue(context.systemInstruction().contains("<name>local-a</name>"));
     assertFalse(context.systemInstruction().contains("<name>local-b</name>"));
     assertEquals(
-        List.of("task"), context.toolBindings().stream().map(b -> b.descriptor().name()).toList());
+        List.of("task", "job_list", "job_cancel"),
+        context.toolBindings().stream().map(b -> b.descriptor().name()).toList());
     var unavailable = children.get(1).deepCopy();
     children.removeAll();
     children.add(unavailable);
@@ -131,6 +132,38 @@ class DatabaseAgentTurnContextResolverTest {
     assertTrue(context.agentConfig().getSubagents().isEmpty());
     assertTrue(context.toolBindings().isEmpty());
     assertFalse(context.systemInstruction().contains("<available_subagents>"));
+  }
+
+  @ParameterizedTest
+  @MethodSource("automaticJobTools")
+  void automaticallyExposesJobToolsOnlyForTaskOrShell(List<String> tools, boolean expected) {
+    var parameters = effectiveParameters(tools);
+    if (tools.contains("task")) {
+      var child = parameters.putArray("subagents").addObject();
+      child.put("id", UUID.randomUUID().toString());
+      child.put("name", "worker");
+      child.putNull("environmentId");
+    }
+    var context =
+        new DatabaseAgentTurnContextResolver(builtinCatalog(), new AgentPromptComposer())
+            .resolve(
+                THREAD_ID,
+                ROOT_SESSION_ID,
+                mock(EntryPath.class),
+                identity(parameters),
+                parameters);
+    var names =
+        context.toolBindings().stream().map(binding -> binding.descriptor().name()).toList();
+    assertEquals(expected, names.contains("job_list"));
+    assertEquals(expected, names.contains("job_cancel"));
+  }
+
+  static Stream<Arguments> automaticJobTools() {
+    return Stream.of(
+        Arguments.of(List.of("task"), true),
+        Arguments.of(List.of("shell"), true),
+        Arguments.of(List.of("read"), false),
+        Arguments.of(List.of(), false));
   }
 
   /** Unavailable, malformed, or conflicting frozen facts reject the turn before tool lookup. */
@@ -313,6 +346,12 @@ class DatabaseAgentTurnContextResolverTest {
     return TestRuntimeToolCatalogSource.of(
         HarnessCatalog.from(
             List.of(
-                new BuiltinHarnessContributor(BuiltinFileToolsTestSupport.fileTools(), taskTool))));
+                new BuiltinHarnessContributor(
+                    BuiltinFileToolsTestSupport.fileTools(),
+                    taskTool,
+                    () -> {
+                      throw new UnsupportedOperationException(
+                          "job execution not used in this fixture");
+                    }))));
   }
 }

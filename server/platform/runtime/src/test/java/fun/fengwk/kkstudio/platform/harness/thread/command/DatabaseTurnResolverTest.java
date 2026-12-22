@@ -366,13 +366,12 @@ class DatabaseTurnResolverTest {
     ModelRequestSpec requestSpec = fixture.resolved(fixture.path(unboundSettings("default")));
 
     assertEquals(
-        List.of("shell", "read"),
+        List.of("shell", "read", "job_list", "job_cancel"),
         requestSpec.toolBindings().stream().map(binding -> binding.descriptor().name()).toList());
     assertEquals(
         EnvironmentSupport.REQUIRED, requestSpec.toolBindings().getFirst().environmentSupport());
     assertNull(requestSpec.toolBindings().getFirst().environmentId());
-    assertEquals(
-        EnvironmentSupport.ROUTED, requestSpec.toolBindings().getLast().environmentSupport());
+    assertEquals(EnvironmentSupport.ROUTED, requestSpec.toolBindings().get(1).environmentSupport());
     assertNull(requestSpec.toolBindings().getLast().environmentId());
     assertNull(requestSpec.toolBindings().getFirst().environmentName());
   }
@@ -465,7 +464,8 @@ class DatabaseTurnResolverTest {
 
     // Configured skill names are host-owned; admission still freezes only the declared tools.
     ModelRequestSpec spec = fixture.resolved(path);
-    assertEquals(List.of("shell", "read"), toolNames(spec.toolBindings()));
+    assertEquals(
+        List.of("shell", "read", "job_list", "job_cancel"), toolNames(spec.toolBindings()));
     assertTrue(spec.toolBindings().stream().allMatch(binding -> binding.environmentId() == null));
     assertFalse(spec.systemInstruction().contains("host-defined-name"));
     assertEquals("default", spec.variant().id());
@@ -482,12 +482,17 @@ class DatabaseTurnResolverTest {
 
     List<String> boundNames =
         requestSpec.toolBindings().stream().map(binding -> binding.descriptor().name()).toList();
-    assertEquals(List.of("shell", BUSINESS_TOOL, "read"), boundNames);
+    assertEquals(List.of("shell", BUSINESS_TOOL, "read", "job_list", "job_cancel"), boundNames);
     assertEquals(
-        List.of(EnvironmentSupport.REQUIRED, EnvironmentSupport.NONE, EnvironmentSupport.ROUTED),
+        List.of(
+            EnvironmentSupport.REQUIRED,
+            EnvironmentSupport.NONE,
+            EnvironmentSupport.ROUTED,
+            EnvironmentSupport.NONE,
+            EnvironmentSupport.NONE),
         requestSpec.toolBindings().stream().map(ToolBinding::environmentSupport).toList());
     // Provider tools 与 bindings 一一对应且顺序一致。
-    assertEquals(List.of("shell", BUSINESS_TOOL, "read"), boundNames);
+    assertEquals(List.of("shell", BUSINESS_TOOL, "read", "job_list", "job_cancel"), boundNames);
 
     Fixture missingFixture =
         new Fixture(List.of("missing"), List.of(), List.of(), HarnessCatalog.from(List.of()));
@@ -528,7 +533,7 @@ class DatabaseTurnResolverTest {
         List.of(new SubagentBinding("reviewer", "Review <carefully> & report.")),
         requestSpec.subagentBindings());
     assertEquals(
-        List.of(TaskTool.NAME),
+        List.of(TaskTool.NAME, "job_list", "job_cancel"),
         requestSpec.toolBindings().stream().map(binding -> binding.descriptor().name()).toList());
     assertEquals(
         EnvironmentSupport.NONE, requestSpec.toolBindings().getFirst().environmentSupport());
@@ -557,7 +562,7 @@ class DatabaseTurnResolverTest {
     ModelRequestSpec withTask = fixture.resolved(fixture.path(settings("default")));
     assertEquals(List.of(new SubagentBinding("reviewer", "Review")), withTask.subagentBindings());
     assertEquals(
-        List.of(TaskTool.NAME),
+        List.of(TaskTool.NAME, "job_list", "job_cancel"),
         withTask.toolBindings().stream().map(binding -> binding.descriptor().name()).toList());
 
     fixture.agentConfig.setSubagents(List.of());
@@ -589,7 +594,7 @@ class DatabaseTurnResolverTest {
     assertEquals(
         List.of(new SubagentBinding("reviewer", "Review")), requestSpec.subagentBindings());
     assertEquals(
-        List.of(TaskTool.NAME),
+        List.of(TaskTool.NAME, "job_list", "job_cancel"),
         requestSpec.toolBindings().stream().map(binding -> binding.descriptor().name()).toList());
   }
 
@@ -719,7 +724,8 @@ class DatabaseTurnResolverTest {
     EntryPath path = fixture.path(unboundSettings("default"));
     ModelRequestSpec spec = fixture.resolved(path);
     List<ToolBinding> bindings = spec.toolBindings();
-    List<String> names = List.of("shell", "fixed_tool", BUSINESS_TOOL, "read");
+    List<String> names =
+        List.of("shell", "fixed_tool", BUSINESS_TOOL, "read", "job_list", "job_cancel");
     assertEquals(names, toolNames(bindings));
 
     // Even without an Environment, the frozen binding and provider definition retain the tool.
@@ -735,7 +741,7 @@ class DatabaseTurnResolverTest {
         new SchemaJsonCodec().encode(hostDescriptor("fixed_tool").inputSchema()),
         providerTools.get(1).inputSchemaJson());
 
-    ToolBinding optionalTool = bindings.getLast();
+    ToolBinding optionalTool = bindings.get(3);
     assertEquals(EnvironmentSupport.ROUTED, optionalTool.environmentSupport());
     assertEquals("builtin", optionalTool.contributor().contributorId());
     assertEquals("read", optionalTool.contributor().localName());
@@ -1317,9 +1323,14 @@ class DatabaseTurnResolverTest {
     ModelRequestSpec spec = fixture.resolved(fixture.path(settings("default")));
 
     List<String> names = spec.toolBindings().stream().map(b -> b.descriptor().name()).toList();
-    assertEquals(List.of("shell", BUSINESS_TOOL, "read"), names);
+    assertEquals(List.of("shell", BUSINESS_TOOL, "read", "job_list", "job_cancel"), names);
     assertEquals(
-        List.of(EnvironmentSupport.REQUIRED, EnvironmentSupport.NONE, EnvironmentSupport.ROUTED),
+        List.of(
+            EnvironmentSupport.REQUIRED,
+            EnvironmentSupport.NONE,
+            EnvironmentSupport.ROUTED,
+            EnvironmentSupport.NONE,
+            EnvironmentSupport.NONE),
         spec.toolBindings().stream().map(ToolBinding::environmentSupport).toList());
     assertNull(spec.toolBindings().get(0).environmentId());
     assertNull(spec.toolBindings().get(1).environmentId());
@@ -1639,7 +1650,12 @@ class DatabaseTurnResolverTest {
     Tool dummyTask = mock(Tool.class);
     when(dummyTask.descriptor()).thenReturn(hostDescriptor("task"));
     when(dummyTask.requirements()).thenReturn(ToolRequirements.none());
-    return new BuiltinHarnessContributor(BuiltinFileToolsTestSupport.fileTools(), dummyTask);
+    return new BuiltinHarnessContributor(
+        BuiltinFileToolsTestSupport.fileTools(),
+        dummyTask,
+        () -> {
+          throw new UnsupportedOperationException("job execution not used in this fixture");
+        });
   }
 
   /** 业务 contributor 替身：一个可显式选择、无需环境的工具。 */

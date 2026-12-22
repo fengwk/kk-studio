@@ -118,7 +118,12 @@ final class ToolGatewayTestSupport {
   }
 
   static BuiltinHarnessContributor builtinContributor() {
-    return new BuiltinHarnessContributor(dummyFileTools(), dummyTaskTool());
+    return new BuiltinHarnessContributor(
+        dummyFileTools(),
+        dummyTaskTool(),
+        () -> {
+          throw new UnsupportedOperationException("job execution not used in this fixture");
+        });
   }
 
   static HarnessCatalog defaultCatalog(Tool... tools) {

@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.harness.contributor.api.Tool;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolExecutionContext;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolExecutionRequest;
+import fun.fengwk.kkstudio.harness.contributor.builtin.JobTool;
 import fun.fengwk.kkstudio.harness.contributor.builtin.environment.EnvironmentCapabilityTool;
 import fun.fengwk.kkstudio.harness.contributor.builtin.environment.FileTool;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityId;
@@ -168,6 +169,9 @@ public final class ToolExecutionGateway implements ToolGateway {
       ResolvedContribution resolved = requireContribution(lease, request.binding());
       if (resolved.error() != null) {
         return new ToolGateway.Deny(resolved.error());
+      }
+      if (resolved.contribution().tool() instanceof JobTool) {
+        return new ToolGateway.Allow();
       }
       ToolSettings settings = toolSettingsProvider.get();
       PermissionAction action =
