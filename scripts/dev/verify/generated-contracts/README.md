@@ -26,7 +26,7 @@ textproto 输入生成。同样方式生成 [golden/local-turn](../../../../serv
 
 Capability JSON Schema 以 Java classpath 资源为唯一来源，
 [capabilities.mjs](capabilities.mjs) 把它们同步到 `environment/internal/capability/schemas`。`check.sh` 发现内容或多余副本即失败，
-`write.sh` 覆写副本。[capability-versions.json](../../../../server/platform/daemon-server/src/main/protocol/capability-versions.json) 记录每项能力的整数版本和契约源文件 SHA-256；Java 直接读取它，Go 内嵌生成副本。修改契约时，先递增受影响能力的版本，再运行 `write.sh` 刷新摘要和生成物。`host.proto` 的共享宿主消息变更会影响引用它的所有能力；`host_configuration.proto` 只由 `lsp`、`local-agent` 和 `mcp` 共同纳入摘要。CI 对照事件基线校验版本；本地检查默认对照 HEAD，也可用 `CAPABILITY_VERSION_BASE_REF` 指定集成基线。
+`write.sh` 覆写副本。[capability-versions.json](../../../../server/platform/daemon-server/src/main/protocol/capability-versions.json) 记录每项能力的整数版本和契约源文件 SHA-256；Java 直接读取它，Go 内嵌生成副本。修改契约时，先递增受影响能力的版本，再运行 `write.sh` 刷新摘要和生成物。`host.proto` 的共享宿主消息变更会影响引用它的所有能力；`host_configuration.proto` 只由 `lsp`、`local-agent` 和 `mcp` 共同纳入摘要。CI 对照事件基线校验版本；本地检查默认对照 HEAD，也可用 `CAPABILITY_VERSION_BASE_REF` 指定集成基线。当当前控制协议版本低于基线提交中的控制协议版本时，视为编号整体重新开始，基线按空处理，允许能力版本回到 `1`；协议版本未变时仍禁止降低版本，摘要变化仍必须升版本。
 
 ## 校验（默认）
 

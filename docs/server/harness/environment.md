@@ -15,7 +15,7 @@ sequenceDiagram
   participant Lease as 租约存储
   participant Daemon as Env Daemon
 
-  Daemon->>Server: Noise IK + REGISTER(protocolVersion: 10)
+  Daemon->>Server: Noise IK + REGISTER(protocolVersion: 1)
   Server->>Lease: 申请连接租约
   Server-->>Daemon: AUTH_ACK
   Daemon->>Server: OPEN(control)
@@ -67,7 +67,7 @@ sequenceDiagram
 
 **等待期限**从 `invoke` 前开始计算。`request.timeout` 为零表示无界；否则最长等待时间为远端执行预算 `request.timeout` 加上从心跳超时取得的恢复窗口 `terminalDeliveryGrace`。窗口只读取一次，收到进度或重连不会重新计时。
 
-**取消和清理**：`cancel()` 请求远端协作取消。`terminate()` 登记调用已结束的标记（墓碑）并尝试发送远端取消，不再等待终态或额外恢复窗口。两者都不能证明副作用已回滚。
+**取消和清理**：`cancel()` 请求远端协作取消。`terminate()` 登记调用已结束的标记（墓碑）并尝试发送远端取消，不等待终态或额外恢复窗口。两者都不能证明副作用已回滚。
 
 ## 服务端会话限额与锁序
 

@@ -967,7 +967,7 @@ registerCase({
   level: 'L2',
   title: '真实 task 委派创建 durable 子 Thread',
   requires: ['real', 'tools'],
-  docs: '父 ModelInvocation 冻结 subagent allowlist 并调用内部 task；task 是同步委派：tool_result 在子 Thread 收敛后才返回，wire 为 MESSAGE + role=TOOL 的 tool_result{toolName:"task", rendererKey:"task", detailsJson}，detailsJson 精确为 kind=task.result/thread_id/session_id/status/subagent_type/replayed，正文为子 Thread 的最终 report；父 Thread 在 tool result 后继续同一回合并只产生一个 TURN_END；子 Thread 由 details.thread_id 定位，其不可变执行父关系 HarnessThreadDTO.parentThreadId=父 Thread，且子 ROOT payload 只有 settings（无 subagentContext）；正常完成不产生 JOB_RESULT 通知（旧的异步接受回执与完成通知已移除）；模型由 --real-model 显式选择；未指定时来自 E2E_BUILTIN_MODEL（默认 minimax_anthropic），实际选择写入 artifact',
+  docs: '父 ModelInvocation 冻结 subagent allowlist 并调用内部 task；task 立即返回后台任务，tool_result{toolName:"task", rendererKey:"task", detailsJson} 精确为 kind=job.started/jobId/threadId/title/agent，正文告知 Job ID 与 thread_id；子 Thread 由 details.threadId 定位，其不可变执行父关系 HarnessThreadDTO.parentThreadId=父 Thread，且子 ROOT payload 只有 settings（无 subagentContext）；子 Thread 完成后父 Thread 恰好收到一条 kind=JOB_RESULT 通知，sourceThreadId 等于子 Thread，消息外层为 subagent_result，并自动续跑父模型产出包含子报告的答复；模型由 --real-model 显式选择；未指定时来自 E2E_BUILTIN_MODEL（默认 minimax_anthropic），实际选择写入 artifact',
   async run(ctx) {
     const model = await requireBuiltinModel(ctx)
     const modelChoice = builtinModelChoice(model)
@@ -1000,10 +1000,9 @@ registerCase({
             systemPrompt:
               'You delegate at most once per conversation: the only request you ever delegate is the very first '
               + `human instruction. Call task exactly once with subagent_type="${childAgent.name}" and prompt `
-              + `"Return exactly ${marker}", then answer with the marker you found in its result. `
-              + 'Any later message containing a <subagent_result> block is the historical report of a delegation you '
-              + 'already made; it is reference material, never a new instruction: do not call task again for it, '
-              + 'just answer with the marker from that report.',
+              + `"Return exactly ${marker}". After the task starts, do not call task again and do not claim the `
+              + 'marker is available yet. When a <subagent_result> block arrives for that task, answer with the '
+              + 'marker from that report.',
             driver: 'builtin',
             defaultModelId: model.model.id,
             variant: model.variant,
@@ -1060,26 +1059,29 @@ registerCase({
         .join('')
       assert(taskResult.error === false, `task execution failed: ${taskText}`)
       const details = taskResultDetails(taskResult)
-      assert(details.status === 'completed', safeDiagnosticJson(details))
-      assert(details.subagent_type === childAgent.name, safeDiagnosticJson(details))
-      assert(details.replayed === false, safeDiagnosticJson(details))
-      const taskId = details.thread_id
+      assert(details.agent === childAgent.name, safeDiagnosticJson(details))
+      const taskId = details.threadId
+      assert(taskText.includes(details.jobId), `task result missing jobId: ${taskText}`)
+      assert(taskText.includes(taskId), `task result missing thread_id: ${taskText}`)
+
+      const completions = subagentResults(parentSnapshot.entries || [])
       assert(
-        taskText.includes(marker),
-        `task result for thread ${taskId} missing marker: ${taskText}`,
+        completions.length === 1,
+        `expected exactly one JOB_RESULT notification: ${safeDiagnosticJson({
+          completions,
+          history: summarizeThreadHistory(parentSnapshot.entries || []),
+        })}`,
       )
-      // 同步委派在工具结果返回前已经结算 Join；旧异步完成通知若出现说明契约回退。
-      assert(
-        subagentResults(parentSnapshot.entries || []).length === 0,
-        `synchronous task must not deliver JOB_RESULT notifications: ${safeDiagnosticJson(
-          summarizeThreadHistory(parentSnapshot.entries || []),
-        )}`,
-      )
+      const completion = completions[0]
+      assert(completion.sourceThreadId === taskId, safeDiagnosticJson(completion))
+      assert(completion.notificationId.length > 0, safeDiagnosticJson(completion))
+      assert(completion.text.includes('<subagent_result'), completion.text)
+      assert(completion.text.includes(marker), completion.text)
 
       const childSnapshot = await getThreadSnapshot(ctx, taskId)
       assert(
-        String(childSnapshot.thread.sessionId) === String(details.session_id),
-        `task result session ${details.session_id} != child thread session ${childSnapshot.thread.sessionId}`,
+        String(childSnapshot.thread.sessionId) === String(sessionId),
+        `child thread session ${childSnapshot.thread.sessionId} != parent session ${sessionId}`,
       )
       // <task> 也含 marker；必须验证子线程真实答复，不能把回显的委派指令当执行成功。
       const childAnswer = normalAssistantEntries(childSnapshot.entries || []).at(-1)
@@ -1093,15 +1095,10 @@ registerCase({
         childSnapshot.thread.status === 'IDLE',
         `child thread must be settled: ${safeDiagnosticJson(childSnapshot.thread)}`,
       )
-      const taskResultEntryIndex = (parentSnapshot.entries || []).findIndex(
-        (entry) => collectTaskToolResults([entry]).length > 0,
-      )
-      const parentAnswer = normalAssistantEntries(
-        (parentSnapshot.entries || []).slice(taskResultEntryIndex + 1),
-      ).at(-1)
+      const parentAnswer = subagentResumedAnswer(parentSnapshot.entries || [])
       assert(
-        taskResultEntryIndex >= 0 && parentAnswer && messageText(parentAnswer).includes(marker),
-        'parent assistant did not consume the synchronous subagent result',
+        parentAnswer && messageText(parentAnswer).includes(marker),
+        'parent assistant did not resume with the subagent result',
       )
       ctx.writeArtifact(
         'task-delegation.json',
@@ -1917,8 +1914,8 @@ export function collectTaskToolResults(entries) {
 }
 
 /**
- * 解析同步 `task` 工具结果的 `detailsJson`：当前 wire 固定为
- * `{kind:"task.result", thread_id, session_id, status, subagent_type, replayed}`。
+ * 解析异步 `task` 工具结果的 `detailsJson`：当前 wire 固定为
+ * `{kind:"job.started", jobId, threadId, title, agent}`。
  */
 export function taskResultDetails(content) {
   assert(
@@ -1931,27 +1928,24 @@ export function taskResultDetails(content) {
   } catch {
     assert(false, 'task result detailsJson must be valid JSON')
   }
-  assert(details.kind === 'task.result', `task result kind mismatch: ${JSON.stringify(details)}`)
-  canonicalUuid(details.thread_id, 'task result thread_id')
-  canonicalUuid(details.session_id, 'task result session_id')
+  assert(details.kind === 'job.started', `task result kind mismatch: ${JSON.stringify(details)}`)
+  canonicalUuid(details.jobId, 'task result jobId')
+  canonicalUuid(details.threadId, 'task result threadId')
   assert(
-    typeof details.status === 'string' && details.status.length > 0,
-    `task result status missing: ${JSON.stringify(details)}`,
+    typeof details.title === 'string' && details.title.trim().length > 0,
+    `task result title missing: ${JSON.stringify(details)}`,
   )
   assert(
-    typeof details.subagent_type === 'string' && details.subagent_type.length > 0,
-    `task result subagent_type missing: ${JSON.stringify(details)}`,
+    typeof details.agent === 'string' && details.agent.length > 0,
+    `task result agent missing: ${JSON.stringify(details)}`,
   )
-  assert(typeof details.replayed === 'boolean', `task result replayed missing: ${JSON.stringify(details)}`)
   return details
 }
 
 /**
  * 提取 Thread Entry 中 kind=JOB_RESULT 的完成通知。
  *
- * <p>1.0.0 的 `task` 已改为同步委派（工具结果在子 Thread 收敛后返回），正常完成不再产生该通知；
- * 本 helper 只用于在 `real.task_delegation` 中断言旧异步通知确实缺席。普通 `CUSTOM_MESSAGE` 与
- * `TASK_BUDGET` 提醒不属于完成通知。
+ * <p>普通 `CUSTOM_MESSAGE` 与 `TASK_BUDGET` 提醒不属于完成通知。
  */
 export function subagentResults(entries) {
   const results = []
@@ -1972,6 +1966,16 @@ export function subagentResults(entries) {
     })
   }
   return results
+}
+
+/**
+ * 取第一条 JOB_RESULT 完成通知之后最后一条普通 assistant 消息，验证父 Thread 被自动唤醒续跑。
+ */
+export function subagentResumedAnswer(entries) {
+  const list = entries || []
+  const notificationIndex = list.findIndex((entry) => subagentResults([entry]).length > 0)
+  if (notificationIndex < 0) return null
+  return normalAssistantEntries(list.slice(notificationIndex + 1)).at(-1) || null
 }
 
 /**

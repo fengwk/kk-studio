@@ -294,7 +294,7 @@ final class AnthropicContentBlocks {
     }
   }
 
-  /** tool_use 只接受 input_json_delta，且参数定稿后不再接受新的 delta。 */
+  /** tool_use 只接受 input_json_delta，且参数定稿后不接受新的 delta。 */
   private void deltaToolUse(AnthropicWireBlock block, String deltaType, JsonNode deltaNode) {
     if (!"input_json_delta".equals(deltaType)) {
       throw new ProviderException(

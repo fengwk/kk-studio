@@ -57,30 +57,9 @@ func (s *Service) load() error {
 		}
 		r, err := localjournal.DecodeRecord(body)
 		if err != nil {
-			legacy := new(localjournal.Record)
-			if json.Unmarshal(body, legacy) != nil || legacy.Format != 0 || legacy.Authorization == nil || legacy.Expires.IsZero() || legacy.Requests == nil {
-				return fmt.Errorf("local turn journal %s: %w", f, err)
-			}
-			r = legacy
+			return fmt.Errorf("local turn journal %s: %w", f, err)
 		}
-		if r.Format != 2 {
-			if !r.Unconfirmed() {
-				if err := os.Remove(f); err != nil {
-					return err
-				}
-				continue
-			}
-			r.State = unknown
-			r.Events = nil
-			r.BodyBytes = 0
-			r.Floor = r.Last
-			r.Persisted = r.Last
-			r.Format = 2
-			s.records[id] = r
-			if !s.save(id, r) {
-				return s.failed
-			}
-		} else if err := r.LoadEvents(s.dir, id); err != nil {
+		if err := r.LoadEvents(s.dir, id); err != nil {
 			return err
 		}
 		s.records[id] = r
@@ -120,7 +99,7 @@ func (s *Service) save(id string, r *localjournal.Record) bool {
 	}
 	r.AfterWrite = s.journalCheckpoint
 	err := r.AppendEvents(s.dir, id)
-	r.Format = 2
+	r.Format = 1
 	metadata := *r
 	metadata.Events = nil
 	body, marshalErr := json.Marshal(&metadata)

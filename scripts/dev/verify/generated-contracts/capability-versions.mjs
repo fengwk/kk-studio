@@ -12,6 +12,7 @@ const MANIFEST = 'server/platform/daemon-server/src/main/protocol/capability-ver
 const GO_COPY = 'environment/internal/capability/capability-versions.json'
 const JAVA_SCHEMAS = 'server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas'
 const PROTOCOL = 'server/platform/daemon-server/src/main/protocol'
+const PROTOCOL_CODEC = 'server/platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/protocol/ControlProtocolCodec.java'
 const AGENT_CONTEXT_OUTPUT_SCHEMA = `${JAVA_SCHEMAS}/agent.context.output.json`
 const SCHEMA_IDS = [
   'agent.context', 'fs.edit', 'fs.edit.preview', 'fs.find-files', 'fs.grep', 'fs.read',
@@ -56,6 +57,19 @@ function sourcesFor(root, capability) {
 function digest(root, relative) {
   const bytes = readFileSync(join(root, relative))
   return createHash('sha256').update(bytes).digest('hex')
+}
+
+function protocolVersion(root, ref) {
+  let source
+  try {
+    source = ref
+      ? execFileSync('git', ['show', `${ref}:${PROTOCOL_CODEC}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+      : (existsSync(join(root, PROTOCOL_CODEC)) ? readFileSync(join(root, PROTOCOL_CODEC), 'utf8') : '')
+  } catch {
+    return null
+  }
+  const match = source.match(/PROTOCOL_VERSION\s*=\s*(\d+)/u)
+  return match ? Number(match[1]) : null
 }
 
 function parseArgs(args) {
@@ -129,6 +143,13 @@ function main() {
   }
   if (!baseline || typeof baseline !== 'object' || Array.isArray(baseline)) {
     throw new Error('capability version baseline must be a top-level object')
+  }
+  if (baselineRef) {
+    const currentProtocol = protocolVersion(root, null)
+    const baselineProtocol = protocolVersion(root, baselineRef)
+    if (currentProtocol !== null && baselineProtocol !== null && currentProtocol < baselineProtocol) {
+      baseline = {}
+    }
   }
   const names = [...new Set([...SCHEMA_IDS, ...FEATURE_IDS])].sort()
   const next = {}

@@ -641,7 +641,7 @@ final class ApplicationEventHub implements AutoCloseable {
   /**
    * 在资源锁内捕获订阅集合，锁外投递；关闭与投递由各订阅及传输层围栏裁决。没有订阅者时（establish 上游期间的回调可能先于第一个 LocalSubscription 加入）信号暂存到
    * {@link ApplicationEventResourceState#early}，由随后加入的订阅者按 cursor 过滤回放；early 超过缓冲上限时清空并折叠为单个 {@link
-   * Signal.Resync}，之后不再累积（首订阅前内存有界且可恢复）。 retired 状态（最后释放/建立失败/hub close 淘汰）的迟到回调直接丢弃，不向 detached
+   * Signal.Resync}，之后不累积（首订阅前内存有界且可恢复）。 retired 状态（最后释放/建立失败/hub close 淘汰）的迟到回调直接丢弃，不向 detached
    * state 累积。
    */
   private void fanout(ApplicationEventResourceState state, Signal signal) {

@@ -10,7 +10,7 @@ class CanvasDocumentsArchitectureTest {
 
   @Test
   void transactionalDocumentServiceStaysOutsideDomainPackage() {
-    // 旧实现与领域文档同包，把 Spring 事务和 PostgreSQL 编排带入了领域包。
+    // 领域文档类型与 Spring 事务、PostgreSQL 编排分属不同包。
     assertNotEquals(CanvasDocument.class.getPackageName(), CanvasDocuments.class.getPackageName());
   }
 }

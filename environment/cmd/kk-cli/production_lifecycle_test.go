@@ -136,7 +136,7 @@ func TestProductionRuntimeProcessLifecycle(t *testing.T) {
 	if err := probeDirectoryLock(dataDir); !errors.Is(err, native.ErrDirectoryLockBusy) {
 		t.Fatalf("running daemon lock = %v, want busy", err)
 	}
-	if info, err := os.Stat(filepath.Join(dataDir, "temp-manifest-v2")); err != nil || !info.IsDir() {
+	if info, err := os.Stat(filepath.Join(dataDir, "temp-manifest")); err != nil || !info.IsDir() {
 		t.Fatalf("Temp manifest directory = %v, err=%v", info, err)
 	}
 	if output, err := exec.Command(binary, "daemon", "check", environmentID, "--card-root", cardRoot).CombinedOutput(); err != nil {

@@ -31,7 +31,7 @@ import java.util.function.Supplier;
  *
  * <p>生命周期：{@link #start()} 成功注册 periodic poll 后才进入运行态并触发首次 wake；{@link #wake()} 在 start 前或 stop 后都是
  * no-op；{@link #stop()} 幂等——只取消 poll future 并立即返回，不 shutdown 调用方注入的 executor、不 interrupt 或等待已接受的
- * worker task，stop 后不再开始新的 drain iteration，但已进入数据库的 claim 若在 handoff 前观察到 stop 会经 {@code
+ * worker task，stop 后不开始新的 drain iteration，但已进入数据库的 claim 若在 handoff 前观察到 stop 会经 {@code
  * returnUnstartedClaim} 归还；stop 后调用 {@link #start()} 明确抛 {@link IllegalStateException}。{@code
  * drainExecutor} 必须串行执行提交的任务，且与 {@code workerExecutor} 一样必须 使用 fail-fast 的提交契约：成功 {@code execute}
  * 恰好接受一次 task，无法接受时在接受前同步抛出，禁止 CallerRunsPolicy、DiscardPolicy、DiscardOldestPolicy 或任何静默丢弃 / 替换已接受
@@ -123,7 +123,7 @@ public final class BoundedWorkDispatcher<T> implements AutoCloseable {
   }
 
   /**
-   * 停止调度：取消 periodic poll future，之后不再开始新的 drain iteration；已进入数据库的 claim 可能在 handoff 前被归还。不 shutdown
+   * 停止调度：取消 periodic poll future，之后不开始新的 drain iteration；已进入数据库的 claim 可能在 handoff 前被归还。不 shutdown
    * 注入 executor、不 interrupt 已接受 task、不等待 worker task 完成。幂等。
    */
   public void stop() {

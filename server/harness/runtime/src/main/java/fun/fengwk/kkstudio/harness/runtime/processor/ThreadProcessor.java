@@ -733,7 +733,7 @@ public final class ThreadProcessor {
   /**
    * 失败请求若由上下文溢出导致，立即在同一事务内启动一次 OVERFLOW 压缩；压缩成功后 owner 以普通 CONTINUATION 重试同一输入。
    *
-   * <p>压缩后的重试再次溢出时不再压缩，保留真实失败。返回 {@code true} 表示已启动压缩并完成 claim。
+   * <p>压缩后的重试再次溢出时不压缩，保留真实失败。返回 {@code true} 表示已启动压缩并完成 claim。
    */
   private boolean startOverflowCompaction(
       HarnessStore.Transaction tx,

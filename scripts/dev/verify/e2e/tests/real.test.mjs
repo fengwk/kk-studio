@@ -20,6 +20,7 @@ import {
   sanitizeArtifact,
   safeDiagnosticJson,
   subagentResults,
+  subagentResumedAnswer,
   summarizeThreadHistory,
   resolveRealModel,
   requireSharedRealModel,
@@ -877,9 +878,9 @@ test('task 完成结果只认 NOTIFICATION(kind=JOB_RESULT) 的 sourceThreadId/n
 })
 
 test('委派子 Thread 必须指回发起父且 ROOT payload 只有 settings', () => {
-  // 测试意图：执行父子关系是不可变 Thread 事实（HarnessThreadDTO.parentThreadId），不再物化进 ROOT
+  // 测试意图：执行父子关系是不可变 Thread 事实（HarnessThreadDTO.parentThreadId），不物化进 ROOT
   // payload；只有同时钉住父关系与 ROOT 纯度，才能真正证明结果是同一执行树的产物，而不是同 Session
-  // 里另一条线程或旧 subagentContext 运行树留下的残留。
+  // 里另一条线程或带 subagentContext 的残留。
   const parentThreadId = '11111111-1111-4111-8111-111111111111'
   const childThreadId = '22222222-2222-4222-8222-222222222222'
   const rootPayload = {
@@ -916,7 +917,7 @@ test('委派子 Thread 必须指回发起父且 ROOT payload 只有 settings', (
     () => delegatedChildFacts(parentThreadId, snapshot(childThread(childThreadId), rootPayload)),
     /child thread parent/,
   )
-  // 旧运行树残留的 subagentContext 必须让断言失败，而不是被静默接受。
+  // 带 subagentContext 的 ROOT 必须让断言失败，而不是被静默接受。
   assert.throws(
     () =>
       delegatedChildFacts(
@@ -930,18 +931,36 @@ test('委派子 Thread 必须指回发起父且 ROOT payload 只有 settings', (
   )
 })
 
-test('task 同步结果 detailsJson 与诊断摘要只读真实 entry payload，错误码可见', () => {
+test('task 异步接受结果 detailsJson、恰好一条 JOB_RESULT 与自动续跑只读真实 entry payload', () => {
   // 测试意图：失败时 artifacts 必须能区分「模型没调用 task」与「产品没记录结果/回合报错」，
-  // 因此摘要要投影 role/tool 名/assistant 错误码；同步 task 结果只认 tool_result.detailsJson 的当前契约。
-  const threadId = '12345678-1234-1234-1234-123456789abc'
-  const sessionId = '22345678-1234-1234-1234-123456789abc'
+  // 因此摘要要投影 role/tool 名/assistant 错误码；异步 task 接受结果只认 tool_result.detailsJson 的当前契约，
+  // 完成通知只认 JOB_RESULT，且自动续跑必须读取通知之后的 assistant 消息。
+  const jobId = '12345678-1234-1234-1234-123456789abc'
+  const threadId = '22345678-1234-1234-1234-123456789abc'
   const details = {
-    kind: 'task.result',
-    thread_id: threadId,
-    session_id: sessionId,
-    status: 'completed',
-    subagent_type: 'child-agent',
-    replayed: false,
+    kind: 'job.started',
+    jobId,
+    threadId,
+    title: 'child-agent task',
+    agent: 'child-agent',
+  }
+  const completion = {
+    entryId: 'e-completion',
+    entryType: 'NOTIFICATION',
+    payload: {
+      notificationId: '32345678-1234-1234-1234-123456789abc',
+      kind: 'JOB_RESULT',
+      sourceThreadId: threadId,
+      message: {
+        role: 'USER',
+        contents: [
+          {
+            type: 'text',
+            text: '<subagent_result thread_id="t1" agent="child-agent" state="completed"><result>SUBAGENT-E2E-marker</result></subagent_result>',
+          },
+        ],
+      },
+    },
   }
   const entries = [
     {
@@ -962,13 +981,29 @@ test('task 同步结果 detailsJson 与诊断摘要只读真实 entry payload，
               rendererKey: 'task',
               error: false,
               detailsJson: JSON.stringify(details),
-              contents: [{ type: 'text', text: 'SUBAGENT-E2E-marker' }],
+              contents: [
+                {
+                  type: 'text',
+                  text: `Task started. Job ID: ${jobId}. thread_id: ${threadId}. Results will be delivered automatically. Do not poll.`,
+                },
+              ],
             },
           ],
         },
       },
     },
     { entryId: 'e3', entryType: 'TURN_END', payload: { outcome: 'COMPLETED', continueModel: false } },
+    completion,
+    {
+      entryId: 'e4',
+      entryType: 'MESSAGE',
+      payload: {
+        message: {
+          role: 'ASSISTANT',
+          contents: [{ type: 'text', text: 'SUBAGENT-E2E-marker' }],
+        },
+      },
+    },
   ]
 
   const results = collectTaskToolResults(entries)
@@ -979,19 +1014,23 @@ test('task 同步结果 detailsJson 与诊断摘要只读真实 entry payload，
     { ...results[0], detailsJson: undefined },
     { ...results[0], detailsJson: 'not-json' },
     { ...results[0], detailsJson: JSON.stringify({ ...details, kind: 'other' }) },
-    { ...results[0], detailsJson: JSON.stringify({ ...details, thread_id: 'not-a-uuid' }) },
-    { ...results[0], detailsJson: JSON.stringify({ ...details, session_id: 'not-a-uuid' }) },
-    { ...results[0], detailsJson: JSON.stringify({ ...details, status: '' }) },
-    { ...results[0], detailsJson: JSON.stringify({ ...details, subagent_type: '' }) },
-    { ...results[0], detailsJson: JSON.stringify({ ...details, replayed: 'false' }) },
+    { ...results[0], detailsJson: JSON.stringify({ ...details, jobId: 'not-a-uuid' }) },
+    { ...results[0], detailsJson: JSON.stringify({ ...details, threadId: 'not-a-uuid' }) },
+    { ...results[0], detailsJson: JSON.stringify({ ...details, title: '' }) },
+    { ...results[0], detailsJson: JSON.stringify({ ...details, agent: '' }) },
   ]) {
     assert.throws(() => taskResultDetails(invalid), /task result|canonical/)
   }
+  const completions = subagentResults(entries)
+  assert.equal(completions.length, 1)
+  assert.equal(completions[0].sourceThreadId, threadId)
+  assert.equal(subagentResumedAnswer(entries)?.payload?.message?.contents?.[0]?.text, 'SUBAGENT-E2E-marker')
+  assert.equal(subagentResumedAnswer(entries.slice(0, 4)), null)
 
   const summary = summarizeThreadHistory(entries)
   assert.deepEqual(
     summary.map((row) => row.entryType),
-    ['ASSISTANT_ERROR', 'MESSAGE', 'TURN_END'],
+    ['ASSISTANT_ERROR', 'MESSAGE', 'TURN_END', 'NOTIFICATION', 'MESSAGE'],
   )
   assert.equal(summary[0].errorCode, 'MODEL_CALL_FAILED')
   assert.equal(summary[1].role, 'TOOL')

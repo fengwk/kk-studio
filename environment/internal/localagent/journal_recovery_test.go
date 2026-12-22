@@ -11,58 +11,9 @@ import (
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 	"github.com/fengwk/kk-studio/environment/internal/localjournal"
-	"github.com/fengwk/kk-studio/environment/internal/native"
 	p "github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
-
-func TestLegacyJournalDoesNotBlockStartup(t *testing.T) {
-	for _, confirmed := range []bool{true, false} {
-		name := "unconfirmed"
-		if confirmed {
-			name = "exited"
-		}
-		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
-			if err := native.EnsurePrivateDirectory(dir); err != nil {
-				t.Fatal(err)
-			}
-			id := uuid.New()
-			old := map[string]any{"Authorization": &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: uuid.New()}, "State": running, "Expires": time.Now().Add(time.Hour), "Requests": map[string]any{}, "OldUnknownField": true}
-			if confirmed {
-				old["Exit"] = &p.LocalTurnExit{Confirmed: true}
-			}
-			body, err := json.Marshal(old)
-			if err != nil {
-				t.Fatal(err)
-			}
-			path := filepath.Join(dir, id+".json")
-			if err = native.WritePrivateFile(path, body); err != nil {
-				t.Fatal(err)
-			}
-			s, err := NewService(t.Context(), nil, dir, "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 1 })
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() { s.StopAdmission(); s.Wait() }()
-			if confirmed {
-				if _, err = os.Stat(path); !os.IsNotExist(err) {
-					t.Fatal("obsolete exited record retained")
-				}
-			} else {
-				r := s.records[id]
-				if r == nil || !r.Unconfirmed() {
-					t.Fatal("unconfirmed exit lost")
-				}
-				out := &p.LocalTurnResult{RunId: id}
-				s.snapshot(out, r)
-				if out.State != unknown || out.Exit.GetConfirmed() {
-					t.Fatal("invented exit evidence")
-				}
-			}
-		})
-	}
-}
 
 func TestEventWriteFailureClosesDelivery(t *testing.T) {
 	s, err := NewService(t.Context(), nil, t.TempDir(), "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 1 })

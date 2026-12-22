@@ -60,7 +60,7 @@ final class OpenAiChatStreamAccumulator extends ProviderStreamState {
   private String messageId = null;
   private boolean seenDone = false;
 
-  /** {@code choices[0]} 首个有效 finish_reason 之后语义封闭：只允许无语义尾帧，绝不再改写任何已累积事实。 */
+  /** {@code choices[0]} 首个有效 finish_reason 之后语义封闭：只允许无语义尾帧，绝不改写任何已累积事实。 */
   private boolean choiceFinalized = false;
 
   /** 冻结时的原始 finish_reason 文本与 choices[0] index，用于判定重复终止标记是否为幂等冗余。 */

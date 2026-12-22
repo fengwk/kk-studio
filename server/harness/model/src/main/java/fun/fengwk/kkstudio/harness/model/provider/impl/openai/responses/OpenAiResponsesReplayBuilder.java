@@ -77,7 +77,7 @@ final class OpenAiResponsesReplayBuilder {
         case "function_call" -> array.add(normalizeFunctionCall(item, tools));
         default -> {
           // 未知但可信的官方 output item（web_search_call / file_search_call / image_generation_call /
-          // 自定义工具 item 等）：保留为不透明事实供下一轮 stateless replay，绝不再静默丢弃。
+          // 自定义工具 item 等）：保留为不透明事实供下一轮 stateless replay，绝不静默丢弃。
           if (isOpaqueReplayItem(item)) {
             array.add(item.deepCopy());
           }

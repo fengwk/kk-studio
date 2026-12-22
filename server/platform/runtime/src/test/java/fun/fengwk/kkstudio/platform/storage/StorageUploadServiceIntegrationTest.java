@@ -2076,7 +2076,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
 
   /**
    * 断言观察窗口内恰好新增一个 spool 落在配置目录，且 stage 返回后它已被清理（删除失败会记日志，测试环境无删除失败）。 落盘位置不匹配时把 java.io.tmpdir 里新增的
-   * spool 一并报告，直接暴露旧实现的落盘目录。
+   * spool 一并报告，直接暴露实际落盘目录。
    */
   private void assertSingleSpoolUnderMediaTempDirDeleted(
       List<Path> spoolsBefore, List<Path> tmpSpoolsBefore, SpoolObservingInputStream probe) {

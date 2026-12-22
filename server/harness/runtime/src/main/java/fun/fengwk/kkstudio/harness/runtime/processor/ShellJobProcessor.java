@@ -295,7 +295,7 @@ public final class ShellJobProcessor implements AutoCloseable {
     return true;
   }
 
-  /** 不调用 cancel/terminate；旧 Transport listener 只允许确认退出，不再写任务结果。 */
+  /** 不调用 cancel/terminate；Transport listener 只确认退出，不写任务结果。 */
   public void drain(Duration timeout) {
     Objects.requireNonNull(timeout);
     if (timeout.isNegative()) {

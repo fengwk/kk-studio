@@ -170,7 +170,7 @@ func readTestRecord(t *testing.T, filename string) *localjournal.Record {
 	if err := json.Unmarshal(body, &r); err != nil {
 		t.Fatal(err)
 	}
-	if r.Format == 2 {
+	if r.Format == 1 {
 		if err := r.LoadEvents(filepath.Dir(filename), strings.TrimSuffix(filepath.Base(filename), ".json")); err != nil {
 			t.Fatal(err)
 		}
@@ -248,7 +248,7 @@ func TestTempRecoveryUsesManifestIdentity(t *testing.T) {
 				}
 				t.Cleanup(func() { _ = os.Rename(cwd+"-moved", cwd) })
 			case "missing-manifest":
-				if err := os.Remove(filepath.Join(data, "temp-manifest-v2", entry.EntryId+".json")); err != nil {
+				if err := os.Remove(filepath.Join(data, "temp-manifest", entry.EntryId+".json")); err != nil {
 					t.Fatal(err)
 				}
 			}

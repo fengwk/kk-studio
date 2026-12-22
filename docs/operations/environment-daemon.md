@@ -23,7 +23,7 @@ flowchart TD
 
 ## 跨协议版本升级
 
-当前 Studio 与 Daemon 发行版本均为 `1.0.8`，控制协议版本为 `10`。
+当前 Studio 与 Daemon 发行版本均为 `1.0.0`，控制协议版本为 `1`。
 
 卡片独立管理 `<卡片根>/skills/`，不会自动导入用户的 `~/.agents/skills/`。需要的技能应在各卡片分别安装。勾选删除卡片数据会同时移除卡片技能。原生 CLI 由宿主机账号维护，探测不会代为安装。Pi 使用本机 `pi`；Bottega 使用随包 SDK。
 
@@ -94,7 +94,7 @@ flowchart TD
     ├── managed-launcher.sh        # Unix 受管启动包装器（恢复未完成更新事务）
     ├── lib/kk-cli(.exe)           # 受管发行目录（含 runtime/code-server、ide-extension、localagent）
     ├── ide/                       # code-server 运行态与 recovery/ 草稿恢复目录
-    ├── temp-manifest-v2/          # 受管 Temp 清单（每卡 2 GiB 配额、72h 保留、30min 清理）
+    ├── temp-manifest/          # 受管 Temp 清单（每卡 2 GiB 配额、72h 保留、30min 清理）
     └── .work/                     # 暂存与更新回滚工作区
 ```
 

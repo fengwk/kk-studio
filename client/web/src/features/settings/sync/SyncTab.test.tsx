@@ -409,7 +409,7 @@ describe('SyncTab import', () => {
     expect(mocks.checkImport).toHaveBeenCalledWith('providers: []')
     expect(mocks.importConfig).not.toHaveBeenCalled()
     expect(within(dialog).getByText(/导入前请确认以下变更计划/)).toBeInTheDocument()
-    expect(within(dialog).getByText(/仅接受新版个人配置文件/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/仅接受 KK Studio 个人配置文件/)).toBeInTheDocument()
     expect(within(dialog).getByText('文件：kk.yaml')).toBeInTheDocument()
     expect(within(dialog).getByText('将新增')).toBeInTheDocument()
     expect(within(dialog).getByText('同名冲突')).toBeInTheDocument()
