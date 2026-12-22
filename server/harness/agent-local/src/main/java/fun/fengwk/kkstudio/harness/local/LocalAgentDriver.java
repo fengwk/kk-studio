@@ -77,13 +77,13 @@ public final class LocalAgentDriver implements AgentDriver {
         .findFirst()
         .map(
             turn -> {
-              var view = LocalStepView.from(checkpoint(JSON.readTree(turn.journal())));
+              var journal = JSON.readTree(turn.journal());
+              var checkpoint = checkpoint(journal);
               return new DriverExecution(
                   turn.id(),
                   turn.startEntryId(),
-                  view.waiting(),
-                  LocalStepView.jobs(
-                      checkpoint(JSON.readTree(turn.journal())), JSON.readTree(turn.journal())));
+                  checkpoint.waiting(),
+                  LocalStepView.jobs(checkpoint, journal));
             });
   }
 
