@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
+import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
@@ -29,9 +30,14 @@ import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
@@ -391,6 +397,113 @@ class PostgresqlCommandSubmitterTest {
                             version)))
             .reason());
     assertEquals(next.turnId(), runtime.findActiveTurn(root.threadId()).orElseThrow().turnId());
+  }
+
+  @Test
+  void waitingOwnerAppendStartsAnotherInputWhileChildRemainsLive() {
+    var root = seedThreadBaseline(store);
+    var receipt =
+        runtime.submitTurn(
+            start(root.threadId(), root.rootEntryId(), ACTOR, KEY, "opening"),
+            AcceptancePreflight.IDENTITY);
+    processOneTurn();
+    UUID child = spawnWaitingChild(root.threadId());
+    assertEquals(
+        ThreadRuntimeStatus.WAITING, runtime.getThreadSnapshot(root.threadId()).runtimeStatus());
+    assertEquals(
+        "TURN_TARGET_INACTIVE",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    runtime.submitTurn(
+                        new TurnCommand.Append(
+                            root.threadId(),
+                            OTHER_ACTOR,
+                            UUID.randomUUID(),
+                            receipt.turnId(),
+                            message("intrude")),
+                        AcceptancePreflight.IDENTITY))
+            .reason());
+    var before = runtime.findThreadState(root.threadId()).orElseThrow();
+    runtime.submitTurn(
+        new TurnCommand.Append(
+            root.threadId(), ACTOR, UUID.randomUUID(), receipt.turnId(), message("append")),
+        AcceptancePreflight.IDENTITY);
+    processOneTurn();
+    var snapshot = runtime.getThreadSnapshot(root.threadId());
+    assertFalse(before.headEntryId().equals(snapshot.thread().headEntryId()));
+    var starts =
+        snapshot.entrySlice().entries().stream()
+            .map(entry -> entry.payload())
+            .filter(TurnStartPayload.class::isInstance)
+            .map(TurnStartPayload.class::cast)
+            .toList();
+    assertEquals(2, starts.size());
+    assertEquals(starts.getFirst().identity(), starts.getLast().identity());
+    assertEquals(ThreadRuntimeStatus.WAITING, snapshot.runtimeStatus());
+    assertEquals(
+        ThreadExecutionControl.RUNNABLE,
+        runtime.findThreadState(child).orElseThrow().executionControl());
+    assertEquals(
+        1, store.<Integer>transaction(tx -> tx.joins().countIncompleteChildren(root.threadId())));
+  }
+
+  @Test
+  void waitingOwnerCanStopTheWholeTree() {
+    var root = seedThreadBaseline(store);
+    var receipt =
+        runtime.submitTurn(
+            start(root.threadId(), root.rootEntryId(), ACTOR, KEY, "opening"),
+            AcceptancePreflight.IDENTITY);
+    processOneTurn();
+    UUID child = spawnWaitingChild(root.threadId());
+    var before = runtime.findThreadState(root.threadId()).orElseThrow();
+    runtime.stopTurn(
+        new TurnStopCommand(
+            root.threadId(), ACTOR, receipt.turnId(), UUID.randomUUID(), before.version()));
+    assertEquals(
+        ThreadExecutionControl.STOPPED,
+        runtime.findThreadState(root.threadId()).orElseThrow().executionControl());
+    assertEquals(
+        ThreadExecutionControl.STOPPED,
+        runtime.findThreadState(child).orElseThrow().executionControl());
+  }
+
+  private UUID spawnWaitingChild(UUID parent) {
+    UUID child = UUID.randomUUID();
+    var current = runtime.findThreadState(parent).orElseThrow();
+    runtime.spawn(
+        new SpawnRequest(
+            child,
+            UUID.randomUUID(),
+            branchSettings(),
+            List.of(
+                new NewThreadCommand(
+                    new UserMessageCommandPayload(message("child")),
+                    UUID.randomUUID(),
+                    "a".repeat(64))),
+            parent,
+            current.headEntryId(),
+            null,
+            false,
+            ThreadConstraints.NONE,
+            ThreadKind.SUBAGENT,
+            JoinDelivery.NOTIFY_PARENT,
+            SpawnRequest.Budget.unlimited(),
+            UUID.randomUUID(),
+            "b".repeat(64)),
+        AcceptancePreflight.IDENTITY);
+    // 持有子 Work 的租约但不运行它；随后唤醒的父 Work 可以确定性地立即执行。
+    var held =
+        store
+            .transaction(
+                tx ->
+                    tx.work()
+                        .claimNext(
+                            WorkTargetType.THREAD, new UUID(5, 2), Duration.ofMinutes(5), null))
+            .orElseThrow();
+    assertEquals(child, held.target().id());
+    return child;
   }
 
   private void processOneTurn() {

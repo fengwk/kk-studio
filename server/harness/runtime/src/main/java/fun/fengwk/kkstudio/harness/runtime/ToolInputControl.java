@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolApprovalDecision;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInputReceipt;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.input.HumanInputAnswers;
 import fun.fengwk.kkstudio.harness.runtime.input.HumanInputJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.input.HumanInputQuestionnaire;
@@ -64,9 +65,11 @@ final class ToolInputControl {
   private static final HumanInputJsonCodec INPUT_JSON = new HumanInputJsonCodec();
 
   private final HarnessStore store;
+  private final DriverRegistry driverRegistry;
 
-  ToolInputControl(HarnessStore store) {
+  ToolInputControl(HarnessStore store, DriverRegistry driverRegistry) {
     this.store = Objects.requireNonNull(store, "store");
+    this.driverRegistry = Objects.requireNonNull(driverRegistry, "driverRegistry");
   }
 
   ToolInputAcceptance submit(TurnToolInputSubmissionCommand command) {
@@ -98,7 +101,7 @@ final class ToolInputControl {
           if (probe.status() == ToolInvocationStatus.SUCCEEDED) {
             return replayAccepted(probe, command);
           }
-          TurnAdmission.requireActor(tx, thread, turnId, actorId);
+          TurnAdmission.requireActor(tx, thread, turnId, actorId, driverRegistry);
           LockedThreadContext locked = ThreadContextLock.loadTools(tx, thread);
           if (!(locked.context() instanceof ThreadContext.ToolActive active)) {
             throw notApplicable(
@@ -157,7 +160,7 @@ final class ToolInputControl {
           if (probeApproval.decision() != null) {
             return replayDecidedApproval(tx, probe, command);
           }
-          TurnAdmission.requireActor(tx, thread, turnId, actorId);
+          TurnAdmission.requireActor(tx, thread, turnId, actorId, driverRegistry);
           return decideUndecidedApproval(tx, thread, probe, command);
         });
   }

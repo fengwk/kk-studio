@@ -91,11 +91,16 @@ public record ExecutionActivity(
                     live == null
                         || (!live.executionId().equals(fact.executionId())
                             && !live.executionId().equals(fact.parentExecutionId())));
+    // 自有步骤尚未关闭时，即便 Driver 已清理私有状态，Stop 仍需完成公共步骤收尾，不能报告 IDLE。
     var status =
         evaluate(
             new Facts(
                 thread.executionControl().isStopped(),
-                active || (live != null && !live.waiting()),
+                active
+                    || (open != null
+                        && open.payload() instanceof TurnStartPayload start
+                        && thread.id().equals(start.ownerThreadId()))
+                    || (live != null && !live.waiting()),
                 continuation,
                 compaction || tx.joins().hasIncompleteOwnerChild(thread.id()),
                 ThreadInputDemand.hasInputDemand(tx, thread),

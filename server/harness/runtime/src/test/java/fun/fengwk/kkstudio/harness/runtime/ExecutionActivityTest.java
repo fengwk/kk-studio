@@ -10,6 +10,7 @@ import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.user
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessagePayload;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -20,7 +21,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
@@ -36,6 +40,7 @@ import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
@@ -47,6 +52,7 @@ import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
+import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverActivity;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverExecution;
 import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
@@ -243,6 +249,45 @@ class ExecutionActivityTest {
     assertEquals(identity, snapshot.activeIdentity());
     assertEquals(identity, status.activeTurn());
     assertEquals(Optional.ofNullable(identity), runtime.findActiveThreadTurn(threadId));
+  }
+
+  @Test
+  void exitPendingRejectsAppendButAcceptsStop() {
+    var f = new Fixture();
+    var identity = f.start(true);
+    f.close(false);
+    f.exit(UUID.randomUUID(), null, ExecutionExitKind.LOCAL_TURN);
+    var runtime =
+        new HarnessRuntime(
+            f.store, f.drivers, HarnessRuntimeTestSupport.DEFAULT_COMPACTION_PROVIDER);
+    assertEquals(
+        ThreadRuntimeStatus.EXIT_PENDING,
+        runtime.getThreadSnapshot(f.baseline.threadId()).runtimeStatus());
+    assertEquals(
+        "TURN_TARGET_INACTIVE",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    runtime.submitTurn(
+                        new TurnCommand.Append(
+                            f.baseline.threadId(),
+                            identity.actorId(),
+                            UUID.randomUUID(),
+                            identity.turnId(),
+                            AgentMessage.user("append")),
+                        AcceptancePreflight.IDENTITY))
+            .reason());
+    var before = runtime.findThreadState(f.baseline.threadId()).orElseThrow();
+    runtime.stopTurn(
+        new TurnStopCommand(
+            before.id(),
+            identity.actorId(),
+            identity.turnId(),
+            UUID.randomUUID(),
+            before.version()));
+    assertEquals(
+        ThreadExecutionControl.STOPPED,
+        runtime.findThreadState(before.id()).orElseThrow().executionControl());
   }
 
   private static class Fixture {

@@ -14,8 +14,6 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
-import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
-import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.List;
 
@@ -109,13 +107,6 @@ final class AcceptCommandsValidation {
   /** 任何显式新 USER/CUSTOM 可信输入都把 STOPPED 目标恢复为 RUNNABLE；不复活任何后代。 */
   static boolean resumeStoppedTarget(ThreadState thread, boolean genuineUserInput) {
     return genuineUserInput && thread.executionControl().isStopped();
-  }
-
-  /** 恢复输入要求本 Thread 已无未确认执行，且直接子 Join（含 owner 压缩结算义务）已收敛。SET 等维护输入不恢复，因此不受此限制。 */
-  static boolean resumeConverged(HarnessStore.Transaction tx, ThreadState thread) {
-    return !ExecutionExitLedger.hasUnconfirmed(tx, thread.id())
-        && tx.joins().countIncompleteChildren(thread.id()) == 0
-        && !tx.joins().hasIncompleteOwnerChild(thread.id());
   }
 
   /** 可信任务输入：USER_MESSAGE、CUSTOM_MESSAGE；系统通知只经 NOTIFICATION Command，不是输入来源。 */

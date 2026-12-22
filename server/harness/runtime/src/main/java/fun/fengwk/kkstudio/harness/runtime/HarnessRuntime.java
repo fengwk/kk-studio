@@ -123,7 +123,7 @@ public final class HarnessRuntime {
     this.exitAbandonment = new ExecutionExitAbandonment(store);
     this.interactionPages = new InteractionPages(store);
     this.stopControl = new StopControl(store, driverRegistry);
-    this.toolInputControl = new ToolInputControl(this.store);
+    this.toolInputControl = new ToolInputControl(this.store, driverRegistry);
     this.manualCompactionControl =
         new ManualCompactionControl(
             this.store,
@@ -171,6 +171,12 @@ public final class HarnessRuntime {
                     thread ->
                         Optional.ofNullable(
                             ExecutionActivity.read(tx, thread, driverRegistry).identity())));
+  }
+
+  /** 在调用方持有的事务内读取精确 Thread 的活动身份，不另开快照事务。 */
+  public Optional<TurnIdentity> findActiveThreadTurn(
+      HarnessStore.Transaction tx, ThreadState thread) {
+    return Optional.ofNullable(ExecutionActivity.read(tx, thread, driverRegistry).identity());
   }
 
   /** Pre-reads frozen authorization for an accepted append even after the target turn has ended. */
@@ -489,11 +495,9 @@ public final class HarnessRuntime {
                     + " follows its execution root and does not own a yolo switch");
           }
           if (turnId != null) {
-            TurnAdmission.requireActor(tx, thread, turnId, actorId);
+            TurnAdmission.requireActor(tx, thread, turnId, actorId, driverRegistry);
           } else {
-            var state = tx.entries().loadCurrent(thread.headEntryId());
-            if (TurnAdmission.busyAtHead(thread, state)
-                || !tx.commands().listQueued(thread.id()).isEmpty()) {
+            if (!ExecutionActivity.read(tx, thread, driverRegistry).converged()) {
               throw DomainException.conflict(
                   HarnessConflictReason.TURN_BUSY.name(), "execution root is busy");
             }

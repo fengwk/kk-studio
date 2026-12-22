@@ -12,11 +12,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
+import fun.fengwk.kkstudio.harness.api.TurnCommand;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Child;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Ticket;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 
 import java.time.Clock;
@@ -86,6 +89,26 @@ class HarnessRuntimeYoloPolicyTest {
   @Test
   void childCreationReplaySurvivesRootToggle() {
     HarnessRuntimeTestSupport.Baseline root = HarnessRuntimeTestSupport.seedBaseline(store);
+    var frozen =
+        TurnControlCommands.identity(
+            TestIds.id(705),
+            root.threadId(),
+            root.rootEntryId(),
+            HarnessRuntimeTestSupport.settings());
+    var admitted =
+        runtime.submitTurn(
+            new TurnCommand.Start(
+                root.threadId(),
+                TestIds.id(700),
+                TestIds.id(706),
+                root.rootEntryId(),
+                frozen.agent().agentId(),
+                null,
+                AgentMessage.user("delegate"),
+                frozen.agent(),
+                frozen.placement(),
+                "test"),
+            AcceptancePreflight.IDENTITY);
     Child command = childSession(root.threadId(), TestIds.id(301), TestIds.id(302));
     Ticket ticket = join(TestIds.id(3001), root.threadId(), root.rootEntryId());
 
@@ -95,7 +118,7 @@ class HarnessRuntimeYoloPolicyTest {
     long childVersion = created.version();
 
     long rootVersionBefore = thread(root.threadId()).version();
-    runtime.setThreadYolo(root.threadId(), TestIds.id(700), true);
+    runtime.setTurnYolo(root.threadId(), admitted.turnId(), TestIds.id(700), true);
     assertEquals(rootVersionBefore + 1, thread(root.threadId()).version());
 
     AcceptedCommands replay = acceptAndJoin(runtime, command, ticket, AcceptancePreflight.IDENTITY);

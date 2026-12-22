@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.runtime.StopNodeConverger.ThreadStopContext;
@@ -161,8 +162,14 @@ final class StopControl {
             for (var candidate : root.candidates()) {
               ThreadState thread = locked.get(candidate.thread().id());
               if (!subtreeByThread.containsKey(thread.id())) {
-                TurnIdentity identity = TurnAdmission.currentForRevocation(tx, thread);
-                if (identity != null && revoked.test(identity)) {
+                TurnIdentity identity =
+                    TurnAdmission.currentForRevocation(tx, thread, driverRegistry);
+                // 仅残留退出时按账本撤权，不改写已经关闭的历史；用户显式 Stop 仍可处理 EXIT_PENDING。
+                var activity = ExecutionActivity.read(tx, thread, driverRegistry);
+                if (identity != null
+                    && !activity.converged()
+                    && activity.status() != ThreadRuntimeStatus.EXIT_PENDING
+                    && revoked.test(identity)) {
                   var command = new StopCommand(thread.id(), tx.nextId(), thread.version());
                   var subtree = StopTreeCollector.collect(tx, command);
                   var members = requireUnusedStopIdentities(tx, subtree, locked);
@@ -268,12 +275,14 @@ final class StopControl {
     return converge(tx, command, lockedTarget, contexts, targetIdentity, TurnEndReason.USER_STOP);
   }
 
-  private static TurnIdentity stopIdentity(
+  private TurnIdentity stopIdentity(
       HarnessStore.Transaction tx, ThreadState thread, UUID turnId, UUID actorId) {
-    TurnIdentity closed = closedLocalAwaitingExit(tx, thread);
+    // STOPPED 隐藏活动身份；仍等待退出的本地运行允许携原 turnId 重放停止。
+    TurnIdentity closed =
+        thread.executionControl().isStopped() ? closedLocalAwaitingExit(tx, thread) : null;
     return matchesIdentity(closed, actorId, turnId)
         ? closed
-        : TurnAdmission.requireActor(tx, thread, turnId, actorId);
+        : TurnAdmission.requireActor(tx, thread, turnId, actorId, driverRegistry);
   }
 
   private static TurnIdentity closedLocalAwaitingExit(

@@ -12,8 +12,8 @@ import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
-import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
@@ -68,8 +68,7 @@ final class TurnAdmission {
       return receipt(root, saved, message);
     }
 
-    var state = tx.entries().loadCurrent(root.headEntryId());
-    var queued = tx.commands().listQueued(root.id());
+    var activity = ExecutionActivity.read(tx, root, drivers);
     TurnIdentity identity;
     UUID appendTo = null;
     boolean clearYolo = false;
@@ -77,10 +76,7 @@ final class TurnAdmission {
       if (!start.expectedHeadEntryId().equals(root.headEntryId())) {
         throw conflict(HarnessConflictReason.TURN_HEAD_CHANGED, "thread head no longer matches");
       }
-      if (!queued.isEmpty()
-          || busyAtHead(root, state)
-          || tx.joins().countIncompleteChildren(root.id()) > 0
-          || tx.joins().hasIncompleteOwnerChild(root.id())
+      if (!activity.converged()
           || tx.threads().listByRoot(root.id()).stream()
               .anyMatch(thread -> ExecutionExitLedger.hasUnconfirmed(tx, thread.id()))) {
         throw conflict(HarnessConflictReason.TURN_BUSY, "execution root is busy");
@@ -89,8 +85,10 @@ final class TurnAdmission {
       clearYolo = root.yoloEnabled() && !start.actorId().equals(root.yoloEnabledBy());
     } else {
       var append = (TurnCommand.Append) command;
-      TurnIdentity active = TurnIdentity.active(root, state, queued);
-      if (active == null
+      TurnIdentity active = activity.identity();
+      if ((activity.status() != ThreadRuntimeStatus.RUNNING
+              && activity.status() != ThreadRuntimeStatus.WAITING)
+          || active == null
           || !active.turnId().equals(append.turnId())
           || !active.actorId().equals(append.actorId())) {
         throw conflict(
@@ -194,33 +192,18 @@ final class TurnAdmission {
         .map(UserMessageCommandPayload::identity);
   }
 
-  static boolean busyAtHead(ThreadState root, EntryCurrentState state) {
-    return state.openTurnStart().isPresent()
-        || (!root.executionControl().isStopped()
-            && state.headIgnoringTrailingControlEntries().payload() instanceof TurnEndPayload end
-            && end.continueModel()
-            && ownedStart(root, state.referencedTurnStartEntry()) != null);
-  }
-
-  private static TurnStartPayload ownedStart(ThreadState root, Entry entry) {
-    return entry != null
-            && entry.payload() instanceof TurnStartPayload start
-            && start.ownerThreadId().equals(root.id())
-        ? start
-        : null;
-  }
-
-  static TurnIdentity current(HarnessStore.Transaction tx, ThreadState root) {
-    return TurnIdentity.active(
-        root, tx.entries().loadCurrent(root.headEntryId()), tx.commands().listQueued(root.id()));
+  static TurnIdentity current(
+      HarnessStore.Transaction tx, ThreadState root, DriverRegistry drivers) {
+    return ExecutionActivity.read(tx, root, drivers).identity();
   }
 
   /**
    * Returns the identity used to select a revocation target, including a stopped maintenance turn.
    */
-  static TurnIdentity currentForRevocation(HarnessStore.Transaction tx, ThreadState root) {
+  static TurnIdentity currentForRevocation(
+      HarnessStore.Transaction tx, ThreadState root, DriverRegistry drivers) {
     EntryCurrentState state = tx.entries().loadCurrent(root.headEntryId());
-    TurnIdentity active = TurnIdentity.active(root, state, tx.commands().listQueued(root.id()));
+    TurnIdentity active = current(tx, root, drivers);
     if (active != null || !root.executionControl().isStopped()) {
       return active;
     }
@@ -235,8 +218,12 @@ final class TurnAdmission {
   }
 
   static TurnIdentity requireActor(
-      HarnessStore.Transaction tx, ThreadState root, UUID turnId, UUID actorId) {
-    TurnIdentity active = current(tx, root);
+      HarnessStore.Transaction tx,
+      ThreadState root,
+      UUID turnId,
+      UUID actorId,
+      DriverRegistry drivers) {
+    TurnIdentity active = current(tx, root, drivers);
     if (active == null || !active.turnId().equals(turnId) || !active.actorId().equals(actorId)) {
       throw conflict(
           HarnessConflictReason.TURN_TARGET_INACTIVE, "turn is not active for this actor");
