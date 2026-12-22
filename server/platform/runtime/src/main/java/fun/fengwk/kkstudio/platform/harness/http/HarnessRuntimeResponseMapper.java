@@ -512,6 +512,7 @@ public final class HarnessRuntimeResponseMapper {
     dto.setAgent(job.agent());
     dto.setModel(job.model());
     dto.setActivity(job.activity());
+    dto.setWaitingJobs(job.waitingJobs());
     dto.setTurns(job.turns());
     dto.setToolCalls(job.toolCalls());
     dto.setStartedAt(job.startedAt());

@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.harness.api.HarnessChangeSubscription;
 import fun.fengwk.kkstudio.harness.api.HarnessChangeSubscriptions;
 import fun.fengwk.kkstudio.harness.api.HarnessInvalidationChanges;
 import fun.fengwk.kkstudio.platform.events.SourceSubscribed;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessJobDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.ToolInvocationDTO;
@@ -191,6 +192,34 @@ class ThreadSnapshotHubIntegrationTest {
     assertEquals(2, received.size());
     subscription.close();
     sibling.close();
+  }
+
+  @Test
+  void childActionHintPushesJobsAgainAtTheSameParentVersionAndHead() {
+    Queue<Runnable> tasks = new ArrayDeque<>();
+    AtomicInteger projection = new AtomicInteger();
+    List<Signal> received = new ArrayList<>();
+    ThreadSnapshotPublisher publisher =
+        new ThreadSnapshotPublisher(
+            tasks::add,
+            (id, cursors) -> {
+              var snapshot = snapshot(HEAD);
+              var job = new HarnessJobDTO();
+              job.setJobId("child-job");
+              job.setActivity("read: file-" + projection.incrementAndGet());
+              snapshot.setJobs(List.of(job));
+              return cursors.stream().map(ignored -> snapshot).toList();
+            },
+            scheduler);
+    hub = createHub(publisher, () -> 8);
+    Subscription subscription = hub.subscribe(THREAD_KEY, received::add, BASE);
+    subscription.activate();
+    tasks.remove().run();
+    threadInvalidation.get().accept(new HarnessInvalidationChanges.Event.Changed(THREAD));
+    tasks.remove().run();
+    assertEquals(2, received.size());
+    assertEquals(2, projection.get());
+    subscription.close();
   }
 
   @Test

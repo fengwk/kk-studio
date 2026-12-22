@@ -179,6 +179,7 @@ public record ShellJob(
         null,
         null,
         null,
+        null,
         startedAt == null ? createdAt : startedAt,
         deadlineAt,
         endedAt,

@@ -1579,6 +1579,7 @@ export interface HarnessJobDTO {
   agent: string | null
   model: string | null
   activity: string | null
+  waitingJobs: number | null
   turns: number | null
   toolCalls: number | null
   childThreadId: string | null

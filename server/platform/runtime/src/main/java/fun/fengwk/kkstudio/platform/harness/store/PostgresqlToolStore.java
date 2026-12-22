@@ -217,7 +217,7 @@ final class PostgresqlToolStore implements ToolStore {
           PostgresqlHarnessRows.timestamp(invocation.updatedAt()),
           PostgresqlToolInvocationValidation.encodeInputReceipt(invocation));
       tx.lockTool(invocation);
-      tx.notifyThreadSnapshotChanged(invocation.threadId());
+      notifyToolSnapshot(invocation.threadId());
     }
   }
 
@@ -284,7 +284,7 @@ final class PostgresqlToolStore implements ToolStore {
       tx.requireSingleUpdate(updated, "tool invocation", invocation.id());
     }
     for (UUID threadId : snapshotThreadIds) {
-      tx.notifyThreadSnapshotChanged(threadId);
+      notifyToolSnapshot(threadId);
     }
     for (UUID interactionId : interactionIds) {
       tx.notifyToolInteraction(tx.executionRootOfToolInvocation(interactionId));
@@ -328,11 +328,20 @@ final class PostgresqlToolStore implements ToolStore {
       tx.requireSingleUpdate(deleted, "tool invocation", toolInvocationId);
     }
     for (UUID threadId : snapshotThreadIds) {
-      tx.notifyThreadSnapshotChanged(threadId);
+      notifyToolSnapshot(threadId);
     }
     for (UUID interactionRoot : interactionRoots) {
       tx.notifyToolInteraction(interactionRoot);
     }
     return copied.size();
+  }
+
+  /** 工具边界只失效父快照，不增加父 version；模型流式片段不经过工具存储。 */
+  private void notifyToolSnapshot(UUID threadId) {
+    tx.notifyThreadSnapshotChanged(threadId);
+    var thread = tx.threads().find(threadId).orElseThrow();
+    if (thread.parentThreadId() != null) {
+      tx.notifyThreadSnapshotChanged(thread.parentThreadId());
+    }
   }
 }

@@ -40,7 +40,7 @@ export function JobCard({ job, call, identity }: { job: JobCardView; call?: Tool
   const command = canonical ? parseToolArguments(canonical.arguments).values.command : undefined
   const agent = job.kind === 'SHELL' ? `$ ${typeof command === 'string' ? command.split(/\r?\n/)[0] : job.title}` : job.agent || t('ai.runtime.job.task')
   const Icon = active ? LoaderCircle : failed ? CircleX : job.status === 'CANCELLED' ? CircleSlash : CircleCheck
-  const activity = active ? [job.activity, job.model,
+  const activity = active ? [job.activity ?? (job.waitingJobs == null ? null : t('ai.runtime.job.waitingJobs', { count: job.waitingJobs })), job.model,
     job.turns == null ? null : t('ai.runtime.job.turns', { count: job.turns }),
     job.toolCalls == null ? null : t('ai.runtime.job.tools', { count: job.toolCalls }),
   ].filter(Boolean).join(' · ') : ''

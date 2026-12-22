@@ -10,6 +10,7 @@ export interface JobCardView {
   agent: string | null
   model: string | null
   activity: string | null
+  waitingJobs: number | null
   turns: number | null
   toolCalls: number | null
   childThreadId: string | null
@@ -42,7 +43,7 @@ export function resolveJobViews(messages: readonly DialogueMessage[], jobs: read
   const blank = (call: ToolDialogueMessage, job: { jobId: string; kind: JobCardView['kind']; title: string; agent?: string | null; childThreadId?: string | null }): JobCardView => ({
     jobId: job.jobId, kind: job.kind, status: 'UNKNOWN', title: job.title, agent: job.agent ?? null,
     childThreadId: job.childThreadId ?? null, startedAt: call.createdAt, endedAt: null,
-    model: null, activity: null, turns: null, toolCalls: null, report: null, error: null, stoppable: false,
+    model: null, activity: null, waitingJobs: null, turns: null, toolCalls: null, report: null, error: null, stoppable: false,
   })
   for (const message of messages) {
     if (message.role === 'tool' && message.phase === 'call') {

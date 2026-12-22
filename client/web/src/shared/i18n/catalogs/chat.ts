@@ -34,6 +34,7 @@ export const chatCatalog = {
   'ai.runtime.message.historyGapBefore': { 'en-US': 'Some process records are missing', 'zh-CN': '部分过程记录缺失' },
   'ai.runtime.message.stepTruncated': { 'en-US': 'This step is incomplete', 'zh-CN': '此步骤内容不完整' },
   'ai.runtime.job.stop': { 'en-US': 'Stop', 'zh-CN': '停止' },
+  'ai.runtime.job.waitingJobs': { 'en-US': 'Waiting for {{count}} background tasks', 'zh-CN': '等待 {{count}} 个后台任务' },
   'ai.runtime.job.turns': { 'en-US': '{{count}} turns', 'zh-CN': '{{count}} 轮' },
   'ai.runtime.job.tools': { 'en-US': '{{count}} tools', 'zh-CN': '{{count}} 次工具' },
   'ai.runtime.job.command': { 'en-US': 'Command', 'zh-CN': '命令' },
