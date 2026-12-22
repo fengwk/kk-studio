@@ -1340,7 +1340,7 @@ comment on table agent is '用户拥有的 Agent 配置；无历史引用时直�
 comment on column agent.id is 'Agent 唯一标识';
 comment on column agent.owner_user_id is '所有者账号 ID';
 comment on column agent.name is '展示名称';
-comment on column agent.name_key is '同用户活跃 Agent 唯一校验键';
+comment on column agent.name_key is '同用户同环境内活跃 Agent 唯一校验键';
 comment on column agent.description is '简介与适用说明';
 comment on column agent.driver is '驱动类型：builtin 或 local';
 comment on column agent.environment_id is 'Local 绑定的执行环境；Builtin 为空，环境软删除后保留绑定直至所有者重新绑定';
