@@ -4,7 +4,7 @@ Shell: the target daemon runs each command with its configured shell executable 
 
 Usage:
 - Use `shell` for commands, not as the default way to read, search, or edit repository files.
-- If omitted, `workdir` defaults to the active turn's frozen Environment directory. An explicit value must be an expanded absolute directory on the target daemon's file system; no call inherits a previous call's directory or uses the daemon's process cwd or home directory.
+- If omitted, `workdir` defaults to the frozen execution directory. Explicit relative values resolve against that same directory; no call inherits a previous call's directory.
 - Use Unix paths such as `/srv/project` on Unix targets and drive-rooted or UNC paths such as `C:/src/project` or `//server/share/project` on Windows targets.
 - Commands run in a shell environment intended to be close to the user's terminal.
 - Long-running commands (e.g. builds, tests, large migrations, `mvn`, `gradle`, `docker build`) must explicitly pass a larger `timeout_seconds` if they may exceed the default.

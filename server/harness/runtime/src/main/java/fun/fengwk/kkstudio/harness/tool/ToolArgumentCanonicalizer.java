@@ -42,6 +42,12 @@ public final class ToolArgumentCanonicalizer {
       properties.put(
           "path", new StringSchema("File or directory path, absolute or relative to workdir."));
     }
+    if ("lsp_java_decompile".equals(name)) {
+      properties.put(
+          "target",
+          new StringSchema(
+              "A jdt:// URI or output line containing one, a file:// URI, or an absolute or workdir-relative .class path."));
+    }
     var required = new LinkedHashSet<>(schema.required());
     required.remove("workdir");
     if ("grep".equals(name) || "find".equals(name)) {

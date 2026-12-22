@@ -55,6 +55,9 @@ public final class ToolFileMutationOrder {
       return null;
     }
     String normalized = LexicalTargetPath.resolve("/", path);
+    if (normalized.length() > 1 && normalized.endsWith("/")) {
+      normalized = normalized.substring(0, normalized.length() - 1);
+    }
     boolean windows = normalized.startsWith("//") || normalized.charAt(0) != '/';
     return windows ? normalized.toLowerCase(Locale.ROOT) : normalized;
   }

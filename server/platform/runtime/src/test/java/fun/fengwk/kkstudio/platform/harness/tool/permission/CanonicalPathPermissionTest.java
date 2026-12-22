@@ -32,6 +32,7 @@ class CanonicalPathPermissionTest {
   @ParameterizedTest
   @CsvSource({
     "/repo/src,../secret,repo/secret",
+    "/repo/src,../secret/,repo/secret/",
     "/repo/src,a/../../secret,repo/secret",
     "C:/repo/src,..\\secret,C:/repo/secret",
     "C:/repo/src,a\\..\\..\\secret,C:/repo/secret",

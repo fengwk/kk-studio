@@ -23,7 +23,7 @@ Usage:
 - `write` supports regular text files only. Directories, devices, FIFOs and binary files are
   rejected before any write.
 - `write` returns a success message only. If you need to inspect the resulting file content, use `read` afterward.
-- `path` must be an absolute path on the target Environment's file system. A relative path is rejected; no call inherits a previous directory, session default, cwd, or home directory. On Windows targets use a drive-rooted or UNC path such as `C:/src/project`.
+- `path` may be absolute or relative to optional `workdir`; `workdir` itself may be relative to the frozen execution directory. URI paths are unchanged.
 
 Examples:
 - `write({ path: "/srv/project/src/new-module.ts", content: "export const demo = 1;\n" })`

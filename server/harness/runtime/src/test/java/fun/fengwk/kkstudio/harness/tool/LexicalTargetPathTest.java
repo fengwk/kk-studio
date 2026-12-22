@@ -25,6 +25,7 @@ class LexicalTargetPathTest {
     "/srv/repo,../../../../secret,/secret",
     "/srv/repo,/tmp/a/../b,/tmp/b",
     "C:/repo,src\\a.txt,C:/repo/src/a.txt",
+    "C:/repo,C://repo/a/../secret,C:/repo/secret",
     "c:\\repo,../secret,C:/secret",
     "C:/repo,..\\..\\..\\secret,C:/secret",
     "//host/share/repo,..\\secret,//host/share/secret",
@@ -36,6 +37,7 @@ class LexicalTargetPathTest {
   })
   void resolvesAgainstFrozenDirectory(String base, String path, String expected) {
     assertEquals(expected, LexicalTargetPath.resolve(base, path));
+    assertEquals(expected, LexicalTargetPath.resolve(base, expected));
   }
 
   @ParameterizedTest

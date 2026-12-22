@@ -23,7 +23,10 @@ public final class LexicalTargetPath {
     if (value == null || value.isBlank() || value.indexOf('\0') >= 0) {
       throw new IllegalArgumentException("path must not be blank or contain NUL");
     }
-    if (value.matches("[A-Za-z][A-Za-z0-9+.-]*://.*")) {
+    if (value.matches("[A-Za-z][A-Za-z0-9+.-]*://.*")
+        && !(value.length() >= 3
+            && Character.isLetter(value.charAt(0))
+            && value.charAt(1) == ':')) {
       return value;
     }
     if (value.matches("[A-Za-z]:($|[^/\\\\].*)")
@@ -33,17 +36,29 @@ public final class LexicalTargetPath {
     if (base == null || base.indexOf('\0') >= 0) {
       throw new IllegalArgumentException("base must be an absolute path");
     }
-    Root baseRoot = Root.detect(unify(base));
+    Root baseRoot = resolutionRoot(base);
     if (baseRoot == null) {
       throw new IllegalArgumentException("base must be an absolute path");
     }
-    Root absolute = Root.detect(unify(value));
+    Root absolute = resolutionRoot(value);
     if (absolute != null) {
-      return absolute.prefix() + fold(absolute.rest());
+      return withDirectoryHint(
+          absolute.prefix() + fold(absolute.rest()), value, !"/".equals(absolute.prefix()));
     }
     boolean windows = !"/".equals(baseRoot.prefix());
     String relative = windows ? unify(value) : value;
-    return baseRoot.prefix() + fold(baseRoot.rest() + "/" + relative);
+    return withDirectoryHint(
+        baseRoot.prefix() + fold(baseRoot.rest() + "/" + relative), value, windows);
+  }
+
+  private static Root resolutionRoot(String value) {
+    // Unix filenames may contain literal backslashes; a second canonicalization must preserve them.
+    return Root.detect(value.startsWith("/") && !value.startsWith("//") ? value : unify(value));
+  }
+
+  private static String withDirectoryHint(String resolved, String original, boolean windows) {
+    boolean directory = original.endsWith("/") || (windows && original.endsWith("\\"));
+    return directory && !resolved.endsWith("/") ? resolved + "/" : resolved;
   }
 
   /** 该文本是否是受支持的绝对文件路径形态（Unix root、Windows drive 或 UNC）。 */

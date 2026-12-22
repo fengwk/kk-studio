@@ -14,8 +14,10 @@ import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.spi.driver.ToolDeclarationPlanner;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -78,6 +80,9 @@ class ToolArgumentCanonicalizerTest {
     assertEquals(200, JsonValues.readTree(result.argumentsJson()).path("limit").asInt());
     assertEquals(result, ToolArgumentCanonicalizer.canonicalize(result, binding));
     assertTrue(raw.argumentsJson().contains("filePath"));
+    var declaration = new ToolDeclarationPlanner().plan(raw, List.of(binding));
+    assertTrue(declaration.valid());
+    assertEquals(raw, declaration.call());
   }
 
   @ParameterizedTest
@@ -104,6 +109,12 @@ class ToolArgumentCanonicalizerTest {
       })
   void rejectsAmbiguityUnknownFieldsAndInvalidPaths(String json) {
     assertThrows(IllegalArgumentException.class, () -> canonicalize("read", json));
+    var declaration =
+        new ToolDeclarationPlanner()
+            .plan(new ToolCall("invalid", "read", json), List.of(binding("read", "builtin")));
+    assertFalse(declaration.valid());
+    assertEquals(ToolDeclarationPlanner.INVALID_TOOL_ARGUMENTS, declaration.error().kind());
+    assertTrue(declaration.error().message().contains("Correct the arguments"));
   }
 
   @Test

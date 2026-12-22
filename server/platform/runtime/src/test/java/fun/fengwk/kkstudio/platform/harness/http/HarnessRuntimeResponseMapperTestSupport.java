@@ -5,6 +5,7 @@ import static org.mockito.Mockito.when;
 
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
+import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.harness.api.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -215,6 +216,25 @@ final class HarnessRuntimeResponseMapperTestSupport {
     when(invocation.id()).thenReturn(id(100 + callIndex));
     when(invocation.callIndex()).thenReturn(callIndex);
     when(invocation.call()).thenReturn(new ToolCall(toolCallId, toolName, argumentsJson));
+    ToolBinding original = environmentToolBinding();
+    ToolDescriptor descriptor =
+        new ToolDescriptor(
+            toolName,
+            "file mutation",
+            toolName,
+            new InputSchema(
+                "arguments", Map.of("path", new StringSchema("path")), Set.of("path"), false),
+            ToolSideEffect.NON_IDEMPOTENT,
+            Duration.ofSeconds(30));
+    when(invocation.binding())
+        .thenReturn(
+            new ToolBinding(
+                new AgentToolDefinition(descriptor, ToolVisibility.SELECTABLE),
+                new ContributorBinding("builtin", toolName),
+                original.environmentSupport(),
+                original.environmentId(),
+                original.environmentName(),
+                original.workdir()));
     return invocation;
   }
 

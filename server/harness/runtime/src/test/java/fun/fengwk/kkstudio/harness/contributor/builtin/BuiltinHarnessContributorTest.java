@@ -307,7 +307,7 @@ class BuiltinHarnessContributorTest {
         descriptor.inputSchema());
     assertEquals(defaultTimeout, descriptor.defaultTimeout());
     assertFalse(descriptor.description().isBlank());
-    assertFalse(descriptor.description().contains("workdir"));
+    assertTrue(descriptor.description().contains("workdir"));
     if ("read".equals(toolName)) {
       // read 的模型提示词必须声明平台共享文件资源。
       assertTrue(descriptor.description().contains("resource://files/<uuid>"));
@@ -340,15 +340,11 @@ class BuiltinHarnessContributorTest {
     if ("shell".equals(toolName)) {
       assertTrue(capability.inputSchema().required().contains("workdir"));
       assertFalse(descriptor.inputSchema().required().contains("workdir"));
-      assertTrue(descriptor.description().contains("frozen Environment directory"));
-    } else if (capability.inputSchema().required().contains("workdir")) {
-      assertTrue(descriptor.description().contains("Every call must include `workdir`"));
-      assertTrue(descriptor.description().contains("expanded absolute directory"));
-      assertFalse(descriptor.description().contains("workdir` defaults"));
+      assertTrue(descriptor.description().contains("frozen execution directory"));
     } else {
-      assertFalse(
-          descriptor.description().contains("workdir"),
-          toolName + " prompt must not contain workdir");
+      assertTrue(descriptor.description().contains("workdir"));
+      assertTrue(descriptor.inputSchema().properties().containsKey("workdir"));
+      assertFalse(descriptor.inputSchema().required().contains("workdir"));
     }
 
     if (!"shell".equals(toolName)) {
