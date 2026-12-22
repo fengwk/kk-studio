@@ -5,8 +5,11 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.history.*;
@@ -22,6 +25,9 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 
 import java.time.Duration;
 import java.util.*;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 class LocalJobStopPostgresqlTest {
   @Test
@@ -93,8 +99,10 @@ class LocalJobStopPostgresqlTest {
     assertNotEquals(stop.requestId(), retry.requestId());
   }
 
-  @Test
-  void validatesNativeJobOwnershipCapabilitiesAndProjectsStoppingWithoutEndingItsSibling() {
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void validatesNativeJobOwnershipCapabilitiesAndProjectsStoppingWithoutEndingItsSibling(
+      boolean waiting) throws Exception {
     var store = resetStore();
     var env = EnvironmentId.of(UUID.randomUUID());
     seedEnvironment(env.value());
@@ -128,7 +136,9 @@ class LocalJobStopPostgresqlTest {
                           + "\",\"kind\":\"SUBAGENT\",\"status\":\"RUNNING\",\"title\":\"Task\",\"startedAt\":\"2026-01-01T00:00:00Z\",\"stoppable\":true}}"))
               .checkpoint();
     }
-    final String checkpoint = cp.toJson();
+    var checkpointNode = (ObjectNode) HarnessJson.STRICT_DECIMAL.readTree(cp.toJson());
+    checkpointNode.put("waiting", waiting);
+    final String checkpoint = checkpointNode.toString();
     store.transaction(
         tx -> {
           tx.threads().lock(seed.threadId()).orElseThrow();
@@ -149,6 +159,24 @@ class LocalJobStopPostgresqlTest {
           var row = privateStore(tx).lock(run).orElseThrow();
           var data = (ObjectNode) HarnessJson.STRICT_DECIMAL.readTree(row.journal());
           data.withObjectProperty("sessionCapabilities").put("stopJob", true);
+          data.put("checkpoint", checkpoint.replace("\"stoppable\":true", "\"stoppable\":false"));
+          privateStore(tx).journal(run, data.toString());
+          return null;
+        });
+    assertEquals(
+        "JOB_STOP_UNSUPPORTED",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    runtime.cancelJob(
+                        seed.threadId(), "one", identity.actorId(), identity.turnId()))
+            .reason());
+    store.transaction(
+        tx -> {
+          tx.threads().lock(seed.threadId()).orElseThrow();
+          var row = privateStore(tx).lock(run).orElseThrow();
+          var data = (ObjectNode) HarnessJson.STRICT_DECIMAL.readTree(row.journal());
+          data.put("checkpoint", checkpoint);
           privateStore(tx).journal(run, data.toString());
           return null;
         });
@@ -161,8 +189,12 @@ class LocalJobStopPostgresqlTest {
     assertThrows(
         DomainException.class,
         () -> runtime.cancelJob(seed.threadId(), "missing", identity.actorId(), identity.turnId()));
+    long initialVersion = runtime.getThreadSnapshot(seed.threadId()).thread().version();
     runtime.cancelJob(seed.threadId(), "one", identity.actorId(), identity.turnId());
+    long stoppingVersion = runtime.getThreadSnapshot(seed.threadId()).thread().version();
+    assertTrue(stoppingVersion > initialVersion);
     runtime.cancelJob(seed.threadId(), "one", identity.actorId(), identity.turnId());
+    assertEquals(stoppingVersion, runtime.getThreadSnapshot(seed.threadId()).thread().version());
     var jobs = runtime.getThreadSnapshot(seed.threadId()).jobs();
     assertEquals(
         JobStatus.STOPPING,
@@ -170,6 +202,46 @@ class LocalJobStopPostgresqlTest {
     assertEquals(
         JobStatus.RUNNING,
         jobs.stream().filter(j -> j.jobId().equals("two")).findFirst().orElseThrow().status());
+    try (var executor = Executors.newFixedThreadPool(2)) {
+      var start = new CountDownLatch(1);
+      var stopAll =
+          executor.submit(
+              () -> {
+                start.await();
+                runtime.stopRoot(seed.threadId());
+                return null;
+              });
+      var stopOne =
+          executor.submit(
+              () -> {
+                start.await();
+                try {
+                  runtime.cancelJob(seed.threadId(), "two", identity.actorId(), identity.turnId());
+                } catch (DomainException stoppedFirst) {
+                  assertEquals(DomainErrorCode.NOT_FOUND, stoppedFirst.code());
+                  assertTrue(
+                      runtime
+                          .getThreadSnapshot(seed.threadId())
+                          .thread()
+                          .executionControl()
+                          .isStopped());
+                }
+                return null;
+              });
+      start.countDown();
+      stopAll.get(15, TimeUnit.SECONDS);
+      stopOne.get(15, TimeUnit.SECONDS);
+    }
+    assertThrows(
+        DomainException.class,
+        () -> runtime.cancelJob(seed.threadId(), "one", identity.actorId(), identity.turnId()));
+    boolean hasStops =
+        store.transaction(
+            tx ->
+                HarnessJson.STRICT_DECIMAL
+                    .readTree(privateStore(tx).find(run).orElseThrow().journal())
+                    .has("jobStops"));
+    assertFalse(hasStops);
   }
 
   private static Snapshot reply(String kind) {

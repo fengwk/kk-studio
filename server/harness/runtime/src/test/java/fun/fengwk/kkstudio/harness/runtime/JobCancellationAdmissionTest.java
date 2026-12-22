@@ -60,7 +60,7 @@ class JobCancellationAdmissionTest {
     when(join.matched()).thenReturn(true);
     control.cancelJob(
         parent,
-        job,
+        job.toString(),
         actor,
         UUID.randomUUID(),
         ignored -> {
@@ -70,7 +70,9 @@ class JobCancellationAdmissionTest {
     verify(store, never()).afterCommit(any());
     assertThrows(
         DomainException.class,
-        () -> control.cancelJob(parent, job, UUID.randomUUID(), UUID.randomUUID(), ignored -> {}));
+        () ->
+            control.cancelJob(
+                parent, job.toString(), UUID.randomUUID(), UUID.randomUUID(), ignored -> {}));
   }
 
   @Test
@@ -78,7 +80,7 @@ class JobCancellationAdmissionTest {
     when(child.executionControl()).thenReturn(ThreadExecutionControl.STOPPED);
     control.cancelJob(
         parent,
-        job,
+        job.toString(),
         actor,
         UUID.randomUUID(),
         ignored -> {
@@ -92,16 +94,16 @@ class JobCancellationAdmissionTest {
     when(join.delivery()).thenReturn(JoinDelivery.SETTLE_OWNER_TURN);
     assertThrows(
         DomainException.class,
-        () -> control.cancelJob(parent, job, actor, UUID.randomUUID(), ignored -> {}));
+        () -> control.cancelJob(parent, job.toString(), actor, UUID.randomUUID(), ignored -> {}));
     when(join.delivery()).thenReturn(JoinDelivery.NOTIFY_PARENT);
     when(join.parentThreadId()).thenReturn(UUID.randomUUID());
     assertThrows(
         DomainException.class,
-        () -> control.cancelJob(parent, job, actor, UUID.randomUUID(), ignored -> {}));
+        () -> control.cancelJob(parent, job.toString(), actor, UUID.randomUUID(), ignored -> {}));
     when(tx.joins().find(job)).thenReturn(Optional.empty());
     assertThrows(
         DomainException.class,
-        () -> control.cancelJob(parent, job, actor, UUID.randomUUID(), ignored -> {}));
+        () -> control.cancelJob(parent, job.toString(), actor, UUID.randomUUID(), ignored -> {}));
   }
 
   @Test
@@ -113,7 +115,7 @@ class JobCancellationAdmissionTest {
     when(tx.commands().find(childId, 1L)).thenReturn(Optional.of(command));
     assertThrows(
         DomainException.class,
-        () -> control.cancelJob(parent, job, actor, UUID.randomUUID(), ignored -> {}));
+        () -> control.cancelJob(parent, job.toString(), actor, UUID.randomUUID(), ignored -> {}));
     verify(tx, never()).nextId();
   }
 }

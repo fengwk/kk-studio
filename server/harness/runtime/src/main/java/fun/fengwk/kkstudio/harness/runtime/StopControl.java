@@ -90,15 +90,6 @@ final class StopControl {
         afterCommit);
   }
 
-  void cancelJob(
-      UUID parentThreadId, UUID jobId, UUID actorId, UUID turnId, Consumer<Commit> afterCommit) {
-    store.transaction(
-        tx -> {
-          cancelJoinJob(tx, parentThreadId, jobId, actorId, turnId, afterCommit);
-          return null;
-        });
-  }
-
   private void cancelJoinJob(
       HarnessStore.Transaction tx,
       UUID parentThreadId,
@@ -106,7 +97,6 @@ final class StopControl {
       UUID actorId,
       UUID turnId,
       Consumer<Commit> afterCommit) {
-    ThreadTreeLocks.lockForThread(tx, parentThreadId);
     var join =
         tx.joins()
             .find(jobId)
@@ -161,7 +151,6 @@ final class StopControl {
 
   private void cancelNativeJob(
       HarnessStore.Transaction tx, UUID threadId, String jobId, UUID actorId, UUID turnId) {
-    ThreadTreeLocks.lockForThread(tx, threadId);
     var thread =
         tx.threads()
             .lock(threadId)

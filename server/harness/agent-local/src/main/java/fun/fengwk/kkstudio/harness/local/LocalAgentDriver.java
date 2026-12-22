@@ -113,6 +113,7 @@ public final class LocalAgentDriver implements AgentDriver {
       }
       stops.put(jobId, "PENDING");
       local.journal(turn.id(), journal.toString());
+      DriverCommits.transactionOf(commit).threads().update(thread.touchVersion(commit.now()));
     }
     return new DriverWorkRequest(
         new WorkTarget(LocalTurnWorker.TYPE, turn.id()), EnvironmentId.of(turn.environmentId()));

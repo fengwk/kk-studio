@@ -567,16 +567,11 @@ public final class HarnessRuntime {
     return manualCompactionControl.compactThread(command);
   }
 
-  /** Cancels one notification Job without stopping its parent or siblings. */
-  public void cancelJob(UUID parentThreadId, UUID jobId, UUID actorId, UUID turnId) {
-    Objects.requireNonNull(parentThreadId, "parentThreadId");
-    Objects.requireNonNull(jobId, "jobId");
+  /** Cancels a cloud or native Job without stopping its owner or siblings. */
+  public void cancelJob(UUID threadId, String jobId, UUID actorId, UUID turnId) {
+    Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(actorId, "actorId");
     Objects.requireNonNull(turnId, "turnId");
-    stopControl.cancelJob(parentThreadId, jobId, actorId, turnId, this::cancelStoppedExecutions);
-  }
-
-  public void cancelJob(UUID threadId, String jobId, UUID actorId, UUID turnId) {
     if (jobId == null || jobId.isBlank() || jobId.getBytes(StandardCharsets.UTF_8).length > 256) {
       throw DomainException.validation("jobId", "jobId must contain 1 to 256 UTF-8 bytes");
     }

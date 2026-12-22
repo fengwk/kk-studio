@@ -453,6 +453,8 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                   || "NOT_ACTIVE".equals(reply.error());
           if (rejected) {
             stops.remove(stop.jobId());
+            work.thread = work.thread.touchVersion(work.tx.now());
+            work.tx.threads().update(work.thread);
           } else {
             stops.put(stop.jobId(), "accepted".equals(kind) ? "SENT" : "UNKNOWN");
           }
