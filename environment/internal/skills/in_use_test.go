@@ -20,6 +20,7 @@ func writeLocalTurnRecord(t *testing.T, cardRoot string, state, evidence int, ex
 		t.Fatal(err)
 	}
 	record := map[string]any{
+		"Format": 1,
 		"Authorization": map[string]any{
 			"execution_id":       uuid.New(),
 			"daemon_instance_id": uuid.New(),

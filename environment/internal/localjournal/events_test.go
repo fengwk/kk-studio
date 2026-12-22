@@ -13,7 +13,7 @@ func eventFixture(t *testing.T) (string, *Record) {
 	if err := native.EnsurePrivateDirectory(dir); err != nil {
 		t.Fatal(err)
 	}
-	return dir, &Record{Format: 2, Last: 2, Events: [][]byte{[]byte("first"), []byte("second")}, BodyBytes: 11}
+	return dir, &Record{Format: 1, Last: 2, Events: [][]byte{[]byte("first"), []byte("second")}, BodyBytes: 11}
 }
 
 func TestEventRecoveryCrashBoundaries(t *testing.T) {
@@ -24,7 +24,7 @@ func TestEventRecoveryCrashBoundaries(t *testing.T) {
 				t.Fatal(err)
 			}
 			// Persisted metadata can precede either event append; extra tail is not delivery evidence.
-			recovered := &Record{Format: 2, Last: last}
+			recovered := &Record{Format: 1, Last: last}
 			if err := recovered.LoadEvents(dir, "run"); err != nil {
 				t.Fatal(err)
 			}
@@ -61,7 +61,7 @@ func TestEventCorruptionReportsGap(t *testing.T) {
 			if err = file.Close(); err != nil {
 				t.Fatal(err)
 			}
-			recovered := &Record{Format: 2, Last: 2}
+			recovered := &Record{Format: 1, Last: 2}
 			if err = recovered.LoadEvents(dir, "run"); err != nil {
 				t.Fatal(err)
 			}
@@ -96,7 +96,7 @@ func TestEveryPartialAppendBoundary(t *testing.T) {
 		if err := os.Truncate(path, cut); err != nil {
 			t.Fatal(err)
 		}
-		recovered := &Record{Format: 2, Last: 2}
+		recovered := &Record{Format: 1, Last: 2}
 		if err := recovered.LoadEvents(dir, "run"); err != nil {
 			t.Fatalf("cut %d: %v", cut, err)
 		}

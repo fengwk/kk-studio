@@ -1058,7 +1058,7 @@ final class DaemonConnectionSession implements DaemonSession {
       result = DaemonProtoMapping.toDomainResult(envelope.getCompleted().getResult());
       referenced = transferCoordinator.requireCompletedUploads(active, result);
     } catch (RuntimeException error) {
-      // 调用已迁移到墓碑：expire 不再收尾它，而协议错误会丢弃 deferred，因此回收必须直接排入回调队列。
+      // 调用由墓碑持有：expire 不收尾它，而协议错误会丢弃 deferred，因此回收必须直接排入回调队列。
       reclaimInvalidCompleted(active);
       throw error;
     }

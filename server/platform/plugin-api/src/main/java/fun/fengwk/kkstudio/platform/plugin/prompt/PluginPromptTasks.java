@@ -33,7 +33,7 @@ public interface PluginPromptTasks {
   /**
    * 等待任务终态并返回最终 Assistant 文本。
    *
-   * <p>超时或 {@code continueWaiting} 不再成立时停止本任务后失败，绝不会把未落定的结果当成成功。
+   * <p>超时或 {@code continueWaiting} 不成立时停止本任务后失败，绝不会把未落定的结果当成成功。
    */
   String await(
       PluginPromptTaskOrigin origin,

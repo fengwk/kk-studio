@@ -98,7 +98,7 @@ public interface DaemonResourceTicketService {
       }
     }
 
-    /** 该票据对应的全局上传 id；{@link Failed} 不再是任何上传的 owner 时可能为 {@code null}。 */
+    /** 该票据对应的全局上传 id；{@link Failed} 不是任何上传的 owner 时可能为 {@code null}。 */
     default UUID uploadId() {
       return switch (this) {
         case Pending pending -> pending.uploadId();

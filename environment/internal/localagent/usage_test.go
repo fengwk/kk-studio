@@ -29,6 +29,9 @@ func writeJournalFixture(t *testing.T, dir string, r *localjournal.Record) strin
 	if r.Expires.IsZero() {
 		r.Expires = time.Now().Add(time.Hour)
 	}
+	if r.Format == 0 {
+		r.Format = 1
+	}
 	body, err := json.Marshal(r)
 	if err != nil {
 		t.Fatal(err)

@@ -94,7 +94,7 @@ flowchart TD
     ├── managed-launcher.sh        # Unix 受管启动包装器（恢复未完成更新事务）
     ├── lib/kk-cli(.exe)           # 受管发行目录（含 runtime/code-server、ide-extension、localagent）
     ├── ide/                       # code-server 运行态与 recovery/ 草稿恢复目录
-    ├── temp-manifest-v2/          # 受管 Temp 清单（每卡 2 GiB 配额、72h 保留、30min 清理）
+    ├── temp-manifest/          # 受管 Temp 清单（每卡 2 GiB 配额、72h 保留、30min 清理）
     └── .work/                     # 暂存与更新回滚工作区
 ```
 

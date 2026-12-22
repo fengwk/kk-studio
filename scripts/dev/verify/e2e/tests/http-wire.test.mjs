@@ -85,7 +85,7 @@ test('HTTP helper reads resources, empty 204 and problem details without a respo
 })
 
 test('listResults reads the direct list and rejects retired envelopes', () => {
-  // 所有集合端点直接返回数组；页码分页与响应信封都已删除，对象形状一律视为契约漂移。
+  // 所有集合端点直接返回数组；不使用页码分页或响应信封，对象形状一律视为契约漂移。
   const items = [{ id: 'first' }]
   assert.equal(listResults(items), items)
   assert.throws(() => listResults({ results: items }), /expected list data/)

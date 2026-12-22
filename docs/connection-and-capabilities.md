@@ -69,7 +69,7 @@ flowchart TD
 | Environment ↔ Environment | 中继覆盖层或 WebRTC + Noise IK | 发起方公钥持有有效 connection grant | 首次按需 | 60 秒 |
 | Server ↔ Server | `/ws/cluster` WS（强制内部 TLS，明文 Mux） | 集群 HMAC + 同版本 | 首次按需 | 60 秒 |
 
-**跨节点中继示例**：浏览器接入节点 A，目标 Daemon 注册在节点 B。A 经 `/ws/cluster` 把中继流交给 B，B 再接到本机持有的 Daemon 连接。两节点只转发内层加密字节。若直连成功，新对等流的数据不再绕经 A 和 B，双方到 Server 的连接仍保留。
+**跨节点中继示例**：浏览器接入节点 A，目标 Daemon 注册在节点 B。A 经 `/ws/cluster` 把中继流交给 B，B 再接到本机持有的 Daemon 连接。两节点只转发内层加密字节。若直连成功，新对等流的数据不绕经 A 和 B，双方到 Server 的连接仍保留。
 
 - **连接复用、防撞与重连退避**：
   - 每对端点选一条路线发起新流；相向并发建连且同路线时保留标识较小方（Daemon 公钥按字节序、节点 UUID 按字典序），落选连接发 `GOAWAY` 优雅排空。
@@ -77,7 +77,7 @@ flowchart TD
 - **中继防环五条硬规则**：
   1. `relay` 流只允许开在含 Server 一端的直接连接上，中继覆盖层与 P2P 内禁开 `relay`；
   2. Daemon 只作终点，绝不替第三方转发；
-  3. 节点从 `/ws/cluster` 收到的 `relay` / `ide-http` / `rpc` 只在本机消费或接本机 `READY` Daemon，绝不再转出（最长 2 跳：`发起方 → 节点 A → 节点 B → Daemon`）；
+  3. 节点从 `/ws/cluster` 收到的 `relay` / `ide-http` / `rpc` 只在本机消费或接本机 `READY` Daemon，绝不转出（最长 2 跳：`发起方 → 节点 A → 节点 B → Daemon`）；
   4. 授权、信令与连接申请均走控制流，不走中继覆盖层；
   5. 每一跳独立流控，不阻塞同连接上的其他流。
 

@@ -107,7 +107,7 @@ public abstract class ConfigSyncTestSupport extends WebPostgresTestSupport {
   }
 
   protected JsonNode data(MvcResult result) throws Exception {
-    // 成功响应已改为直接资源；分页列表仍在根节点携带 results。
+    // 成功响应直接返回资源；分页列表仍在根节点携带 results。
     return objectMapper
         .reader()
         .with(JsonNodeFeature.USE_BIG_DECIMAL_FOR_FLOATS)

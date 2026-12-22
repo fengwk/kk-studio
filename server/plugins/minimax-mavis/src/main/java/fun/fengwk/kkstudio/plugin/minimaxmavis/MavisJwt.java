@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
 /**
  * Mavis access token 的本地 JWT 解析。
  *
- * <p>只读取数值 {@code exp} 作为本地时限；token 未经签名校验，因此这里的任何结果都不能当作身份事实，只能用于「本地已过期则 不再发送请求」这一失败前置判断。
+ * <p>只读取数值 {@code exp} 作为本地时限；token 未经签名校验，因此这里的任何结果都不能当作身份事实，只能用于「本地已过期则 不发送请求」这一失败前置判断。
  */
 public final class MavisJwt {
 

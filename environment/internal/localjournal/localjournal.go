@@ -136,7 +136,7 @@ func DecodeRecord(body []byte) (*Record, error) {
 	if err := d.Decode(new(json.RawMessage)); err != io.EOF {
 		return nil, errors.New("unexpected data after record")
 	}
-	if r.Authorization == nil || r.Expires.IsZero() || r.Requests == nil || r.Ack > r.Floor || r.Floor > r.Last || (r.Format != 2 && uint64(len(r.Events)) != r.Last-r.Floor) || !r.validHolds() {
+	if r.Format != 1 || r.Authorization == nil || r.Expires.IsZero() || r.Requests == nil || r.Ack > r.Floor || r.Floor > r.Last || !r.validHolds() {
 		return nil, errors.New("invalid record")
 	}
 	return r, nil

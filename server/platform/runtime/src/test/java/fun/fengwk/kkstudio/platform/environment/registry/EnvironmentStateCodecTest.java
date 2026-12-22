@@ -84,7 +84,7 @@ class EnvironmentStateCodecTest {
                         + "\"type\":\"SYNCING\",\"message\":\"m\"}]"));
     assertEquals("unknown environment event type: SYNCING", type.getMessage());
 
-    // 两者同时非法时只报告级别：校验次序与旧实现一致。
+    // 两者同时非法时只报告级别。
     IllegalArgumentException levelFirst =
         assertThrows(
             IllegalArgumentException.class,

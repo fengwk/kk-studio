@@ -369,7 +369,7 @@ final class ModelStreamPublisher {
     long chunkPayloadBytes = 0;
     for (Publish publish : publishes) {
       if (abandoned.getAsBoolean()) {
-        // cancel / lease loss 已获胜：已在 sink 内的块允许完成，后续块绝不再发布。
+        // cancel / lease loss 已获胜：已在 sink 内的块允许完成，后续块绝不发布。
         return;
       }
       long payloadBytes = ModelStreamConfig.eventPayloadBytes(publish.event());

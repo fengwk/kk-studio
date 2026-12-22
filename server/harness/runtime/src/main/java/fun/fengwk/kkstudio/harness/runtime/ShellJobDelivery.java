@@ -26,7 +26,7 @@ import java.util.stream.Collectors;
 /**
  * 后台 shell 终态与回执在同一事务写入所属线程：恰好一条 {@code JOB_RESULT}。
  *
- * <p>回执已投递且远端退出已确认后任务行不再需要：交付时退出已确认则在此删除，否则由退出确认事务删除。
+ * <p>回执已投递且远端退出已确认后任务行可以删除：交付时退出已确认则在此删除，否则由退出确认事务删除。
  */
 public final class ShellJobDelivery implements ShellJobs.TerminalListener {
 

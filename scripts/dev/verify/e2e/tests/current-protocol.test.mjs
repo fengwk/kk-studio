@@ -30,7 +30,7 @@ async function heartbeat(frames) {
   assert.equal(requestedPath, '/ws/client')
 }
 
-test('migrated ChatSpace cases require tools and submit Start/Append using production turn bodies', async () => {
+test('ChatSpace cases require tools and submit Start/Append using production turn bodies', async () => {
   // 测试意图：这三个模型/API 场景退出默认 daemonless L1；Start 与 Append 都必须走 turn endpoint 的显式身份。
   for (const id of [
     'thread.queued_command_batch',

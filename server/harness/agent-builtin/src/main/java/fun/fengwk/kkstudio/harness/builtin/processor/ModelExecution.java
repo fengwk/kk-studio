@@ -435,7 +435,7 @@ public final class ModelExecution
   }
 
   /**
-   * 在当前（运行）线程上阻塞执行 Gateway；取消早于 body attach 时返回 {@code null} 且绝不再进入 body。返回 {@code null} 表示
+   * 在当前（运行）线程上阻塞执行 Gateway；取消早于 body attach 时返回 {@code null} 且绝不进入 body。返回 {@code null} 表示
    * execution 已被 abandon，调用方不得再提交任何状态。
    */
   public ModelGateway.Outcome run(ModelGateway.Admitted admitted) {

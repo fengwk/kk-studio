@@ -33,7 +33,7 @@ final class ApplicationEventResourceState {
   /** 已淘汰（最后释放/建立失败/hub close）：上游回调一律丢弃；只在状态锁内读写。 */
   boolean retired;
 
-  /** early 已折叠为单个 Resync：首订阅加入前不再累积；只在状态锁内读写。 */
+  /** early 已折叠为单个 Resync：首订阅加入前不累积；只在状态锁内读写。 */
   boolean earlyCollapsed;
 
   ApplicationEventResourceState(ResourceKey key) {

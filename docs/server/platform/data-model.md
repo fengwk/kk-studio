@@ -201,7 +201,7 @@ block-beta
 | `group_model_id` | `uuid` | 复合 PK | 所属模型组 ID |
 | `member_model_id` | `uuid` | 复合 PK | 触发冷却的成员单模型 ID |
 | `variant` | `varchar(64)` | 复合 PK | 对应变体名 |
-| `group_version` | `bigint` | `NOT NULL` | 写入时冻结的组配置版本快照；组配置变更后旧版本冷却不再参与选择 |
+| `group_version` | `bigint` | `NOT NULL` | 写入时冻结的组配置版本快照；组配置变更后旧版本冷却不参与选择 |
 | `cooldown_until` | `timestamptz(3)` | `NOT NULL` | 冷却截止时刻 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近更新时间 |
