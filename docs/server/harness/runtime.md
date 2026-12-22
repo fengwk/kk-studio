@@ -112,7 +112,7 @@ flowchart TD
 
 后台 shell 的权威状态来自 `harness_shell_job`，不从 Work 行推断。Job ID 同时用作 Daemon invocation ID 和 `JOB` 退出记录 ID。登记与调度入口已经具备，但模型 `shell` 工具尚未接入后台模式。
 
-处理器按 Thread → Tool（仍存在时）→ ShellJob → Work 顺序加锁。启动前及每次心跳均复核 TURN_START 冻结身份、账号授权代次和当前访问资格；失效时登记 `ACCESS_REVOKED` 取消意图。READY 已取消或过期时不调用 Daemon，否则在同一事务内变为 RUNNING 并登记退出事实，提交后才发送 `process.exec`，超时使用登记时冻结的 deadline 剩余时间。
+处理器按 Thread → Tool（仍存在时）→ ShellJob → Work 顺序加锁。启动前及每次心跳均使用 owning Thread 的真实 Session 和根 Thread，复核 TURN_START 冻结身份、账号授权代次和当前访问资格；失效时登记 `ACCESS_REVOKED` 取消意图。READY 已取消或过期时不调用 Daemon，否则在同一事务内变为 RUNNING 并登记退出事实，提交后才发送 `process.exec`，超时使用登记时冻结的 deadline 剩余时间。
 
 - 发送前 Busy 确定失败；发送前 Unavailable 确定未执行，允许回到 READY，保留原 deadline 和取消意图。
 - 发送结果不确定或节点接管时只使用 `attach`，找不到原调用记 UNKNOWN，绝不重新启动。
@@ -120,9 +120,13 @@ flowchart TD
 - 取消使用句柄的协作 `cancel`，每次心跳重新读取取消意图并可重复发送。真实终态前保持 RUNNING；已有取消意图时真实结果保存不变，任务状态记 CANCELLED。宽限结束仍缺真实终态则记 UNKNOWN，不伪造退出证明。
 - 远端结果沿用工具结果 JSON，包括原始 `process.exec` details，编码后上限 **1 MiB**。退出确认独立调用公共确认器，不以任务结果或回执交付推断退出。
 
-终态提交调用唯一的事务内 `onTerminal(tx, thread, job)` 接入点。默认实现为空，不写历史、不请求线程推进；任务行保留，`delivery_command_sequence = null` 表示尚未交付。
+每个节点每秒执行一次环境无关的清扫，按 deadline 顺序最多选择 32 项，条件为 deadline 加 1 分钟退出宽限、再加 1 分钟调度余量已过。每项独立事务按 Thread → ShellJob → Work 加锁，复核期限、状态与租约；有有效租约则跳过，否则 READY 记 TIMED_OUT、RUNNING 记 UNKNOWN 并删除 Work。READY 的取消无需等环境上线，在取消事务内直接记 CANCELLED；确定未发送而回退的 READY 同样适用。READY 的未确认 JOB 退出记录一并确认为 NOT_STARTED，RUNNING 的 UNKNOWN 不提供退出证据。
+
+Processor、取消入口与清扫共用 `ShellJobs.finish`。`ShellJobs` 实例持有 `TerminalListener`，终态提交调用唯一的事务内 `onTerminal(tx, thread, job)` 接入点。默认实现为空，不写历史、不请求线程推进；任务行保留，`delivery_command_sequence = null` 表示尚未交付。
 
 关停移交停止心跳、释放 Work 领取并停止旧节点写结果，不调用会向远端发送取消的 `terminate`。Transport 仍可能持有旧 listener，迟到的退出确认仍可落账；任务结果由新节点挂接后写入。
+
+真实 Go Daemon 验收默认包含在 Maven `test` 中，可定向运行 `mvn -f server/pom.xml -pl web -am test -Dtest=EnvironmentExecProcessIntegrationTest#durableShellJobsUseRealDaemonResultsCancellationReattachAndAdmission -Dsurefire.failIfNoSpecifiedTests=false`。测试复用隔离 PostgreSQL 与真实 CLI 启动方式，覆盖输出和退出码、非零退出、超时、取消子进程树、断线重连取回结果及 64 个真实并发调用占满后的失败；结束时取消探针并等待终态、关闭 Daemon。无需付费模型或额外开关。
 
 ## 上下文压缩
 

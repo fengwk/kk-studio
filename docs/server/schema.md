@@ -58,7 +58,7 @@ block-beta
 | **集群节点租约（1）** | `cluster_node`（Platform L1 集群租约） |
 | **持久任务调度（1）** | `durable_work`（Work 模块独占写入） |
 
-`harness_shell_job.deadline_at` 在登记时按创建时间加时限冻结，非空且不可修改；等待启动与运行共用这一期限。
+`harness_shell_job.deadline_at` 在登记时按创建时间加时限冻结，非空且不可修改；等待启动与运行共用这一期限。`idx_harness_shell_job_deadline(deadline_at, id)` 仅索引 READY/RUNNING 行，供环境无关的超期清扫使用；锁后复核有效租约，终态更新与删除 Work 在同一事务提交。
 
 `harness_execution_exit.kind = JOB` 表示后台 shell 的 Daemon 退出事实：必须绑定环境且没有父执行，允许保存 `process.exec` 能力标识以便重新挂接。它与 `LOCAL_TURN` 一样不能用 Studio 或本地所有者退出代替远端退出证据；放弃等待与撤权标记均保留在后续真实确认的记录上。
 

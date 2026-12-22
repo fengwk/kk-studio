@@ -548,6 +548,8 @@ block-beta
 
 终态结果使用现有工具结果 JSON，保留 `process.exec` 的输出与 details，编码后不超过 1 MiB。终态行保留；`delivery_command_sequence` 为空表示待交付。终态回调与任务更新、Work 完成同事务，默认回调不写历史或唤醒线程。取消意图不代表进程已经退出；超过 deadline 加 1 分钟仍无真实终态时记 UNKNOWN，保留未确认退出事实。
 
+未结束行的部分索引 `idx_harness_shell_job_deadline(deadline_at, id)` 支持环境无关的批量超期清扫。候选排除有效 Work 租约，逐项事务按 Thread → ShellJob → Work 加锁后再次核对。deadline 加 2 分钟后，无有效租约的 READY 记 TIMED_OUT、RUNNING 记 UNKNOWN，并删除 Work；READY 取消在原事务内立即记 CANCELLED。READY 的未确认退出事实确认为 NOT_STARTED，RUNNING 不推断物理退出。三条终态入口共用同一事务内回调。
+
 #### `harness_execution_exit`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
