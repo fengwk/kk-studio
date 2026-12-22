@@ -59,6 +59,22 @@ func TestV5RejectInvalidFrames(t *testing.T) {
 	}
 }
 
+func TestV5EndsWithoutSessionWhenItNeverOpened(t *testing.T) {
+	turn := newTurn([32]byte{}, [32]byte{})
+	frame := fmt.Sprintf("{\"type\":\"ended\",\"streamEpoch\":%q,\"seq\":1,\"outcome\":{\"kind\":\"failed\",\"code\":\"session_open_failed\"}}\n", turn.StreamEpoch())
+	if err := turn.read(strings.NewReader(frame), nil); err != nil {
+		t.Fatal(err)
+	}
+	if terminal := turn.Snapshot().Terminal; terminal == nil || !strings.Contains(string(terminal.Outcome), "session_open_failed") {
+		t.Fatalf("native start failure was replaced: %+v", terminal)
+	}
+	text := newTurn([32]byte{}, [32]byte{})
+	other := fmt.Sprintf("{\"type\":\"text\",\"streamEpoch\":%q,\"seq\":1,\"step\":1,\"text\":\"x\"}\n", text.StreamEpoch())
+	if text.read(strings.NewReader(other), nil) == nil {
+		t.Fatal("output before session was accepted")
+	}
+}
+
 func TestV5StopJobCapability(t *testing.T) {
 	turn := newTurn([32]byte{}, [32]byte{})
 	close(turn.ready)

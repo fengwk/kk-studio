@@ -341,7 +341,8 @@ func (t *Turn) read(stdout io.Reader, observe func(Event)) error {
 		if frame.StreamEpoch != t.StreamEpoch() || frame.Seq != seq+1 {
 			return errors.New("invalid bridge stream cursor")
 		}
-		if seq == 0 && frame.Type != "session" {
+		// A native program that never opened a session ends the run without a session frame.
+		if seq == 0 && frame.Type != "session" && frame.Type != "ended" {
 			return errors.New("session must be first")
 		}
 		frame.Raw = append(json.RawMessage(nil), scanner.Bytes()...)

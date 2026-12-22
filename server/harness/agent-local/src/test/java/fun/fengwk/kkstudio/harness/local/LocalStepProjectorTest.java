@@ -186,6 +186,34 @@ class LocalStepProjectorTest {
   }
 
   @Test
+  void aRunThatNeverOpenedASessionKeepsItsOwnFailure() {
+    var projection =
+        new LocalStepProjector(EXECUTION, "claude")
+            .apply(
+                LocalStepCheckpoint.initial(),
+                frame(
+                    "ended",
+                    1,
+                    "\"outcome\":{\"kind\":\"failed\",\"code\":\"session_open_failed\",\"message\":\"not signed in\"}"));
+    assertTrue(projection.checkpoint().ended());
+    var failed =
+        projection.actions().stream()
+            .filter(LocalStepAction.CloseStep.class::isInstance)
+            .map(LocalStepAction.CloseStep.class::cast)
+            .findFirst()
+            .orElseThrow();
+    assertEquals("SESSION_OPEN_FAILED", failed.errorCode());
+    assertEquals("not signed in", failed.errorMessage());
+    assertThrows(
+        LocalStepProtocol.ProtocolException.class,
+        () ->
+            new LocalStepProjector(EXECUTION, "claude")
+                .apply(
+                    LocalStepCheckpoint.initial(),
+                    frame("ended", 1, "\"outcome\":{\"kind\":\"completed\"}")));
+  }
+
+  @Test
   void hundredThousandFragmentsShareAllPreviousNodes() {
     var c = start();
     long copied = 0;

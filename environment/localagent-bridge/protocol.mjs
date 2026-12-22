@@ -106,7 +106,9 @@ export function serve(open, options = {}) {
         }
       }
     } catch (error) {
-      finish({ kind: 'failed', code: 'operation_failed', message: error.message });
+      // 会话未打开时没有 session 帧，ended 就是首帧；用独立错误码区分启动失败与运行中失败。
+      if (seq === 0) console.error(`native session did not open: ${error.message}`);
+      finish({ kind: 'failed', code: seq === 0 ? 'session_open_failed' : 'operation_failed', message: error.message });
     } finally {
       unsubscribe?.(); unsubscribeEvents?.();
       await Promise.allSettled(controls);

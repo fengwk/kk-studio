@@ -31,6 +31,7 @@ export const chatCatalog = {
   'ai.runtime.message.HISTORY_GAP': { 'en-US': 'Process records are missing; the final result cannot be confirmed.', 'zh-CN': '过程记录缺失，无法确认最终结果。' },
   'ai.runtime.message.LOCAL_PROTOCOL_ERROR': { 'en-US': 'The local program returned unrecognized content; execution has stopped.', 'zh-CN': '本机程序返回了无法识别的内容，执行已停止。' },
   'ai.runtime.message.RUNTIME_EXITED': { 'en-US': 'The local program exited unexpectedly.', 'zh-CN': '本机程序意外退出。' },
+  'ai.runtime.message.SESSION_OPEN_FAILED': { 'en-US': 'The local program could not start a session. Check in a terminal on that machine that it is installed and signed in.', 'zh-CN': '本机程序未能启动会话。请在该机器的终端中确认它已安装并完成登录。' },
   'ai.runtime.message.historyGapBefore': { 'en-US': 'Some process records are missing', 'zh-CN': '部分过程记录缺失' },
   'ai.runtime.message.stepTruncated': { 'en-US': 'This step is incomplete', 'zh-CN': '此步骤内容不完整' },
   'ai.runtime.job.stop': { 'en-US': 'Stop', 'zh-CN': '停止' },

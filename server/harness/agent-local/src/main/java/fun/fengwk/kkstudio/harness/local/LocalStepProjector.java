@@ -119,7 +119,11 @@ public final class LocalStepProjector {
       }
       state.session = session;
     } else {
-      if (state.session == null && !state.gap) {
+      boolean neverOpened =
+          checkpoint.lastSeq() == 0
+              && frame instanceof LocalStepFrame.Ended end
+              && !end.outcome().kind().equals("completed");
+      if (state.session == null && !state.gap && !neverOpened) {
         throw protocol("Missing session");
       }
       if (frame instanceof LocalStepFrame.Job job) {
