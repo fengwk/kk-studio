@@ -9,13 +9,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fengwk/kk-studio/environment/internal/coding/search"
 	"github.com/fengwk/kk-studio/environment/internal/runtime"
 )
 
 // Capability roots and search arguments are preflighted.
 func TestSearchCapabilityRejectsInvalidRootsAndNUL(t *testing.T) {
 	for _, test := range []struct{ capability, field string }{
-		{"fs.find-files", "glob"},
+		{"fs.find-files", "pattern"},
 		{"fs.grep", "pattern"},
 	} {
 		result := invokeCoding(t, Provider{}, test.capability, map[string]any{
@@ -31,7 +32,7 @@ func TestSearchCapabilityRejectsInvalidRootsAndNUL(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := invokeCoding(t, Provider{}, "fs.find-files", map[string]any{
-		"path": file, "glob": "*",
+		"path": file, "pattern": "*",
 	}, nil)
 	if !result.Error || !strings.Contains(result.Contents[0].Text, "path must be a directory") {
 		t.Fatalf("find file root result=%#v", result)
@@ -43,9 +44,9 @@ func TestSearchCapabilityRejectsInvalidRootsAndNUL(t *testing.T) {
 		args             map[string]any
 		want             string
 	}{
-		{"find glob", "fs.find-files", map[string]any{"path": root, "glob": "\x00"}, "glob must not contain NUL"},
+		{"find glob", "fs.find-files", map[string]any{"path": root, "pattern": "\x00"}, "pattern must not contain NUL"},
 		{"grep pattern", "fs.grep", map[string]any{"path": root, "pattern": "\x00"}, "pattern must not contain NUL"},
-		{"grep glob", "fs.grep", map[string]any{"path": root, "pattern": "x", "glob": "\x00"}, "glob must not contain NUL"},
+		{"grep glob", "fs.grep", map[string]any{"path": root, "pattern": "x", "include": "\x00"}, "include must not contain NUL"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			result := invokeCoding(t, Provider{}, test.capability, test.args, nil)
@@ -106,5 +107,38 @@ func TestGrepIgnoreSources(t *testing.T) {
 	result := invokeCoding(t, Provider{}, "fs.grep", map[string]any{"path": root, "pattern": "needle"}, nil)
 	if result.Error || len(result.Contents) != 1 || result.Contents[0].Text != "ignored.txt:1:needle" {
 		t.Fatalf("result=%#v", result)
+	}
+}
+
+// pi-base docs/tools/{grep,find}.md: unchecked paths are not negative search evidence.
+func TestSearchNotSearchedCompleteText(t *testing.T) {
+	outcome := search.SearchOutcome{BinaryCount: 20, Skipped: []string{"locked/"}, TooLarge: []string{"big.txt"}, Rejected: []string{"unsupported.txt"}, RejectedCount: 1}
+	want := "Not searched:\nbinary: 20\nunreadable: 1 (locked/)\nsize limit: 1 (big.txt)\ndeclared encoding unavailable: 1 (unsupported.txt)"
+	if got := searchResultText(runtime.CapabilityCall{}, outcome, 100, "No matches found", "matches"); got != want {
+		t.Fatalf("got %q want %q", got, want)
+	}
+}
+
+func TestGrepBinaryOnlyIsNotAnEmptySearch(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "binary.dat"), []byte{'x', 0, 'x'}, 0600); err != nil {
+		t.Fatal(err)
+	}
+	result := invokeCoding(t, Provider{}, "fs.grep", map[string]any{"path": root, "pattern": "x"}, nil)
+	if result.Error || result.Contents[0].Text != "No matches found\n\nNot searched:\nbinary: 1" {
+		t.Fatalf("result=%#v", result)
+	}
+}
+
+// pi-base docs/tools/find.md: a full result window needs an explicit truncation notice.
+func TestFindExactLimitCompleteText(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	result := invokeCoding(t, Provider{}, "fs.find-files", map[string]any{"path": root, "pattern": "*.txt", "limit": 1}, nil)
+	want := "a.txt\n\n[1 results limit reached; results truncated. Narrow path or refine the pattern, or raise limit.]"
+	if result.Error || result.Contents[0].Text != want {
+		t.Fatalf("got %#v want %q", result, want)
 	}
 }

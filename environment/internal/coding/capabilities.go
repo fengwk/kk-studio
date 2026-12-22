@@ -29,7 +29,7 @@ type arguments struct {
 	Path         string `json:"path"`
 	Content      string `json:"content"`
 	Pattern      string `json:"pattern"`
-	Glob         string `json:"glob"`
+	Include      string `json:"include"`
 	Limit        int    `json:"limit"`
 	Offset       int    `json:"offset"`
 	ColumnOffset int    `json:"column_offset"`
@@ -287,11 +287,11 @@ func (p Provider) findCapability(ctx context.Context, call runtime.CapabilityCal
 	if err != nil {
 		return errorResult(call.InvocationID, err), nil
 	}
-	if args.Glob == "" {
-		return errorResult(call.InvocationID, rejectInput("glob must be a non-empty string; use '*' to match all files")), nil
+	if args.Pattern == "" {
+		return errorResult(call.InvocationID, rejectInput("pattern must be a non-empty string; use '*' to match all files")), nil
 	}
-	if strings.ContainsRune(args.Glob, '\u0000') {
-		return errorResult(call.InvocationID, rejectInput("glob must not contain NUL")), nil
+	if strings.ContainsRune(args.Pattern, '\u0000') {
+		return errorResult(call.InvocationID, rejectInput("pattern must not contain NUL")), nil
 	}
 	if args.Limit == 0 {
 		args.Limit = defaultFindLimit
@@ -306,7 +306,7 @@ func (p Provider) findCapability(ctx context.Context, call runtime.CapabilityCal
 	if !info.IsDir() {
 		return errorResult(call.InvocationID, rejectInput("path must be a directory")), nil
 	}
-	outcome, err := search.FindContext(ctx, args.Path, args.Glob, args.Limit)
+	outcome, err := search.FindContext(ctx, args.Path, args.Pattern, args.Limit)
 	if err != nil {
 		result := errorResult(call.InvocationID, classifySearchError(err))
 		if errors.Is(err, context.Canceled) {
@@ -315,7 +315,7 @@ func (p Provider) findCapability(ctx context.Context, call runtime.CapabilityCal
 		}
 		return result, nil
 	}
-	return p.formatSearchResult(call, args.Path, outcome, args.Limit, "No files matched the glob", "results"), nil
+	return p.formatSearchResult(call, args.Path, outcome, args.Limit, "No files matched the pattern", "results"), nil
 }
 
 func (p Provider) grepCapability(ctx context.Context, call runtime.CapabilityCall, _ runtime.CapabilityContext) (runtime.CapabilityResult, error) {
@@ -332,10 +332,10 @@ func (p Provider) grepCapability(ctx context.Context, call runtime.CapabilityCal
 	if strings.ContainsRune(args.Pattern, '\u0000') {
 		return errorResult(call.InvocationID, rejectInput("pattern must not contain NUL")), nil
 	}
-	if strings.ContainsRune(args.Glob, '\u0000') {
-		return errorResult(call.InvocationID, rejectInput("glob must not contain NUL")), nil
+	if strings.ContainsRune(args.Include, '\u0000') {
+		return errorResult(call.InvocationID, rejectInput("include must not contain NUL")), nil
 	}
-	outcome, err := search.GrepContextWithReadLease(ctx, args.Path, args.Pattern, args.Literal, args.IgnoreCase, args.Glob, args.Limit, p.acquireReadPath)
+	outcome, err := search.GrepContextWithReadLease(ctx, args.Path, args.Pattern, args.Literal, args.IgnoreCase, args.Include, args.Limit, p.acquireReadPath)
 	if err != nil {
 		result := errorResult(call.InvocationID, classifySearchError(err))
 		if errors.Is(err, context.Canceled) {
@@ -393,15 +393,8 @@ func searchResultText(call runtime.CapabilityCall, outcome search.SearchOutcome,
 	if text == "" && len(outcome.Skipped) == 0 && !outcome.Incomplete && !outcome.LimitReached {
 		text = emptyText
 	}
-	if len(outcome.Skipped) > 0 {
-		describe := strings.Join(outcome.Skipped[:min(len(outcome.Skipped), 10)], ", ")
-		if len(outcome.Skipped) > 10 {
-			describe += ", ..."
-		}
-		text = appendNotice(text, "\n\n", fmt.Sprintf("[%d path(s) could not be searched: %s]", len(outcome.Skipped), describe))
-	}
 	if outcome.LimitReached {
-		text = appendNotice(text, "\n\n", fmt.Sprintf("[%d %s limit reached. Refine the pattern or raise limit.]", limit, limitUnit))
+		text = appendNotice(text, "\n\n", fmt.Sprintf("[%d %s limit reached; results truncated. Narrow path or refine the pattern, or raise limit.]", limit, limitUnit))
 	}
 	if outcome.StopReason == "TIMED_OUT" {
 		seconds := strconv.FormatFloat(float64(call.TimeoutMillis)/1000, 'f', -1, 64)
@@ -410,8 +403,25 @@ func searchResultText(call runtime.CapabilityCall, outcome search.SearchOutcome,
 	if len(outcome.Results) == 0 && outcome.IgnoreSkippedCount > 0 {
 		text = appendNotice(text, "\n", formatHintList("No matches. Not searched because of ignore rules: ", outcome.IgnoreSkipped, outcome.IgnoreSkippedCount))
 	}
-	if outcome.RejectedCount > 0 {
-		text = appendNotice(text, "\n", formatHintList("Search incomplete; not searched because the declared text encoding cannot be used: ", outcome.Rejected, outcome.RejectedCount))
+	var groups []string
+	if outcome.BinaryCount > 0 {
+		groups = append(groups, fmt.Sprintf("binary: %d", outcome.BinaryCount))
+	}
+	for _, group := range []struct {
+		reason string
+		paths  []string
+		count  int
+	}{
+		{"unreadable", outcome.Skipped, len(outcome.Skipped)},
+		{"size limit", outcome.TooLarge, len(outcome.TooLarge)},
+		{"declared encoding unavailable", outcome.Rejected, outcome.RejectedCount},
+	} {
+		if group.count > 0 {
+			groups = append(groups, fmt.Sprintf("%s: %d (%s)", group.reason, group.count, strings.Join(group.paths[:min(len(group.paths), 10)], ", ")))
+		}
+	}
+	if len(groups) > 0 {
+		text = appendNotice(text, "\n\n", "Not searched:\n"+strings.Join(groups, "\n"))
 	}
 	return text
 }

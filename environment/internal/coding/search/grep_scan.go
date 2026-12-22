@@ -32,9 +32,16 @@ func (s *grepScan) scanFile(rel string) (bool, error) {
 		return s.stopAtContext(err)
 	}
 	path, display := s.fileAndDisplay(rel)
-	if s.spec.multiline && !withinMultilineSize(path) {
-		s.outcome.Skipped = append(s.outcome.Skipped, display)
-		return false, nil
+	if s.spec.multiline {
+		info, err := os.Stat(path)
+		if err != nil {
+			s.outcome.Skipped = append(s.outcome.Skipped, display)
+			return false, nil
+		}
+		if info.Size() > maxMultilineFileBytes {
+			s.outcome.TooLarge = append(s.outcome.TooLarge, display)
+			return false, nil
+		}
 	}
 	data, release, readTimedOut, err := s.read(s.ctx, path)
 	if err != nil {
@@ -77,8 +84,14 @@ func (s *grepScan) skipRejected(path string, decodeErr error) (bool, error) {
 	if s.directFile {
 		return true, &RejectedError{Path: path, Err: decodeErr}
 	}
-	// A binary file is skipped silently; a declaration the codec cannot use is reported.
+	// Directory searches report every codec rejection, grouped by reason.
 	if errors.Is(decodeErr, textcodec.ErrBinary) {
+		s.outcome.BinaryCount++
+		return false, nil
+	}
+	var tooLarge *textcodec.TooLargeError
+	if errors.As(decodeErr, &tooLarge) {
+		s.outcome.TooLarge = append(s.outcome.TooLarge, filepath.ToSlash(path))
 		return false, nil
 	}
 	s.outcome.Rejected = append(s.outcome.Rejected, filepath.ToSlash(path))
@@ -140,10 +153,4 @@ func (s *grepScan) finishFile(readTimedOut, limitReached bool) (bool, error) {
 func (s *grepScan) markTimedOut() {
 	s.outcome.Incomplete = true
 	s.outcome.StopReason = "TIMED_OUT"
-}
-
-// withinMultilineSize reports whether a file may be scanned as one buffer.
-func withinMultilineSize(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Size() <= maxMultilineFileBytes
 }
