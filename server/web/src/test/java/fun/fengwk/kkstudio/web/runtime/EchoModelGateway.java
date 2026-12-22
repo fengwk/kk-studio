@@ -129,6 +129,8 @@ public final class EchoModelGateway extends SingleModelGateway {
         arguments.put("subagent_type", parts[1]);
         arguments.put("prompt", parts[input.startsWith("ASYNC_RESUME|") ? 3 : 2 + index]);
         if (input.startsWith("ASYNC_RESUME|")) {
+          arguments.remove("title");
+          arguments.remove("subagent_type");
           arguments.put("thread_id", parts[2]);
         }
         calls.add(
