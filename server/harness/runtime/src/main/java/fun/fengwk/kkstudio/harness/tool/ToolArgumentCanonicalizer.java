@@ -140,6 +140,14 @@ public final class ToolArgumentCanonicalizer {
     return new ToolCall(raw.id(), raw.toolName(), JsonValues.write(args));
   }
 
+  /** 归一化 shell 参数中只供 Server 编排使用的字段不下发给 {@code process.exec}。 */
+  public static String processArguments(String canonicalShellArguments) {
+    ObjectNode process = (ObjectNode) JsonValues.readTree(canonicalShellArguments);
+    process.remove("background");
+    process.remove("title");
+    return JsonValues.write(process);
+  }
+
   private static String resolve(String base, String path) {
     try {
       return LexicalTargetPath.resolve(

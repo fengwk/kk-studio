@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityT
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
 import fun.fengwk.kkstudio.harness.runtime.ShellJobs;
+import fun.fengwk.kkstudio.harness.runtime.ThreadTreeLocks;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionIdentity;
@@ -180,7 +181,12 @@ public final class ShellJobProcessor implements AutoCloseable {
 
   private ShellJob lock(HarnessStore.Transaction tx, UUID id) {
     ShellJob peek = tx.shellJobs().find(id).orElse(null);
-    if (peek == null || tx.threads().lock(peek.threadId()).isEmpty()) {
+    if (peek == null) {
+      return null;
+    }
+    // 终态会在 Work 锁之后写所属线程的命令并唤醒它，只有持有执行树锁才允许这一顺序。
+    ThreadTreeLocks.lockForThread(tx, peek.threadId());
+    if (tx.threads().lock(peek.threadId()).isEmpty()) {
       return null;
     }
     tx.tools().lock(id);

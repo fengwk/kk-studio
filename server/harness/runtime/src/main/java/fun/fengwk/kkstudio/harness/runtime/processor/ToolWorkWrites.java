@@ -1,10 +1,14 @@
 package fun.fengwk.kkstudio.harness.runtime.processor;
 
+import fun.fengwk.kkstudio.harness.api.job.ShellJob;
+import fun.fengwk.kkstudio.harness.api.job.ShellJobLimits;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
+import fun.fengwk.kkstudio.harness.runtime.ShellJobs;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
+import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimLostSignal;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
@@ -104,6 +108,59 @@ final class ToolWorkWrites {
                 tx.tools().update(List.of(tool.fail(error, now)));
                 tx.threads().update(thread.touchVersion(now));
                 tx.work().complete(claim);
+                return true;
+              }));
+    } catch (ClaimLostSignal ignored) {
+      return false;
+    }
+  }
+
+  /**
+   * 已获准的后台 shell：同一事务内登记任务、冻结工具的即时成功结果并请求 THREAD Work；超过上限时以失败结束该调用，不登记任务。
+   *
+   * @return false 表示 claim 已丢失、线程已停止或状态被并发改写，完整 no-op
+   */
+  boolean registerBackgroundShell(
+      ClaimedWork claim, UUID threadId, int attempt, ToolInvocationRequest request) {
+    try {
+      return Boolean.TRUE.equals(
+          store.transaction(
+              tx -> {
+                Instant now = tx.now();
+                ThreadState thread = tx.threads().lock(threadId).orElse(null);
+                if (thread == null || thread.executionControl().isStopped()) {
+                  return false;
+                }
+                ToolInvocation tool = tx.tools().lock(claim.target().id()).orElse(null);
+                if (tool == null
+                    || tool.status() != ToolInvocationStatus.READY
+                    || tool.attempt() != attempt) {
+                  return false;
+                }
+                ShellJob job = BackgroundShell.job(tool, request, now);
+                boolean accepted = tx.shellJobs().insert(job) == ShellJobLimits.Admission.ACCEPTED;
+                tx.work().request(new WorkTarget(WorkTargetType.THREAD, threadId));
+                if (tx.work().lockClaimed(claim).isEmpty()) {
+                  throw new ClaimLostSignal();
+                }
+                if (accepted) {
+                  ToolInvocation running = tool.markRunning(now);
+                  tx.tools().update(List.of(running));
+                  tx.tools().update(List.of(running.succeed(BackgroundShell.started(job), now)));
+                } else {
+                  tx.tools()
+                      .update(
+                          List.of(
+                              tool.fail(
+                                  new ToolInvocationError(
+                                      "BACKGROUND_LIMIT", BackgroundShell.LIMIT_REACHED),
+                                  now)));
+                }
+                tx.threads().update(thread.touchVersion(now));
+                tx.work().complete(claim);
+                if (accepted) {
+                  ShellJobs.schedule(tx, job);
+                }
                 return true;
               }));
     } catch (ClaimLostSignal ignored) {

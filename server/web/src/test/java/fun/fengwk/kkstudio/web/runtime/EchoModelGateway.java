@@ -159,6 +159,36 @@ public final class EchoModelGateway extends SingleModelGateway {
       return new ProviderResponse(
           null, null, calls, GenerationStopReason.COMPLETE, usage(), null, null, null);
     }
+    if (input.startsWith("BG_SHELL|") && !toolReturned) {
+      List<ProviderToolCall> calls = new ArrayList<>();
+      for (String command : input.substring("BG_SHELL|".length()).split("\\|")) {
+        if (command.startsWith("task:")) {
+          String[] task = command.split(":", 3);
+          calls.add(
+              new ProviderToolCall(
+                  "mixed-task",
+                  "task",
+                  HarnessJson.STRICT
+                      .createObjectNode()
+                      .put("title", "Mixed task")
+                      .put("subagent_type", task[1])
+                      .put("prompt", task[2])
+                      .toString()));
+          continue;
+        }
+        calls.add(
+            new ProviderToolCall(
+                "bg-" + calls.size(),
+                "shell",
+                HarnessJson.STRICT
+                    .createObjectNode()
+                    .put("command", command)
+                    .put("background", true)
+                    .toString()));
+      }
+      return new ProviderResponse(
+          null, null, calls, GenerationStopReason.COMPLETE, usage(), null, null, null);
+    }
     return new ProviderResponse(
         ECHO_PREFIX + lastUserText(request),
         null,

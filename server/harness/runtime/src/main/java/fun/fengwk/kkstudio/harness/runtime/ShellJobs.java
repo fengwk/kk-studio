@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.runtime;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.job.ShellJob;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobCancelReason;
-import fun.fengwk.kkstudio.harness.api.job.ShellJobLimits.Admission;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -13,7 +12,7 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import java.util.Objects;
 import java.util.UUID;
 
-/** 后台 shell 的事务内登记与取消入口；调用方须先持有 owning Thread 锁。 */
+/** 后台 shell 的事务内调度、取消与终结入口；取消与终结会写父线程命令，调用方须先持有执行树锁与 owning Thread 锁。 */
 public final class ShellJobs {
   @FunctionalInterface
   public interface TerminalListener {
@@ -42,12 +41,9 @@ public final class ShellJobs {
     return finished;
   }
 
-  public static Admission register(HarnessStore.Transaction tx, ShellJob job) {
-    Admission admission = tx.shellJobs().insert(job);
-    if (admission == Admission.ACCEPTED) {
-      tx.work().request(new WorkTarget(WorkTargetType.JOB, job.id()), job.environmentId());
-    }
-    return admission;
+  /** 已登记任务交给持有其 Environment 的节点启动；同事务内 JOB Work 排在 THREAD 与 TOOL 之后。 */
+  public static void schedule(HarnessStore.Transaction tx, ShellJob job) {
+    tx.work().request(new WorkTarget(WorkTargetType.JOB, job.id()), job.environmentId());
   }
 
   /** 调用方必须先锁 Thread；重复取消和已结束任务都是 no-op。 */

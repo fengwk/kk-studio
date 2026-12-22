@@ -120,6 +120,30 @@ public record ShellJob(
         now);
   }
 
+  /** 终态回执已在同一事务投递给所属线程；只记录一次。 */
+  public ShellJob delivered(long commandSequence, Instant now) {
+    if (!status.terminal() || deliveryCommandSequence != null) {
+      throw new IllegalStateException("only an undelivered terminal shell job can be delivered");
+    }
+    return new ShellJob(
+        id,
+        threadId,
+        turnStartEntryId,
+        environmentId,
+        toolCallId,
+        title,
+        request,
+        status,
+        cancelReason,
+        result,
+        commandSequence,
+        createdAt,
+        now,
+        startedAt,
+        endedAt,
+        deadlineAt);
+  }
+
   public void validateUpdateFrom(ShellJob previous) {
     if (!id.equals(previous.id)
         || !threadId.equals(previous.threadId)

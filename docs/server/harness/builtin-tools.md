@@ -83,6 +83,10 @@ block-beta
 - **共享池复用**：按 `(项目根, server ID, 配置指纹)` 复用并去重并发初始化，查询前按需同步已打开与目标文件。
 - **超时与回收**：单次调用超时 **180 秒**，闲置 **5 分钟**按 `shutdown 1s → exit → 强制终止` 回收。
 
+### 后台命令
+
+`shell` 传入 `background: true` 时立即返回 Job ID，命令结束后自动送达 `<job_result>` 并继续当前执行。`title` 可选，缺省取命令首个非空行。工具结果详情为 `kind=job.started`，携带 `jobId`、`jobKind=SHELL`、`title` 与 `deadlineAt`。结果的退出原因写在 `error`，输出写在 `report`；远端以失败帧结束时只有文本，退出说明与输出同在 `error`。后台命令随对话停止，不用于启动需要长期存活的服务。
+
 ## 子代理后台委派（`task`）
 
 冻结的子 Agent 参数逐项保存可空 `environmentId`。当前执行只暴露环境为空或与自身 placement 环境相同的子 Agent；未选择环境时只暴露云端子 Agent。全部被过滤时既不展示可用子 Agent 段，也不提供 `task` 工具。请求其他环境的子 Agent 时，拒绝信息说明原因并列出当前可用名称。同一父 Agent 配置内名称必须唯一，不提供别名。派发和续接仍校验最新目录环境绑定，防止冻结后改环境绕过限制。

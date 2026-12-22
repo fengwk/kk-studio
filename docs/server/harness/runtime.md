@@ -117,7 +117,11 @@ flowchart TD
 
 ### 后台 shell 执行
 
-后台 shell 的权威状态来自 `harness_shell_job`，不从 Work 行推断。READY 与 RUNNING 任务计入执行存活数及批量存活线程查询；任务存活期间，其 JOB 未确认退出记录不重复计入退出待确认，终态后仍未确认的退出记录照常阻止收敛。宿主命令授权从任务登记时的 TURN_START 读取冻结身份，不要求该步骤仍打开；任务结束、请求取消、退出已确认或撤权、所属线程或执行根停止后不再返回身份。Job ID 同时用作 Daemon invocation ID 和 `JOB` 退出记录 ID。登记与调度入口已经具备，但模型 `shell` 工具尚未接入后台模式。
+后台 shell 的权威状态来自 `harness_shell_job`，不从 Work 行推断。READY 与 RUNNING 任务计入执行存活数及批量存活线程查询；任务存活期间，其 JOB 未确认退出记录不重复计入退出待确认，终态后仍未确认的退出记录照常阻止收敛。宿主命令授权从任务登记时的 TURN_START 读取冻结身份，不要求该步骤仍打开；任务结束、请求取消、退出已确认或撤权、所属线程或执行根停止后不再返回身份。Job ID 同时用作 Daemon invocation ID 和 `JOB` 退出记录 ID。
+
+模型以 `background: true` 调用 `shell` 时，权限规则、审批与免审批判断与前台相同；获准后在一个事务中登记任务、写入工具的即时成功结果并请求 THREAD Work，不经过工具执行。每个线程最多 16 条、每个 Environment 最多 32 条存活任务，超限时该调用失败且不登记。同一事务内先写任务记录，JOB Work 排在 THREAD 与 TOOL 之后。
+
+任务终态与一条 `JOB_RESULT` 回执在同一事务写入所属线程：完成、失败、超时和结果未知唤醒模型，取消只记录。输出超过 16 KiB 时保留末尾。终结前先取执行树锁，再锁线程、任务与 Work。回执已投递且远端退出已确认后删除任务行，历史由回执保留。
 
 处理器按 Thread → Tool（仍存在时）→ ShellJob → Work 顺序加锁。启动前及每次心跳均使用 owning Thread 的真实 Session 和根 Thread，复核 TURN_START 冻结身份、账号授权代次和当前访问资格；失效时登记 `ACCESS_REVOKED` 取消意图。READY 已取消或过期时不调用 Daemon，否则在同一事务内变为 RUNNING 并登记退出事实，提交后才发送 `process.exec`，超时使用登记时冻结的 deadline 剩余时间。
 

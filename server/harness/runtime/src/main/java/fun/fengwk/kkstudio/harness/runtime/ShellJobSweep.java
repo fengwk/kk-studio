@@ -33,6 +33,7 @@ public final class ShellJobSweep {
         try {
           store.transaction(
               tx -> {
+                ThreadTreeLocks.lockForThread(tx, candidate.threadId());
                 if (tx.threads().lock(candidate.threadId()).isEmpty()) {
                   return null;
                 }

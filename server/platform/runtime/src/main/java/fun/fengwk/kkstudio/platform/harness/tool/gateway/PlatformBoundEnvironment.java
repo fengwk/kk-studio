@@ -1,8 +1,5 @@
 package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 
-import tools.jackson.databind.node.ObjectNode;
-
-import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.harness.contributor.api.BoundEnvironment;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolExecutionRequest;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -22,6 +19,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityT
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
 import fun.fengwk.kkstudio.harness.environment.capability.ExpectedFile;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
+import fun.fengwk.kkstudio.harness.tool.ToolArgumentCanonicalizer;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 
 import java.time.Duration;
@@ -95,10 +93,7 @@ final class PlatformBoundEnvironment implements BoundEnvironment {
     // 每次实际远端调用拥有独立身份；参数构造校验必须先于登记，登记成功才允许发送。
     String arguments = request.call().argumentsJson();
     if (EnvironmentCapabilityIds.PROCESS_EXEC.equals(capability.id())) {
-      var process = (ObjectNode) JsonValues.readTree(arguments);
-      process.remove("background");
-      process.remove("title");
-      arguments = JsonValues.write(process);
+      arguments = ToolArgumentCanonicalizer.processArguments(arguments);
     }
     UUID remoteExecutionId = UUID.randomUUID();
     EnvironmentCapabilityExecutionRequest capabilityRequest =
