@@ -7,6 +7,7 @@ export const chatCatalog = {
   'ai.runtime.job.tools': { 'en-US': '{{count}} tools', 'zh-CN': '{{count}} 次工具' },
   'ai.runtime.job.command': { 'en-US': 'Command', 'zh-CN': '命令' },
   'ai.runtime.job.task': { 'en-US': 'Task', 'zh-CN': '任务' },
+  'ai.runtime.job.canAppend': { 'en-US': '; you can keep messaging', 'zh-CN': '，可以继续发消息' },
   'ai.runtime.job.liveTasks': { 'en-US': 'Background tasks ({{count}})', 'zh-CN': '后台任务（{{count}}）' },
   'ai.runtime.job.waitingCount': { 'en-US': 'Waiting for {{count}} background task(s)', 'zh-CN': '等待 {{count}} 个后台任务' },
   'ai.runtime.job.waitingReceipt': { 'en-US': 'Waiting for background results', 'zh-CN': '等待后台任务回执' },
@@ -343,8 +344,8 @@ export const chatCatalog = {
     'zh-CN': '上传文件',
   },
   'ai.runtime.command.stop': {
-    'en-US': 'Stop the current Thread and restore unprocessed messages',
-    'zh-CN': '停止当前 Thread 并恢复尚未处理的消息',
+    'en-US': 'Stop all execution and background tasks; restore unprocessed messages',
+    'zh-CN': '停止全部执行与后台任务，并恢复尚未处理的消息',
   },
   'ai.runtime.command.debug': {
     'en-US': 'Toggle the debug view',

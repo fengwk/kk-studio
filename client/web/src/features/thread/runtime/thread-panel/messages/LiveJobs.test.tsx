@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest'
 import type { HarnessJobDTO } from '@/shared/api/generated/contracts'
 import { JobViewsContext } from './JobViewsContext'
 import { LiveJobs } from './LiveJobs'
-const job: HarnessJobDTO = { jobId: 'job', kind: 'SHELL', status: 'RUNNING', title: 'Build', toolCallId: 'call', agent: null, model: null, activity: null, turns: null, toolCalls: null, childThreadId: null, startedAt: 1, deadlineAt: null, endedAt: null, stoppable: true }
+const job: HarnessJobDTO = { jobId: 'job', kind: 'SHELL', status: 'RUNNING', title: 'Build', toolCallId: 'call', agent: null, model: null, activity: null, turns: null, toolCalls: null, childThreadId: null, startedAt: 1, deadlineAt: null, stoppable: true }
 it('exposes snapshot jobs outside loaded history and stops them with the current execution', () => {
   const stop = vi.fn().mockResolvedValue(undefined)
   render(<JobViewsContext.Provider value={{ jobs: [job], byToolCall: new Map(), anchoredReceipts: new Set(), receiptTargets: new Map(), threadId: 'thread', turnId: 'turn', onCancelJob: stop }}><LiveJobs /></JobViewsContext.Provider>)
@@ -12,6 +12,6 @@ it('exposes snapshot jobs outside loaded history and stops them with the current
   expect(stop).toHaveBeenCalledWith('job')
 })
 it('does not repeat already loaded dispatch cards', () => {
-  const { container } = render(<JobViewsContext.Provider value={{ jobs: [job], byToolCall: new Map([['call', { ...job, report: null, error: null }]]), anchoredReceipts: new Set(), receiptTargets: new Map() }}><LiveJobs /></JobViewsContext.Provider>)
+  const { container } = render(<JobViewsContext.Provider value={{ jobs: [job], byToolCall: new Map([['call', { ...job, endedAt: null, report: null, error: null }]]), anchoredReceipts: new Set(), receiptTargets: new Map() }}><LiveJobs /></JobViewsContext.Provider>)
   expect(container).toBeEmptyDOMElement()
 })

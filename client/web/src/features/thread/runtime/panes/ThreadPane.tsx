@@ -1,6 +1,7 @@
 import { cancelJob } from '@/shared/api/job-service'
 import { ToolWorkdirContext } from '../thread-panel/messages/ToolWorkdirContext'
-import { useCallback, type ReactNode } from 'react'
+import { useCallback, useContext, type ReactNode } from 'react'
+import { AccountContext } from '@/features/account/account-context'
 import {
   ThreadPanel,
   ThreadStatusFooter,
@@ -82,6 +83,8 @@ export function ThreadPane({
   }
 }) {
   const { t } = useI18n()
+  const account = useContext(AccountContext)
+  const canAppend = Boolean(account?.user?.id) && projection.snapshotQuery.data?.currentActorId === account?.user?.id
   const workPhase = projection.unavailable ? { kind: 'none' } as const : deriveThreadWorkPhase({
     thread: projection.thread,
     activeAssistantOutput: projection.activeAssistantOutput,
@@ -115,7 +118,7 @@ export function ThreadPane({
       : t('ai.runtime.job.waitingReceipt'),
   }
   const phaseLabel = workPhase.kind === 'waiting'
-    ? waitingLabels[workPhase.reason]
+    ? waitingLabels[workPhase.reason] + (workPhase.reason === 'async-result' && canAppend ? t('ai.runtime.job.canAppend') : '')
     : phaseLabels[workPhase.kind]
 
   const stopPhase = activity.stopPhase ?? 'idle'
