@@ -1,0 +1,2855 @@
+{
+  "source": "environment/localagent-bridge/scenario-cases.mjs; node build.mjs --test && node record-scenarios.mjs",
+  "scenarios": [
+    {
+      "name": "pi RPC: single subagent wakes the main agent",
+      "runtime": "pi",
+      "input": "BEGIN",
+      "frames": [
+        {
+          "type": "session",
+          "streamEpoch": "scenario",
+          "seq": 1,
+          "nativeSessionId": "id-1",
+          "capabilities": {
+            "answer": false,
+            "steer": true,
+            "compact": true,
+            "stopJob": false
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 2,
+          "step": 1,
+          "callId": "call-0-1",
+          "tool": "fixture_job",
+          "state": "started",
+          "action": {
+            "kind": "other",
+            "target": "fixture_job"
+          },
+          "input": "{\"kind\":\"subagent\",\"title\":\"Child\"}"
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 3,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SUBAGENT",
+            "status": "RUNNING",
+            "title": "job-1",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "turns": 1,
+            "toolCalls": 1,
+            "activity": "offline fixture",
+            "model": "fixture"
+          }
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 4,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SUBAGENT",
+            "status": "RUNNING",
+            "title": "Child",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "turns": 1,
+            "toolCalls": 1,
+            "activity": "offline fixture",
+            "model": "fixture",
+            "callId": "call-0-1"
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 5,
+          "step": 1,
+          "callId": "call-0-1",
+          "tool": "fixture_job",
+          "state": "ended",
+          "action": {
+            "kind": "other",
+            "target": "fixture_job"
+          },
+          "input": "{\"kind\":\"subagent\",\"title\":\"Child\"}",
+          "result": "ok",
+          "output": {
+            "text": "DISPATCHED",
+            "truncated": false,
+            "bytes": 10,
+            "images": 0,
+            "other": 0
+          }
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 6,
+          "step": 1,
+          "continues": true,
+          "model": "bridge-offline/fixture",
+          "effort": "off",
+          "cost": {
+            "amount": "0.000125",
+            "currency": "USD"
+          },
+          "usage": {
+            "input": 100,
+            "output": 10,
+            "cacheRead": 50,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 7,
+          "step": 2,
+          "text": "DISPATCHED"
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 8,
+          "step": 2,
+          "continues": false,
+          "model": "bridge-offline/fixture",
+          "effort": "off",
+          "cost": {
+            "amount": "0.000125",
+            "currency": "USD"
+          },
+          "decodeMillis": 1,
+          "usage": {
+            "input": 100,
+            "output": 10,
+            "cacheRead": 50,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "type": "waiting",
+          "streamEpoch": "scenario",
+          "seq": 9,
+          "jobs": 1
+        },
+        {
+          "type": "resumed",
+          "streamEpoch": "scenario",
+          "seq": 10
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 11,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SUBAGENT",
+            "status": "COMPLETED",
+            "title": "Child",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "turns": 1,
+            "toolCalls": 1,
+            "activity": "offline fixture",
+            "model": "fixture",
+            "callId": "call-0-1",
+            "report": "OFFLINE_OK",
+            "endedAt": "2026-01-01T00:00:00.000Z"
+          }
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 12,
+          "step": 3,
+          "text": "FINAL_REPORT"
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 13,
+          "step": 3,
+          "continues": false,
+          "model": "bridge-offline/fixture",
+          "effort": "off",
+          "cost": {
+            "amount": "0.000125",
+            "currency": "USD"
+          },
+          "decodeMillis": 1,
+          "usage": {
+            "input": 100,
+            "output": 10,
+            "cacheRead": 50,
+            "cacheWrite": 0
+          },
+          "context": {
+            "tokens": 160,
+            "window": 100000
+          }
+        },
+        {
+          "type": "ended",
+          "streamEpoch": "scenario",
+          "seq": 14,
+          "outcome": {
+            "kind": "completed"
+          }
+        }
+      ]
+    },
+    {
+      "name": "pi RPC: background shell wakes the main agent",
+      "runtime": "pi",
+      "input": "BEGIN_SHELL",
+      "frames": [
+        {
+          "type": "session",
+          "streamEpoch": "scenario",
+          "seq": 1,
+          "nativeSessionId": "id-1",
+          "capabilities": {
+            "answer": false,
+            "steer": true,
+            "compact": true,
+            "stopJob": false
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 2,
+          "step": 1,
+          "callId": "call-0-1",
+          "tool": "fixture_job",
+          "state": "started",
+          "action": {
+            "kind": "other",
+            "target": "fixture_job"
+          },
+          "input": "{\"kind\":\"shell\",\"title\":\"Shell\"}"
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 3,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SHELL",
+            "status": "RUNNING",
+            "title": "job-1",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "turns": 1,
+            "toolCalls": 1,
+            "activity": "offline fixture",
+            "model": "fixture"
+          }
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 4,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SHELL",
+            "status": "RUNNING",
+            "title": "Shell",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "turns": 1,
+            "toolCalls": 1,
+            "activity": "offline fixture",
+            "model": "fixture",
+            "callId": "call-0-1"
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 5,
+          "step": 1,
+          "callId": "call-0-1",
+          "tool": "fixture_job",
+          "state": "ended",
+          "action": {
+            "kind": "other",
+            "target": "fixture_job"
+          },
+          "input": "{\"kind\":\"shell\",\"title\":\"Shell\"}",
+          "result": "ok",
+          "output": {
+            "text": "DISPATCHED",
+            "truncated": false,
+            "bytes": 10,
+            "images": 0,
+            "other": 0
+          }
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 6,
+          "step": 1,
+          "continues": true,
+          "model": "bridge-offline/fixture",
+          "effort": "off",
+          "cost": {
+            "amount": "0.000125",
+            "currency": "USD"
+          },
+          "usage": {
+            "input": 100,
+            "output": 10,
+            "cacheRead": 50,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 7,
+          "step": 2,
+          "text": "DISPATCHED"
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 8,
+          "step": 2,
+          "continues": false,
+          "model": "bridge-offline/fixture",
+          "effort": "off",
+          "cost": {
+            "amount": "0.000125",
+            "currency": "USD"
+          },
+          "decodeMillis": 1,
+          "usage": {
+            "input": 100,
+            "output": 10,
+            "cacheRead": 50,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "type": "waiting",
+          "streamEpoch": "scenario",
+          "seq": 9,
+          "jobs": 1
+        },
+        {
+          "type": "resumed",
+          "streamEpoch": "scenario",
+          "seq": 10
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 11,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SHELL",
+            "status": "COMPLETED",
+            "title": "Shell",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "turns": 1,
+            "toolCalls": 1,
+            "activity": "offline fixture",
+            "model": "fixture",
+            "callId": "call-0-1",
+            "report": "OFFLINE_OK",
+            "endedAt": "2026-01-01T00:00:00.000Z"
+          }
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 12,
+          "step": 3,
+          "text": "FINAL_REPORT"
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 13,
+          "step": 3,
+          "continues": false,
+          "model": "bridge-offline/fixture",
+          "effort": "off",
+          "cost": {
+            "amount": "0.000125",
+            "currency": "USD"
+          },
+          "decodeMillis": 1,
+          "usage": {
+            "input": 100,
+            "output": 10,
+            "cacheRead": 50,
+            "cacheWrite": 0
+          },
+          "context": {
+            "tokens": 160,
+            "window": 100000
+          }
+        },
+        {
+          "type": "ended",
+          "streamEpoch": "scenario",
+          "seq": 14,
+          "outcome": {
+            "kind": "completed"
+          }
+        }
+      ]
+    },
+    {
+      "name": "pi RPC: two parallel subagents wakes the main agent",
+      "runtime": "pi",
+      "input": "BEGIN_TWO",
+      "frames": [
+        {
+          "type": "session",
+          "streamEpoch": "scenario",
+          "seq": 1,
+          "nativeSessionId": "id-1",
+          "capabilities": {
+            "answer": false,
+            "steer": true,
+            "compact": true,
+            "stopJob": false
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 2,
+          "step": 1,
+          "callId": "call-0-1",
+          "tool": "fixture_job",
+          "state": "started",
+          "action": {
+            "kind": "other",
+            "target": "fixture_job"
+          },
+          "input": "{\"kind\":\"subagent\",\"title\":\"First\"}"
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 3,
+          "step": 1,
+          "callId": "call-0-2",
+          "tool": "fixture_job",
+          "state": "started",
+          "action": {
+            "kind": "other",
+            "target": "fixture_job"
+          },
+          "input": "{\"kind\":\"subagent\",\"title\":\"Second\"}"
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 4,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SUBAGENT",
+            "status": "RUNNING",
+            "title": "job-1",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "turns": 1,
+            "toolCalls": 1,
+            "activity": "offline fixture",
+            "model": "fixture"
+          }
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 5,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SUBAGENT",
+            "status": "RUNNING",
+            "title": "job-1",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "turns": 1,
+            "toolCalls": 1,
+            "activity": "offline fixture",
+            "model": "fixture"
+          }
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 6,
+          "job": {
+            "jobId": "job-2",
+            "kind": "SUBAGENT",
+            "status": "RUNNING",
+            "title": "job-2",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "turns": 1,
+            "toolCalls": 1,
+            "activity": "offline fixture",
+            "model": "fixture"
+          }
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 7,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SUBAGENT",
+            "status": "RUNNING",
+            "title": "First",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "turns": 1,
+            "toolCalls": 1,
+            "activity": "offline fixture",
+            "model": "fixture",
+            "callId": "call-0-1"
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 8,
+          "step": 1,
+          "callId": "call-0-1",
+          "tool": "fixture_job",
+          "state": "ended",
+          "action": {
+            "kind": "other",
+            "target": "fixture_job"
+          },
+          "input": "{\"kind\":\"subagent\",\"title\":\"First\"}",
+          "result": "ok",
+          "output": {
+            "text": "DISPATCHED",
+            "truncated": false,
+            "bytes": 10,
+            "images": 0,
+            "other": 0
+          }
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 9,
+          "job": {
+            "jobId": "job-2",
+            "kind": "SUBAGENT",
+            "status": "RUNNING",
+            "title": "Second",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "turns": 1,
+            "toolCalls": 1,
+            "activity": "offline fixture",
+            "model": "fixture",
+            "callId": "call-0-2"
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 10,
+          "step": 1,
+          "callId": "call-0-2",
+          "tool": "fixture_job",
+          "state": "ended",
+          "action": {
+            "kind": "other",
+            "target": "fixture_job"
+          },
+          "input": "{\"kind\":\"subagent\",\"title\":\"Second\"}",
+          "result": "ok",
+          "output": {
+            "text": "DISPATCHED",
+            "truncated": false,
+            "bytes": 10,
+            "images": 0,
+            "other": 0
+          }
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 11,
+          "step": 1,
+          "continues": true,
+          "model": "bridge-offline/fixture",
+          "effort": "off",
+          "cost": {
+            "amount": "0.000125",
+            "currency": "USD"
+          },
+          "usage": {
+            "input": 100,
+            "output": 10,
+            "cacheRead": 50,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 12,
+          "step": 2,
+          "text": "DISPATCHED"
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 13,
+          "step": 2,
+          "continues": false,
+          "model": "bridge-offline/fixture",
+          "effort": "off",
+          "cost": {
+            "amount": "0.000125",
+            "currency": "USD"
+          },
+          "decodeMillis": 1,
+          "usage": {
+            "input": 100,
+            "output": 10,
+            "cacheRead": 50,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "type": "waiting",
+          "streamEpoch": "scenario",
+          "seq": 14,
+          "jobs": 2
+        },
+        {
+          "type": "resumed",
+          "streamEpoch": "scenario",
+          "seq": 15
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 16,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SUBAGENT",
+            "status": "COMPLETED",
+            "title": "First",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "turns": 1,
+            "toolCalls": 1,
+            "activity": "offline fixture",
+            "model": "fixture",
+            "callId": "call-0-1",
+            "report": "OFFLINE_OK",
+            "endedAt": "2026-01-01T00:00:00.000Z"
+          }
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 17,
+          "step": 3,
+          "text": "FINAL_REPORT"
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 18,
+          "step": 3,
+          "continues": false,
+          "model": "bridge-offline/fixture",
+          "effort": "off",
+          "cost": {
+            "amount": "0.000125",
+            "currency": "USD"
+          },
+          "decodeMillis": 1,
+          "usage": {
+            "input": 100,
+            "output": 10,
+            "cacheRead": 50,
+            "cacheWrite": 0
+          },
+          "context": {
+            "tokens": 160,
+            "window": 100000
+          }
+        },
+        {
+          "type": "waiting",
+          "streamEpoch": "scenario",
+          "seq": 19,
+          "jobs": 1
+        },
+        {
+          "type": "resumed",
+          "streamEpoch": "scenario",
+          "seq": 20
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 21,
+          "job": {
+            "jobId": "job-2",
+            "kind": "SUBAGENT",
+            "status": "COMPLETED",
+            "title": "Second",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "turns": 1,
+            "toolCalls": 1,
+            "activity": "offline fixture",
+            "model": "fixture",
+            "callId": "call-0-2",
+            "report": "OFFLINE_OK",
+            "endedAt": "2026-01-01T00:00:00.000Z"
+          }
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 22,
+          "step": 4,
+          "text": "FINAL_REPORT"
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 23,
+          "step": 4,
+          "continues": false,
+          "model": "bridge-offline/fixture",
+          "effort": "off",
+          "cost": {
+            "amount": "0.000125",
+            "currency": "USD"
+          },
+          "decodeMillis": 1,
+          "usage": {
+            "input": 100,
+            "output": 10,
+            "cacheRead": 50,
+            "cacheWrite": 0
+          },
+          "context": {
+            "tokens": 160,
+            "window": 100000
+          }
+        },
+        {
+          "type": "ended",
+          "streamEpoch": "scenario",
+          "seq": 24,
+          "outcome": {
+            "kind": "completed"
+          }
+        }
+      ]
+    },
+    {
+      "name": "pi RPC: waiting steer answers before receiving the job receipt",
+      "runtime": "pi",
+      "input": "BEGIN",
+      "frames": [
+        {
+          "type": "session",
+          "streamEpoch": "scenario",
+          "seq": 1,
+          "nativeSessionId": "id-1",
+          "capabilities": {
+            "answer": false,
+            "steer": true,
+            "compact": true,
+            "stopJob": false
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 2,
+          "step": 1,
+          "callId": "call-0-1",
+          "tool": "fixture_job",
+          "state": "started",
+          "action": {
+            "kind": "other",
+            "target": "fixture_job"
+          },
+          "input": "{\"kind\":\"subagent\",\"title\":\"Child\"}"
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 3,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SUBAGENT",
+            "status": "RUNNING",
+            "title": "job-1",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "turns": 1,
+            "toolCalls": 1,
+            "activity": "offline fixture",
+            "model": "fixture"
+          }
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 4,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SUBAGENT",
+            "status": "RUNNING",
+            "title": "Child",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "turns": 1,
+            "toolCalls": 1,
+            "activity": "offline fixture",
+            "model": "fixture",
+            "callId": "call-0-1"
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 5,
+          "step": 1,
+          "callId": "call-0-1",
+          "tool": "fixture_job",
+          "state": "ended",
+          "action": {
+            "kind": "other",
+            "target": "fixture_job"
+          },
+          "input": "{\"kind\":\"subagent\",\"title\":\"Child\"}",
+          "result": "ok",
+          "output": {
+            "text": "DISPATCHED",
+            "truncated": false,
+            "bytes": 10,
+            "images": 0,
+            "other": 0
+          }
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 6,
+          "step": 1,
+          "continues": true,
+          "model": "bridge-offline/fixture",
+          "effort": "off",
+          "cost": {
+            "amount": "0.000125",
+            "currency": "USD"
+          },
+          "usage": {
+            "input": 100,
+            "output": 10,
+            "cacheRead": 50,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 7,
+          "step": 2,
+          "text": "DISPATCHED"
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 8,
+          "step": 2,
+          "continues": false,
+          "model": "bridge-offline/fixture",
+          "effort": "off",
+          "cost": {
+            "amount": "0.000125",
+            "currency": "USD"
+          },
+          "decodeMillis": 1,
+          "usage": {
+            "input": 100,
+            "output": 10,
+            "cacheRead": 50,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "type": "waiting",
+          "streamEpoch": "scenario",
+          "seq": 9,
+          "jobs": 1
+        },
+        {
+          "type": "resumed",
+          "streamEpoch": "scenario",
+          "seq": 10
+        },
+        {
+          "type": "input",
+          "streamEpoch": "scenario",
+          "seq": 11,
+          "requestId": "ping"
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 12,
+          "step": 3,
+          "text": "PONG"
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 13,
+          "step": 3,
+          "continues": false,
+          "model": "bridge-offline/fixture",
+          "effort": "off",
+          "cost": {
+            "amount": "0.000125",
+            "currency": "USD"
+          },
+          "decodeMillis": 1,
+          "usage": {
+            "input": 100,
+            "output": 10,
+            "cacheRead": 50,
+            "cacheWrite": 0
+          },
+          "context": {
+            "tokens": 160,
+            "window": 100000
+          }
+        },
+        {
+          "type": "waiting",
+          "streamEpoch": "scenario",
+          "seq": 14,
+          "jobs": 1
+        },
+        {
+          "type": "resumed",
+          "streamEpoch": "scenario",
+          "seq": 15
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 16,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SUBAGENT",
+            "status": "COMPLETED",
+            "title": "Child",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "turns": 1,
+            "toolCalls": 1,
+            "activity": "offline fixture",
+            "model": "fixture",
+            "callId": "call-0-1",
+            "report": "OFFLINE_OK",
+            "endedAt": "2026-01-01T00:00:00.000Z"
+          }
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 17,
+          "step": 4,
+          "text": "FINAL_REPORT"
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 18,
+          "step": 4,
+          "continues": false,
+          "model": "bridge-offline/fixture",
+          "effort": "off",
+          "cost": {
+            "amount": "0.000125",
+            "currency": "USD"
+          },
+          "decodeMillis": 1,
+          "usage": {
+            "input": 100,
+            "output": 10,
+            "cacheRead": 50,
+            "cacheWrite": 0
+          },
+          "context": {
+            "tokens": 160,
+            "window": 100000
+          }
+        },
+        {
+          "type": "ended",
+          "streamEpoch": "scenario",
+          "seq": 19,
+          "outcome": {
+            "kind": "completed"
+          }
+        }
+      ]
+    },
+    {
+      "name": "pi RPC: waiting abort ends all jobs without waking the model",
+      "runtime": "pi",
+      "input": "BEGIN",
+      "frames": [
+        {
+          "type": "session",
+          "streamEpoch": "scenario",
+          "seq": 1,
+          "nativeSessionId": "id-1",
+          "capabilities": {
+            "answer": false,
+            "steer": true,
+            "compact": true,
+            "stopJob": false
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 2,
+          "step": 1,
+          "callId": "call-0-1",
+          "tool": "fixture_job",
+          "state": "started",
+          "action": {
+            "kind": "other",
+            "target": "fixture_job"
+          },
+          "input": "{\"kind\":\"subagent\",\"title\":\"Child\"}"
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 3,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SUBAGENT",
+            "status": "RUNNING",
+            "title": "job-1",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "turns": 1,
+            "toolCalls": 1,
+            "activity": "offline fixture",
+            "model": "fixture"
+          }
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 4,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SUBAGENT",
+            "status": "RUNNING",
+            "title": "Child",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "turns": 1,
+            "toolCalls": 1,
+            "activity": "offline fixture",
+            "model": "fixture",
+            "callId": "call-0-1"
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 5,
+          "step": 1,
+          "callId": "call-0-1",
+          "tool": "fixture_job",
+          "state": "ended",
+          "action": {
+            "kind": "other",
+            "target": "fixture_job"
+          },
+          "input": "{\"kind\":\"subagent\",\"title\":\"Child\"}",
+          "result": "ok",
+          "output": {
+            "text": "DISPATCHED",
+            "truncated": false,
+            "bytes": 10,
+            "images": 0,
+            "other": 0
+          }
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 6,
+          "step": 1,
+          "continues": true,
+          "model": "bridge-offline/fixture",
+          "effort": "off",
+          "cost": {
+            "amount": "0.000125",
+            "currency": "USD"
+          },
+          "usage": {
+            "input": 100,
+            "output": 10,
+            "cacheRead": 50,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 7,
+          "step": 2,
+          "text": "DISPATCHED"
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 8,
+          "step": 2,
+          "continues": false,
+          "model": "bridge-offline/fixture",
+          "effort": "off",
+          "cost": {
+            "amount": "0.000125",
+            "currency": "USD"
+          },
+          "decodeMillis": 1,
+          "usage": {
+            "input": 100,
+            "output": 10,
+            "cacheRead": 50,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "type": "waiting",
+          "streamEpoch": "scenario",
+          "seq": 9,
+          "jobs": 1
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 10,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SUBAGENT",
+            "status": "CANCELLED",
+            "title": "Child",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "turns": 1,
+            "toolCalls": 1,
+            "activity": "offline fixture",
+            "model": "fixture",
+            "callId": "call-0-1",
+            "endedAt": "2026-01-01T00:00:00.000Z"
+          }
+        },
+        {
+          "type": "ended",
+          "streamEpoch": "scenario",
+          "seq": 11,
+          "outcome": {
+            "kind": "aborted"
+          }
+        }
+      ]
+    },
+    {
+      "name": "pi RPC: 40000 streamed fragments survive without a turn budget",
+      "runtime": "pi",
+      "input": "BEGIN_LONG",
+      "frames": [
+        {
+          "type": "session",
+          "streamEpoch": "scenario",
+          "seq": 1,
+          "nativeSessionId": "id-1",
+          "capabilities": {
+            "answer": false,
+            "steer": true,
+            "compact": true,
+            "stopJob": false
+          }
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 2,
+          "step": 1,
+          "textRepeat": {
+            "value": "x",
+            "count": 16384
+          }
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 3,
+          "step": 1,
+          "textRepeat": {
+            "value": "x",
+            "count": 16384
+          }
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 4,
+          "step": 1,
+          "textRepeat": {
+            "value": "x",
+            "count": 7232
+          }
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 5,
+          "step": 1,
+          "continues": false,
+          "model": "bridge-offline/fixture",
+          "effort": "off",
+          "cost": {
+            "amount": "0.000125",
+            "currency": "USD"
+          },
+          "decodeMillis": 1,
+          "usage": {
+            "input": 100,
+            "output": 10,
+            "cacheRead": 50,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "type": "ended",
+          "streamEpoch": "scenario",
+          "seq": 6,
+          "outcome": {
+            "kind": "completed"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Claude stream-json: background Bash",
+      "runtime": "claude",
+      "input": "BEGIN_BG",
+      "frames": [
+        {
+          "type": "session",
+          "streamEpoch": "scenario",
+          "seq": 1,
+          "nativeSessionId": "id-1",
+          "capabilities": {
+            "answer": true,
+            "steer": true,
+            "compact": true,
+            "stopJob": true
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 2,
+          "step": 1,
+          "callId": "call-1",
+          "tool": "Bash",
+          "state": "started",
+          "action": {
+            "kind": "run_command",
+            "target": "offline",
+            "command": "offline"
+          },
+          "input": "{\"command\":\"offline\",\"run_in_background\":true}"
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 3,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SHELL",
+            "status": "RUNNING",
+            "title": "Job 0",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": true,
+            "callId": "call-1"
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 4,
+          "step": 1,
+          "callId": "call-1",
+          "tool": "Bash",
+          "state": "ended",
+          "action": {
+            "kind": "run_command",
+            "target": "offline",
+            "command": "offline"
+          },
+          "input": "{\"command\":\"offline\",\"run_in_background\":true}",
+          "result": "ok",
+          "output": {
+            "text": "Started",
+            "truncated": false,
+            "bytes": 7,
+            "images": 0,
+            "other": 0
+          }
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 5,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SHELL",
+            "status": "RUNNING",
+            "title": "Job 0",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": true,
+            "callId": "call-1",
+            "activity": "Working"
+          }
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 6,
+          "step": 1,
+          "text": "DISPATCHED"
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 7,
+          "step": 1,
+          "continues": false,
+          "context": {
+            "tokens": 20
+          }
+        },
+        {
+          "type": "waiting",
+          "streamEpoch": "scenario",
+          "seq": 8,
+          "jobs": 1
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 9,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SHELL",
+            "status": "COMPLETED",
+            "title": "Job 0",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "callId": "call-1",
+            "activity": "Working",
+            "report": "OFFLINE_OK",
+            "endedAt": "2026-01-01T00:00:00.000Z"
+          }
+        },
+        {
+          "type": "resumed",
+          "streamEpoch": "scenario",
+          "seq": 10
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 11,
+          "step": 2,
+          "text": "FINAL_REPORT"
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 12,
+          "step": 2,
+          "continues": false,
+          "context": {
+            "tokens": 20
+          }
+        },
+        {
+          "type": "ended",
+          "streamEpoch": "scenario",
+          "seq": 13,
+          "outcome": {
+            "kind": "completed"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Claude stream-json: background subagent",
+      "runtime": "claude",
+      "input": "BEGIN_AGENT",
+      "frames": [
+        {
+          "type": "session",
+          "streamEpoch": "scenario",
+          "seq": 1,
+          "nativeSessionId": "id-1",
+          "capabilities": {
+            "answer": true,
+            "steer": true,
+            "compact": true,
+            "stopJob": true
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 2,
+          "step": 1,
+          "callId": "call-1",
+          "tool": "Agent",
+          "state": "started",
+          "action": {
+            "kind": "subagent",
+            "target": "offline"
+          },
+          "input": "{\"command\":\"offline\",\"run_in_background\":true}"
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 3,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SUBAGENT",
+            "status": "RUNNING",
+            "title": "Job 0",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": true,
+            "callId": "call-1"
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 4,
+          "step": 1,
+          "callId": "call-1",
+          "tool": "Agent",
+          "state": "ended",
+          "action": {
+            "kind": "subagent",
+            "target": "offline"
+          },
+          "input": "{\"command\":\"offline\",\"run_in_background\":true}",
+          "result": "ok",
+          "output": {
+            "text": "Started",
+            "truncated": false,
+            "bytes": 7,
+            "images": 0,
+            "other": 0
+          }
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 5,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SUBAGENT",
+            "status": "RUNNING",
+            "title": "Job 0",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": true,
+            "callId": "call-1",
+            "activity": "Working"
+          }
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 6,
+          "step": 1,
+          "text": "DISPATCHED"
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 7,
+          "step": 1,
+          "continues": false,
+          "context": {
+            "tokens": 20
+          }
+        },
+        {
+          "type": "waiting",
+          "streamEpoch": "scenario",
+          "seq": 8,
+          "jobs": 1
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 9,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SUBAGENT",
+            "status": "COMPLETED",
+            "title": "Job 0",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "callId": "call-1",
+            "activity": "Working",
+            "report": "OFFLINE_OK",
+            "endedAt": "2026-01-01T00:00:00.000Z"
+          }
+        },
+        {
+          "type": "resumed",
+          "streamEpoch": "scenario",
+          "seq": 10
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 11,
+          "step": 2,
+          "text": "FINAL_REPORT"
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 12,
+          "step": 2,
+          "continues": false,
+          "context": {
+            "tokens": 20
+          }
+        },
+        {
+          "type": "ended",
+          "streamEpoch": "scenario",
+          "seq": 13,
+          "outcome": {
+            "kind": "completed"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Claude stream-json: completion during main step",
+      "runtime": "claude",
+      "input": "BEGIN_RACE",
+      "frames": [
+        {
+          "type": "session",
+          "streamEpoch": "scenario",
+          "seq": 1,
+          "nativeSessionId": "id-1",
+          "capabilities": {
+            "answer": true,
+            "steer": true,
+            "compact": true,
+            "stopJob": true
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 2,
+          "step": 1,
+          "callId": "call-1",
+          "tool": "Bash",
+          "state": "started",
+          "action": {
+            "kind": "run_command",
+            "target": "offline",
+            "command": "offline"
+          },
+          "input": "{\"command\":\"offline\",\"run_in_background\":true}"
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 3,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SHELL",
+            "status": "RUNNING",
+            "title": "Job 0",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": true,
+            "callId": "call-1"
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 4,
+          "step": 1,
+          "callId": "call-1",
+          "tool": "Bash",
+          "state": "ended",
+          "action": {
+            "kind": "run_command",
+            "target": "offline",
+            "command": "offline"
+          },
+          "input": "{\"command\":\"offline\",\"run_in_background\":true}",
+          "result": "ok",
+          "output": {
+            "text": "Started",
+            "truncated": false,
+            "bytes": 7,
+            "images": 0,
+            "other": 0
+          }
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 5,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SHELL",
+            "status": "RUNNING",
+            "title": "Job 0",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": true,
+            "callId": "call-1",
+            "activity": "Working"
+          }
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 6,
+          "step": 1,
+          "text": "DISPATCHED"
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 7,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SHELL",
+            "status": "COMPLETED",
+            "title": "Job 0",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "callId": "call-1",
+            "activity": "Working",
+            "report": "OFFLINE_OK",
+            "endedAt": "2026-01-01T00:00:00.000Z"
+          }
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 8,
+          "step": 1,
+          "continues": true,
+          "context": {
+            "tokens": 20
+          }
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 9,
+          "step": 2,
+          "text": "FINAL_REPORT"
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 10,
+          "step": 2,
+          "continues": false,
+          "context": {
+            "tokens": 20
+          }
+        },
+        {
+          "type": "ended",
+          "streamEpoch": "scenario",
+          "seq": 11,
+          "outcome": {
+            "kind": "completed"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Claude stream-json: steer while waiting",
+      "runtime": "claude",
+      "input": "BEGIN_BG",
+      "frames": [
+        {
+          "type": "session",
+          "streamEpoch": "scenario",
+          "seq": 1,
+          "nativeSessionId": "id-1",
+          "capabilities": {
+            "answer": true,
+            "steer": true,
+            "compact": true,
+            "stopJob": true
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 2,
+          "step": 1,
+          "callId": "call-1",
+          "tool": "Bash",
+          "state": "started",
+          "action": {
+            "kind": "run_command",
+            "target": "offline",
+            "command": "offline"
+          },
+          "input": "{\"command\":\"offline\",\"run_in_background\":true}"
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 3,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SHELL",
+            "status": "RUNNING",
+            "title": "Job 0",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": true,
+            "callId": "call-1"
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 4,
+          "step": 1,
+          "callId": "call-1",
+          "tool": "Bash",
+          "state": "ended",
+          "action": {
+            "kind": "run_command",
+            "target": "offline",
+            "command": "offline"
+          },
+          "input": "{\"command\":\"offline\",\"run_in_background\":true}",
+          "result": "ok",
+          "output": {
+            "text": "Started",
+            "truncated": false,
+            "bytes": 7,
+            "images": 0,
+            "other": 0
+          }
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 5,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SHELL",
+            "status": "RUNNING",
+            "title": "Job 0",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": true,
+            "callId": "call-1",
+            "activity": "Working"
+          }
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 6,
+          "step": 1,
+          "text": "DISPATCHED"
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 7,
+          "step": 1,
+          "continues": false,
+          "context": {
+            "tokens": 20
+          }
+        },
+        {
+          "type": "waiting",
+          "streamEpoch": "scenario",
+          "seq": 8,
+          "jobs": 1
+        },
+        {
+          "type": "resumed",
+          "streamEpoch": "scenario",
+          "seq": 9
+        },
+        {
+          "type": "input",
+          "streamEpoch": "scenario",
+          "seq": 10,
+          "requestId": "ping"
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 11,
+          "step": 2,
+          "text": "PONG"
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 12,
+          "step": 2,
+          "continues": false,
+          "context": {
+            "tokens": 20
+          }
+        },
+        {
+          "type": "waiting",
+          "streamEpoch": "scenario",
+          "seq": 13,
+          "jobs": 1
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 14,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SHELL",
+            "status": "COMPLETED",
+            "title": "Job 0",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "callId": "call-1",
+            "activity": "Working",
+            "report": "OFFLINE_OK",
+            "endedAt": "2026-01-01T00:00:00.000Z"
+          }
+        },
+        {
+          "type": "resumed",
+          "streamEpoch": "scenario",
+          "seq": 15
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 16,
+          "step": 3,
+          "text": "FINAL_REPORT"
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 17,
+          "step": 3,
+          "continues": false,
+          "context": {
+            "tokens": 20
+          }
+        },
+        {
+          "type": "ended",
+          "streamEpoch": "scenario",
+          "seq": 18,
+          "outcome": {
+            "kind": "completed"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Claude stream-json: abort while waiting",
+      "runtime": "claude",
+      "input": "BEGIN_BG",
+      "frames": [
+        {
+          "type": "session",
+          "streamEpoch": "scenario",
+          "seq": 1,
+          "nativeSessionId": "id-1",
+          "capabilities": {
+            "answer": true,
+            "steer": true,
+            "compact": true,
+            "stopJob": true
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 2,
+          "step": 1,
+          "callId": "call-1",
+          "tool": "Bash",
+          "state": "started",
+          "action": {
+            "kind": "run_command",
+            "target": "offline",
+            "command": "offline"
+          },
+          "input": "{\"command\":\"offline\",\"run_in_background\":true}"
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 3,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SHELL",
+            "status": "RUNNING",
+            "title": "Job 0",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": true,
+            "callId": "call-1"
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 4,
+          "step": 1,
+          "callId": "call-1",
+          "tool": "Bash",
+          "state": "ended",
+          "action": {
+            "kind": "run_command",
+            "target": "offline",
+            "command": "offline"
+          },
+          "input": "{\"command\":\"offline\",\"run_in_background\":true}",
+          "result": "ok",
+          "output": {
+            "text": "Started",
+            "truncated": false,
+            "bytes": 7,
+            "images": 0,
+            "other": 0
+          }
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 5,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SHELL",
+            "status": "RUNNING",
+            "title": "Job 0",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": true,
+            "callId": "call-1",
+            "activity": "Working"
+          }
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 6,
+          "step": 1,
+          "text": "DISPATCHED"
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 7,
+          "step": 1,
+          "continues": false,
+          "context": {
+            "tokens": 20
+          }
+        },
+        {
+          "type": "waiting",
+          "streamEpoch": "scenario",
+          "seq": 8,
+          "jobs": 1
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 9,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SHELL",
+            "status": "CANCELLED",
+            "title": "Job 0",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "callId": "call-1",
+            "activity": "Working",
+            "report": "Stopped",
+            "endedAt": "2026-01-01T00:00:00.000Z"
+          }
+        },
+        {
+          "type": "ended",
+          "streamEpoch": "scenario",
+          "seq": 10,
+          "outcome": {
+            "kind": "aborted"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Claude stream-json: stop one task while its sibling continues",
+      "runtime": "claude",
+      "input": "BEGIN_TWO",
+      "frames": [
+        {
+          "type": "session",
+          "streamEpoch": "scenario",
+          "seq": 1,
+          "nativeSessionId": "id-1",
+          "capabilities": {
+            "answer": true,
+            "steer": true,
+            "compact": true,
+            "stopJob": true
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 2,
+          "step": 1,
+          "callId": "call-1",
+          "tool": "Bash",
+          "state": "started",
+          "action": {
+            "kind": "run_command",
+            "target": "offline",
+            "command": "offline"
+          },
+          "input": "{\"command\":\"offline\",\"run_in_background\":true}"
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 3,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SHELL",
+            "status": "RUNNING",
+            "title": "Job 0",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": true,
+            "callId": "call-1"
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 4,
+          "step": 1,
+          "callId": "call-1",
+          "tool": "Bash",
+          "state": "ended",
+          "action": {
+            "kind": "run_command",
+            "target": "offline",
+            "command": "offline"
+          },
+          "input": "{\"command\":\"offline\",\"run_in_background\":true}",
+          "result": "ok",
+          "output": {
+            "text": "Started",
+            "truncated": false,
+            "bytes": 7,
+            "images": 0,
+            "other": 0
+          }
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 5,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SHELL",
+            "status": "RUNNING",
+            "title": "Job 0",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": true,
+            "callId": "call-1",
+            "activity": "Working"
+          }
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 6,
+          "step": 1,
+          "continues": true
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 7,
+          "step": 2,
+          "callId": "call-2",
+          "tool": "Bash",
+          "state": "started",
+          "action": {
+            "kind": "run_command",
+            "target": "offline",
+            "command": "offline"
+          },
+          "input": "{\"command\":\"offline\",\"run_in_background\":true}"
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 8,
+          "job": {
+            "jobId": "job-2",
+            "kind": "SHELL",
+            "status": "RUNNING",
+            "title": "Job 1",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": true,
+            "callId": "call-2"
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 9,
+          "step": 2,
+          "callId": "call-2",
+          "tool": "Bash",
+          "state": "ended",
+          "action": {
+            "kind": "run_command",
+            "target": "offline",
+            "command": "offline"
+          },
+          "input": "{\"command\":\"offline\",\"run_in_background\":true}",
+          "result": "ok",
+          "output": {
+            "text": "Started",
+            "truncated": false,
+            "bytes": 7,
+            "images": 0,
+            "other": 0
+          }
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 10,
+          "job": {
+            "jobId": "job-2",
+            "kind": "SHELL",
+            "status": "RUNNING",
+            "title": "Job 1",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": true,
+            "callId": "call-2",
+            "activity": "Working"
+          }
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 11,
+          "step": 2,
+          "text": "DISPATCHED"
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 12,
+          "step": 2,
+          "continues": false,
+          "context": {
+            "tokens": 20
+          }
+        },
+        {
+          "type": "waiting",
+          "streamEpoch": "scenario",
+          "seq": 13,
+          "jobs": 2
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 14,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SHELL",
+            "status": "CANCELLED",
+            "title": "Job 0",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "callId": "call-1",
+            "activity": "Working",
+            "report": "Stopped",
+            "endedAt": "2026-01-01T00:00:00.000Z"
+          }
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 15,
+          "job": {
+            "jobId": "job-2",
+            "kind": "SHELL",
+            "status": "COMPLETED",
+            "title": "Job 1",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "callId": "call-2",
+            "activity": "Working",
+            "report": "OFFLINE_OK",
+            "endedAt": "2026-01-01T00:00:00.000Z"
+          }
+        },
+        {
+          "type": "resumed",
+          "streamEpoch": "scenario",
+          "seq": 16
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 17,
+          "step": 3,
+          "text": "FINAL_REPORT"
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 18,
+          "step": 3,
+          "continues": false,
+          "context": {
+            "tokens": 20
+          }
+        },
+        {
+          "type": "ended",
+          "streamEpoch": "scenario",
+          "seq": 19,
+          "outcome": {
+            "kind": "completed"
+          }
+        }
+      ]
+    },
+    {
+      "name": "native exit during waiting settles jobs before the single failed terminal frame",
+      "runtime": "claude",
+      "input": "BEGIN_EXIT",
+      "frames": [
+        {
+          "type": "session",
+          "streamEpoch": "scenario",
+          "seq": 1,
+          "nativeSessionId": "id-1",
+          "capabilities": {
+            "answer": true,
+            "steer": true,
+            "compact": true,
+            "stopJob": true
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 2,
+          "step": 1,
+          "callId": "call-1",
+          "tool": "Bash",
+          "state": "started",
+          "action": {
+            "kind": "run_command",
+            "target": "offline",
+            "command": "offline"
+          },
+          "input": "{\"command\":\"offline\",\"run_in_background\":true}"
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 3,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SHELL",
+            "status": "RUNNING",
+            "title": "Job 0",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": true,
+            "callId": "call-1"
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 4,
+          "step": 1,
+          "callId": "call-1",
+          "tool": "Bash",
+          "state": "ended",
+          "action": {
+            "kind": "run_command",
+            "target": "offline",
+            "command": "offline"
+          },
+          "input": "{\"command\":\"offline\",\"run_in_background\":true}",
+          "result": "ok",
+          "output": {
+            "text": "Started",
+            "truncated": false,
+            "bytes": 7,
+            "images": 0,
+            "other": 0
+          }
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 5,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SHELL",
+            "status": "RUNNING",
+            "title": "Job 0",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": true,
+            "callId": "call-1",
+            "activity": "Working"
+          }
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 6,
+          "step": 1,
+          "text": "DISPATCHED"
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 7,
+          "step": 1,
+          "continues": false,
+          "context": {
+            "tokens": 20
+          }
+        },
+        {
+          "type": "waiting",
+          "streamEpoch": "scenario",
+          "seq": 8,
+          "jobs": 1
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 9,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SHELL",
+            "status": "UNKNOWN",
+            "title": "Job 0",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "callId": "call-1",
+            "activity": "Working",
+            "endedAt": "2026-01-01T00:00:00.000Z"
+          }
+        },
+        {
+          "type": "ended",
+          "streamEpoch": "scenario",
+          "seq": 10,
+          "outcome": {
+            "kind": "failed",
+            "code": "runtime_exited"
+          }
+        }
+      ]
+    },
+    {
+      "name": "native exit finalizes preview instead of replacing it with UNKNOWN",
+      "runtime": "claude",
+      "input": "BEGIN_EXIT_PREVIEW",
+      "frames": [
+        {
+          "type": "session",
+          "streamEpoch": "scenario",
+          "seq": 1,
+          "nativeSessionId": "id-1",
+          "capabilities": {
+            "answer": true,
+            "steer": true,
+            "compact": true,
+            "stopJob": true
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 2,
+          "step": 1,
+          "callId": "call-1",
+          "tool": "Bash",
+          "state": "started",
+          "action": {
+            "kind": "run_command",
+            "target": "offline",
+            "command": "offline"
+          },
+          "input": "{\"command\":\"offline\",\"run_in_background\":true}"
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 3,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SHELL",
+            "status": "RUNNING",
+            "title": "Job 0",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": true,
+            "callId": "call-1"
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 4,
+          "step": 1,
+          "callId": "call-1",
+          "tool": "Bash",
+          "state": "ended",
+          "action": {
+            "kind": "run_command",
+            "target": "offline",
+            "command": "offline"
+          },
+          "input": "{\"command\":\"offline\",\"run_in_background\":true}",
+          "result": "ok",
+          "output": {
+            "text": "Started",
+            "truncated": false,
+            "bytes": 7,
+            "images": 0,
+            "other": 0
+          }
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 5,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SHELL",
+            "status": "RUNNING",
+            "title": "Job 0",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": true,
+            "callId": "call-1",
+            "activity": "Working"
+          }
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 6,
+          "step": 1,
+          "text": "DISPATCHED"
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 7,
+          "step": 1,
+          "continues": false,
+          "context": {
+            "tokens": 20
+          }
+        },
+        {
+          "type": "waiting",
+          "streamEpoch": "scenario",
+          "seq": 8,
+          "jobs": 1
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 9,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SHELL",
+            "status": "COMPLETED",
+            "title": "Job 0",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "callId": "call-1",
+            "activity": "Working",
+            "endedAt": "2026-01-01T00:00:00.000Z"
+          }
+        },
+        {
+          "type": "ended",
+          "streamEpoch": "scenario",
+          "seq": 10,
+          "outcome": {
+            "kind": "failed",
+            "code": "runtime_exited"
+          }
+        }
+      ]
+    },
+    {
+      "name": "abort finalizes the preview with native status before stopping",
+      "runtime": "claude",
+      "input": "BEGIN_STOP_PREVIEW",
+      "frames": [
+        {
+          "type": "session",
+          "streamEpoch": "scenario",
+          "seq": 1,
+          "nativeSessionId": "id-1",
+          "capabilities": {
+            "answer": true,
+            "steer": true,
+            "compact": true,
+            "stopJob": true
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 2,
+          "step": 1,
+          "callId": "call-1",
+          "tool": "Bash",
+          "state": "started",
+          "action": {
+            "kind": "run_command",
+            "target": "offline",
+            "command": "offline"
+          },
+          "input": "{\"command\":\"offline\",\"run_in_background\":true}"
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 3,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SHELL",
+            "status": "RUNNING",
+            "title": "Job 0",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": true,
+            "callId": "call-1"
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 4,
+          "step": 1,
+          "callId": "call-1",
+          "tool": "Bash",
+          "state": "ended",
+          "action": {
+            "kind": "run_command",
+            "target": "offline",
+            "command": "offline"
+          },
+          "input": "{\"command\":\"offline\",\"run_in_background\":true}",
+          "result": "ok",
+          "output": {
+            "text": "Started",
+            "truncated": false,
+            "bytes": 7,
+            "images": 0,
+            "other": 0
+          }
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 5,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SHELL",
+            "status": "RUNNING",
+            "title": "Job 0",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": true,
+            "callId": "call-1",
+            "activity": "Working"
+          }
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 6,
+          "step": 1,
+          "text": "DISPATCHED"
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 7,
+          "step": 1,
+          "continues": false,
+          "context": {
+            "tokens": 20
+          }
+        },
+        {
+          "type": "waiting",
+          "streamEpoch": "scenario",
+          "seq": 8,
+          "jobs": 1
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 9,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SHELL",
+            "status": "COMPLETED",
+            "title": "Job 0",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "callId": "call-1",
+            "activity": "Working",
+            "endedAt": "2026-01-01T00:00:00.000Z"
+          }
+        },
+        {
+          "type": "ended",
+          "streamEpoch": "scenario",
+          "seq": 10,
+          "outcome": {
+            "kind": "aborted"
+          }
+        }
+      ]
+    },
+    {
+      "name": "stop_job finalizes the preview with native status before stopping",
+      "runtime": "claude",
+      "input": "BEGIN_STOP_PREVIEW",
+      "frames": [
+        {
+          "type": "session",
+          "streamEpoch": "scenario",
+          "seq": 1,
+          "nativeSessionId": "id-1",
+          "capabilities": {
+            "answer": true,
+            "steer": true,
+            "compact": true,
+            "stopJob": true
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 2,
+          "step": 1,
+          "callId": "call-1",
+          "tool": "Bash",
+          "state": "started",
+          "action": {
+            "kind": "run_command",
+            "target": "offline",
+            "command": "offline"
+          },
+          "input": "{\"command\":\"offline\",\"run_in_background\":true}"
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 3,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SHELL",
+            "status": "RUNNING",
+            "title": "Job 0",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": true,
+            "callId": "call-1"
+          }
+        },
+        {
+          "type": "tool",
+          "streamEpoch": "scenario",
+          "seq": 4,
+          "step": 1,
+          "callId": "call-1",
+          "tool": "Bash",
+          "state": "ended",
+          "action": {
+            "kind": "run_command",
+            "target": "offline",
+            "command": "offline"
+          },
+          "input": "{\"command\":\"offline\",\"run_in_background\":true}",
+          "result": "ok",
+          "output": {
+            "text": "Started",
+            "truncated": false,
+            "bytes": 7,
+            "images": 0,
+            "other": 0
+          }
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 5,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SHELL",
+            "status": "RUNNING",
+            "title": "Job 0",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": true,
+            "callId": "call-1",
+            "activity": "Working"
+          }
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 6,
+          "step": 1,
+          "text": "DISPATCHED"
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 7,
+          "step": 1,
+          "continues": false,
+          "context": {
+            "tokens": 20
+          }
+        },
+        {
+          "type": "waiting",
+          "streamEpoch": "scenario",
+          "seq": 8,
+          "jobs": 1
+        },
+        {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 9,
+          "job": {
+            "jobId": "job-1",
+            "kind": "SHELL",
+            "status": "COMPLETED",
+            "title": "Job 0",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "callId": "call-1",
+            "activity": "Working",
+            "endedAt": "2026-01-01T00:00:00.000Z"
+          }
+        },
+        {
+          "type": "resumed",
+          "streamEpoch": "scenario",
+          "seq": 10
+        },
+        {
+          "type": "text",
+          "streamEpoch": "scenario",
+          "seq": 11,
+          "step": 2,
+          "text": "FINAL_REPORT"
+        },
+        {
+          "type": "step",
+          "streamEpoch": "scenario",
+          "seq": 12,
+          "step": 2,
+          "continues": false,
+          "context": {
+            "tokens": 20
+          }
+        },
+        {
+          "type": "ended",
+          "streamEpoch": "scenario",
+          "seq": 13,
+          "outcome": {
+            "kind": "completed"
+          }
+        }
+      ]
+    }
+  ]
+}
