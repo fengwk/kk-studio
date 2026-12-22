@@ -79,7 +79,7 @@ describe('MarkdownRenderer table copy', () => {
       />,
     )
     await waitFor(() => {
-      expect(view.container.querySelector('.md-viz')?.innerHTML).toContain('graph TD; A-->B')
+      expect(view.container.querySelector('.md-viz svg')?.getAttribute('data-source')).toBe('graph TD; A-->B')
     })
 
     const buttons = screen.getAllByRole('button', { name: '复制表格' })
