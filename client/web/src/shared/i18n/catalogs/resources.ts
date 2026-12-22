@@ -389,6 +389,7 @@ export const resourcesCatalog = {
   },
   'ai.catalog.form.runtimeSelectEnvironment': { 'en-US': 'Select an environment first', 'zh-CN': '请先选择环境' },
   'ai.catalog.form.agentRuntime': { 'en-US': 'Runtime', 'zh-CN': '运行时' },
+  'ai.catalog.card.lastModel': { 'en-US': 'Last model', 'zh-CN': '最近模型' },
   'ai.catalog.form.agentModel': { 'en-US': 'Runtime model', 'zh-CN': '运行时模型' },
   'ai.catalog.form.agentEffort': { 'en-US': 'Effort', 'zh-CN': '推理强度' },
   'ai.catalog.form.agentNativeAgent': { 'en-US': 'Native agent', 'zh-CN': '原生 Agent' },
