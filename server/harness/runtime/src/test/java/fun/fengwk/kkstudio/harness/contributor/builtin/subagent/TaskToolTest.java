@@ -54,7 +54,7 @@ class TaskToolTest {
     assertEquals("task", descriptor.rendererKey());
     assertEquals(ToolSideEffect.NON_IDEMPOTENT, descriptor.sideEffect());
     assertEquals(Duration.ZERO, descriptor.defaultTimeout());
-    assertEquals(Set.of("subagent_type", "prompt", "title"), schema.required());
+    assertEquals(Set.of("prompt"), schema.required());
     assertEquals(
         Set.of("subagent_type", "prompt", "max_turns", "thread_id", "title"),
         schema.properties().keySet());
@@ -306,7 +306,8 @@ class TaskToolTest {
   }
 
   private static SubagentTaskAcceptance acceptance() {
-    return new SubagentTaskAcceptance(CHILD_SESSION_ID, CHILD_THREAD_ID, false, false);
+    return new SubagentTaskAcceptance(
+        CHILD_SESSION_ID, CHILD_THREAD_ID, false, INVOCATION_ID, "Review task", "coder", false);
   }
 
   private static ToolResult execute(TaskTool tool) {

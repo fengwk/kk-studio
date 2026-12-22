@@ -1,6 +1,8 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
+import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.SpawnQuotaExceededException;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
@@ -18,7 +20,7 @@ import java.util.UUID;
  * 任务票据（Join）的唯一准入与登记路径：{@link AgentSpawner} 的新建与续用两条路径共用，调用方已持有规范锁序下的全部锁。
  *
  * <p>精确重放返回原票据；新准入先拒绝子 Thread 上未完成的 {@code SETTLE_OWNER_TURN}，再按父状态、父子配额、执行树深度、全局配额裁决。
- * 登记在源命令写入之后插入票据，并 supersede 同一父/子对上可替换的未完成票据；owner 结算完成后才可新续接。
+ * 登记在源命令写入之后插入票据；已有未冻结票据时只接受追加，不替换票据。
  */
 final class SpawnTickets {
 
@@ -35,12 +37,12 @@ final class SpawnTickets {
     UUID childId = ticket.threadId();
     UUID parentId = ticket.parentThreadId();
     requireNoOwnerSettlement(tx, childId);
-    if (ticket.delivery() == JoinDelivery.NOTIFY_PARENT
-        && ticket.toolCallId() != null
+    if (ticket.parentThreadId() != null
         && tx.joins().loadIncomplete(childId).stream()
             .anyMatch(join -> Objects.equals(parentId, join.parentThreadId()))) {
-      throw new IllegalArgumentException(
-          "This subagent task is still running; results will be delivered automatically.");
+      throw DomainException.conflict(
+          HarnessConflictReason.STALE_COMMAND_CURSOR.name(),
+          "child acquired a running Job; retry append acceptance under the tree lock");
     }
     if (parentId != null) {
       ThreadState parent =
@@ -171,20 +173,10 @@ final class SpawnTickets {
                 now,
                 ticket.delivery(),
                 null,
-                ticket.title(),
+                ticket.title() == null
+                    ? tx.joins().loadByChild(ticket.threadId()).getLast().title()
+                    : ticket.title(),
                 ticket.toolCallId()));
-    // 新票据落库后才 supersede 既有未完成票据，保证 superseded_by FK 指向已存在的新行；
-    // 旧票据只记录接管身份并保留其 invocation identity 与排队源命令，随后不再占用配额、不再产生重复交付。
-    boolean replaced = false;
-    if (ticket.parentThreadId() != null) {
-      for (ThreadJoin pending : tx.joins().loadIncomplete(accepted.thread().id())) {
-        if (!pending.invocationId().equals(ticket.ticketId())
-            && ticket.parentThreadId().equals(pending.parentThreadId())) {
-          tx.joins().update(pending.superseded(ticket.ticketId(), now));
-          replaced = true;
-        }
-      }
-    }
-    return accepted.withJoinReplaced(replaced);
+    return accepted;
   }
 }

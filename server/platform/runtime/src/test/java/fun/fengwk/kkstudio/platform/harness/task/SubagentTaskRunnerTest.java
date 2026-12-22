@@ -19,6 +19,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
@@ -94,6 +95,14 @@ class SubagentTaskRunnerTest {
   private final TurnIdentity.Placement parentPlacement =
       new TurnIdentity.Placement(UUID.randomUUID(), "/parent/workspace");
   private static final String AUTHORIZATION_SOURCE = "delegation-policy";
+
+  @BeforeEach
+  void stubLatestChildJob() {
+    when(runtime.findLatestChildJoin(any()))
+        .thenAnswer(
+            call ->
+                Optional.of(join(parentThreadId, call.getArgument(0), "0".repeat(64), AGENT, 10)));
+  }
 
   private SubagentTaskRunner runner(SubagentConfig config) {
     doAnswer(

@@ -22,6 +22,9 @@ public interface JoinStore {
   /** 按 invocationId 读取 Join。 */
   Optional<ThreadJoin> find(UUID invocationId);
 
+  /** 按源命令序号升序读取子线程的全部 Join。 */
+  List<ThreadJoin> loadByChild(UUID childThreadId);
+
   /** 读取子 Thread 上尚未冻结结果且未被 supersede 的 Join。 */
   List<ThreadJoin> loadIncomplete(UUID childThreadId);
 

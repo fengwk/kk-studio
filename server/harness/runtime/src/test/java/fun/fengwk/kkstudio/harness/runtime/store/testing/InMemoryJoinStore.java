@@ -83,6 +83,15 @@ final class InMemoryJoinStore implements JoinStore {
   }
 
   @Override
+  public List<ThreadJoin> loadByChild(UUID childThreadId) {
+    tx.checkOpen();
+    return state.joins.values().stream()
+        .filter(join -> join.childThreadId().equals(childThreadId))
+        .sorted(Comparator.comparingLong(ThreadJoin::sourceCommandSequence))
+        .toList();
+  }
+
+  @Override
   public List<ThreadJoin> loadIncomplete(UUID childThreadId) {
     tx.checkOpen();
     Objects.requireNonNull(childThreadId, "childThreadId");

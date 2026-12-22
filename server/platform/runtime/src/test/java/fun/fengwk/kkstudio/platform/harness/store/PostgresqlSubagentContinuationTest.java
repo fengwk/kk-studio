@@ -10,9 +10,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -30,19 +28,15 @@ import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
-import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
-import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
-import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
@@ -152,130 +146,32 @@ class PostgresqlSubagentContinuationTest {
   }
 
   @Test
-  void runningChildQueuesResumeAndBothJoinsDeliverLatestQuiescentFinalExactlyOnce() {
+  void runningChildAppendKeepsIdentityAndGenerationWithoutCreatingAnotherJoin() {
     Delegation delegation = runningChild();
     UUID childId = delegation.child().thread().id();
-    UUID parentId = delegation.parentThreadId();
     ThreadSnapshot running = snapshot(childId);
-    UUID secondJoin = UUID.randomUUID();
-    AcceptCommandsCommand resume = resume(childId, prompt("second task"));
-    Ticket request = joinRequest(secondJoin, parentId);
-    AcceptedCommands accepted =
-        SpawnTestSupport.acceptAndJoin(
-            runtime, resume, request, subagentInputPreflight(delegation.identity()));
-    assertEquals(2L, accepted.acceptedCommands().getFirst().sequence());
-    assertEquals(3L, accepted.acceptedCommands().getLast().sequence());
+    SubagentTaskRequest request =
+        new SubagentTaskRequest(
+            UUID.randomUUID(),
+            delegation.parentThreadId(),
+            "second task",
+            null,
+            null,
+            childId,
+            null,
+            "append-call");
+    var accepted = runtime.appendSubagentTask(request).orElseThrow();
+    assertEquals(delegation.firstJoin(), accepted.jobId());
     ThreadSnapshot queued = snapshot(childId);
-    List<ThreadCommand> pendingBatch = queued.queuedCommands();
-    assertEquals(2, pendingBatch.size());
-    assertEquals(accepted.acceptedCommands(), pendingBatch);
-    assertEquals(List.of(2L, 3L), pendingBatch.stream().map(ThreadCommand::sequence).toList());
-    BranchSettings settings = running.entryState().baseSettings();
-    assertEquals(
-        List.of(
-            new SetExecutionCommandPayload(settings.execution()),
-            new UserMessageCommandPayload(
-                AgentMessage.user("second task"),
-                delegation.identity(),
-                null,
-                delegation.identity())),
-        pendingBatch.stream().map(ThreadCommand::payload).toList());
-    for (ThreadCommand command : pendingBatch) {
-      assertEquals(ThreadCommandState.QUEUED, command.state());
-    }
-    ThreadCommand secondInput = pendingBatch.getLast();
-    assertEquals(ThreadCommandType.USER_MESSAGE, secondInput.type());
-    assertEquals(
-        new UserMessageCommandPayload(
-            AgentMessage.user("second task"), delegation.identity(), null, delegation.identity()),
-        secondInput.payload());
-    assertEquals(
-        running.generation().generationId(),
-        queued.generation().generationId(),
-        "resume must not replace or cancel the running model");
+    assertEquals(running.generation().generationId(), queued.generation().generationId());
     assertEquals(running.thread().headEntryId(), queued.thread().headEntryId());
-    assertEquals(1L, queued.thread().inputThroughSequence());
-    assertUnmatchedWithoutReceipts(delegation, secondJoin);
-
-    // 消费忙时 wake 是 no-op；新的 INPUT 必须等原模型 final 被应用后才开始。
-    ClaimedWork busyClaim = processNext(childId);
-    assertEquals(queued, snapshot(childId));
-    assertUnmatchedWithoutReceipts(delegation, secondJoin);
-    finishModel(childId, "first final");
-    processNext(childId);
-    ThreadSnapshot firstFinal = snapshot(childId);
-    UUID earlyTerminal = firstFinal.thread().headEntryId();
-    assertInstanceOf(TurnEndPayload.class, firstFinal.entryState().head().payload());
-    assertEquals(1L, firstFinal.thread().inputThroughSequence());
-    assertEquals(pendingBatch, firstFinal.queuedCommands());
-    assertUnmatchedWithoutReceipts(delegation, secondJoin);
-
-    // 安全边界先独立应用 SET_*，不创建空回合，也不消耗后续任务输入。
-    processNext(childId);
-    ThreadSnapshot appliedSettings = snapshot(childId);
-    assertEquals(ThreadRuntimeStatus.RUNNING, appliedSettings.runtimeStatus());
-    assertInstanceOf(SettingsPayload.class, appliedSettings.entryState().head().payload());
-    assertEquals(1L, appliedSettings.thread().inputThroughSequence());
-    assertEquals(List.of(secondInput), appliedSettings.queuedCommands());
-    assertNull(appliedSettings.generation());
-    assertUnmatchedWithoutReceipts(delegation, secondJoin);
-
-    processNext(childId);
-    ThreadSnapshot secondTurn = snapshot(childId);
-    assertEquals(ThreadRuntimeStatus.RUNNING, secondTurn.runtimeStatus());
-    assertEquals(3L, secondTurn.thread().inputThroughSequence());
-    assertEquals(settings, secondTurn.entryState().baseSettings());
-    assertTrue(secondTurn.queuedCommands().isEmpty());
-    assertNotEquals(running.generation().generationId(), secondTurn.generation().generationId());
-    assertTrue(
-        store
-            .transaction(tx -> tx.entries().loadPath(secondTurn.thread().headEntryId()).entries())
-            .stream()
-            .anyMatch(
-                entry ->
-                    entry.payload() instanceof MessagePayload message
-                        && message.message().equals(AgentMessage.user("second task"))));
-    assertUnmatchedWithoutReceipts(delegation, secondJoin);
-    startModel(childId);
-    finishModel(childId, "second final");
-    ClaimedWork finalClaim = processNext(childId);
-    ThreadSnapshot latest = snapshot(childId);
-    assertEquals(ThreadRuntimeStatus.IDLE, latest.runtimeStatus());
-
-    ThreadJoin first = join(delegation.firstJoin());
-    ThreadJoin second = join(secondJoin);
-    // 续接在同一父/子对上 supersede 旧未完成 join：旧 join 保留 invocation identity 与源命令，不产生独立交付；
-    // busy follow-up 只交付最新一次的一份汇总结果。
-    assertFalse(first.matched());
-    assertEquals(secondJoin, first.supersededByInvocationId());
-    assertTrue(second.matched());
-    assertNull(second.supersededByInvocationId());
-    assertEquals(1L, first.sourceCommandSequence());
-    assertEquals(3L, second.sourceCommandSequence());
-    assertNotEquals(earlyTerminal, second.terminalEntryId());
-    assertEquals(latest.thread().headEntryId(), second.terminalEntryId());
-    assertNotNull(second.finalAnswerEntryId());
-    assertTrue(runtime.projectJoinReceipt(first.invocationId()).isEmpty());
-    var receipt = runtime.projectJoinReceipt(second.invocationId()).orElseThrow();
-    assertEquals(ThreadJoinOutcome.COMPLETED, receipt.outcome());
-    assertEquals("second final", receipt.report());
-    List<ThreadCommand> deliveries = notifications(parentId);
-    assertEquals(1, deliveries.size());
-    ThreadCommand delivery = deliveries.getFirst();
-    assertEquals(second.invocationId(), delivery.idempotencyKey());
-    assertEquals(second.deliveryCommandSequence(), delivery.sequence());
-    assertEquals(ThreadCommandState.QUEUED, delivery.state());
-    assertEquals(childId, ((NotificationCommandPayload) delivery.payload()).sourceThreadId());
-    assertTrue(hasThreadWork(parentId));
-    assertEquals(ThreadProcessResult.LOST_OWNERSHIP, processor.process(busyClaim));
-    assertEquals(ThreadProcessResult.LOST_OWNERSHIP, processor.process(finalClaim));
-    assertTrue(
-        SpawnTestSupport.acceptAndJoin(
-                runtime, resume, request, subagentInputPreflight(delegation.identity()))
-            .replayed());
-    assertEquals(deliveries, notifications(parentId));
-    assertEquals(first, join(first.invocationId()));
-    assertEquals(second, join(second.invocationId()));
+    assertEquals(1, queued.queuedCommands().size());
+    var input = (UserMessageCommandPayload) queued.queuedCommands().getFirst().payload();
+    assertEquals(AgentMessage.user("second task"), input.message());
+    assertEquals(input.identity().turnId(), input.appendToTurnId());
+    assertTrue(runtime.appendSubagentTask(request).orElseThrow().replayed());
+    assertEquals(1, snapshot(childId).queuedCommands().size());
+    assertTrue(runtime.findJoin(request.invocationId()).isEmpty());
   }
 
   @Test
