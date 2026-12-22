@@ -73,7 +73,7 @@ block-beta
     H8["harness_execution_exit"]
     H9["harness_env_operation_exit"]
     H10["harness_shell_job"]
-    H10["realtime_subscription"]
+    H11["realtime_subscription"]
   end
 
   block:hdrv["L3 · Driver 私有（3 表）"]
