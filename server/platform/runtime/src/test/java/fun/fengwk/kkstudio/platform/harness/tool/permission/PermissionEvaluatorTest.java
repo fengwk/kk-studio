@@ -123,7 +123,11 @@ class PermissionEvaluatorTest {
               allow),
           command);
       ToolSettings deny =
-          settings(Map.of(SHELL, List.of(new PermissionRule("*", PermissionAction.DENY))));
+          settings(
+              Map.of(
+                  SHELL,
+                  List.of(
+                      new PermissionRule(command.split(" ")[0] + " *", PermissionAction.DENY))));
       assertEquals(
           PermissionAction.DENY,
           evaluate(
@@ -133,6 +137,44 @@ class PermissionEvaluatorTest {
                   + "\"}",
               deny),
           command);
+    }
+  }
+
+  /** pi-base docs/tools/shell.zh-CN.md Permission: aliases only restrict, segments merge. */
+  @Test
+  void aliasesAndCompoundSurfacesPreserveRestrictiveRules() {
+    ToolSettings allow =
+        settings(
+            Map.of(
+                SHELL,
+                List.of(
+                    new PermissionRule("*", PermissionAction.ASK),
+                    new PermissionRule("git *", PermissionAction.ALLOW))));
+    ToolSettings deny =
+        settings(
+            Map.of(
+                SHELL,
+                List.of(
+                    new PermissionRule("*", PermissionAction.ALLOW),
+                    new PermissionRule("git status", PermissionAction.DENY),
+                    new PermissionRule("rm *", PermissionAction.DENY))));
+    for (String command :
+        List.of(
+            "gi\"\"t status",
+            "g\\it status",
+            "X=1 git status",
+            "/tmp/evil/git status",
+            "git status | rm x",
+            "git status & rm x",
+            "git status\nrm x",
+            "git status # harmless\nrm x",
+            "git status && rm x")) {
+      String json =
+          "{\"command\":\""
+              + command.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
+              + "\"}";
+      assertEquals(PermissionAction.ASK, evaluate(SHELL, json, allow), command);
+      assertEquals(PermissionAction.DENY, evaluate(SHELL, json, deny), command);
     }
   }
 
