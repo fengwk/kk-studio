@@ -165,6 +165,11 @@ final class PostgresqlJoinStore implements JoinStore {
            + (select count(*) from harness_tool_invocation t where t.thread_id = j.child_thread_id))::int as tool_calls,
           tool.call ->> 'toolName' as tool_name, tool.call ->> 'argumentsJson' as arguments_json,
           case when not exists(select 1 from harness_tool_invocation t where t.thread_id = j.child_thread_id)
+              and not exists(select 1 from harness_thread_command q where q.thread_id = j.child_thread_id
+                and q.applied_entry_id is null and q.cancelled_at is null
+                and (q.kind in ('USER_MESSAGE','CUSTOM_MESSAGE') or
+                  (q.kind = 'NOTIFICATION' and coalesce(q.payload #>> '{job,status}', '') <> 'CANCELLED')))
+
             and coalesce((select h.payload ->> 'continueModel' from history h
               where h.child_thread_id = j.child_thread_id and h.kind in ('TURN_START','TURN_END')
               order by h.depth limit 1), 'true') = 'false'

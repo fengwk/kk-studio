@@ -9,6 +9,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
 
 /**
  * PostgreSQL 测试专用 CTE 查询监控 helper。
@@ -20,6 +21,12 @@ final class PostgresqlEntryPathCteCounter {
   private PostgresqlEntryPathCteCounter() {}
 
   static DataSource countingDataSource(DataSource target, AtomicInteger counter) {
+    return countingDataSource(
+        target, counter, sql -> sql.toLowerCase(Locale.ROOT).contains("with recursive entry_path"));
+  }
+
+  static DataSource countingDataSource(
+      DataSource target, AtomicInteger counter, Predicate<String> matches) {
     return (DataSource)
         Proxy.newProxyInstance(
             target.getClass().getClassLoader(),
@@ -27,13 +34,14 @@ final class PostgresqlEntryPathCteCounter {
             (proxy, method, args) -> {
               Object result = invoke(target, method, args);
               if (result instanceof Connection connection) {
-                return countingConnection(connection, counter);
+                return countingConnection(connection, counter, matches);
               }
               return result;
             });
   }
 
-  private static Connection countingConnection(Connection target, AtomicInteger counter) {
+  private static Connection countingConnection(
+      Connection target, AtomicInteger counter, Predicate<String> matches) {
     return (Connection)
         Proxy.newProxyInstance(
             target.getClass().getClassLoader(),
@@ -44,7 +52,7 @@ final class PostgresqlEntryPathCteCounter {
                   && args != null
                   && args.length > 0
                   && args[0] instanceof String sql
-                  && sql.toLowerCase(Locale.ROOT).contains("with recursive entry_path")) {
+                  && matches.test(sql)) {
                 return countingPreparedStatement(ps, counter);
               }
               return result;
