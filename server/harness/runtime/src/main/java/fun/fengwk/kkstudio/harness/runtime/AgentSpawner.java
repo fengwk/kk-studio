@@ -4,6 +4,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
+import fun.fengwk.kkstudio.harness.api.Names;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
@@ -158,6 +159,7 @@ public final class AgentSpawner {
             request.threadId(),
             parentId,
             rootThreadId,
+            request.title() == null ? Names.rootThreadName() : request.title(),
             request.settings(),
             request.yoloEnabled(),
             request.kind(),

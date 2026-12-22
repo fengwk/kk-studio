@@ -75,8 +75,11 @@ export const chatCatalog = {
   'ai.runtime.tool.verb.subagent': { 'en-US': 'Delegate', 'zh-CN': '派发' },
   'ai.runtime.tool.verb.wait': { 'en-US': 'Wait', 'zh-CN': '等待' },
 
+  'ai.runtime.shell.command': { 'en-US': 'Command', 'zh-CN': '命令' },
+  'ai.runtime.shell.workdir': { 'en-US': 'Working directory', 'zh-CN': '工作目录' },
+  'ai.runtime.shell.title': { 'en-US': 'Title', 'zh-CN': '标题' },
   'ai.runtime.shell.background': { 'en-US': 'Background execution', 'zh-CN': '后台运行' },
-  'ai.runtime.shell.timeout': { 'en-US': 'Time limit (seconds)', 'zh-CN': '时限（秒）' },
+  'ai.runtime.shell.timeout_seconds': { 'en-US': 'Time limit (seconds)', 'zh-CN': '时限（秒）' },
   'ai.runtime.action.approvalFailed': {
     'en-US': 'approve the tool call',
     'zh-CN': '审批工具调用',

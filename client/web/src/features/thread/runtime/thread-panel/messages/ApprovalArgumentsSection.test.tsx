@@ -5,18 +5,16 @@ import { ApprovalArgumentsSection } from './ToolCallPreviewSections'
 
 describe('shell 审批执行方式', () => {
   it.each([
-    ['zh-CN', '后台运行', '时限（秒）'],
-    ['en-US', 'Background execution', 'Time limit (seconds)'],
-  ] as const)('%s 显示后台运行和秒数单位', (locale, background, timeout) => {
+    ['zh-CN', ['命令', '工作目录', '后台运行', '时限（秒）', '标题']],
+    ['en-US', ['Command', 'Working directory', 'Background execution', 'Time limit (seconds)', 'Title']],
+  ] as const)('%s 用界面语言显示全部参数名', (locale, labels) => {
     setLocale(locale)
     const { container } = render(<ApprovalArgumentsSection toolName="shell" argumentsJson={JSON.stringify({
-      timeout_seconds: 1800, background: true, command: 'npm test', workdir: '/repo',
+      timeout_seconds: 1800, background: true, command: 'npm test', workdir: '/repo', title: 'Tests',
     })} />)
-    expect(screen.getByText(background)).toBeInTheDocument()
-    expect(screen.getByText(timeout)).toBeInTheDocument()
     expect(screen.getByText('1800')).toBeInTheDocument()
     expect(Array.from(container.querySelectorAll('dt'), (node) => node.textContent))
-      .toEqual(['command', 'workdir', background, timeout])
+      .toEqual(labels)
   })
 
   it('不补造未提供的后台标记或时限', () => {

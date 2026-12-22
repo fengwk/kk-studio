@@ -245,7 +245,7 @@ export function ApprovalArgumentsSection({
   }
   // 审批前用户必须看到将要执行的全部参数；shell 只把最关键的字段排在前面。
   const shell = toolName?.trim().toLowerCase() === 'shell'
-  const leading = shell ? SHELL_LEADING_FIELDS : []
+  const leading: readonly string[] = shell ? SHELL_LEADING_FIELDS : []
   const entries = [
     ...leading.filter((key) => key in fields).map((key) => [key, fields[key]] as const),
     ...Object.entries(fields).filter(([key]) => !leading.includes(key)),
@@ -258,11 +258,7 @@ export function ApprovalArgumentsSection({
         const long = text.length > 320
         return (
           <div className="thread-tool-approval-field" key={key}>
-            <dt>{shell && key === 'background'
-              ? t('ai.runtime.shell.background')
-              : shell && key === 'timeout_seconds'
-                ? t('ai.runtime.shell.timeout')
-                : key}</dt>
+            <dt>{shell && isShellField(key) ? t(`ai.runtime.shell.${key}`) : key}</dt>
             <dd>{long ? (
               <details>
                 <summary>{text.slice(0, 160)}…</summary>
@@ -276,4 +272,9 @@ export function ApprovalArgumentsSection({
   )
 }
 
-const SHELL_LEADING_FIELDS = ['command', 'workdir', 'background', 'timeout_seconds']
+const SHELL_LEADING_FIELDS = ['command', 'workdir', 'background', 'timeout_seconds'] as const
+const SHELL_FIELDS = [...SHELL_LEADING_FIELDS, 'title'] as const
+
+function isShellField(key: string): key is typeof SHELL_FIELDS[number] {
+  return (SHELL_FIELDS as readonly string[]).includes(key)
+}

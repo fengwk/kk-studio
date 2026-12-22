@@ -1470,6 +1470,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
       ThreadJoin job = joinOf(jobId);
       assertEquals(JoinDelivery.NOTIFY_PARENT, job.delivery());
       assertEquals("Review task", job.title());
+      assertEquals("Review task", threadState(job.childThreadId()).name());
       assertEquals(pair ? "async-task-0" : "async-task-call", job.toolCallId());
       assertFalse(job.matched());
       var projectedJob =

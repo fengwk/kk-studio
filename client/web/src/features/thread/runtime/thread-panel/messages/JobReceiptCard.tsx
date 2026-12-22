@@ -4,7 +4,7 @@ import { useContext, useState } from 'react'
 import type { JobReceipt } from '../../thread-timeline/job-facts'
 import { ThreadInspectionButton } from '../../panes/ThreadInspectionButton'
 import { ThreadDisclosure } from './ThreadDisclosure'
-import { SystemMessageBody } from './SystemMessageBody'
+import { JobReport } from './JobReport'
 import { discloseText, ERROR_COLLAPSED_LINES } from './disclosure-policy'
 import { useI18n } from '@/shared/i18n'
 import './job-receipt.css'
@@ -38,7 +38,7 @@ export function JobReceiptCard({ job, messageId }: { job: JobReceipt; messageId?
     </span>}
     error={error ? <div className="thread-disclosure-error">{error}</div> : undefined}
     body={expanded ? <>
-      {job.report ? <SystemMessageBody content={job.report} /> : null}
+      <JobReport kind={job.kind} report={job.report} />
       {!failed && job.error ? <div className="thread-job-receipt-cancelled">{job.error}</div> : null}
     </> : undefined}
     actions={job.childThreadId ? <ThreadInspectionButton className="thread-job-receipt-source" threadId={job.childThreadId}>

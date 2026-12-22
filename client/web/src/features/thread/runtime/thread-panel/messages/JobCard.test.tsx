@@ -34,6 +34,13 @@ describe('JobCard', () => {
     expect(screen.getByText('Inspect workspace')).toBeVisible()
     expect(container.querySelector('[aria-live]')?.textContent).toBe('')
   })
+  it('keeps command output lines instead of rendering them as Markdown', () => {
+    const shellCall = { ...call, toolName: 'shell', rendererKey: 'shell', arguments: '{"command":"npm test\\nnpm run lint","background":true}' }
+    const { container } = render(<JobViewsProvider messages={[]}><JobCard job={{ ...job, kind: 'SHELL', status: 'COMPLETED', agent: null, endedAt: 1000, report: '# first\nsecond' }} call={shellCall} identity="entry:0" /></JobViewsProvider>)
+    fireEvent.click(screen.getByRole('button', { name: '展开详情' }))
+    expect(Array.from(container.querySelectorAll('pre'), node => node.textContent)).toEqual(['npm test\nnpm run lint', '# first\nsecond'])
+    expect(container.textContent).not.toContain('"background"')
+  })
   it.each(['FAILED', 'TIMED_OUT', 'UNKNOWN', 'CANCELLED', 'STOPPING'] as const)('renders %s', (status) => {
     mount({ ...job, status, error: 'First line\nFull error' })
     if (status === 'FAILED' || status === 'TIMED_OUT' || status === 'UNKNOWN') expect(screen.getByRole('alert')).toHaveTextContent('First line')
