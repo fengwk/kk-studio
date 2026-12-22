@@ -168,9 +168,9 @@ Driver 可通过 `liveExecution` 返回运行 ID、首个 `TURN_START` 锚点、
 
 ---
 
-## 单个云端任务停止
+## 停止单个云端任务
 
-`POST /api/harness/threads/{threadId}/jobs/{jobId}/cancel` 接收 `{turnId}`，成功返回 204。云端 `jobId` 是该父线程的 `NOTIFY_PARENT` Join 调用 UUID；命中 Join 但不属于该父线程或非通知 Join 返回 404。未命中 Join 的标识交由 Local Driver 处理；shell 不从此路径取消。
+`POST /api/harness/threads/{threadId}/jobs/{jobId}/cancel` 接收 `{turnId}`，成功返回 204。云端 `jobId` 是该父线程的 `NOTIFY_PARENT` Join 调用 UUID；命中 Join 但不属于该父线程或非通知 Join 返回 404。未命中 Join 时依次匹配本线程的后台 shell 与 Driver 原生任务。
 
 仍在运行的任务要求父执行的发起人与 `turnId` 均匹配；已冻结或子线程已停止时只核验 Join 源命令保存的发起人，不要求旧执行仍活动，也不比较 `turnId`。没有冻结来源身份、非发起人按不可访问资源拒绝。无操作重放不修改历史或版本。
 
