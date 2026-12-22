@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.harness.spi.driver.DriverApplied;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCapabilities;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCapabilities.ManualCompaction;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverExecution;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverStopResult;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverStorage;
 import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
@@ -24,6 +25,7 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -178,19 +180,20 @@ public final class FakeAgentDriver implements AgentDriver {
     return stopResult;
   }
 
-  private boolean allowsQueuedInputHarvest = true;
+  private boolean liveExecution;
   private int completeStopInvocations = 0;
   private ThreadState lastCompleteStopThread;
 
-  public FakeAgentDriver withAllowsQueuedInputHarvest(boolean allowed) {
-    this.allowsQueuedInputHarvest = allowed;
+  public FakeAgentDriver withLiveExecution(boolean live) {
+    this.liveExecution = live;
     return this;
   }
 
   @Override
-  public boolean allowsQueuedInputHarvest(
-      DriverStorage storage, ThreadState thread, EntryPath path) {
-    return allowsQueuedInputHarvest;
+  public Optional<DriverExecution> liveExecution(DriverStorage storage, ThreadState thread) {
+    return liveExecution
+        ? Optional.of(new DriverExecution(new UUID(0, 1), new UUID(0, 2), false, List.of()))
+        : Optional.empty();
   }
 
   @Override

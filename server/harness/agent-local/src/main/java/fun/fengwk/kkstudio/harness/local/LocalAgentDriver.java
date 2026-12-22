@@ -25,6 +25,9 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
+import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
@@ -71,7 +74,12 @@ public final class LocalAgentDriver implements AgentDriver {
     return storage.privateStorage(LocalTurnStore.class).openTurns(thread.id()).stream()
         .filter(turn -> !JSON.readTree(turn.journal()).path("stop").asBoolean(false))
         .findFirst()
-        .map(turn -> new DriverExecution(turn.id(), turn.startEntryId(), false, List.of()));
+        .map(
+            turn -> {
+              var view = LocalStepView.from(checkpoint(JSON.readTree(turn.journal())));
+              return new DriverExecution(
+                  turn.id(), turn.startEntryId(), view.waiting(), view.jobs());
+            });
   }
 
   public LocalAgentDriver(LocalTurnWorker worker) {
@@ -415,38 +423,69 @@ public final class LocalAgentDriver implements AgentDriver {
   private static LockedDriverState state(
       DriverStorage storage, ThreadState thread, EntryCurrentState state, boolean lock) {
     Entry anchor = state.openTurnStartEntry();
-    if (anchor != null
-        && anchor.payload() instanceof TurnStartPayload start
-        && thread.id().equals(start.ownerThreadId())
-        && start.identity() != null) {
-      var turns = storage.privateStorage(LocalTurnStore.class);
-      var turn = lock ? turns.lock(thread.id(), anchor.id()) : turns.find(thread.id(), anchor.id());
-      if (turn.isPresent() && turn.get().endEntryId() == null) {
-        var journal = JSON.readTree(turn.get().journal());
-        return new State(
-            new GenerationProjection(
-                turn.get().id(),
-                anchor.id(),
-                thread.headEntryId(),
-                GenerationStatus.RUNNING,
-                1,
-                journal.path("outputSequence").asLong(0),
-                LocalTurnProjection.outputContents(journal.path("projection").asString(null)),
-                null,
-                null,
-                anchor.createdAt(),
-                thread.updatedAt(),
-                List.of()));
+    if (anchor == null
+        || !(anchor.payload() instanceof TurnStartPayload start)
+        || !thread.id().equals(start.ownerThreadId())) {
+      return new State(null);
+    }
+    var turns = storage.privateStorage(LocalTurnStore.class);
+    for (var candidate : turns.openTurns(thread.id())) {
+      var run = lock ? turns.lock(candidate.id()).orElseThrow() : candidate;
+      var journal = JSON.readTree(run.journal());
+      var checkpoint = checkpoint(journal);
+      if (checkpoint.ended() || checkpoint.openStep() == null || journal.path("stop").asBoolean()) {
+        continue;
       }
+      var view = LocalStepView.from(checkpoint);
+      var contents = new ArrayList<AgentMessageContent>();
+      var tools = new ArrayList<GenerationProjection.ActiveTool>();
+      for (var content : view.contents()) {
+        if (content instanceof LocalStepView.Text text) {
+          contents.add(new TextMessageContent(text.text()));
+        } else if (content instanceof LocalStepView.Thinking thinking) {
+          contents.add(new ThinkingMessageContent(thinking.text()));
+        } else if (content instanceof LocalStepView.Tool tool) {
+          contents.add(
+              new ToolCallMessageContent(
+                  tool.callId(),
+                  tool.toolName(),
+                  tool.rendererKey(),
+                  tool.argumentsJson(),
+                  tool.historyAction()));
+          tools.add(
+              new GenerationProjection.ActiveTool(
+                  tool.callId(),
+                  tool.toolName(),
+                  tool.rendererKey(),
+                  tool.argumentsJson(),
+                  tool.status(),
+                  tool.resultText(),
+                  tool.detailsJson()));
+        }
+      }
+      return new State(
+          new GenerationProjection(
+              run.id(),
+              anchor.id(),
+              thread.headEntryId(),
+              GenerationStatus.RUNNING,
+              1,
+              journal.path("outputSequence").asLong(0),
+              contents,
+              null,
+              null,
+              anchor.createdAt(),
+              thread.updatedAt(),
+              List.of(),
+              tools));
     }
     return new State(null);
   }
 
-  @Override
-  public boolean allowsQueuedInputHarvest(
-      DriverStorage storage, ThreadState thread, EntryPath path) {
-    var turns = storage.privateStorage(LocalTurnStore.class);
-    return !turns.hasOpenTurn(thread.id());
+  private static LocalStepCheckpoint checkpoint(JsonNode journal) {
+    return journal.has("checkpoint")
+        ? LocalStepCheckpoint.fromJson(journal.path("checkpoint").asString())
+        : LocalStepCheckpoint.initial();
   }
 
   @Override

@@ -218,6 +218,13 @@ public final class ThreadProcessor {
         return;
       }
     }
+    AgentDriver liveDriver = driverRegistry.of(path.baseSettings());
+    if (liveDriver
+        .liveExecution(DriverCommits.storageOf(tx, liveDriver.id()), thread)
+        .isPresent()) {
+      WorkClaims.complete(tx, claim);
+      return;
+    }
     // A queued append can retain its wake after the logical end. The managed Local scope
     // and its remote children each need independent exit evidence before collecting it.
     // 保留此物理退出围栏：逻辑 TURN_END 后 liveExecution 已为空，活动判据只能给出 EXIT_PENDING，
@@ -309,9 +316,7 @@ public final class ThreadProcessor {
         }
         // 已关闭 turn 是安全边界：有序消费完整输入快照，让预算提醒、用户 steering 与 child completion
         // 不必等自动续作彻底停止。
-        if (ThreadInputDemand.hasInputDemand(tx, thread)
-            && driver.allowsQueuedInputHarvest(
-                DriverCommits.storageOf(tx, driver.id()), thread, path)) {
+        if (ThreadInputDemand.hasInputDemand(tx, thread)) {
           planStep(tx, claim, thread, path, TurnStartReason.INPUT, now);
           return;
         }
@@ -321,9 +326,7 @@ public final class ThreadProcessor {
         // 已物化但位于输入水位之后的系统通知仍需普通输入处理：需求只按本 Thread 自己的 Command 判定（fork 不继承源邮箱，
         // 压缩改写 head 也不会丢失该需求）。
         boolean userDemand = ThreadInputDemand.hasInputDemand(tx, thread);
-        if (userDemand
-            && driver.allowsQueuedInputHarvest(
-                DriverCommits.storageOf(tx, driver.id()), thread, path)) {
+        if (userDemand) {
           planStep(tx, claim, thread, path, TurnStartReason.INPUT, now);
           return;
         }
@@ -350,9 +353,6 @@ public final class ThreadProcessor {
       Instant now) {
     List<ThreadCommand> queued = tx.commands().loadQueued(thread.id());
     AgentDriver driver = driverRegistry.of(path.baseSettings());
-    if (!driver.allowsQueuedInputHarvest(DriverCommits.storageOf(tx, driver.id()), thread, path)) {
-      return false;
-    }
     List<ThreadCommand> settings = new ArrayList<>();
     for (ThreadCommand command : queued) {
       if (isStandaloneSetting(command.type())) {
@@ -585,7 +585,7 @@ public final class ThreadProcessor {
             thread.id(),
             path,
             plannedReason,
-            continuation && !queuedInputHarvestAllowed(tx, thread, path) ? List.of() : queued,
+            queued,
             thread.nextCommandSequence() - 1,
             tx::nextId,
             now,
@@ -602,12 +602,6 @@ public final class ThreadProcessor {
    * 在事务回滚后受控重排（candidate 零写入）；确定性 resolver 异常 / null 结果 / validator 契约失败都转为 durable AssistantError
    * + FAILED TURN_END 并结算 Join，绝不无限重排，也不把 raw cause 写入 durable。
    */
-  private boolean queuedInputHarvestAllowed(
-      HarnessStore.Transaction tx, ThreadState thread, EntryPath path) {
-    AgentDriver driver = driverRegistry.of(path.baseSettings());
-    return driver.allowsQueuedInputHarvest(DriverCommits.storageOf(tx, driver.id()), thread, path);
-  }
-
   private void resolveAndCommitTx(
       HarnessStore.Transaction tx,
       ClaimedWork claim,

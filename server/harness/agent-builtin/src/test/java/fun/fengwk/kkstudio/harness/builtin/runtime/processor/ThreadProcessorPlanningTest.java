@@ -800,8 +800,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     Fixture fixture = fixture();
     TurnResolution resolution =
         new TurnResolution.Rejected(new AssistantError("FAILED", "fake turn ended"));
-    FakeAgentDriver fakeDriver =
-        new FakeAgentDriver(() -> resolution).withAllowsQueuedInputHarvest(false);
+    FakeAgentDriver fakeDriver = new FakeAgentDriver(() -> resolution).withLiveExecution(true);
     ThreadProcessor processor =
         new ThreadProcessor(
             fixture.store,
@@ -841,7 +840,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
             new SetExecutionCommandPayload(new ExecutionSelection(fakeDriver.id(), "{\"opt\":1}")));
     requestThreadWork(fixture.store, baseline.threadId());
 
-    // 1. allowsQueuedInputHarvest 为 false：处理 work 后命令不被收割，head 不变
+    // 1. 存活 Driver 执行存在：处理 work 后命令不被收割，head 不变
     ClaimedWork claim1 = claimThreadWork(fixture.store, baseline.threadId());
     assertEquals(ThreadProcessResult.COMPLETED, processor.process(claim1));
 
@@ -855,8 +854,8 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
         ThreadCommandState.QUEUED,
         command(fixture.store, baseline.threadId(), settingsCommand).state());
 
-    // 2. 将 allowsQueuedInputHarvest 设置为 true，再次请求并处理
-    fakeDriver.withAllowsQueuedInputHarvest(true);
+    // 2. 清除存活 Driver 执行，再次请求并处理
+    fakeDriver.withLiveExecution(false);
     requestThreadWork(fixture.store, baseline.threadId());
     ClaimedWork claim2 = claimThreadWork(fixture.store, baseline.threadId());
     assertEquals(ThreadProcessResult.COMPLETED, processor.process(claim2));

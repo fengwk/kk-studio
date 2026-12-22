@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.local;
 
 import lombok.extern.slf4j.Slf4j;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
@@ -14,14 +13,19 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
 import fun.fengwk.kkstudio.harness.local.LocalHistoryHandoff;
+import fun.fengwk.kkstudio.harness.local.LocalHistoryWriter;
 import fun.fengwk.kkstudio.harness.local.LocalRuntimeEvidence;
+import fun.fengwk.kkstudio.harness.local.LocalStepAction;
+import fun.fengwk.kkstudio.harness.local.LocalStepCheckpoint;
+import fun.fengwk.kkstudio.harness.local.LocalStepFrame;
+import fun.fengwk.kkstudio.harness.local.LocalStepProjector;
+import fun.fengwk.kkstudio.harness.local.LocalStepProtocol;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Authorization;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Event;
@@ -34,11 +38,11 @@ import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Route;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Snapshot;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.State;
 import fun.fengwk.kkstudio.harness.local.LocalTurnPlan;
-import fun.fengwk.kkstudio.harness.local.LocalTurnProjection;
 import fun.fengwk.kkstudio.harness.local.LocalTurnStore;
 import fun.fengwk.kkstudio.harness.local.LocalTurnStore.Turn;
 import fun.fengwk.kkstudio.harness.local.LocalTurnWorker;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.runtime.DriverCommits;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
@@ -54,6 +58,7 @@ import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -64,7 +69,6 @@ import java.util.function.Supplier;
 @Slf4j
 public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal {
   private static final Duration RECHECK = Duration.ofMillis(500);
-  private static final String GAP = "{\"type\":\"error\",\"code\":\"history_gap\"}";
 
   private final HarnessStore store;
   private final Supplier<DriverRegistry> drivers;
@@ -208,7 +212,9 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
               work.data.path("offered").asBoolean(),
               turn.epoch() == null ? "" : turn.epoch(),
               turn.cursor(),
-              work.stopped() || fact.abandonedAt() != null,
+              work.stopped()
+                  || work.data.path("abortNative").asBoolean()
+                  || fact.abandonedAt() != null,
               pendingAnswer);
         },
         true,
@@ -337,12 +343,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                 && !work.stopped()
                 && !"PLAN_CONFLICT".equals(error)) {
               ended = true;
-              work.terminal(
-                  snapshot.terminal() == null ? GAP : snapshot.terminal(),
-                  snapshot.terminal() == null
-                      || snapshot.history() != History.COMPLETE
-                      || work.turn.epoch() != null && !work.turn.epoch().equals(snapshot.epoch())
-                      || snapshot.lastCursor() > work.turn.cursor());
+              work.terminate("HISTORY_GAP", "Local event history is unavailable.");
             }
             if (snapshot.exited() && work.fact != null && !work.fact.state().confirmed()) {
               work.exit(ExecutionExitState.REMOTE_ACKNOWLEDGED);
@@ -521,71 +522,135 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
         claim,
         route,
         work -> {
+          var actions = new ArrayList<LocalStepAction>();
+          var checkpoint = work.checkpoint();
+          var projector = work.projector();
+          var deltas = new ArrayList<ProviderStreamEvent>();
+          boolean exited = false;
+          boolean changed = false;
+          boolean adjacentDelta = false;
+          String nativeId = null;
+          Event last = null;
+          long cursor = work.turn.cursor();
           for (Event event : List.copyOf(events)) {
-            if (!work.turn.id().equals(event.turnId())) {
-              throw new IllegalArgumentException("Local turn event belongs to another execution");
+            if (!work.turn.id().equals(event.turnId())
+                || event.cursor() != ++cursor
+                || work.turn.epoch() != null && !work.turn.epoch().equals(event.epoch())) {
+              throw new IllegalArgumentException("Unexpected local run event coordinate");
             }
-            String nativeId = null;
-            if (event.kind() == EventKind.RECORD) {
-              if (!work.stopped() && work.turn.endEntryId() == null) {
-                var frame = HarnessJson.STRICT_DECIMAL.readTree(event.json());
-                switch (frame.path("type").asString()) {
-                  case "session" -> {
-                    nativeId = frame.required("nativeSessionId").asString();
-                    work.data.set("sessionCapabilities", frame.path("capabilities"));
-                    work.tx.threads().update(work.thread.touchVersion(work.tx.now()));
-                  }
-                  case "question" -> {
+            last = event;
+            if (!work.stopped() && !checkpoint.ended()) {
+              LocalStepProjector.Projection projection = null;
+              if (event.kind() == EventKind.EXIT && event.exited()) {
+                projection =
+                    projector.terminate(
+                        checkpoint,
+                        new LocalStepFrame.Outcome(
+                            "failed",
+                            "RUNTIME_EXITED",
+                            "The native process exited without an ended frame."));
+              } else if (event.kind() == EventKind.RECORD || event.kind() == EventKind.TERMINAL) {
+                try {
+                  var frame = LocalStepProtocol.decode(event.json());
+                  projection = projector.apply(checkpoint, frame);
+                  if (frame instanceof LocalStepFrame.Session session) {
+                    nativeId = session.nativeSessionId();
+                    work.data.set(
+                        "sessionCapabilities",
+                        HarnessJson.STRICT_DECIMAL.valueToTree(session.capabilities()));
+                  } else if (frame instanceof LocalStepFrame.Question) {
                     work.answers().closeQuestion();
-                    work.data.set("question", frame);
+                    work.data.set("question", HarnessJson.STRICT_DECIMAL.readTree(event.json()));
                     work.data.put("questionInteractionId", work.tx.nextId().toString());
                     work.data.put("questionCreatedAt", work.tx.now().toEpochMilli());
-                    work.tx.threads().update(work.thread.touchVersion(work.tx.now()));
                   }
-                  case "event" -> projectEvent(work, frame, event.json());
-                  default -> {}
+                  if (frame instanceof LocalStepFrame.Text text) {
+                    appendDelta(
+                        deltas, new ProviderStreamEvent.TextDelta(text.text()), adjacentDelta);
+                  } else if (frame instanceof LocalStepFrame.Thinking thinking) {
+                    appendDelta(
+                        deltas,
+                        new ProviderStreamEvent.ThinkingDelta(thinking.text()),
+                        adjacentDelta);
+                  }
+                  adjacentDelta =
+                      frame instanceof LocalStepFrame.Text
+                          || frame instanceof LocalStepFrame.Thinking;
+                  changed |=
+                      !(frame instanceof LocalStepFrame.Text)
+                          && !(frame instanceof LocalStepFrame.Thinking);
+                } catch (LocalStepProtocol.ProtocolException invalid) {
+                  projection =
+                      projector.terminate(
+                          checkpoint,
+                          new LocalStepFrame.Outcome(
+                              "failed", "LOCAL_PROTOCOL_ERROR", "Invalid local runtime protocol."));
+                  work.data.put("abortNative", true);
                 }
               }
-            } else if (event.kind() == EventKind.TERMINAL) {
-              work.terminal(event.json(), false);
-            } else if (event.kind() == EventKind.EXIT && event.exited()) {
-              if (work.turn.endEntryId() == null) {
-                work.terminal(GAP, true);
+              if (projection != null) {
+                checkpoint = projection.checkpoint();
+                actions.addAll(projection.actions());
               }
-              work.exit(ExecutionExitState.REMOTE_ACKNOWLEDGED);
             }
-            work.local.advance(work.turn.id(), event.epoch(), event.cursor(), nativeId);
-            work.thread = work.tx.threads().find(work.thread.id()).orElseThrow();
+            exited |= event.kind() == EventKind.EXIT && event.exited();
           }
+          UUID oldHead = work.thread.headEntryId();
+          work.writeProjection(new LocalStepProjector.Projection(checkpoint, actions));
+          if (changed && oldHead.equals(work.thread.headEntryId())) {
+            work.thread = work.thread.touchVersion(work.tx.now());
+            work.tx.threads().update(work.thread);
+          }
+          if (last != null) {
+            work.local.advanceBatch(
+                work.turn.id(), last.epoch(), work.turn.cursor(), last.cursor(), nativeId);
+          }
+          work.turn = work.local.find(work.turn.id()).orElseThrow();
+          publish(work, deltas);
           work.save();
+          if (exited) {
+            work.exit(ExecutionExitState.REMOTE_ACKNOWLEDGED);
+          }
           return null;
-        });
+        },
+        true,
+        true);
   }
 
-  private void projectEvent(Work work, JsonNode frame, String json) {
-    String checkpoint =
-        LocalTurnProjection.runtimeEvent(work.data.path("projection").asString(null), json);
-    work.data.put("projection", checkpoint);
-    var delta = LocalTurnProjection.delta(frame, checkpoint);
-    if (delta == null) {
+  private static void appendDelta(
+      List<ProviderStreamEvent> deltas, ProviderStreamEvent delta, boolean adjacent) {
+    if (adjacent && !deltas.isEmpty()) {
+      var previous = deltas.getLast();
+      if (previous instanceof ProviderStreamEvent.TextDelta a
+          && delta instanceof ProviderStreamEvent.TextDelta b) {
+        deltas.set(deltas.size() - 1, new ProviderStreamEvent.TextDelta(a.text() + b.text()));
+        return;
+      }
+      if (previous instanceof ProviderStreamEvent.ThinkingDelta a
+          && delta instanceof ProviderStreamEvent.ThinkingDelta b) {
+        deltas.set(deltas.size() - 1, new ProviderStreamEvent.ThinkingDelta(a.text() + b.text()));
+        return;
+      }
+    }
+    deltas.add(delta);
+  }
+
+  private void publish(Work work, List<ProviderStreamEvent> deltas) {
+    if (deltas.isEmpty()) {
       return;
     }
-    long sequence = work.data.path("outputSequence").asLong(0) + 1;
+    var events = new ArrayList<RealtimeEvent>();
+    long sequence = work.data.path("outputSequence").asLong(0);
+    for (var delta : deltas) {
+      events.add(
+          new RealtimeEvent.ModelDelta(
+              work.thread.id(), work.turn.id(), 1, ++sequence, delta, work.tx.now()));
+    }
+    events.add(
+        new RealtimeEvent.ModelCheckpoint(
+            work.thread.id(), work.turn.id(), 1, sequence, work.tx.now()));
     work.data.put("outputSequence", sequence);
-    var now = work.tx.now();
-    var threadId = work.thread.id();
-    var turnId = work.turn.id();
-    store.afterCommit(
-        () -> {
-          try {
-            realtime.appendAll(
-                List.of(
-                    new RealtimeEvent.ModelDelta(threadId, turnId, 1, sequence, delta, now),
-                    new RealtimeEvent.ModelCheckpoint(threadId, turnId, 1, sequence, now)));
-          } catch (RuntimeException failure) {
-            log.warn("Failed to publish Local turn output for {}", turnId, failure);
-          }
-        });
+    store.afterCommit(() -> realtime.appendAll(List.copyOf(events)));
   }
 
   @Override
@@ -708,7 +773,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
   private final class Work {
     final HarnessStore.Transaction tx;
     final LocalTurnStore local;
-    final Turn turn;
+    Turn turn;
     ThreadState thread;
     final ExecutionExitFact fact;
     final ObjectNode data;
@@ -829,55 +894,51 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
 
     void failRejected(String code) {
       String safeCode = code == null || code.isBlank() ? "LOCAL_TURN_REJECTED" : code;
-      String json =
-          HarnessJson.STRICT_DECIMAL
-              .createObjectNode()
-              .put("type", "error")
-              .put("code", safeCode)
-              .put("message", "The Local turn was rejected: " + safeCode)
-              .toString();
-      terminal(json, false);
+      terminate(safeCode, "The Local turn was rejected: " + safeCode);
     }
 
-    void terminal(String json, boolean gap) {
+    LocalStepCheckpoint checkpoint() {
+      return data.has("checkpoint")
+          ? LocalStepCheckpoint.fromJson(data.path("checkpoint").asString())
+          : LocalStepCheckpoint.initial();
+    }
+
+    LocalStepProjector projector() {
+      return new LocalStepProjector(
+          turn.id(), LocalRuntimeEvidence.from(identity().agent()).runtime());
+    }
+
+    void writeProjection(LocalStepProjector.Projection projection) {
+      if (!projection.actions().isEmpty()) {
+        var result =
+            new LocalHistoryWriter()
+                .write(
+                    tx,
+                    turn,
+                    thread,
+                    projection.actions(),
+                    request ->
+                        queued.stream()
+                            .filter(command -> request.equals("steer:" + command.sequence()))
+                            .findFirst()
+                            .orElseThrow(),
+                    null);
+        thread = result.thread();
+        turn = local.find(turn.id()).orElseThrow();
+      }
+      data.put("checkpoint", projection.checkpoint().toJson());
+      if (projection.checkpoint().ended()) {
+        answers().closeQuestion();
+      }
+    }
+
+    void terminate(String code, String message) {
       if (turn.endEntryId() != null || stopped()) {
         return;
       }
-      var current = tx.entries().loadCurrent(thread.headEntryId());
-      if (current.openTurnStartEntry() == null
-          || !current.openTurnStartEntry().id().equals(turn.startEntryId())) {
-        throw new IllegalStateException("Local turn no longer owns the open history boundary");
-      }
-      var start = (TurnStartPayload) current.openTurnStartEntry().payload();
-      var result =
-          LocalTurnProjection.terminal(
-              data.path("projection").asString(null),
-              json,
-              gap,
-              start.reason() == TurnStartReason.COMPACTION);
-      var commit = DriverCommits.of(tx, LocalAgentDriver.ID, thread.id());
-      UUID head = thread.headEntryId();
-      for (var payload : result.beforeEnd()) {
-        UUID next = commit.nextId();
-        commit.insertEntry(new Entry(next, turn.sessionId(), head, payload, commit.now()));
-        head = next;
-      }
-      UUID end = commit.nextId();
-      commit.insertEntry(
-          new Entry(
-              end,
-              turn.sessionId(),
-              head,
-              new TurnEndPayload(
-                  turn.startEntryId(), result.outcome(), false, result.reason(), null),
-              commit.now()));
-      tx.threads().update(thread.advanceHead(end, tx.now()));
-      local.end(turn.id(), end, result.status());
+      writeProjection(
+          projector().terminate(checkpoint(), new LocalStepFrame.Outcome("failed", code, message)));
       answers().closeQuestion();
-      data.remove("projection");
-      if (gap) {
-        data.put("historyGap", true);
-      }
     }
 
     void exit(ExecutionExitState evidence) {
@@ -906,11 +967,11 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                               LocalAgentDriver.runInputHead(
                                   tx.entries().loadPath(turn.startEntryId()), turn.startEntryId())))
               .filter(binding -> binding.nativeSessionId().equals(ended.nativeSessionId()))
-              .ifPresent(binding -> local.bind(binding.advanceHead(ended.endEntryId())));
+              .ifPresent(binding -> local.bind(binding.advanceHead(ended.lastStepEntryId())));
         } else {
           local.bind(
               LocalAgentDriver.binding(
-                  thread, identity, ended.endEntryId(), ended.nativeSessionId()));
+                  thread, identity, ended.lastStepEntryId(), ended.nativeSessionId()));
         }
       }
       ExecutionExitLedger.advanceAfterConfirmation(tx, thread.id(), confirmation, drivers.get());

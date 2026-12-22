@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
@@ -33,6 +34,7 @@ import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
 import fun.fengwk.kkstudio.harness.tool.codec.ToolResultJsonCodec;
 import fun.fengwk.kkstudio.platform.catalog.dto.HarnessExecutionSelectionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessActiveAssistantOutputDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessActiveToolDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessAgentMessageContentDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessAssistantErrorDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessBranchSettingsDTO;
@@ -203,7 +205,30 @@ public final class HarnessRuntimeResponseMapper {
     dto.setAttempt(generation.attempt());
     dto.setSequence(generation.sequence());
     dto.setContents(
-        mapAll(generation.outputContents(), HarnessRuntimeResponseMapper::toContentDto));
+        mapAll(
+            generation.outputContents(),
+            content -> {
+              if (content instanceof ToolCallMessageContent call) {
+                var tool =
+                    generation.activeTools().stream()
+                        .filter(t -> t.toolCallId().equals(call.toolCallId()))
+                        .findFirst()
+                        .orElseThrow();
+                var active = new HarnessActiveToolDTO();
+                active.setToolCallId(tool.toolCallId());
+                active.setToolName(tool.toolName());
+                active.setRendererKey(tool.rendererKey());
+                active.setArgumentsJson(tool.argumentsJson());
+                active.setStatus(tool.status());
+                active.setResultText(tool.resultText());
+                active.setDetailsJson(tool.detailsJson());
+                var dtoContent = new HarnessAgentMessageContentDTO();
+                dtoContent.setType(HarnessAgentMessageContentDTO.Type.TOOL);
+                dtoContent.setTool(active);
+                return dtoContent;
+              }
+              return toContentDto(content);
+            }));
     if (generation.error() != null) {
       HarnessAssistantErrorDTO error = new HarnessAssistantErrorDTO();
       error.setCode(generation.error().code());

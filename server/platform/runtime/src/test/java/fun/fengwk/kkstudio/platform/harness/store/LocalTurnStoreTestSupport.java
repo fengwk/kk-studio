@@ -40,6 +40,17 @@ public final class LocalTurnStoreTestSupport {
     PostgresqlHarnessStoreFixture.seedEnvironment(id);
   }
 
+  public static void connectEnvironment(
+      EnvironmentId environment, UUID node, UUID daemon, UUID generation) {
+    new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource())
+        .update(
+            "insert into environment_connection (environment_id, cluster_node_id, lease_token, daemon_instance_id, route_generation, daemon_public_key, status, last_seen_at, lease_until) values (?, ?, gen_random_uuid(), ?, ?, decode(repeat('01', 32), 'hex'), 'READY', statement_timestamp(), statement_timestamp() + interval '1 hour') on conflict (environment_id) do update set cluster_node_id = excluded.cluster_node_id",
+            environment.value(),
+            node,
+            daemon,
+            generation);
+  }
+
   public static HarnessStore resetStore() {
     PostgresqlHarnessStoreFixture.reset();
     return createStore(PostgresqlHarnessStoreFixture.dataSource());

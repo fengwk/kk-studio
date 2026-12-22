@@ -1,0 +1,431 @@
+package fun.fengwk.kkstudio.platform.harness.local;
+
+import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.node.ObjectNode;
+
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
+import fun.fengwk.kkstudio.harness.api.history.*;
+import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.local.*;
+import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.*;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.runtime.DriverCommits;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
+import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
+import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
+import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
+import fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapper;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.*;
+
+class LocalStepChainPostgresqlTest {
+  @Test
+  void replaysUnsteeredUnstoppedRecordingsThroughWorkerAndJournal() throws Exception {
+    var scenarios =
+        HarnessJson.STRICT_DECIMAL
+            .readTree(
+                Files.readString(
+                    Path.of(
+                        "../../harness/agent-local/src/test/resources/bridge-scenarios/scenarios.json")))
+            .path("scenarios");
+    int tested = 0;
+    for (var scenario : scenarios) {
+      var frames = new ArrayList<String>();
+      boolean supported = true;
+      for (var packed : scenario.path("frames")) {
+        var frame = (ObjectNode) packed.deepCopy();
+        if (frame.path("type").asString().equals("input")
+            || frame.path("outcome").path("kind").asString().equals("aborted")) {
+          supported = false;
+        }
+        if (frame.has("textRepeat")) {
+          var repeat = frame.remove("textRepeat");
+          frame.put("text", repeat.path("value").asString().repeat(repeat.path("count").asInt()));
+        }
+        frames.add(frame.toString());
+      }
+      if (!supported) {
+        continue;
+      }
+      tested++;
+      var store = resetStore();
+      var environment = EnvironmentId.of(UUID.randomUUID());
+      seedEnvironment(environment.value());
+      UUID runId = UUID.randomUUID();
+      var seed = seedLocalTurn(store, environment, runId);
+      UUID node = UUID.randomUUID();
+      var route = new Route(environment.value(), UUID.randomUUID(), UUID.randomUUID());
+      connectEnvironment(environment, node, route.instance(), route.generation());
+      var connection = new RecordingConnection(route, runId, frames);
+      var preparation = mock(PostgresqlLocalTurnJournal.Preparation.class);
+      when(preparation.prepare(any(), any(), any(), any(), any()))
+          .thenAnswer(
+              call ->
+                  new PostgresqlLocalTurnJournal.Prepared<>(
+                      new PreparedPlan(
+                          call.getArgument(1), new Input("fixture", List.of()), null, List.of()),
+                      List.of()));
+      when(preparation.authorizedReferences(any(), any())).thenReturn(true);
+      var registry = new DriverRegistry(new FakeAgentDriver("builtin"));
+      var journal =
+          new PostgresqlLocalTurnJournal(store, node, ignored -> {}, preparation, () -> registry);
+      LocalTurnGateway gateway = ignored -> Optional.of(connection);
+      var worker = new LocalTurnWorker(gateway, journal);
+      UUID replacementNode = UUID.randomUUID();
+      var replacementJournal =
+          new PostgresqlLocalTurnJournal(
+              store, replacementNode, ignored -> {}, preparation, () -> registry);
+      var replacementWorker = new LocalTurnWorker(gateway, replacementJournal);
+      var driver = new LocalAgentDriver(worker);
+      var runtime =
+          new HarnessRuntime(
+              store,
+              new DriverRegistry(driver, new FakeAgentDriver("builtin")),
+              () -> new CompactionConfig(1024));
+      var random = new Random(110);
+      var statuses = new ArrayList<ThreadRuntimeStatus>();
+      var expectedActions = new ArrayList<LocalStepAction>();
+      var projected = LocalStepCheckpoint.initial();
+      var projector = new LocalStepProjector(runId, "claude");
+      for (String frame : frames) {
+        var projection = projector.apply(projected, LocalStepProtocol.decode(frame));
+        projected = projection.checkpoint();
+        expectedActions.addAll(projection.actions());
+      }
+
+      while (connection.visible < connection.events.size()) {
+        int nextVisible =
+            Math.min(connection.events.size(), connection.visible + 1 + random.nextInt(5));
+        for (int index = connection.visible; index < nextVisible; index++) {
+          var event = connection.events.get(index);
+          if (event.json() != null
+              && Set.of("waiting", "resumed")
+                  .contains(
+                      HarnessJson.STRICT_DECIMAL.readTree(event.json()).path("type").asString())) {
+            nextVisible = index + 1;
+            break;
+          }
+        }
+        connection.visible = nextVisible;
+        store.transaction(
+            tx -> {
+              tx.threads().lock(seed.threadId()).orElseThrow();
+              tx.work().request(new WorkTarget(LocalTurnWorker.TYPE, runId), environment);
+              return null;
+            });
+        UUID claimNode =
+            tested <= 2 && connection.visible > connection.events.size() / 2
+                ? replacementNode
+                : node;
+        connectEnvironment(environment, claimNode, route.instance(), route.generation());
+        ClaimedWork claim =
+            store.transaction(
+                tx ->
+                    tx.work()
+                        .claimNext(
+                            LocalTurnWorker.TYPE,
+                            UUID.randomUUID(),
+                            Duration.ofMinutes(2),
+                            claimNode)
+                        .orElseThrow());
+        (claimNode.equals(node) ? worker : replacementWorker).accept(claim);
+        var snapshot = runtime.getThreadSnapshot(seed.threadId());
+        assertNotNull(snapshot);
+        statuses.add(snapshot.runtimeStatus());
+        if (snapshot.generation() != null) {
+          var output =
+              HarnessRuntimeResponseMapper.toSnapshotDto(snapshot, Map.of())
+                  .getActiveAssistantOutput();
+          assertEquals(snapshot.generation().outputContents().size(), output.getContents().size());
+          for (var tool : output.getContents().stream().filter(c -> c.getTool() != null).toList()) {
+            assertEquals("native", tool.getTool().getRendererKey());
+            assertNotNull(tool.getTool().getDetailsJson());
+          }
+        }
+        if (snapshot.runtimeStatus() == ThreadRuntimeStatus.WAITING) {
+          assertFalse(snapshot.jobs().isEmpty());
+          assertNull(snapshot.generation());
+          UUID head = snapshot.thread().headEntryId();
+          store.transaction(
+              tx -> {
+                tx.threads().lock(seed.threadId()).orElseThrow();
+                tx.work().request(new WorkTarget(WorkTargetType.THREAD, seed.threadId()));
+                return null;
+              });
+          var threadClaim =
+              store.transaction(
+                  tx ->
+                      tx.work()
+                          .claimNext(
+                              WorkTargetType.THREAD,
+                              UUID.randomUUID(),
+                              Duration.ofMinutes(2),
+                              claimNode)
+                          .orElseThrow());
+          new ThreadProcessor(
+                  store,
+                  new DriverRegistry(driver, new FakeAgentDriver("builtin")),
+                  new ThreadProcessorConfig(
+                      () -> Duration.ofMillis(1), () -> new CompactionConfig(1024)))
+              .process(threadClaim);
+          assertEquals(head, runtime.getThreadSnapshot(seed.threadId()).thread().headEntryId());
+        }
+
+        var live =
+            store.readSnapshot(
+                tx ->
+                    driver.liveExecution(
+                        DriverCommits.storageOf(tx, driver.id()),
+                        tx.threads().find(seed.threadId()).orElseThrow()));
+        if (live.isPresent() && live.get().waiting()) {
+          assertFalse(live.get().jobs().isEmpty());
+        }
+      }
+      assertEquals(
+          ThreadRuntimeStatus.IDLE, runtime.getThreadSnapshot(seed.threadId()).runtimeStatus());
+      if (frames.stream()
+          .anyMatch(
+              frame ->
+                  HarnessJson.STRICT_DECIMAL
+                      .readTree(frame)
+                      .path("type")
+                      .asString()
+                      .equals("waiting"))) {
+        assertTrue(statuses.contains(ThreadRuntimeStatus.WAITING));
+        assertTrue(statuses.contains(ThreadRuntimeStatus.RUNNING));
+      }
+
+      store.readSnapshot(
+          tx -> {
+            var run = privateStore(tx).find(runId).orElseThrow();
+            var thread = tx.threads().find(seed.threadId()).orElseThrow();
+            assertNotNull(run.endEntryId(), scenario.toString());
+            var checkpoint =
+                LocalStepCheckpoint.fromJson(
+                    HarnessJson.STRICT_DECIMAL
+                        .readTree(run.journal())
+                        .path("checkpoint")
+                        .asString());
+            assertTrue(checkpoint.ended());
+            var path = tx.entries().loadPath(thread.headEntryId());
+            assertEquals(
+                checkpoint.lastClosedStep(),
+                path.entries().stream().filter(e -> e.payload() instanceof TurnEndPayload).count());
+            assertTrue(tx.commands().listQueued(thread.id()).isEmpty());
+            assertEquals(
+                expectedActions.stream()
+                    .filter(LocalStepAction.WriteReceipt.class::isInstance)
+                    .map(LocalStepAction.WriteReceipt.class::cast)
+                    .map(LocalStepAction.WriteReceipt::receipt)
+                    .toList(),
+                path.entries().stream()
+                    .map(Entry::payload)
+                    .filter(NotificationPayload.class::isInstance)
+                    .map(NotificationPayload.class::cast)
+                    .map(NotificationPayload::job)
+                    .toList());
+            assertEquals(
+                expectedActions.stream()
+                    .filter(LocalStepAction.CloseStep.class::isInstance)
+                    .map(LocalStepAction.CloseStep.class::cast)
+                    .flatMap(c -> c.contents().stream())
+                    .filter(TextMessageContent.class::isInstance)
+                    .toList(),
+                path.entries().stream()
+                    .map(Entry::payload)
+                    .filter(MessagePayload.class::isInstance)
+                    .map(MessagePayload.class::cast)
+                    .filter(m -> m.assistantMetadata() != null)
+                    .flatMap(m -> m.message().contents().stream())
+                    .filter(TextMessageContent.class::isInstance)
+                    .toList());
+
+            assertEquals(run.cursor(), connection.acked);
+            return null;
+          });
+    }
+    assertTrue(tested > 0);
+  }
+
+  @Test
+  void exitAndProtocolErrorsPreserveHistoryAndRequestNativeAbort() {
+    for (boolean invalid : List.of(false, true)) {
+      var store = resetStore();
+      var environment = EnvironmentId.of(UUID.randomUUID());
+      seedEnvironment(environment.value());
+      UUID run = UUID.randomUUID();
+      var seed = seedLocalTurn(store, environment, run);
+      UUID node = UUID.randomUUID();
+      var route = new Route(environment.value(), UUID.randomUUID(), UUID.randomUUID());
+      connectEnvironment(environment, node, route.instance(), route.generation());
+      var preparation = mock(PostgresqlLocalTurnJournal.Preparation.class);
+      when(preparation.prepare(any(), any(), any(), any(), any()))
+          .thenAnswer(
+              call ->
+                  new PostgresqlLocalTurnJournal.Prepared<>(
+                      new PreparedPlan(
+                          call.getArgument(1), new Input("fixture", List.of()), null, List.of()),
+                      List.of()));
+      when(preparation.authorizedReferences(any(), any())).thenReturn(true);
+      var journal =
+          new PostgresqlLocalTurnJournal(
+              store,
+              node,
+              ignored -> {},
+              preparation,
+              () -> new DriverRegistry(new FakeAgentDriver("builtin")));
+      var claim =
+          store.transaction(
+              tx ->
+                  tx.work()
+                      .claimNext(
+                          LocalTurnWorker.TYPE, UUID.randomUUID(), Duration.ofMinutes(2), node)
+                      .orElseThrow());
+      journal.prepare(claim, route);
+      var session =
+          "{\"type\":\"session\",\"streamEpoch\":\"e\",\"seq\":1,\"nativeSessionId\":\"native\",\"capabilities\":{\"answer\":false,\"steer\":false,\"compact\":false,\"stopJob\":false}}";
+      journal.commitEvents(
+          claim,
+          route,
+          List.of(
+              new Event(run, "e", 1, EventKind.RECORD, session, false),
+              new Event(
+                  run,
+                  "e",
+                  2,
+                  invalid ? EventKind.RECORD : EventKind.EXIT,
+                  invalid ? "{\"type\":\"unknown\",\"streamEpoch\":\"e\",\"seq\":2}" : null,
+                  !invalid)));
+      store.readSnapshot(
+          tx -> {
+            var ended = privateStore(tx).find(run).orElseThrow();
+            assertEquals("FAILED", ended.terminalStatus());
+            var errors =
+                tx
+                    .entries()
+                    .loadPath(tx.threads().find(seed.threadId()).orElseThrow().headEntryId())
+                    .entries()
+                    .stream()
+                    .map(Entry::payload)
+                    .filter(AssistantErrorPayload.class::isInstance)
+                    .map(AssistantErrorPayload.class::cast)
+                    .toList();
+            assertEquals(
+                invalid ? "LOCAL_PROTOCOL_ERROR" : "RUNTIME_EXITED",
+                errors.getLast().error().code());
+            assertEquals(
+                invalid,
+                HarnessJson.STRICT_DECIMAL
+                    .readTree(ended.journal())
+                    .path("abortNative")
+                    .asBoolean());
+            return null;
+          });
+      if (invalid) {
+        assertTrue(journal.prepare(claim, route).abort());
+        var connection = mock(Connection.class);
+        when(connection.route()).thenReturn(route);
+        try {
+          when(connection.exchange(any(), any(), any(), any()))
+              .thenReturn(
+                  new Snapshot(
+                      State.RUNNING,
+                      History.COMPLETE,
+                      "e",
+                      2,
+                      2,
+                      "",
+                      "",
+                      "",
+                      null,
+                      false,
+                      NoStart.UNSPECIFIED));
+          new LocalTurnWorker(ignored -> Optional.of(connection), journal).accept(claim);
+          verify(connection).exchange(any(), any(), any(), isA(Abort.class));
+        } catch (IOException | InterruptedException exception) {
+          throw new AssertionError(exception);
+        }
+      }
+    }
+  }
+
+  private static final class RecordingConnection implements Connection {
+    final Route route;
+    final List<Event> events = new ArrayList<>();
+    final String epoch;
+    int visible;
+    long acked;
+
+    RecordingConnection(Route route, UUID run, List<String> frames) {
+      this.route = route;
+      epoch = HarnessJson.STRICT_DECIMAL.readTree(frames.getFirst()).path("streamEpoch").asString();
+      for (String frame : frames) {
+        var kind =
+            HarnessJson.STRICT_DECIMAL.readTree(frame).path("type").asString().equals("ended")
+                ? EventKind.TERMINAL
+                : EventKind.RECORD;
+        events.add(new Event(run, epoch, events.size() + 1L, kind, frame, false));
+      }
+      events.add(new Event(run, epoch, events.size() + 1L, EventKind.EXIT, null, true));
+    }
+
+    @Override
+    public Route route() {
+      return route;
+    }
+
+    @Override
+    public Snapshot exchange(UUID run, String request, UUID execution, Control control) {
+      return new Snapshot(
+          State.RUNNING,
+          History.COMPLETE,
+          epoch,
+          acked,
+          visible,
+          "",
+          "",
+          "",
+          null,
+          false,
+          NoStart.UNSPECIFIED);
+    }
+
+    @Override
+    public LocalTurnGateway.Stream subscribe(UUID run, UUID execution, String epoch, long cursor) {
+      return new LocalTurnGateway.Stream() {
+        int next = (int) cursor;
+
+        @Override
+        public Event read() {
+          return events.get(next++);
+        }
+
+        @Override
+        public void acknowledge(long cursor) {
+          acked = cursor;
+        }
+
+        @Override
+        public void finish() {}
+
+        @Override
+        public void close() {}
+      };
+    }
+  }
+}

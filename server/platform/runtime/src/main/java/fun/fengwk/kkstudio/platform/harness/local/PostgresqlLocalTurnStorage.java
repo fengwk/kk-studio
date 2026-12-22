@@ -231,6 +231,26 @@ public final class PostgresqlLocalTurnStorage
   }
 
   @Override
+  public void advanceBatch(
+      UUID id, String epoch, long previousCursor, long cursor, String nativeSessionId) {
+    tx.checkOpen();
+    var turn = requireLockedTurn(id);
+    if (turn.cursor() != previousCursor
+        || cursor <= previousCursor
+        || turn.epoch() != null && !turn.epoch().equals(epoch)) {
+      throw new IllegalArgumentException("Invalid local batch cursor");
+    }
+    int updated =
+        tx.updateJdbc(
+            "update local_turn_execution set stream_epoch = ?, event_cursor = ?, native_session_id = coalesce(?, native_session_id), updated_at = current_timestamp where id = ?",
+            epoch,
+            cursor,
+            nativeSessionId,
+            id);
+    PostgresqlHarnessTransaction.requireSingleUpdate(updated, "local turn", id);
+  }
+
+  @Override
   public void closeStep(UUID id, UUID endEntryId) {
     tx.checkOpen();
     requireLockedTurn(id);

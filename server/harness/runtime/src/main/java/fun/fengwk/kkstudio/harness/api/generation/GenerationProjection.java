@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.api.generation;
 
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
+import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 
 import java.time.Instant;
@@ -26,7 +27,46 @@ public record GenerationProjection(
     UUID resultEntryId,
     Instant createdAt,
     Instant updatedAt,
-    List<FailureProjection> failures) {
+    List<FailureProjection> failures,
+    List<ActiveTool> activeTools) {
+
+  public record ActiveTool(
+      String toolCallId,
+      String toolName,
+      String rendererKey,
+      String argumentsJson,
+      ToolResultStatus status,
+      String resultText,
+      String detailsJson) {}
+
+  public GenerationProjection(
+      UUID generationId,
+      UUID turnStartEntryId,
+      UUID requestHeadEntryId,
+      GenerationStatus status,
+      int attempt,
+      long sequence,
+      List<AgentMessageContent> outputContents,
+      AssistantError error,
+      UUID resultEntryId,
+      Instant createdAt,
+      Instant updatedAt,
+      List<FailureProjection> failures) {
+    this(
+        generationId,
+        turnStartEntryId,
+        requestHeadEntryId,
+        status,
+        attempt,
+        sequence,
+        outputContents,
+        error,
+        resultEntryId,
+        createdAt,
+        updatedAt,
+        failures,
+        List.of());
+  }
 
   public GenerationProjection {
     generationId = Objects.requireNonNull(generationId, "generationId");
@@ -42,6 +82,7 @@ public record GenerationProjection(
     outputContents = List.copyOf(Objects.requireNonNull(outputContents, "outputContents"));
     createdAt = Objects.requireNonNull(createdAt, "createdAt");
     updatedAt = Objects.requireNonNull(updatedAt, "updatedAt");
+    activeTools = List.copyOf(activeTools);
     failures = List.copyOf(Objects.requireNonNull(failures, "failures"));
   }
 }

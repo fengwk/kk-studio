@@ -662,12 +662,19 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             session));
   }
 
+  private UUID localRunId(String turn) {
+    return jdbc.queryForObject(
+        "select l.id from local_turn_execution l join harness_entry e on e.id=l.turn_start_entry_id where e.payload #>> '{identity,turnId}' = ? order by l.created_at desc limit 1",
+        UUID.class,
+        turn);
+  }
+
   private JsonNode localTurnParameters(String turn) throws Exception {
     return JSON.readTree(
         jdbc.queryForObject(
             "select e.payload #>> '{identity,agent,effectiveParameters}' from local_turn_execution l join harness_entry e on e.id=l.turn_start_entry_id where l.id=?",
             String.class,
-            UUID.fromString(turn)));
+            localRunId(turn)));
   }
 
   private void awaitLocalCompletion(String turn) throws Exception {
@@ -687,13 +694,13 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
   private String localFact(String turn, String field) {
     return jdbc
         .query(
-            "select to_jsonb(l) ->> ? from local_turn_execution l where id=?",
+            "select to_jsonb(l) ->> ? from local_turn_execution l join harness_entry e on e.id=l.turn_start_entry_id where e.payload #>> '{identity,turnId}' = ? order by l.created_at desc limit 1",
             (rs, row) -> {
               String value = rs.getString(1);
               return value == null ? "" : value;
             },
             field,
-            UUID.fromString(turn))
+            turn)
         .stream()
         .findFirst()
         .orElse("");
@@ -702,9 +709,9 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
   private String localExitState(String turn) {
     return jdbc
         .query(
-            "select status from harness_execution_exit where execution_id=?",
+            "select x.status from harness_execution_exit x join local_turn_execution l on l.id=x.execution_id join harness_entry e on e.id=l.turn_start_entry_id where e.payload #>> '{identity,turnId}' = ? order by l.created_at desc limit 1",
             (rs, row) -> rs.getString(1),
-            UUID.fromString(turn))
+            turn)
         .stream()
         .findFirst()
         .orElse("");
@@ -721,7 +728,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         where l.id=? order by e.sequence
         """,
         String.class,
-        UUID.fromString(turn));
+        localRunId(turn));
   }
 
   private void installLocalBridge(Path distribution) throws IOException {

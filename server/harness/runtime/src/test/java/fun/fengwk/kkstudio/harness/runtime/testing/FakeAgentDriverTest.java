@@ -35,7 +35,7 @@ class FakeAgentDriverTest {
             .stop(null, null, null, null, id(1), TurnEndReason.USER_STOP)
             .executionIds()
             .isEmpty());
-    assertTrue(driver.allowsQueuedInputHarvest(null, null, null));
+    assertTrue(driver.liveExecution(null, null).isEmpty());
   }
 
   @Test
@@ -62,13 +62,13 @@ class FakeAgentDriverTest {
     assertEquals(DriverActivity.ACTIVE, state.activity());
     assertEquals(new WorkTarget(TestWorkTypes.MODEL, id(4)), state.workTarget());
     assertFalse(state.cancelsToolBatch());
-    assertTrue(driver.allowsQueuedInputHarvest(null, null, null));
+    assertTrue(driver.liveExecution(null, null).isEmpty());
 
     driver.completeStop(null, null);
     assertEquals(1, driver.completeStopInvocations());
 
-    driver.withAllowsQueuedInputHarvest(false);
-    assertFalse(driver.allowsQueuedInputHarvest(null, null, null));
+    driver.withLiveExecution(true);
+    assertTrue(driver.liveExecution(null, null).isPresent());
 
     FakeAgentDriver.FakeLockedDriverState cancellingState =
         new FakeAgentDriver.FakeLockedDriverState(

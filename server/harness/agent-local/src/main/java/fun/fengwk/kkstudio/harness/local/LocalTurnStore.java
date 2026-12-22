@@ -32,6 +32,9 @@ public interface LocalTurnStore {
 
   void closeStep(UUID id, UUID endEntryId);
 
+  void advanceBatch(
+      UUID id, String epoch, long previousCursor, long cursor, String nativeSessionId);
+
   void end(UUID id, UUID endEntryId, String terminalStatus);
 
   void journal(UUID id, String json);

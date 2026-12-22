@@ -8,6 +8,7 @@ import fun.fengwk.kkstudio.harness.api.history.*;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinCompletionRenderer;
 import fun.fengwk.kkstudio.harness.api.session.*;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.DriverCommits;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
@@ -143,18 +144,58 @@ public final class LocalHistoryWriter {
                     null));
             writer.end(TurnEndOutcome.STOPPED, false, TurnEndReason.USER_STOP, closeRequestId);
           } else {
-            var terminal =
-                LocalTurnProjection.terminal(
-                    null,
-                    "{\"type\":\""
-                        + (compact ? "compact_ended" : "turn_ended")
-                        + "\",\"outcome\":{\"kind\":\""
-                        + kind
-                        + "\"}}",
-                    false,
-                    compact);
-            terminal.beforeEnd().forEach(writer::add);
-            writer.end(terminal.outcome(), false, terminal.reason(), null);
+            if (kind.equals("completed")) {
+              if (compact) {
+                writer.add(
+                    new NativeCompactionPayload(
+                        "manual", null, null, null, null, null, null, null));
+              } else {
+                writer.add(
+                    new MessagePayload(
+                        new AgentMessage(
+                            AgentMessageRole.ASSISTANT, List.of(new TextMessageContent(""))),
+                        new AssistantMessageMetadata(
+                            GenerationStopReason.COMPLETE,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            new NativeStepMetadata(
+                                HarnessJson.STRICT_DECIMAL
+                                    .readTree(writer.first.settings().execution().settingsJson())
+                                    .path("runtime")
+                                    .asString(),
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                false,
+                                false)),
+                        null));
+              }
+              writer.end(TurnEndOutcome.COMPLETED, false, null, null);
+            } else if (kind.equals("aborted")) {
+              if (!compact) {
+                writer.add(
+                    new AssistantErrorPayload(
+                        new AssistantError(
+                            AssistantError.CANCELLED_CODE, "The Local turn was aborted."),
+                        null));
+              }
+              writer.end(TurnEndOutcome.CANCELLED, false, TurnEndReason.CANCELLED, null);
+            } else {
+              writer.add(
+                  new AssistantErrorPayload(
+                      new AssistantError(
+                          compact ? "LOCAL_COMPACTION_FAILED" : "LOCAL_TURN_FAILED",
+                          "Local execution failed."),
+                      null));
+              writer.end(TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED, null);
+            }
           }
         }
         writer.status =

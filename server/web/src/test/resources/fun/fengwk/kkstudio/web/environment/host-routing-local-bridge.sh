@@ -30,9 +30,9 @@ if [[ "$command_type" == "start" ]]; then
 elif [[ "$command_type" != "compact" || "$native_session_id" != "host-routing-native-session" ]]; then
   exit 33
 fi
-printf '{"type":"session","streamEpoch":"%s","seq":1,"nativeSessionId":"%s","capabilities":{"answer":false,"steer":false,"compact":true}}\n' "$stream_epoch" "$native_session_id"
+printf '{"type":"session","streamEpoch":"%s","seq":1,"nativeSessionId":"%s","capabilities":{"answer":false,"steer":false,"compact":true,"stopJob":false}}\n' "$stream_epoch" "$native_session_id"
 if [[ "$command_type" == "start" ]]; then
-  printf '{"type":"turn_ended","streamEpoch":"%s","seq":2,"outcome":{"kind":"completed"}}\n' "$stream_epoch"
+  printf '{"type":"ended","streamEpoch":"%s","seq":2,"outcome":{"kind":"completed"}}\n' "$stream_epoch"
 else
-  printf '{"type":"compact_ended","streamEpoch":"%s","seq":2,"outcome":{"kind":"completed"}}\n' "$stream_epoch"
+  printf '{"type":"ended","streamEpoch":"%s","seq":2,"outcome":{"kind":"completed"}}\n' "$stream_epoch"
 fi
