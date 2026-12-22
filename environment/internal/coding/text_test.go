@@ -96,17 +96,17 @@ func TestReadTextWindowReaderHandlesUTF16AndRejectsMalformedUnits(t *testing.T) 
 	}
 }
 
-// The character budget counts Unicode code points and stops before later invalid bytes.
+// The byte budget counts UTF-8 bytes and stops before later invalid bytes.
 func TestReadTextWindowReaderStopsAtCodePointBudget(t *testing.T) {
-	data := append([]byte(strings.Repeat("🌍", MaxReadCodePoints)), 0xff)
+	data := append([]byte(strings.Repeat("🌍", MaxReadBodyBytes/4)), 0xff)
 	window, err := ReadTextWindowReader(bytes.NewReader(data), WindowOptions{Offset: 1, Limit: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !window.Truncated || window.TruncationReason != "character_limit" || window.EndLine != 1 || window.EndColumn != MaxReadCodePoints || window.NextLine != 1 || window.NextColumn != MaxReadCodePoints+1 {
+	if !window.Truncated || window.TruncationReason != "byte_limit" || window.EndLine != 1 || window.EndColumn != MaxReadBodyBytes/4 || window.NextLine != 1 || window.NextColumn != MaxReadBodyBytes/4+1 {
 		t.Fatalf("window=%#v", window)
 	}
-	if got := utf8.RuneCountInString(strings.SplitN(window.Body, "|", 2)[1]); got != MaxReadCodePoints {
+	if got := utf8.RuneCountInString(strings.SplitN(window.Body, "|", 2)[1]); got != MaxReadBodyBytes/4 {
 		t.Fatalf("captured %d code points", got)
 	}
 }
@@ -179,11 +179,11 @@ type errorReader struct{}
 
 func (errorReader) Read([]byte) (int, error) { return 0, errors.New("read failed") }
 
-// An additional blank line after a full character budget is still a truncated window.
+// An additional blank line after a full byte budget is still a truncated window.
 func TestReadTextWindowReaderCharacterBudgetTakesPrecedenceAtLineBoundary(t *testing.T) {
-	text := strings.Repeat("x", MaxReadCodePoints) + "\n\n"
+	text := strings.Repeat("x", MaxReadBodyBytes) + "\n\n"
 	window, err := ReadTextWindowReader(strings.NewReader(text), WindowOptions{Offset: 1, Limit: 1})
-	if err != nil || !window.Truncated || window.TruncationReason != "character_limit" || window.NextLine != 2 || window.NextColumn != 1 {
+	if err != nil || !window.Truncated || window.TruncationReason != "byte_limit" || window.NextLine != 2 || window.NextColumn != 1 {
 		t.Fatalf("window=%#v err=%v", window, err)
 	}
 }

@@ -68,6 +68,9 @@ Java 与 Go 跨语言 Noise Mux 及 IDE 互通测试（需 JDK 21）：
 Server 在登记后台 shell 时，计入 READY 和 RUNNING：每 Thread 最多 16 个、每 Environment 最多 32 个。两个值统一定义在 `ShellJobLimits`。32 为 Daemon 默认 64 个并发调用名额的一半，为前台调用留出余量；后台与前台仍共享 Daemon 的实际准入。
 
 线程计数在 Thread 行锁内精确执行。环境计数使用未结束行的部分索引，不额外加锁，允许并发登记短暂超额。超限不登记任务，分别返回类型化 `THREAD_LIMIT` 或 `ENVIRONMENT_LIMIT`，不让任务因登记名额不足长期停在 READY。
+## read 文本窗口
+
+`fs.read` 内部能力只收绝对路径；Server 先按工作目录解析模型提供的相对路径。文本默认 200 行、最多 2000 行，正文最多 51200 个 UTF-8 字节，不计行号、元数据和行分隔符，不拆码点。长行通过 `column_offset` 续读；截断原因是 `line_limit` 或 `byte_limit`，尾部 `Next: offset=N`（必要时含 `column_offset=M`）给出精确参数。目录续读同样使用 `Next: offset=N`。
 
 ---
 

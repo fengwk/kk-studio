@@ -22,6 +22,8 @@ export function serve(open, options = {}) {
     if (ending) return;
     ending = true;
     convergence?.dispose();
+    jobs?.flushPending();
+    jobs?.dispose();
     for (const job of jobs?.live ?? []) jobs.update(job.jobId, { status: outcome?.kind === 'aborted' ? 'CANCELLED' : 'UNKNOWN' }, false);
     steps?.close(false);
     emit('ended', { outcome: outcomeOf(outcome) });
@@ -30,6 +32,7 @@ export function serve(open, options = {}) {
     process.stdin.destroy();
   }
   async function stopJobs(status) {
+    jobs?.flushPending();
     for (const job of jobs?.live ?? []) {
       if (session.stopTask && job.stoppable) await session.stopTask(job.jobId);
       jobs.update(job.jobId, { status }, false);

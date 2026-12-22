@@ -11,9 +11,9 @@ import (
 )
 
 const (
-	DefaultReadLimit  = 2000
-	MaxReadLimit      = 2000
-	MaxReadCodePoints = 60000
+	DefaultReadLimit = 200
+	MaxReadLimit     = 2000
+	MaxReadBodyBytes = 51200
 )
 
 type WindowOptions struct {
@@ -94,8 +94,8 @@ func scanTextWindow(reader *textcodec.Reader, scanner *textWindowScanner) (bool,
 					scanner.stopAtLineLimit()
 					return false, nil
 				}
-				if scanner.captured == MaxReadCodePoints {
-					scanner.stopAtCharacterLimit()
+				if scanner.captured == MaxReadBodyBytes {
+					scanner.stopAtByteLimit()
 					return false, nil
 				}
 				if !isCodecFailure(readErr) {
@@ -156,8 +156,8 @@ func (s *textWindowScanner) push(value rune) (bool, error) {
 		s.stopAtLineLimit()
 		return true, nil
 	}
-	if s.captured == MaxReadCodePoints {
-		s.stopAtCharacterLimit()
+	if s.captured+utf8.RuneLen(value) > MaxReadBodyBytes {
+		s.stopAtByteLimit()
 		return true, nil
 	}
 	s.endedWithNewline = false
@@ -170,7 +170,7 @@ func (s *textWindowScanner) push(value rune) (bool, error) {
 		return true, nil
 	}
 	s.current.WriteRune(value)
-	s.captured++
+	s.captured += utf8.RuneLen(value)
 	return false, nil
 }
 
@@ -187,14 +187,14 @@ func (s *textWindowScanner) finishLine() error {
 func (s *textWindowScanner) stopAtLineLimit() {
 	s.truncated = true
 	s.reason = "line_limit"
-	if s.captured == MaxReadCodePoints {
-		s.reason = "character_limit"
+	if s.captured == MaxReadBodyBytes {
+		s.reason = "byte_limit"
 	}
 }
 
-func (s *textWindowScanner) stopAtCharacterLimit() {
+func (s *textWindowScanner) stopAtByteLimit() {
 	s.truncated = true
-	s.reason = "character_limit"
+	s.reason = "byte_limit"
 	lastLine := s.options.Offset + len(s.lines)
 	if s.line == lastLine && s.current.Len() > 0 {
 		s.lastLineCut = true

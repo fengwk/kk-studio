@@ -212,7 +212,11 @@ func formatTextWindow(path string, window TextWindow) string {
 		if window.Body != "" {
 			lines = append(lines, "")
 		}
-		lines = append(lines, fmt.Sprintf("[TRUNCATED: More file content remains. Next position: line %d, column %d.]", window.NextLine, window.NextColumn))
+		next := fmt.Sprintf("offset=%d", window.NextLine)
+		if window.NextColumn != 1 {
+			next += fmt.Sprintf(", column_offset=%d", window.NextColumn)
+		}
+		lines = append(lines, "[TRUNCATED: More file content remains. Next: "+next+".]")
 	}
 	return strings.Join(lines, "\n")
 }

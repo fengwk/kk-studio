@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 export function assertOrder(frames) {
+  const jobs = new Map();
   let step = 1, open = false, previous;
   for (const frame of frames) {
+    if (frame.type === 'job') {
+      const { jobId, status } = frame.job;
+      const terminal = !['RUNNING', 'STOPPING'].includes(status);
+      if (jobs.get(jobId) === true) assert.equal(status, 'RUNNING', `duplicate terminal/update: ${jobId}`);
+      jobs.set(jobId, terminal);
+    }
+    if (frame.type === 'ended') assert([...jobs.values()].every(Boolean), 'ended with live jobs');
     if (['text', 'thinking', 'tool'].includes(frame.type)) {
       assert.equal(frame.step, step);
       open = true;

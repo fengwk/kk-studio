@@ -50,9 +50,9 @@
     }
   },
   "fs.read": {
-    "version": 2,
+    "version": 3,
     "files": {
-      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/fs.read.schema.json": "4c9f7bc8f4d3d78ac453441204f63040801e09e778120b6ff0786e2446468904",
+      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/fs.read.schema.json": "2f553f1e98f6daa63777eda9982baf784147b1ea2a475412a128b2c932356e4e",
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"
     }
   },
