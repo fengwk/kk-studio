@@ -37,6 +37,7 @@ const TURN_END_ENTRY_ID = 'f8000000-0000-4000-8000-000000000003'
 const TREE_CURSOR = 'a'.repeat(64)
 const MESSAGE = 'Route-level thread renderer check'
 const CREATED_MESSAGE = 'Created session thread is active'
+const LOCAL_TOOL_ENTRY_ID = 'fa000000-0000-4000-8000-0000000000a1'
 const LOCAL_EXECUTION_ID = 'fa000000-0000-4000-8000-000000000001'
 const LOCAL_TURN_ID = 'fa000000-0000-4000-8000-000000000002'
 const LOCAL_USER_ENTRY_ID = 'fa000000-0000-4000-8000-000000000003'
@@ -102,9 +103,17 @@ function mockThreadSnapshot(
       payload: { message: { role: 'USER', contents: [{ type: 'text', text: LOCAL_USER_TEXT }] } },
       createdAt: 1, usageCost: null },
     { entryId: LOCAL_ASSISTANT_ENTRY_ID, sessionId, parentEntryId: LOCAL_USER_ENTRY_ID, entryType: 'MESSAGE',
-      payload: { message: { role: 'ASSISTANT', contents: [{ type: 'text', text: LOCAL_ASSISTANT_TEXT }] } },
+      payload: { message: { role: 'ASSISTANT', contents: [
+        { type: 'text', text: LOCAL_ASSISTANT_TEXT },
+        { type: 'tool_call', toolCallId: 'native-bash', toolName: 'Bash', rendererKey: 'native', argumentsJson: '{"command":"npm test"}' },
+      ] } },
       createdAt: 2, usageCost: null },
-    { entryId: LOCAL_TURN_END_ENTRY_ID, sessionId, parentEntryId: LOCAL_ASSISTANT_ENTRY_ID, entryType: 'TURN_END',
+    { entryId: LOCAL_TOOL_ENTRY_ID, sessionId, parentEntryId: LOCAL_ASSISTANT_ENTRY_ID, entryType: 'MESSAGE',
+      payload: { message: { role: 'TOOL', contents: [{ type: 'tool_result', toolCallId: 'native-bash', toolName: 'Bash', rendererKey: 'native', error: false,
+        contents: [{ type: 'text', text: '3 tests passed' }], detailsJson: '{"kind":"native.tool","action":{"kind":"run_command","command":"npm test"}}' }] },
+        toolResultMetadata: { assistantEntryId: LOCAL_ASSISTANT_ENTRY_ID, toolCallId: 'native-bash', callIndex: 0, status: 'SUCCEEDED', toolName: 'Bash' } },
+      createdAt: 2, usageCost: null },
+    { entryId: LOCAL_TURN_END_ENTRY_ID, sessionId, parentEntryId: LOCAL_TOOL_ENTRY_ID, entryType: 'TURN_END',
       payload: { reason: 'COMPLETED' }, createdAt: 3, usageCost: null },
   ] : []
   return {
@@ -515,11 +524,11 @@ test('Status opens a cross-space execution root with destination placement and l
   const editor = pane.getByRole('textbox', { name: 'Send a message to AI' })
   await editor.fill('/agent')
   await editor.press('Enter')
-  await expect(page.getByRole('option', { name: /^B shared Agent ·/ })).toBeVisible()
+  await expect(page.getByRole('option', { name: 'B shared Agent', exact: true })).toBeVisible()
   // Keep the picker open so only the space event can refresh the choices.
   mock.renameOtherAgent()
-  await expect(page.getByRole('option', { name: /^B shared Agent refreshed ·/ })).toBeVisible()
-  await expect(page.getByRole('option', { name: /^B shared Agent ·/ })).toHaveCount(0)
+  await expect(page.getByRole('option', { name: 'B shared Agent refreshed', exact: true })).toBeVisible()
+  await expect(page.getByRole('option', { name: 'B shared Agent', exact: true })).toHaveCount(0)
   expect(mock.unhandledApiRequests).toEqual([])
 })
 
@@ -990,12 +999,10 @@ test('production ChatSpace renders Local history and actor-owned exit confirmati
     await expect(page.getByText(LOCAL_USER_TEXT, { exact: true })).toBeVisible()
     await expect(page.getByText(LOCAL_ASSISTANT_TEXT, { exact: true })).toBeVisible()
     await expect(page.getByText('Conversation failed to load', { exact: true })).toHaveCount(0)
-    await expect(page.locator('.thread-local-history-context')).toBeVisible()
-    const toolSummary = page.locator('.thread-local-history').filter({ hasText: 'Bash' })
-    await expect(toolSummary).toBeVisible()
-    await expect(toolSummary).toContainText('Bash')
-    await expect(toolSummary).toContainText('Completed')
-    await expect(toolSummary).toContainText('Recorded')
+    const nativeTool = page.locator('.thread-turn-tool')
+    await expect(nativeTool).toHaveCount(1)
+    await expect(nativeTool).toContainText('npm test')
+    await expect(nativeTool).toContainText('3 tests passed')
     await expect(page.locator('.thread-unconfirmed-executions[data-execution-control="STOPPED"]')).toBeVisible()
     await expect(page.getByText(/waiting.*exit confirmation|等待.*退出确认/i)).toBeVisible()
     await expect(abandonButton).toBeVisible()
@@ -1005,7 +1012,8 @@ test('production ChatSpace renders Local history and actor-owned exit confirmati
     await abandonButton.click()
     const confirmation = page.getByRole('alertdialog')
     await expect(confirmation).toBeVisible()
-    await expect(confirmation).toContainText(LOCAL_EXECUTION_ID)
+    await expect(confirmation).toContainText('Local Agent')
+    await expect(confirmation).not.toContainText(LOCAL_EXECUTION_ID)
     await capture(page, testInfo, `chat-space-local-abandon-confirm-${viewport.suffix}.png`)
     if (viewport.width === 1440) {
       await confirmation.getByRole('button', { name: /Cancel|取消/ }).click()

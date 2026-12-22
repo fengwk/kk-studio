@@ -37,7 +37,10 @@ func TestOfflineBackpressureWaitsOnce(t *testing.T) {
 	}
 }
 
-func TestHundredThousandFrames(t *testing.T) {
+// Every frame is fsynced, which takes milliseconds on some disks; three times the body budget
+// already covers sustained ACKs, trimming and recovery. BenchmarkJournalSave measures longer runs.
+func TestSustainedFrames(t *testing.T) {
+	const frames = uint64(3 * bodyBudget / 1024)
 	for _, ack := range []bool{true, false} {
 		name := "offline"
 		if ack {
@@ -57,7 +60,7 @@ func TestHundredThousandFrames(t *testing.T) {
 				t.Fatal(err)
 			}
 			raw := json.RawMessage(`{"type":"text","text":"` + strings.Repeat("x", 1024) + `"}`)
-			for i := uint64(0); i < 100000; i++ {
+			for i := uint64(0); i < frames; i++ {
 				s.observe(id, r, Event{Type: "text", StreamEpoch: "epoch", Raw: raw})
 				if s.failed != nil {
 					t.Fatal(s.failed)
@@ -80,7 +83,7 @@ func TestHundredThousandFrames(t *testing.T) {
 			if s.failed != nil || r.Terminal == nil {
 				t.Fatalf("execution failed: %v", s.failed)
 			}
-			if ack && r.Floor != 100000 {
+			if ack && r.Floor != frames {
 				t.Fatal("ACK cursor lost")
 			}
 			if !ack {

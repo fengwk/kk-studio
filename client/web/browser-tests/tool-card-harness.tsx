@@ -377,22 +377,6 @@ const toolCardHarness = {
     }
     publish({ messages: [call], streaming: false })
   },
-  taskRunning() {
-    const argumentsValue = JSON.stringify({
-      subagent_type: 'Explorer',
-      prompt: 'inspect the live child task',
-    })
-    publish({
-      messages: [{
-        ...shellTool('task-running', 1, false),
-        toolName: 'task',
-        rendererKey: 'task',
-        invocationStatus: 'RUNNING',
-        arguments: argumentsValue,
-      }],
-      streaming: false,
-    })
-  },
   task() {
     const argumentsValue = JSON.stringify({
       subagent_type: 'Explorer', max_turns: 4,

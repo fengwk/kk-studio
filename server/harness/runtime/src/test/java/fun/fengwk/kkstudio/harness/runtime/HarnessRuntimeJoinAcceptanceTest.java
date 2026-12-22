@@ -28,6 +28,7 @@ import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
@@ -933,6 +934,81 @@ class HarnessRuntimeJoinAcceptanceTest {
     assertEquals(
         parentA,
         store.transaction(tx -> tx.threads().find(childA.thread()).orElseThrow().parentThreadId()));
+  }
+
+  @Test
+  void spawnContinuationRejectsAnInvocationThatAlreadyAppendedAndAForeignParent() {
+    // 同一次 task 调用若已向原任务追加过消息，再以续接方式提交必须冲突，否则同一条消息会被执行两次。
+    AcceptedCommands parent = root(runtime, 4950, 4951);
+    AcceptedCommands other = root(runtime, 4960, 4961);
+    UUID parentId = parent.thread().id();
+    AcceptedCommands child =
+        acceptAndJoin(
+            runtime,
+            child(4952, 4953, parentId),
+            request(4954, parentId, parent.thread().headEntryId()),
+            AcceptancePreflight.IDENTITY);
+    UUID childId = child.thread().id();
+    UUID invocation = TestIds.id(4955);
+    store.transaction(
+        tx -> {
+          tx.threads().lock(childId).orElseThrow();
+          ThreadCommand first = tx.commands().loadQueued(childId).getFirst();
+          tx.commands()
+              .insert(
+                  List.of(
+                      new ThreadCommand(
+                          childId,
+                          first.sequence() + 1,
+                          first.payload(),
+                          TaskAppends.key(invocation),
+                          HASH,
+                          null,
+                          null,
+                          null,
+                          T0)));
+          return null;
+        });
+    ThreadState current = runtime.getThreadSnapshot(childId).thread();
+
+    DomainException appended =
+        assertThrows(
+            DomainException.class,
+            () ->
+                runtime.spawn(
+                    continuation(current, parentId, parent.thread().headEntryId(), invocation),
+                    AcceptancePreflight.IDENTITY));
+    assertEquals(HarnessConflictReason.STALE_COMMAND_CURSOR.name(), appended.reason());
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            runtime.spawn(
+                continuation(
+                    current, other.thread().id(), other.thread().headEntryId(), invocation),
+                AcceptancePreflight.IDENTITY));
+    assertTrue(runtime.findJoin(invocation).isEmpty());
+  }
+
+  private static SpawnRequest continuation(
+      ThreadState child, UUID parent, UUID parentHead, UUID invocation) {
+    NewThreadCommand command = userMessageCommand(TestIds.id(4956), "more");
+    return new SpawnRequest(
+        child.id(),
+        null,
+        settings(),
+        List.of(command),
+        parent,
+        parentHead,
+        new SpawnRequest.Continuation(child.headEntryId(), child.nextCommandSequence()),
+        false,
+        ThreadConstraints.NONE,
+        ThreadKind.SUBAGENT,
+        JoinDelivery.NOTIFY_PARENT,
+        SpawnRequest.Budget.unlimited(),
+        invocation,
+        HASH,
+        "Agent execution",
+        "call-1");
   }
 
   @Test

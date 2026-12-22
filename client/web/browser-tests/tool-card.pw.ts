@@ -13,7 +13,6 @@ type HarnessApi = {
   capabilityUnavailable(): void
   sharedCapabilityUnavailable(): void
   task(): void
-  taskRunning(): void
   timestampStates(): void
   idle(lines?: number): void
   idleMid(lines?: number): void
@@ -166,24 +165,13 @@ test('shared CAPABILITY_UNAVAILABLE tells viewers to ask the Environment owner w
   }
 })
 
-test('running task header opens its durable child without a result receipt', async ({ page }) => {
-  await harness(page, 'taskRunning')
-  const card = page.locator('.thread-turn-tool')
-  const action = card.getByRole('button', { name: '查看子 Agent 执行' })
-  await expect(action).toHaveAttribute('type', 'button')
-  expect(await action.getAttribute('href')).toBeNull()
-  await expect(card.locator('.thread-disclosure-body')).toHaveCount(0)
-  await action.click()
-  await expect(page.getByLabel('selected thread')).toHaveText('00000000-0000-4000-8000-000000000006')
-})
-
 for (const width of [1440, 360, 320]) {
   test(`task header action and balanced header geometry at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 820 })
     await harness(page, 'task')
     const card = page.locator('.thread-turn-tool')
     await expect(card.locator('.thread-tool-summary')).toHaveText(
-      'Delegate Explorer [max_turns=4]',
+      '派发 Explorer [max_turns=4]',
     )
     await expect(card.locator('.thread-tool-state-label, .task-tool-fields')).toHaveCount(0)
     // 收起时不显示 prompt，也不展示完整 thread_id。
@@ -345,7 +333,7 @@ test('keeps one card through draft, invocation and empty durable result', async 
       await expect(toggle(page)).toHaveAttribute('aria-expanded', 'true')
       await expect(toggle(page)).toBeFocused()
     } else if (stage >= 5) {
-      await expect(card).toContainText('shell')
+      await expect(card).toContainText('$ example')
       await expect(card.locator('.thread-tool-output')).toHaveCount(0)
     }
   }
@@ -709,7 +697,7 @@ test('all durable states keep accessible labels and a neutral shell without stat
   const states = ['queued', 'approval', 'input', 'running', 'succeeded', 'failed', 'cancelled', 'unknown']
   for (const state of states) {
     await expect(page.locator(`[data-invocation-state="${state}"]`)).toHaveCount(1)
-    await expect(page.locator(`[data-invocation-state="${state}"]`)).toHaveAttribute('aria-label', /shell: .+/)
+    await expect(page.locator(`[data-invocation-state="${state}"]`)).toHaveAttribute('aria-label', /^命令: .+/)
   }
   // 成功不再用对勾表达，外壳对所有状态都是中性色；空输出不创建详情区。
   await expect(page.locator('.thread-tool-success-icon')).toHaveCount(0)

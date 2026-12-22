@@ -128,28 +128,25 @@ export function ResourceCardHarnessApp() {
 const rootEl = document.getElementById('root')
 if (rootEl) {
   const params = new URLSearchParams(location.search)
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
   createRoot(rootEl).render(
-    params.has('plugins') ? (
-      <QueryClientProvider
-        client={
-          new QueryClient({
-            defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-          })
-        }
-      >
+    <QueryClientProvider client={queryClient}>
+      {params.has('plugins') ? (
         <main style={{ padding: 16 }}>
           <PluginsTab />
         </main>
-      </QueryClientProvider>
-    ) : params.has('forms') ? (
-      <ResourceFormsHarness />
-    ) : params.has('panels') ? (
-      <PanelsHarness />
-    ) : params.has('provider') ? (
-      <ProviderCardHarness />
-    ) : (
-      <ResourceCardHarnessApp />
-    ),
+      ) : params.has('forms') ? (
+        <ResourceFormsHarness />
+      ) : params.has('panels') ? (
+        <PanelsHarness />
+      ) : params.has('provider') ? (
+        <ProviderCardHarness />
+      ) : (
+        <ResourceCardHarnessApp />
+      )}
+    </QueryClientProvider>,
   )
 }
 

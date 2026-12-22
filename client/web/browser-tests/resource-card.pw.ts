@@ -358,8 +358,8 @@ test.describe('Resource panels and their create actions', () => {
     const modelSingleHeight = (await page.locator('#section-models-populated .resource-card').nth(0).boundingBox())!.height
     expect(modelSingleHeight).toBeGreaterThan(modelGroupHeight + 30)
 
-    const minimalAgentHeight = (await page.locator('#section-agents-populated .resource-card').nth(0).boundingBox())!.height
-    const fullAgentHeight = (await page.locator('#section-agents-populated .resource-card').nth(1).boundingBox())!.height
+    const minimalAgentHeight = (await page.locator('#section-agents-populated .resource-card').filter({ hasText: 'quick-assistant' }).boundingBox())!.height
+    const fullAgentHeight = (await page.locator('#section-agents-populated .resource-card').filter({ hasText: 'coding-architect' }).boundingBox())!.height
     expect(fullAgentHeight).toBeGreaterThan(minimalAgentHeight + 30)
 
     const envCreateHeight = (await page.locator('#section-environments-populated .create-card').boundingBox())!.height

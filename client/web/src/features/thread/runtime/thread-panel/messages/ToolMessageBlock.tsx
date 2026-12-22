@@ -287,7 +287,7 @@ function ToolMessageBlockBody({
         error={reviewShownInApprovalCard ? undefined : error}
         preview={!reviewShownInApprovalCard && mainPreview.length > 0 ? <>{mainPreview}</> : undefined}
         body={reviewShownInApprovalCard ? undefined : body}
-        label={`${summary.name}: ${stateLabel}`}
+        label={`${summary.name === '$' ? t('ai.runtime.job.command') : summary.name}: ${stateLabel}`}
         header={(
           <span className="thread-tool-summary" title={summary.title ?? summary.text}>
             <span className="thread-tool-name">{summary.name}</span>

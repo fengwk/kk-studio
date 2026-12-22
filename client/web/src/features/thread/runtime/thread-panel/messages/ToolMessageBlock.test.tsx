@@ -1847,7 +1847,7 @@ describe('ToolMessageBlock integrated disclosure boundaries', () => {
       details: { process: { outcome: 'TIMED_OUT' }, textOutput: { totalBytes: 512, path } },
     })} />)
 
-    expect(card()).toHaveAccessibleName('$: 执行超时')
+    expect(card()).toHaveAccessibleName('命令: 执行超时')
     expect(container.querySelector('.thread-disclosure-error-text')).toHaveTextContent(note)
     const preview = container.querySelector('.thread-disclosure-preview')!
     expect(preview.querySelector('pre')?.textContent).toBe(lines.slice(-10).join('\n'))
