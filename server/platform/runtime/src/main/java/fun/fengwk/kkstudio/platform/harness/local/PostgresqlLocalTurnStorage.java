@@ -231,6 +231,19 @@ public final class PostgresqlLocalTurnStorage
   }
 
   @Override
+  public void closeStep(UUID id, UUID endEntryId) {
+    tx.checkOpen();
+    requireLockedTurn(id);
+    Objects.requireNonNull(endEntryId, "endEntryId");
+    int updated =
+        tx.updateJdbc(
+            "update local_turn_execution set last_step_entry_id = ?, updated_at = current_timestamp where id = ?",
+            endEntryId,
+            id);
+    PostgresqlHarnessTransaction.requireSingleUpdate(updated, "local turn", id);
+  }
+
+  @Override
   public void end(UUID id, UUID endEntryId, String terminalStatus) {
     tx.checkOpen();
     Objects.requireNonNull(endEntryId, "endEntryId");
@@ -424,6 +437,7 @@ public final class PostgresqlLocalTurnStorage
         cursor == null ? 0 : cursor,
         resultSet.getString("native_session_id"),
         resultSet.getObject("turn_end_entry_id", UUID.class),
+        resultSet.getObject("last_step_entry_id", UUID.class),
         resultSet.getString("terminal_status"));
   }
 }

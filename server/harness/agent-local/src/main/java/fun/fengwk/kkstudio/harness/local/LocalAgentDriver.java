@@ -622,6 +622,7 @@ public final class LocalAgentDriver implements AgentDriver {
                   0,
                   null,
                   null,
+                  null,
                   null));
       return List.of(
           new DriverWorkRequest(

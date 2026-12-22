@@ -30,6 +30,8 @@ public interface LocalTurnStore {
 
   void advance(UUID id, String epoch, long cursor, String nativeSessionId);
 
+  void closeStep(UUID id, UUID endEntryId);
+
   void end(UUID id, UUID endEntryId, String terminalStatus);
 
   void journal(UUID id, String json);
@@ -57,6 +59,7 @@ public interface LocalTurnStore {
       long cursor,
       String nativeSessionId,
       UUID endEntryId,
+      UUID lastStepEntryId,
       String terminalStatus) {}
 
   record Binding(

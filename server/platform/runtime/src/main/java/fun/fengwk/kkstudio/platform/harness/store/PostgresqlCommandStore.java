@@ -5,7 +5,9 @@ import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -324,6 +326,15 @@ final class PostgresqlCommandStore implements CommandStore {
             "NOTIFICATION applied entry must match the command payload");
       }
       return;
+    }
+    if (command.payload() instanceof UserMessageCommandPayload input
+        && applied.payload() instanceof MessagePayload message
+        && input.message().equals(message.message())) {
+      var open = tx.entries().loadCurrent(applied.id()).openTurnStartEntry();
+      if (open != null
+          && command.threadId().equals(((TurnStartPayload) open.payload()).ownerThreadId())) {
+        return;
+      }
     }
     if (isBranchSettingCommand(command.type())
         && applied.payload() instanceof SettingsPayload settings

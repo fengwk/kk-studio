@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.api.join;
 
+import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
 
 import java.util.Map;
@@ -30,6 +31,18 @@ public final class ThreadJoinCompletionRenderer {
   private static final String ROOT = "fun/fengwk/kkstudio/harness/prompts/messages/";
 
   private ThreadJoinCompletionRenderer() {}
+
+  public static String render(JobReceipt receipt) {
+    return PromptRenderer.render(
+            ROOT + "job-completion.md",
+            Map.of(
+                "title", escapeText(receipt.title()),
+                "kind", escapeAttribute(receipt.kind().name()),
+                "status", escapeAttribute(receipt.status().name()),
+                "report", receipt.report() == null ? "" : escapeText(receipt.report()),
+                "error", receipt.error() == null ? "" : escapeText(receipt.error())))
+        .stripTrailing();
+  }
 
   /**
    * 渲染一个完整的结果凭据为 completion XML 消息。

@@ -78,6 +78,7 @@ class LocalNativeBindingTest {
             0,
             null,
             null,
+            null,
             null);
     var turns =
         (LocalTurnStore)

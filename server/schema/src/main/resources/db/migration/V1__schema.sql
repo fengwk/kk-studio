@@ -1648,6 +1648,7 @@ create table local_turn_execution (
     thread_id            uuid            not null,
     turn_start_entry_id  uuid            not null,
     turn_end_entry_id    uuid,
+    last_step_entry_id   uuid,
     environment_id       uuid            not null,
     plan                 jsonb           not null check (jsonb_typeof(plan) = 'object'),
     journal              jsonb           not null default '{}'::jsonb check (jsonb_typeof(journal) = 'object'),
@@ -1668,6 +1669,8 @@ create table local_turn_execution (
     constraint fk_local_turn_execution_start foreign key (session_id, turn_start_entry_id)
         references harness_entry (session_id, id) on delete restrict,
     constraint fk_local_turn_execution_end foreign key (session_id, turn_end_entry_id)
+        references harness_entry (session_id, id) on delete restrict,
+    constraint fk_local_turn_execution_last_step foreign key (session_id, last_step_entry_id)
         references harness_entry (session_id, id) on delete restrict,
     constraint ck_local_turn_execution_route check (
         (start_status = 'READY' and daemon_instance_id is null and route_generation is null)
@@ -2232,3 +2235,5 @@ comment on column chat_space_schedule_run.outcome is '提交结局：`SUBMITTED`
 comment on column chat_space_schedule_run.reason is '跳过或未提交的稳定原因码';
 comment on column chat_space_schedule_run.output_thread_id is '成功提交后可选的产出 Thread；删除产出时清空链接';
 comment on column chat_space_schedule_run.created_at is '创建时间';
+
+comment on column local_turn_execution.last_step_entry_id is '最近一个已关闭步骤的 TURN_END 条目 ID';
