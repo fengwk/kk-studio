@@ -94,40 +94,88 @@ final class StopControl {
       UUID parentThreadId, UUID jobId, UUID actorId, UUID turnId, Consumer<Commit> afterCommit) {
     store.transaction(
         tx -> {
-          ThreadTreeLocks.lockForThread(tx, parentThreadId);
-          var join =
-              tx.joins()
-                  .find(jobId)
-                  .filter(
-                      j ->
-                          parentThreadId.equals(j.parentThreadId())
-                              && j.delivery() == JoinDelivery.NOTIFY_PARENT)
-                  .orElseThrow(() -> DomainException.notFound("job", "Job not found"));
-          var source =
-              tx.commands().find(join.childThreadId(), join.sourceCommandSequence()).orElseThrow();
-          if (!(source.payload() instanceof UserMessageCommandPayload message)
-              || message.identity() == null
-              || !actorId.equals(message.identity().actorId())) {
-            throw DomainException.notFound("job", "Job not found");
-          }
-          var child = tx.threads().find(join.childThreadId()).orElseThrow();
-          if (join.matched() || child.executionControl().isStopped()) {
-            return null;
-          }
-          var parent = tx.threads().find(parentThreadId).orElseThrow();
-          TurnAdmission.requireActor(tx, parent, turnId, actorId, driverRegistry);
-          UUID stopId = tx.nextId();
-          var tree = StopTreeCollector.collect(tx, child, stopId);
-          var locked = lockSessionsAndThreads(tx, tree);
-          var command = new StopCommand(child.id(), stopId, locked.get(child.id()).version());
-          var candidates = requireUnusedStopIdentities(tx, tree, locked);
-          var contexts = lockStopRows(tx, candidates);
-          var commit =
-              converge(
-                  tx, command, locked.get(child.id()), contexts, null, TurnEndReason.USER_STOP);
-          store.afterCommit(() -> afterCommit.accept(commit));
+          cancelJoinJob(tx, parentThreadId, jobId, actorId, turnId, afterCommit);
           return null;
         });
+  }
+
+  private void cancelJoinJob(
+      HarnessStore.Transaction tx,
+      UUID parentThreadId,
+      UUID jobId,
+      UUID actorId,
+      UUID turnId,
+      Consumer<Commit> afterCommit) {
+    ThreadTreeLocks.lockForThread(tx, parentThreadId);
+    var join =
+        tx.joins()
+            .find(jobId)
+            .filter(
+                j ->
+                    parentThreadId.equals(j.parentThreadId())
+                        && j.delivery() == JoinDelivery.NOTIFY_PARENT)
+            .orElseThrow(() -> DomainException.notFound("job", "Job not found"));
+    var source =
+        tx.commands().find(join.childThreadId(), join.sourceCommandSequence()).orElseThrow();
+    if (!(source.payload() instanceof UserMessageCommandPayload message)
+        || message.identity() == null
+        || !actorId.equals(message.identity().actorId())) {
+      throw DomainException.notFound("job", "Job not found");
+    }
+    var child = tx.threads().find(join.childThreadId()).orElseThrow();
+    if (join.matched() || child.executionControl().isStopped()) {
+      return;
+    }
+    var parent = tx.threads().find(parentThreadId).orElseThrow();
+    TurnAdmission.requireActor(tx, parent, turnId, actorId, driverRegistry);
+    UUID stopId = tx.nextId();
+    var tree = StopTreeCollector.collect(tx, child, stopId);
+    var locked = lockSessionsAndThreads(tx, tree);
+    var command = new StopCommand(child.id(), stopId, locked.get(child.id()).version());
+    var candidates = requireUnusedStopIdentities(tx, tree, locked);
+    var contexts = lockStopRows(tx, candidates);
+    var commit =
+        converge(tx, command, locked.get(child.id()), contexts, null, TurnEndReason.USER_STOP);
+    store.afterCommit(() -> afterCommit.accept(commit));
+  }
+
+  void cancelJob(
+      UUID threadId, String jobId, UUID actorId, UUID turnId, Consumer<Commit> afterCommit) {
+    store.transaction(
+        tx -> {
+          ThreadTreeLocks.lockForThread(tx, threadId);
+          UUID invocation = null;
+          try {
+            invocation = UUID.fromString(jobId);
+          } catch (IllegalArgumentException nativeId) {
+            /* Native IDs are opaque. */
+          }
+          if (invocation != null && tx.joins().find(invocation).isPresent()) {
+            cancelJoinJob(tx, threadId, invocation, actorId, turnId, afterCommit);
+          } else {
+            cancelNativeJob(tx, threadId, jobId, actorId, turnId);
+          }
+          return null;
+        });
+  }
+
+  private void cancelNativeJob(
+      HarnessStore.Transaction tx, UUID threadId, String jobId, UUID actorId, UUID turnId) {
+    ThreadTreeLocks.lockForThread(tx, threadId);
+    var thread =
+        tx.threads()
+            .lock(threadId)
+            .orElseThrow(() -> DomainException.notFound("job", "Job not found"));
+    var driver = driverRegistry.of(tx.entries().loadCurrent(thread.headEntryId()).baseSettings());
+    if (driver.liveExecution(DriverCommits.storageOf(tx, driver.id()), thread).isEmpty()) {
+      throw DomainException.notFound("job", "Job not found");
+    }
+    TurnAdmission.requireActor(tx, thread, turnId, actorId, driverRegistry);
+    var request = driver.cancelJob(thread, jobId, DriverCommits.of(tx, driver.id(), threadId));
+    if (request == null) {
+      throw DomainException.notFound("job", "Job not found");
+    }
+    tx.work().request(request.target(), request.requiredEnvironmentId());
   }
 
   void stopRoot(UUID rootThreadId, Consumer<Commit> afterCommit) {

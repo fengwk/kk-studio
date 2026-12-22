@@ -4,6 +4,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability.DisabledReason;
@@ -78,8 +79,43 @@ public final class LocalAgentDriver implements AgentDriver {
             turn -> {
               var view = LocalStepView.from(checkpoint(JSON.readTree(turn.journal())));
               return new DriverExecution(
-                  turn.id(), turn.startEntryId(), view.waiting(), view.jobs());
+                  turn.id(),
+                  turn.startEntryId(),
+                  view.waiting(),
+                  LocalStepView.jobs(
+                      checkpoint(JSON.readTree(turn.journal())), JSON.readTree(turn.journal())));
             });
+  }
+
+  @Override
+  public DriverWorkRequest cancelJob(ThreadState thread, String jobId, DriverCommit commit) {
+    var local = commit.privateStorage(LocalTurnStore.class);
+    var candidate = local.openTurns(thread.id()).stream().findFirst().orElse(null);
+    if (candidate == null || thread.executionControl().isStopped()) {
+      return null;
+    }
+    var turn = local.lock(candidate.id()).orElseThrow();
+    var journal = (ObjectNode) JSON.readTree(turn.journal());
+    var job =
+        LocalStepView.from(checkpoint(journal)).jobs().stream()
+            .filter(j -> j.jobId().equals(jobId))
+            .findFirst()
+            .orElse(null);
+    if (job == null || journal.path("stop").asBoolean(false)) {
+      return null;
+    }
+    var stops = journal.withObjectProperty("jobStops");
+    if (!stops.has(jobId)) {
+      if (!journal.path("sessionCapabilities").path("stopJob").asBoolean(false)
+          || !job.stoppable()) {
+        throw DomainException.conflict(
+            "JOB_STOP_UNSUPPORTED", "This runtime cannot stop the selected Job");
+      }
+      stops.put(jobId, "PENDING");
+      local.journal(turn.id(), journal.toString());
+    }
+    return new DriverWorkRequest(
+        new WorkTarget(LocalTurnWorker.TYPE, turn.id()), EnvironmentId.of(turn.environmentId()));
   }
 
   public LocalAgentDriver(LocalTurnWorker worker) {
@@ -547,6 +583,8 @@ public final class LocalAgentDriver implements AgentDriver {
               stopRequestId,
               reason);
       journal.put("checkpoint", projection.checkpoint().toJson());
+      journal.remove("jobStops");
+      journal.remove("jobStopAttempts");
       journal.put("waiting", false);
       journal.put("stop", true);
       journal.remove("question");

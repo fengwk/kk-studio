@@ -108,6 +108,20 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork> {
         !launch.epoch().isEmpty() && launch.epoch().equals(snapshot.epoch());
     boolean uncertainControl = false;
 
+    if (!launch.abort() && sameCommittedEpoch && snapshot.live()) {
+      var jobStop = journal.reserveJobStop(claim, route);
+      if (jobStop != null) {
+        Snapshot reply =
+            connection.exchange(
+                turnId,
+                jobStop.requestId(),
+                executionId,
+                new LocalTurnGateway.StopJob(jobStop.jobId(), false));
+        journal.recordJobStop(claim, route, jobStop, reply);
+        recheck.progressed = true;
+      }
+    }
+
     if (!launch.abort() && sameCommittedEpoch) {
       var steer = journal.reserveSteer(claim, route, snapshot);
       if (steer != null) {
@@ -238,6 +252,8 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork> {
 
   public record Answer(UUID requestId, String questionId, String answerJson, boolean offered) {}
 
+  public record JobStop(String jobId, String requestId) {}
+
   public record Steer(long sequence, String requestId, Input input, boolean offered) {}
 
   /** Write operations are lease-fenced; host I/O never runs in a database transaction. */
@@ -251,6 +267,12 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork> {
     boolean observe(ClaimedWork claim, Route route, Snapshot snapshot);
 
     boolean recordAnswer(ClaimedWork claim, Route route, Answer answer, Snapshot reply);
+
+    default JobStop reserveJobStop(ClaimedWork claim, Route route) {
+      return null;
+    }
+
+    default void recordJobStop(ClaimedWork claim, Route route, JobStop stop, Snapshot reply) {}
 
     Steer reserveSteer(ClaimedWork claim, Route route, Snapshot snapshot);
 

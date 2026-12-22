@@ -66,6 +66,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /** Owns the short, fenced database transactions between LocalTurnWorker and the host journal. */
 @Slf4j
@@ -390,6 +391,76 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           }
           return changed;
         });
+  }
+
+  @Override
+  public LocalTurnWorker.JobStop reserveJobStop(ClaimedWork claim, Route route) {
+    return commit(
+        claim,
+        route,
+        work -> {
+          if (work.stopped() || work.checkpoint().ended()) {
+            return null;
+          }
+          var stops = work.data.withObjectProperty("jobStops");
+          for (String job : stops.propertyNames()) {
+            if ("PENDING".equals(stops.path(job).asString())) {
+              // Commit uncertainty before host I/O: a crashed sender must never repeat a side
+              // effect.
+              stops.put(job, "UNKNOWN");
+              var attempts = work.data.withObjectProperty("jobStopAttempts");
+              int attempt = attempts.path(job).asInt(0) + 1;
+              attempts.put(job, attempt);
+              work.save();
+              String request =
+                  UUID.nameUUIDFromBytes(
+                          (work.turn.id() + ":job-stop:" + job + ":" + attempt)
+                              .getBytes(StandardCharsets.UTF_8))
+                      .toString();
+              return new LocalTurnWorker.JobStop(job, request);
+            }
+          }
+          return null;
+        },
+        true,
+        true);
+  }
+
+  @Override
+  public void recordJobStop(
+      ClaimedWork claim, Route route, LocalTurnWorker.JobStop stop, Snapshot reply) {
+    commit(
+        claim,
+        route,
+        work -> {
+          if (work.stopped() || work.checkpoint().ended()) {
+            return false;
+          }
+          var stops = work.data.withObjectProperty("jobStops");
+          if (!stops.has(stop.jobId())) {
+            return false;
+          }
+          var receipt =
+              reply.receipt().isEmpty()
+                  ? null
+                  : HarnessJson.STRICT_DECIMAL.readTree(reply.receipt());
+          String kind = receipt == null ? "" : receipt.path("kind").asString();
+          boolean rejected =
+              "rejected".equals(kind)
+                  || "unsupported".equals(kind)
+                  || "UNSUPPORTED_CAPABILITY".equals(reply.error())
+                  || "NOT_FOUND".equals(reply.error())
+                  || "NOT_ACTIVE".equals(reply.error());
+          if (rejected) {
+            stops.remove(stop.jobId());
+          } else {
+            stops.put(stop.jobId(), "accepted".equals(kind) ? "SENT" : "UNKNOWN");
+          }
+          work.save();
+          return true;
+        },
+        true,
+        true);
   }
 
   @Override
@@ -938,9 +1009,23 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
         thread = result.thread();
         turn = local.find(turn.id()).orElseThrow();
       }
+      var liveIds =
+          projection.checkpoint().liveJobs().stream()
+              .map(job -> job.jobId())
+              .collect(Collectors.toSet());
+      if (data.has("jobStops")) {
+        var stops = (ObjectNode) data.path("jobStops");
+        for (String job : new ArrayList<>(stops.propertyNames())) {
+          if (!liveIds.contains(job)) {
+            stops.remove(job);
+          }
+        }
+      }
       data.put("checkpoint", projection.checkpoint().toJson());
       data.put("waiting", projection.checkpoint().waiting());
       if (projection.checkpoint().ended()) {
+        data.remove("jobStops");
+        data.remove("jobStopAttempts");
         answers().closeQuestion();
       }
     }
