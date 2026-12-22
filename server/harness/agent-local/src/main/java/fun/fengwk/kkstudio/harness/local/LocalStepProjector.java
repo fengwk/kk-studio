@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -238,7 +239,7 @@ public final class LocalStepProjector {
                     false,
                     false,
                     LocalStepAction.StepOutcome.FAILED,
-                    handled ? "LOCAL_INPUT_HANDLED" : ending.code(),
+                    handled ? "LOCAL_INPUT_HANDLED" : historyErrorCode(ending.code()),
                     message));
             state.closed = number;
           }
@@ -580,6 +581,14 @@ public final class LocalStepProjector {
               : new ThinkingMessageContent(text.toString()));
     }
     text.setLength(0);
+  }
+
+  private static String historyErrorCode(String code) {
+    if (code == null) {
+      return "LOCAL_TURN_FAILED";
+    }
+    String normalized = code.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9_]", "_");
+    return normalized.matches("[A-Z][A-Z0-9_]*") ? normalized : "LOCAL_" + normalized;
   }
 
   private static LocalStepProtocol.ProtocolException protocol(String message) {
