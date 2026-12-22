@@ -87,12 +87,12 @@ function formatKnownToolDetail(
       ])
     }
     case 'find': {
-      const glob = stringField(values.pattern)
+      const pattern = stringField(values.pattern)
       const path = stringField(values.path)
-      if (!glob || !path) {
+      if (!pattern || !path) {
         return null
       }
-      return withOptions(`${glob} in ${path}`, [
+      return withOptions(`${pattern} in ${path}`, [
         ['limit', values.limit],
         ['timeout_seconds', values.timeout_seconds],
       ])

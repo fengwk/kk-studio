@@ -59,13 +59,17 @@ Java 与 Go 跨语言 Noise Mux 及 IDE 互通测试（需 JDK 21）：
 )
 ```
 
-## 参考文档
-
-- [Mux](../mux.md)：双向多路复用线协议、Noise IK 加密与三层流控规则
-
 ## read 文本窗口
 
 `fs.read` 内部能力只收绝对路径；Server 先按工作目录解析模型提供的相对路径。文本默认 200 行、最多 2000 行，正文最多 51200 个 UTF-8 字节，不计行号、元数据和行分隔符，不拆码点。长行通过 `column_offset` 续读；截断原因是 `line_limit` 或 `byte_limit`，尾部 `Next: offset=N`（必要时含 `column_offset=M`）给出精确参数。目录续读同样使用 `Next: offset=N`。
+
+## 文件检索参数与完整性
+
+`fs.grep` 的内容模式为 `pattern`，文件过滤为 `include`；`fs.find-files` 的文件模式为 `pattern`，不接受旧参数名。文件模式匹配规则不变。目录搜索未检查的文件与无法读取的目录在结果末尾 `Not searched` 按原因计数，各列最多 10 个路径，二进制仅给数量。达到 `limit` 提示结果截断，可缩小范围或提高上限；超时保留已收集结果并标记不完整。
+
+## 参考文档
+
+- [Mux](../mux.md)：双向多路复用线协议、Noise IK 加密与三层流控规则
 
 ---
 

@@ -266,7 +266,7 @@ func TestGrepGlobWithSubdirectory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	result := invokeCoding(t, Provider{}, "fs.grep", map[string]any{"path": root, "pattern": "needle", "literal": true, "glob": "sub/*.ts"}, nil)
+	result := invokeCoding(t, Provider{}, "fs.grep", map[string]any{"path": root, "pattern": "needle", "literal": true, "include": "sub/*.ts"}, nil)
 	if result.Error || result.Contents[0].Text != "sub/keep.ts:1:needle" {
 		t.Fatalf("result=%#v", result)
 	}
