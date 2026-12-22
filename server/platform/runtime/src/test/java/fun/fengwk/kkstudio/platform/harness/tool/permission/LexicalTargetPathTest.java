@@ -6,6 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionPathPattern;
 
@@ -14,6 +17,42 @@ import fun.fengwk.kkstudio.platform.settings.permission.PermissionPathPattern;
  * 且不越出 root；坐标交给 path pattern 匹配器时，锚定 pattern 与 basename/directory pattern 的命中范围必须确定。
  */
 class LexicalTargetPathTest {
+
+  // pi-base docs/tools/read.zh-CN.md: relative paths resolve against workdir.
+  @ParameterizedTest
+  @CsvSource({
+    "/srv/repo,src/a.txt,/srv/repo/src/a.txt",
+    "/srv/repo,../secret,/srv/secret",
+    "/srv/repo,a/../../secret,/srv/secret",
+    "/srv/repo,../../../../secret,/secret",
+    "/srv/repo,/tmp/a/../b,/tmp/b",
+    "C:/repo,src\\a.txt,C:/repo/src/a.txt",
+    "c:\\repo,../secret,C:/secret",
+    "C:/repo,..\\..\\..\\secret,C:/secret",
+    "//host/share/repo,..\\secret,//host/share/secret",
+    "//host/share/repo,../../../secret,//host/share/secret",
+    "/srv/repo,resource://files/id,resource://files/id",
+    "/srv/repo,jdt://contents/id,jdt://contents/id",
+    "/srv/repo,file:///tmp/a.class,file:///tmp/a.class",
+    "/srv/repo,a\\b,/srv/repo/a\\b"
+  })
+  void resolvesAgainstFrozenDirectory(String base, String path, String expected) {
+    assertEquals(expected, LexicalTargetPath.resolve(base, path));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"C:foo", "C:", "\\foo", ""})
+  void rejectsAmbiguousOrEmptyPaths(String path) {
+    assertThrows(IllegalArgumentException.class, () -> LexicalTargetPath.resolve("C:/repo", path));
+  }
+
+  @Test
+  void rejectsInvalidBasesAndNul() {
+    assertThrows(IllegalArgumentException.class, () -> LexicalTargetPath.resolve("repo", "a"));
+    assertThrows(IllegalArgumentException.class, () -> LexicalTargetPath.resolve(null, "a"));
+    assertThrows(IllegalArgumentException.class, () -> LexicalTargetPath.resolve("/repo", "a\0b"));
+    assertThrows(IllegalArgumentException.class, () -> LexicalTargetPath.resolve("/repo", null));
+  }
 
   @Test
   void detectsSupportedAbsoluteFormsOnly() {
