@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation } from 'react-router'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useAccount } from '@/features/account/account-context'
+import { isAcceptingExecutionInput, isExecutionConverged } from '@/shared/lib/thread-execution-status'
 import { DaemonUpgradeButton } from '@/features/environment/DaemonUpgradeButton'
 import { SystemContextProvider } from '@/features/thread/runtime/system-context-provider'
 import { formatModelLabel } from '@/features/catalog'
@@ -218,9 +219,9 @@ function RootPane({
   const thread = projection.thread
   const driver = localRuntimeCapabilities ? 'local' : thread?.branchSettings.execution.driver
   const stopInProgress = controller.stopBlocksInput
-  const canAppend = Boolean(activeTurnId) && thread?.status !== 'EXIT_PENDING'
+  const canAppend = Boolean(activeTurnId) && isAcceptingExecutionInput(thread?.status)
     && thread?.executionControl !== 'STOPPED' && !stopInProgress
-  const canStart = thread?.status === 'IDLE' && !activeTurnId && !stopInProgress
+  const canStart = isExecutionConverged(thread?.status) && !activeTurnId && !stopInProgress
   const canPickAgent = canStart && !composerDisabled && settings.agentOptions.length > 0
   const noAgentsAvailable = settings.agentOptionsLoaded && settings.agentOptions.length === 0
   const agentLabel = (activeTurnId ? thread?.branchSettings.agentName : draft?.agentName)
@@ -379,7 +380,7 @@ function RootPane({
               }}
               controls={<RootThreadControlArea rootThreadId={threadId} messages={timeline.messages} queuedMessages={timeline.queuedMessages}
                 hidden={debug || covered}
-                interactionsEnabled={!stopInProgress && thread?.executionControl !== 'STOPPED' && thread?.status !== 'EXIT_PENDING'}
+                interactionsEnabled={!stopInProgress && thread?.executionControl !== 'STOPPED' && isAcceptingExecutionInput(thread?.status)}
                 localInteractionsOnly={driver === 'local'}
                 nativeQuestionTurnId={canAppend && localRuntimeCapabilities?.answer === true ? activeTurnId ?? undefined : undefined}
                 notice={<>

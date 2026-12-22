@@ -1494,6 +1494,19 @@ describe('useAgentThreadController', () => {
     expect(result.current.actionError).toBeNull()
   })
 
+  it('targets the active execution while WAITING and disallows compaction', async () => {
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshotOf(
+      threadFixture({ status: 'WAITING' }), { activeTurnId: 'waiting-turn' },
+    ))
+    const { result } = renderHook(() => useTestController(THREAD_ID), { wrapper })
+    await waitFor(() => expect(result.current.disabled).toBe(false))
+    await act(async () => { await result.current.compactThread() })
+    expect(harnessService.compactThread).not.toHaveBeenCalled()
+    await act(async () => { await result.current.stopThread() })
+    expect(harnessService.stopThread).toHaveBeenCalledWith(THREAD_ID,
+      expect.objectContaining({ turnId: 'waiting-turn' }))
+  })
+
   it('keeps stopPending in accepted phase until the authoritative snapshot catches up', async () => {
     const runningThread = threadFixture({ version: '4', status: 'RUNNING', executionControl: 'RUNNABLE' })
     const acceptedThread = threadFixture({
