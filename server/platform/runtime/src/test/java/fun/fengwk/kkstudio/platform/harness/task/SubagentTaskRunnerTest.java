@@ -111,7 +111,7 @@ class SubagentTaskRunnerTest {
 
   private static SubagentTaskAcceptance acceptAsync(
       SubagentTaskRunner runner, SubagentTaskRequest request) {
-    return runner.accept(request, ignored -> {});
+    return runner.accept(request);
   }
 
   @SuppressWarnings("unchecked")
@@ -271,7 +271,14 @@ class SubagentTaskRunnerTest {
 
   private SubagentTaskRequest request(Integer maxTurns, UUID resumeThreadId) {
     return new SubagentTaskRequest(
-        invocationId, parentThreadId, "do the work", AGENT, maxTurns, resumeThreadId);
+        invocationId,
+        parentThreadId,
+        "do the work",
+        AGENT,
+        maxTurns,
+        resumeThreadId,
+        "Review task",
+        "call-1");
   }
 
   @Test
@@ -284,7 +291,7 @@ class SubagentTaskRunnerTest {
     when(runtime.spawn(any(), any())).thenReturn(accepted);
     when(runtime.findJoin(invocationId)).thenReturn(Optional.empty());
 
-    SubagentTaskAcceptance result = runner(config()).accept(request(null, null), ignored -> {});
+    SubagentTaskAcceptance result = runner(config()).accept(request(null, null));
 
     ArgumentCaptor<TurnIdentity> parentIdentity = ArgumentCaptor.forClass(TurnIdentity.class);
     ArgumentCaptor<TurnPreparation.Target> target =
@@ -304,7 +311,7 @@ class SubagentTaskRunnerTest {
     verify(runtime, never()).projectJoinReceipt(invocationId);
     ArgumentCaptor<SpawnRequest> spawn = ArgumentCaptor.forClass(SpawnRequest.class);
     verify(runtime).spawn(spawn.capture(), any());
-    assertEquals(JoinDelivery.SETTLE_TOOL_RESULT, spawn.getValue().delivery());
+    assertEquals(JoinDelivery.NOTIFY_PARENT, spawn.getValue().delivery());
     assertEquals(parentHeadEntryId, spawn.getValue().expectedParentHeadEntryId());
   }
 
@@ -337,7 +344,7 @@ class SubagentTaskRunnerTest {
     assertEquals(target, accepted1.settings());
     // 模型 task 的同步 tool_result 由父 TOOL Work 交付。
     assertEquals(ThreadKind.SUBAGENT, accepted1.kind());
-    assertEquals(JoinDelivery.SETTLE_TOOL_RESULT, accepted1.delivery());
+    assertEquals(JoinDelivery.NOTIFY_PARENT, accepted1.delivery());
     assertEquals(invocationId, accepted1.ticketId());
     // 源 prompt 与票据同一批命令：恰好一条可信调用方 CUSTOM_MESSAGE。
     assertEquals(1, accepted1.commands().size());
@@ -438,15 +445,55 @@ class SubagentTaskRunnerTest {
     List<SubagentTaskRequest> otherDelegations =
         List.of(
             // 另一个父 Thread 想复用同一 invocation。
-            new SubagentTaskRequest(invocationId, UUID.randomUUID(), "do the work", AGENT, 7, null),
+            new SubagentTaskRequest(
+                invocationId,
+                UUID.randomUUID(),
+                "do the work",
+                AGENT,
+                7,
+                null,
+                "Review task",
+                "call-1"),
             // 不同 prompt / agent / max_turns 都不是同一次委派。
-            new SubagentTaskRequest(invocationId, parentThreadId, "different", AGENT, 7, null),
-            new SubagentTaskRequest(invocationId, parentThreadId, "do the work", "beta", 7, null),
-            new SubagentTaskRequest(invocationId, parentThreadId, "do the work", AGENT, 9, null),
-            new SubagentTaskRequest(invocationId, parentThreadId, "do the work", AGENT, null, null),
+            new SubagentTaskRequest(
+                invocationId, parentThreadId, "different", AGENT, 7, null, "Review task", "call-1"),
+            new SubagentTaskRequest(
+                invocationId,
+                parentThreadId,
+                "do the work",
+                "beta",
+                7,
+                null,
+                "Review task",
+                "call-1"),
+            new SubagentTaskRequest(
+                invocationId,
+                parentThreadId,
+                "do the work",
+                AGENT,
+                9,
+                null,
+                "Review task",
+                "call-1"),
+            new SubagentTaskRequest(
+                invocationId,
+                parentThreadId,
+                "do the work",
+                AGENT,
+                null,
+                null,
+                "Review task",
+                "call-1"),
             // 目标是继续另一条子 Thread。
             new SubagentTaskRequest(
-                invocationId, parentThreadId, "do the work", AGENT, 7, UUID.randomUUID()));
+                invocationId,
+                parentThreadId,
+                "do the work",
+                AGENT,
+                7,
+                UUID.randomUUID(),
+                "Review task",
+                "call-1"));
 
     for (SubagentTaskRequest other : otherDelegations) {
       SubagentTaskRejectedException rejected =
@@ -553,7 +600,14 @@ class SubagentTaskRunnerTest {
             Optional.of(join(parentThreadId, childThreadId, original.requestHash(), AGENT, 10)));
     SubagentTaskRequest changedAgent =
         new SubagentTaskRequest(
-            invocationId, parentThreadId, "do the work", "beta", null, childThreadId);
+            invocationId,
+            parentThreadId,
+            "do the work",
+            "beta",
+            null,
+            childThreadId,
+            "Review task",
+            "call-1");
 
     SubagentTaskRejectedException rejected =
         assertThrows(
@@ -1000,10 +1054,10 @@ class SubagentTaskRunnerTest {
         null,
         NOW,
         NOW,
-        JoinDelivery.SETTLE_TOOL_RESULT,
+        JoinDelivery.NOTIFY_PARENT,
         null,
-        "Agent task",
-        null);
+        "Review task",
+        "call-1");
   }
 
   private static ThreadSnapshot child(UUID childThreadId, UUID parentThreadId, long nextSequence) {

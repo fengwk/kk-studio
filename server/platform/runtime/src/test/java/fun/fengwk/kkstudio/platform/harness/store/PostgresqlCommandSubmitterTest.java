@@ -491,7 +491,9 @@ class PostgresqlCommandSubmitterTest {
             JoinDelivery.NOTIFY_PARENT,
             SpawnRequest.Budget.unlimited(),
             UUID.randomUUID(),
-            "b".repeat(64)),
+            "b".repeat(64),
+            "Agent execution",
+            null),
         AcceptancePreflight.IDENTITY);
     // 持有子 Work 的租约但不运行它；随后唤醒的父 Work 可以确定性地立即执行。
     var held =

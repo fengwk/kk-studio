@@ -107,6 +107,7 @@ final class PostgresqlCommandStore implements CommandStore {
               from harness_thread_command
               where thread_id = ? and sequence > ?
                 and kind = 'NOTIFICATION' and applied_entry_id is not null
+                and payload #>> '{job,status}' is distinct from 'CANCELLED'
             )
             """,
             Boolean.class,

@@ -108,7 +108,8 @@ final class InMemoryCommandStore implements CommandStore {
                 command.threadId().equals(threadId)
                     && command.sequence() > afterSequence
                     && command.state() == ThreadCommandState.APPLIED
-                    && command.type().isNotification());
+                    && command.payload() instanceof NotificationCommandPayload notification
+                    && notification.wakesModel());
   }
 
   @Override

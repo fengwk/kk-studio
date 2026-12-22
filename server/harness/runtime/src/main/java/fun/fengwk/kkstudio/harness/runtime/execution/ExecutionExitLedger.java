@@ -346,7 +346,7 @@ public final class ExecutionExitLedger {
    * 普通终态已经物化、只因未确认执行挡住 Join 时，在最后一次确认的同一事务内补结算。边界只取本 Thread 当前路径上属于自己的最近终态，允许其后追加
    * SETTINGS/NOTIFICATION 等尾部控制 Entry；不借用其它 Thread 的历史。
    */
-  private static boolean settleClosedTurn(
+  public static boolean settleClosedTurn(
       HarnessStore.Transaction tx, ThreadState thread, DriverRegistry drivers) {
     if (tx.joins().loadIncomplete(thread.id()).isEmpty()) {
       return false;

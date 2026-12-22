@@ -37,7 +37,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -77,16 +76,8 @@ public class SubagentTaskRunner implements SubagentRunner {
   }
 
   @Override
-  public SubagentTaskAcceptance accept(
-      SubagentTaskRequest request, Consumer<SubagentTaskAcceptance> accepted) {
+  public SubagentTaskAcceptance accept(SubagentTaskRequest request) {
     Objects.requireNonNull(request, "request");
-    Objects.requireNonNull(accepted, "accepted");
-    SubagentTaskAcceptance child = accept(request);
-    accepted.accept(child);
-    return child;
-  }
-
-  private SubagentTaskAcceptance accept(SubagentTaskRequest request) {
     HarnessRuntime runtime = requireRuntime();
     UUID childThreadId = request.childThreadId();
     String requestHash = request.requestHash();
@@ -208,12 +199,14 @@ public class SubagentTaskRunner implements SubagentRunner {
     if (existing == null) {
       return null;
     }
-    JoinDelivery expectedDelivery = JoinDelivery.SETTLE_TOOL_RESULT;
+    JoinDelivery expectedDelivery = JoinDelivery.NOTIFY_PARENT;
     if (!Objects.equals(existing.parentThreadId(), request.parentThreadId())
         || existing.delivery() != expectedDelivery
         || !existing.childThreadId().equals(childThreadId)
         || !existing.requestHash().equals(requestHash)
         || !existing.agent().equals(request.subagentType())
+        || !existing.title().equals(request.title())
+        || !Objects.equals(existing.toolCallId(), request.toolCallId())
         || (request.maxTurns() != null && !request.maxTurns().equals(existing.maxTurns()))) {
       throw reject("subagent task invocation was already accepted for a different delegation");
     }
@@ -262,9 +255,11 @@ public class SubagentTaskRunner implements SubagentRunner {
           parent.headEntryId(),
           null,
           false,
-          false,
+          true,
           budget,
-          requestHash);
+          requestHash,
+          request.title(),
+          request.toolCallId());
     }
     Objects.requireNonNull(child, "continuation snapshot");
     List<ThreadCommandPayload> payloads =
@@ -288,9 +283,11 @@ public class SubagentTaskRunner implements SubagentRunner {
         new SpawnRequest.Continuation(
             child.thread().headEntryId(), child.thread().nextCommandSequence()),
         false,
-        false,
+        true,
         budget,
-        requestHash);
+        requestHash,
+        request.title(),
+        request.toolCallId());
   }
 
   private static AcceptancePreflight freeze(

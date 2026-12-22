@@ -188,6 +188,8 @@ public final class SpawnTestSupport {
             ticket.maxConcurrentChildren(),
             ticket.maxConcurrentThreads()),
         ticket.invocationId(),
-        ticket.requestHash());
+        ticket.requestHash(),
+        "Agent execution",
+        null);
   }
 }

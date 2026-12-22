@@ -18,22 +18,32 @@ class SubagentTaskRequestTest {
   void rejectsInvalidDelegationFacts() {
     assertThrows(
         NullPointerException.class,
-        () -> new SubagentTaskRequest(null, PARENT, "task", "coder", null, null));
+        () ->
+            new SubagentTaskRequest(
+                null, PARENT, "task", "coder", null, null, "Review task", "call-1"));
     assertThrows(
         NullPointerException.class,
-        () -> new SubagentTaskRequest(INVOCATION, null, "task", "coder", null, null));
+        () ->
+            new SubagentTaskRequest(
+                INVOCATION, null, "task", "coder", null, null, "Review task", "call-1"));
     for (String blank : new String[] {null, "", " \n"}) {
       assertThrows(
           IllegalArgumentException.class,
-          () -> new SubagentTaskRequest(INVOCATION, PARENT, blank, "coder", null, null));
+          () ->
+              new SubagentTaskRequest(
+                  INVOCATION, PARENT, blank, "coder", null, null, "Review task", "call-1"));
       assertThrows(
           IllegalArgumentException.class,
-          () -> new SubagentTaskRequest(INVOCATION, PARENT, "task", blank, null, null));
+          () ->
+              new SubagentTaskRequest(
+                  INVOCATION, PARENT, "task", blank, null, null, "Review task", "call-1"));
     }
     for (int budget : new int[] {0, -1}) {
       assertThrows(
           IllegalArgumentException.class,
-          () -> new SubagentTaskRequest(INVOCATION, PARENT, "task", "coder", budget, null));
+          () ->
+              new SubagentTaskRequest(
+                  INVOCATION, PARENT, "task", "coder", budget, null, "Review task", "call-1"));
     }
   }
 
@@ -41,13 +51,15 @@ class SubagentTaskRequestTest {
   @Test
   void preservesExplicitFactsAndOptionalDefaults() {
     SubagentTaskRequest fresh =
-        new SubagentTaskRequest(INVOCATION, PARENT, " task\n", "coder", null, null);
+        new SubagentTaskRequest(
+            INVOCATION, PARENT, " task\n", "coder", null, null, "Review task", "call-1");
     assertEquals(" task\n", fresh.prompt());
     assertNull(fresh.maxTurns());
     assertNull(fresh.resumeThreadId());
     UUID child = new UUID(0, 3);
     SubagentTaskRequest resumed =
-        new SubagentTaskRequest(INVOCATION, PARENT, "continue", "helper", 1, child);
+        new SubagentTaskRequest(
+            INVOCATION, PARENT, "continue", "helper", 1, child, "Review task", "call-1");
     assertEquals(child, resumed.resumeThreadId());
     assertEquals(1, resumed.maxTurns());
   }

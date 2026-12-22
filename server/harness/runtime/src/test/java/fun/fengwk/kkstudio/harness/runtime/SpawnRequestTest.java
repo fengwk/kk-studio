@@ -152,7 +152,9 @@ class SpawnRequestTest {
             SpawnRequest.Budget.unlimited(),
             TICKET,
             HASH,
-            new SpawnRequest.SameSessionBranch(HEAD));
+            new SpawnRequest.SameSessionBranch(HEAD),
+            "Agent execution",
+            null);
 
     assertEquals(HEAD, request.sameSessionBranch().startEntryId());
     assertEquals(SESSION, request.sessionId());
@@ -176,7 +178,9 @@ class SpawnRequestTest {
                 SpawnRequest.Budget.unlimited(),
                 TICKET,
                 HASH,
-                new SpawnRequest.SameSessionBranch(HEAD)));
+                new SpawnRequest.SameSessionBranch(HEAD),
+                "Agent execution",
+                null));
   }
 
   @Test
@@ -558,7 +562,9 @@ class SpawnRequestTest {
         delivery,
         budget,
         TICKET,
-        requestHash);
+        requestHash,
+        "Agent execution",
+        null);
   }
 
   private static NewThreadCommand command(long key, String text) {

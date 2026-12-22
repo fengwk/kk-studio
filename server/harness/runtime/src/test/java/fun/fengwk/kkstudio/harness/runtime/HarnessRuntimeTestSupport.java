@@ -820,7 +820,9 @@ public final class HarnessRuntimeTestSupport {
   }
 
   private static String toolArguments(String toolName) {
-    return "task".equals(toolName) ? "{\"subagent_type\":\"agent\",\"prompt\":\"task\"}" : "{}";
+    return "task".equals(toolName)
+        ? "{\"title\":\"Review task\",\"subagent_type\":\"agent\",\"prompt\":\"task\"}"
+        : "{}";
   }
 
   static Entry turnEndEntry(

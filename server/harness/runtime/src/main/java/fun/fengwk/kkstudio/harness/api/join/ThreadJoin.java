@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.api.join;
 
 import fun.fengwk.kkstudio.common.hash.Sha256;
+import fun.fengwk.kkstudio.harness.api.job.JobTitles;
 
 import java.time.Instant;
 import java.util.Objects;
@@ -37,11 +38,7 @@ public record ThreadJoin(
     String toolCallId) {
 
   public ThreadJoin {
-    Objects.requireNonNull(title, "title");
-    title = title.replaceAll("(?U)\\s+", " ").strip();
-    if (title.isEmpty() || title.length() > 200) {
-      throw new IllegalArgumentException("title must contain 1 to 200 characters");
-    }
+    title = JobTitles.normalize(title);
     if (toolCallId != null && (toolCallId.isBlank() || toolCallId.length() > 256)) {
       throw new IllegalArgumentException("toolCallId must contain 1 to 256 characters");
     }

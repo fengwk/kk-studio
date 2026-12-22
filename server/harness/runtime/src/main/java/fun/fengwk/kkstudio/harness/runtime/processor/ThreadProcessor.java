@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.runtime.processor;
 import lombok.extern.slf4j.Slf4j;
 
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
@@ -16,6 +17,7 @@ import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -29,6 +31,7 @@ import fun.fengwk.kkstudio.harness.runtime.ThreadInputDemand;
 import fun.fengwk.kkstudio.harness.runtime.ThreadLifecycleCoordinator;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionHistory;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContext;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContextProbe;
 import fun.fengwk.kkstudio.harness.runtime.thread.command.CommandHarvestReducer;
@@ -240,6 +243,12 @@ public final class ThreadProcessor {
     if (path.openTurnStart().isEmpty() && applyPendingSettings(tx, claim, thread, path, now)) {
       return;
     }
+    if (openTurn.isEmpty()
+        && !thread.executionControl().isStopped()
+        && !ThreadInputDemand.hasInputDemand(tx, thread)
+        && applyPassiveNotifications(tx, claim, thread, path, now)) {
+      return;
+    }
     // STOPPED 是持久的执行控制：停止后只固化通知，绝不自动启动模型；只有显式新人工/可信输入在 accept 阶段恢复
     // RUNNABLE 后才会再次进入这里。残留 claim 在这里完成 fencing，不产生任何 durable mutation。
     if (thread.executionControl().isStopped()) {
@@ -254,7 +263,8 @@ public final class ThreadProcessor {
       case ThreadContext.GenerationTerminalPending pending -> {
         // 锁序 Thread -> Commands -> Driver：判断 pre-existing queued message 必须在 lock Driver 前加载。
         boolean hasQueuedMessage =
-            ThreadInputDemand.hasQueuedDemand(tx.commands().loadQueued(thread.id()));
+            tx.commands().loadQueued(thread.id()).stream()
+                .anyMatch(command -> command.type().isMessage() || command.type().isNotification());
         LockedDriverState driverState =
             driver.lockState(DriverCommits.storageOf(tx, driver.id()), thread, currentState);
         GenerationProjection projection = driverState.projection();
@@ -327,6 +337,7 @@ public final class ThreadProcessor {
           planStep(tx, claim, thread, path, TurnStartReason.INPUT, now);
           return;
         }
+        ExecutionExitLedger.settleClosedTurn(tx, thread, driverRegistry);
         WorkClaims.complete(tx, claim);
       }
     }
@@ -386,6 +397,61 @@ public final class ThreadProcessor {
     if (!thread.executionControl().isStopped()) {
       tx.work().request(new WorkTarget(WorkTargetType.THREAD, thread.id()));
     }
+    tx.work().complete(claim);
+    return true;
+  }
+
+  /** Record non-waking receipts only at a closed-step boundary, without starting a model. */
+  private boolean applyPassiveNotifications(
+      HarnessStore.Transaction tx,
+      ClaimedWork claim,
+      ThreadState thread,
+      EntryPath path,
+      Instant now) {
+    AgentDriver driver = driverRegistry.of(path.baseSettings());
+    if (!driver.allowsQueuedInputHarvest(DriverCommits.storageOf(tx, driver.id()), thread, path)) {
+      return false;
+    }
+    List<ThreadCommand> receipts =
+        tx.commands().loadQueued(thread.id()).stream()
+            .filter(
+                command ->
+                    command.payload() instanceof NotificationCommandPayload notification
+                        && !notification.wakesModel())
+            .toList();
+    if (receipts.isEmpty()) {
+      return false;
+    }
+    UUID head = thread.headEntryId();
+    List<ThreadCommand> applied = new ArrayList<>();
+    for (ThreadCommand command : receipts) {
+      var notification = (NotificationCommandPayload) command.payload();
+      UUID entryId = tx.nextId();
+      tx.entries()
+          .insert(
+              new Entry(
+                  entryId,
+                  thread.sessionId(),
+                  head,
+                  new NotificationPayload(
+                      notification.notificationId(),
+                      notification.kind(),
+                      notification.sourceThreadId(),
+                      notification.message(),
+                      notification.job()),
+                  now));
+      applied.add(command.markApplied(entryId));
+      head = entryId;
+    }
+    tx.commands().update(applied);
+    ThreadState advanced =
+        thread.advanceHeadAndInputThroughSequence(head, receipts.getLast().sequence(), now);
+    tx.threads().update(advanced);
+    ExecutionExitLedger.settleClosedTurn(tx, advanced, driverRegistry);
+    if (tx.work().lockClaimed(claim).isEmpty()) {
+      throw new ClaimLostSignal();
+    }
+    tx.work().request(new WorkTarget(WorkTargetType.THREAD, thread.id()));
     tx.work().complete(claim);
     return true;
   }

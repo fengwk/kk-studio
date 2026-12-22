@@ -1477,7 +1477,9 @@ class PostgresqlCompactionChildTest {
               JoinDelivery.NOTIFY_PARENT,
               SpawnRequest.Budget.unlimited(),
               outerJoinId,
-              ownerSource.requestHash()),
+              ownerSource.requestHash(),
+              "Compact conversation",
+              null),
           AcceptancePreflight.IDENTITY);
 
       seedOwnerCompactionHistory(ownerThreadId);

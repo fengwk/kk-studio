@@ -133,10 +133,19 @@ class ToolTerminalWritesTest {
               UUID turnStartEntryId = tx.nextId();
               UUID parentThreadId = tx.nextId();
               UUID toolId = tx.nextId();
-              String argumentsJson = "{\"subagent_type\":\"worker\",\"prompt\":\"inspect\"}";
+              String argumentsJson =
+                  "{\"title\":\"Review task\",\"subagent_type\":\"worker\",\"prompt\":\"inspect\"}";
               ToolCall call = new ToolCall("call-task-0", "task", argumentsJson);
               SubagentTaskRequest taskRequest =
-                  new SubagentTaskRequest(toolId, parentThreadId, "inspect", "worker", null, null);
+                  new SubagentTaskRequest(
+                      toolId,
+                      parentThreadId,
+                      "inspect",
+                      "worker",
+                      null,
+                      null,
+                      "Review task",
+                      "call-1");
               UUID childThreadId = taskRequest.childThreadId();
 
               tx.sessions().insert(new Session(sessionId, "session-" + sessionId, NOW));
@@ -257,7 +266,8 @@ class ToolTerminalWritesTest {
           UUID toolId = seeded.toolId();
           UUID parentThreadId = seeded.parentThreadId();
           SubagentTaskRequest taskRequest =
-              new SubagentTaskRequest(toolId, parentThreadId, "inspect", "worker", null, null);
+              new SubagentTaskRequest(
+                  toolId, parentThreadId, "inspect", "worker", null, null, "Review task", "call-1");
           UUID childThreadId = taskRequest.childThreadId();
           tx.threads().lock(childThreadId);
           CustomMessageCommandPayload sourcePayload =

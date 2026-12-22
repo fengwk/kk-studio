@@ -1,6 +1,6 @@
 {
   "type": "object",
-  "description": "Delegate a self-contained task to a subagent and wait for its final result.",
+  "description": "Start a background subagent task and return immediately. Results are delivered automatically.",
   "properties": {
     "subagent_type": {
       "type": "string",
@@ -16,9 +16,17 @@
     },
     "thread_id": {
       "type": "string",
-      "description": "Identifier of a subagent thread to continue, using the `thread_id` returned by an earlier task result."
+      "description": "Continue a completed subagent thread on its existing history. Running tasks cannot be continued; results arrive automatically."
+    },
+    "title": {
+      "type": "string",
+      "description": "Short task title, at most 200 characters; whitespace is normalized."
     }
   },
-  "required": ["subagent_type", "prompt"],
+  "required": [
+    "subagent_type",
+    "prompt",
+    "title"
+  ],
   "additionalProperties": false
 }

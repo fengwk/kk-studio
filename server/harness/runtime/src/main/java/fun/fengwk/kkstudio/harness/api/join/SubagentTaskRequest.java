@@ -8,6 +8,7 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
+import fun.fengwk.kkstudio.harness.api.job.JobTitles;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
@@ -38,11 +39,14 @@ public record SubagentTaskRequest(
     String prompt,
     String subagentType,
     Integer maxTurns,
-    UUID resumeThreadId) {
+    UUID resumeThreadId,
+    String title,
+    String toolCallId) {
 
   private static final String CHILD_THREAD_NAMESPACE = "kk-studio/harness/subagent/thread/";
 
   public SubagentTaskRequest {
+    title = JobTitles.normalize(title);
     Objects.requireNonNull(invocationId, "invocationId");
     Objects.requireNonNull(parentThreadId, "parentThreadId");
     if (prompt == null || prompt.isBlank()) {
@@ -85,7 +89,14 @@ public record SubagentTaskRequest(
     }
     UUID threadId = optionalUuid(node, "thread_id");
     return new SubagentTaskRequest(
-        invocationId, parentThreadId, prompt, subagentType, maxTurns, threadId);
+        invocationId,
+        parentThreadId,
+        prompt,
+        subagentType,
+        maxTurns,
+        threadId,
+        requiredText(node, "title"),
+        call.id());
   }
 
   /**
@@ -107,6 +118,7 @@ public record SubagentTaskRequest(
     List<String> parts =
         List.of(
             parentThreadId.toString(),
+            title,
             subagentType,
             prompt,
             maxTurns == null ? "default" : "explicit:" + maxTurns,
