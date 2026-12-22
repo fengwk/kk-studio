@@ -45,10 +45,11 @@ final class BuiltinSystemContext {
       return null;
     }
     path = VisibleHistory.forExecution(path, spec.groupExecution() != null);
-    if (path.requiresSystemBaseline()) {
+    if (path.requiresSystemBaseline() || path.systemContext("builtin").isEmpty()) {
       return baseline(spec, clientTools);
     }
-    SystemPayload change = path.systemContext().orElseThrow().changesTo(resolved).orElse(null);
+    SystemPayload change =
+        path.systemContext("builtin").orElseThrow().changesTo(resolved).orElse(null);
     if (change == null || !latestAssistantPaused(path)) {
       return change;
     }

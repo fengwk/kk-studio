@@ -166,7 +166,16 @@ class ModelRequestMaterializerTest {
 
     ProviderRequest request =
         MATERIALIZER.materialize(
-            new EntryPath(List.of(root, baseline, change)),
+            new EntryPath(
+                List.of(
+                    root,
+                    baseline,
+                    entry(4, 2, resolvedStart(TurnStartReason.INPUT, null)),
+                    entry(
+                        5,
+                        4,
+                        new TurnEndPayload(id(4), TurnEndOutcome.COMPLETED, false, null, null)),
+                    entry(3, 5, change.payload()))),
             spec(
                 ProviderType.OPENAI,
                 descriptor(),
@@ -313,7 +322,18 @@ class ModelRequestMaterializerTest {
             Map.of("agent", "[agent]\nnew"));
 
     ProviderRequest request =
-        MATERIALIZER.materialize(new EntryPath(List.of(root, baseline, change)), spec);
+        MATERIALIZER.materialize(
+            new EntryPath(
+                List.of(
+                    root,
+                    baseline,
+                    entry(4, 2, resolvedStart(TurnStartReason.INPUT, null)),
+                    entry(
+                        5,
+                        4,
+                        new TurnEndPayload(id(4), TurnEndOutcome.COMPLETED, false, null, null)),
+                    entry(3, 5, change.payload()))),
+            spec);
 
     assertEquals("[agent]\nold", request.systemInstruction());
     assertEquals(1, request.tools().size());
@@ -390,7 +410,18 @@ class ModelRequestMaterializerTest {
             Map.of("agent", "[agent] current"));
 
     ProviderRequest request =
-        MATERIALIZER.materialize(new EntryPath(List.of(root, baseline, change)), spec);
+        MATERIALIZER.materialize(
+            new EntryPath(
+                List.of(
+                    root,
+                    baseline,
+                    entry(4, 2, resolvedStart(TurnStartReason.INPUT, null)),
+                    entry(
+                        5,
+                        4,
+                        new TurnEndPayload(id(4), TurnEndOutcome.COMPLETED, false, null, null)),
+                    entry(3, 5, change.payload()))),
+            spec);
 
     assertTrue(request.baselineHasClientTools());
     assertEquals("[agent] baseline", request.systemInstruction());

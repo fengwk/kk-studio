@@ -110,6 +110,25 @@ public record EntryPath(List<Entry> entries) {
     return hasSystem ? Optional.of(SystemContext.reduce(entries)) : Optional.empty();
   }
 
+  /** Resolve only a baseline belonging to the requested execution driver. */
+  public Optional<SystemContext> systemContext(String driver) {
+    for (int index = entries.size() - 1; index >= 0; index--) {
+      if (entries.get(index).payload() instanceof SystemPayload system && system.baseline()) {
+        for (int next = index + 1; next < entries.size(); next++) {
+          if (entries.get(next).payload() instanceof TurnStartPayload start) {
+            String owner =
+                start.identity() == null
+                    ? start.settings().execution().driver()
+                    : start.identity().agent().driverId();
+            return driver.equals(owner) ? systemContext() : Optional.empty();
+          }
+        }
+        return Optional.empty();
+      }
+    }
+    return Optional.empty();
+  }
+
   /** 返回沿路径最近的非 COMPACTION settings snapshot；压缩执行模型绝不污染真实 branch settings。 */
   public BranchSettings baseSettings() {
     BranchSettings settings = ((RootPayload) root().payload()).settings();
