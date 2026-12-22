@@ -81,6 +81,39 @@ public abstract class HarnessStoreShellJobContract {
   }
 
   @Test
+  void comparesFrozenRequestByJsonValueRatherThanJsonbFormatting() {
+    HarnessStore store = createStore();
+    TurnBaseline b = seedTurnBaseline(store);
+    store.transaction(
+        tx -> {
+          tx.threads().lock(b.threadId()).orElseThrow();
+          ShellJob job =
+              new ShellJob(
+                  tx.nextId(),
+                  b.threadId(),
+                  b.turnStartEntryId(),
+                  ENV,
+                  "call",
+                  "Build",
+                  "{\"command\":\"printf x\",\"workdir\":\"/tmp\",\"timeout_seconds\":1800}",
+                  ShellJobStatus.READY,
+                  null,
+                  null,
+                  null,
+                  T1,
+                  T1,
+                  null,
+                  null,
+                  null);
+          assertEquals(ShellJobLimits.Admission.ACCEPTED, tx.shellJobs().insert(job));
+          tx.shellJobs().update(job.start(T2, T3));
+          assertEquals(
+              ShellJobStatus.RUNNING, tx.shellJobs().find(job.id()).orElseThrow().status());
+          return null;
+        });
+  }
+
+  @Test
   void locksUpdatesAndRollsBackWithoutPublishingRecords() {
     HarnessStore store = createStore();
     TurnBaseline b = seedTurnBaseline(store);
