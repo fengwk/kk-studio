@@ -47,6 +47,7 @@ import fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.FakeRun;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.Fixture;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.ThreadInputDemand;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionLifecycle;
 import fun.fengwk.kkstudio.harness.runtime.execution.TestExecutionExitConfirmer;
@@ -201,8 +202,16 @@ class ExecutionExitSettlementTest {
         assertEquals(1, notificationCount(fixture.store, rootId));
         assertEquals(leafVersionAfterStop + 1, version(fixture.store, leafId));
         assertEquals(rootVersionAfterStop + 1, version(fixture.store, rootId));
-        assertFalse(runtime.getThreadSnapshot(parentId).unconsumedAppliedNotifications());
-        assertFalse(runtime.getThreadSnapshot(rootId).unconsumedAppliedNotifications());
+        assertFalse(
+            fixture.store.<Boolean>transaction(
+                tx ->
+                    ThreadInputDemand.hasUnconsumedNotification(
+                        tx, tx.threads().find(parentId).orElseThrow())));
+        assertFalse(
+            fixture.store.<Boolean>transaction(
+                tx ->
+                    ThreadInputDemand.hasUnconsumedNotification(
+                        tx, tx.threads().find(rootId).orElseThrow())));
         assertEquals(ThreadRuntimeStatus.IDLE, runtime.getThreadSnapshot(parentId).runtimeStatus());
         assertEquals(ThreadRuntimeStatus.IDLE, runtime.getThreadSnapshot(rootId).runtimeStatus());
       }

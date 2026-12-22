@@ -24,7 +24,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadLiveState;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessManualCompactionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessStoppedThreadReceiptDTO;
@@ -146,12 +146,11 @@ class HarnessRuntimeResponseMapperResultTest {
             List.of(),
             null,
             List.of(),
-            ThreadLiveState.IDLE_OR_HISTORICAL,
             List.of(receipt),
-            0,
-            false,
             List.of(),
-            false);
+            ThreadRuntimeStatus.IDLE,
+            null,
+            List.of());
 
     HarnessThreadSnapshotDTO dto = HarnessRuntimeResponseMapper.toSnapshotDto(snapshot, Map.of());
 

@@ -6,6 +6,7 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.StoppedThreadReceipt;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -22,6 +23,7 @@ import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
@@ -31,7 +33,7 @@ import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadLiveState;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
@@ -203,12 +205,11 @@ public final class HarnessRuntimeTestFixtures {
       List<ThreadCommand> commands,
       GenerationProjection generation,
       List<ToolInvocation> toolSiblings,
-      ThreadLiveState liveState,
       List<StoppedThreadReceipt> stoppedReceipts,
-      int runningSubagentCount,
-      boolean continuationBlocked,
       List<UnconfirmedExecution> exitFacts,
-      boolean inFlightInterrupted) {
+      ThreadRuntimeStatus runtimeStatus,
+      TurnIdentity activeIdentity,
+      List<JobView> jobs) {
     return snapshot(
         thread,
         EntryCurrentState.from(path),
@@ -216,12 +217,11 @@ public final class HarnessRuntimeTestFixtures {
         commands,
         generation,
         toolSiblings,
-        liveState,
         stoppedReceipts,
-        runningSubagentCount,
-        continuationBlocked,
         exitFacts,
-        inFlightInterrupted);
+        runtimeStatus,
+        activeIdentity,
+        jobs);
   }
 
   /** 完整快照构造：增量读取需要自定义 current state 与 Entry slice。 */
@@ -232,12 +232,11 @@ public final class HarnessRuntimeTestFixtures {
       List<ThreadCommand> commands,
       GenerationProjection generation,
       List<ToolInvocation> toolSiblings,
-      ThreadLiveState liveState,
       List<StoppedThreadReceipt> stoppedReceipts,
-      int runningSubagentCount,
-      boolean continuationBlocked,
       List<UnconfirmedExecution> exitFacts,
-      boolean inFlightInterrupted) {
+      ThreadRuntimeStatus runtimeStatus,
+      TurnIdentity activeIdentity,
+      List<JobView> jobs) {
     return new ThreadSnapshot(
         thread,
         currentState,
@@ -246,12 +245,11 @@ public final class HarnessRuntimeTestFixtures {
         generation,
         toolSiblings,
         Map.of(),
-        liveState,
         stoppedReceipts,
-        runningSubagentCount,
-        continuationBlocked,
         exitFacts,
-        inFlightInterrupted);
+        runtimeStatus,
+        activeIdentity,
+        jobs);
   }
 
   /** IDLE 快照：仅 ROOT，无 open Turn、无 Invocation。 */
@@ -263,12 +261,11 @@ public final class HarnessRuntimeTestFixtures {
         List.of(),
         null,
         List.of(),
-        ThreadLiveState.IDLE_OR_HISTORICAL,
         List.of(),
-        0,
-        false,
         List.of(),
-        false);
+        ThreadRuntimeStatus.IDLE,
+        null,
+        List.of());
   }
 
   /** rename 后的权威 IDLE 快照：Thread name/version 与 {@link #renamedThread} 一致。 */
@@ -280,12 +277,11 @@ public final class HarnessRuntimeTestFixtures {
         List.of(),
         null,
         List.of(),
-        ThreadLiveState.IDLE_OR_HISTORICAL,
         List.of(),
-        0,
-        false,
         List.of(),
-        false);
+        ThreadRuntimeStatus.IDLE,
+        null,
+        List.of());
   }
 
   /** IDLE 快照（指定 thread id）。 */
@@ -297,12 +293,11 @@ public final class HarnessRuntimeTestFixtures {
         List.of(),
         null,
         List.of(),
-        ThreadLiveState.IDLE_OR_HISTORICAL,
         List.of(),
-        0,
-        false,
         List.of(),
-        false);
+        ThreadRuntimeStatus.IDLE,
+        null,
+        List.of());
   }
 
   /** 带执行父关系的空闲快照：无本地工作和未完成的直接委派，活动状态为 IDLE。 */
@@ -314,12 +309,11 @@ public final class HarnessRuntimeTestFixtures {
         List.of(),
         null,
         List.of(),
-        ThreadLiveState.IDLE_OR_HISTORICAL,
         List.of(),
-        0,
-        false,
         List.of(),
-        false);
+        ThreadRuntimeStatus.IDLE,
+        null,
+        List.of());
   }
 
   /** 无本地工作和未完成直接委派的停止快照：活动为 IDLE，执行控制为 STOPPED。 */
@@ -331,12 +325,11 @@ public final class HarnessRuntimeTestFixtures {
         List.of(),
         null,
         List.of(),
-        ThreadLiveState.IDLE_OR_HISTORICAL,
         List.of(),
-        0,
-        false,
         List.of(),
-        false);
+        ThreadRuntimeStatus.IDLE,
+        null,
+        List.of());
   }
 
   /** 已接纳的用户输入尚未消费：RUNNABLE 下投影为待启动的 RUNNING。 */
@@ -348,12 +341,11 @@ public final class HarnessRuntimeTestFixtures {
         List.of(queuedUserMessageCommand()),
         null,
         List.of(),
-        ThreadLiveState.IDLE_OR_HISTORICAL,
         List.of(),
-        0,
-        false,
         List.of(),
-        false);
+        ThreadRuntimeStatus.RUNNING,
+        null,
+        List.of());
   }
 
   /**
@@ -386,12 +378,11 @@ public final class HarnessRuntimeTestFixtures {
         List.of(),
         null,
         List.of(),
-        ThreadLiveState.CONTINUATION_DUE,
         List.of(),
-        0,
-        false,
         List.of(),
-        false);
+        ThreadRuntimeStatus.RUNNING,
+        null,
+        List.of());
   }
 
   public static ThreadSnapshot completedTurnSnapshot(UUID threadId) {
@@ -418,12 +409,11 @@ public final class HarnessRuntimeTestFixtures {
         List.of(),
         null,
         List.of(),
-        ThreadLiveState.IDLE_OR_HISTORICAL,
         List.of(),
-        0,
-        false,
         List.of(),
-        false);
+        ThreadRuntimeStatus.IDLE,
+        null,
+        List.of());
   }
 
   public static ModelUsage usage() {

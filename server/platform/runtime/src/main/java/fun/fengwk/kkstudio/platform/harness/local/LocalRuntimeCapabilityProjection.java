@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.platform.harness.local;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
-import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
@@ -27,7 +26,7 @@ public class LocalRuntimeCapabilityProjection {
   public HarnessLocalRuntimeCapabilitiesDTO project(ThreadSnapshot snapshot) {
     var thread = snapshot.thread();
     var state = snapshot.entryState();
-    var active = TurnIdentity.active(thread, state, snapshot.queuedCommands());
+    var active = snapshot.activeIdentity();
     var anchor = state.referencedTurnStartEntry();
     var selection = state.baseSettings().execution();
     var identity = active;

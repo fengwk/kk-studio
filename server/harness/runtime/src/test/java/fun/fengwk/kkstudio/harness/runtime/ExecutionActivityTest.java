@@ -212,6 +212,39 @@ class ExecutionActivityTest {
     assertEquals(ThreadRuntimeStatus.RUNNING, f.read().status());
   }
 
+  @Test
+  void snapshotStatusListAndTreeShareTheSameActivity() {
+    var f = new Fixture();
+    var identity = f.start(true);
+    f.close(false);
+    f.child();
+    var runtime =
+        new HarnessRuntime(
+            f.store, f.drivers, HarnessRuntimeTestSupport.DEFAULT_COMPACTION_PROVIDER);
+    assertProjection(runtime, f.baseline.threadId(), ThreadRuntimeStatus.WAITING, identity);
+    var append = f.queue();
+    assertProjection(runtime, f.baseline.threadId(), ThreadRuntimeStatus.RUNNING, append);
+    f.stop();
+    assertProjection(runtime, f.baseline.threadId(), ThreadRuntimeStatus.EXIT_PENDING, null);
+  }
+
+  private static void assertProjection(
+      HarnessRuntime runtime, UUID threadId, ThreadRuntimeStatus expected, TurnIdentity identity) {
+    var snapshot = runtime.getThreadSnapshot(threadId);
+    var status = runtime.getThreadStatuses(List.of(threadId)).getFirst();
+    var tree =
+        runtime.getThreadTree(threadId).stream()
+            .filter(node -> node.thread().id().equals(threadId))
+            .findFirst()
+            .orElseThrow();
+    assertEquals(expected, snapshot.runtimeStatus());
+    assertEquals(expected, status.runtimeStatus());
+    assertEquals(expected, tree.status());
+    assertEquals(identity, snapshot.activeIdentity());
+    assertEquals(identity, status.activeTurn());
+    assertEquals(Optional.ofNullable(identity), runtime.findActiveThreadTurn(threadId));
+  }
+
   private static class Fixture {
     final InMemoryHarnessStore store = new InMemoryHarnessStore();
     final Baseline baseline;

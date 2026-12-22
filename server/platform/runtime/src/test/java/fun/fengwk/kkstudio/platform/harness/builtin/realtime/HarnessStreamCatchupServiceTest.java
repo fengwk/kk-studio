@@ -41,7 +41,7 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadLiveState;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
@@ -256,12 +256,11 @@ class HarnessStreamCatchupServiceTest {
                 foreignGeneration,
                 List.of(),
                 Map.of(),
-                ThreadLiveState.IDLE_OR_HISTORICAL,
                 List.of(),
-                0,
-                false,
                 List.of(),
-                false));
+                ThreadRuntimeStatus.IDLE,
+                null,
+                List.of()));
   }
 
   @Test

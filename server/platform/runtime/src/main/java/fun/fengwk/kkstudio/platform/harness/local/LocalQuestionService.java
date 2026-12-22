@@ -130,11 +130,7 @@ public class LocalQuestionService {
                       || journal.path("stop").asBoolean()) {
                     throw inactive();
                   }
-                  TurnIdentity active =
-                      TurnIdentity.active(
-                          thread,
-                          tx.entries().loadCurrent(thread.headEntryId()),
-                          tx.commands().listQueued(threadId));
+                  TurnIdentity active = runtime.findActiveThreadTurn(threadId).orElse(null);
                   if (!identity.equals(active)) {
                     throw inactive();
                   }

@@ -34,12 +34,15 @@ import fun.fengwk.kkstudio.harness.api.history.EntryType;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NativeToolCall;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobKind;
+import fun.fengwk.kkstudio.harness.api.job.JobStatus;
+import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadLiveState;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApproval;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApprovalDecision;
@@ -68,6 +71,59 @@ import java.util.Map;
 import java.util.UUID;
 
 class HarnessRuntimeResponseMapperSnapshotTest {
+
+  @Test
+  void mapsDriverJobsFromSnapshotWithoutReevaluatingActivity() {
+    var base = HarnessRuntimeTestFixtures.idleSnapshot();
+    var job =
+        new JobView(
+            "native-job",
+            JobKind.SHELL,
+            JobStatus.RUNNING,
+            "build",
+            "call",
+            "agent",
+            "model",
+            "compiling",
+            2,
+            3,
+            id(97),
+            NOW,
+            NOW.plusSeconds(60),
+            null,
+            true);
+    var snapshot =
+        new ThreadSnapshot(
+            base.thread(),
+            base.entryState(),
+            base.entrySlice(),
+            base.queuedCommands(),
+            base.generation(),
+            base.toolSiblings(),
+            base.toolChildThreadIds(),
+            base.stopReceipts(),
+            base.unconfirmedExecutions(),
+            ThreadRuntimeStatus.WAITING,
+            null,
+            List.of(job));
+    var dto = HarnessRuntimeResponseMapper.toSnapshotDto(snapshot, Map.of());
+    assertEquals(ThreadRuntimeStatus.WAITING, dto.getThread().getStatus());
+    var mapped = dto.getJobs().getFirst();
+    assertEquals(job.jobId(), mapped.getJobId());
+    assertEquals(job.kind(), mapped.getKind());
+    assertEquals(job.status(), mapped.getStatus());
+    assertEquals(job.title(), mapped.getTitle());
+    assertEquals(job.toolCallId(), mapped.getToolCallId());
+    assertEquals(job.agent(), mapped.getAgent());
+    assertEquals(job.model(), mapped.getModel());
+    assertEquals(job.activity(), mapped.getActivity());
+    assertEquals(job.turns(), mapped.getTurns());
+    assertEquals(job.toolCalls(), mapped.getToolCalls());
+    assertEquals(job.childThreadId().toString(), mapped.getChildThreadId());
+    assertEquals(job.startedAt(), mapped.getStartedAt());
+    assertEquals(job.deadlineAt(), mapped.getDeadlineAt());
+    assertTrue(mapped.isStoppable());
+  }
 
   @Test
   void excludesPrivateMessageDetailsFromOrdinaryEntryProjection() {
@@ -157,12 +213,11 @@ class HarnessRuntimeResponseMapperSnapshotTest {
             List.of(queued),
             null,
             List.of(),
-            ThreadLiveState.IDLE_OR_HISTORICAL,
             List.of(),
-            0,
-            false,
             List.of(),
-            false);
+            ThreadRuntimeStatus.RUNNING,
+            null,
+            List.of());
     HarnessThreadCommandDTO queuedDto =
         HarnessRuntimeResponseMapper.toSnapshotDto(withQueued, Map.of())
             .getQueuedCommands()
@@ -306,12 +361,11 @@ class HarnessRuntimeResponseMapperSnapshotTest {
             base.generation(),
             base.toolSiblings(),
             Map.of(id(100), id(700), id(101), id(701)),
-            base.liveState(),
             base.stopReceipts(),
-            base.incompleteChildJoins(),
-            base.unconsumedAppliedNotifications(),
             base.unconfirmedExecutions(),
-            base.hasIncompleteOwnerChildJoin());
+            base.runtimeStatus(),
+            base.activeIdentity(),
+            base.jobs());
 
     var invocations =
         HarnessRuntimeResponseMapper.toSnapshotDto(joined, Map.of()).getToolInvocations();

@@ -31,7 +31,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.interaction.EnvironmentToolWait;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadLiveState;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApprovalDecision;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -160,12 +160,11 @@ class HarnessThreadControllerSnapshotTest extends HarnessThreadControllerTestSup
                         null,
                         Instant.parse("2026-10-08T10:00:00Z"),
                         Instant.parse("2026-10-08T10:00:00Z"))),
-            ThreadLiveState.TOOL_ACTIVE,
             List.of(),
-            0,
-            false,
             List.of(),
-            false);
+            ThreadRuntimeStatus.RUNNING,
+            null,
+            List.of());
     Instant deadline = Instant.parse("2026-10-08T12:00:00Z");
     when(runtime.getThreadSnapshot(id(1))).thenReturn(snapshot);
     when(runtime.listEnvironmentToolWaits(any()))
@@ -231,12 +230,11 @@ class HarnessThreadControllerSnapshotTest extends HarnessThreadControllerTestSup
             List.of(),
             null,
             List.of(),
-            ThreadLiveState.IDLE_OR_HISTORICAL,
             List.of(),
-            0,
-            false,
             List.of(),
-            false);
+            ThreadRuntimeStatus.IDLE,
+            null,
+            List.of());
     when(runtime.getThreadSnapshot(threadId, headId)).thenReturn(snapshot);
 
     mockMvc
@@ -260,12 +258,11 @@ class HarnessThreadControllerSnapshotTest extends HarnessThreadControllerTestSup
             List.of(),
             null,
             List.of(),
-            ThreadLiveState.IDLE_OR_HISTORICAL,
             List.of(),
-            0,
-            false,
             List.of(),
-            false);
+            ThreadRuntimeStatus.IDLE,
+            null,
+            List.of());
     when(runtime.getThreadSnapshot(threadId, nonAncestorId)).thenReturn(snapshot);
 
     mockMvc
@@ -308,12 +305,11 @@ class HarnessThreadControllerSnapshotTest extends HarnessThreadControllerTestSup
             List.of(),
             null,
             List.of(),
-            ThreadLiveState.IDLE_OR_HISTORICAL,
             List.of(),
-            0,
-            false,
             List.of(),
-            false);
+            ThreadRuntimeStatus.IDLE,
+            null,
+            List.of());
     when(runtime.getThreadSnapshot(threadId, cursorId)).thenReturn(snapshot);
 
     HarnessUsageCostDTO cost = new HarnessUsageCostDTO();
@@ -383,12 +379,11 @@ class HarnessThreadControllerSnapshotTest extends HarnessThreadControllerTestSup
             List.of(),
             null,
             List.of(),
-            ThreadLiveState.IDLE_OR_HISTORICAL,
             List.of(),
-            0,
-            false,
             List.of(),
-            false);
+            ThreadRuntimeStatus.IDLE,
+            null,
+            List.of());
     ThreadSnapshot fullSnapshot =
         HarnessRuntimeTestFixtures.snapshot(
             HarnessRuntimeTestFixtures.activeThread(threadId, newEntryId),
@@ -397,12 +392,11 @@ class HarnessThreadControllerSnapshotTest extends HarnessThreadControllerTestSup
             List.of(),
             null,
             List.of(),
-            ThreadLiveState.IDLE_OR_HISTORICAL,
             List.of(),
-            0,
-            false,
             List.of(),
-            false);
+            ThreadRuntimeStatus.IDLE,
+            null,
+            List.of());
     List<UUID> cursors = Arrays.asList(cursorId, null);
     when(runtime.getThreadSnapshots(threadId, cursors))
         .thenReturn(List.of(deltaSnapshot, fullSnapshot));

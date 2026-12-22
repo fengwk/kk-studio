@@ -64,7 +64,7 @@ public record ExecutionActivity(
     return pending ? ThreadRuntimeStatus.RUNNING : ThreadRuntimeStatus.IDLE;
   }
 
-  /** 在调用方已锁定 Thread 的事务内读取；不缓存，包含本事务刚写入的事实。 */
+  /** 在同一事务内读取；不获取领域锁、不缓存，包含本事务刚写入的事实。 */
   public static ExecutionActivity read(
       HarnessStore.Transaction tx, ThreadState thread, DriverRegistry drivers) {
     var state = tx.entries().loadCurrent(thread.headEntryId());

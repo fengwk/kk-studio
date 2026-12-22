@@ -19,7 +19,7 @@ public final class ThreadInputDemand {
 
   /** 本 Thread 是否存在需要驱动的输入需求。 */
   public static boolean hasInputDemand(HarnessStore.Transaction tx, ThreadState thread) {
-    if (hasQueuedDemand(tx.commands().loadQueued(thread.id()))) {
+    if (hasQueuedDemand(tx.commands().listQueued(thread.id()))) {
       return true;
     }
     return hasUnconsumedNotification(tx, thread);

@@ -155,7 +155,10 @@ public final class HarnessRuntime {
             tx.threads()
                 .find(rootThreadId)
                 .filter(thread -> thread.id().equals(thread.rootThreadId()))
-                .flatMap(thread -> Optional.ofNullable(TurnAdmission.current(tx, thread))));
+                .flatMap(
+                    thread ->
+                        Optional.ofNullable(
+                            ExecutionActivity.read(tx, thread, driverRegistry).identity())));
   }
 
   /** Reads the active identity of the exact tool-owning Thread, including delegated children. */
@@ -164,7 +167,10 @@ public final class HarnessRuntime {
         tx ->
             tx.threads()
                 .find(threadId)
-                .flatMap(thread -> Optional.ofNullable(TurnAdmission.current(tx, thread))));
+                .flatMap(
+                    thread ->
+                        Optional.ofNullable(
+                            ExecutionActivity.read(tx, thread, driverRegistry).identity())));
   }
 
   /** Pre-reads frozen authorization for an accepted append even after the target turn has ended. */
@@ -368,9 +374,7 @@ public final class HarnessRuntime {
             var current = statusReader.read(tx, thread);
             statuses.add(
                 new ThreadStatus(
-                    thread,
-                    current.runtimeStatus(),
-                    TurnIdentity.active(thread, current.entryState(), current.queued())));
+                    thread, current.activity().status(), current.activity().identity()));
           }
           return List.copyOf(statuses);
         });
