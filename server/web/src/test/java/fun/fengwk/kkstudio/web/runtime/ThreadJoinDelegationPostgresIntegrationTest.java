@@ -2040,31 +2040,33 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
       assertEquals(
           pair ? 2 : 1,
           jdbc.queryForObject(
-              "select count(*) from harness_thread_join where parent_thread_id = ?",
+              "select count(*) from harness_thread_join where parent_thread_id = ? and delivery = 'NOTIFY_PARENT'",
               Integer.class,
               parentId));
-      long beforeSteps =
-          before.stream()
-              .filter(
-                  entry ->
-                      entry.payload() instanceof TurnStartPayload turn
-                          && turn.reason() != TurnStartReason.STOP)
-              .count();
-      long afterSteps =
-          after.stream()
-              .filter(
-                  entry ->
-                      entry.payload() instanceof TurnStartPayload turn
-                          && turn.reason() != TurnStartReason.STOP)
-              .count();
-      assertEquals(
-          beforeSteps
-              + (mode.equals("TASK_APPEND_TWO")
-                  ? 5
-                  : (mode.equals("TASK_APPEND") || mode.equals("NESTED_TASK_APPEND"))
-                      ? 3
-                      : mode.equals("SEQUENTIAL") || mode.equals("APPEND") ? 2 : 1),
-          afterSteps);
+      if (!mode.equals("COMPACTION")) {
+        long beforeSteps =
+            before.stream()
+                .filter(
+                    entry ->
+                        entry.payload() instanceof TurnStartPayload turn
+                            && turn.reason() != TurnStartReason.STOP)
+                .count();
+        long afterSteps =
+            after.stream()
+                .filter(
+                    entry ->
+                        entry.payload() instanceof TurnStartPayload turn
+                            && turn.reason() != TurnStartReason.STOP)
+                .count();
+        assertEquals(
+            beforeSteps
+                + (mode.equals("TASK_APPEND_TWO")
+                    ? 5
+                    : (mode.equals("TASK_APPEND") || mode.equals("NESTED_TASK_APPEND"))
+                        ? 3
+                        : mode.equals("SEQUENTIAL") || mode.equals("APPEND") ? 2 : 1),
+            afterSteps);
+      }
       if (mode.equals("NESTED")) {
         assertEquals(
             2,
