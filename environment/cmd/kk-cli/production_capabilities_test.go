@@ -109,7 +109,7 @@ func TestProductionCapabilitiesConfirmExecutionExit(t *testing.T) {
 }
 
 // An obsolete capability or a missing glob must not become an unfiltered search.
-func TestProductionFindUsesOnlyExplicitGlob(t *testing.T) {
+func TestProductionFindRequiresPattern(t *testing.T) {
 	underTest := newProductionRuntimeUnderTest(t)
 	fixture := prepareProductionCapabilityFixture(t)
 	legacy := invokeProductionCapability(t, underTest, "old-find", "fs.find", productionArguments(t, map[string]any{
@@ -130,10 +130,9 @@ func TestProductionFindUsesOnlyExplicitGlob(t *testing.T) {
 		args map[string]any
 		want string
 	}{
-		{"missing", map[string]any{}, "glob must be a non-empty string"},
-		{"empty", map[string]any{"glob": ""}, "glob must be a non-empty string"},
-		{"old-field", map[string]any{"pattern": "read.txt"}, "glob must be a non-empty string"},
-		{"explicit", map[string]any{"glob": "./read.txt"}, ""},
+		{"missing", map[string]any{}, "pattern must be a non-empty string"},
+		{"empty", map[string]any{"pattern": ""}, "pattern must be a non-empty string"},
+		{"explicit", map[string]any{"pattern": "./read.txt"}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.args["path"] = fixture.root
