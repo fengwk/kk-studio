@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.harness.contributor.builtin;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
-import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.harness.contributor.api.ContributorDescriptor;
 import fun.fengwk.kkstudio.harness.contributor.api.ContributorId;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
@@ -16,12 +15,11 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityC
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityDescriptor;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
+import fun.fengwk.kkstudio.harness.tool.ToolArgumentCanonicalizer;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -149,21 +147,6 @@ public final class BuiltinHarnessContributor implements HarnessContributor {
 
   /** Shell may omit workdir in model calls; the platform inserts the frozen turn placement. */
   private static InputSchema modelSchema(String toolName, InputSchema capabilitySchema) {
-    if (!"shell".equals(toolName) || !capabilitySchema.required().contains("workdir")) {
-      return capabilitySchema;
-    }
-    var properties = new LinkedHashMap<>(capabilitySchema.properties());
-    properties.put(
-        "workdir",
-        new StringSchema(
-            "Optional absolute target-daemon directory. When omitted, the active turn's frozen "
-                + "Environment placement is used."));
-    var required = new LinkedHashSet<>(capabilitySchema.required());
-    required.remove("workdir");
-    return new InputSchema(
-        capabilitySchema.description(),
-        properties,
-        required,
-        capabilitySchema.additionalProperties());
+    return ToolArgumentCanonicalizer.modelSchema(toolName, capabilitySchema);
   }
 }

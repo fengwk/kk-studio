@@ -42,7 +42,7 @@ class ToolBindingJsonCodecTest {
             + ",\"environmentSupport\":\"REQUIRED\""
             + ",\"environmentId\":"
             + environmentJson(ENVIRONMENT_ID)
-            + ",\"environmentName\":\"dev\""
+            + ",\"environmentName\":\"dev\",\"workdir\":\"/workspace\""
             + "}";
     assertEquals(environmentJson, codec.encode(environment));
     assertEquals(environment, codec.decode(environmentJson));
@@ -56,7 +56,7 @@ class ToolBindingJsonCodecTest {
             + "{\"contributorId\":\"core\",\"localName\":\"bash\"}"
             + ",\"environmentSupport\":\"NONE\""
             + ",\"environmentId\":null"
-            + ",\"environmentName\":null"
+            + ",\"environmentName\":null,\"workdir\":null"
             + "}";
     assertEquals(hostJson, codec.encode(host));
     assertEquals(host, codec.decode(hostJson));
@@ -72,7 +72,7 @@ class ToolBindingJsonCodecTest {
             + "{\"contributorId\":\"core\",\"localName\":\"bash\"}"
             + ",\"environmentSupport\":\"ROUTED\""
             + ",\"environmentId\":null"
-            + ",\"environmentName\":null"
+            + ",\"environmentName\":null,\"workdir\":null"
             + "}";
     assertEquals(optionalWithoutEnvJson, codec.encode(optionalWithoutEnv));
     assertEquals(optionalWithoutEnv, codec.decode(optionalWithoutEnvJson));
@@ -87,7 +87,8 @@ class ToolBindingJsonCodecTest {
             environment.contributor(),
             EnvironmentSupport.ROUTED,
             ENVIRONMENT_ID,
-            "dev");
+            "dev",
+            (ENVIRONMENT_ID) == null ? null : "/workspace");
     String optionalWithEnvJson =
         "{\"definition\":"
             + definitionCodec.encodeNode(optionalWithEnv.definition()).toString()
@@ -96,7 +97,7 @@ class ToolBindingJsonCodecTest {
             + ",\"environmentSupport\":\"ROUTED\""
             + ",\"environmentId\":"
             + environmentJson(ENVIRONMENT_ID)
-            + ",\"environmentName\":\"dev\""
+            + ",\"environmentName\":\"dev\",\"workdir\":\"/workspace\""
             + "}";
     assertEquals(optionalWithEnvJson, codec.encode(optionalWithEnv));
     assertEquals(optionalWithEnv, codec.decode(optionalWithEnvJson));
@@ -110,7 +111,8 @@ class ToolBindingJsonCodecTest {
             new ContributorBinding("acme", "create"),
             EnvironmentSupport.REQUIRED,
             ENVIRONMENT_ID,
-            "dev");
+            "dev",
+            (ENVIRONMENT_ID) == null ? null : "/workspace");
     String requiredJson =
         "{\"definition\":"
             + definitionCodec.encodeNode(requiredWithAcmeContributor.definition()).toString()
@@ -119,7 +121,7 @@ class ToolBindingJsonCodecTest {
             + ",\"environmentSupport\":\"REQUIRED\""
             + ",\"environmentId\":"
             + environmentJson(ENVIRONMENT_ID)
-            + ",\"environmentName\":\"dev\""
+            + ",\"environmentName\":\"dev\",\"workdir\":\"/workspace\""
             + "}";
     assertEquals(requiredJson, codec.encode(requiredWithAcmeContributor));
     assertEquals(requiredWithAcmeContributor, codec.decode(requiredJson));
@@ -158,7 +160,7 @@ class ToolBindingJsonCodecTest {
             + ",\"environmentSupport\":\"REQUIRED\""
             + ",\"environmentId\":"
             + environmentJson(ENVIRONMENT_ID)
-            + ",\"environmentName\":\"dev\""
+            + ",\"environmentName\":\"dev\",\"workdir\":\"/workspace\""
             + "}";
 
     // 未知字段
@@ -243,7 +245,7 @@ class ToolBindingJsonCodecTest {
                     + ",\"contributor\":{\"contributorId\":\"acme\",\"localName\":\"create\",\"stateAccesses\":[],\"unknown\":true}"
                     + ",\"environmentSupport\":\"NONE\""
                     + ",\"environmentId\":null"
-                    + ",\"environmentName\":null"
+                    + ",\"environmentName\":null,\"workdir\":null"
                     + "}"));
 
     // 缺少必要字段
@@ -256,7 +258,7 @@ class ToolBindingJsonCodecTest {
                     + ",\"contributor\":{\"contributorId\":\"acme\"}"
                     + ",\"environmentSupport\":\"NONE\""
                     + ",\"environmentId\":null"
-                    + ",\"environmentName\":null"
+                    + ",\"environmentName\":null,\"workdir\":null"
                     + "}"));
   }
 
@@ -275,7 +277,7 @@ class ToolBindingJsonCodecTest {
             prefix
                 + ",\"environmentSupport\":\"REQUIRED\""
                 + ",\"environmentId\":null"
-                + ",\"environmentName\":null"
+                + ",\"environmentName\":null,\"workdir\":null"
                 + suffix);
     assertNull(unbound.environmentId());
     assertNull(unbound.environmentName());
@@ -288,7 +290,7 @@ class ToolBindingJsonCodecTest {
                     + ",\"environmentSupport\":\"REQUIRED\""
                     + ",\"environmentId\":"
                     + environmentJson(ENVIRONMENT_ID)
-                    + ",\"environmentName\":null"
+                    + ",\"environmentName\":null,\"workdir\":null"
                     + suffix));
 
     assertThrows(
@@ -298,7 +300,7 @@ class ToolBindingJsonCodecTest {
                 prefix
                     + ",\"environmentSupport\":\"REQUIRED\""
                     + ",\"environmentId\":null"
-                    + ",\"environmentName\":\"dev\""
+                    + ",\"environmentName\":\"dev\",\"workdir\":\"/workspace\""
                     + suffix));
 
     // NONE 携带 environmentId 被拒绝
@@ -310,7 +312,7 @@ class ToolBindingJsonCodecTest {
                     + ",\"environmentSupport\":\"NONE\""
                     + ",\"environmentId\":"
                     + environmentJson(ENVIRONMENT_ID)
-                    + ",\"environmentName\":null"
+                    + ",\"environmentName\":null,\"workdir\":null"
                     + suffix));
 
     // NONE 携带 environmentName 被拒绝
@@ -321,7 +323,7 @@ class ToolBindingJsonCodecTest {
                 prefix
                     + ",\"environmentSupport\":\"NONE\""
                     + ",\"environmentId\":null"
-                    + ",\"environmentName\":\"dev\""
+                    + ",\"environmentName\":\"dev\",\"workdir\":\"/workspace\""
                     + suffix));
 
     // ROUTED 只提供 id 不提供 name 被拒绝
@@ -333,7 +335,7 @@ class ToolBindingJsonCodecTest {
                     + ",\"environmentSupport\":\"ROUTED\""
                     + ",\"environmentId\":"
                     + environmentJson(ENVIRONMENT_ID)
-                    + ",\"environmentName\":null"
+                    + ",\"environmentName\":null,\"workdir\":null"
                     + suffix));
 
     // ROUTED 只提供 name 不提供 id 被拒绝
@@ -344,7 +346,7 @@ class ToolBindingJsonCodecTest {
                 prefix
                     + ",\"environmentSupport\":\"ROUTED\""
                     + ",\"environmentId\":null"
-                    + ",\"environmentName\":\"dev\""
+                    + ",\"environmentName\":\"dev\",\"workdir\":\"/workspace\""
                     + suffix));
 
     // environmentName 为空白字符串被拒绝
@@ -356,8 +358,47 @@ class ToolBindingJsonCodecTest {
                     + ",\"environmentSupport\":\"REQUIRED\""
                     + ",\"environmentId\":"
                     + environmentJson(ENVIRONMENT_ID)
-                    + ",\"environmentName\":\"   \""
+                    + ",\"environmentName\":\"   \",\"workdir\":\"/workspace\""
                     + suffix));
+  }
+
+  @Test
+  void freezesWorkdirAndRejectsMissingOrMismatchedDirectory() {
+    ToolBinding original = binding(EnvironmentSupport.REQUIRED);
+    assertEquals("/workspace", codec.decode(codec.encode(original)).workdir());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> codec.decode(codec.encode(original).replace(",\"workdir\":\"/workspace\"", "")));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new ToolBinding(
+                original.definition(),
+                original.contributor(),
+                original.environmentSupport(),
+                original.environmentId(),
+                original.environmentName(),
+                null));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new ToolBinding(
+                original.definition(),
+                original.contributor(),
+                original.environmentSupport(),
+                null,
+                null,
+                "/workspace"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new ToolBinding(
+                original.definition(),
+                original.contributor(),
+                original.environmentSupport(),
+                original.environmentId(),
+                original.environmentName(),
+                "relative"));
   }
 
   private static ToolBinding binding(EnvironmentSupport environmentSupport) {
@@ -368,7 +409,8 @@ class ToolBindingJsonCodecTest {
         contributor,
         environmentSupport,
         hasEnv ? ENVIRONMENT_ID : null,
-        hasEnv ? "dev" : null);
+        hasEnv ? "dev" : null,
+        (hasEnv ? ENVIRONMENT_ID : null) == null ? null : "/workspace");
   }
 
   private static AgentToolDefinition definition(String name) {

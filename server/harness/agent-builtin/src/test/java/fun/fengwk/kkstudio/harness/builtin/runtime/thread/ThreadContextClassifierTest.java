@@ -1147,6 +1147,7 @@ class ThreadContextClassifierTest {
         new ContributorBinding("core", "bash"),
         EnvironmentSupport.NONE,
         null,
+        null,
         null);
   }
 

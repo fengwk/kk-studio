@@ -608,7 +608,8 @@ public final class StoreTestSupport {
             invocation.binding().contributor(),
             invocation.binding().environmentSupport(),
             invocation.binding().environmentId(),
-            invocation.binding().environmentName());
+            invocation.binding().environmentName(),
+            (invocation.binding().environmentId()) == null ? null : "/workspace");
     return new ToolInvocation(
         invocation.id(),
         invocation.threadId(),
@@ -671,6 +672,7 @@ public final class StoreTestSupport {
         new ContributorBinding("builtin", "ask-user"),
         EnvironmentSupport.NONE,
         null,
+        null,
         null);
   }
 
@@ -679,6 +681,7 @@ public final class StoreTestSupport {
         new AgentToolDefinition(toolDescriptor("bash"), ToolVisibility.SELECTABLE),
         new ContributorBinding("core", "bash"),
         EnvironmentSupport.NONE,
+        null,
         null,
         null);
   }

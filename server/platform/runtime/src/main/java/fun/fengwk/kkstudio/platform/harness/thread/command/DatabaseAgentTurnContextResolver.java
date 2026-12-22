@@ -87,7 +87,7 @@ public final class DatabaseAgentTurnContextResolver {
             ? CollaborationContext.internal(rootSessionId, threadId)
             : forPlanThread(frozen.collaboration(), threadId);
     HostAgentContext hostContext = frozen == null ? HostAgentContext.EMPTY : frozen.hostContext();
-    List<ToolBinding> toolBindings = planTools(agentConfig, environment);
+    List<ToolBinding> toolBindings = planTools(agentConfig, environment, placement);
     Map<String, String> systemSections =
         promptComposer.composeSections(
             new AgentPromptInput(
@@ -123,13 +123,15 @@ public final class DatabaseAgentTurnContextResolver {
   }
 
   private List<ToolBinding> planTools(
-      AgentConfigDTO agentConfig, CurrentEnvironmentContext environment) {
+      AgentConfigDTO agentConfig,
+      CurrentEnvironmentContext environment,
+      TurnIdentity.Placement placement) {
     if (agentConfig.getTools().isEmpty()) {
       return List.of();
     }
     try (RuntimeToolCatalogSource.Lease lease = toolCatalogSource.acquire()) {
       return resolveTools(
-          lease.catalog(), environment, resolveToolNames(lease.catalog(), agentConfig));
+          lease.catalog(), environment, placement, resolveToolNames(lease.catalog(), agentConfig));
     }
   }
 
@@ -302,7 +304,10 @@ public final class DatabaseAgentTurnContextResolver {
    * 缺失能力仍立即拒绝，绝不静默跳过。
    */
   private List<ToolBinding> resolveTools(
-      RuntimeToolCatalog catalog, CurrentEnvironmentContext environment, List<String> toolNames) {
+      RuntimeToolCatalog catalog,
+      CurrentEnvironmentContext environment,
+      TurnIdentity.Placement placement,
+      List<String> toolNames) {
     List<ToolBinding> bindings = new ArrayList<>(toolNames.size());
     EnvironmentId environmentId = environment.environmentId();
     String environmentName = environment.environmentName();
@@ -325,7 +330,10 @@ public final class DatabaseAgentTurnContextResolver {
               contributor,
               environmentSupport,
               boundEnvironmentId,
-              boundEnvironmentName));
+              boundEnvironmentName,
+              boundEnvironmentId == null
+                  ? null
+                  : Objects.requireNonNull(placement, "placement").cwd()));
     }
     return List.copyOf(bindings);
   }

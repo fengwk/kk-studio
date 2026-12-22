@@ -939,6 +939,7 @@ public final class HarnessRuntimeTestSupport {
             new ContributorBinding("core", toolName),
             EnvironmentSupport.NONE,
             null,
+            null,
             null),
         ToolInvocationStatus.READY,
         0,
@@ -1001,6 +1002,7 @@ public final class HarnessRuntimeTestSupport {
         toolDefinition("bash"),
         new ContributorBinding("core", "bash"),
         EnvironmentSupport.NONE,
+        null,
         null,
         null);
   }

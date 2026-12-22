@@ -1,7 +1,7 @@
 Search file contents and return each matching line with its path and line number.
 
 Usage:
-- `path` must be an absolute directory or file path on the target Environment. There is no implicit search root. Avoid broad roots such as `/` or the user's home directory.
+- `path` may be absolute or relative to optional `workdir`; `workdir` itself may be relative to the frozen execution directory. URI paths are unchanged. If `path` is omitted, search in `workdir` (the frozen execution directory by default). Avoid broad roots such as `/` or the home directory.
 - `pattern` searches content as a regular expression by default. Use `literal=true` for exact text and `ignore_case=true` to ignore case in the content, not in `glob`. For cross-line matches, use a newline in `pattern` or, in regex mode, a `\n` escape or `(?s)` with `.`. There is no separate `multiline` argument.
 - Optional `glob` filters files in a directory search using the same rules as `find.glob`: `*.ts` matches at any depth, `src/*.ts` starts at `path`, and `**/src/*.ts` includes nested `src` directories. A leading `./` does not change the scope, and `./` alone is invalid. When `path` names a single file, `glob` is not used.
 - `.gitignore` and `.git/info/exclude` apply within their Git repository; nested repositories use their own rules. Outside a repository, only `.gitignore` files at or below `path` apply. Hidden files are included; `.git` and symbolic links encountered during traversal are skipped.

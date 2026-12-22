@@ -1,10 +1,5 @@
 package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.node.ObjectNode;
-
-import fun.fengwk.kkstudio.common.json.JsonValues;
-import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.contributor.api.BoundEnvironment;
@@ -14,14 +9,12 @@ import fun.fengwk.kkstudio.harness.contributor.api.ToolExecutionContext;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolExecutionRequest;
 import fun.fengwk.kkstudio.harness.contributor.builtin.environment.EnvironmentCapabilityTool;
 import fun.fengwk.kkstudio.harness.contributor.builtin.environment.FileTool;
-import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
-import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolErrorGuidance;
 import fun.fengwk.kkstudio.harness.tool.ToolErrorGuidance.ExecutionFact;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
@@ -37,7 +30,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.function.Function;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
@@ -84,7 +76,6 @@ public final class ToolExecutionGateway implements ToolGateway {
   private final Supplier<Duration> retryDelay;
   private final Clock clock;
   private final ConcurrencyAdmission admission;
-  private final Function<ExecutionScope, Optional<TurnIdentity.Placement>> shellPlacementResolver;
 
   public ToolExecutionGateway(
       RuntimeToolCatalogSource toolCatalogSource,
@@ -96,30 +87,6 @@ public final class ToolExecutionGateway implements ToolGateway {
       Supplier<Duration> retryDelay,
       Clock clock,
       ConcurrencyAdmission admission) {
-    this(
-        toolCatalogSource,
-        capabilityTransport,
-        permissionEvaluator,
-        toolSettingsProvider,
-        resourceStager,
-        outputLimitBytes,
-        retryDelay,
-        clock,
-        admission,
-        scope -> Optional.empty());
-  }
-
-  public ToolExecutionGateway(
-      RuntimeToolCatalogSource toolCatalogSource,
-      EnvironmentCapabilityTransport capabilityTransport,
-      PermissionEvaluator permissionEvaluator,
-      ToolSettingsProvider toolSettingsProvider,
-      ToolResourceStager resourceStager,
-      IntSupplier outputLimitBytes,
-      Supplier<Duration> retryDelay,
-      Clock clock,
-      ConcurrencyAdmission admission,
-      Function<ExecutionScope, Optional<TurnIdentity.Placement>> shellPlacementResolver) {
     this.toolCatalogSource = Objects.requireNonNull(toolCatalogSource, "toolCatalogSource");
     this.permissionEvaluator = Objects.requireNonNull(permissionEvaluator, "permissionEvaluator");
     this.toolSettingsProvider =
@@ -133,8 +100,6 @@ public final class ToolExecutionGateway implements ToolGateway {
     this.retryDelay = Objects.requireNonNull(retryDelay, "retryDelay");
     this.clock = Objects.requireNonNull(clock, "clock");
     this.admission = Objects.requireNonNull(admission, "admission");
-    this.shellPlacementResolver =
-        Objects.requireNonNull(shellPlacementResolver, "shellPlacementResolver");
   }
 
   private record ResolvedContribution(ToolContribution contribution, ToolInvocationError error) {}
@@ -274,23 +239,6 @@ public final class ToolExecutionGateway implements ToolGateway {
       }
 
       ToolGateway.ExecutionScope scope = execution.scope();
-      TurnIdentity.Placement executionPlacement;
-      try {
-        executionPlacement =
-            needsExecutionCwd(tool, binding.environmentId())
-                ? requirePlacement(scope, binding.environmentId())
-                : null;
-      } catch (IllegalArgumentException invalidPlacement) {
-        return reject(
-            catalogLease,
-            lease,
-            new ToolInvocationError(
-                ToolErrorClassifier.INVALID_REQUEST_KIND,
-                ToolErrorGuidance.message(
-                    ToolErrorClassifier.failureMessage(invalidPlacement, "Tool request is invalid"),
-                    ExecutionFact.NOT_EXECUTED,
-                    "Correct the tool arguments, then call the tool again")));
-      }
       BoundEnvironment boundEnvironment =
           binding.environmentId() != null
               ? remoteExecution.bind(
@@ -299,7 +247,7 @@ public final class ToolExecutionGateway implements ToolGateway {
                   execution.expectedFile(),
                   execution.remoteExecutions(),
                   scope.turnId(),
-                  executionPlacement == null ? null : executionPlacement.cwd(),
+                  binding.workdir(),
                   scope.imageInputTier().wireName())
               : null;
       ToolExecutionContext context =
@@ -319,8 +267,7 @@ public final class ToolExecutionGateway implements ToolGateway {
         toolRequest =
             new ToolExecutionRequest(
                 binding.descriptor(),
-                withShellDefaultWorkdir(
-                    tool, execution.request(), binding.environmentId(), executionPlacement),
+                execution.request().call(),
                 tool.resolveTimeout(execution.request().call()),
                 context);
       } catch (IllegalArgumentException invalidRequest) {
@@ -341,63 +288,6 @@ public final class ToolExecutionGateway implements ToolGateway {
       AdmissionLeases.releaseAfterFailure(catalogLease, lease, failure);
       throw failure;
     }
-  }
-
-  private boolean needsExecutionCwd(Tool tool, EnvironmentId environmentId) {
-    return environmentId != null
-        && tool instanceof EnvironmentCapabilityTool environmentTool
-        && EnvironmentCapabilityIds.PROCESS_EXEC.equals(environmentTool.capability().id());
-  }
-
-  private TurnIdentity.Placement requirePlacement(
-      ExecutionScope scope, EnvironmentId environmentId) {
-    TurnIdentity.Placement placement =
-        shellPlacementResolver
-            .apply(scope)
-            .orElseThrow(
-                () ->
-                    new IllegalArgumentException(
-                        "process.exec requires the active turn's frozen Environment placement"));
-    if (!environmentId.value().equals(placement.environmentId())) {
-      throw new IllegalArgumentException(
-          "process.exec placement does not match the bound Environment");
-    }
-    return placement;
-  }
-
-  /**
-   * Adds the frozen turn placement to shell arguments before they become a process.exec request.
-   */
-  private ToolCall withShellDefaultWorkdir(
-      Tool tool,
-      ToolInvocationRequest invocation,
-      EnvironmentId environmentId,
-      TurnIdentity.Placement placement) {
-    if (!"shell".equals(tool.descriptor().name())
-        || !(tool instanceof EnvironmentCapabilityTool environmentTool)
-        || !EnvironmentCapabilityIds.PROCESS_EXEC.equals(environmentTool.capability().id())
-        || environmentId == null) {
-      return invocation.call();
-    }
-    JsonNode parsed = JsonValues.readTree(invocation.call().argumentsJson());
-    if (!parsed.isObject()) {
-      return invocation.call();
-    }
-    ObjectNode arguments = (ObjectNode) parsed;
-    if (arguments.has("workdir")) {
-      return invocation.call();
-    }
-    if (placement == null) {
-      throw new IllegalArgumentException(
-          "shell workdir requires the active turn's frozen Environment placement");
-    }
-    if (!environmentId.value().equals(placement.environmentId())) {
-      throw new IllegalArgumentException(
-          "shell workdir placement does not match the bound Environment");
-    }
-    arguments.put("workdir", placement.cwd());
-    return new ToolCall(
-        invocation.call().id(), invocation.call().toolName(), JsonValues.write(arguments));
   }
 
   @Override

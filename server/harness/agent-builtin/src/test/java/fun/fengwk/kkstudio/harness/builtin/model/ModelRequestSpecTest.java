@@ -120,12 +120,14 @@ class ModelRequestSpecTest {
             new ContributorBinding("core", "bash"),
             EnvironmentSupport.NONE,
             null,
+            null,
             null);
     ToolBinding tool2 =
         new ToolBinding(
             new AgentToolDefinition(toolDescriptor("bash"), ToolVisibility.SELECTABLE),
             new ContributorBinding("other", "bash"),
             EnvironmentSupport.NONE,
+            null,
             null,
             null);
     assertThrows(
@@ -159,7 +161,8 @@ class ModelRequestSpecTest {
             new ContributorBinding("core", "optional"),
             EnvironmentSupport.ROUTED,
             other,
-            "other-env");
+            "other-env",
+            (other) == null ? null : "/workspace");
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -173,7 +176,8 @@ class ModelRequestSpecTest {
             new ContributorBinding("core", "opt1"),
             EnvironmentSupport.ROUTED,
             ENV_ID,
-            "dev");
+            "dev",
+            (ENV_ID) == null ? null : "/workspace");
     assertThrows(
         IllegalArgumentException.class,
         () -> specWithBindings(List.of(optionalWithEnv1, optionalWithDifferentEnv), List.of()));
@@ -188,12 +192,14 @@ class ModelRequestSpecTest {
             new ContributorBinding("core", "optional"),
             EnvironmentSupport.ROUTED,
             ENV_ID,
-            "dev");
+            "dev",
+            (ENV_ID) == null ? null : "/workspace");
     ToolBinding optionalWithoutEnv =
         new ToolBinding(
             new AgentToolDefinition(toolDescriptor("optional_unbound"), ToolVisibility.SELECTABLE),
             new ContributorBinding("core", "unbound"),
             EnvironmentSupport.ROUTED,
+            null,
             null,
             null);
 

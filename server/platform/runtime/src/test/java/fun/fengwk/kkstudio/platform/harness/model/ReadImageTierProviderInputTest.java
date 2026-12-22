@@ -232,7 +232,8 @@ class ReadImageTierProviderInputTest {
         new ContributorBinding(contributorId, localName),
         environmentSupport,
         environmentId,
-        environmentId == null ? null : "dev");
+        environmentId == null ? null : "dev",
+        (environmentId) == null ? null : "/workspace");
   }
 
   private static ToolDescriptor descriptor(String name) {

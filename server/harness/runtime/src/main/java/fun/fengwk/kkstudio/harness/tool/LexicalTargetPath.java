@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.platform.harness.tool.permission;
+package fun.fengwk.kkstudio.harness.tool;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -14,12 +14,55 @@ import java.util.Deque;
  * <p>本类只做分隔符归一（统一为 {@code '/'}）、词法 {@code .}/{@code ..} 折叠与 root 识别；所有输出都使用 {@code '/'} 分隔，供
  * gitignore pattern 匹配。其他 URI scheme 和 drive-relative 形态不被当作路径坐标。
  */
-final class LexicalTargetPath {
+public final class LexicalTargetPath {
 
   private LexicalTargetPath() {}
 
+  /** 以冻结的绝对目录解析路径，不读取本机文件系统或进程目录。 URI 保持原文；相对路径沿用基准目录的分隔符语义。 */
+  public static String resolve(String base, String value) {
+    if (value == null || value.isBlank() || value.indexOf('\0') >= 0) {
+      throw new IllegalArgumentException("path must not be blank or contain NUL");
+    }
+    if (value.matches("[A-Za-z][A-Za-z0-9+.-]*://.*")
+        && !(value.length() >= 3
+            && Character.isLetter(value.charAt(0))
+            && value.charAt(1) == ':')) {
+      return value;
+    }
+    if (value.matches("[A-Za-z]:($|[^/\\\\].*)")
+        || (value.startsWith("\\") && !value.startsWith("\\\\"))) {
+      throw new IllegalArgumentException("ambiguous Windows path: " + value);
+    }
+    if (base == null || base.indexOf('\0') >= 0) {
+      throw new IllegalArgumentException("base must be an absolute path");
+    }
+    Root baseRoot = resolutionRoot(base);
+    if (baseRoot == null) {
+      throw new IllegalArgumentException("base must be an absolute path");
+    }
+    Root absolute = resolutionRoot(value);
+    if (absolute != null) {
+      return withDirectoryHint(
+          absolute.prefix() + fold(absolute.rest()), value, !"/".equals(absolute.prefix()));
+    }
+    boolean windows = !"/".equals(baseRoot.prefix());
+    String relative = windows ? unify(value) : value;
+    return withDirectoryHint(
+        baseRoot.prefix() + fold(baseRoot.rest() + "/" + relative), value, windows);
+  }
+
+  private static Root resolutionRoot(String value) {
+    // Unix filenames may contain literal backslashes; a second canonicalization must preserve them.
+    return Root.detect(value.startsWith("/") && !value.startsWith("//") ? value : unify(value));
+  }
+
+  private static String withDirectoryHint(String resolved, String original, boolean windows) {
+    boolean directory = original.endsWith("/") || (windows && original.endsWith("\\"));
+    return directory && !resolved.endsWith("/") ? resolved + "/" : resolved;
+  }
+
   /** 该文本是否是受支持的绝对文件路径形态（Unix root、Windows drive 或 UNC）。 */
-  static boolean isAbsolute(String value) {
+  public static boolean isAbsolute(String value) {
     if (value == null || value.isBlank()) {
       return false;
     }
@@ -32,7 +75,7 @@ final class LexicalTargetPath {
    *
    * @throws IllegalArgumentException 输入为空白或不是绝对路径
    */
-  static String permissionCoordinate(String value) {
+  public static String permissionCoordinate(String value) {
     if (value == null || value.isBlank()) {
       throw new IllegalArgumentException("path must not be blank");
     }

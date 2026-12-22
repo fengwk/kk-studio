@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.harness.environment.capability;
 
 import fun.fengwk.kkstudio.common.json.JsonValues;
-import fun.fengwk.kkstudio.common.schema.InputNormalizer;
 import fun.fengwk.kkstudio.common.schema.InputValidator;
 
 import java.util.Objects;
@@ -19,18 +18,14 @@ public record EnvironmentCapabilityCall(String id, String argumentsJson) {
   }
 
   /**
-   * 静默归一化参数（数字字符串→integer/number、可缺省属性的显式 null→缺省），再用 schema 严格校验。
+   * 严格校验已由工具入口归一化的参数，不重复执行参数容错。
    *
-   * @return 持有归一化后参数的新 {@code EnvironmentCapabilityCall}。
+   * @return 校验通过的当前调用。
    */
   public EnvironmentCapabilityCall validateFor(EnvironmentCapabilityDescriptor descriptor) {
     Objects.requireNonNull(descriptor, "descriptor");
-    String normalized = InputNormalizer.normalize(argumentsJson, descriptor.inputSchema());
-    InputValidator.validate(normalized, descriptor.inputSchema());
-    if (normalized.equals(argumentsJson)) {
-      return this;
-    }
-    return new EnvironmentCapabilityCall(id, normalized);
+    InputValidator.validate(argumentsJson, descriptor.inputSchema());
+    return this;
   }
 
   private static String requireNonBlank(String value, String name) {

@@ -149,7 +149,10 @@ class ThreadProcessorResolvedValidationTest extends ThreadProcessorTestBase {
             new ContributorBinding("base", "fs"),
             EnvironmentSupport.REQUIRED,
             EnvironmentId.parse("11111111-1111-1111-1111-111111111111"),
-            "dev");
+            "dev",
+            (EnvironmentId.parse("11111111-1111-1111-1111-111111111111")) == null
+                ? null
+                : "/workspace");
     return spec(
         ProviderType.OPENAI,
         new ModelDescriptor(
