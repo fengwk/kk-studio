@@ -17,6 +17,6 @@ public enum ShellJobStatus {
   public boolean canTransitionTo(ShellJobStatus next) {
     return this == next
         || (this == READY && (next == RUNNING || next == CANCELLED || next == TIMED_OUT))
-        || (this == RUNNING && next.terminal());
+        || (this == RUNNING && (next.terminal() || next == READY));
   }
 }

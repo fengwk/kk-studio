@@ -84,6 +84,20 @@ class ShellJobTest {
   }
 
   @Test
+  void definitelyUnsentResetPreservesDeadlineAndCancellation() {
+    ShellJob running = ready().start(NOW).requestCancellation(ShellJobCancelReason.USER, NOW);
+    ShellJob retry = running.notSent(NOW.plusSeconds(1));
+    retry.validateUpdateFrom(running);
+    assertEquals(ShellJobStatus.READY, retry.status());
+    assertNull(retry.startedAt());
+    assertEquals(running.deadlineAt(), retry.deadlineAt());
+    assertEquals(ShellJobCancelReason.USER, retry.cancelReason());
+    assertThrows(IllegalStateException.class, () -> retry.notSent(NOW));
+    assertEquals(
+        ShellJobStatus.UNKNOWN, running.finish(ShellJobStatus.UNKNOWN, null, NOW).status());
+  }
+
+  @Test
   void rejectsInvalidTransitionsAndUnfrozenIdentity() {
     ShellJob ready = ready();
     assertThrows(

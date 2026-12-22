@@ -82,6 +82,14 @@ public record ShellJob(
     return copy(status, reason, result, startedAt, endedAt, deadlineAt, now);
   }
 
+  /** 仅在 Transport 明确保证 INVOKE 未发送时调用；deadline 与取消意图保持不变。 */
+  public ShellJob notSent(Instant now) {
+    if (status != ShellJobStatus.RUNNING) {
+      throw new IllegalStateException("only RUNNING can be reset after a definitely-unsent invoke");
+    }
+    return copy(ShellJobStatus.READY, cancelReason, null, null, null, deadlineAt, now);
+  }
+
   public ShellJob start(Instant now) {
     if (status != ShellJobStatus.READY || cancelReason != null) {
       throw new IllegalStateException("only an uncancelled READY shell job may start");
@@ -96,7 +104,7 @@ public record ShellJob(
     if (!terminal.terminal() || status.terminal() || !status.canTransitionTo(terminal)) {
       throw new IllegalStateException("invalid shell job terminal transition");
     }
-    if (cancelReason != null) {
+    if (cancelReason != null && terminal != ShellJobStatus.UNKNOWN) {
       terminal = ShellJobStatus.CANCELLED;
     }
     return copy(terminal, cancelReason, result, startedAt, now, deadlineAt, now);
@@ -128,6 +136,7 @@ public record ShellJob(
             && previous.cancelReason != null
         || previous.cancelReason != null && cancelReason != previous.cancelReason
         || previous.startedAt != null
+            && status != ShellJobStatus.READY
             && (!previous.startedAt.equals(startedAt)
                 || !Objects.equals(previous.deadlineAt, deadlineAt))
         || previous.status.terminal()

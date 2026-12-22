@@ -31,7 +31,9 @@ public final class DriverWorkCommits {
     this.store = Objects.requireNonNull(store);
     this.driverId = Objects.requireNonNull(driverId);
     this.workType = Objects.requireNonNull(workType);
-    if (workType.equals(WorkTargetType.THREAD) || workType.equals(WorkTargetType.TOOL)) {
+    if (workType.equals(WorkTargetType.THREAD)
+        || workType.equals(WorkTargetType.TOOL)
+        || workType.equals(WorkTargetType.JOB)) {
       throw new IllegalArgumentException("Driver cannot commit core Work types");
     }
   }

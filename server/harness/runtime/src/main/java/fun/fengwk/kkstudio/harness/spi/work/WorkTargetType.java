@@ -21,6 +21,9 @@ public final class WorkTargetType {
   /** 由 ToolProcessor 消费，用于预检、分派或恢复单个工具调用；允许环境亲和性。 */
   public static final WorkTargetType TOOL = new WorkTargetType("TOOL", true, 2);
 
+  /** 后台 shell；仅由持有目标环境连接的节点领取。 */
+  public static final WorkTargetType JOB = new WorkTargetType("JOB", true, 3);
+
   private final String value;
   private final boolean environmentAffinity;
   private final int rank;
