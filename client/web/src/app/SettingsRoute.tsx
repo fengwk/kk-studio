@@ -14,6 +14,7 @@ import { SettingsToolbar } from '@/features/settings/SettingsToolbar'
 import { SystemSettingsSchemaRenderer } from '@/features/settings/SystemSettingsSchemaRenderer'
 import { SyncTab } from '@/features/settings/sync/SyncTab'
 import { useSystemSettingsEditor } from '@/features/settings/useSystemSettingsEditor'
+import { NotificationPreference } from './NotificationPreference'
 import { PersonalSetupGuide } from './PersonalSetupGuide'
 import { useAccount } from '@/features/account/account-context'
 import { OverlayHost } from '@/platform/workbench/WorkbenchSlots'
@@ -81,6 +82,7 @@ export function SettingsRoute({ reloadPage = () => window.location.reload() }: {
   if (section === 'preferences') content = <div className="settings-section-stack">
     <PersonalSetupGuide />
     <GeneralTab />
+    <NotificationPreference key={user?.id} />
   </div>
   else if (scope) content = <CatalogPage scope={scope}><OverlayHost /></CatalogPage>
   else if (section === 'environments') content = <EnvironmentsPage />
