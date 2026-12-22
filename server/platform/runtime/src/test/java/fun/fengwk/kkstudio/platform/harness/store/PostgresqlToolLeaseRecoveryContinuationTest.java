@@ -17,7 +17,6 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
-import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
@@ -45,7 +44,6 @@ import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
-import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessResult;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
@@ -504,39 +502,6 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
           return null;
         });
     return modelId;
-  }
-
-  private static ToolBinding taskBinding() {
-    ToolDescriptor descriptor =
-        new ToolDescriptor(
-            "task",
-            "delegate work",
-            "task",
-            new InputSchema(
-                "task arguments",
-                Map.of(
-                    "subagent_type",
-                    new StringSchema("type"),
-                    "prompt",
-                    new StringSchema("prompt")),
-                Set.of("subagent_type", "prompt"),
-                false),
-            ToolSideEffect.NON_IDEMPOTENT,
-            Duration.ZERO);
-    return new ToolBinding(
-        new AgentToolDefinition(descriptor, ToolVisibility.INTERNAL),
-        new ContributorBinding("builtin", "task"),
-        EnvironmentSupport.NONE,
-        null,
-        null,
-        null);
-  }
-
-  private HarnessRuntime runtimeFor(HarnessStore targetStore) {
-    return new HarnessRuntime(
-        targetStore,
-        builtinRegistry(targetStore, (threadId, rootSessionId, path, prep) -> null),
-        () -> new CompactionConfig(20_000));
   }
 
   private void requestWork(WorkTarget target, UUID ownerThreadId) {
