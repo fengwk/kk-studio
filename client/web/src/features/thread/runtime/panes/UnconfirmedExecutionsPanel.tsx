@@ -1,6 +1,7 @@
 import { Button } from '@/shared/ui/controls/Button'
 import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
 import { useI18n } from '@/shared/i18n'
+import { formatBackendDateSeconds } from '@/shared/lib/date-format'
 import type {
   HarnessThreadSnapshotDTO,
   ThreadExecutionControl,
@@ -83,10 +84,8 @@ export function UnconfirmedExecutionsPanel({
             data-execution-id={execution.executionId}
           >
             <div className="thread-unconfirmed-executions-facts">
-              <span>{t('ai.runtime.unconfirmedExecutions.itemKind', { kind: execution.kind })}</span>
-              <code>{t('ai.runtime.unconfirmedExecutions.itemExecutionId', {
-                executionId: execution.executionId,
-              })}</code>
+              <span>{t(`ai.runtime.unconfirmedExecutions.kind.${execution.kind}`)}</span>
+              <time dateTime={new Date(execution.registeredAt).toISOString()}>{formatBackendDateSeconds(execution.registeredAt)}</time>
             </div>
             {canAbandon(execution) ? (
               <Button
@@ -95,8 +94,8 @@ export function UnconfirmedExecutionsPanel({
                 danger
                 disabled={pending}
                 aria-label={t('ai.runtime.unconfirmedExecutions.abandonItem', {
-                  kind: execution.kind,
-                  executionId: execution.executionId,
+                  kind: t(`ai.runtime.unconfirmedExecutions.kind.${execution.kind}`),
+                  time: formatBackendDateSeconds(execution.registeredAt),
                 })}
                 onClick={() => {
                   setError(null)
@@ -127,10 +126,10 @@ export function UnconfirmedExecutionsPanel({
           ? null
           : {
               title: t('ai.runtime.unconfirmedExecutions.confirmTitle', {
-                kind: target.kind,
+                kind: t(`ai.runtime.unconfirmedExecutions.kind.${target.kind}`),
               }),
               description: t('ai.runtime.unconfirmedExecutions.confirmDescription', {
-                executionId: target.executionId,
+                time: formatBackendDateSeconds(target.registeredAt),
               }),
               confirmLabel: t('ai.runtime.unconfirmedExecutions.confirmAction'),
               icon: 'delete',

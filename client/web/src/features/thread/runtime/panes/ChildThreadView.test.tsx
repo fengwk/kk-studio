@@ -218,7 +218,7 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
         environment={null} onParent={vi.fn()} />
     )
     const { rerender } = render(renderSnapshot(snapshot), { wrapper })
-    const abandonButton = screen.getByRole('button', { name: /放弃等待.*LOCAL_TURN/ })
+    const abandonButton = screen.getByRole('button', { name: /放弃等待：本地 Agent/ })
     fireEvent.click(abandonButton)
     expect(await screen.findByRole('alertdialog')).toBeVisible()
 
@@ -257,7 +257,7 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
       { wrapper: makeWrapper('another-actor') },
     )
 
-    expect(screen.getByText(`执行 ${EXECUTION_ID}`)).toBeVisible()
+    expect(screen.getByText('本地 Agent')).toBeVisible()
     expect(screen.queryByRole('button', { name: /放弃等待/ })).not.toBeInTheDocument()
   })
 
@@ -280,7 +280,7 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
     {
       status: 409,
       reason: 'EXIT_ABANDON_NOT_APPLICABLE',
-      message: '放弃等待失败：该执行无法在当前 Thread 上放弃等待。',
+      message: '放弃等待失败：当前会话无法放弃等待该执行。',
     },
     {
       status: 409,
@@ -331,7 +331,7 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
         environment={null} onParent={vi.fn()} />,
       { wrapper },
     )
-    fireEvent.click(screen.getByRole('button', { name: /放弃等待.*LOCAL_TURN/ }))
+    fireEvent.click(screen.getByRole('button', { name: /放弃等待：本地 Agent/ }))
     const dialog = await screen.findByRole('alertdialog')
     fireEvent.click(within(dialog).getByRole('button', { name: '放弃等待' }))
 
@@ -466,7 +466,7 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
       { wrapper },
     )
 
-    expect(screen.getByRole('heading', { name: '未确认退出执行' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '尚未确认退出的执行' })).toBeInTheDocument()
     expect(screen.getByText('执行 execution-child')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /放弃等待/ })).not.toBeInTheDocument()
   })

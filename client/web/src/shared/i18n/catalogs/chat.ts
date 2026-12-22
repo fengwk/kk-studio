@@ -768,43 +768,40 @@ export const chatCatalog = {
   },
   'ai.runtime.unconfirmedExecutions.title': {
     'en-US': 'Unconfirmed executions',
-    'zh-CN': '未确认退出执行',
+    'zh-CN': '尚未确认退出的执行',
   },
   'ai.runtime.unconfirmedExecutions.hint': {
     'en-US': 'These executions have not confirmed exit. Abandoning only stops waiting for confirmation; it does not stop local or remote execution.',
     'zh-CN': '这些执行尚未确认退出。放弃等待只停止等待确认，不会终止本地或远端执行。',
   },
   'ai.runtime.unconfirmedExecutions.hintRunnable': {
-    'en-US': 'There is not yet evidence that these executions have exited. Stop the Thread before deciding whether to abandon waiting.',
-    'zh-CN': '尚未取得这些执行已退出的证据。停止 Thread 后才能选择是否放弃等待。',
+    'en-US': 'There is not yet evidence that these executions have exited. Stop the conversation before deciding whether to abandon waiting.',
+    'zh-CN': '尚未取得这些执行已退出的证据。停止会话后才能选择是否放弃等待。',
   },
   'ai.runtime.unconfirmedExecutions.stopAndHandle': {
     'en-US': 'Stop and handle',
     'zh-CN': '停止并处理',
   },
-  'ai.runtime.unconfirmedExecutions.itemKind': {
-    'en-US': 'Type {{kind}}',
-    'zh-CN': '类型 {{kind}}',
-  },
-  'ai.runtime.unconfirmedExecutions.itemExecutionId': {
-    'en-US': 'Execution {{executionId}}',
-    'zh-CN': '执行 {{executionId}}',
-  },
+  'ai.runtime.unconfirmedExecutions.kind.DRIVER': { 'en-US': 'Model request', 'zh-CN': '模型请求' },
+  'ai.runtime.unconfirmedExecutions.kind.TOOL': { 'en-US': 'Tool call', 'zh-CN': '工具调用' },
+  'ai.runtime.unconfirmedExecutions.kind.REMOTE': { 'en-US': 'Environment command', 'zh-CN': '环境命令' },
+  'ai.runtime.unconfirmedExecutions.kind.LOCAL_TURN': { 'en-US': 'Local Agent', 'zh-CN': '本地 Agent' },
+  'ai.runtime.unconfirmedExecutions.kind.JOB': { 'en-US': 'Background command', 'zh-CN': '后台命令' },
   'ai.runtime.unconfirmedExecutions.abandon': {
     'en-US': 'Abandon waiting',
     'zh-CN': '放弃等待',
   },
   'ai.runtime.unconfirmedExecutions.abandonItem': {
-    'en-US': 'Abandon waiting for {{kind}} execution {{executionId}}',
-    'zh-CN': '放弃等待 {{kind}} 执行 {{executionId}}',
+    'en-US': 'Abandon waiting: {{kind}}, started {{time}}',
+    'zh-CN': '放弃等待：{{kind}}，{{time}} 开始',
   },
   'ai.runtime.unconfirmedExecutions.confirmTitle': {
-    'en-US': 'Abandon waiting for {{kind}} execution?',
-    'zh-CN': '放弃等待 {{kind}} 执行？',
+    'en-US': 'Abandon waiting: {{kind}}?',
+    'zh-CN': '放弃等待{{kind}}退出？',
   },
   'ai.runtime.unconfirmedExecutions.confirmDescription': {
-    'en-US': 'Execution {{executionId}} will no longer be waited on for exit confirmation. This action does not terminate the local or remote execution; it may continue producing side effects, and recovery may overlap with it.',
-    'zh-CN': '执行 {{executionId}} 将不再等待退出确认。此操作不会终止本地或远端执行；执行可能继续产生副作用，恢复也可能与其重叠。',
+    'en-US': 'The execution started at {{time}} will no longer be waited on for exit confirmation. This action does not terminate the local or remote execution; it may continue producing side effects, and recovery may overlap with it.',
+    'zh-CN': '不再等待 {{time}} 开始的执行确认退出。此操作不会终止本地或远端执行；执行可能继续产生副作用，恢复也可能与其重叠。',
   },
   'ai.runtime.unconfirmedExecutions.confirmAction': {
     'en-US': 'Abandon waiting',
@@ -815,8 +812,8 @@ export const chatCatalog = {
     'zh-CN': '放弃等待失败：{{error}}',
   },
   'ai.runtime.unconfirmedExecutions.failedNotApplicable': {
-    'en-US': 'This execution cannot be abandoned on this Thread.',
-    'zh-CN': '该执行无法在当前 Thread 上放弃等待。',
+    'en-US': 'This execution cannot be abandoned in this conversation.',
+    'zh-CN': '当前会话无法放弃等待该执行。',
   },
   'ai.runtime.unconfirmedExecutions.failedNotFound': {
     'en-US': 'This execution is no longer available.',
