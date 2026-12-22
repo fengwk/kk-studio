@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -43,7 +44,6 @@ import fun.fengwk.kkstudio.harness.local.LocalTurnStore.Turn;
 import fun.fengwk.kkstudio.harness.local.LocalTurnWorker;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
-import fun.fengwk.kkstudio.harness.runtime.DriverCommits;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.spi.RealtimeEventSink;
@@ -59,7 +59,9 @@ import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
@@ -203,7 +205,11 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           }
           Authorization authorization =
               new Authorization(
-                  fact.executionId(), daemon, generation, fact.registeredAt().toEpochMilli());
+                  fact.executionId(),
+                  work.identity().turnId(),
+                  daemon,
+                  generation,
+                  fact.registeredAt().toEpochMilli());
           var pendingAnswer = work.answers().delivery(work.stopped() || turn.endEntryId() != null);
           return new LocalTurnWorker.Launch(
               authorization,
@@ -455,12 +461,9 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
         route,
         work -> {
           if (work.stopped()
-              || work.queued.isEmpty()
-              || work.queued.getFirst().sequence() != steer.sequence()
               || !steer.requestId().equals(work.data.path("pendingSteer").asString())) {
             return false;
           }
-          var command = work.queued.getFirst();
           var receipt =
               reply.receipt().isEmpty()
                   ? null
@@ -488,26 +491,6 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                   delivered ? "DELIVERED" : queued ? "QUEUED" : "DELIVERY_UNKNOWN");
           if (unsupported) {
             work.data.withObjectProperty("sessionCapabilities").put("steer", false);
-          }
-          if (!queued) {
-            // Uncertain delivery must not turn into a second prompt. Only a positive receipt
-            // adds a user message to the shared history; the command and receipt track uncertainty.
-            work.tx.commands().update(List.of(command.markApplied(work.turn.startEntryId())));
-          }
-          if (delivered) {
-            var message = (UserMessageCommandPayload) command.payload();
-            var writer = DriverCommits.of(work.tx, LocalAgentDriver.ID, work.thread.id());
-            UUID entry = writer.nextId();
-            writer.insertEntry(
-                new Entry(
-                    entry,
-                    work.turn.sessionId(),
-                    work.thread.headEntryId(),
-                    new MessagePayload(message.message(), null, null),
-                    writer.now()));
-            work.tx.threads().update(work.thread.advanceHead(entry, writer.now()));
-          } else if (!queued || unsupported) {
-            work.tx.threads().update(work.thread.touchVersion(work.tx.now()));
           }
           work.save();
           return delivered || queued;
@@ -544,7 +527,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
               if (event.kind() == EventKind.EXIT && event.exited()) {
                 projection =
                     projector.terminate(
-                        checkpoint,
+                        projector.includePendingInputs(checkpoint, pendingInputs(work, actions)),
                         new LocalStepFrame.Outcome(
                             "failed",
                             "RUNTIME_EXITED",
@@ -552,6 +535,10 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
               } else if (event.kind() == EventKind.RECORD || event.kind() == EventKind.TERMINAL) {
                 try {
                   var frame = LocalStepProtocol.decode(event.json());
+                  if (frame instanceof LocalStepFrame.Ended) {
+                    var pending = pendingInputs(work, actions);
+                    checkpoint = projector.includePendingInputs(checkpoint, pending);
+                  }
                   projection = projector.apply(checkpoint, frame);
                   if (frame instanceof LocalStepFrame.Session session) {
                     nativeId = session.nativeSessionId();
@@ -582,7 +569,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                 } catch (LocalStepProtocol.ProtocolException invalid) {
                   projection =
                       projector.terminate(
-                          checkpoint,
+                          projector.includePendingInputs(checkpoint, pendingInputs(work, actions)),
                           new LocalStepFrame.Outcome(
                               "failed", "LOCAL_PROTOCOL_ERROR", "Invalid local runtime protocol."));
                   work.data.put("abortNative", true);
@@ -615,6 +602,17 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
         },
         true,
         true);
+  }
+
+  private static Map<String, String> pendingInputs(Work work, List<LocalStepAction> actions) {
+    var pending = new LinkedHashMap<>(LocalStepProjector.pendingInputs(work.data, work.queued));
+    for (var action : actions) {
+      if (action instanceof LocalStepAction.OpenStep open
+          && open.opening() instanceof LocalStepAction.Opening.SteerInputs steer) {
+        steer.requestIds().forEach(pending::remove);
+      }
+    }
+    return pending;
   }
 
   private static void appendDelta(
@@ -869,12 +867,16 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
       if (queued.isEmpty() || stopped() || turn.endEntryId() != null) {
         return null;
       }
-      var first = queued.getFirst();
-      return first.payload() instanceof UserMessageCommandPayload message
-              && identity().turnId().equals(message.appendToTurnId())
-              && !data.path("steerReceipts").has("steer:" + first.sequence())
-          ? first
-          : null;
+      for (var command : queued) {
+        if (data.path("steerReceipts").has("steer:" + command.sequence())) {
+          continue;
+        }
+        return command.payload() instanceof UserMessageCommandPayload message
+                && identity().turnId().equals(message.appendToTurnId())
+            ? command
+            : null;
+      }
+      return null;
     }
 
     boolean pendingSteer(ThreadCommand command) {
@@ -931,11 +933,13 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                             .filter(command -> request.equals("steer:" + command.sequence()))
                             .findFirst()
                             .orElseThrow(),
-                    null);
+                    null,
+                    TurnEndReason.USER_STOP);
         thread = result.thread();
         turn = local.find(turn.id()).orElseThrow();
       }
       data.put("checkpoint", projection.checkpoint().toJson());
+      data.put("waiting", projection.checkpoint().waiting());
       if (projection.checkpoint().ended()) {
         answers().closeQuestion();
       }
@@ -946,7 +950,12 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
         return;
       }
       writeProjection(
-          projector().terminate(checkpoint(), new LocalStepFrame.Outcome("failed", code, message)));
+          projector()
+              .terminate(
+                  projector()
+                      .includePendingInputs(
+                          checkpoint(), LocalStepProjector.pendingInputs(data, queued)),
+                  new LocalStepFrame.Outcome("failed", code, message)));
       answers().closeQuestion();
     }
 

@@ -21,7 +21,7 @@ func TestOfflineBackpressureWaitsOnce(t *testing.T) {
 	}
 	defer func() { s.StopAdmission(); s.Wait() }()
 	id := uuid.New()
-	r := &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{ExecutionId: uuid.New()}, State: running, Epoch: "epoch", Requests: map[string]localjournal.Receipt{}, Expires: time.Now().Add(journalWindow)}
+	r := &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: uuid.New()}, State: running, Epoch: "epoch", Requests: map[string]localjournal.Receipt{}, Expires: time.Now().Add(journalWindow)}
 	s.records[id] = r
 	raw := json.RawMessage(`{"type":"text","text":"` + strings.Repeat("x", bodyBudget/2) + `"}`)
 	start := time.Now()
@@ -50,7 +50,7 @@ func TestHundredThousandFrames(t *testing.T) {
 			}
 			defer func() { s.StopAdmission(); s.Wait() }()
 			id, execution := uuid.New(), uuid.New()
-			r := &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{ExecutionId: execution}, State: running, Epoch: "epoch", Requests: map[string]localjournal.Receipt{}, Expires: time.Now().Add(journalWindow)}
+			r := &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: execution}, State: running, Epoch: "epoch", Requests: map[string]localjournal.Receipt{}, Expires: time.Now().Add(journalWindow)}
 			s.records[id] = r
 			sub, err := s.Subscribe(&p.AgentTurnOpen{RunId: id, ExecutionId: execution, StreamEpoch: "epoch"})
 			if err != nil {

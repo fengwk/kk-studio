@@ -658,7 +658,7 @@ block-beta
 | `last_step_entry_id` | `uuid` | 可空 | 最近一个已关闭步骤的 TURN_END 条目 ID |
 | `environment_id` | `uuid` | `NOT NULL` | 目标环境 ID |
 | `plan` | `jsonb` | `NOT NULL` | 不可变启动计划快照；协议计划序列化后不超过 256 KiB，由 Server 发送前校验 |
-| `journal` | `jsonb` | `NOT NULL`，默认空对象 | 可变执行日志，包含字符串化的步骤检查点 checkpoint 与交互回执 |
+| `journal` | `jsonb` | `NOT NULL`，默认空对象 | 可变执行日志，包含字符串化的步骤检查点 checkpoint、同事务维护的 waiting 布尔值与交互回执 |
 | `daemon_instance_id` | `uuid` | 可空 | 无外键：原生运行时或路由身份不存储于数据库；冻结的 Daemon 实例 ID |
 | `route_generation` | `uuid` | 可空 | 无外键：原生运行时或路由身份不存储于数据库；冻结的路由代次 ID |
 | `native_session_id` | `text` | 可空 | 无外键：原生运行时或路由身份不存储于数据库；宿主机返回的原生会话 ID |

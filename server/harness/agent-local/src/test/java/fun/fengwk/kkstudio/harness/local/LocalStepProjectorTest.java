@@ -32,6 +32,35 @@ class LocalStepProjectorTest {
         "\"nativeSessionId\":\"s\",\"capabilities\":{\"answer\":true,\"steer\":true,\"compact\":false,\"stopJob\":false}");
   }
 
+  @Test
+  void settlesDeliveredInputsWithoutReplayingThemAndPreservesUncertainDelivery() {
+    var projector = new LocalStepProjector(EXECUTION, "pi");
+    for (String receipt : List.of("DELIVERED", "DELIVERY_UNKNOWN")) {
+      var checkpoint = projector.includePendingInputs(start(), Map.of("steer:1", receipt));
+      checkpoint = LocalStepCheckpoint.fromJson(checkpoint.toJson());
+      var failed =
+          projector.terminate(checkpoint, new LocalStepFrame.Outcome("completed", null, null));
+      var open = (LocalStepAction.OpenStep) failed.actions().getFirst();
+      assertEquals(
+          List.of("steer:1"), ((LocalStepAction.Opening.SteerInputs) open.opening()).requestIds());
+      var close = (LocalStepAction.CloseStep) failed.actions().get(1);
+      assertEquals(
+          receipt.equals("DELIVERED") ? "LOCAL_INPUT_UNANSWERED" : "LOCAL_INPUT_UNCERTAIN",
+          close.errorCode());
+      assertTrue(failed.checkpoint().ended());
+      assertTrue(
+          projector
+              .terminate(failed.checkpoint(), new LocalStepFrame.Outcome("completed", null, null))
+              .actions()
+              .isEmpty());
+      var stopped =
+          projector.terminate(checkpoint, new LocalStepFrame.Outcome("aborted", null, null));
+      assertEquals(
+          LocalStepAction.StepOutcome.STOPPED,
+          ((LocalStepAction.CloseStep) stopped.actions().get(1)).outcome());
+    }
+  }
+
   static LocalStepCheckpoint start() {
     return new LocalStepProjector(EXECUTION, "pi")
         .apply(LocalStepCheckpoint.initial(), session())

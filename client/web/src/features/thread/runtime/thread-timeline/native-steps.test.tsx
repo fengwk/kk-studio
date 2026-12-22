@@ -30,7 +30,7 @@ it('keeps notices once per step, around content and errors, across executions', 
   expect(screen.getAllByText('部分过程记录缺失')).toHaveLength(3)
   expect(screen.getAllByText('此步骤内容不完整')).toHaveLength(3)
 })
-it.each(['LOCAL_INPUT_UNANSWERED', 'LOCAL_INPUT_HANDLED', 'HISTORY_GAP', 'LOCAL_PROTOCOL_ERROR', 'RUNTIME_EXITED'])('localizes %s and exposes raw details only when expanded', code => {
+it.each(['LOCAL_INPUT_UNCERTAIN', 'LOCAL_INPUT_UNANSWERED', 'LOCAL_INPUT_HANDLED', 'HISTORY_GAP', 'LOCAL_PROTOCOL_ERROR', 'RUNTIME_EXITED'])('localizes %s and exposes raw details only when expanded', code => {
   const { messages, project } = fixture()
   project('ASSISTANT_ERROR', { error: { code, message: 'raw English detail' } })
   const failure = messages[0]

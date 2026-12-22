@@ -50,9 +50,10 @@ class ControlProtocolLocalTurnTest {
   void allowsEmptyAttachEpochForDiscovery() {
     LocalLaunchAuthorization authorization =
         LocalLaunchAuthorization.newBuilder()
-            .setExecutionId("exec-a")
-            .setDaemonInstanceId("daemon-a")
-            .setRouteGeneration("route-a")
+            .setTurnId("66666666-6666-4666-8666-666666666666")
+            .setExecutionId("55555555-5555-4555-8555-555555555555")
+            .setDaemonInstanceId("33333333-3333-4333-8333-333333333333")
+            .setRouteGeneration("44444444-4444-4444-8444-444444444444")
             .setIssuedAtMillis(1)
             .build();
     assertDoesNotThrow(
@@ -88,7 +89,7 @@ class ControlProtocolLocalTurnTest {
                         .setRequestId("req-a")
                         .setAnswer(
                             LocalTurnAnswer.newBuilder()
-                                .setExecutionId("exec-a")
+                                .setExecutionId("55555555-5555-4555-8555-555555555555")
                                 .setQuestionId("question-a")
                                 .setAnswerJson("not-json"))
                         .build())));

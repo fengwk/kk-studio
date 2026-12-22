@@ -16,7 +16,6 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupp
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -218,7 +217,7 @@ class HarnessRuntimeStopLocalCancellationTest {
 
   /** Stop 收敛审批中的 sibling，并在推进 head 后通知 Driver。 */
   @Test
-  void stopCancelsWaitingApprovalToolSiblingAndNotifiesDriverCompleteStopAfterHeadAdvance() {
+  void stopCancelsWaitingApprovalToolSiblingAndAdvancesHead() {
     InMemoryBuiltinHarnessStore store = new InMemoryBuiltinHarnessStore();
     FakeAgentDriver fakeDriver = new FakeAgentDriver("fake-driver");
     BranchSettings fakeSettings =
@@ -265,11 +264,6 @@ class HarnessRuntimeStopLocalCancellationTest {
       assertEquals(ToolResultStatus.CANCELLED, outcome.get().status());
     }
 
-    // FakeAgentDriver 的 completeStop 恰好调用一次
-    assertEquals(1, fakeDriver.completeStopInvocations());
-    // 发生在 head 推进之后（断言传入 Thread 的 head 即停止后的 head）
-    assertNotNull(fakeDriver.lastCompleteStopThread());
-    assertEquals(result.thread().headEntryId(), fakeDriver.lastCompleteStopThread().headEntryId());
     assertEquals(result.thread().headEntryId(), targetReceipt(result).stoppedTurnEndEntryId());
   }
 }

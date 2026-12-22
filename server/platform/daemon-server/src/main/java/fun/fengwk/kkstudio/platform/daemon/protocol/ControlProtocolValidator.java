@@ -590,9 +590,10 @@ public final class ControlProtocolValidator {
 
   private static void validateLocalLaunchAuthorization(
       LocalLaunchAuthorization authorization, String path) {
-    requireText(true, authorization.getExecutionId(), path + ".executionId", 128, true);
-    requireText(true, authorization.getDaemonInstanceId(), path + ".daemonInstanceId", 128, true);
-    requireText(true, authorization.getRouteGeneration(), path + ".routeGeneration", 128, true);
+    requireUuid(true, authorization.getExecutionId(), path + ".executionId");
+    requireUuid(true, authorization.getTurnId(), path + ".turnId");
+    requireUuid(true, authorization.getDaemonInstanceId(), path + ".daemonInstanceId");
+    requireUuid(true, authorization.getRouteGeneration(), path + ".routeGeneration");
     if (authorization.getIssuedAtMillis() <= 0) {
       throw new ControlProtocolException(path + ".issuedAtMillis must be positive");
     }

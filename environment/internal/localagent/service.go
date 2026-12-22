@@ -213,7 +213,7 @@ func (s *Service) ControlWithAdmission(ctx context.Context, route Route, q *p.Lo
 }
 
 func (s *Service) seal(route Route, out *p.LocalTurnResult, auth *p.LocalLaunchAuthorization) *localjournal.Record {
-	if !canonicalID(auth.GetExecutionId()) || !canonicalID(auth.GetDaemonInstanceId()) || !canonicalID(auth.GetRouteGeneration()) || auth.GetIssuedAtMillis() <= 0 {
+	if !canonicalID(auth.GetExecutionId()) || !canonicalID(auth.GetTurnId()) || !canonicalID(auth.GetDaemonInstanceId()) || !canonicalID(auth.GetRouteGeneration()) || auth.GetIssuedAtMillis() <= 0 {
 		out.ErrorCode = "INVALID_AUTHORIZATION"
 		return nil
 	}
@@ -255,7 +255,7 @@ func (s *Service) seal(route Route, out *p.LocalTurnResult, auth *p.LocalLaunchA
 }
 
 func (s *Service) reconcile(route Route, out *p.LocalTurnResult, auth *p.LocalLaunchAuthorization) *localjournal.Record {
-	if !canonicalID(auth.GetExecutionId()) || !canonicalID(auth.GetDaemonInstanceId()) || !canonicalID(auth.GetRouteGeneration()) || auth.GetIssuedAtMillis() <= 0 {
+	if !canonicalID(auth.GetExecutionId()) || !canonicalID(auth.GetTurnId()) || !canonicalID(auth.GetDaemonInstanceId()) || !canonicalID(auth.GetRouteGeneration()) || auth.GetIssuedAtMillis() <= 0 {
 		out.ErrorCode = "INVALID_AUTHORIZATION"
 		return nil
 	}
@@ -463,7 +463,7 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 		for i, op := range plan.AllowedOperations {
 			ops[i] = executionipc.Operation(op)
 		}
-		handle, revoke, err := executionipc.IssueForCall(context.Background(), s.registry, executionipc.Identity{ExecutionID: auth.ExecutionId, TurnID: id, CWD: plan.GetCwd()}, ops...)
+		handle, revoke, err := executionipc.IssueForCall(context.Background(), s.registry, executionipc.Identity{ExecutionID: auth.ExecutionId, TurnID: auth.TurnId, CWD: plan.GetCwd()}, ops...)
 		if err != nil {
 			return reject("INVALID_OPERATIONS")
 		}
@@ -492,7 +492,7 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 
 func (s *Service) launch(id string, r *localjournal.Record, plan Plan, compact bool, handle string, live *liveTurn) {
 	revoke := live.revoke
-	plan.TurnID, plan.IPCAddr, plan.ExecutionHandle = id, s.ipc, handle
+	plan.RunID, plan.IPCAddr, plan.ExecutionHandle = id, s.ipc, handle
 	observe := func(e Event) {
 		if terminalEvent(e.Type) {
 			revoke()

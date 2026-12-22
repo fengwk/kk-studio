@@ -32,6 +32,7 @@ import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.NativeStepMetadata;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
@@ -129,7 +130,14 @@ class LocalHistoryWriterPostgresqlTest {
               tx.commands().loadQueued(thread.id());
               var run = privateStore(tx).lock(runId).orElseThrow();
               new LocalHistoryWriter()
-                  .write(tx, run, thread, batch, commands::get, UUID.randomUUID());
+                  .write(
+                      tx,
+                      run,
+                      thread,
+                      batch,
+                      commands::get,
+                      UUID.randomUUID(),
+                      TurnEndReason.USER_STOP);
               for (var command : commands.values()) {
                 var applied = tx.commands().find(thread.id(), command.sequence()).orElseThrow();
                 assertTrue(
@@ -310,13 +318,17 @@ class LocalHistoryWriterPostgresqlTest {
                         tx,
                         run,
                         thread,
-                        List.of(
-                            new LocalStepAction.Finish(
-                                new LocalStepFrame.Outcome(kind, null, null))),
+                        new LocalStepProjector(runId, "claude")
+                            .terminate(
+                                initial(),
+                                new LocalStepFrame.Outcome(
+                                    kind, "NATIVE_REJECTED", "Native failure"))
+                            .actions(),
                         request -> {
                           throw new AssertionError(request);
                         },
-                        close);
+                        close,
+                        TurnEndReason.USER_STOP);
             assertEquals(thread.version() + 1, result.thread().version());
             var path = tx.entries().loadPath(result.thread().headEntryId());
             var end = (TurnEndPayload) path.entries().getLast().payload();
@@ -386,6 +398,7 @@ class LocalHistoryWriterPostgresqlTest {
                       ignored -> {
                         throw new AssertionError();
                       },
+                      null,
                       null);
           var path = tx.entries().loadPath(result.thread().headEntryId());
           assertEquals(
@@ -445,6 +458,7 @@ class LocalHistoryWriterPostgresqlTest {
                       request -> {
                         throw new AssertionError(request);
                       },
+                      null,
                       null);
           var entries = tx.entries().loadPath(result.thread().headEntryId()).entries();
           var error =

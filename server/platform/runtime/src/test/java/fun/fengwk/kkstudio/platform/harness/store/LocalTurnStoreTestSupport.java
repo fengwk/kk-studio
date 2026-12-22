@@ -51,6 +51,10 @@ public final class LocalTurnStoreTestSupport {
             generation);
   }
 
+  public static JdbcTemplate jdbc() {
+    return new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
+  }
+
   public static HarnessStore resetStore() {
     PostgresqlHarnessStoreFixture.reset();
     return createStore(PostgresqlHarnessStoreFixture.dataSource());

@@ -195,6 +195,7 @@ class MuxAgentTurnCrossLanguageTest {
                                       .setNativeAgent("fixture-profile"))
                               .setAuthorization(
                                   LocalLaunchAuthorization.newBuilder()
+                                      .setTurnId("66666666-6666-4666-8666-666666666666")
                                       .setExecutionId(EXECUTION_ID)
                                       .setDaemonInstanceId(DAEMON_INSTANCE_ID)
                                       .setRouteGeneration(ROUTE_GENERATION)

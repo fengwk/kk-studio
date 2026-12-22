@@ -25,6 +25,7 @@ export const chatCatalog = {
   'ai.footer.catalog': { 'en-US': 'Calculated from catalog prices', 'zh-CN': '目录价计算' },
   'ai.footer.missing': { 'en-US': '{{count}} steps without usage', 'zh-CN': '{{count}} 个步骤没有用量' },
   'ai.footer.excludesJobs': { 'en-US': 'Excludes subtasks', 'zh-CN': '不含子任务' },
+  'ai.runtime.message.LOCAL_INPUT_UNCERTAIN': { 'en-US': 'Whether the local program received this message could not be confirmed before it ended.', 'zh-CN': '本机程序已结束，无法确认这条消息是否送达。' },
   'ai.runtime.message.LOCAL_INPUT_UNANSWERED': { 'en-US': 'The local program received this message but ended before replying.', 'zh-CN': '本机程序收到了这条消息，但在回复前已结束。' },
   'ai.runtime.message.LOCAL_INPUT_HANDLED': { 'en-US': 'The local program handled this input directly without a model reply.', 'zh-CN': '本机程序直接处理了这条输入，没有模型回复。' },
   'ai.runtime.message.HISTORY_GAP': { 'en-US': 'Process records are missing; the final result cannot be confirmed.', 'zh-CN': '过程记录缺失，无法确认最终结果。' },
