@@ -24,7 +24,6 @@ final class BashSegmentScanner {
     StringBuilder current = new StringBuilder();
     Quote quote = null;
     int parenDepth = 0;
-    int braceDepth = 0;
     int doubleBracketDepth = 0;
     boolean inComment = false;
     boolean previousRedirection = false;
@@ -37,7 +36,7 @@ final class BashSegmentScanner {
       if (inComment) {
         if (ch == '\n') {
           inComment = false;
-          if (parenDepth == 0 && braceDepth == 0 && doubleBracketDepth == 0) {
+          if (parenDepth == 0 && doubleBracketDepth == 0) {
             pushCurrent(segments, current, pendingHeredocs);
             BashHeredoc.ConsumeResult consumed =
                 BashHeredoc.consumePending(input, i, segments, pendingHeredocs);
@@ -136,20 +135,7 @@ final class BashSegmentScanner {
         current.append(ch);
         continue;
       }
-      if (ch == '{') {
-        braceDepth++;
-        current.append(ch);
-        continue;
-      }
-      if (ch == '}') {
-        if (braceDepth == 0) {
-          return unsupported("unmatched_closing_brace", segments);
-        }
-        braceDepth--;
-        current.append(ch);
-        continue;
-      }
-      if (parenDepth == 0 && braceDepth == 0 && doubleBracketDepth == 0) {
+      if (parenDepth == 0 && doubleBracketDepth == 0) {
         int operatorLength = topLevelOperatorLength(input, i, previousRedirection);
         if (operatorLength > 0) {
           previousRedirection = false;
@@ -176,9 +162,6 @@ final class BashSegmentScanner {
     }
     if (parenDepth > 0) {
       return unsupported("unclosed_paren", segments);
-    }
-    if (braceDepth > 0) {
-      return unsupported("unclosed_brace", segments);
     }
     if (doubleBracketDepth > 0) {
       return unsupported("unclosed_double_bracket", segments);

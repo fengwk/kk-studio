@@ -55,9 +55,9 @@ class BashSurfaceAnalyzerCoverageTest {
   @Test
   void reportsMalformedSyntaxReasons() {
     assertReason("echo )", "unmatched_closing_paren");
-    assertReason("echo }", "unmatched_closing_brace");
+    assertReason("echo }", "compound_shell_syntax");
     assertReason("(echo", "unclosed_paren");
-    assertReason("{ echo", "unclosed_brace");
+    assertReason("{ echo", "compound_shell_syntax");
     assertReason("[[ a", "unclosed_double_bracket");
     assertReason("echo 'a", "unclosed_single_quote");
     assertReason("echo \"a", "unclosed_double_quote");
@@ -228,7 +228,7 @@ class BashSurfaceAnalyzerCoverageTest {
   @Test
   void tokenizesQuotedEscapedNestedAndCommentedInput() {
     assertEquals(
-        List.of("A=1", "echo", "'a b'", "\"c d\"", "e\\ f", "(nested value)", "{x y}"),
+        List.of("A=1", "echo", "'a b'", "\"c d\"", "e\\ f", "(nested value)", "{x", "y}"),
         BashTokenizer.tokenize("A=1 echo 'a b' \"c d\" e\\ f (nested value) {x y} # ignored"));
     assertEquals(List.of("echo", "`date`"), BashTokenizer.tokenize("echo `date`"));
     assertEquals(

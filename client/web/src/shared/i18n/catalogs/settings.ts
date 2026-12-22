@@ -847,8 +847,8 @@ export const settingsCatalog = {
     'zh-CN': '先匹配全局规则，再匹配工具规则，最后命中项生效；修改对下一次调用生效。',
   },
   'settings.field.tool.permission.hint': {
-    'en-US': 'Shell allow rules match complete command segments; use explicit wildcards for extra arguments. Reduced candidates only match ask/deny. Compound commands combine deny > ask > allow; indeterminate commands require approval.',
-    'zh-CN': 'Shell 的 allow 只匹配完整命令段，附加参数须显式使用通配符。精简候选仅匹配 ask/deny。复合命令按 deny > ask > allow 合并，无法分析的命令须审批。',
+    'en-US': 'Shell allow matches complete command segments, excluding static descriptor copies and literal /dev/null redirections; use wildcards for extra arguments. Ask/deny also match original text. Other redirections require approval. Compound commands combine deny > ask > allow.',
+    'zh-CN': 'Shell 的 allow 匹配去掉静态描述符复制及字面 /dev/null 重定向后的完整命令段；附加参数须用通配符。ask/deny 也匹配原文。其他重定向须审批。复合命令按 deny > ask > allow 合并。',
   },
   'settings.section.tool.gateway.title': {
     'en-US': 'Tool gateway & skill loading',

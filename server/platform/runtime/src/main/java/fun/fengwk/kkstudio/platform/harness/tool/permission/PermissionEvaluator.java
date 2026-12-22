@@ -81,10 +81,14 @@ public final class PermissionEvaluator {
 
   private PermissionAction evaluateBash(String command, ToolSettings settings, String toolName) {
     BashSurfaceAnalyzer.Analysis analysis = bashAnalyzer.analyze(command);
-    if (!analysis.supported() || bashAnalyzer.requiresApproval(command)) {
+    if (!analysis.supported() || bashAnalyzer.requiresRawApproval(command)) {
       List<String> candidates = new ArrayList<>(bashAnalyzer.buildCandidates(command));
       for (String segment : analysis.segments()) {
         candidates.addAll(bashAnalyzer.buildCandidates(segment));
+        String canonical = BashSafeRedirections.strip(segment);
+        if (canonical != null) {
+          candidates.addAll(bashAnalyzer.buildCandidates(canonical));
+        }
       }
       for (List<PermissionRule> rules :
           List.of(settings.globalRules(), settings.rulesFor(toolName))) {
@@ -119,13 +123,19 @@ public final class PermissionEvaluator {
 
   private PermissionAction evaluateCommandRules(
       String segment, ToolSettings settings, String toolName) {
-    List<String> restrictiveCandidates = bashAnalyzer.buildCandidates(segment);
+    List<String> restrictiveCandidates = new ArrayList<>(bashAnalyzer.buildCandidates(segment));
+    String canonical = BashSafeRedirections.strip(segment);
+    if (canonical != null) {
+      restrictiveCandidates.addAll(bashAnalyzer.buildCandidates(canonical));
+    }
     PermissionAction action = PermissionAction.ALLOW;
     for (List<PermissionRule> rules :
         List.of(settings.globalRules(), settings.rulesFor(toolName))) {
       for (PermissionRule rule : rules) {
         List<String> candidates =
-            rule.action() == PermissionAction.ALLOW ? List.of(segment) : restrictiveCandidates;
+            rule.action() == PermissionAction.ALLOW
+                ? (canonical == null ? List.of() : List.of(canonical))
+                : restrictiveCandidates;
         if (candidates.stream().anyMatch(candidate -> wildcardMatches(rule.pattern(), candidate))) {
           action = rule.action();
         }

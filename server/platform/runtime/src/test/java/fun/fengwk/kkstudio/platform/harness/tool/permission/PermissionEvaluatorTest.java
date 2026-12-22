@@ -248,6 +248,107 @@ class PermissionEvaluatorTest {
   }
 
   @Test
+  void permitsOnlyLexicallySafeArgumentFormsAndRedirections() {
+    ToolSettings rules =
+        settings(
+            Map.of(
+                SHELL,
+                List.of(
+                    new PermissionRule("*", PermissionAction.ASK),
+                    new PermissionRule("git *", PermissionAction.ALLOW),
+                    new PermissionRule("echo *", PermissionAction.ALLOW),
+                    new PermissionRule("npm *", PermissionAction.ALLOW),
+                    new PermissionRule("tail *", PermissionAction.ALLOW))));
+    for (String command :
+        List.of(
+            "git status 2>&1",
+            "git status 2>&-",
+            "git status 2>/dev/null",
+            "git status >/dev/null 2>&1",
+            "git status &>/dev/null",
+            "git log </dev/null",
+            "git log --author=\"$USER\"",
+            "git -C \"$HOME/x\" status",
+            "echo a$B",
+            "git log --author=${USER}",
+            "git show stash@{0}",
+            "git show {a,b}",
+            "git show x{",
+            "git show x}",
+            "npm test 2>&1 | tail -20")) {
+      assertEquals(PermissionAction.ALLOW, shellAction(command, rules), command);
+    }
+    for (String command :
+        List.of(
+            "git status 2>&1 >f",
+            "git status >/dev/null; id",
+            "git status 2>/dev/nullx",
+            "git status >& f",
+            "$X status",
+            "git \"$(id)\"",
+            "git ${X:=$(id)}",
+            "git status 2>&1 & id",
+            "git status >/dev/null/../x",
+            "git status >\"/dev/null\"",
+            "git status >$NULL",
+            "git status >/dev/null$EMPTY",
+            "git status >/dev/nu''ll",
+            "git{,foo} status",
+            "git foo{ && id }",
+            "git status <>/dev/null",
+            "git status <(id)",
+            "git status <<EOF\nx\nEOF",
+            "git status <<</dev/null",
+            "git log --author=${USER@P}",
+            "git log --author=$((1+1))",
+            "git show { id; }")) {
+      assertEquals(PermissionAction.ASK, shellAction(command, rules), command);
+    }
+    for (PermissionAction action :
+        List.of(PermissionAction.ALLOW, PermissionAction.ASK, PermissionAction.DENY)) {
+      for (String pattern : List.of("git status", "git status 2>&1")) {
+        ToolSettings exact =
+            settings(
+                Map.of(
+                    SHELL,
+                    List.of(
+                        new PermissionRule(
+                            "*",
+                            action == PermissionAction.ALLOW
+                                ? PermissionAction.ASK
+                                : PermissionAction.ALLOW),
+                        new PermissionRule(pattern, action))));
+        PermissionAction expected =
+            action == PermissionAction.ALLOW && !pattern.equals("git status")
+                ? PermissionAction.ASK
+                : action;
+        assertEquals(expected, shellAction("git status 2>&1", exact), pattern);
+      }
+    }
+  }
+
+  @Test
+  void retainsStrippedDenyCandidatesBeforeAnUnsupportedSegment() {
+    ToolSettings rules =
+        settings(
+            Map.of(
+                SHELL,
+                List.of(
+                    new PermissionRule("*", PermissionAction.ALLOW),
+                    new PermissionRule("git status", PermissionAction.DENY))));
+    assertEquals(PermissionAction.DENY, shellAction("git 2>&1 status; echo $(id)", rules));
+  }
+
+  private PermissionAction shellAction(String command, ToolSettings rules) {
+    return evaluate(
+        SHELL,
+        "{\"command\":\""
+            + command.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
+            + "\"}",
+        rules);
+  }
+
+  @Test
   void evaluatesTheShellPermissionKey() {
     ToolSettings settings =
         settings(Map.of(SHELL, List.of(new PermissionRule("rm *", PermissionAction.DENY))));

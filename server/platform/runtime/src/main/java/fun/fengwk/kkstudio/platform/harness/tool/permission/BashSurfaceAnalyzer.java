@@ -66,8 +66,8 @@ public final class BashSurfaceAnalyzer {
   }
 
   /** 额外执行面只能收紧权限，不得由命令通配符自动授权。 */
-  boolean requiresApproval(String command) {
-    if (command.indexOf('\r') >= 0
+  boolean requiresRawApproval(String command) {
+    return command.indexOf('\r') >= 0
         || command.contains("\\\n")
         || command
             .chars()
@@ -76,7 +76,15 @@ public final class BashSurfaceAnalyzer {
                     (Character.isWhitespace(ch) || Character.isSpaceChar(ch))
                         && ch != ' '
                         && ch != '\t'
-                        && ch != '\n')) {
+                        && ch != '\n');
+  }
+
+  boolean requiresApproval(String command) {
+    if (requiresRawApproval(command)) {
+      return true;
+    }
+    command = BashSafeRedirections.strip(command);
+    if (command == null) {
       return true;
     }
     for (String token : BashTokenizer.tokenize(command)) {
@@ -91,6 +99,9 @@ public final class BashSurfaceAnalyzer {
       return false;
     }
     String executable = BashExecutableToken.executableName(tokens.get(index));
+    if (BashExecutableToken.hasCommandBraceSyntax(tokens.get(index))) {
+      return true;
+    }
     if (tokens.get(index).matches("^[A-Za-z_][A-Za-z0-9_]*\\[.*\\]\\+?=.*")) {
       return true;
     }
@@ -158,6 +169,9 @@ public final class BashSurfaceAnalyzer {
     int index = firstCommandIndex(tokens);
     if (index < 0) {
       return null;
+    }
+    if (tokens.contains("{") || tokens.contains("}")) {
+      return "compound_shell_syntax";
     }
     String executableToken = tokens.get(index);
     if (executableToken.startsWith("[[") || executableToken.startsWith("((")) {
