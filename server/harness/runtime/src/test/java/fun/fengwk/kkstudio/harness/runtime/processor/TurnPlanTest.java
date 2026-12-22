@@ -286,6 +286,51 @@ class TurnPlanTest {
     assertEquals(original, start.identity());
   }
 
+  @Test
+  void newUserIdentityTakesPrecedenceOverOlderAppliedNotification() {
+    var store = new InMemoryHarnessStore();
+    var baseline = seedBaseline(store);
+    var source = path(store, baseline.threadId());
+    var agent =
+        new TurnIdentity.AgentSnapshot(
+            TestIds.id(201), TestIds.id(202), "1", "fake", source.baseSettings(), "{}");
+    var oldIdentity =
+        new TurnIdentity(
+            TestIds.id(203), TestIds.id(202), agent, null, "test", source.head().id(), 1);
+    var newIdentity =
+        new TurnIdentity(
+            TestIds.id(204), TestIds.id(202), agent, null, "test", source.head().id(), 1);
+    var oldNotification = notification(store, baseline.threadId(), 205, oldIdentity);
+    var user =
+        command(
+            store,
+            baseline.threadId(),
+            seedCommand(
+                store,
+                baseline.threadId(),
+                new UserMessageCommandPayload(
+                    AgentMessage.user("new execution"), newIdentity, null)));
+
+    var plan =
+        new TurnPlanBuilder()
+            .build(
+                baseline.threadId(),
+                source,
+                TurnStartReason.INPUT,
+                List.of(user),
+                user.sequence(),
+                ids(7300),
+                NOW,
+                null,
+                true,
+                List.of(oldNotification),
+                null);
+
+    assertEquals(
+        newIdentity, ((TurnStartPayload) plan.candidateEntries().getFirst().payload()).identity());
+    assertEquals(List.of(user), plan.consumedCommands());
+  }
+
   private static ThreadCommand notification(
       InMemoryHarnessStore store, UUID threadId, long id, TurnIdentity dispatch) {
     var payload =

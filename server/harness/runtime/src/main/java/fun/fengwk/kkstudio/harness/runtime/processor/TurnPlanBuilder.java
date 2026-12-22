@@ -184,6 +184,8 @@ final class TurnPlanBuilder {
             && message.identity() != null) {
           return message.identity();
         }
+      }
+      for (ThreadCommand command : inputs) {
         if (command.payload() instanceof NotificationCommandPayload notification
             && notification.dispatchIdentity() != null) {
           return sourcePath.entries().reversed().stream()
