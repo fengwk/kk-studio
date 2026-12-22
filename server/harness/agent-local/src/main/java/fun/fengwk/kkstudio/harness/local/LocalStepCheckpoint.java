@@ -20,14 +20,19 @@ public record LocalStepCheckpoint(
     long lastSeq,
     boolean gapSeen,
     int lastClosedStep,
-    List<LocalStepAction.Opening> nextOpening,
+    List<String> pendingInputs,
+    boolean receiptSinceClose,
+    boolean waiting,
+    LocalStepFrame.Step pendingClose,
+    LocalStepFrame.Question question,
     OpenStep openStep,
     List<JobView> liveJobs,
     List<JobReceipt> pendingReceipts,
     LocalStepFrame.Session nativeSession,
-    boolean ended) {
+    boolean ended,
+    boolean lastContinues) {
   public LocalStepCheckpoint {
-    nextOpening = List.copyOf(nextOpening);
+    pendingInputs = List.copyOf(pendingInputs);
     liveJobs = List.copyOf(liveJobs);
     pendingReceipts = List.copyOf(pendingReceipts);
   }
@@ -95,16 +100,8 @@ public record LocalStepCheckpoint(
 
   public static LocalStepCheckpoint initial() {
     return new LocalStepCheckpoint(
-        null,
-        0,
-        false,
-        0,
-        List.of(new LocalStepAction.Opening.InitialInput()),
-        null,
-        List.of(),
-        List.of(),
-        null,
-        false);
+        null, 0, false, 0, List.of(), false, false, null, null, null, List.of(), List.of(), null,
+        false, false);
   }
 
   /** Flat wire representation avoids recursive JSON depth proportional to fragment count. */
@@ -115,14 +112,12 @@ public record LocalStepCheckpoint(
     root.put("gapSeen", gapSeen);
     root.put("lastClosedStep", lastClosedStep);
     root.put("ended", ended);
-    var openings = root.putArray("nextOpening");
-    for (var opening : nextOpening) {
-      var value = openings.addObject();
-      value.put("kind", opening.getClass().getSimpleName());
-      if (opening instanceof LocalStepAction.Opening.SteerInputs inputs) {
-        value.set("requestIds", HarnessJson.STRICT_DECIMAL.valueToTree(inputs.requestIds()));
-      }
-    }
+    root.put("lastContinues", lastContinues);
+    root.set("pendingInputs", HarnessJson.STRICT_DECIMAL.valueToTree(pendingInputs));
+    root.put("receiptSinceClose", receiptSinceClose);
+    root.put("waiting", waiting);
+    root.set("pendingClose", HarnessJson.STRICT_DECIMAL.valueToTree(pendingClose));
+    root.set("question", HarnessJson.STRICT_DECIMAL.valueToTree(question));
     root.set("liveJobs", HarnessJson.STRICT_DECIMAL.valueToTree(liveJobs));
     root.set("pendingReceipts", HarnessJson.STRICT_DECIMAL.valueToTree(pendingReceipts));
     root.set("nativeSession", HarnessJson.STRICT_DECIMAL.valueToTree(nativeSession));
@@ -141,18 +136,6 @@ public record LocalStepCheckpoint(
   public static LocalStepCheckpoint fromJson(String json) {
     var mapper = HarnessJson.STRICT_DECIMAL;
     JsonNode root = mapper.readTree(json);
-    var openings = new ArrayList<LocalStepAction.Opening>();
-    for (JsonNode value : root.path("nextOpening")) {
-      openings.add(
-          switch (value.path("kind").asString()) {
-            case "InitialInput" -> new LocalStepAction.Opening.InitialInput();
-            case "Continuation" -> new LocalStepAction.Opening.Continuation();
-            case "JobWakeup" -> new LocalStepAction.Opening.JobWakeup();
-            case "SteerInputs" -> new LocalStepAction.Opening.SteerInputs(
-                readList(value.path("requestIds"), String.class));
-            default -> throw new LocalStepProtocol.ProtocolException("Invalid opening");
-          });
-    }
     OpenStep open = null;
     if (root.has("openStep")) {
       var value = root.get("openStep");
@@ -171,14 +154,23 @@ public record LocalStepCheckpoint(
         root.path("lastSeq").asLong(),
         root.path("gapSeen").asBoolean(),
         root.path("lastClosedStep").asInt(),
-        openings,
+        readList(root.path("pendingInputs"), String.class),
+        root.path("receiptSinceClose").asBoolean(),
+        root.path("waiting").asBoolean(),
+        root.path("pendingClose").isNull()
+            ? null
+            : mapper.treeToValue(root.get("pendingClose"), LocalStepFrame.Step.class),
+        root.path("question").isNull()
+            ? null
+            : mapper.treeToValue(root.get("question"), LocalStepFrame.Question.class),
         open,
         readList(root.path("liveJobs"), JobView.class),
         readList(root.path("pendingReceipts"), JobReceipt.class),
         root.path("nativeSession").isNull()
             ? null
             : mapper.treeToValue(root.path("nativeSession"), LocalStepFrame.Session.class),
-        root.path("ended").asBoolean());
+        root.path("ended").asBoolean(),
+        root.path("lastContinues").asBoolean());
   }
 
   private static <T> List<T> readList(JsonNode node, Class<T> type) {
