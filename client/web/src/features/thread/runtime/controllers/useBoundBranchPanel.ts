@@ -489,22 +489,26 @@ export function useBoundBranchPanel({
     },
     selectedAgent,
     agentOptionsLoaded: agentIdentities.isSuccess && (spaceId == null || spaceAgents.isSuccess),
-    agentOptions: agentSelectOptions(agents
-      .filter((agent) => {
+    agentOptions: agentSelectOptions(
+      agents.filter((agent) => {
         if (agent.driver !== 'local' || !environmentId) return true
         const bound = agent.environmentId ?? null
         if (!bound || bound === environmentId) return true
         return agent.id === selectedAgentId
-      })
-      , environments.data ?? [], {
+      }),
+      environments.data ?? [],
+      {
         builtin: t('ai.catalog.group.builtin'),
         unavailable: t('ai.catalog.form.environmentUnavailable'),
         ownership: agent => t(agent.owned ? 'ai.runtime.draft.ownAgent' : 'ai.runtime.draft.sharedAgent'),
-      })
-      .map(option => {
+      },
+    ).map(option => {
         const agent = agents.find(agent => agent.id === option.value)!
         const bound = agent.driver === 'local' ? agent.environmentId : null
-        return { ...option, disabled: agent.driver === 'local' && Boolean(environmentId) && Boolean(bound) && bound !== environmentId }
+        return {
+          ...option,
+          disabled: agent.driver === 'local' && Boolean(environmentId) && Boolean(bound) && bound !== environmentId,
+        }
       }),
     resetDraftFromThread,
     buildBatch,

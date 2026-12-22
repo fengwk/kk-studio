@@ -30,7 +30,8 @@ export function groupAgents<T extends AgentIdentity>(
   }
   const groups = [
     { id: 'builtin', name: '', ready: null as boolean | null, agents: sorted.filter(a => a.driver !== 'local') },
-    ...[...known.values()].sort((a, b) => Number(b.ready === true) - Number(a.ready === true) || naturalNameCompare(a.name, b.name))
+    ...[...known.values()].sort((a, b) =>
+      Number(b.ready === true) - Number(a.ready === true) || naturalNameCompare(a.name, b.name))
       .map(e => ({
         id: e.id, name: e.name, ready: e.ready ?? null,
         agents: sorted.filter(a => a.driver === 'local' && a.environmentId === e.id),
