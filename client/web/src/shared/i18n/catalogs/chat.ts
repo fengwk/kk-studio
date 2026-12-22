@@ -2,6 +2,29 @@ import type { LocaleCatalog } from '@/shared/i18n/types'
 
 /** 对话空间：Thread 运行时、编辑区、历史分支、人工交互与首次配置引导。 */
 export const chatCatalog = {
+  'ai.context.baseline': { 'en-US': 'Initial', 'zh-CN': '首次' },
+  'ai.context.tools': { 'en-US': 'Tools', 'zh-CN': '工具' },
+  'ai.context.role': { 'en-US': 'Role', 'zh-CN': '角色' },
+  'ai.context.collaboration': { 'en-US': 'Collaboration', 'zh-CN': '协作' },
+  'ai.context.cli': { 'en-US': 'kk-cli', 'zh-CN': 'kk-cli' },
+  'ai.context.skills': { 'en-US': 'Skills', 'zh-CN': '技能' },
+  'ai.context.subagents': { 'en-US': 'Subagents', 'zh-CN': '子 Agent' },
+  'ai.context.host': { 'en-US': 'Host rules', 'zh-CN': '宿主规则' },
+  'ai.context.platform': { 'en-US': 'Platform', 'zh-CN': '平台' },
+  'ai.context.loading': { 'en-US': 'Loading…', 'zh-CN': '加载中…' },
+  'ai.context.forbidden': { 'en-US': 'Not authorized', 'zh-CN': '无权查看' },
+  'ai.context.failed': { 'en-US': 'Unable to load context', 'zh-CN': '上下文加载失败' },
+  'ai.footer.cache': { 'en-US': 'Cache', 'zh-CN': '缓存' },
+  'ai.footer.context': { 'en-US': 'Context', 'zh-CN': '上下文' },
+  'ai.footer.input': { 'en-US': 'Input tokens', 'zh-CN': '输入 token' },
+  'ai.footer.output': { 'en-US': 'Output tokens', 'zh-CN': '输出 token' },
+  'ai.footer.reasoning': { 'en-US': 'Reasoning tokens', 'zh-CN': '推理 token' },
+  'ai.footer.read': { 'en-US': 'Cache read', 'zh-CN': '缓存读取' },
+  'ai.footer.write': { 'en-US': 'Cache write', 'zh-CN': '缓存写入' },
+  'ai.footer.estimated': { 'en-US': 'Estimated by local runtime', 'zh-CN': '本机程序估算' },
+  'ai.footer.catalog': { 'en-US': 'Calculated from catalog prices', 'zh-CN': '目录价计算' },
+  'ai.footer.missing': { 'en-US': '{{count}} steps without usage', 'zh-CN': '{{count}} 个步骤没有用量' },
+  'ai.footer.excludesJobs': { 'en-US': 'Excludes subtasks', 'zh-CN': '不含子任务' },
   'ai.runtime.job.stop': { 'en-US': 'Stop', 'zh-CN': '停止' },
   'ai.runtime.job.turns': { 'en-US': '{{count}} turns', 'zh-CN': '{{count}} 轮' },
   'ai.runtime.job.tools': { 'en-US': '{{count}} tools', 'zh-CN': '{{count}} 次工具' },
@@ -850,10 +873,6 @@ export const chatCatalog = {
     'en-US': 'The system proxy blocks a required direct connection. Add the host to backendNetwork.noProxyHosts.',
     'zh-CN': '系统代理阻止了请求所需的直连。请将目标主机添加到 backendNetwork.noProxyHosts。',
   },
-  'ai.runtime.message.noUsage': {
-    'en-US': 'No usage',
-    'zh-CN': '无用量',
-  },
   'ai.runtime.message.attemptNumber': {
     'en-US': 'Request #{{attempt}}',
     'zh-CN': '请求 #{{attempt}}',
@@ -933,30 +952,6 @@ export const chatCatalog = {
   'ai.runtime.status.noData': {
     'en-US': '—',
     'zh-CN': '—',
-  },
-  'ai.runtime.status.contextText': {
-    'en-US': 'ctx {{used}}/{{total}}',
-    'zh-CN': 'ctx {{used}}/{{total}}',
-  },
-  'ai.runtime.status.contextUsageTitleKnown': {
-    'en-US': 'Context occupancy, latest model call estimate: ~{{used}} / {{total}} tokens',
-    'zh-CN': '上下文占用，最近一次模型调用估算：约 {{used}} / {{total}} tokens',
-  },
-  'ai.runtime.status.contextUsageTitleUnknown': {
-    'en-US': 'Context occupancy: not yet measured, limit {{total}} tokens',
-    'zh-CN': '上下文占用：尚未测量，上限 {{total}} tokens',
-  },
-  'ai.runtime.status.usageTokensDetail': {
-    'en-US': 'Uncached input: {{input}} tokens; output: {{output}} tokens; reasoning: {{reasoning}} tokens',
-    'zh-CN': '未缓存输入：{{input}} tokens；输出：{{output}} tokens；推理：{{reasoning}} tokens',
-  },
-  'ai.runtime.status.usageCacheDetail': {
-    'en-US': 'Cache read: {{cacheRead}} tokens; write: {{cacheWrite}} tokens',
-    'zh-CN': '缓存读取：{{cacheRead}} tokens；缓存写入：{{cacheWrite}} tokens',
-  },
-  'ai.runtime.status.usageCostDetail': {
-    'en-US': 'Estimated cost: {{cost}}; cache hit rate: {{cache}}; generation speed: {{speed}}',
-    'zh-CN': '估算费用：{{cost}}；缓存命中率：{{cache}}；生成速度：{{speed}}',
   },
   'ai.runtime.notification.entry.JOB_RESULTTitle': {
     'en-US': 'Job result',

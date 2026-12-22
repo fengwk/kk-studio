@@ -28,116 +28,33 @@ export function addNullableSafeInteger(
   return Number.isSafeInteger(sum) ? sum : null
 }
 
-/** 构造一个字段全部为 unknown (null) 的 TurnUsage 对象。 */
-function createUnknownTurnUsage(): TurnUsage {
-  return {
-    input: null,
-    output: null,
-    cacheRead: null,
-    cacheWrite: null,
-    reasoning: null,
-    providerTotal: null,
-    cost: null,
-    decodeTokens: null,
-    decodeDurationMillis: null,
-    contextInputTokens: null,
-  }
-}
-
-/**
- * 从持久 ASSISTANT Entry 的 `assistantMetadata` 提取 provider usage。
- *
- * 只按 canonical 字段名解析；
- * 只有 assistantMetadata 为 null/undefined 才是无模型调用，返回 null；
- * 显式存在的空对象、数组、primitive 或损坏 usage 返回全未知 TurnUsage（不创造零）；
- * reasoningTokens 必须满足非负安全整数且 known reasoning <= output 一致校验，非法不得真 0；
- * providerTotalTokens 必须为非负安全整数，非法不得真 0；
- * 合法 usage 下 reasoning 未知且后端 cost 已知仍保留费用；非法或缺失 usage 时完整费用 unknown（null）。
- */
-export function parseAssistantUsage(
-  metadata: unknown,
-  usageCost: unknown = null,
-): TurnUsage | null {
-  if (metadata == null) {
-    return null
-  }
-  if (typeof metadata !== 'object' || Array.isArray(metadata) || Object.keys(metadata).length === 0) {
-    return createUnknownTurnUsage()
-  }
-
-  const metaRecord = metadata as Record<string, unknown>
-  const rawUsage = metaRecord.usage
-
-  if (rawUsage == null || typeof rawUsage !== 'object') {
-    return createUnknownTurnUsage()
-  }
-
-  const usage = rawUsage as Record<string, unknown>
-  const rawInput = usage.inputTokens
-  const rawOutput = usage.outputTokens
-  const rawCacheRead = usage.cacheReadTokens
-  const rawCacheWrite = usage.cacheWriteTokens
-
-  if (
-    !isNonNegativeSafeInteger(rawInput)
-    || !isNonNegativeSafeInteger(rawOutput)
-    || !isNonNegativeSafeInteger(rawCacheRead)
-    || !isNonNegativeSafeInteger(rawCacheWrite)
-  ) {
-    return createUnknownTurnUsage()
-  }
-
-  const input = rawInput
-  const output = rawOutput
-  const cacheRead = rawCacheRead
-  const cacheWrite = rawCacheWrite
-
-  let reasoning: number | null = null
-  if (isNonNegativeSafeInteger(usage.reasoningTokens)) {
-    if (usage.reasoningTokens <= output) {
-      reasoning = usage.reasoningTokens
-    } else {
-      reasoning = null
-    }
-  }
-
-  const providerTotal = isNonNegativeSafeInteger(usage.providerTotalTokens)
-    ? usage.providerTotalTokens
-    : null
-
+/** Per-field facts are independent: a missing usage object does not erase native context or cost. */
+export function parseAssistantUsage(metadata: unknown, usageCost: unknown = null): TurnUsage | null {
+  if (metadata == null) return null
+  const meta = metadata != null && typeof metadata === 'object' ? metadata as Record<string, unknown> : {}
+  const raw = meta.usage != null && typeof meta.usage === 'object' ? meta.usage as Record<string, unknown> : {}
+  const native = meta.nativeStep != null && typeof meta.nativeStep === 'object' ? meta.nativeStep as Record<string, unknown> : {}
+  const number = (value: unknown) => isNonNegativeSafeInteger(value) ? value : null
+  const input = number(raw.inputTokens), output = number(raw.outputTokens)
+  const cacheRead = number(raw.cacheReadTokens), cacheWrite = number(raw.cacheWriteTokens)
+  const duration = number(meta.decodeDurationMillis)
+  const reasoning = number(raw.reasoningTokens)
   const cost = normalizeUsageCost(usageCost)
-
-  // decodeDurationMillis 是 harness 持久字段：只接受 backend 形态的安全整数 > 0。
-  // 小数、Infinity、超安全整数、字符串及非规范形态一律视为无效（null）。
-  const decodeDurationMillis =
-    typeof metaRecord.decodeDurationMillis === 'number'
-    && Number.isSafeInteger(metaRecord.decodeDurationMillis)
-    && metaRecord.decodeDurationMillis > 0
-      ? metaRecord.decodeDurationMillis
-      : null
-
-  const decodeTokens = decodeDurationMillis != null ? output : null
-  const contextSum = input + cacheRead + cacheWrite
-  const contextInputTokens = Number.isSafeInteger(contextSum) ? contextSum : null
-
   return {
-    input,
-    output,
-    cacheRead,
-    cacheWrite,
-    reasoning,
-    providerTotal,
-    cost,
-    decodeTokens,
-    decodeDurationMillis,
-    contextInputTokens,
+    input, output, cacheRead, cacheWrite,
+    reasoning: reasoning != null && output != null && reasoning <= output ? reasoning : null,
+    providerTotal: number(raw.providerTotalTokens), cost,
+    contextInputTokens: number(native.contextTokens) ?? (input != null && cacheRead != null && cacheWrite != null ? addNullableSafeInteger(addNullableSafeInteger(input, cacheRead), cacheWrite) : null),
+    ...(number(native.contextWindow) == null ? {} : { contextWindow: number(native.contextWindow) }),
+    decodeTokens: duration && output != null ? output : null,
+    decodeDurationMillis: duration && output != null ? duration : null,
   }
 }
 
 /**
  * 估算缓存命中率：cacheRead / (input + cacheRead + cacheWrite)。
  * 返回未取整的百分数，展示层统一保留两位小数；任一输入未知或分母为 0 时返回 null，
- * 展示层在分母为 0 且已知时默认显示 0.00%，在未知时显示 noData。
+ * 展示层在分母为 0 且已知时显示 0.00%，未知时省略。
  */
 export function calculateCacheHitRate(usage: {
   input: number | null
@@ -203,24 +120,31 @@ export function accumulateTurnUsage(
 
 /**
  * 合并同一 Turn 或 branch 内多个 ASSISTANT 调用的 Usage。
- * 消耗累加；最小未知传播（任一未知则为 null）；safe integer 溢出变未知；
+ * 消耗累加已知部分；两者均未知时为 null，safe integer 溢出变未知；
  * known reasoning <= output 一致校验，非法不得真 0；
- * 费用按精确十进制求和（缺失或跨币种 -> null）；最新一次调用上下文覆盖
+ * 费用按精确十进制按币种求和，缺失项不抹去已知部分；最新一次调用上下文覆盖
  * contextInputTokens；测速样本仅累加有效样本分子与分母。
  */
 export function mergeTurnUsage(existing: TurnUsage, next: TurnUsage): TurnUsage {
-  const input = addNullableSafeInteger(existing.input, next.input)
-  const output = addNullableSafeInteger(existing.output, next.output)
-  const cacheRead = addNullableSafeInteger(existing.cacheRead, next.cacheRead)
-  const cacheWrite = addNullableSafeInteger(existing.cacheWrite, next.cacheWrite)
+  const sum = (left: number | null, right: number | null) => left == null ? right : right == null ? left : addNullableSafeInteger(left, right)
+  const input = sum(existing.input, next.input)
+  const output = sum(existing.output, next.output)
+  const cacheRead = sum(existing.cacheRead, next.cacheRead)
+  const cacheWrite = sum(existing.cacheWrite, next.cacheWrite)
 
-  let reasoning = addNullableSafeInteger(existing.reasoning, next.reasoning)
+  let reasoning = sum(existing.reasoning, next.reasoning)
   if (reasoning != null && output != null && reasoning > output) {
     reasoning = null
   }
 
-  const providerTotal = addNullableSafeInteger(existing.providerTotal, next.providerTotal)
-  const cost = mergeUsageCost(existing.cost, next.cost)
+  const providerTotal = sum(existing.providerTotal, next.providerTotal)
+  const costs: UsageCost[] = []
+  for (const item of [...(existing.costs ?? (existing.cost ? [existing.cost] : [])), ...(next.costs ?? (next.cost ? [next.cost] : []))]) {
+    const index = costs.findIndex(cost => cost.currency === item.currency)
+    if (index < 0) costs.push(item)
+    else costs[index] = mergeUsageCost(costs[index], item)!
+  }
+  const cost = costs.length === 1 ? costs[0] : null
   const contextInputTokens =
     next.contextInputTokens !== undefined
       ? next.contextInputTokens
@@ -262,16 +186,14 @@ export function mergeTurnUsage(existing: TurnUsage, next: TurnUsage): TurnUsage 
     decodeTokens,
     decodeDurationMillis,
     contextInputTokens,
+    contextWindow: next.contextWindow,
+    costs,
+    missingSteps: (existing.missingSteps ?? 0) + (next.missingSteps ?? 0),
+    excludesJobs: existing.excludesJobs || next.excludesJobs,
   }
 }
 
-/**
- * Turn usage 摘要文本（Conversation TurnSummary、Event TURN_END 与 Footer 共用）：
- * `↑input · ↓output · RcacheRead · WcacheWrite · cost · cache N.NN% · X tok/s`。
- * 所有统计项固定保留；未知 token、缺失费用或测速样本时显示 noData（不显示 0），
- * 真实 0 保留，不为缺失定价假定币种。默认值仅用于展示，不写入 usage facts。
- * 统计项分隔符统一为 U+00B7，Footer 只在其外层使用 U+2223 分组，不覆盖本函数。
- */
+/** Compact metrics in display order; unknown fields are omitted, genuine zero is retained. */
 export function formatTurnUsageText(
   usage: {
     input: number | null
@@ -284,24 +206,19 @@ export function formatTurnUsageText(
   },
   t: (key: TranslationKey) => string = translate,
 ): string {
-  const noData = t('ai.runtime.status.noData')
-  const parts = [
-    usage.input != null ? `↑${formatCompactTokens(usage.input)}` : `↑${noData}`,
-    usage.output != null ? `↓${formatCompactTokens(usage.output)}` : `↓${noData}`,
-    usage.cacheRead != null ? `R${formatCompactTokens(usage.cacheRead)}` : `R${noData}`,
-    usage.cacheWrite != null ? `W${formatCompactTokens(usage.cacheWrite)}` : `W${noData}`,
-  ]
-  const costText = formatUsageCost(usage.cost)
-  parts.push(costText ?? noData)
-  const cacheHitRate = calculateCacheHitRate(usage)
-  parts.push(
-    cacheHitRate != null
-      ? `cache ${cacheHitRate.toFixed(2)}%`
-      : usage.input === 0 && usage.cacheRead === 0 && usage.cacheWrite === 0
-        ? 'cache 0.00%'
-        : `cache ${noData}`,
-  )
+  const parts: string[] = []
+  if (usage.input != null) parts.push(`↑${formatCompactTokens(usage.input)}`)
+  if (usage.output != null) parts.push(`↓${formatCompactTokens(usage.output)}`)
+  const rate = calculateCacheHitRate(usage)
+  if (rate != null || (usage.input === 0 && usage.cacheRead === 0 && usage.cacheWrite === 0)) parts.push(`${t('ai.footer.cache')} ${(rate ?? 0).toFixed(2)}%`)
+  const facts = usage as TurnUsage
+  for (const cost of facts.costs ?? (usage.cost ? [usage.cost] : [])) {
+    const text = formatUsageCost(cost)
+    if (text) parts.push(text)
+  }
   const speed = calculateDecodeTokensPerSecond(usage)
-  parts.push(`${speed ?? noData} tok/s`)
+  if (speed != null) parts.push(`${speed} tok/s`)
+  if (facts.contextInputTokens != null) parts.push(`${t('ai.footer.context')} ${facts.contextWindow ? `${(facts.contextInputTokens / facts.contextWindow * 100).toFixed(0)}%` : formatCompactTokens(facts.contextInputTokens)}`)
+  if (facts.excludesJobs) parts.push(t('ai.footer.excludesJobs'))
   return parts.join(' · ')
 }

@@ -3,12 +3,14 @@ import { CompactionEntryBlock } from '@/features/thread/runtime/thread-panel/mes
 import { NotificationEntryBlock } from '@/features/thread/runtime/thread-panel/messages/NotificationEntryBlock'
 import { SystemMessageCard } from '@/features/thread/runtime/thread-panel/messages/SystemMessageCard'
 import type { EntryEventDialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
+import { SystemContextBlock } from '@/features/thread/runtime/thread-panel/messages/SystemContextBlock'
 
 /**
  * 可复用的持久 Entry 审计块。它接收的是稳定的 timeline 契约，
  * 而不是 Harness DTO、controller 或 query state。
  */
 export function EntryMessageBlock({ message }: { message: EntryEventDialogueMessage }) {
+  if (message.kind === 'system') return <SystemContextBlock message={message} />
   if (message.kind === 'compaction_separator') {
     // 保留段分隔线：说明以上历史已被摘要，不伪装成回合或对话消息。
     return (

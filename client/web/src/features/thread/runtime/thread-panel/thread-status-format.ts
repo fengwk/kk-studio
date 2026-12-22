@@ -1,10 +1,8 @@
-import { formatCompactTokens } from '@/features/thread/runtime/thread-timeline/content-utils'
 import {
   calculateCacheHitRate,
   calculateDecodeTokensPerSecond,
   formatTurnUsageText,
 } from '@/features/thread/runtime/thread-timeline/turn-usage-format'
-import { formatUsageCost } from '@/features/thread/runtime/thread-timeline/usage-cost'
 import type { TurnUsage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import { translate, type TranslationKey } from '@/shared/i18n'
 
@@ -79,89 +77,38 @@ export function buildThreadStatusModel(
     })
   }
 
-  // 没有模型调用时 token 累计是真实的 0；费用与测速没有样本，保持未知。
-  const usage = input.branchUsage ?? NO_MODEL_CALL_USAGE
-
-  // 上下文只使用最新调用的输入估计；缺失时不能用分支累计量替代。
-  const contextWindow = positiveFinite(input.contextWindow)
-  const usedContext = usage.contextInputTokens
-  const hasContext = usedContext != null && Number.isFinite(usedContext) && usedContext >= 0
-  if (contextWindow != null) {
-    segments.push({
-      key: 'context',
-      text: t('ai.runtime.status.contextText', {
-        used: hasContext ? formatContextTokens(usedContext) : t('ai.runtime.status.noData'),
-        total: formatContextTokens(contextWindow),
-      }),
-      title: hasContext
-        ? t('ai.runtime.status.contextUsageTitleKnown', {
-          used: String(usedContext),
-          total: String(contextWindow),
-        })
-        : t('ai.runtime.status.contextUsageTitleUnknown', {
-          total: String(contextWindow),
-        }),
-    })
-  }
+  // 没有模型调用时不制造零值；只展示实际存在的累计事实。
+  const usage = input.branchUsage
+  if (!usage) return { segments }
 
   // 累计用量与回合摘要共用 U+00B7 统计项分隔；主行保持紧凑，hover 给完整数字与全称明细。
-  segments.push({
-    key: 'usage',
-    text: formatTurnUsageText(usage, t),
-    title: formatUsageDetails(usage, t),
-  })
+  const text = formatTurnUsageText({ ...usage, contextWindow: input.contextWindow ?? usage.contextWindow } as TurnUsage, t)
+  const title = formatUsageDetails(usage, t)
+  if (text) segments.push({ key: 'usage', text, title })
+  else if (title) segments[segments.length - 1].title += `\n${title}`
 
   return { segments }
 }
 
 /**
  * 用量 hover 读数：完整数字 + 全称字段（含推理），不带冗余的累计标题；
- * 无可用定价/无测速样本时如实标注未知，绝不伪造成 $0。
+ * 无可用定价/无测速样本时省略，绝不伪造成 $0。
  *
  * Footer 的累计用量与回合 footer 的单回合用量共用同一份详情格式化：调用方必须
  * 传入真实存在的 usage facts（缺失时不得调用，避免伪造读数）。
  */
 export function formatUsageDetails(usage: TurnUsage, t: TranslateFn): string {
-  const cacheHitRate = calculateCacheHitRate(usage)
+  const parts: string[] = []
+  const fields = [['ai.footer.input', usage.input], ['ai.footer.output', usage.output], ['ai.footer.reasoning', usage.reasoning], ['ai.footer.read', usage.cacheRead], ['ai.footer.write', usage.cacheWrite], ['ai.footer.context', usage.contextInputTokens]] as const
+  for (const [key, value] of fields) if (value != null) parts.push(`${t(key)}: ${value}`)
+  for (const cost of usage.costs ?? (usage.cost ? [usage.cost] : [])) parts.push(`${cost.currency} ${cost.amount} · ${t(cost.estimated ? 'ai.footer.estimated' : 'ai.footer.catalog')}`)
+  const rate = calculateCacheHitRate(usage)
+  if (rate != null) parts.push(`${t('ai.footer.cache')}: ${rate.toFixed(2)}%`)
   const speed = calculateDecodeTokensPerSecond(usage)
-  const noData = t('ai.runtime.status.noData')
-  const cost = formatUsageCost(usage.cost)
-  return [
-    t('ai.runtime.status.usageTokensDetail', {
-      input: usage.input != null ? String(usage.input) : noData,
-      output: usage.output != null ? String(usage.output) : noData,
-      reasoning: usage.reasoning != null ? String(usage.reasoning) : noData,
-    }),
-    t('ai.runtime.status.usageCacheDetail', {
-      cacheRead: usage.cacheRead != null ? String(usage.cacheRead) : noData,
-      cacheWrite: usage.cacheWrite != null ? String(usage.cacheWrite) : noData,
-    }),
-    t('ai.runtime.status.usageCostDetail', {
-      cost: cost ?? noData,
-      cache: cacheHitRate != null ? `${cacheHitRate.toFixed(2)}%` : noData,
-      speed: `${speed ?? noData} tok/s`,
-    }),
-  ].join('\n')
-}
-
-const NO_MODEL_CALL_USAGE: TurnUsage = {
-  input: 0,
-  output: 0,
-  cacheRead: 0,
-  cacheWrite: 0,
-  reasoning: null,
-  providerTotal: null,
-  cost: null,
-}
-
-function positiveFinite(value: number | undefined): number | null {
-  return value != null && Number.isFinite(value) && value > 0 ? value : null
-}
-
-/** 上下文比例以大写 `K` 缩写千位（如 `11K/272K`），不足千位保持原数值不加后缀。 */
-function formatContextTokens(count: number): string {
-  const formatted = formatCompactTokens(count)
-  return formatted.endsWith('k') ? `${formatted.slice(0, -1)}K` : formatted
+  if (speed != null) parts.push(`${speed} tok/s`)
+  if (usage.missingSteps) parts.push(t('ai.footer.missing', { count: usage.missingSteps }))
+  if (usage.excludesJobs) parts.push(t('ai.footer.excludesJobs'))
+  return parts.join('\n')
 }
 
 /**

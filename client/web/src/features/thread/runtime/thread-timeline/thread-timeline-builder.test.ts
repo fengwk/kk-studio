@@ -1335,7 +1335,7 @@ describe('Turn usage after TURN_END', () => {
     const timeline = buildThreadTimeline([turnStart(), ...outputs, turnEnd()], [], [])
     const summary = timeline.messages.find((message) => message.role === 'meta' && message.turnUsage != null)
     expect(summary?.role === 'meta' ? summary.turnUsage : undefined).toMatchObject({
-      input: null, output: null, cacheRead: null, cacheWrite: null, cost: null,
+      input: 10, output: 2, cacheRead: 0, cacheWrite: 0, cost: { currency: 'USD', amount: '0.05' },
     })
   })
 

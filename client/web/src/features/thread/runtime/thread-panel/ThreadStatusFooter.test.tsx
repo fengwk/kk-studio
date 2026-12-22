@@ -25,14 +25,13 @@ describe('ThreadStatusFooter', () => {
       />,
     )
     const footer = screen.getByLabelText('Thread 状态')
-    expect(footer).toHaveTextContent('ctx —/128K')
+    expect(footer).not.toHaveTextContent('上下文')
     const title = hoverLines(lineOf(footer))
-    expect(title).toHaveLength(5)
     expect(title[0]).toBe('未选择环境')
     // 分支累计输入 300000 绝不能冒充上下文占用。
-    expect(title[1]).toBe('上下文占用：尚未测量，上限 128000 tokens')
-    expect(title[1]).not.toContain('300000')
-    expect(title[2]).toContain('300000')
+    expect(title[1]).toBe('输入 token: 300000')
+    expect(title.join('\n')).not.toContain('上下文')
+    expect(title[1]).toContain('300000')
   })
 
   // 全部事实必须落在唯一一行，避免 Footer 因数据增多重新折行。
@@ -42,7 +41,7 @@ describe('ThreadStatusFooter', () => {
     const lines = [...footer.querySelectorAll('.thread-status-line')]
     expect(lines).toHaveLength(1)
     // 没有模型调用时 token 计数是真实的 0；费用与速率没有样本，不显示 0。
-    expect(lines[0].textContent).toBe('未选择环境 ∣ ↑0 · ↓0 · R0 · W0 · — · cache 0.00% · — tok/s')
+    expect(lines[0].textContent).toBe('未选择环境')
     expect(footer).not.toHaveTextContent('ctx')
     expect(footer.querySelectorAll('button')).toHaveLength(0)
     expect(footer.querySelector('.thread-status-line')).toBeVisible()
@@ -66,8 +65,7 @@ describe('ThreadStatusFooter', () => {
     const spans = [...footer.querySelectorAll('.thread-status-line span')]
     expect(spans.map((span) => span.textContent)).toEqual([
       'local',
-      'ctx 61/128K',
-      '↑30 · ↓9 · R14 · W17 · $0.5 · cache 22.95% · 18 tok/s',
+      '↑30 · ↓9 · 缓存 22.95% · $0.5 · 18 tok/s · 上下文 0%',
     ])
   })
 
@@ -138,11 +136,10 @@ describe('ThreadStatusFooter', () => {
     const lines = [...footer.querySelectorAll('.thread-status-line')]
     expect(lines).toHaveLength(1)
     expect(lines[0].textContent).toBe(
-      'local ∣ ctx 61/128K ∣ ↑30 · ↓9 · R14 · W17 · $0.5 · cache 22.95% · 18 tok/s',
+      'local ∣ ↑30 · ↓9 · 缓存 22.95% · $0.5 · 18 tok/s · 上下文 0%',
     )
     const title = hoverLines(lines[0])
     // 环境 + 上下文 + 用量两行（token/cache）+ 费用行：既无冗余的累计标题行，也没有被压缩成一行。
-    expect(title).toHaveLength(5)
     expect(title[0]).toBe('环境：local')
     // 不照抄可见缩写，也不解释内部口径（分母、是否含首次请求）。
     expect(lines[0].getAttribute('title')).not.toContain('含首次请求')
@@ -174,10 +171,10 @@ describe('ThreadStatusFooter', () => {
     const lines = [...footer.querySelectorAll('.thread-status-line')]
     expect(lines).toHaveLength(1)
     expect(lines[0].textContent).toBe(
-      '未选择环境 ∣ ctx 0/128K ∣ ↑0 · ↓0 · R0 · W0 · — · cache 0.00% · — tok/s',
+      '未选择环境 ∣ ↑0 · ↓0 · 缓存 0.00% · 上下文 0%',
     )
     // 零用量/无定价/无测速样本时 hover 仍有完整 5 行结构。
-    expect(hoverLines(lines[0])).toHaveLength(5)
+    expect(hoverLines(lines[0]).join('\n')).not.toContain('—')
   })
 
   it('updates visible status and hover readouts when switching to English', () => {
@@ -192,12 +189,12 @@ describe('ThreadStatusFooter', () => {
     act(() => setLocale('en-US'))
     const line = lineOf(screen.getByLabelText('Thread status'))
     expect(line.textContent).toBe(
-      'dev · unavailable ∣ ctx —/128K ∣ ↑0 · ↓0 · R0 · W0 · — · cache 0.00% · — tok/s',
+      'dev · unavailable',
     )
     const unavailableTitle = hoverLines(line)
-    expect(unavailableTitle).toHaveLength(5)
+    expect(unavailableTitle).toHaveLength(1)
     expect(unavailableTitle[0]).toBe('Environment: dev · unavailable')
-    expect(unavailableTitle[1]).toBe('Context occupancy: not yet measured, limit 128000 tokens')
+
 
     rerender(
       <ThreadStatusFooter
@@ -212,9 +209,9 @@ describe('ThreadStatusFooter', () => {
       />,
     )
     const readyTitle = hoverLines(line)
-    expect(readyTitle).toHaveLength(5)
+    expect(readyTitle.join('\n')).toContain('Input tokens: 30')
     expect(readyTitle[0]).toBe('Environment: dev')
-    expect(line.textContent).toBe('dev ∣ ctx 61/128K ∣ ↑30 · ↓9 · R14 · W17 · $0.5 · cache 22.95% · 18 tok/s')
+    expect(line.textContent).toBe('dev ∣ ↑30 · ↓9 · Cache 22.95% · $0.5 · 18 tok/s · Context 0%')
   })
 
   it('renders ctx 11K/272K in zh-CN while preserving Thread 状态 aria-label', () => {
@@ -229,7 +226,7 @@ describe('ThreadStatusFooter', () => {
       />,
     )
     const footer = screen.getByLabelText('Thread 状态')
-    expect(footer).toHaveTextContent('ctx 11K/272K')
+    expect(footer).toHaveTextContent('上下文 4%')
   })
 
   it('keeps status visible and provides an accessible Default/YOLO permission menu', async () => {
