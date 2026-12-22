@@ -1,3 +1,4 @@
+// Contract source: pi-base docs/tools/write.md and read.md; src/write-core.ts (encoding/BOM selection).
 package coding
 
 import (

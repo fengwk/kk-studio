@@ -1,29 +1,10 @@
-Perform exact text replacements in one text file. One call can carry any number of independent replacements.
+Perform exact replacements in an existing text file; prefer write for new files or intentional whole-file replacement.
 
-Usage:
-- Prefer using `read` before editing an existing text file so you can copy the exact current text.
-- `read` text output starts with a small header (`path`, `encoding` only when the file is not plain UTF-8, `ends_with_newline` only when the read reaches EOF, and `range`), then a blank line, then numbered body lines in `number|content` form.
-- When copying text from `read`, use only the file content after the first `|` on each numbered line. Never include the number column or the `|` itself in `old_string` or `new_string`.
-- For long lines, `read` returns exact bounded fragments without truncation markers inside the body. Copy the unique fragment directly from the numbered body into `old_string`. To inspect subsequent parts of a long line, pass `column_offset` to `read`.
-- If `read` reports `ends_with_newline: yes`, remember that the file ends with a newline, even though `read` does not add an extra numbered blank line to represent it.
-- Prefer `edit` for existing text files. Use `write` for new files or intentional whole-file replacement.
-- `edit` keeps the file's encoding, BOM and existing line-ending style. Matching happens on a
-  newline-normalized view, so CRLF/CR/LF spelling alone is not a change. An edit that would
-  change the effective encoding is rejected: keep the file's declaration as it is, or use `write`
-  with the complete content to convert the file.
-- Bytes the encoding cannot decode appear as U+FFFD (�) in `read` and in matching. An edit that
-  keeps such text rewrites it as U+FFFD, so the result adds a `Note:` line and the approval warns
-  that the original bytes are lost.
-- `edit` supports regular text files only. Directories, devices, FIFOs and binary files are
-  rejected before any write.
-- Put all independent changes to one file into one call, one `edits` entry per change. Every entry matches the original file content, not the result of earlier entries, and entries must not overlap.
-- An entry fails if `old_string` is not found, or is found more than once without `replace_all`. Add surrounding context to make it unique, or set `replace_all` to change every occurrence, for example to rename an identifier. `replace_all` matches must not overlap each other.
-- Every entry is validated against the original file, including entries whose replacement is unchanged after newline normalization. Unchanged entries may be included with changed entries and do not alter their matched bytes; they still count in the replacement total. All expanded entry ranges must be non-overlapping.
-- If any entry fails, nothing is written and the error lists every failing entry with hints, such as text that matches when whitespace is ignored or the lines of duplicate matches. Fix those entries and send the whole call again.
-- If all entries together leave the complete decoded text unchanged, the call reports no changes and does not write the file.
-- Separate `edit` and `write` calls on the same file run in order; each starts from the file left by the previous call, and a later failure does not undo an earlier success. Issue a change that depends on another call's result only after that call has returned.
-- `path` may be absolute or relative to optional `workdir`; `workdir` itself may be relative to the frozen execution directory. URI paths are unchanged.
-
-Examples:
-- `edit({ path: "/srv/project/src/app.ts", edits: [{ old_string: "const port = 80", new_string: "const port = 8080" }] })`
-- `edit({ path: "/srv/project/src/app.ts", edits: [{ old_string: "oldName", new_string: "newName", replace_all: true }, { old_string: "// TODO: remove\n", new_string: "" }] })`
+- Read first. Copy only content after the first `|` on numbered lines, excluding headers and line prefixes. The final newline is not an extra numbered line: include it when matching the end of a file whose `ends_with_newline` is yes.
+- `path` may be absolute or relative to optional `workdir`; relative workdir resolves from the frozen execution directory. Only regular text files are supported; symlinks resolve to the real file shown in approval.
+- Put independent changes to one file in one non-empty `edits` array. Every entry matches the original snapshot, not earlier replacements in the batch.
+- `old_string` must be non-empty and found exactly once unless `replace_all: true` replaces every occurrence. `new_string` may be empty for deletion. Include enough exact context to disambiguate matches.
+- All expanded matches must be non-overlapping, including replace_all matches. Any validation or overlap failure rejects the whole batch before writing. Unchanged entries are still validated and counted; a batch with no effective change fails.
+- Matching normalizes CRLF/CR/LF to LF, but does not trim other whitespace. Writes preserve the file's encoding, BOM and existing line endings. In mixed-ending files, replacements reuse consumed endings in order and additional breaks use LF; changing the effective encoding requires write. Undecodable bytes appear as U+FFFD (�); untouched bytes are preserved, while replacements retaining decode loss produce an approval and result warning.
+- Separate edit/write calls on the same file run in order against the preceding result and are not atomic together. Wait for success before a dependent call; a later failure does not undo an earlier success.
+- Approval shows the real diff and checks SHA-256 for drift before writing. Oversized reviews fail before modifying the file; split them into smaller calls.

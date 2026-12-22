@@ -61,6 +61,7 @@ func requireEditProblem(t *testing.T, path, original string, args any, message f
 	}
 }
 
+// Source: pi-base docs/tools/edit.md, Matching semantics and batch validation.
 // Every entry matches the original snapshot, not the result of an earlier entry.
 func TestEditEntriesMatchOriginalSnapshot(t *testing.T) {
 	path := writeEditFile(t, "snapshot.txt", "alpha beta\n")
@@ -450,14 +451,14 @@ func (ctx *beforeEditCommitContext) Err() error {
 	return ctx.Context.Err()
 }
 
-// Mixed CRLF, LF and CR preserve every untouched byte and use the span's line break for new lines.
-func TestEditMixedLineEndingsUseSpanBreak(t *testing.T) {
+// Source: pi-base docs/tools/edit.md and src/edit-core.ts: mixed files keep consumed endings; new endings use LF.
+func TestEditMixedLineEndingsUseLFForInsertedBreak(t *testing.T) {
 	path := writeEditFile(t, "mixed.txt", "x\ny\r\nx\r\n")
 	result := invokeCoding(t, Provider{}, "fs.edit", editArgs(path, replace("y", "x\nz")), nil)
 	if result.Error {
 		t.Fatalf("edit failed: %#v", result)
 	}
-	if written := readEditFile(t, path); written != "x\nx\r\nz\r\nx\r\n" {
+	if written := readEditFile(t, path); written != "x\nx\nz\r\nx\r\n" {
 		t.Fatalf("written=%q", written)
 	}
 }
@@ -516,5 +517,14 @@ func TestEditPreviewDiffMatchesExecution(t *testing.T) {
 	hash := sha256.Sum256([]byte("one\ntwo\nthree\n"))
 	if review.SHA256 != hex.EncodeToString(hash[:]) {
 		t.Fatalf("preview hash=%q", review.SHA256)
+	}
+}
+
+// Source: pi-base src/edit-core.ts resolveInsertedEnding; do not collapse distinct consumed endings.
+func TestEditMixedSpanPreservesEachConsumedEnding(t *testing.T) {
+	path := writeEditFile(t, "mixed.txt", "a\r\nb\nc\rd")
+	result := invokeCoding(t, Provider{}, "fs.edit", editArgs(path, replace("a\nb\nc", "x\ny\nz")), nil)
+	if result.Error || readEditFile(t, path) != "x\r\ny\nz\rd" {
+		t.Fatalf("result=%#v bytes=%q", result, readEditFile(t, path))
 	}
 }
