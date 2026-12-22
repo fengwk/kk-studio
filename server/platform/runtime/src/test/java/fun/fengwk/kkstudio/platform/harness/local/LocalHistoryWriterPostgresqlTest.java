@@ -130,6 +130,13 @@ class LocalHistoryWriterPostgresqlTest {
               var run = privateStore(tx).lock(runId).orElseThrow();
               new LocalHistoryWriter()
                   .write(tx, run, thread, batch, commands::get, UUID.randomUUID());
+              for (var command : commands.values()) {
+                var applied = tx.commands().find(thread.id(), command.sequence()).orElseThrow();
+                assertTrue(
+                    tx.entries().find(applied.appliedEntryId()).orElseThrow().payload()
+                        instanceof TurnStartPayload);
+              }
+
               return null;
             };
         assertThrows(

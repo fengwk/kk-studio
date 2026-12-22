@@ -36,11 +36,22 @@ public final class ThreadJoinCompletionRenderer {
     return PromptRenderer.render(
             ROOT + "job-completion.md",
             Map.of(
-                "title", escapeText(receipt.title()),
-                "kind", escapeAttribute(receipt.kind().name()),
-                "status", escapeAttribute(receipt.status().name()),
-                "report", receipt.report() == null ? "" : escapeText(receipt.report()),
-                "error", receipt.error() == null ? "" : escapeText(receipt.error())))
+                "hasReport",
+                receipt.report() != null && !receipt.report().isEmpty(),
+                "hasError",
+                receipt.error() != null && !receipt.error().isEmpty(),
+                "id",
+                escapeAttribute(receipt.jobId()),
+                "title",
+                escapeText(receipt.title()),
+                "kind",
+                escapeAttribute(receipt.kind().name()),
+                "status",
+                escapeAttribute(receipt.status().name()),
+                "report",
+                receipt.report() == null ? "" : escapeText(receipt.report()),
+                "error",
+                receipt.error() == null ? "" : escapeText(receipt.error())))
         .stripTrailing();
   }
 

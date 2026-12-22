@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.api.join;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -27,5 +28,16 @@ class JobCompletionRendererTest {
     assertTrue(message.contains("Build &lt;app&gt;"));
     assertTrue(message.contains("output &amp; report"));
     assertTrue(message.contains("error &lt;/error&gt;"));
+  }
+
+  @Test
+  void omitsMissingFieldsAndIncludesEscapedJobId() {
+    String message =
+        ThreadJoinCompletionRenderer.render(
+            new JobReceipt(
+                "a<&", JobKind.SHELL, JobStatus.COMPLETED, "Build", null, null, null, null, null));
+    assertTrue(message.contains("id=\"a&lt;&amp;\""));
+    assertFalse(message.contains("<report>"));
+    assertFalse(message.contains("<error>"));
   }
 }

@@ -52,8 +52,8 @@ public final class LocalHistoryWriter {
           for (String requestId : steer.requestIds()) {
             var command = steerCommands.apply(requestId);
             var input = (UserMessageCommandPayload) command.payload();
-            UUID message = writer.add(new MessagePayload(input.message(), null, null));
-            tx.commands().update(List.of(command.markApplied(message)));
+            writer.add(new MessagePayload(input.message(), null, null));
+            tx.commands().update(List.of(command.markApplied(writer.start)));
           }
         }
       } else if (action instanceof LocalStepAction.CloseStep close) {

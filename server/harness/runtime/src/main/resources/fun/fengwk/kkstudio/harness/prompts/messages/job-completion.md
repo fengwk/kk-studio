@@ -1,5 +1,5 @@
-<job_result kind="{{{kind}}}" status="{{{status}}}">
+<job_result id="{{{id}}}" kind="{{{kind}}}" status="{{{status}}}">
 <title>{{{title}}}</title>
-<report>{{{report}}}</report>
-<error>{{{error}}}</error>
-</job_result>
+{{#hasReport}}<report>{{{report}}}</report>
+{{/hasReport}}{{#hasError}}<error>{{{error}}}</error>
+{{/hasError}}</job_result>
