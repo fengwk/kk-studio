@@ -186,7 +186,8 @@ class ResolvedRequestValidatorTest {
         new ContributorBinding("base", "fs"),
         EnvironmentSupport.REQUIRED,
         environment,
-        "dev");
+        "dev",
+        (environment) == null ? null : "/workspace");
   }
 
   private static AgentToolDefinition toolDefinition(String id) {

@@ -1,7 +1,8 @@
 // The Go reader accepts individual JSON lines below 8 MiB. OAR's synchronous
 // observers cannot wait for stdout, so hold a bounded FIFO behind that stream.
 export function frameWriter(stdout, onFailure, maxBytes = 8 << 20) {
-  const queue = [];
+  let queue = [];
+  let head = 0;
   let queuedBytes = 0;
   let blocked = false;
   let failed = false;
@@ -11,6 +12,7 @@ export function frameWriter(stdout, onFailure, maxBytes = 8 << 20) {
     if (failed) return;
     failed = true;
     queue.length = 0;
+    head = 0;
     queuedBytes = 0;
     flushing?.resolve();
     onFailure(error);
@@ -21,10 +23,18 @@ export function frameWriter(stdout, onFailure, maxBytes = 8 << 20) {
   stdout.on('drain', () => {
     if (failed) return;
     blocked = false;
-    while (queue.length && !blocked) {
-      const frame = queue.shift();
+    while (head < queue.length && !blocked) {
+      const frame = queue[head];
+      queue[head++] = undefined;
       queuedBytes -= frame.length;
       blocked = !stdout.write(frame);
+    }
+    if (head === queue.length) {
+      queue = [];
+      head = 0;
+    } else if (head >= 4096) {
+      queue = queue.slice(head);
+      head = 0;
     }
     if (!blocked) {
       flushing?.resolve();
@@ -36,7 +46,7 @@ export function frameWriter(stdout, onFailure, maxBytes = 8 << 20) {
     write(line) {
       if (failed) return;
       const size = Buffer.byteLength(line);
-      if (size >= maxBytes || queuedBytes + stdout.writableLength + size > maxBytes || queue.length >= 1024) {
+      if (size >= maxBytes || queuedBytes + stdout.writableLength + size > maxBytes) {
         fail(new Error('bridge stdout buffer limit exceeded'));
         return;
       }

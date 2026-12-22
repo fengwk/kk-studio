@@ -1005,7 +1005,7 @@ final class EnvironmentDaemonServerTestSupport {
     private TestAgentTurnSubscription(AgentTurnOpen open) {
       event =
           AgentTurnEvent.newBuilder()
-              .setTurnId(open.getTurnId())
+              .setRunId(open.getRunId())
               .setStreamEpoch(open.getStreamEpoch())
               .setCursor(open.getCommittedCursor() + 1)
               .setRuntimeEventJson("{}")

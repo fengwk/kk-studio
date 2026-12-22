@@ -119,10 +119,10 @@ class EnvironmentCapabilityToolTest {
   void resolveTimeoutUsesExplicitArgumentOrCapabilityDefault() {
     EnvironmentCapabilityTool bash = bashTool();
 
-    assertEquals(Duration.ofMinutes(5), bash.descriptor().defaultTimeout());
+    assertEquals(Duration.ofSeconds(120), bash.descriptor().defaultTimeout());
     // 缺省：使用 definition（capability）默认值
     assertEquals(
-        Duration.ofMinutes(5),
+        Duration.ofSeconds(120),
         bash.resolveTimeout(call("bash", "{\"command\":\"true\",\"workdir\":\"/srv/repo\"}")));
     // 显式更短
     assertEquals(
@@ -137,6 +137,27 @@ class EnvironmentCapabilityToolTest {
             call(
                 "bash",
                 "{\"command\":\"true\",\"workdir\":\"/srv/repo\",\"timeout_seconds\":7200}")));
+  }
+
+  /** pi-base docs/tools/shell.zh-CN.md：前台默认 120 秒；KK 上限为 24 小时。 */
+  @Test
+  void shellTimeoutAcceptsMaximumAndRejectsLargerValue() {
+    EnvironmentCapabilityTool shell = bashTool();
+    assertEquals(
+        Duration.ofHours(24),
+        shell.resolveTimeout(
+            call(
+                "shell",
+                "{\"command\":\"true\",\"workdir\":\"/srv/repo\",\"timeout_seconds\":86400}")));
+    IllegalArgumentException error =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                shell.resolveTimeout(
+                    call(
+                        "shell",
+                        "{\"command\":\"true\",\"workdir\":\"/srv/repo\",\"timeout_seconds\":86401}")));
+    assertEquals("timeout_seconds must not exceed 86400", error.getMessage());
   }
 
   /** schema 声明 timeout_seconds 必须是正数：0 与负数都不是合法覆盖，也不是「无 deadline」，必须 fail closed。 */

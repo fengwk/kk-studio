@@ -16,9 +16,9 @@ Usage:
 - To continue, call `read` again with that next position (`offset` is its line, and `column_offset` is its column when it is not 1).
 - `read` treats a file as binary when its first 8000 bytes contain a NUL byte (for BOM-marked UTF-16 and UTF-32, their decoded characters). Other control characters are text.
 - Use `read` on directories instead of running `ls` with `shell`. Directories keep their own listing format, also paged by `offset`/`limit`.
-- `path` is an absolute path on the selected Environment's file system, or a `resource://` URI:
+- `path` may be absolute or relative to optional `workdir`; `workdir` itself may be relative to the frozen execution directory. URI paths are unchanged.
   - `resource://files/<uuid>`: a shared resource. Read it with `read`; `offset`/`limit` apply only when it is returned as a text window. A supported media resource (image, audio, video, or PDF) may be returned as actual media content when the current model and provider protocol allow it; otherwise the call fails explicitly.
-- Local paths require an Environment. A relative path is rejected; no call inherits a previous directory, session default, cwd, or home directory. On Windows targets use a drive-rooted or UNC path such as `C:/src/project` or `//server/share/project`.
+- Local paths require an Environment. No call inherits a previous call's directory.
 
 Examples:
 - `read({ path: "/srv/project/packages/web/src/example.ts" })`

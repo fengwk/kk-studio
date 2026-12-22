@@ -967,7 +967,7 @@ registerCase({
   level: 'L2',
   title: '真实 task 委派创建 durable 子 Thread',
   requires: ['real', 'tools'],
-  docs: '父 ModelInvocation 冻结 subagent allowlist 并调用内部 task；task 是同步委派：tool_result 在子 Thread 收敛后才返回，wire 为 MESSAGE + role=TOOL 的 tool_result{toolName:"task", rendererKey:"task", detailsJson}，detailsJson 精确为 kind=task.result/thread_id/session_id/status/subagent_type/replayed，正文为子 Thread 的最终 report；父 Thread 在 tool result 后继续同一回合并只产生一个 TURN_END；子 Thread 由 details.thread_id 定位，其不可变执行父关系 HarnessThreadDTO.parentThreadId=父 Thread，且子 ROOT payload 只有 settings（无 subagentContext）；正常完成不产生 SUBAGENT_RESULT 通知（旧的异步接受回执与完成通知已移除）；模型由 --real-model 显式选择；未指定时来自 E2E_BUILTIN_MODEL（默认 minimax_anthropic），实际选择写入 artifact',
+  docs: '父 ModelInvocation 冻结 subagent allowlist 并调用内部 task；task 是同步委派：tool_result 在子 Thread 收敛后才返回，wire 为 MESSAGE + role=TOOL 的 tool_result{toolName:"task", rendererKey:"task", detailsJson}，detailsJson 精确为 kind=task.result/thread_id/session_id/status/subagent_type/replayed，正文为子 Thread 的最终 report；父 Thread 在 tool result 后继续同一回合并只产生一个 TURN_END；子 Thread 由 details.thread_id 定位，其不可变执行父关系 HarnessThreadDTO.parentThreadId=父 Thread，且子 ROOT payload 只有 settings（无 subagentContext）；正常完成不产生 JOB_RESULT 通知（旧的异步接受回执与完成通知已移除）；模型由 --real-model 显式选择；未指定时来自 E2E_BUILTIN_MODEL（默认 minimax_anthropic），实际选择写入 artifact',
   async run(ctx) {
     const model = await requireBuiltinModel(ctx)
     const modelChoice = builtinModelChoice(model)
@@ -1071,7 +1071,7 @@ registerCase({
       // 同步委派在工具结果返回前已经结算 Join；旧异步完成通知若出现说明契约回退。
       assert(
         subagentResults(parentSnapshot.entries || []).length === 0,
-        `synchronous task must not deliver SUBAGENT_RESULT notifications: ${safeDiagnosticJson(
+        `synchronous task must not deliver JOB_RESULT notifications: ${safeDiagnosticJson(
           summarizeThreadHistory(parentSnapshot.entries || []),
         )}`,
       )
@@ -1947,7 +1947,7 @@ export function taskResultDetails(content) {
 }
 
 /**
- * 提取 Thread Entry 中 kind=SUBAGENT_RESULT 的完成通知。
+ * 提取 Thread Entry 中 kind=JOB_RESULT 的完成通知。
  *
  * <p>1.0.0 的 `task` 已改为同步委派（工具结果在子 Thread 收敛后返回），正常完成不再产生该通知；
  * 本 helper 只用于在 `real.task_delegation` 中断言旧异步通知确实缺席。普通 `CUSTOM_MESSAGE` 与
@@ -1958,7 +1958,7 @@ export function subagentResults(entries) {
   for (const entry of entries || []) {
     if (entryType(entry) !== 'NOTIFICATION') continue
     const payload = parseEntryPayload(entry)
-    if (payload.kind !== 'SUBAGENT_RESULT') continue
+    if (payload.kind !== 'JOB_RESULT') continue
     const message = payload.message
     if (message?.role !== 'USER') continue
     const text = (message.contents || [])

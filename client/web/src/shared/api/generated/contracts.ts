@@ -32,6 +32,9 @@ export interface AgentDTO {
   description?: string | null
   driver: string
   environmentId?: string | null
+  environmentName?: string | null
+  environmentReady?: boolean | null
+  lastModel?: string | null
   systemPrompt?: string | null
   defaultModelId?: string | null
   variant?: string | null
@@ -56,6 +59,11 @@ export interface AgentSummaryDTO {
   driver?: string | null
   modelName?: string | null
   variant?: string | null
+  id: string
+  environmentId?: string | null
+  environmentName?: string | null
+  environmentReady?: boolean | null
+  lastModel?: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO */
@@ -545,6 +553,9 @@ export interface ChatSpaceAgentDTO {
   driver: string
   runtime?: string | null
   environmentId?: string | null
+  environmentName?: string | null
+  environmentReady?: boolean | null
+  lastModel?: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceArchiveDTO */
@@ -1266,6 +1277,7 @@ export interface EnvironmentLocalRuntimeDTO {
   installed: boolean
   supported: boolean
   nativeAgent: boolean
+  permissionMode?: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRuntimeConfigurationDTO */
@@ -1464,6 +1476,7 @@ export interface HarnessActorThreadDTO {
   chatSpaceName: string
   version: string
   updatedAt: number
+  lastExecution: HarnessLastExecutionDTO | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessAgentMessageContentDTO */
@@ -1495,6 +1508,7 @@ export interface HarnessAssistantErrorDTO {
 export interface HarnessBranchSettingsDTO {
   agentName: string
   execution: HarnessExecutionSelectionDTO
+  agentEnvironmentName?: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessCancelledInputDTO */
@@ -1569,6 +1583,14 @@ export interface HarnessJobDTO {
   startedAt: number
   deadlineAt: number | null
   stoppable: boolean
+}
+
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessLastExecutionDTO */
+export interface HarnessLastExecutionDTO {
+  turnId: string
+  endEntryId: string
+  outcome: TurnEndOutcome
+  endedAt: number
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessLocalModelDTO */
@@ -1785,6 +1807,7 @@ export interface HarnessThreadCompactResultDTO {
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadDTO */
 export interface HarnessThreadDTO {
+  agentEnvironmentName?: string | null
   threadId: string
   parentThreadId: string | null
   name: string
@@ -1851,6 +1874,7 @@ export interface HarnessThreadStreamCatchupDTO {
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadTreeNodeDTO */
 export interface HarnessThreadTreeNodeDTO {
+  agentEnvironmentName?: string | null
   threadId: string
   headEntryId: string
   version: string
@@ -3311,8 +3335,8 @@ export interface ApiRoutes {
     path: { pluginId: string }
     response: void
   }
-  'DELETE /api/platform/agents/{name}': {
-    path: { name: string }
+  'DELETE /api/platform/agents/{id}': {
+    path: { id: string }
     query: { expectedVersion: string }
     response: void
   }
@@ -3453,6 +3477,10 @@ export interface ApiRoutes {
   }
   'GET /api/platform/agents': {
     response: AgentDTO[]
+  }
+  'GET /api/platform/agents/{id}': {
+    path: { id: string }
+    response: AgentDTO
   }
   'GET /api/platform/environment-summaries': {
     response: EnvironmentSummaryDTO[]
@@ -3863,8 +3891,8 @@ export interface ApiRoutes {
     body: PluginConfigurationUpdateRequestDTO
     response: PluginDTO
   }
-  'PUT /api/platform/agents/{name}': {
-    path: { name: string }
+  'PUT /api/platform/agents/{id}': {
+    path: { id: string }
     body: AgentUpdateDTO
     response: AgentDTO
   }

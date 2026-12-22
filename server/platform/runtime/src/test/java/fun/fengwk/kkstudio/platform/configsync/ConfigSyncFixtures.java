@@ -48,6 +48,7 @@ import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.environment.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
@@ -117,6 +118,7 @@ final class ConfigSyncFixtures {
           mock(AgentAccessQuery.class),
           mock(SharedAssetUsageQuery.class),
           mock(EnvironmentRepository.class),
+          mock(EnvironmentRegistry.class),
           mock(ApplicationEventPublisher.class));
 
   private ConfigSyncFixtures() {}
@@ -242,6 +244,11 @@ final class ConfigSyncFixtures {
 
   static Agent agent(String name, String modelName, AgentConfigDTO config) {
     return Agent.builder()
+        .id(UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8)))
+        .subagentIds(
+            config.getSubagents().stream()
+                .map(n -> UUID.nameUUIDFromBytes(n.getBytes(StandardCharsets.UTF_8)))
+                .toList())
         .name(name)
         .driver("builtin")
         .execution(BuiltinExecution.of(new ModelSelection(modelName, null)))

@@ -8,4 +8,9 @@ public record AgentSummaryDTO(
     @Nullable String description,
     @Nullable String driver,
     @Nullable String modelName,
-    @Nullable String variant) {}
+    @Nullable String variant,
+    String id,
+    @Nullable String environmentId,
+    @Nullable String environmentName,
+    @Nullable Boolean environmentReady,
+    @Nullable String lastModel) {}

@@ -265,6 +265,7 @@ class ToolHistoryActionsTest {
             new ContributorBinding("core", "fs.read"),
             EnvironmentSupport.NONE,
             null,
+            null,
             null));
   }
 

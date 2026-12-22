@@ -13,7 +13,7 @@ message LocalAgentConfiguration {
 // Local control is environment scoped. request_id identifies one interaction;
 // execution_id and the original authorization identify the execution, not the Worker.
 message LocalTurnControl {
-  string turn_id = 1;
+  string run_id = 1;
   string request_id = 2;
   bool receipt_only = 3;
   oneof action {
@@ -23,6 +23,7 @@ message LocalTurnControl {
     LocalTurnAbort abort = 73;
     LocalTurnAnswer answer = 74;
     LocalTurnSteer steer = 75;
+    LocalTurnStopJob stop_job = 83;
     LocalTurnStart compact = 76;
     LocalNativeCommand native_command = 77;
     LocalModelQuery list_models = 78;
@@ -112,6 +113,7 @@ message LocalRuntimeCapability {
   bool compact = 7;
   string steer = 8;
   repeated string native_commands = 9;
+  optional string permission_mode = 10;
 }
 message LocalTurnPlan {
   string runtime = 1;
@@ -121,11 +123,9 @@ message LocalTurnPlan {
   repeated string launch_args = 5;
   string cwd = 6;
   string native_session_id = 7;
-  string injected_context = 8;
+  string fresh_session_prefix = 8;
   repeated string allowed_operations = 9;
   string input = 10;
-  // When resume fails before prompt dispatch, open fresh and replace injected_context.
-  string fresh_session_context = 11;
   repeated LocalTempReference temp_entries = 12;
   string handoff_file = 13;
   repeated LocalTempReference handoff_temp_entries = 14;
@@ -150,6 +150,10 @@ message LocalTurnAttach {
   string stream_epoch = 2;
   uint64 committed_cursor = 3;
   bool seal_if_unstarted = 4;
+}
+message LocalTurnStopJob {
+  string execution_id = 1;
+  string job_id = 2;
 }
 message LocalTurnAbort { string execution_id = 1; }
 message LocalTurnAnswer {
@@ -190,7 +194,7 @@ enum LocalTurnHistory {
   LOCAL_HISTORY_EPOCH_MISMATCH = 4;
 }
 message LocalTurnResult {
-  string turn_id = 1;
+  string run_id = 1;
   string request_id = 2;
   string execution_id = 3;
   LocalTurnState state = 4;
@@ -216,18 +220,18 @@ message LocalTurnResult {
 // agent-turn OPEN parameters and length-prefixed DATA. A cursor only advances
 // on an explicit ACK from the consuming Worker after committing its transaction.
 message AgentTurnOpen {
-  string turn_id = 1;
+  string run_id = 1;
   string execution_id = 2;
   string stream_epoch = 3;
   uint64 committed_cursor = 4;
 }
 message AgentTurnAck {
-  string turn_id = 1;
+  string run_id = 1;
   string stream_epoch = 2;
   uint64 committed_cursor = 3;
 }
 message AgentTurnEvent {
-  string turn_id = 1;
+  string run_id = 1;
   string stream_epoch = 2;
   uint64 cursor = 3;
   oneof body {

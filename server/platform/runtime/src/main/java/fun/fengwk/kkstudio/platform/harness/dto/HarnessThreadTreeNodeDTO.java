@@ -20,6 +20,9 @@ import java.time.Instant;
  */
 @Data
 public class HarnessThreadTreeNodeDTO {
+  /** 冻结执行身份对应的环境名；内置 Agent 为 null。 */
+  private @Nullable String agentEnvironmentName;
+
   /** Thread 主键：canonical UUID string。 */
   private String threadId;
 

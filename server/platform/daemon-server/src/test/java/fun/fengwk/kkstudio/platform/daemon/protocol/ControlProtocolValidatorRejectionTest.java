@@ -126,11 +126,11 @@ class ControlProtocolValidatorRejectionTest {
   }
 
   private static LocalTurnControl.Builder localAction() {
-    return LocalTurnControl.newBuilder().setTurnId("turn-a").setRequestId("request-a");
+    return LocalTurnControl.newBuilder().setRunId("turn-a").setRequestId("request-a");
   }
 
   @Test
-  void listModelsAllowsNoTurnIdButRequiresAnAbsoluteCwd() {
+  void listModelsAllowsNoRunIdButRequiresAnAbsoluteCwd() {
     LocalTurnControl valid =
         LocalTurnControl.newBuilder()
             .setRequestId("request-a")
@@ -139,8 +139,8 @@ class ControlProtocolValidatorRejectionTest {
     assertDoesNotThrow(() -> ControlProtocolValidator.validate(localTurnControl(valid)));
 
     assertRejected(
-        "localTurnControl.listModels must not declare turnId",
-        localTurnControl(valid.toBuilder().setTurnId("turn-a").build()));
+        "localTurnControl.listModels must not declare runId",
+        localTurnControl(valid.toBuilder().setRunId("turn-a").build()));
     assertRejected(
         "localTurnControl.listModels.cwd must be an absolute path",
         localTurnControl(
@@ -150,7 +150,7 @@ class ControlProtocolValidatorRejectionTest {
   }
 
   @Test
-  void listModelsResultMayBeTurnlessAndMustNotCarryATurnId() {
+  void listModelsResultMayOmitRunIdAndMustNotCarryOne() {
     LocalTurnResult valid =
         LocalTurnResult.newBuilder()
             .setRequestId("request-a")
@@ -161,9 +161,9 @@ class ControlProtocolValidatorRejectionTest {
             ControlProtocolValidator.validate(
                 envelope(MessageType.LOCAL_TURN_RESULT).setLocalTurnResult(valid).build()));
 
-    LocalTurnResult withTurnId = valid.toBuilder().setTurnId("turn-a").build();
+    LocalTurnResult withTurnId = valid.toBuilder().setRunId("turn-a").build();
     assertRejected(
-        "localTurnResult must not declare turnId for query result",
+        "localTurnResult must not declare runId for query result",
         envelope(MessageType.LOCAL_TURN_RESULT).setLocalTurnResult(withTurnId).build());
     assertRejected(
         "localTurnResult.models.kind must be recognized",
@@ -184,7 +184,7 @@ class ControlProtocolValidatorRejectionTest {
         () ->
             ControlProtocolValidator.validate(
                 envelope(MessageType.LOCAL_TURN_RESULT)
-                    .setLocalTurnResult(failure.setTurnId("turn-a"))
+                    .setLocalTurnResult(failure.setRunId("turn-a"))
                     .build()));
   }
 
@@ -278,7 +278,7 @@ class ControlProtocolValidatorRejectionTest {
     // Unknown enum numbers must be rejected even when correlation identifiers are present.
     LocalTurnResult unknownState =
         LocalTurnResult.newBuilder()
-            .setTurnId("turn-a")
+            .setRunId("turn-a")
             .setRequestId("request-a")
             .setStateValue(999)
             .build();

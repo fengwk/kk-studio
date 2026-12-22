@@ -157,12 +157,12 @@ describe('agentService', () => {
       query: { expectedVersion: '10' },
     })
     expect(request).toHaveBeenNthCalledWith(7, 'POST /api/platform/agents', { body: agentBody })
-    expect(request).toHaveBeenNthCalledWith(8, 'PUT /api/platform/agents/{name}', {
-      path: { name: 'default-assistant' },
+    expect(request).toHaveBeenNthCalledWith(8, 'PUT /api/platform/agents/{id}', {
+      path: { id: 'default-assistant' },
       body: updateAgentBody,
     })
-    expect(request).toHaveBeenNthCalledWith(9, 'DELETE /api/platform/agents/{name}', {
-      path: { name: 'default-assistant' },
+    expect(request).toHaveBeenNthCalledWith(9, 'DELETE /api/platform/agents/{id}', {
+      path: { id: 'default-assistant' },
       query: { expectedVersion: '12' },
     })
   })

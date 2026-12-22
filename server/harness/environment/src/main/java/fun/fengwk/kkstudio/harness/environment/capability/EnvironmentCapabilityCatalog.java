@@ -51,7 +51,7 @@ public final class EnvironmentCapabilityCatalog {
         descriptor(EnvironmentCapabilityIds.FS_EDIT, Duration.ofMinutes(1)),
         descriptor(EnvironmentCapabilityIds.FS_EDIT_PREVIEW, Duration.ofMinutes(1)),
         descriptor(EnvironmentCapabilityIds.FS_WRITE_PREVIEW, Duration.ofMinutes(1)),
-        descriptor(EnvironmentCapabilityIds.PROCESS_EXEC, Duration.ofMinutes(5)),
+        descriptor(EnvironmentCapabilityIds.PROCESS_EXEC, Duration.ofSeconds(120)),
         descriptor(EnvironmentCapabilityIds.FS_GREP, Duration.ofSeconds(15)),
         descriptor(EnvironmentCapabilityIds.FS_FIND_FILES, Duration.ofSeconds(15)),
         descriptor(EnvironmentCapabilityIds.LSP_GOTO_DEFINITION, Duration.ofSeconds(180)),

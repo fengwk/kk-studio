@@ -213,6 +213,7 @@ public final class ToolProcessorTestSupport {
             new ContributorBinding("core", "ask-user"),
             EnvironmentSupport.NONE,
             null,
+            null,
             null);
     return new Scenario("ask_user", "{}", ToolSideEffect.READ_ONLY, spoofed);
   }
@@ -244,6 +245,7 @@ public final class ToolProcessorTestSupport {
             ToolVisibility.SELECTABLE),
         new ContributorBinding("builtin", "ask-user"),
         EnvironmentSupport.NONE,
+        null,
         null,
         null);
   }
@@ -493,6 +495,7 @@ public final class ToolProcessorTestSupport {
             new AgentToolDefinition(descriptor, ToolVisibility.INTERNAL),
             new ContributorBinding("builtin", "task"),
             EnvironmentSupport.NONE,
+            null,
             null,
             null);
     return new Fixture(
@@ -974,6 +977,7 @@ public final class ToolProcessorTestSupport {
         new ContributorBinding("core", "bash"),
         EnvironmentSupport.NONE,
         null,
+        null,
         null);
   }
 
@@ -983,7 +987,8 @@ public final class ToolProcessorTestSupport {
         new ContributorBinding("core", "bash"),
         EnvironmentSupport.REQUIRED,
         ENV_ID,
-        "env-1");
+        "env-1",
+        (ENV_ID) == null ? null : "/workspace");
   }
 
   static ExecutionExitFact registerOldToolExit(

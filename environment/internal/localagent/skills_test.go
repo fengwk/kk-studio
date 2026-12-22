@@ -30,7 +30,7 @@ func TestSkillsControlExecutesAgainstCardRoot(t *testing.T) {
 	query := func(body string) *p.LocalSkillsResult {
 		t.Helper()
 		out := s.Control(t.Context(), Route{}, &p.LocalTurnControl{
-			TurnId: uuid.New(), RequestId: uuid.New(),
+			RunId: uuid.New(), RequestId: uuid.New(),
 			Action: &p.LocalTurnControl_Skills{Skills: &p.LocalSkillsRequest{RequestJson: body}},
 		}, true)
 		if out.ErrorCode != "" || out.Skills == nil {

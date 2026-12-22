@@ -137,7 +137,7 @@ public class ConfigSyncService {
     document.models().forEach(spec -> requested.add(ConfigSyncRefs.model(spec.name())));
     document
         .agents()
-        .forEach(spec -> requested.add(ConfigSyncRefs.ref(ConfigSyncKind.AGENTS, spec.name())));
+        .forEach(spec -> requested.add(ConfigSyncRefs.ref(ConfigSyncKind.AGENTS, spec.key())));
     document
         .environments()
         .forEach(
@@ -167,7 +167,7 @@ public class ConfigSyncService {
             additions(
                 document.models(), ConfigSyncKind.MODELS, ConfigSyncParser.ModelSpec::name, kept),
             additions(
-                document.agents(), ConfigSyncKind.AGENTS, ConfigSyncParser.AgentSpec::name, kept),
+                document.agents(), ConfigSyncKind.AGENTS, ConfigSyncParser.AgentSpec::key, kept),
             additions(
                 document.environments(),
                 ConfigSyncKind.ENVIRONMENTS,

@@ -169,7 +169,7 @@ class DaemonMuxControlChannelTest {
         .setEnvironmentId("11111111-2222-3333-4444-555555555555")
         .setLocalTurnControl(
             LocalTurnControl.newBuilder()
-                .setTurnId("turn")
+                .setRunId("turn")
                 .setRequestId("request")
                 .setAnswer(
                     LocalTurnAnswer.newBuilder()

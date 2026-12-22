@@ -82,12 +82,59 @@ public final class ConfigSyncParser {
         parseCategory(document, ConfigSyncKind.MODELS, catalogEntries::parseModel, skipped);
     List<AgentSpec> agents =
         parseCategory(document, ConfigSyncKind.AGENTS, catalogEntries::parseAgent, skipped);
+    agents = resolveDocumentSubagents(agents);
     List<EnvironmentSpec> environments =
         parseCategory(
             document, ConfigSyncKind.ENVIRONMENTS, platformEntries::parseEnvironment, skipped);
     List<PluginSpec> plugins =
         parseCategory(document, ConfigSyncKind.PLUGINS, pluginEntries::parsePlugin, skipped);
+    plugins = pluginEntries.resolveAgentReferences(plugins, agents);
     return new ParsedDocument(providers, models, agents, environments, plugins, skipped);
+  }
+
+  /**
+   * Normalize v1 references before planning; old exports used bare names even for local children.
+   */
+  private static List<AgentSpec> resolveDocumentSubagents(List<AgentSpec> agents) {
+    return agents.stream()
+        .map(
+            parent -> {
+              List<String> references =
+                  parent.subagentNames().stream()
+                      .map(
+                          key -> {
+                            return resolveDocumentAgentReference(key, agents);
+                          })
+                      .toList();
+              return new AgentSpec(
+                  parent.name(),
+                  parent.builtinModel(),
+                  parent.properties(),
+                  references,
+                  parent.environmentName());
+            })
+        .toList();
+  }
+
+  static String resolveDocumentAgentReference(String key, List<AgentSpec> agents) {
+    if (key.contains("/")) {
+      return key;
+    }
+    var matches =
+        agents.stream()
+            .filter(
+                agent ->
+                    ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, agent.name())
+                        .equals(ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, key)))
+            .toList();
+    if (matches.stream().anyMatch(agent -> agent.environmentName() == null)) {
+      return key;
+    }
+    if (matches.size() > 1) {
+      throw DomainException.validation(
+          "config_sync", "ambiguous local subagent reference; specify name and environment");
+    }
+    return matches.isEmpty() ? key : matches.getFirst().key();
   }
 
   /** 按文档顺序读一类条目：读取器返回 {@code null} 表示按契约 skip 该条目，其余进入候选集合；返回前判定文件内业务名唯一。 */
@@ -152,6 +199,10 @@ public final class ConfigSyncParser {
       AgentEditablePropertiesDTO properties,
       List<String> subagentNames,
       String environmentName) {
+    public String key() {
+      return environmentName == null ? name : environmentName + "/" + name;
+    }
+
     public AgentSpec {
       subagentNames = List.copyOf(subagentNames);
     }

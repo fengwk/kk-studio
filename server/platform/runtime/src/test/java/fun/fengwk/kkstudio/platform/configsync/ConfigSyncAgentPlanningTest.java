@@ -58,7 +58,8 @@ class ConfigSyncAgentPlanningTest {
 
     assertEquals("missing model: absent", reason(skipped, "missing-model"));
     assertEquals("missing subagent: ghost", reason(skipped, "missing-subagent"));
-    assertEquals("missing environment: absent-env", reason(skipped, "missing-environment"));
+    assertEquals(
+        "missing environment: absent-env", reason(skipped, "absent-env/missing-environment"));
     assertTrue(plan.pool().isEmpty());
     assertTrue(imported.isEmpty());
   }
@@ -126,7 +127,7 @@ class ConfigSyncAgentPlanningTest {
 
   private static AgentSpec agent(
       String name, ModelSelection selection, List<String> tools, List<String> subagents) {
-    return agent(name, selection, tools, subagents, "env");
+    return agent(name, selection, tools, subagents, null);
   }
 
   private static AgentSpec agent(
@@ -136,7 +137,7 @@ class ConfigSyncAgentPlanningTest {
       List<String> subagents,
       String environmentName) {
     AgentEditablePropertiesDTO properties = new AgentEditablePropertiesDTO();
-    properties.setDriver(selection == null ? "local" : "builtin");
+    properties.setDriver(environmentName == null ? "builtin" : "local");
     properties.setTools(tools);
     return new AgentSpec(name, selection, properties, subagents, environmentName);
   }

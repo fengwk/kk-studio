@@ -52,26 +52,57 @@ public final class ConfigSyncGraph {
     for (Environment env : snapshot.environments()) {
       environmentNames.put(env.getId(), env.getName());
     }
+    Set<UUID> blockedAgents = new LinkedHashSet<>();
+    snapshot.agents().stream()
+        .filter(a -> !snapshot.agentAvailable(a))
+        .forEach(a -> blockedAgents.add(a.id()));
+    boolean changed;
+    do {
+      changed = false;
+      for (Agent agent : snapshot.agents()) {
+        if (agent.subagentIds().stream().anyMatch(blockedAgents::contains)) {
+          changed |= blockedAgents.add(agent.id());
+        }
+      }
+    } while (changed);
+    Set<ConfigSyncRef> availableAgentRefs = new LinkedHashSet<>();
     for (Agent agent : snapshot.agents()) {
-      if (!agent.deleted()) {
-        edges.put(agentRef(agent), agentDependencies(agent, environmentNames));
+      if (snapshot.agentAvailable(agent)) {
+        availableAgentRefs.add(agentRef(agent, snapshot));
+        edges.put(agentRef(agent, snapshot), agentDependencies(agent, environmentNames, snapshot));
       }
     }
-    for (Environment env : snapshot.environments()) {
+    Set<ConfigSyncRef> unavailable = new LinkedHashSet<>();
+    for (Agent agent : snapshot.agents()) {
+      ConfigSyncRef ref = agentRef(agent, snapshot);
+      if (blockedAgents.contains(agent.id())
+          && (snapshot.agentAvailable(agent) || !availableAgentRefs.contains(ref))) {
+        unavailable.add(ref);
+      }
+    }
+    for (Environment env : snapshot.availableEnvironments()) {
       edges.put(environmentRef(env), List.of());
     }
     for (PluginConfigurationRow plugin : snapshot.plugins()) {
-      edges.put(pluginRef(plugin), pluginDependencies(plugin, snapshot.agents()));
+      edges.put(pluginRef(plugin), pluginDependencies(plugin, snapshot));
+      if (pluginAgentDependencies
+          .declaredAgentIds(plugin.pluginId(), plugin.version(), plugin.valuesJson())
+          .stream()
+          .anyMatch(blockedAgents::contains)) {
+        unavailable.add(pluginRef(plugin));
+      }
     }
-    return new Graph(edges);
+    return new Graph(edges, unavailable);
   }
 
   public List<ConfigSyncRef> existingRefs(ConfigSyncSnapshot snapshot) {
     List<ConfigSyncRef> refs = new ArrayList<>();
     snapshot.providers().forEach(provider -> refs.add(providerRef(provider)));
     snapshot.models().forEach(model -> refs.add(ConfigSyncRefs.model(model.name())));
-    snapshot.agents().forEach(agent -> refs.add(agentRef(agent)));
-    snapshot.environments().forEach(env -> refs.add(environmentRef(env)));
+    snapshot.agents().stream()
+        .filter(snapshot::agentAvailable)
+        .forEach(agent -> refs.add(agentRef(agent, snapshot)));
+    snapshot.availableEnvironments().forEach(env -> refs.add(environmentRef(env)));
     snapshot.plugins().forEach(plugin -> refs.add(pluginRef(plugin)));
     return refs;
   }
@@ -88,6 +119,9 @@ public final class ConfigSyncGraph {
     }
     Set<ConfigSyncRef> ordered = new LinkedHashSet<>();
     for (ConfigSyncRef ref : selected) {
+      if (ref != null && graph.requiresRebind(ref)) {
+        throw ConfigSyncSnapshot.environmentUnavailable();
+      }
       if (ref == null || !graph.exportableRefs().contains(ref)) {
         throw DomainException.validation(RESOURCE, "export references an unknown config item");
       }
@@ -134,7 +168,8 @@ public final class ConfigSyncGraph {
     return List.copyOf(deps);
   }
 
-  private List<ConfigSyncRef> agentDependencies(Agent agent, Map<UUID, String> environmentNames) {
+  private List<ConfigSyncRef> agentDependencies(
+      Agent agent, Map<UUID, String> environmentNames, ConfigSyncSnapshot snapshot) {
     Set<ConfigSyncRef> deps = new LinkedHashSet<>();
     var model = BuiltinConfigSyncAdapter.model(agent.execution());
     if (model != null) {
@@ -146,24 +181,30 @@ public final class ConfigSyncGraph {
         deps.add(ConfigSyncRefs.ref(ConfigSyncKind.ENVIRONMENTS, environmentName));
       }
     }
-    for (String subagent : agent.subagentNames()) {
-      deps.add(ConfigSyncRefs.ref(ConfigSyncKind.AGENTS, subagent));
+    for (UUID subagent : agent.subagentIds()) {
+      Agent child =
+          snapshot.agents().stream().filter(a -> a.id().equals(subagent)).findFirst().orElse(null);
+      deps.add(
+          child == null
+              ? ConfigSyncRefs.ref(ConfigSyncKind.AGENTS, subagent.toString())
+              : agentRef(child, snapshot));
     }
     return List.copyOf(deps);
   }
 
   private List<ConfigSyncRef> pluginDependencies(
-      PluginConfigurationRow plugin, List<Agent> agents) {
+      PluginConfigurationRow plugin, ConfigSyncSnapshot snapshot) {
     Set<ConfigSyncRef> deps = new LinkedHashSet<>();
     for (UUID agentId :
         pluginAgentDependencies.declaredAgentIds(
             plugin.pluginId(), plugin.version(), plugin.valuesJson())) {
       Agent agent =
-          agents.stream()
+          snapshot.agents().stream()
               .filter(candidate -> agentId.equals(candidate.id()))
               .findFirst()
               .orElse(null);
-      String name = agent == null || agent.deleted() ? agentId.toString() : agent.name();
+      String name =
+          agent == null || agent.deleted() ? agentId.toString() : snapshot.agentKey(agent);
       deps.add(ConfigSyncRefs.ref(ConfigSyncKind.AGENTS, name));
     }
     return List.copyOf(deps);
@@ -173,8 +214,8 @@ public final class ConfigSyncGraph {
     return ConfigSyncRefs.ref(ConfigSyncKind.PROVIDERS, provider.name());
   }
 
-  private static ConfigSyncRef agentRef(Agent agent) {
-    return ConfigSyncRefs.ref(ConfigSyncKind.AGENTS, agent.name());
+  private static ConfigSyncRef agentRef(Agent agent, ConfigSyncSnapshot snapshot) {
+    return ConfigSyncRefs.ref(ConfigSyncKind.AGENTS, snapshot.agentKey(agent));
   }
 
   private static ConfigSyncRef environmentRef(Environment env) {
@@ -185,14 +226,22 @@ public final class ConfigSyncGraph {
     return ConfigSyncRefs.ref(ConfigSyncKind.PLUGINS, plugin.pluginId());
   }
 
-  public record Graph(Map<ConfigSyncRef, List<ConfigSyncRef>> edges) {
+  public record Graph(
+      Map<ConfigSyncRef, List<ConfigSyncRef>> edges, Set<ConfigSyncRef> unavailableRefs) {
 
     public Graph {
       edges = Collections.unmodifiableMap(new LinkedHashMap<>(edges));
+      unavailableRefs = Set.copyOf(unavailableRefs);
+    }
+
+    public boolean requiresRebind(ConfigSyncRef root) {
+      return unavailableRefs.contains(root);
     }
 
     public Set<ConfigSyncRef> exportableRefs() {
-      return edges.keySet();
+      Set<ConfigSyncRef> result = new LinkedHashSet<>(edges.keySet());
+      result.removeAll(unavailableRefs);
+      return Collections.unmodifiableSet(result);
     }
   }
 }

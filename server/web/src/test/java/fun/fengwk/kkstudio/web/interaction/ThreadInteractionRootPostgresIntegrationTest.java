@@ -1828,6 +1828,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         new ContributorBinding("builtin", "ask-user"),
         EnvironmentSupport.NONE,
         null,
+        null,
         null);
   }
 
@@ -1844,6 +1845,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
             ToolVisibility.SELECTABLE),
         new ContributorBinding("core", "shell"),
         EnvironmentSupport.NONE,
+        null,
         null,
         null);
   }

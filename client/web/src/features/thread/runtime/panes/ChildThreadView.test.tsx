@@ -96,6 +96,7 @@ function mockChildSnapshot(overrides: Partial<HarnessThreadSnapshotDTO> = {}): H
 function createMockProjection(snapshot: HarnessThreadSnapshotDTO): ThreadProjection {
   const queuedCustomMessages = extractQueuedCustomMessages(snapshot.queuedCommands)
   return {
+    jobs: [],
     threadId: snapshot.thread.threadId,
     sessionId: snapshot.thread.sessionId,
     models: [],

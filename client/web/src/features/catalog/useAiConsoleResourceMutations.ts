@@ -69,14 +69,14 @@ export function useAiConsoleResourceMutations({
     onSuccess: onResourceSaved,
   })
   const updateAgentMutation = useInvalidateMutation({
-    mutationFn: ({ name, data }: { name: string; data: AgentUpdateDTO }) =>
-      agentService.updateAgent(name, data),
+    mutationFn: ({ id, data }: { id: string; data: AgentUpdateDTO }) =>
+      agentService.updateAgent(id, data),
     invalidateQueryKeys: [queryKeys.agents.list, queryKeys.threads.all],
     onSuccess: onResourceSaved,
   })
   const deleteAgentMutation = useInvalidateMutation({
-    mutationFn: ({ name, expectedVersion }: { name: string; expectedVersion: string }) =>
-      agentService.deleteAgent(name, expectedVersion),
+    mutationFn: ({ id, expectedVersion }: { id: string; expectedVersion: string }) =>
+      agentService.deleteAgent(id, expectedVersion),
     invalidateQueryKeys: [queryKeys.agents.list, queryKeys.threads.all, ['chat-space-agent-summaries']],
     onSuccess: onDeleteCompleted,
   })
@@ -105,9 +105,9 @@ export function useAiConsoleResourceMutations({
     deleteModel: (name: string, expectedVersion: string) =>
       deleteModelMutation.mutate({ name, expectedVersion }, { onError: onDeleteError }),
     createAgent: (data: AgentCreateDTO) => createAgentMutation.mutate(data),
-    updateAgent: (name: string, data: AgentUpdateDTO) =>
-      updateAgentMutation.mutate({ name, data }),
-    deleteAgent: (name: string, expectedVersion: string) =>
-      deleteAgentMutation.mutate({ name, expectedVersion }, { onError: onDeleteError }),
+    updateAgent: (id: string, data: AgentUpdateDTO) =>
+      updateAgentMutation.mutate({ id, data }),
+    deleteAgent: (id: string, expectedVersion: string) =>
+      deleteAgentMutation.mutate({ id, expectedVersion }, { onError: onDeleteError }),
   }
 }

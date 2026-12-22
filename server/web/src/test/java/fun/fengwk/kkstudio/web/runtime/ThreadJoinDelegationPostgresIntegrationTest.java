@@ -363,9 +363,9 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
 
     switch (revocation) {
       case REMOVE_EDGE -> agents.updateAgent(
-          ownerId, parentAgent.getName(), builtinAgentUpdate(parentAgent.getVersion(), List.of()));
+          ownerId, parentAgent.getId(), builtinAgentUpdate(parentAgent.getVersion(), List.of()));
       case DELETE_PARENT -> agents.deleteAgent(
-          ownerId, parentAgent.getName(), parentAgent.getVersion());
+          ownerId, parentAgent.getId(), parentAgent.getVersion());
     }
 
     boolean stopParent = revocation == DelegationRevocation.DELETE_PARENT;
@@ -413,7 +413,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     if (revocation == DelegationRevocation.REMOVE_EDGE) {
       agents.updateAgent(
           ownerId,
-          parentAgent.getName(),
+          parentAgent.getId(),
           builtinAgentUpdate(parentAgent.getVersion() + 1, List.of(childAgent.getId())));
     }
     assertEquals(ThreadExecutionControl.STOPPED, threadState(childThreadId).executionControl());
@@ -1190,8 +1190,8 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
   /**
    * task prompt 携带字面量 {@code <task>}、{@code &}、引号、换行与制表符时，必须经真实 join 交付路径按合法 XML 信封逐字往返。
    *
-   * <p>测试意图：交付正文是模型消费的 XML，只断言 {@code contains} 会掩盖转义/截断缺陷；这里用标准 DOM 解析器解析真实 delivered
-   * SUBAGENT_RESULT 后才比较 {@code <task>} 正文，证明特殊字符不丢正文也不破坏信封结构。
+   * <p>测试意图：交付正文是模型消费的 XML，只断言 {@code contains} 会掩盖转义/截断缺陷；这里用标准 DOM 解析器解析真实 delivered JOB_RESULT
+   * 后才比较 {@code <task>} 正文，证明特殊字符不丢正文也不破坏信封结构。
    */
   @Test
   void taskPromptWithXmlSpecialCharactersRoundTripsThroughRealReceipt() throws Exception {
@@ -1629,13 +1629,13 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     return store.transaction(tx -> loadCommandsByThread(tx, threadId));
   }
 
-  /** 父 Thread 上已入队的 join 结果交付命令（NOTIFICATION/SUBAGENT_RESULT），按 sequence 升序。 */
+  /** 父 Thread 上已入队的 join 结果交付命令（NOTIFICATION/JOB_RESULT），按 sequence 升序。 */
   private List<ThreadCommand> resultCommands(UUID parentThreadId) {
     return commandsOf(parentThreadId).stream()
         .filter(
             command ->
                 command.payload() instanceof NotificationCommandPayload notification
-                    && notification.kind() == NotificationKind.SUBAGENT_RESULT)
+                    && notification.kind() == NotificationKind.JOB_RESULT)
         .toList();
   }
 
@@ -1695,7 +1695,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
 
   /**
    * 断言一条 join 结果交付命令的 typed 身份：target 是 {@code command.threadId()}，source 与 notificationId 在
-   * payload， idempotencyKey 恒为 invocationId，kind 恒为 SUBAGENT_RESULT，requestHash 与 payload 一致。
+   * payload， idempotencyKey 恒为 invocationId，kind 恒为 JOB_RESULT，requestHash 与 payload 一致。
    */
   private static void assertSubagentDelivery(
       ThreadCommand command, UUID expectedTarget, UUID expectedSource, UUID expectedInvocationId) {
@@ -1705,7 +1705,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         expectedInvocationId, command.idempotencyKey(), "idempotencyKey must be the invocationId");
     NotificationCommandPayload payload =
         assertInstanceOf(NotificationCommandPayload.class, command.payload());
-    assertEquals(NotificationKind.SUBAGENT_RESULT, payload.kind());
+    assertEquals(NotificationKind.JOB_RESULT, payload.kind());
     assertEquals(expectedSource, payload.sourceThreadId(), "result command source");
     assertEquals(
         ThreadJoinCompletion.notificationId(expectedInvocationId),

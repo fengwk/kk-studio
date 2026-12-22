@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.contributor.api;
 
+import fun.fengwk.kkstudio.common.schema.InputValidator;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 
@@ -9,13 +10,12 @@ import java.util.Objects;
 /**
  * 提交给 Tool SPI 的单次执行请求。
  *
- * <p>构造时先对 {@code call} 做 schema 驱动的静默归一化（数字字符串→目标数值、可缺省属性的显式 null→缺省）再做严格校验，请求持有的 {@code call}
- * 是归一化后的 {@link ToolCall}；执行路径读到的 {@code argumentsJson} 保证满足目标 schema。
+ * <p>构造时严格校验已归一化的执行副本。数字与 null 容错、路径解析由 ToolArgumentCanonicalizer 在声明与 invocation 请求边界统一完成，此处不重复转换。
  *
  * <p>{@code timeout} 是执行前解析完成的唯一有效执行超时（由 {@link Tool#resolveTimeout(ToolCall)} 给出）： {@link
  * Duration#ZERO} 表示没有执行 deadline。执行层不得再做默认值回落、上限截断或取最小值。
  *
- * <p>请求不携带 workdir：目录只存在于具体工具 arguments 中，框架不把它提升为通用执行状态，也不提供隐藏默认目录。
+ * <p>冻结目录属于 ToolBinding；此请求只携带归一化后的工具参数。
  */
 public record ToolExecutionRequest(
     ToolDescriptor descriptor, ToolCall call, Duration timeout, ToolExecutionContext context) {
@@ -28,7 +28,7 @@ public record ToolExecutionRequest(
   public ToolExecutionRequest {
     descriptor = Objects.requireNonNull(descriptor, "descriptor");
     call = Objects.requireNonNull(call, "call");
-    call = call.validateFor(descriptor);
+    InputValidator.validate(call.argumentsJson(), descriptor.inputSchema());
     timeout = Objects.requireNonNull(timeout, "timeout");
     if (timeout.isNegative()) {
       throw new IllegalArgumentException("timeout must not be negative");

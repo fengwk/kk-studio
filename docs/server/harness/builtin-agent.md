@@ -21,7 +21,7 @@ flowchart TD
 
 源码位于 [`server/harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin`](../../../server/harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin)，通过 `MODEL` 后台任务（无环境亲和、锁 `rank = 1`）推进执行：
 
-- **准入瞬间冻结规格**：回合接受时即冻结上游协议类型、模型与变体、最大输出 token、系统提示词、工具与子代理绑定（带环境的工具必须指向同一 `Environment`）、图片输入档位以及可选的模型组策略，确保运行期间配置修改不污染在途请求。
+- **准入瞬间冻结规格**：回合接受时即冻结上游协议类型、模型与变体、最大输出 token、系统提示词、工具与子代理绑定（带环境的工具必须指向同一 `Environment`，并从执行身份冻结工作目录，随绑定持久化；工作目录不参与当前工具定义一致性比较，也不进入 SYSTEM 工具定义）、图片输入档位以及可选的模型组策略，确保运行期间配置修改不污染在途请求。
 - **跨边界裁剪与容错投影**：组装模型请求前先裁剪跨用户/跨 Agent/跨 Provider 边界的不可见内容。若历史中存在未配对的孤立工具调用，仅在内存中合成错误占位结果 `No result provided`，不篡改持久化历史。编辑 diff 也由历史详情纯内存派生。
 - **压缩与前缀缓存复用**：命中已完成压缩时，用摘要替换切点之前的旧历史，仅原样回放保留段（Claude 保留段剔除过期思考签名）；Anthropic 压缩分支的首轮请求在逻辑模型、变体、请求时间与 TTL 桶完全一致且未过期时，尝试复用切点前最后一条助手消息的前缀缓存。
 

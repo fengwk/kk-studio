@@ -44,6 +44,14 @@ public class EnvironmentRepository {
         .list();
   }
 
+  /** 配置同步同时读取软删除环境，仅用于识别仍绑定该环境的 Agent。 */
+  public List<Environment> listIncludingDeleted(UUID owner) {
+    return jdbc.sql(SELECT + "where owner_user_id = :owner order by updated_at desc, id")
+        .param("owner", owner)
+        .query(ROW_MAPPER)
+        .list();
+  }
+
   public Environment getById(UUID id) {
     return jdbc.sql(SELECT + "where id = :id")
         .param("id", id)

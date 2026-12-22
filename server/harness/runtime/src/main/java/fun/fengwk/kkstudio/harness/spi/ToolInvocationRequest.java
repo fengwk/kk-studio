@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.spi;
 
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
+import fun.fengwk.kkstudio.harness.tool.ToolArgumentCanonicalizer;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 
 import java.util.Objects;
@@ -21,6 +22,6 @@ public record ToolInvocationRequest(ToolCall call, ToolBinding binding) {
 
   public ToolInvocationRequest {
     binding = Objects.requireNonNull(binding, "binding");
-    call = Objects.requireNonNull(call, "call").validateFor(binding.descriptor());
+    call = ToolArgumentCanonicalizer.canonicalize(Objects.requireNonNull(call, "call"), binding);
   }
 }

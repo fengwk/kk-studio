@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentNameReference;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
@@ -117,7 +118,8 @@ class ConfigSyncApplierTest {
     when(pluginAgentDependencies.declaredPortableAgentNames(
             "portable.plugin", 3L, "{\"enabled\":true}"))
         .thenReturn(Set.of("plugin-agent"));
-    when(agents.getByName(ConfigSyncFixtures.OWNER_USER_ID, "plugin-agent"))
+    when(agents.getByReference(
+            ConfigSyncFixtures.OWNER_USER_ID, new AgentNameReference("plugin-agent", null)))
         .thenReturn(pluginAgent);
     when(agents.getByIdForUpdate(ConfigSyncFixtures.OWNER_USER_ID, pluginAgentId))
         .thenReturn(pluginAgent);
@@ -157,9 +159,12 @@ class ConfigSyncApplierTest {
             List.of(leaf, root),
             List.of(new ConfigSyncPlan.PluginImport("portable.plugin", 3L, "{\"enabled\":true}")));
     UUID leafId = UUID.randomUUID();
-    when(agents.getByName(ConfigSyncFixtures.OWNER_USER_ID, "root"))
-        .thenReturn(Agent.builder().version(7L).build());
-    when(agents.getByName(ConfigSyncFixtures.OWNER_USER_ID, "leaf"))
+    UUID rootId = UUID.randomUUID();
+    when(agents.getByReference(
+            ConfigSyncFixtures.OWNER_USER_ID, new AgentNameReference("root", null)))
+        .thenReturn(Agent.builder().id(rootId).version(7L).build());
+    when(agents.getByReference(
+            ConfigSyncFixtures.OWNER_USER_ID, new AgentNameReference("leaf", null)))
         .thenReturn(Agent.builder().id(leafId).build());
 
     applier.apply(ConfigSyncFixtures.OWNER_USER_ID, plan);
@@ -194,7 +199,7 @@ class ConfigSyncApplierTest {
 
     ArgumentCaptor<AgentUpdateDTO> updateCaptor = ArgumentCaptor.forClass(AgentUpdateDTO.class);
     verify(agentService)
-        .updateAgent(eq(ConfigSyncFixtures.OWNER_USER_ID), eq("root"), updateCaptor.capture());
+        .updateAgent(eq(ConfigSyncFixtures.OWNER_USER_ID), eq(rootId), updateCaptor.capture());
     assertEquals(7L, updateCaptor.getValue().getExpectedVersion());
     assertEquals(List.of(leafId), updateCaptor.getValue().getSubagentIds());
     verify(pluginAgentDependencies)
@@ -281,7 +286,9 @@ class ConfigSyncApplierTest {
     ConfigSyncParser.AgentSpec parent =
         new ConfigSyncParser.AgentSpec(
             "parent", null, editableProperties(), List.of("child"), null);
-    when(agents.getByName(ConfigSyncFixtures.OWNER_USER_ID, "child")).thenReturn(null);
+    when(agents.getByReference(
+            ConfigSyncFixtures.OWNER_USER_ID, new AgentNameReference("child", null)))
+        .thenReturn(null);
     assertThrows(
         DomainException.class,
         () ->
@@ -291,7 +298,9 @@ class ConfigSyncApplierTest {
 
     UUID childId = UUID.randomUUID();
     Agent child = Agent.builder().id(childId).deletedAt(Instant.EPOCH).build();
-    when(agents.getByName(ConfigSyncFixtures.OWNER_USER_ID, "child")).thenReturn(child);
+    when(agents.getByReference(
+            ConfigSyncFixtures.OWNER_USER_ID, new AgentNameReference("child", null)))
+        .thenReturn(child);
     when(agents.getByIdForUpdate(ConfigSyncFixtures.OWNER_USER_ID, childId)).thenReturn(child);
     assertThrows(
         DomainException.class,
@@ -299,7 +308,7 @@ class ConfigSyncApplierTest {
             applier.apply(
                 ConfigSyncFixtures.OWNER_USER_ID,
                 plan(List.of(), List.of(), List.of(), List.of(parent), List.of())));
-    verify(agentService, never()).updateAgent(any(), anyString(), any());
+    verify(agentService, never()).updateAgent(any(), any(), any());
   }
 
   // An empty plan still takes the lock but emits no catalog writes.

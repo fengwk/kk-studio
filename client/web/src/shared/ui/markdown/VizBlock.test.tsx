@@ -76,7 +76,7 @@ describe('VizBlock', () => {
     // 用不同于应用默认值的 token 验证浏览器读取，且 Terminal 的系列色和其余样式不被覆盖。
     const { VizBlock } = await loadVizBlock()
     const view = render(<VizBlock syntax="mermaid" code="  graph TD; A-->B  " />)
-    await expectSvg(view.container, 'graph TD; A-->B')
+    await expectSvg(view.container, 'data-source', 'graph TD; A-->B')
 
     expect(kchart.diagram).toHaveBeenCalledTimes(1)
     const [source, options] = kchart.diagram.mock.calls[0]
@@ -103,7 +103,7 @@ describe('VizBlock', () => {
   it.each(['layers', 'blocks', 'swimlane'] as const)('routes %s sources through diagram with that syntax', async (syntax) => {
     const { VizBlock } = await loadVizBlock()
     const view = render(<VizBlock syntax={syntax} code="row" />)
-    await expectSvg(view.container, 'data-source="row"')
+    await expectSvg(view.container, 'data-source', 'row')
     expect(kchart.diagram).toHaveBeenCalledWith('row', expect.objectContaining({ syntax }))
   })
 
@@ -117,7 +117,7 @@ describe('VizBlock', () => {
     }))
     const { VizBlock } = await loadVizBlock()
     const view = render(<VizBlock syntax="kchart" code={JSON.stringify(CHART_SPEC)} />)
-    await expectSvg(view.container, 'data-chart="bar"')
+    await expectSvg(view.container, 'data-chart', 'bar')
 
     expect(kchart.render).toHaveBeenCalledTimes(1)
     expect(kchart.render.mock.calls[0]?.[0]).toEqual(CHART_SPEC)
@@ -138,13 +138,13 @@ describe('VizBlock', () => {
     // 新组件实例命中模块缓存时不重算布局，但引用必须重写成新实例的 ID。
     const { VizBlock } = await loadVizBlock()
     const first = render(<VizBlock syntax="mermaid" code="graph TD; A-->B" />)
-    await expectSvg(first.container, 'graph TD; A-->B')
+    await expectSvg(first.container, 'data-source', 'graph TD; A-->B')
     const firstTitle = first.container.querySelector('.md-viz svg title')?.id
     expect(firstTitle).toBeTruthy()
     first.unmount()
 
     const second = render(<VizBlock syntax="mermaid" code="graph TD; A-->B" />)
-    await expectSvg(second.container, 'graph TD; A-->B')
+    await expectSvg(second.container, 'data-source', 'graph TD; A-->B')
     const secondTitle = second.container.querySelector('.md-viz svg title')?.id
     expect(secondTitle).toBeTruthy()
     expect(secondTitle).not.toBe(firstTitle)
@@ -157,17 +157,17 @@ describe('VizBlock', () => {
     const { setLocale } = await import('@/shared/i18n')
     const { VizBlock } = await loadVizBlock()
     const first = render(<VizBlock syntax="mermaid" code="graph TD; A-->B" />)
-    await expectSvg(first.container, 'graph TD; A-->B')
+    await expectSvg(first.container, 'data-source', 'graph TD; A-->B')
     first.unmount()
 
     const otherSyntax = render(<VizBlock syntax="blocks" code="graph TD; A-->B" />)
-    await expectSvg(otherSyntax.container, 'data-source="graph TD; A-->B"')
+    await expectSvg(otherSyntax.container, 'data-source', 'graph TD; A-->B')
     otherSyntax.unmount()
     expect(kchart.diagram).toHaveBeenCalledTimes(2)
 
     setLocale('en-US')
     const otherLanguage = render(<VizBlock syntax="mermaid" code="graph TD; A-->B" />)
-    await expectSvg(otherLanguage.container, 'data-source="graph TD; A-->B"')
+    await expectSvg(otherLanguage.container, 'data-source', 'graph TD; A-->B')
     expect(kchart.diagram).toHaveBeenCalledTimes(3)
   })
 
@@ -182,10 +182,10 @@ describe('VizBlock', () => {
     expect(kchart.diagram).not.toHaveBeenCalled()
 
     resize(640.6)
-    await expectSvg(view.container, 'data-width="640"')
+    await expectSvg(view.container, 'data-width', '640')
     resize(640)
     resize(900)
-    await expectSvg(view.container, 'data-width="720"')
+    await expectSvg(view.container, 'data-width', '720')
     const wideSvg = view.container.querySelector('svg[data-width="720"]')
     resize(1200)
     await flushPromises()
@@ -194,7 +194,7 @@ describe('VizBlock', () => {
     view.unmount()
     const next = render(<VizBlock syntax="mermaid" code="graph TD; A-->B" />)
     resize(1000)
-    await expectSvg(next.container, 'data-width="720"')
+    await expectSvg(next.container, 'data-width', '720')
     expect(kchart.diagram.mock.calls.map(([, options]) => options.width)).toEqual([640, 720])
   })
 
@@ -204,7 +204,7 @@ describe('VizBlock', () => {
     const { VizBlock } = await loadVizBlock()
     const view = render(<VizBlock syntax="kchart" code={JSON.stringify(CHART_SPEC)} />)
     resize(640)
-    await expectSvg(view.container, 'data-width="640"')
+    await expectSvg(view.container, 'data-width', '640')
     const host = view.container.querySelector('.md-viz')
 
     kchart.render.mockRejectedValueOnce(new Error('layout failed'))
@@ -215,7 +215,7 @@ describe('VizBlock', () => {
     expect(screen.queryByText('发布节奏')).not.toBeInTheDocument()
 
     resize(480)
-    await expectSvg(view.container, 'data-width="480"')
+    await expectSvg(view.container, 'data-width', '480')
     expect(view.container.querySelector('.md-viz')).toBe(host)
     expect(screen.getByText('发布节奏')).toBeInTheDocument()
     expect(screen.queryByText('无法渲染此图。')).not.toBeInTheDocument()
@@ -234,7 +234,7 @@ describe('VizBlock', () => {
     resize(360)
     await flushPromises()
     resize(480)
-    await expectSvg(view.container, 'data-width="480"')
+    await expectSvg(view.container, 'data-width', '480')
     const current = view.container.querySelector('.md-viz svg')
 
     first.resolve({ svg: null, scene: null, diagnostics: [] })
@@ -244,7 +244,7 @@ describe('VizBlock', () => {
     expect(view.container.querySelector('.md-viz svg')).toBe(current)
 
     resize(360)
-    await expectSvg(view.container, 'data-width="360"')
+    await expectSvg(view.container, 'data-width', '360')
     expect(kchart.diagram).toHaveBeenCalledTimes(4)
   })
 
@@ -257,7 +257,7 @@ describe('VizBlock', () => {
     const dispose = vi.fn()
     kchart.attach.mockResolvedValueOnce(dispose)
     const view = render(<VizBlock syntax="kchart" code={code} />)
-    await expectSvg(view.container, 'data-chart="bar"')
+    await expectSvg(view.container, 'data-chart', 'bar')
     await flushPromises()
     const previous = view.container.querySelector('.md-viz svg')
     dispose.mockImplementation(() => expect(previous?.isConnected).toBe(true))
@@ -278,7 +278,7 @@ describe('VizBlock', () => {
       await flushPromises()
       expect(kchart.render.mock.calls[1]?.[1]).toMatchObject({ lang: 'en-US' })
       act(() => setLocale('zh-CN'))
-      await expectSvg(view.container, 'data-chart="bar"')
+      await expectSvg(view.container, 'data-chart', 'bar')
       pending.reject(new Error('stale locale'))
       await flushPromises()
       expect(view.container.querySelector('.md-viz-error')).toBeNull()
@@ -411,7 +411,7 @@ describe('VizBlock', () => {
     const spec = { ...CHART_SPEC, interaction: ['inspect', 'legend'] }
     const { VizBlock } = await loadVizBlock()
     const view = render(<VizBlock syntax="kchart" code={JSON.stringify(spec)} />)
-    await expectSvg(view.container, 'data-chart="bar"')
+    await expectSvg(view.container, 'data-chart', 'bar')
 
     await waitFor(() => {
       expect(kchart.attach).toHaveBeenCalledTimes(1)
@@ -461,7 +461,7 @@ describe('VizBlock', () => {
   it('does not attach interactions for a chart without interaction actions', async () => {
     const { VizBlock } = await loadVizBlock()
     const view = render(<VizBlock syntax="kchart" code={JSON.stringify(CHART_SPEC)} />)
-    await expectSvg(view.container, 'data-chart="bar"')
+    await expectSvg(view.container, 'data-chart', 'bar')
     await flushPromises()
     expect(kchart.attach).not.toHaveBeenCalled()
   })
@@ -481,7 +481,7 @@ describe('VizBlock', () => {
     await flushPromises()
 
     const second = render(<VizBlock syntax="mermaid" code="graph TD; A-->B" />)
-    await expectSvg(second.container, 'second')
+    await expectSvg(second.container, 'data-source', 'second')
     expect(kchart.diagram).toHaveBeenCalledTimes(2)
   })
 
@@ -491,12 +491,12 @@ describe('VizBlock', () => {
     for (let index = 0; index < 49; index += 1) {
       const code = `graph TD; A${index}-->B${index}`
       const view = render(<VizBlock syntax="mermaid" code={code} />)
-      await expectSvg(view.container, code)
+      await expectSvg(view.container, 'data-source', code)
       view.unmount()
     }
 
     const firstAgain = render(<VizBlock syntax="mermaid" code="graph TD; A0-->B0" />)
-    await expectSvg(firstAgain.container, 'graph TD; A0-->B0')
+    await expectSvg(firstAgain.container, 'data-source', 'graph TD; A0-->B0')
 
     expect(kchart.diagram).toHaveBeenCalledTimes(50)
   })
@@ -518,9 +518,10 @@ async function loadVizBlock() {
   return import('@/shared/ui/markdown/VizBlock')
 }
 
-async function expectSvg(container: HTMLElement, text: string) {
+// 断言 DOM 属性值，不依赖 innerHTML 对属性的转义规则。
+async function expectSvg(container: HTMLElement, attribute: string, value: string) {
   await waitFor(() => {
-    expect(container.querySelector('.md-viz')?.innerHTML).toContain(text)
+    expect(container.querySelector('.md-viz svg')?.getAttribute(attribute)).toBe(value)
   })
 }
 

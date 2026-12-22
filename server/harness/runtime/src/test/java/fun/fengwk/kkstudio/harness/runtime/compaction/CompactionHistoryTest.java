@@ -29,6 +29,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
+import fun.fengwk.kkstudio.harness.api.session.NativeStepMetadata;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
@@ -146,6 +147,25 @@ class CompactionHistoryTest {
     TurnStartPayload start =
         new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, THREAD_ID, 100, 10, null, null);
     assertFalse(CompactionHistory.isContextWall(start, null));
+    assertFalse(
+        CompactionHistory.isContextWall(
+            start,
+            entry(
+                id(90),
+                ROOT_ID,
+                new MessagePayload(
+                    new AgentMessage(
+                        AgentMessageRole.ASSISTANT, List.of(new TextMessageContent("native"))),
+                    new AssistantMessageMetadata(
+                        GenerationStopReason.LENGTH,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        new NativeStepMetadata("pi", null, null, null, null, null, null)),
+                    null))));
     assertTrue(
         CompactionHistory.isContextWall(
             start,

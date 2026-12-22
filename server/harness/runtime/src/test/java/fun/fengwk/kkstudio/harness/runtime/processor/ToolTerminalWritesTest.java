@@ -330,6 +330,7 @@ class ToolTerminalWritesTest {
         new ContributorBinding("core", "task"),
         EnvironmentSupport.NONE,
         null,
+        null,
         null);
   }
 }

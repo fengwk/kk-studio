@@ -65,7 +65,8 @@ public final class InvocationCodecTestFixtures {
         contributor,
         environmentSupport,
         hasEnv ? ENVIRONMENT_ID : null,
-        hasEnv ? "dev" : null);
+        hasEnv ? "dev" : null,
+        (hasEnv ? ENVIRONMENT_ID : null) == null ? null : "/workspace");
   }
 
   private static AgentToolDefinition definition(String name) {

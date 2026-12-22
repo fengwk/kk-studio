@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,6 +31,15 @@ func init() {
 	}
 }
 
+// pi-base docs/tools/shell.zh-CN.md: bounded foreground execution;
+// KK enforces a 24-hour Daemon hard limit independently of the Server deadline.
+func TestExecForegroundMaximum(t *testing.T) {
+	if got := NewExecTarget(nil).hardLimit; got != 24*time.Hour {
+		t.Fatalf("hard limit = %v, want 24h", got)
+	}
+}
+
+// pi-base docs/tools/shell.zh-CN.md: exit code and stdout/stderr contract.
 // Output is streamed separately, with raw argv and bounded stdin, under the
 // operating system supervisor. Neither inherited IPC credential is delegated.
 func TestExecManagedOutput(t *testing.T) {
@@ -61,6 +71,21 @@ func TestExecManagedOutput(t *testing.T) {
 	}
 }
 
+// pi-base docs/tools/shell.zh-CN.md: large output must remain available, not silently truncated.
+func TestExecLargeOutputIsLossless(t *testing.T) {
+	ctx, target, grant := execFixture(t)
+	var output bytes.Buffer
+	start := &protocol.ExecStart{Workdir: grant.workdir, Argv: []string{"sh", "-c", "printf '%65536s' ''"}}
+	result, err := StartExec(ctx, execTestSession(t, ctx, target, grant), grant.operationID, start, &output, io.Discard)
+	if err != nil || result.GetState() != protocol.ExecOutcome_EXITED || result.GetExitCode() != 0 {
+		t.Fatalf("exec result = %v, %v", result, err)
+	}
+	if output.Len() != 65536 || strings.Trim(output.String(), " ") != "" {
+		t.Fatalf("output not preserved: %d bytes", output.Len())
+	}
+}
+
+// pi-base docs/tools/shell.zh-CN.md: timeout requests process-tree termination.
 // The scope is shut down with a proof even if no usable exit code is available.
 func TestExecLeaseAndHardDeadline(t *testing.T) {
 	t.Run("no renewal", func(t *testing.T) {
@@ -85,6 +110,7 @@ func TestExecLeaseAndHardDeadline(t *testing.T) {
 	})
 }
 
+// pi-base docs/tools/shell.zh-CN.md: cancellation terminates the running command.
 // Losing the data carrier ends a still-running scope. Studio's independent
 // control connection can obtain the resulting proof without a relay ticket.
 func TestExecCutEndsRunningScope(t *testing.T) {

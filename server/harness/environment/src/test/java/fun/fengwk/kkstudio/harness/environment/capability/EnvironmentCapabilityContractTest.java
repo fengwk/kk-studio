@@ -2,7 +2,7 @@ package fun.fengwk.kkstudio.harness.environment.capability;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
@@ -72,40 +72,23 @@ class EnvironmentCapabilityContractTest {
                 new EnvironmentCapabilityId("fs.read"), SCHEMA, Duration.ofSeconds(-1)));
   }
 
-  /** 数字字符串经过归一化器改为 JSON integer，且原调用保持不变。 */
+  /** 容错只在 Server 工具入口执行；能力边界不重复数字或 null 归一化。 */
   @Test
-  void normalizesCapabilityCallArguments() {
-    EnvironmentCapabilityCall original =
-        new EnvironmentCapabilityCall("call-1", "{\"offset\":\"10\",\"path\":\"/srv/README.md\"}");
-
-    EnvironmentCapabilityCall normalized = original.validateFor(DESCRIPTOR);
-
-    assertEquals("{\"offset\":\"10\",\"path\":\"/srv/README.md\"}", original.argumentsJson());
-    assertEquals("{\"offset\":10,\"path\":\"/srv/README.md\"}", normalized.argumentsJson());
-    assertEquals("call-1", normalized.id());
-    assertNotSame(original, normalized);
-  }
-
-  /** strict Provider 对原可选 offset 回传 null 时，Environment 执行边界同样把它等价为缺省。 */
-  @Test
-  void removesOptionalNullFromCapabilityCall() {
-    EnvironmentCapabilityCall original =
-        new EnvironmentCapabilityCall("call-1", "{\"offset\":null,\"path\":\"/srv/README.md\"}");
-
-    EnvironmentCapabilityCall normalized = original.validateFor(DESCRIPTOR);
-
-    assertEquals("{\"path\":\"/srv/README.md\"}", normalized.argumentsJson());
-    assertEquals("{\"offset\":null,\"path\":\"/srv/README.md\"}", original.argumentsJson());
-  }
-
-  /** 数字字符串经过现有归一化器改为 JSON integer，归一化后仍需通过 schema 校验。 */
-  @Test
-  void normalizesAndValidatesNumericArguments() {
-    EnvironmentCapabilityCall normalized =
-        new EnvironmentCapabilityCall("call-1", "{\"offset\":\"10\",\"path\":\"/srv/README.md\"}")
-            .validateFor(DESCRIPTOR);
-
-    assertEquals("{\"offset\":10,\"path\":\"/srv/README.md\"}", normalized.argumentsJson());
+  void requiresAlreadyCanonicalCapabilityArguments() {
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new EnvironmentCapabilityCall(
+                    "call-1", "{\"offset\":\"10\",\"path\":\"/srv/README.md\"}")
+                .validateFor(DESCRIPTOR));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new EnvironmentCapabilityCall("call-1", "{\"offset\":null,\"path\":\"/srv/README.md\"}")
+                .validateFor(DESCRIPTOR));
+    EnvironmentCapabilityCall call =
+        new EnvironmentCapabilityCall("call-1", "{\"offset\":10,\"path\":\"/srv/README.md\"}");
+    assertSame(call, call.validateFor(DESCRIPTOR));
   }
 
   /** 调用 id 必须非空，参数必须是 JSON object，且 schema 错误不能被归一化吞掉。 */
@@ -132,8 +115,7 @@ class EnvironmentCapabilityContractTest {
     EnvironmentCapabilityExecutionRequest request =
         new EnvironmentCapabilityExecutionRequest(
             DESCRIPTOR,
-            new EnvironmentCapabilityCall(
-                "call-1", "{\"offset\":\"20\",\"path\":\"/srv/README.md\"}"),
+            new EnvironmentCapabilityCall("call-1", "{\"offset\":20,\"path\":\"/srv/README.md\"}"),
             Duration.ZERO);
 
     assertEquals("{\"offset\":20,\"path\":\"/srv/README.md\"}", request.call().argumentsJson());

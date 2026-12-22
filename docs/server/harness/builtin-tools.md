@@ -38,14 +38,22 @@ block-beta
 
 | 工具 | 路径与输入要求 | 执行位置与核心特点 |
 | --- | --- | --- |
-| `read` | `resource://files/<uuid>` 或宿主机绝对路径 | 受管 Blob 走 Platform，本地路径走 Daemon；共用窗口分页 |
-| `write` / `edit` | 宿主机绝对路径 | 同批次同文件串行执行；需审批时先只读生成真实 diff 预览 |
-| `find` / `grep` | 宿主机绝对路径（`find` 限目录，`grep` 支持目录或文件） | Daemon Go 原生实现（不依赖宿主机 `rg`），遵循 `.gitignore` |
-| `shell` | 默认冻结会话 `cwd`，可用绝对 `workdir` 覆盖 | 非交互登录 Shell（`bash -lc`），默认 **300 秒**超时，自动注入 `kk-cli` IPC |
-| `lsp_goto_definition` / `lsp_workspace_symbols` / `lsp_java_decompile` | 宿主机绝对路径（自动探测项目根） | Daemon 共享 LSP 池，默认 **180 秒**超时，闲置 **5 分钟**自动回收 |
+| `read` | `resource://files/<uuid>` 或宿主机路径（绝对或相对） | 受管 Blob 走 Platform，本地路径走 Daemon；共用窗口分页 |
+| `write` / `edit` | 宿主机路径（绝对或相对） | 同批次同文件串行执行；需审批时先只读生成真实 diff 预览 |
+| `find` / `grep` | 宿主机路径（绝对或相对；`find` 限目录，`grep` 支持目录或文件） | Daemon Go 原生实现（不依赖宿主机 `rg`），遵循 `.gitignore` |
+| `shell` | 默认执行冻结的 `cwd`，可用绝对或相对 `workdir` 覆盖 | 非交互登录 Shell（`bash -lc`），默认 **120 秒**超时，自动注入 `kk-cli` IPC |
+| `lsp_goto_definition` / `lsp_workspace_symbols` / `lsp_java_decompile` | 宿主机路径（绝对或相对，自动探测项目根） | Daemon 共享 LSP 池，默认 **180 秒**超时，闲置 **5 分钟**自动回收 |
 | `task` | 无需路径，继承当前 Environment 与独立子历史 | 非阻塞持久 Join 委派（`WAITING_CHILD`），对模型保持同步返回语义 |
 | `ask_user` | 无需环境（可选配） | 派发前拦截进入 `WAITING_INPUT` 并冻结问卷，等待用户作答或拒答 |
 | `compact` | 无需环境（仅内部，不开放选配） | 工具批结束后排队触发上下文压缩 |
+
+## 路径与执行参数
+
+- 文件与 LSP 工具接受可选 `workdir`，缺省为工具绑定中持久化的本次执行目录；相对 `workdir` 以该目录解析，相对 `path` 再以解析后的 `workdir` 为基准。`grep` / `find` 省略 `path` 时使用该目录。`shell` 只解析 `workdir`，不修改命令正文。
+- Server 在声明校验、权限、审批、同文件串行判断及重试中共用同一个参数归一化入口。路径先纯词法折叠 `.` / `..`，再匹配权限；越过根目录停在根。支持 Unix、Windows 盘符与 UNC；相对路径的分隔符语义取决于基准目录。`C:foo`、单反斜杠起始路径、空路径与 NUL 返回 `INVALID_TOOL_ARGUMENTS`，提示使用明确的绝对路径或环境内相对路径。
+- URI 保持原文；Java 反编译的 `target` 若为本地路径也按同一目录解析，含 `jdt://` 的符号输出行保持原文。
+- 模型 Schema 与 Daemon Schema 分离：Server 删除文件及 LSP 参数中的 `workdir`，只下发解析后的绝对文件路径；`shell.workdir` 保留为绝对目录。Daemon Schema 不接受相对文件路径，也不新增 `workdir`。
+- 执行前接受 Schema 指定的数字字符串与可缺省字段的显式 `null`；缺少 `path` 且 `file`、`filePath`、`file_path` 恰好出现一个时采用该字段。其他未知字段仍严格拒绝。归一化只产生执行副本，不改写模型调用历史；插件的路径字段不套用内置工具路径规则。
 
 ## 文件读取（`read`）
 
@@ -64,7 +72,9 @@ block-beta
 
 ## 命令执行（`shell`）
 
-- **登录 Shell 与进程树回收**：`shell` 以 `bash -lc` 执行（继承登录环境 `PATH`），默认超时 **300 秒**；终止时由原生进程监管器先温和停止再强制结束整棵进程树。
+- **权限匹配**：`allow` 只匹配完整命令段；允许附加参数必须显式写通配符。移除环境变量前缀、程序路径或尾部参数的候选仅用于匹配 `ask` / `deny`。各命令段按 `deny > ask > allow` 合并，无法静态分析时询问（原命令或已解析命令段命中 `deny` 时拒绝）。静态描述符复制（`N>&M`、`N>&-`）及目标原文恰为 `/dev/null` 的安全重定向不参与 allow 命令匹配；ask / deny 同时匹配原文和剥离后的命令。其他重定向（含引号或变量目标、`<>`、heredoc、here-string）、动态包装命令、命令替换、算术及复杂参数展开和续行不自动授权。非命令名位置允许 `$NAME` / `${NAME}` 简单变量展开，以及不构成独立 `{` / `}` token 的花括号字面量。命令规则不替换反斜杠。绝对路径规则先折叠 `.` / `..`、统一分隔符；Windows 盘符与 UNC 路径不区分大小写，Unix 路径区分大小写。
+
+- **登录 Shell 与进程树回收**：`shell` 以 `bash -lc` 执行（继承登录环境 `PATH`），默认超时 **120 秒**、上限 **24 小时**；终止时由原生进程监管器先温和停止再强制结束整棵进程树。
 - **大输出落盘**：超出内联预算的大输出自动落盘至受管 Temp 并返回预览与 `details.textOutput.path`。
 
 ## LSP 代码诊断与导航

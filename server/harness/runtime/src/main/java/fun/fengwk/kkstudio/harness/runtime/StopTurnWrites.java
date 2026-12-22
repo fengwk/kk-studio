@@ -458,7 +458,8 @@ final class StopTurnWrites {
                       payload.notificationId(),
                       payload.kind(),
                       payload.sourceThreadId(),
-                      payload.message()),
+                      payload.message(),
+                      payload.job()),
                   now));
       applied.add(command.markApplied(entryId));
       head = entryId;

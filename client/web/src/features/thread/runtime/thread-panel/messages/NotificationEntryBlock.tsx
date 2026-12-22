@@ -24,7 +24,7 @@ export function NotificationEntryBlock({
   notification: EntryNotification
 }) {
   if (notification.kind === 'JOB_RESULT' && notification.job) {
-    return <JobReceiptCard job={notification.job} />
+    return <JobReceiptCard job={notification.job} messageId={message.id} />
   }
   const body = notification.kind === 'TASK_BUDGET'
     ? (message.text.trim() !== ''

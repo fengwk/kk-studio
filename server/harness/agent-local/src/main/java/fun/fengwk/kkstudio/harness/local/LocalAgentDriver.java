@@ -189,7 +189,6 @@ public final class LocalAgentDriver implements AgentDriver {
               placement.cwd(),
               previous.nativeSessionId(),
               "",
-              "",
               appendSystemPrompt,
               List.of(),
               true);
@@ -227,9 +226,6 @@ public final class LocalAgentDriver implements AgentDriver {
     var next = binding(thread, identity, identity.acceptedHeadEntryId(), null);
     boolean reuse = hasRuntimeVersion(identity) && canResume(previous, next);
     String nativeSessionId = reuse ? previous.nativeSessionId() : null;
-    String freshSessionContext = reuse ? reminder : null;
-    String injectedContext =
-        !reuse || !next.contextHash().equals(previous.contextHash()) ? reminder : null;
     var plan =
         new LocalTurnPlan(
             settings.runtime(),
@@ -239,8 +235,7 @@ public final class LocalAgentDriver implements AgentDriver {
             settings.launchArgs(),
             placement.cwd(),
             nativeSessionId,
-            injectedContext,
-            freshSessionContext,
+            reminder,
             appendSystemPrompt,
             inputs,
             false);
@@ -512,10 +507,7 @@ public final class LocalAgentDriver implements AgentDriver {
   }
 
   private static long inputAndContextSize(LocalTurnPlan plan) {
-    long size =
-        utf8Size(plan.injectedContext())
-            + utf8Size(plan.freshSessionContext())
-            + utf8Size(plan.appendSystemPrompt());
+    long size = utf8Size(plan.freshSessionPrefix()) + utf8Size(plan.appendSystemPrompt());
     for (LocalTurnPlan.Input input : plan.inputs()) {
       size += utf8Size(input.value());
     }
@@ -576,7 +568,7 @@ public final class LocalAgentDriver implements AgentDriver {
 
     @Override
     public String injectedContext() {
-      return plan.injectedContext().isEmpty() ? null : plan.injectedContext();
+      return plan.freshSessionPrefix().isEmpty() ? null : plan.freshSessionPrefix();
     }
 
     @Override
