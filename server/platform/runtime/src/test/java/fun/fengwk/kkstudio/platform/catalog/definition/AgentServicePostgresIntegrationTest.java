@@ -307,7 +307,7 @@ class AgentServicePostgresIntegrationTest {
   }
 
   @Test
-  void rejectsAmbiguousSubagentNamesAndIncompatibleLocalEnvironments() {
+  void rejectsAmbiguousSubagentNamesAndPreservesQualifiedIdentities() {
     UUID secondEnvironment = UUID.randomUUID();
     jdbcClient
         .sql(
@@ -332,19 +332,15 @@ class AgentServicePostgresIntegrationTest {
         .sql("update agent set name='claude' where id=:id")
         .param("id", second.getId())
         .update();
-    assertThatThrownBy(() -> service.createAgent(owner, parent))
-        .isInstanceOf(DomainException.class)
-        .hasMessageContaining("same execution Environment");
-    parent.setSubagentIds(List.of(first.getId()));
     var created = service.createAgent(owner, parent);
     jdbcClient
         .sql("update agent set name='renamed-pi' where id=:id")
         .param("id", first.getId())
         .update();
     assertThat(service.getAgent(owner, created.getId()).getSubagentIds())
-        .containsExactly(first.getId());
+        .containsExactlyInAnyOrder(first.getId(), second.getId());
     assertThat(repository.getById(owner, created.getId()).subagentNames())
-        .containsExactly("renamed-pi");
+        .containsExactlyInAnyOrder("renamed-pi", "claude");
   }
 
   @Test

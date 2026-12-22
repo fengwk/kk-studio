@@ -495,13 +495,14 @@ class SubagentTaskRunnerTest {
   }
 
   @Test
-  void resumeRejectsWhenCurrentChildSnapshotAgentDoesNotMatchRequest() {
+  void resumeRejectsSameNamedDifferentAgentIdentity() {
     stubParent(List.of(AGENT));
     UUID childThreadId = UUID.randomUUID();
     ThreadSnapshot child = child(childThreadId, parentThreadId, 9L);
     EntryCurrentState childState = mock(EntryCurrentState.class);
     when(childState.baseSettings())
-        .thenReturn(new BranchSettings("beta", BuiltinExecution.of(MODEL)));
+        .thenReturn(new BranchSettings(AGENT, BuiltinExecution.of(MODEL)));
+    stubChildIdentity(childState, childThreadId, UUID.randomUUID());
     when(child.entryState()).thenReturn(childState);
     when(runtime.getThreadSnapshot(childThreadId)).thenReturn(child);
 
@@ -516,10 +517,12 @@ class SubagentTaskRunnerTest {
 
   @Test
   void busyChildAcceptsAdditionalPromptWithoutPriorDeliveryAndWithFixedPrefix() {
-    // resume 不要求前一次 join 已交付，也不要求子线程 idle：只追加 execution/prompt，不改写子 agent。
+    // 名称变化不影响稳定 Agent ID；resume 仍只追加 prompt。
     stubParent(List.of(AGENT));
     UUID childThreadId = UUID.randomUUID();
     ThreadSnapshot child = child(childThreadId, parentThreadId, 9L);
+    when(child.entryState().baseSettings())
+        .thenReturn(new BranchSettings("old-agent-name", BuiltinExecution.of(MODEL)));
     AcceptedCommands accepted = accepted(UUID.randomUUID(), childThreadId, false);
     when(runtime.getThreadSnapshot(childThreadId)).thenReturn(child);
     when(runtime.spawn(any(), any())).thenReturn(accepted);
@@ -1031,7 +1034,21 @@ class SubagentTaskRunnerTest {
     EntryCurrentState childState = mock(EntryCurrentState.class);
     when(childState.baseSettings())
         .thenReturn(new BranchSettings(AGENT, BuiltinExecution.of(MODEL)));
+    stubChildIdentity(childState, childThreadId, TARGET_AGENT_ID);
     when(child.entryState()).thenReturn(childState);
     return child;
+  }
+
+  private static void stubChildIdentity(EntryCurrentState state, UUID thread, UUID agentId) {
+    Entry entry = mock(Entry.class);
+    TurnStartPayload start = mock(TurnStartPayload.class);
+    TurnIdentity identity = mock(TurnIdentity.class);
+    TurnIdentity.AgentSnapshot agent = mock(TurnIdentity.AgentSnapshot.class);
+    when(agent.agentId()).thenReturn(agentId);
+    when(identity.agent()).thenReturn(agent);
+    when(start.identity()).thenReturn(identity);
+    when(start.ownerThreadId()).thenReturn(thread);
+    when(entry.payload()).thenReturn(start);
+    when(state.openTurnStartEntry()).thenReturn(entry);
   }
 }

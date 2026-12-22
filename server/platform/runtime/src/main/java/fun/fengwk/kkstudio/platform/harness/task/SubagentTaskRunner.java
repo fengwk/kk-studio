@@ -97,7 +97,7 @@ public class SubagentTaskRunner implements SubagentRunner {
     }
     ParentInvocation parent = parentInvocation(runtime, request);
     if (request.resumeThreadId() != null) {
-      requireResumeOwnership(runtime, request);
+      requireResumeOwnership(runtime, request, parent.subagentAgentId());
     }
     var prepared =
         admission.prepare(
@@ -320,7 +320,8 @@ public class SubagentTaskRunner implements SubagentRunner {
   }
 
   /** 续接既有子 Thread 前做所属权前置校验：跨父续接直接拒绝，不进入重试且不触发任何持久写入。 */
-  private static void requireResumeOwnership(HarnessRuntime runtime, SubagentTaskRequest request) {
+  private static void requireResumeOwnership(
+      HarnessRuntime runtime, SubagentTaskRequest request, UUID expectedAgentId) {
     ThreadSnapshot child;
     try {
       child = runtime.getThreadSnapshot(request.resumeThreadId());
@@ -333,7 +334,27 @@ public class SubagentTaskRunner implements SubagentRunner {
     if (!Objects.equals(request.parentThreadId(), child.thread().parentThreadId())) {
       throw reject(INVALID_RESUME_THREAD_MESSAGE);
     }
-    if (!request.subagentType().equals(child.entryState().baseSettings().agentName())) {
+    var start = child.entryState().openTurnStartEntry();
+    if (start == null) {
+      start = child.entryState().referencedTurnStartEntry();
+    }
+    UUID actualAgentId = null;
+    if (start != null
+        && start.payload() instanceof TurnStartPayload turn
+        && child.thread().id().equals(turn.ownerThreadId())
+        && turn.identity() != null) {
+      actualAgentId = turn.identity().agent().agentId();
+    }
+    if (actualAgentId == null) {
+      for (var command : child.queuedCommands()) {
+        if (command.payload() instanceof UserMessageCommandPayload message
+            && message.identity() != null) {
+          actualAgentId = message.identity().agent().agentId();
+          break;
+        }
+      }
+    }
+    if (!expectedAgentId.equals(actualAgentId)) {
       throw reject("subagent thread agent does not match the requested subagent type");
     }
   }

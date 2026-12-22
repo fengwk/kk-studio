@@ -273,7 +273,7 @@ public class AgentService {
   }
 
   private AgentSnapshot snapshot(Agent agent, Model model, String variant, LocalOverride local) {
-    validateSubagentSelection(agent.ownerUserId(), agent.subagentIds());
+    validateSubagentSelection(agent.ownerUserId(), agent.subagentIds(), agent.environmentId());
     // Subagents are projected here; actual delegation locks and authorizes the edge separately.
     if (!repository.activeSubagents(agent.ownerUserId(), agent.subagentIds())) {
       throw DomainException.conflict(
@@ -471,7 +471,8 @@ public class AgentService {
     List<String> tools = nullableStrings("tools", dto.getTools());
     List<String> skills = normalizeSkills(dto.getSkills());
     List<UUID> subagents = subagentIds(dto.getSubagentIds());
-    validateSubagentSelection(owner, subagents);
+    validateSubagentSelection(
+        owner, subagents, "local".equals(driver) ? dto.getEnvironmentId() : null);
     if (subagents.contains(id)) {
       throw DomainException.validation(RESOURCE, "Agent cannot reference itself as a subagent");
     }
@@ -613,9 +614,8 @@ public class AgentService {
     return BuiltinExecution.of(new ModelSelection(model.name(), variant));
   }
 
-  private void validateSubagentSelection(UUID owner, List<UUID> ids) {
+  private void validateSubagentSelection(UUID owner, List<UUID> ids, UUID parentEnvironment) {
     Set<String> names = new HashSet<>();
-    UUID localEnvironment = null;
     for (UUID id : ids) {
       Agent child = references.requireAgent(owner, id);
       String key =
@@ -624,12 +624,11 @@ public class AgentService {
         throw DomainException.validation(
             RESOURCE, "Subagent names must be unique within one parent Agent");
       }
-      if (child.environmentId() != null) {
-        if (localEnvironment != null && !localEnvironment.equals(child.environmentId())) {
-          throw DomainException.validation(
-              RESOURCE, "Local subagents must bind the same execution Environment");
-        }
-        localEnvironment = child.environmentId();
+      if (parentEnvironment != null
+          && child.environmentId() != null
+          && !parentEnvironment.equals(child.environmentId())) {
+        throw DomainException.validation(
+            RESOURCE, "Local subagent Environment must match the parent execution Environment");
       }
     }
   }
