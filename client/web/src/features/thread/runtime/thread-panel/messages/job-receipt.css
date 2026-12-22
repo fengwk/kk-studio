@@ -2,48 +2,48 @@
  * JOB_RESULT 轻量信息卡：外壳、header 布局、chevron 与 info/error 染色
  * 统一由 thread-disclosure.css 提供；这里只定义回执身份、来源链接和内容分区。
  */
-.thread-subagent-receipt {
+.thread-job-receipt {
   font-size: var(--font-size-xs);
 }
 
 /* 身份行使用行内流，以便收起态由容器的 2 行 clamp 统一截断。 */
-.thread-subagent-receipt-summary {
+.thread-job-receipt-summary {
   min-width: 0;
 }
 
-.thread-subagent-receipt-agent {
+.thread-job-receipt-agent {
   color: var(--fg);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
 /* 状态只用小图标，语义由 aria-label/title 保留；已返回与已取消同为蓝色。 */
-.thread-subagent-receipt-state {
+.thread-job-receipt-state {
   display: inline-flex;
   align-items: center;
   color: var(--fg-muted);
   vertical-align: middle;
 }
 
-.thread-subagent-receipt-state svg {
+.thread-job-receipt-state svg {
   width: 12px;
   height: 12px;
 }
 
-.thread-subagent-receipt-state.is-completed,
-.thread-subagent-receipt-state.is-cancelled {
+.thread-job-receipt-state.is-completed,
+.thread-job-receipt-state.is-cancelled {
   color: var(--info);
 }
 
-.thread-subagent-receipt-state.is-error {
+.thread-job-receipt-state.is-error {
   color: var(--danger);
 }
 
 /* 来源是独立操作，可见文字只保留「查看执行」。 */
-.thread-subagent-receipt-source {
+.thread-job-receipt-source {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   min-width: 0;
   color: var(--info);
   font-size: var(--font-size-xs);
@@ -51,34 +51,16 @@
   white-space: nowrap;
 }
 
-.thread-subagent-receipt-source:hover {
+.thread-job-receipt-source:hover {
   text-decoration: underline;
 }
 
-.thread-subagent-receipt-source svg {
+.thread-job-receipt-source svg {
   flex: 0 0 auto;
   width: 12px;
   height: 12px;
 }
 
-.thread-subagent-receipt-section {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-/* preview/body 内的多个分区保持统一间距。 */
-.thread-subagent-receipt-section + .thread-subagent-receipt-section {
-  margin-top: 8px;
-}
-
-.thread-subagent-receipt-label {
-  margin-bottom: 2px;
-  color: var(--fg-muted);
-  font-size: var(--font-size-xs);
-  font-weight: 600;
-}
-
-/* 取消是用户决策而不是失败：原因段保持 info 语义，不进入红色错误块。 */
-.thread-subagent-receipt-cancelled .thread-subagent-receipt-label {
+.thread-job-receipt-cancelled {
   color: var(--info);
 }

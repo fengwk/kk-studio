@@ -17,10 +17,12 @@ describe('job facts', () => {
   })
   it('parses receipts and all terminal states', () => {
     for (const status of ['COMPLETED', 'FAILED', 'TIMED_OUT', 'CANCELLED', 'UNKNOWN'] as const) expect(parseJobReceipt({ ...receipt, status })).toEqual({ ...receipt, status })
+    expect(parseJobReceipt({ jobId: 'job', kind: 'SHELL', status: 'COMPLETED', title: 'Done' })).toEqual({ jobId: 'job', kind: 'SHELL', status: 'COMPLETED', title: 'Done', toolCallId: null, agent: null, childThreadId: null, report: null, error: null })
+    expect(parseJobReceipt({ ...receipt, error: undefined })?.error).toBeNull()
     expect(parseJobReceipt({ ...receipt, agent: null, toolCallId: null, childThreadId: null, report: null })).not.toBeNull()
   })
   it('rejects invalid receipt fields and active states', () => {
-    for (const value of [null, [], '', ...Object.keys(receipt).map((key) => ({ ...receipt, [key]: 42 })), { ...receipt, jobId: ' ' }, { ...receipt, title: '' }, { ...receipt, status: 'RUNNING' }, { ...receipt, status: 'STOPPING' }, { ...receipt, status: 'BAD' }, { ...receipt, kind: 'BAD' }, { ...receipt, error: undefined }]) expect(parseJobReceipt(value)).toBeNull()
+    for (const value of [null, [], '', ...Object.keys(receipt).map((key) => ({ ...receipt, [key]: 42 })), { ...receipt, jobId: ' ' }, { ...receipt, title: '' }, { ...receipt, status: 'RUNNING' }, { ...receipt, status: 'STOPPING' }, { ...receipt, status: 'BAD' }, { ...receipt, kind: 'BAD' }]) expect(parseJobReceipt(value)).toBeNull()
   })
   it('parses started jobs with optional fields and rejects wrong types', () => {
     const started = { kind: 'job.started', jobId: 'job', jobKind: 'SHELL', title: 'Tests' }
@@ -43,7 +45,7 @@ describe('structured job receipts', () => {
   it('selects the receipt card only for valid JOB_RESULT data', () => {
     const notification = { kind: 'JOB_RESULT', sourceThreadId: null, job: receipt }
     const { container } = render(<NotificationEntryBlock notification={notification} message={{ id: 'entry', subjectEntryId: 'entry', createdAt: 1, role: 'entry', kind: 'notification', notification, title: '任务结果', text: 'not the report' }} />)
-    expect(container.querySelector('.thread-subagent-receipt')).not.toBeNull()
+    expect(container.querySelector('.thread-job-receipt')).not.toBeNull()
   })
   it('expands safe report Markdown and independently opens its child', () => {
     const open = vi.fn()
@@ -62,7 +64,7 @@ describe('structured job receipts', () => {
   it('uses shell fallback identity and cancellation styling', () => {
     const { container } = render(<JobReceiptCard job={{ ...receipt, kind: 'SHELL', agent: null, status: 'CANCELLED', error: 'User stopped', report: null, childThreadId: null }} />)
     expect(screen.getByText('命令')).toBeVisible()
-    expect(container.querySelector('.thread-subagent-receipt-cancelled')).not.toBeNull()
+    expect(container.querySelector('.thread-job-receipt-cancelled')).not.toBeNull()
     fireEvent.click(container.querySelector('button')!)
     expect(screen.getByText('User stopped')).toBeVisible()
   })

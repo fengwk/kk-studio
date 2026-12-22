@@ -22,7 +22,7 @@ export interface JobStarted {
   deadlineAt?: number
 }
 const nonBlank = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0
-const nullableString = (value: unknown): value is string | null => value === null || typeof value === 'string'
+const nullableString = (value: unknown): value is string | null => value == null || typeof value === 'string'
 
 export function parseJobReceipt(value: unknown): JobReceipt | null {
   if (!isRecord(value) || !nonBlank(value.jobId) || !nonBlank(value.title)
@@ -30,8 +30,8 @@ export function parseJobReceipt(value: unknown): JobReceipt | null {
     || value.status === 'RUNNING' || value.status === 'STOPPING'
     || !['toolCallId', 'agent', 'childThreadId', 'report', 'error'].every((key) => nullableString(value[key]))) return null
   return { jobId: value.jobId, kind: value.kind as JobKind, status: value.status as JobStatus, title: value.title,
-    toolCallId: value.toolCallId as string | null, agent: value.agent as string | null,
-    childThreadId: value.childThreadId as string | null, report: value.report as string | null, error: value.error as string | null }
+    toolCallId: (value.toolCallId ?? null) as string | null, agent: (value.agent ?? null) as string | null,
+    childThreadId: (value.childThreadId ?? null) as string | null, report: (value.report ?? null) as string | null, error: (value.error ?? null) as string | null }
 }
 
 export function parseJobStarted(value: unknown): JobStarted | null {

@@ -129,7 +129,7 @@ const MESSAGES = buildThreadTimeline(ENTRIES, [], []).messages
  * 真实 MessageList 与现行 styles：只渲染 NOTIFICATION 时间线，
  * 数据来自 buildThreadTimeline 投影，不依赖后端、模型或任何主机服务。
  */
-export function SubagentReceiptHarnessApp() {
+export function JobReceiptHarnessApp() {
   const [selected, setSelected] = useState('')
   const messageList = (
     <div className="thread-dialogue">
@@ -154,5 +154,5 @@ export function SubagentReceiptHarnessApp() {
 
 const rootEl = document.getElementById('root')
 if (rootEl) {
-  createRoot(rootEl).render(<SubagentReceiptHarnessApp />)
+  createRoot(rootEl).render(<JobReceiptHarnessApp />)
 }
