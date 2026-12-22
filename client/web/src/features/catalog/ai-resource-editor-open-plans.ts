@@ -66,11 +66,11 @@ export function editModelEditorPlan(
   }
 }
 
-export function createAgentEditorPlan(): Extract<ResourceEditorPlan, { kind: 'agent' }> {
+export function createAgentEditorPlan(environmentId?: string): Extract<ResourceEditorPlan, { kind: 'agent' }> {
   return {
     kind: 'agent',
     modal: { kind: 'agent', mode: 'create' },
-    agentDraft: emptyAgentDraft(),
+    agentDraft: { ...emptyAgentDraft(), ...(environmentId ? { driver: 'local', environmentId } : {}) },
   }
 }
 

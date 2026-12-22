@@ -9,7 +9,7 @@ function resourcePanel(scope: CatalogPageScope, controller: CatalogPageControlle
   switch (scope) {
     case 'agents': {
       const props = controller.agentPanelProps
-      return { matched: props.agents.length, createLabel: 'ai.catalog.createAgent', onCreate: props.onCreate, content: <AgentsPanel {...props} /> } as const
+      return { matched: props.agents.length, createLabel: 'ai.catalog.createAgent', onCreate: () => props.onCreate(), content: <AgentsPanel {...props} /> } as const
     }
     case 'models': {
       const props = controller.modelPanelProps
