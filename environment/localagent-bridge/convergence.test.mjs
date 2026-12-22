@@ -5,9 +5,9 @@ import { Jobs } from './jobs.mjs';
 import { Steps } from './steps.mjs';
 import { assertOrder } from './test-order.mjs';
 function setup() {
-  const frames = [], timers = new Map(); let id = 0;
+  const frames = [], timers = new Map(); let id = 0, now = 0;
   const emit = (type, fields) => frames.push({ type, ...fields });
-  const clock = { setTimer: (fn, delay) => { timers.set(++id, { fn, delay }); return id; }, clearTimer: id => timers.delete(id) };
+  const clock = { setTimer: (fn, delay) => { timers.set(++id, { fn, delay, due: now + delay }); return id; }, clearTimer: id => timers.delete(id) };
   const steps = new Steps(emit, 'pi', clock);
   let state;
   const jobs = new Jobs(emit, { onReceipt: id => state.receipts.add(id), onChange: () => state.check() });
@@ -15,7 +15,16 @@ function setup() {
     finish: outcome => { state.dispose(); steps.close(false); emit('ended', { outcome }); },
     stopJobs: async status => { for (const j of jobs.live) jobs.update(j.jobId, { status }, false); },
   });
-  return { frames, state, jobs, steps, timers };
+  async function advance(millis) {
+    const until = now + millis;
+    while (true) {
+      const next = [...timers].filter(([, timer]) => timer.due <= until).sort((a, b) => a[1].due - b[1].due)[0];
+      if (!next) break;
+      now = next[1].due; timers.delete(next[0]); await next[1].fn();
+    }
+    now = until;
+  }
+  return { frames, state, jobs, steps, timers, advance };
 }
 test('waiting retains session until receipts are consumed and native execution resumes', () => {
   const { state, jobs, steps, frames, timers } = setup();
@@ -69,4 +78,28 @@ test('receipt grace defers continues until the next native step actually starts'
   state.start(); steps.text('text', 'receipt answer'); state.end({ kind: 'completed' });
   assert.deepEqual(frames.filter(f => f.type === 'step').map(f => f.continues), [true, false]);
   assertOrder(frames);
+});
+
+for (const kind of ['silent tool', 'unanswered question']) {
+  test(`running ${kind} has no idle deadline`, async () => {
+    const { state, steps, frames, advance } = setup();
+    if (kind === 'silent tool') steps.tool({ kind: 'tool_call_started', callId: 'tool', tool: 'bash', input: '{}' });
+    else { steps.text('text', 'Question'); steps.flush(); frames.push({ type: 'question', requestId: 'q' }); }
+    state.touch(); await advance(250);
+    assert(!frames.some(f => f.type === 'ended'));
+    assert.equal(state.running, true);
+  });
+}
+test('waiting deadline starts on entry, resets on activity, and restarts after resume', async () => {
+  const { state, jobs, frames, advance } = setup();
+  jobs.update('a', {}); state.end({ kind: 'completed' });
+  await advance(80); state.touch(); await advance(80);
+  assert(!frames.some(f => f.type === 'ended'));
+  state.start(); await advance(200);
+  assert(!frames.some(f => f.type === 'ended'));
+  state.end({ kind: 'completed' }); await advance(99);
+  assert(!frames.some(f => f.type === 'ended'));
+  await advance(1);
+  assert.equal(frames.at(-1).type, 'ended');
+  assert.equal(jobs.jobs.get('a').status, 'TIMED_OUT');
 });
