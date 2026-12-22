@@ -21,11 +21,13 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverStorage;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
 
 import java.lang.reflect.Proxy;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -137,6 +139,32 @@ class LocalPlatformPlanTest {
     assertEquals(
         prefix ? "" : "platform text\n\nskills text", plan.path("appendSystemPrompt").asString());
     assertEquals("original input", plan.path("inputs").get(0).path("value").asString());
+    var binding = LocalAgentDriver.binding(thread, identity, root.id(), "native-session");
+    DriverStorage storage =
+        new DriverStorage() {
+          @Override
+          public <T> T privateStorage(Class<T> type) {
+            return type.cast(
+                Proxy.newProxyInstance(
+                    LocalTurnStore.class.getClassLoader(),
+                    new Class<?>[] {LocalTurnStore.class},
+                    (p, m, a) -> {
+                      if (m.getName().equals("binding")) {
+                        return Optional.of(binding);
+                      }
+                      throw new AssertionError(m.getName());
+                    }));
+          }
+        };
+    var reused =
+        (TurnResolution.Accepted)
+            driver.resolveTurn(
+                session, thread, new EntryPath(List.of(root, start, input)), null, storage);
+    assertNull(reused.systemChange());
+    reused.install(commit, threadId, start.id(), input.id());
+    assertEquals(
+        "native-session",
+        HarnessJson.STRICT_DECIMAL.readTree(frozen.get()).path("nativeSessionId").asString());
   }
 
   private static <T> T proxy(Class<T> type) {
