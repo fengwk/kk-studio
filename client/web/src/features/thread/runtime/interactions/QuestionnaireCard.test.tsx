@@ -119,7 +119,7 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
         interactionId="local-item"
         threadId="thread-1"
         localQuestion={{
-          turnId: 'local-turn',
+          runId: 'local-turn',
           questionId: 'native-question',
           answerStatus: 'UNANSWERED',
           answerRequestId: null,
@@ -165,7 +165,7 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
           allowOther: false,
         }] })}
         localQuestion={{
-          turnId: 'local-turn',
+          runId: 'local-turn',
           questionId: 'native-question',
           answerStatus,
           answerRequestId: 'attempt-1',
@@ -210,7 +210,7 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
           allowOther: false,
         }] })}
         localQuestion={{
-          turnId: 'local-turn',
+          runId: 'local-turn',
           questionId: 'native-question',
           answerStatus: 'UNANSWERED',
           answerRequestId: null,
@@ -253,7 +253,7 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
           allowOther: false,
         }] })}
         localQuestion={{
-          turnId: 'local-turn',
+          runId: 'local-turn',
           questionId: 'native-question',
           answerStatus: 'REJECTED',
           answerRequestId: 'previous-request',

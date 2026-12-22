@@ -968,7 +968,11 @@ class PostgresqlLocalTurnStorageTest {
     UUID zero = new UUID(0, 0);
     var question =
         pending.page(fixture.actor(), fixture.threadId(), Instant.EPOCH, zero, 1).getFirst();
-    assertEquals(turnId, question.turnId());
+    assertEquals(turnId, question.runId());
+    assertEquals(
+        runtime(store, node).findActiveThreadTurn(fixture.threadId()).orElseThrow().turnId(),
+        question.turnId());
+    assertFalse(question.turnId().equals(question.runId()));
     assertEquals("q-1", question.questionId());
     // The old shared enum allowed an UNANSWERED receipt; only the pre-request projection is
     // unanswered.

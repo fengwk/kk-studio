@@ -2025,6 +2025,7 @@ export interface InteractionLocalQuestion {
   rootThreadId: string
   source: InteractionSourceDTO
   turnId: string
+  runId: string
   questionId: string
   answerStatus: InteractionLocalQuestionAnswerStatus
   answerRequestId?: string | null
@@ -3426,8 +3427,8 @@ export interface ApiRoutes {
     query: { agentId: string }
     response: HarnessLocalModelsDTO
   }
-  'GET /api/harness/threads/{threadId}/local-turns/{turnId}/question': {
-    path: { threadId: string; turnId: string }
+  'GET /api/harness/threads/{threadId}/local-turns/{runId}/question': {
+    path: { runId: string; threadId: string }
     response: unknown
   }
   'GET /api/harness/threads/{threadId}/tree': {
@@ -3678,8 +3679,8 @@ export interface ApiRoutes {
     body: HarnessExecutionAbandonDTO
     response: HarnessThreadSnapshotDTO
   }
-  'POST /api/harness/threads/{threadId}/local-turns/{turnId}/question': {
-    path: { threadId: string; turnId: string }
+  'POST /api/harness/threads/{threadId}/local-turns/{runId}/question': {
+    path: { runId: string; threadId: string }
     body: LocalQuestionControllerAnswerRequest
     response: LocalAnswerReceiptDTO
   }
