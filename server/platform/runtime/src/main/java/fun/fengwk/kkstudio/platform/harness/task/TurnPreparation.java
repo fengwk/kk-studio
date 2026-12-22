@@ -43,8 +43,7 @@ import java.util.UUID;
 public class TurnPreparation {
   private static final String BUILTIN_HOST = "builtinPromptHost";
   private static final String LOCAL_SKILLS_PROMPT = "localSkillsPrompt";
-  private static final String REMINDER =
-      "fun/fengwk/kkstudio/harness/prompts/local/platform.md";
+  private static final String REMINDER = "fun/fengwk/kkstudio/harness/prompts/local/platform.md";
 
   private static final String LOCAL_DRIVER = "local";
 
@@ -369,8 +368,7 @@ public class TurnPreparation {
       var values = prepared.collaboration().localValues();
       parameters.put(
           "localPlatformPrompt", PromptRenderer.render(REMINDER, values).stripTrailing());
-      parameters.put(
-          LOCAL_SKILLS_PROMPT, Objects.requireNonNull(prepared.localSkillsPrompt()));
+      parameters.put(LOCAL_SKILLS_PROMPT, Objects.requireNonNull(prepared.localSkillsPrompt()));
       var evidence = Objects.requireNonNull(prepared.runtime());
       parameters.put("localRuntimeVersion", evidence.version());
       parameters

@@ -284,10 +284,7 @@ class TurnPreparationTest {
     String appendPrompt = SkillsPrompt.local(List.of(skill));
     assertEquals(
         appendPrompt,
-        HarnessJson.STRICT_DECIMAL
-            .readTree(parameters)
-            .required("localSkillsPrompt")
-            .asString());
+        HarnessJson.STRICT_DECIMAL.readTree(parameters).required("localSkillsPrompt").asString());
 
     var compactionSelection =
         new TurnPreparation.Selection(
