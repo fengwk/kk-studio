@@ -49,6 +49,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.SingleModelGateway;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
@@ -831,7 +832,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
           jdbc.queryForObject(
               "select reason from harness_execution_exit where execution_id = ?",
               String.class,
-              UUID.fromString(revokedChild)));
+              localRunId(revokedChild)));
       assertOpenCodeCapabilities(actor, environment, cwd, files.resolve("fixture-opencode-v1"));
 
       // A reusable override-backed session must not be compacted with another Agent revision.
@@ -1681,12 +1682,22 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     String childThread = "/api/harness/threads/" + childThreadId;
     answerAndWait(childThread, childTurn, pending, member.cookie());
     assertFalse(localFact(childTurn, "native_session_id").isBlank());
-    await(
-        () ->
-            request(parentThread, null, null, 200).toString().contains("joined Local child")
-                ? Boolean.TRUE
-                : null,
-        "Builtin consumed the Local Join result");
+    try {
+      await(
+          () ->
+              request(parentThread, null, null, 200).toString().contains("joined Local child")
+                  ? Boolean.TRUE
+                  : null,
+          "Builtin consumed the Local Join result");
+    } catch (AssertionError failure) {
+      throw new AssertionError(
+          "parent="
+              + request(parentThread, null, null, 200)
+              + " joins="
+              + jdbc.queryForList(
+                  "select * from harness_thread_join where parent_thread_id=?", parent.thread()),
+          failure);
+    }
     assertEquals(
         1,
         jdbc.queryForObject(
@@ -2509,7 +2520,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                     null,
                     null,
                     null);
-          } else if (history.contains("<job_result")) {
+          } else if (history.contains("<subagent_result")) {
             boolean revoked = history.contains("Access revoked");
             assertTrue(revoked || history.contains("fixture text"), history);
             response =
