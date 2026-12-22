@@ -11,7 +11,7 @@ export class Convergence {
   start() {
     this.clearTimer(this.grace);
     this.receipts.clear();
-    if (this.waiting) { this.steps.close(false); this.emit('resumed', {}); this.waiting = false; }
+    if (this.waiting) { this.emit('resumed', {}); this.waiting = false; }
     this.running = true;
   }
   end(outcome) { this.running = false; this.outcome = outcome; this.check(); }

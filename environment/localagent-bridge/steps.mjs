@@ -9,7 +9,7 @@ export class Steps {
   }
   open(messageId) {
     if (this.current && (this.nativeEnd || (messageId && this.messageId && messageId !== this.messageId) ||
-      (!messageId && this.calls.size && [...this.calls.values()].every(c => c.state === 'ended')))) this.close(true);
+      (this.calls.size && [...this.calls.values()].every(c => c.state === 'ended')))) this.close(true);
     if (!this.current) {
       this.current = true;
       this.number++;
@@ -57,6 +57,19 @@ export class Steps {
     this.flush();
     const previous = this.calls.get(event.callId);
     const frame = toolFrame(this.runtime, event, previous);
+    for (const field of ['input', 'output']) {
+      const value = field === 'output' ? frame.output?.text : frame.input;
+      if (typeof value !== 'string' || value === (field === 'output' ? previous?.output?.text : previous?.input)) continue;
+      let accepted = '';
+      for (const character of value) {
+        const size = Buffer.byteLength(character);
+        if (this.bytes + size > 1 << 20) { this.truncated = true; break; }
+        this.bytes += size;
+        accepted += character;
+      }
+      if (field === 'input') { frame.input = accepted; if (accepted !== value) frame.inputTruncated = true; }
+      else { frame.output.text = accepted; frame.output.truncated ||= accepted !== value; }
+    }
     this.calls.set(event.callId, frame);
     this.emit('tool', { step: this.number, ...frame });
   }
