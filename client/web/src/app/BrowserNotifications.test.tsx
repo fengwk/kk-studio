@@ -91,7 +91,7 @@ it('notifies changed execution ends, suppresses recovery, and shares simultaneou
   render(<BrowserNotifications />)
   act(() => mocks.executions.onSubscribed())
   await act(async () => {})
-  rows = [{ ...rows[0], status: 'IDLE', lastExecution: { turnId: 'turn', endEntryId: 'end', outcome: 'COMPLETED', endedAt: 1 } }]
+  rows = [{ ...rows[0], status: 'COMPLETED', lastExecution: { turnId: 'turn', endEntryId: 'end', outcome: 'COMPLETED', endedAt: 1 } }]
   act(() => mocks.executions.onEvent('changed' as never))
   await waitFor(() => expect(mocks.show).toHaveBeenCalledOnce())
   expect(mocks.show.mock.calls[0][1]).toBe('execution:end')

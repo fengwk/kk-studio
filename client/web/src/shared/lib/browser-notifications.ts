@@ -1,5 +1,5 @@
-import { isAcceptingExecutionInput, isExecutionConverged } from './thread-execution-status'
 import type { HarnessActorThreadDTO, InteractionDTO } from '@/shared/api/generated/contracts'
+import { isAcceptingExecutionInput } from './thread-execution-status'
 import { interactionIdentity } from './interactions'
 
 const key = (userId: string) => `kk-studio:notifications:${userId}`
@@ -31,7 +31,7 @@ export function newExecutionNotifications(
   for (const thread of threads) {
     const before = previous.get(thread.threadId)
     const last = thread.lastExecution
-    if (last != null && isExecutionConverged(thread.status)) {
+    if (last != null) {
       if (last.endEntryId !== before?.lastKnownEndEntryId
         && (before?.lastKnownEndEntryId != null || before?.ownRunObserved)
         && (last.outcome === 'COMPLETED' || last.outcome === 'FAILED')) notify.push(thread)
