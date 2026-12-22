@@ -57,6 +57,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.UUID;
 
 /** Freezes the accepted Catalog snapshot and installs one environment-affine Work per turn. */
@@ -212,7 +213,7 @@ public final class LocalAgentDriver implements AgentDriver {
               appendSystemPrompt,
               List.of(),
               true);
-      return new Accepted(thread.sessionId(), placement.environmentId(), plan);
+      return new Accepted(thread.sessionId(), placement.environmentId(), plan, null);
     }
     List<LocalTurnPlan.Input> inputs = new ArrayList<>();
     boolean hasUsableInput = false;
@@ -266,7 +267,16 @@ public final class LocalAgentDriver implements AgentDriver {
     if (inputAndContextSize(plan) > 256 * 1024) {
       return rejected("The frozen Local turn exceeds the Daemon request limit.");
     }
-    return new Accepted(thread.sessionId(), placement.environmentId(), plan);
+    var sections = new TreeMap<String, String>();
+    sections.put("platform", reminder);
+    if (!appendSystemPrompt.isBlank()) {
+      sections.put("4-skills", appendSystemPrompt);
+    }
+    return new Accepted(
+        thread.sessionId(),
+        placement.environmentId(),
+        plan,
+        reuse ? null : new SystemPayload(sections, List.of(), List.of(), true));
   }
 
   /** Head preceding this run's first step, excluding trailing control entries. */
@@ -619,7 +629,8 @@ public final class LocalAgentDriver implements AgentDriver {
     }
   }
 
-  private record Accepted(UUID sessionId, UUID environmentId, LocalTurnPlan plan)
+  private record Accepted(
+      UUID sessionId, UUID environmentId, LocalTurnPlan plan, SystemPayload systemChange)
       implements TurnResolution.Accepted {
     @Override
     public Integer contextWindow() {
@@ -635,16 +646,6 @@ public final class LocalAgentDriver implements AgentDriver {
     public TurnCapabilities capabilities() {
       // Local 的原生工具不使用 Studio 的图片缩放策略。
       return new TurnCapabilities(List.of(), TurnMediaCapabilities.NONE, ImageInputTier.P1080);
-    }
-
-    @Override
-    public SystemPayload systemChange() {
-      return null;
-    }
-
-    @Override
-    public String injectedContext() {
-      return plan.freshSessionPrefix().isEmpty() ? null : plan.freshSessionPrefix();
     }
 
     @Override
