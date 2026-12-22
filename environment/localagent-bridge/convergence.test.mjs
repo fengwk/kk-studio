@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { control } from './controls.mjs';
 import { Convergence } from './convergence.mjs';
 import { Jobs } from './jobs.mjs';
 import { Steps } from './steps.mjs';
@@ -102,4 +103,55 @@ test('waiting deadline starts on entry, resets on activity, and restarts after r
   await advance(1);
   assert.equal(frames.at(-1).type, 'ended');
   assert.equal(jobs.jobs.get('a').status, 'TIMED_OUT');
+});
+
+for (const receipts of [false, true]) for (const landed of ['steered', 'queued', 'throws']) {
+  test(`unapplied ${landed} delivery (receipts=${receipts}) shares grace only after deliver settles`, async () => {
+    const { state, steps, jobs, frames, timers, advance } = setup();
+    let resolve, reject;
+    const delivery = new Promise((yes, no) => { resolve = yes; reject = no; });
+    const operation = control({ type: 'steer', requestId: 'r', input: 'hello' }, {
+      session: { deliver: () => delivery }, convergence: state, steps, jobs,
+    });
+    if (receipts) state.receipts.add('receipt'); state.end({ kind: 'completed' });
+    await advance(1000);
+    assert(!frames.some(f => f.type === 'ended'));
+    assert.equal(timers.size, 0);
+    if (landed === 'throws') reject(new Error('unknown')); else resolve({ landed, result: { kind: 'accepted' } });
+    assert.equal((await operation).kind, landed === 'throws' ? 'unknown' : 'accepted');
+    assert(!frames.some(f => f.type === 'ended'));
+    await advance(49); assert(!frames.some(f => f.type === 'ended'));
+    await advance(1);
+    assert.equal(frames.at(-1).type, 'ended');
+    assert.equal(frames.filter(f => f.type === 'input').length, landed === 'throws' ? 0 : 1);
+    assertOrder(frames);
+  });
+}
+for (const event of ['turn_active', 'turn_started', 'step']) {
+  test(`${event} within input grace continues normally`, async () => {
+    const { state, steps, frames, advance } = setup();
+    steps.inputs.set('id', { requestId: 'r', received: true, accepted: true });
+    state.end({ kind: 'completed' }); await advance(49);
+    steps.onStart = () => state.start();
+    if (event !== 'step') state.start();
+    steps.text('text', 'reply'); state.end({ kind: 'completed' });
+    await advance(100);
+    assert.equal(frames.filter(f => f.type === 'ended').length, 1);
+    assert.equal(frames.filter(f => f.type === 'input').length, 1);
+    assertOrder(frames);
+  });
+}
+
+test('delivery arriving during receipt grace suspends the existing deadline', async () => {
+  const { state, steps, jobs, frames, advance } = setup();
+  state.receipts.add('receipt'); state.end({ kind: 'completed' }); await advance(49);
+  let resolve;
+  const operation = control({ type: 'steer', requestId: 'r', input: 'hello' }, {
+    session: { deliver: () => new Promise(yes => { resolve = yes; }) }, convergence: state, steps, jobs,
+  });
+  await advance(200); assert(!frames.some(f => f.type === 'ended'));
+  resolve({ landed: 'queued', result: { kind: 'accepted' } }); await operation;
+  await advance(49); assert(!frames.some(f => f.type === 'ended'));
+  await advance(1); assert.equal(frames.at(-1).type, 'ended');
+  assert.equal(frames.filter(f => f.type === 'input').length, 1);
 });

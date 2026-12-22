@@ -27,6 +27,8 @@ export class Convergence {
   check() {
     if (this.disposed || this.stopping || this.running || !this.outcome) return;
     if (this.jobs.live.length) {
+      this.clearTimer(this.grace);
+      this.grace = undefined;
       this.steps.close(false);
       if (!this.waiting) {
         this.emit('waiting', { jobs: this.jobs.live.length });
@@ -37,9 +39,12 @@ export class Convergence {
     }
     this.clearTimer(this.idle);
     this.idle = undefined;
-    if (this.steps.pendingInputs) return;
-    if (this.receipts.size) {
-      if (!this.grace) this.grace = this.setTimer(() => { this.grace = undefined; this.receipts.clear(); this.check(); }, this.graceMillis);
+    if (this.steps.deliveries.size) {
+      this.clearTimer(this.grace); this.grace = undefined;
+      return;
+    }
+    if (this.receipts.size || this.steps.pendingInputs) {
+      if (!this.grace) this.grace = this.setTimer(() => { this.grace = undefined; this.receipts.clear(); this.steps.settleInputs(); this.check(); }, this.graceMillis);
       return;
     }
     this.finish(this.outcome);
