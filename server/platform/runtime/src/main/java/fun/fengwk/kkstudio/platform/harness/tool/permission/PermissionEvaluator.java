@@ -89,13 +89,29 @@ public final class PermissionEvaluator {
     }
     PermissionAction action = PermissionAction.ALLOW;
     for (String segment : analysis.segments()) {
-      PermissionAction next =
-          evaluateWildcardRules(bashAnalyzer.buildCandidates(segment), settings, toolName);
+      PermissionAction next = evaluateCommandRules(segment, settings, toolName);
       if (next == PermissionAction.DENY) {
         return PermissionAction.DENY;
       }
       if (next == PermissionAction.ASK) {
         action = PermissionAction.ASK;
+      }
+    }
+    return action;
+  }
+
+  private PermissionAction evaluateCommandRules(
+      String segment, ToolSettings settings, String toolName) {
+    List<String> restrictiveCandidates = bashAnalyzer.buildCandidates(segment);
+    PermissionAction action = PermissionAction.ALLOW;
+    for (List<PermissionRule> rules :
+        List.of(settings.globalRules(), settings.rulesFor(toolName))) {
+      for (PermissionRule rule : rules) {
+        List<String> candidates =
+            rule.action() == PermissionAction.ALLOW ? List.of(segment) : restrictiveCandidates;
+        if (candidates.stream().anyMatch(candidate -> wildcardMatches(rule.pattern(), candidate))) {
+          action = rule.action();
+        }
       }
     }
     return action;

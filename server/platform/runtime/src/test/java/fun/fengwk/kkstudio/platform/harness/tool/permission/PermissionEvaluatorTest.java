@@ -60,6 +60,34 @@ class PermissionEvaluatorTest {
         PermissionAction.ASK, evaluate(CUSTOM_EXEC, "{\"command\":\"npm install\"}", settings));
   }
 
+  /** 完整命令才可授权；去前缀及截短候选只能用于收紧权限。 */
+  @Test
+  void allowDoesNotMatchRestrictiveAliases() {
+    ToolSettings settings =
+        settings(
+            Map.of(
+                SHELL,
+                List.of(
+                    new PermissionRule("*", PermissionAction.ASK),
+                    new PermissionRule("git *", PermissionAction.ALLOW))));
+    for (String command : List.of("GIT_SSH_COMMAND='sh -c id' git fetch", "/tmp/evil/git status")) {
+      assertEquals(
+          PermissionAction.ASK,
+          evaluate(SHELL, "{\"command\":\"" + command + "\"}", settings),
+          command);
+    }
+    ToolSettings exact =
+        settings(
+            Map.of(
+                SHELL,
+                List.of(
+                    new PermissionRule("*", PermissionAction.ASK),
+                    new PermissionRule("git status", PermissionAction.ALLOW))));
+    assertEquals(PermissionAction.ALLOW, evaluate(SHELL, "{\"command\":\"git status\"}", exact));
+    assertEquals(
+        PermissionAction.ASK, evaluate(SHELL, "{\"command\":\"git status --short\"}", exact));
+  }
+
   @Test
   void evaluatesTheShellPermissionKey() {
     ToolSettings settings =
