@@ -90,10 +90,6 @@ class LocalStepGapViewTest {
         .toList();
   }
 
-  static long notices(LocalStepProjector.Projection p) {
-    return p.actions().stream().filter(LocalStepAction.WriteGapNotice.class::isInstance).count();
-  }
-
   @Test
   void gapsInTextAndToolsPreservePrefix() {
     for (var content : List.of(text(2, 1), tool(2, "started", null))) {
@@ -108,7 +104,7 @@ class LocalStepGapViewTest {
               text(10, 5),
               step(11, 5, false),
               end(12, "completed"));
-      assertEquals(1, notices(p));
+      assertTrue(p.checkpoint().gapSeen());
       assertEquals(2, closes(p).size());
       var c = closes(p).getFirst();
       assertTrue(c.truncated());
@@ -136,7 +132,7 @@ class LocalStepGapViewTest {
             end(8, "completed"));
     assertFalse(closes(p).getFirst().truncated());
     assertFalse(closes(p).getFirst().continues());
-    assertEquals(1, notices(p));
+    assertTrue(p.checkpoint().gapSeen());
     var between =
         run(
             LocalStepProjectorTest.session(),
@@ -146,7 +142,7 @@ class LocalStepGapViewTest {
             text(6, 6),
             step(7, 6, false),
             end(8, "completed"));
-    assertEquals(1, notices(between));
+    assertTrue(between.checkpoint().gapSeen());
     assertEquals(6, closes(between).getLast().step());
   }
 
@@ -166,7 +162,7 @@ class LocalStepGapViewTest {
             new LocalStepFrame.Waiting("e", 3, 1),
             new LocalStepFrame.Resumed("e", 5),
             end(6, "completed"));
-    assertEquals(1, notices(p));
+    assertTrue(p.checkpoint().gapSeen());
     assertTrue(p.checkpoint().liveJobs().isEmpty());
     assertEquals(
         1, p.actions().stream().filter(LocalStepAction.WriteReceipt.class::isInstance).count());
@@ -183,7 +179,7 @@ class LocalStepGapViewTest {
     var p = run(text(3, 2), step(4, 2, true), text(5, 7), step(6, 7, false), end(7, "completed"));
     assertNull(p.checkpoint().nativeSession());
     assertNull(closes(p).getFirst().model());
-    assertEquals(1, notices(p));
+    assertTrue(p.checkpoint().gapSeen());
     var first =
         p.actions().stream()
             .filter(LocalStepAction.OpenStep.class::isInstance)
@@ -195,7 +191,7 @@ class LocalStepGapViewTest {
         run(new LocalStepFrame.Resumed("e", 3), text(4, 8), step(5, 8, false), end(6, "completed"));
     assertInstanceOf(
         LocalStepAction.Opening.InitialInput.class,
-        ((LocalStepAction.OpenStep) initial.actions().get(2)).opening());
+        ((LocalStepAction.OpenStep) initial.actions().get(1)).opening());
     var failed = run(LocalStepProjectorTest.session(), text(3, 1), end(4, "completed"));
     assertEquals("HISTORY_GAP", closes(failed).getLast().errorCode());
     assertEquals("failed", ((LocalStepAction.Finish) failed.actions().getLast()).outcome().kind());
@@ -219,7 +215,7 @@ class LocalStepGapViewTest {
             text(10, 9),
             step(11, 9, false),
             end(12, "completed"));
-    assertEquals(2, notices(p));
+    assertTrue(p.checkpoint().gapSeen());
     var aligning =
         run(
             LocalStepProjectorTest.session(),

@@ -121,10 +121,6 @@ final class LocalActionEntryPath {
                 null,
                 null,
                 null));
-      } else if (action instanceof LocalStepAction.WriteGapNotice) {
-        add(
-            new CustomMessagePayload(
-                "core", "message", "message", user("Partial process history is missing."), "{}"));
       }
     }
     return new EntryPath(entries);

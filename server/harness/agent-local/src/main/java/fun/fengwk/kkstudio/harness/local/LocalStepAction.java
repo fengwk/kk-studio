@@ -62,8 +62,6 @@ public sealed interface LocalStepAction {
 
   record WriteCompaction(LocalStepFrame.Compaction frame) implements LocalStepAction {}
 
-  record WriteGapNotice() implements LocalStepAction {}
-
   record EnterWaiting(int jobs) implements LocalStepAction {}
 
   record Resume() implements LocalStepAction {}

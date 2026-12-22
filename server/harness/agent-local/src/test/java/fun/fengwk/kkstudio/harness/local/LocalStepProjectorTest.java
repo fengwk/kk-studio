@@ -190,7 +190,6 @@ class LocalStepProjectorTest {
     assertEquals(outcome, new LocalStepAction.Finish(outcome).outcome());
     assertEquals(1, new LocalStepAction.EnterWaiting(1).jobs());
     assertNotNull(new LocalStepAction.Resume());
-    assertNotNull(new LocalStepAction.WriteGapNotice());
     assertNull(new LocalStepAction.WriteReceipt(null).receipt());
     var compact = new LocalStepFrame.Compaction("e", 1, "native", null, null, null);
     assertEquals(compact, new LocalStepAction.WriteCompaction(compact).frame());

@@ -76,7 +76,8 @@ public record LocalStepCheckpoint(
     }
   }
 
-  public record OpenStep(int number, Parts contents, Map<String, LocalStepFrame.Tool> tools) {
+  public record OpenStep(
+      int number, Parts contents, Map<String, LocalStepFrame.Tool> tools, boolean gapBefore) {
     public OpenStep {
       tools = tools instanceof FrozenTools ? tools : new FrozenTools(tools);
     }
@@ -128,6 +129,7 @@ public record LocalStepCheckpoint(
     if (openStep != null) {
       var step = root.putObject("openStep");
       step.put("number", openStep.number);
+      step.put("gapBefore", openStep.gapBefore);
       step.set(
           "contents",
           HarnessJson.STRICT_DECIMAL.valueToTree(
@@ -151,7 +153,8 @@ public record LocalStepCheckpoint(
           new OpenStep(
               value.path("number").asInt(),
               Parts.of(readList(value.path("contents"), Part.class)),
-              tools);
+              tools,
+              value.path("gapBefore").asBoolean());
     }
     return new LocalStepCheckpoint(
         root.path("streamEpoch").isNull() ? null : root.path("streamEpoch").asString(),

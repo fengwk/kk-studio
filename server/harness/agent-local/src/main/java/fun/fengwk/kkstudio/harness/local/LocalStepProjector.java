@@ -83,7 +83,6 @@ public final class LocalStepProjector {
         }
         state.close(LocalStepAction.StepOutcome.COMPLETED, actions);
       }
-      actions.add(new LocalStepAction.WriteGapNotice());
     }
     boolean finalGap = state.realigning && frame instanceof LocalStepFrame.Ended;
     if (state.realigning) {
@@ -144,11 +143,12 @@ public final class LocalStepProjector {
         }
         if (state.open == null) {
           actions.add(new LocalStepAction.OpenStep(number, state.opening()));
+          boolean gapBefore = state.allowJump;
           state.allowJump = false;
           state.inputs.clear();
           state.receipt = false;
           state.waiting = false;
-          state.open = new LocalStepCheckpoint.OpenStep(number, null, Map.of());
+          state.open = new LocalStepCheckpoint.OpenStep(number, null, Map.of(), gapBefore);
         }
         if (frame instanceof LocalStepFrame.Text t) {
           state.open = append(state.open, "text", t.text());
@@ -161,7 +161,9 @@ public final class LocalStepProjector {
           }
           var tools = new LinkedHashMap<>(state.open.tools());
           tools.put(t.callId(), merge(previous, t));
-          state.open = new LocalStepCheckpoint.OpenStep(number, state.open.contents(), tools);
+          state.open =
+              new LocalStepCheckpoint.OpenStep(
+                  number, state.open.contents(), tools, state.open.gapBefore());
         } else {
           state.pending = (LocalStepFrame.Step) frame;
           if (state.pending.continues()) {
@@ -188,69 +190,141 @@ public final class LocalStepProjector {
         } else if (frame instanceof LocalStepFrame.Compaction compact) {
           actions.add(new LocalStepAction.WriteCompaction(compact));
         } else if (frame instanceof LocalStepFrame.Ended end) {
-          state.question = null;
-          for (var job :
-              state.jobs.values().stream()
-                  .sorted(Comparator.comparing(JobView::startedAt).thenComparing(JobView::jobId))
-                  .toList()) {
-            actions.add(
-                new LocalStepAction.WriteReceipt(
-                    new JobReceipt(
-                        job.jobId(),
-                        job.kind(),
-                        JobStatus.UNKNOWN,
-                        job.title(),
-                        job.toolCallId(),
-                        job.agent(),
-                        null,
-                        null,
-                        null)));
-          }
-          state.jobs.clear();
-          var ending = end.outcome();
-          if (finalGap && ending.kind().equals("completed")) {
-            ending =
-                new LocalStepFrame.Outcome(
-                    "failed", "HISTORY_GAP", "Local turn event history is incomplete.");
-          }
-          if (ending.kind().equals("failed") || ending.kind().equals("handled")) {
-            boolean handled = ending.kind().equals("handled");
-            int number = state.closed + 1;
-            actions.add(
-                new LocalStepAction.OpenStep(
-                    number,
-                    state.closed == 0
-                        ? new LocalStepAction.Opening.InitialInput()
-                        : new LocalStepAction.Opening.Continuation()));
-            String message =
-                handled
-                    ? "The local runtime handled this input itself without a model reply."
-                    : ending.message();
-            actions.add(
-                new LocalStepAction.CloseStep(
-                    number,
-                    List.of(),
-                    List.of(),
-                    null,
-                    null,
-                    new NativeStepMetadata(runtime, null, null, null, null, null, null),
-                    null,
-                    null,
-                    false,
-                    false,
-                    LocalStepAction.StepOutcome.FAILED,
-                    handled ? "LOCAL_INPUT_HANDLED" : historyErrorCode(ending.code()),
-                    message));
-            state.closed = number;
-          }
-          state.ended = true;
-          state.waiting = false;
-          state.inputs.clear();
-          actions.add(new LocalStepAction.Finish(ending));
+          finish(state, end.outcome(), finalGap, actions);
         }
       }
     }
     return new Projection(state.freeze(frame), actions);
+  }
+
+  private void finish(
+      State state,
+      LocalStepFrame.Outcome outcome,
+      boolean finalGap,
+      List<LocalStepAction> actions) {
+    state.question = null;
+    for (var job :
+        state.jobs.values().stream()
+            .sorted(Comparator.comparing(JobView::startedAt).thenComparing(JobView::jobId))
+            .toList()) {
+      actions.add(
+          new LocalStepAction.WriteReceipt(
+              new JobReceipt(
+                  job.jobId(),
+                  job.kind(),
+                  JobStatus.UNKNOWN,
+                  job.title(),
+                  job.toolCallId(),
+                  job.agent(),
+                  null,
+                  null,
+                  null)));
+    }
+    state.jobs.clear();
+    var ending = outcome;
+    if (finalGap && ending.kind().equals("completed")) {
+      ending =
+          new LocalStepFrame.Outcome(
+              "failed", "HISTORY_GAP", "Local turn event history is incomplete.");
+    }
+    boolean unanswered = !state.inputs.isEmpty();
+    if (unanswered || ending.kind().equals("failed") || ending.kind().equals("handled")) {
+      boolean handled = ending.kind().equals("handled");
+      int number = state.closed + 1;
+      actions.add(
+          new LocalStepAction.OpenStep(
+              number,
+              unanswered
+                  ? new LocalStepAction.Opening.SteerInputs(state.inputs)
+                  : state.closed == 0
+                      ? new LocalStepAction.Opening.InitialInput()
+                      : new LocalStepAction.Opening.Continuation()));
+      String message =
+          unanswered
+              ? "The local runtime accepted this message but ended before replying."
+              : handled
+                  ? "The local runtime handled this input itself without a model reply."
+                  : ending.message();
+      boolean stopped = unanswered && ending.kind().equals("aborted");
+      actions.add(
+          new LocalStepAction.CloseStep(
+              number,
+              stopped ? List.of(new TextMessageContent("")) : List.of(),
+              List.of(),
+              null,
+              null,
+              new NativeStepMetadata(
+                  runtime, null, null, null, null, null, null, false, state.allowJump),
+              null,
+              null,
+              false,
+              false,
+              stopped ? LocalStepAction.StepOutcome.STOPPED : LocalStepAction.StepOutcome.FAILED,
+              stopped
+                  ? null
+                  : unanswered
+                      ? "LOCAL_INPUT_UNANSWERED"
+                      : handled ? "LOCAL_INPUT_HANDLED" : historyErrorCode(ending.code()),
+              stopped ? null : message));
+      state.closed = number;
+    }
+    state.ended = true;
+    state.waiting = false;
+    state.inputs.clear();
+    actions.add(new LocalStepAction.Finish(ending));
+  }
+
+  /** Settles locally known facts when no usable native terminal frame exists. */
+  public Projection terminate(LocalStepCheckpoint checkpoint, LocalStepFrame.Outcome outcome) {
+    if (checkpoint.ended()) {
+      return new Projection(checkpoint, List.of());
+    }
+    var state = new State(checkpoint);
+    var actions = new ArrayList<LocalStepAction>();
+    boolean aborted = outcome.kind().equals("aborted");
+    if (state.open != null) {
+      if (state.pending == null) {
+        state.pending =
+            new LocalStepFrame.Step(
+                checkpoint.streamEpoch(),
+                checkpoint.lastSeq(),
+                state.open.number(),
+                false,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                !aborted);
+      }
+      state.close(
+          aborted ? LocalStepAction.StepOutcome.STOPPED : LocalStepAction.StepOutcome.COMPLETED,
+          actions);
+    }
+    for (var job :
+        state.jobs.values().stream()
+            .sorted(Comparator.comparing(JobView::startedAt).thenComparing(JobView::jobId))
+            .toList()) {
+      actions.add(
+          new LocalStepAction.WriteReceipt(
+              new JobReceipt(
+                  job.jobId(),
+                  job.kind(),
+                  aborted ? JobStatus.CANCELLED : JobStatus.UNKNOWN,
+                  job.title(),
+                  job.toolCallId(),
+                  job.agent(),
+                  null,
+                  null,
+                  null)));
+    }
+    state.jobs.clear();
+    state.realigning = false;
+    finish(state, outcome, false, actions);
+    return new Projection(
+        state.freeze(new LocalStepFrame.Resumed(checkpoint.streamEpoch(), checkpoint.lastSeq())),
+        actions);
   }
 
   private final class State {
@@ -421,7 +495,9 @@ public final class LocalStepProjector {
             context == null ? null : context.tokens(),
             context == null ? null : context.window(),
             cost == null ? null : new BigDecimal(cost.amount()),
-            cost == null ? null : cost.currency());
+            cost == null ? null : cost.currency(),
+            Boolean.TRUE.equals(value.truncated()),
+            open.gapBefore());
     var usage = value.usage();
     ModelUsage mappedUsage =
         usage == null
@@ -525,7 +601,8 @@ public final class LocalStepProjector {
         open.number(),
         LocalStepCheckpoint.Parts.append(
             open.contents(), new LocalStepCheckpoint.Part(kind, value)),
-        open.tools());
+        open.tools(),
+        open.gapBefore());
   }
 
   private static LocalStepFrame.Tool merge(LocalStepFrame.Tool a, LocalStepFrame.Tool b) {

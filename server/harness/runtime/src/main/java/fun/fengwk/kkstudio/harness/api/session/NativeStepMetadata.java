@@ -12,7 +12,9 @@ public record NativeStepMetadata(
     @Nullable Long contextTokens,
     @Nullable Long contextWindow,
     @Nullable BigDecimal costAmount,
-    @Nullable String costCurrency) {
+    @Nullable String costCurrency,
+    boolean truncated,
+    boolean gapBefore) {
   public NativeStepMetadata {
     if (runtime == null || runtime.isBlank()) {
       throw new IllegalArgumentException("runtime must be nonblank");

@@ -185,6 +185,8 @@ final class HistoryValueCodecs {
   private static ObjectNode encodeNativeStep(NativeStepMetadata value) {
     ObjectNode n = NODES.objectNode();
     n.put("runtime", value.runtime());
+    n.put("truncated", value.truncated());
+    n.put("gapBefore", value.gapBefore());
     if (value.model() != null) {
       n.put("model", value.model());
     }
@@ -208,7 +210,7 @@ final class HistoryValueCodecs {
     ObjectNode n = object(value, "nativeStep");
     JsonCodecSupport.requireFields(
         n,
-        orderedSet("runtime"),
+        orderedSet("runtime", "truncated", "gapBefore"),
         orderedSet(
             "model", "effort", "contextTokens", "contextWindow", "costAmount", "costCurrency"),
         "nativeStep");
@@ -220,7 +222,16 @@ final class HistoryValueCodecs {
         nullableNonNegativeLong(n, "contextTokens", "nativeStep"),
         nullableNonNegativeLong(n, "contextWindow", "nativeStep"),
         amount == null ? null : new BigDecimal(amount),
-        nullableText(n, "costCurrency"));
+        nullableText(n, "costCurrency"),
+        nativeFlag(n, "truncated"),
+        nativeFlag(n, "gapBefore"));
+  }
+
+  private static boolean nativeFlag(JsonNode n, String key) {
+    if (!n.path(key).isBoolean()) {
+      throw new IllegalArgumentException("nativeStep." + key + " must be boolean");
+    }
+    return n.path(key).asBoolean();
   }
 
   // ---------- 通用 JSON 工具方法 ----------

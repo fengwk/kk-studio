@@ -164,7 +164,8 @@ class CompactionHistoryTest {
                         null,
                         null,
                         null,
-                        new NativeStepMetadata("pi", null, null, null, null, null, null)),
+                        new NativeStepMetadata(
+                            "pi", null, null, null, null, null, null, false, false)),
                     null))));
     assertTrue(
         CompactionHistory.isContextWall(

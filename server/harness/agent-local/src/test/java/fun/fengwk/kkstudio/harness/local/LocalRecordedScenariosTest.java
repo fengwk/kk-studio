@@ -133,16 +133,6 @@ class LocalRecordedScenariosTest {
     frames.subList(from, from + length).clear();
     var p = project(scenario.path("runtime").asString(), frames);
     assertInstanceOf(LocalStepAction.Finish.class, p.actions().getLast());
-    // A standalone gap notice has no supported Entry kind: CUSTOM_MESSAGE is turn-scoped.
-    // Do not label it TASK_BUDGET (a different fact), or weaken the production validator.
-    if (p.actions().stream().anyMatch(LocalStepAction.WriteGapNotice.class::isInstance)) {
-      var conflict =
-          assertThrows(
-              IllegalArgumentException.class,
-              () -> new LocalActionEntryPath().convert(p.actions()));
-      assertEquals("CUSTOM_MESSAGE entry must be inside an open TURN_START", conflict.getMessage());
-    } else {
-      new LocalActionEntryPath().convert(p.actions());
-    }
+    new LocalActionEntryPath().convert(p.actions());
   }
 }

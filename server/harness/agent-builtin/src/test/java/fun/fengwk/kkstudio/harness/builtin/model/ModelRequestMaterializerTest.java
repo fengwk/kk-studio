@@ -817,7 +817,7 @@ class ModelRequestMaterializerTest {
             T0,
             null,
             null,
-            new NativeStepMetadata("pi", null, null, null, null, null, null)),
+            new NativeStepMetadata("pi", null, null, null, null, null, null, false, false)),
         cacheMetadata("other-model", "v1", T0, 20L, shortWrite),
         cacheMetadata("model", "other-variant", T0, 20L, shortWrite),
         cacheMetadata("model", "v1", null, 20L, shortWrite),

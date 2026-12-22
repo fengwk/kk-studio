@@ -522,7 +522,15 @@ class UsageCostProjectionServiceTest {
                     null,
                     null,
                     new NativeStepMetadata(
-                        "pi", null, null, null, null, new BigDecimal("0.0123456789"), "USD")),
+                        "pi",
+                        null,
+                        null,
+                        null,
+                        null,
+                        new BigDecimal("0.0123456789"),
+                        "USD",
+                        false,
+                        false)),
                 null),
             NOW);
     var nativeCost = service.project(List.of(localTurn, user, nativeResult)).get(ASSISTANT_A_ID);
@@ -545,7 +553,7 @@ class UsageCostProjectionServiceTest {
                     null,
                     null,
                     null,
-                    new NativeStepMetadata("pi", null, null, null, null, null, null)),
+                    new NativeStepMetadata("pi", null, null, null, null, null, null, false, false)),
                 null),
             NOW);
     assertTrue(service.project(List.of(localTurn, user, unknownCost)).isEmpty());
