@@ -21,6 +21,7 @@ public final class RelayBridge {
   }
 
   private static void pump(MuxTransport from, MuxTransport to) {
+    boolean finished = false;
     try {
       byte[] bytes = new byte[CHUNK];
       var in = from.input();
@@ -29,11 +30,17 @@ public final class RelayBridge {
       while ((count = in.read(bytes)) != -1) {
         out.write(bytes, 0, count);
       }
+      // A finished direction must not reset the peer: that would discard the final records it has
+      // not read yet. The opposite direction continues until its own end or failure.
+      out.close();
+      finished = true;
     } catch (IOException ended) {
       // A reset, disconnected carrier, or failed write ends both directions.
     } finally {
-      close(from);
-      close(to);
+      if (!finished) {
+        close(from);
+        close(to);
+      }
     }
   }
 

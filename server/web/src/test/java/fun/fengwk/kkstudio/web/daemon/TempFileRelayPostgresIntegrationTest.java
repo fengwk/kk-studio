@@ -273,10 +273,23 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
       assertEquals(0, managed.process().exitValue(), () -> read(peerLog));
       await(() -> !isReady(environment), "wait for daemon to go offline");
       runBrowser(root, files, browser, "offline", draftReceipt.toString());
-      jdbc.update(
-          "update temp_upload set created_at = statement_timestamp() - interval '2 minutes', expires_at = statement_timestamp() - interval '1 minute', consumed_at = statement_timestamp() - interval '90 seconds' where id = ?",
-          draftReceipt);
-      runBrowser(root, files, browser, "expired", draftReceipt.toString());
+      // Maintenance deletes expired receipts and skips locked rows. This lock keeps the receipt
+      // present, so the grant reports EXPIRED instead of UNAVAILABLE, while still allowing the
+      // update.
+      try (var holder =
+              DriverManager.getConnection(
+                  sharedJdbcUrl(), sharedJdbcUsername(), sharedJdbcPassword());
+          var lock =
+              holder.prepareStatement("select id from temp_upload where id = ? for key share")) {
+        holder.setAutoCommit(false);
+        lock.setObject(1, draftReceipt);
+        lock.executeQuery().close();
+        jdbc.update(
+            "update temp_upload set created_at = statement_timestamp() - interval '2 minutes', expires_at = statement_timestamp() - interval '1 minute', consumed_at = statement_timestamp() - interval '90 seconds' where id = ?",
+            draftReceipt);
+        runBrowser(root, files, browser, "expired", draftReceipt.toString());
+        holder.rollback();
+      }
       jdbc.update("delete from storage_upload where id = ?", draftReceipt);
       try (var http = HttpClient.newHttpClient()) {
         var archived = request(http, origin, cookie, "GET", archivePath);

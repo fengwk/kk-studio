@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.daemon.relay;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
@@ -23,6 +24,7 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -102,6 +104,32 @@ class RelayBridgeIntegrationTest {
     }
   }
 
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void finishingOneDirectionKeepsItsUnreadTailAndTheOppositeDirection(boolean daemonFinishes)
+      throws Exception {
+    // 端到端连接排空后以 FIN 结束中继流；若转成 RST，对端尚未读取的最终回执会被丢弃，传输被误报为失败。
+    try (RelayFixture fixture = new RelayFixture()) {
+      RelayPath path = fixture.openRelay();
+      MuxStream finishing = daemonFinishes ? path.daemon() : path.browser();
+      MuxStream reading = daemonFinishes ? path.browser() : path.daemon();
+      byte[] tail = new byte[STREAM_WINDOW / 2];
+      Arrays.fill(tail, (byte) 7);
+      finishing.output().write(tail);
+      finishing.output().close();
+
+      Thread.sleep(200); // Let the end of stream overtake a reader that has not started yet.
+      reading.output().write(new byte[] {1, 2, 3});
+      assertArrayEquals(new byte[] {1, 2, 3}, finishing.input().readNBytes(3));
+      assertArrayEquals(tail, reading.input().readAllBytes());
+
+      reading.output().close();
+      assertEquals(-1, finishing.input().read());
+      fixture.bridge.join(Duration.ofSeconds(5));
+      assertFalse(fixture.bridge.isAlive());
+    }
+  }
+
   private record RelayPath(MuxStream browser, MuxStream daemon) {}
 
   private static final class RelayFixture implements AutoCloseable {
@@ -109,6 +137,7 @@ class RelayBridgeIntegrationTest {
     private final MuxPair daemon;
     private final RelayConnections connections;
     private final Runnable unregister;
+    private Thread bridge;
 
     RelayFixture() throws IOException {
       browser = MuxPair.open();
@@ -129,7 +158,7 @@ class RelayBridgeIntegrationTest {
       daemonPeer.acknowledge(new byte[0]);
       daemonRelay.awaitAcknowledgment();
 
-      Thread.startVirtualThread(() -> RelayBridge.run(browserRelay, daemonRelay));
+      bridge = Thread.startVirtualThread(() -> RelayBridge.run(browserRelay, daemonRelay));
       return new RelayPath(browserSource, daemonPeer);
     }
 
