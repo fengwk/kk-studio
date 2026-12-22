@@ -792,7 +792,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
       boolean sharedInSpace,
       String name,
       String description) {
-    assertEquals(8, projection.size());
+    assertEquals(10, projection.size());
     assertEquals(id.toString(), projection.get("id").asText());
     assertEquals(ownerId.toString(), projection.get("ownerId").asText());
     assertEquals(sharedInSpace, projection.get("sharedInSpace").asBoolean());
@@ -800,6 +800,8 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     assertEquals(description, projection.get("description").asText());
     assertEquals("local", projection.get("driver").asText());
     assertEquals(id.toString(), projection.get("environmentId").asText());
+    assertEquals("directory-" + id, projection.get("environmentName").asText());
+    assertFalse(projection.get("environmentReady").asBoolean());
     assertEquals("claude", projection.get("runtime").asText());
     assertFalse(projection.has("config"));
   }
