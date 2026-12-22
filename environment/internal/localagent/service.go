@@ -507,7 +507,7 @@ func (s *Service) launch(id string, r *localjournal.Record, plan Plan, compact b
 	close(live.ready)
 	if err != nil {
 		revoke()
-		s.observe(id, r, Event{Type: "error", Code: "admission_failed"})
+		s.observe(id, r, failedEvent(r.Epoch, "admission_failed", "local admission failed"))
 		// StartTurn errors occur before a process scope exists; persist that evidence
 		// and release the concurrency slot without fabricating a process exit.
 		s.finish(id, r, nil)
@@ -528,7 +528,7 @@ func (s *Service) launch(id string, r *localjournal.Record, plan Plan, compact b
 
 func terminalEvent(kind string) bool {
 	switch kind {
-	case "turn_ended", "compact_ended", "input_handled", "error":
+	case "ended":
 		return true
 	}
 	return false
@@ -561,12 +561,7 @@ func (s *Service) observe(id string, r *localjournal.Record, e Event) {
 		if isTerminal {
 			r.State, r.Question = logicalEnd, ""
 			// Keep the terminal outcome independently of replayable stream bodies.
-			fact := Event{Type: e.Type, Code: e.Code, StreamEpoch: e.StreamEpoch, Seq: e.Seq}
-			if len(e.Outcome) <= 4096 {
-				fact.Outcome = e.Outcome
-			}
-			summary, _ := json.Marshal(fact)
-			r.Terminal = &p.LocalTurnTerminal{EventJson: string(summary)}
+			r.Terminal = &p.LocalTurnTerminal{EventJson: string(body)}
 			event.Body = &p.AgentTurnEvent_Terminal{Terminal: &p.LocalTurnTerminal{EventJson: string(body)}}
 		} else {
 			event.Body = &p.AgentTurnEvent_RuntimeEventJson{RuntimeEventJson: string(body)}

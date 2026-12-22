@@ -59,6 +59,7 @@ type Plan struct {
 }
 
 type Capabilities struct {
+	StopJob bool `json:"stopJob"`
 	Answer  bool `json:"answer"`
 	Steer   bool `json:"steer"`
 	Compact bool `json:"compact"`

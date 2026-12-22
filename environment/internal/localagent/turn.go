@@ -24,6 +24,7 @@ const (
 )
 
 type Event struct {
+	Raw             json.RawMessage `json:"-"`
 	Type            string          `json:"type"`
 	StreamEpoch     string          `json:"streamEpoch"`
 	Seq             uint64          `json:"seq"`
@@ -279,7 +280,7 @@ loop:
 	if failureErr := errors.Join(err, writeErr); failureErr != nil {
 		failure = failureErr.Error()
 	}
-	t.end(Event{Type: "error", StreamEpoch: t.StreamEpoch(), Code: "bridge_failure", Message: failure})
+	t.end(failedEvent(t.StreamEpoch(), "bridge_failure", failure))
 	close(stopWriter)
 	_ = process.Stdin().Close()
 	ctx, cancel := context.WithTimeout(context.Background(), scopeBudget)
@@ -340,6 +341,10 @@ func (t *Turn) read(stdout io.Reader, observe func(Event)) error {
 		if frame.StreamEpoch != t.StreamEpoch() || frame.Seq != seq+1 {
 			return errors.New("invalid bridge stream cursor")
 		}
+		if seq == 0 && frame.Type != "session" {
+			return errors.New("session must be first")
+		}
+		frame.Raw = append(json.RawMessage(nil), scanner.Bytes()...)
 		seq = frame.Seq
 		switch frame.Type {
 		case "session":
@@ -351,9 +356,9 @@ func (t *Turn) read(stdout io.Reader, observe func(Event)) error {
 			t.state.NativeSessionID, t.state.Capabilities = frame.NativeSessionID, frame.Capabilities
 			close(t.ready)
 			t.mu.Unlock()
-		case "turn_ended", "compact_ended", "input_handled", "error":
+		case "ended":
 			t.end(frame.Event)
-		case "event", "question":
+		case "text", "thinking", "tool", "step", "job", "input", "waiting", "resumed", "compaction", "question":
 		default:
 			return errors.New("unknown bridge event type")
 		}
@@ -377,4 +382,20 @@ func settle(process native.ManagedProcess, ctx context.Context, force bool) Scop
 	defer cancel()
 	termErr := process.Terminate(termination, time.Second)
 	return ScopeExit{Confirmed: termErr == nil, Err: errors.Join(err, termErr)}
+}
+
+func (e Event) MarshalJSON() ([]byte, error) {
+	if e.Raw != nil {
+		return e.Raw, nil
+	}
+	type plain Event
+	return json.Marshal(plain(e))
+}
+func failedEvent(epoch, code, message string) Event {
+	outcome, _ := json.Marshal(struct {
+		Kind    string `json:"kind"`
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	}{"failed", code, message})
+	return Event{Type: "ended", StreamEpoch: epoch, Outcome: outcome}
 }
