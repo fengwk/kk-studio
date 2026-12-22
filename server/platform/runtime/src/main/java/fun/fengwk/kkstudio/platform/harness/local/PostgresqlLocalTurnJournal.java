@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -58,6 +59,7 @@ import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -520,7 +522,8 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
               if (event.kind() == EventKind.EXIT && event.exited()) {
                 projection =
                     projector.terminate(
-                        checkpoint,
+                        projector.includePendingInputs(
+                            checkpoint, LocalStepProjector.pendingInputs(work.data, work.queued)),
                         new LocalStepFrame.Outcome(
                             "failed",
                             "RUNTIME_EXITED",
@@ -528,6 +531,18 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
               } else if (event.kind() == EventKind.RECORD || event.kind() == EventKind.TERMINAL) {
                 try {
                   var frame = LocalStepProtocol.decode(event.json());
+                  if (frame instanceof LocalStepFrame.Ended) {
+                    var pending =
+                        new LinkedHashMap<>(
+                            LocalStepProjector.pendingInputs(work.data, work.queued));
+                    for (var action : actions) {
+                      if (action instanceof LocalStepAction.OpenStep open
+                          && open.opening() instanceof LocalStepAction.Opening.SteerInputs steer) {
+                        steer.requestIds().forEach(pending::remove);
+                      }
+                    }
+                    checkpoint = projector.includePendingInputs(checkpoint, pending);
+                  }
                   projection = projector.apply(checkpoint, frame);
                   if (frame instanceof LocalStepFrame.Session session) {
                     nativeId = session.nativeSessionId();
@@ -911,11 +926,13 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                             .filter(command -> request.equals("steer:" + command.sequence()))
                             .findFirst()
                             .orElseThrow(),
-                    null);
+                    null,
+                    TurnEndReason.USER_STOP);
         thread = result.thread();
         turn = local.find(turn.id()).orElseThrow();
       }
       data.put("checkpoint", projection.checkpoint().toJson());
+      data.put("waiting", projection.checkpoint().waiting());
       if (projection.checkpoint().ended()) {
         answers().closeQuestion();
       }
@@ -926,7 +943,12 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
         return;
       }
       writeProjection(
-          projector().terminate(checkpoint(), new LocalStepFrame.Outcome("failed", code, message)));
+          projector()
+              .terminate(
+                  projector()
+                      .includePendingInputs(
+                          checkpoint(), LocalStepProjector.pendingInputs(data, queued)),
+                  new LocalStepFrame.Outcome("failed", code, message)));
       answers().closeQuestion();
     }
 

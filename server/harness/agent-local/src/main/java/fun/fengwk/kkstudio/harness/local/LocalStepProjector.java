@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.local;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
@@ -197,6 +198,36 @@ public final class LocalStepProjector {
     return new Projection(state.freeze(frame), actions);
   }
 
+  public static Map<String, String> pendingInputs(JsonNode journal, List<ThreadCommand> commands) {
+    var result = new LinkedHashMap<String, String>();
+    for (var command : commands) {
+      String request = "steer:" + command.sequence();
+      String receipt = journal.path("steerReceipts").path(request).asString();
+      if (receipt.equals("DELIVERED") || receipt.equals("DELIVERY_UNKNOWN")) {
+        result.put(request, receipt);
+      }
+    }
+    return result;
+  }
+
+  /**
+   * Adds delivered commands that never received a native input acknowledgement before termination.
+   */
+  public LocalStepCheckpoint includePendingInputs(
+      LocalStepCheckpoint checkpoint, Map<String, String> receipts) {
+    if (checkpoint.ended()) {
+      return checkpoint;
+    }
+    var state = new State(checkpoint);
+    for (var receipt : receipts.entrySet()) {
+      if (!state.inputs.contains(receipt.getKey())) {
+        state.inputs.add(receipt.getKey());
+        state.uncertainInputs |= receipt.getValue().equals("DELIVERY_UNKNOWN");
+      }
+    }
+    return state.freeze(new LocalStepFrame.Resumed(checkpoint.streamEpoch(), checkpoint.lastSeq()));
+  }
+
   private void finish(
       State state,
       LocalStepFrame.Outcome outcome,
@@ -241,7 +272,9 @@ public final class LocalStepProjector {
                       : new LocalStepAction.Opening.Continuation()));
       String message =
           unanswered
-              ? "The local runtime accepted this message but ended before replying."
+              ? state.uncertainInputs
+                  ? "Whether the local runtime received this message could not be confirmed before it ended."
+                  : "The local runtime accepted this message but ended before replying."
               : handled
                   ? "The local runtime handled this input itself without a model reply."
                   : ending.message();
@@ -263,7 +296,7 @@ public final class LocalStepProjector {
               stopped
                   ? null
                   : unanswered
-                      ? "LOCAL_INPUT_UNANSWERED"
+                      ? state.uncertainInputs ? "LOCAL_INPUT_UNCERTAIN" : "LOCAL_INPUT_UNANSWERED"
                       : handled ? "LOCAL_INPUT_HANDLED" : historyErrorCode(ending.code()),
               stopped ? null : message));
       state.closed = number;
@@ -338,8 +371,10 @@ public final class LocalStepProjector {
     final LinkedHashMap<String, JobView> jobs = new LinkedHashMap<>();
     final ArrayList<JobReceipt> receipts;
     boolean gap;
+    boolean uncertainInputs;
 
     State(LocalStepCheckpoint c) {
+      uncertainInputs = c.uncertainInputs();
       session = c.nativeSession();
       open = c.openStep();
       pending = c.pendingClose();
@@ -448,7 +483,8 @@ public final class LocalStepProjector {
           ended,
           lastContinues,
           realigning,
-          allowJump);
+          allowJump,
+          uncertainInputs);
     }
   }
 

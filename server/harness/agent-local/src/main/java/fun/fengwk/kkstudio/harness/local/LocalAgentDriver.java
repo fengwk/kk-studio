@@ -14,7 +14,6 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
-import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -35,6 +34,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.LocalRuntimeIds;
 import fun.fengwk.kkstudio.harness.local.LocalTurnStore.Binding;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
+import fun.fengwk.kkstudio.harness.runtime.DriverCommits;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverActivity;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverApplied;
@@ -510,43 +510,45 @@ public final class LocalAgentDriver implements AgentDriver {
       DriverCommit commit,
       UUID stopRequestId,
       TurnEndReason reason) {
-    // Runtime materializes the logical Stop. Do not declare this Work for deletion on Stop:
-    // the daemon scope remains attached until there is independent exit evidence.
+    var tx = DriverCommits.transactionOf(commit);
     var local = commit.privateStorage(LocalTurnStore.class);
     local.unbind(thread.id());
-    if (state.activity() != DriverActivity.ACTIVE) {
-      return new DriverStopResult(null, List.of());
-    }
-    var turn = local.find(state.generationId()).orElseThrow();
-    var journal = (ObjectNode) JSON.readTree(turn.journal());
-    journal.put("stop", true);
-    journal.remove("question");
-    local.journal(turn.id(), journal.toString());
-    UUID barrier = commit.nextId();
-    commit.insertEntry(
-        new Entry(
-            barrier,
-            thread.sessionId(),
-            path.head().id(),
-            new AssistantErrorPayload(
-                new AssistantError(
-                    AssistantError.CANCELLED_CODE,
-                    reason == TurnEndReason.ACCESS_REVOKED
-                        ? "Access revoked"
-                        : "The Local turn was stopped."),
-                null),
-            commit.now()));
-    return new DriverStopResult(barrier, List.of());
-  }
-
-  @Override
-  public void completeStop(ThreadState thread, DriverCommit commit) {
-    var local = commit.privateStorage(LocalTurnStore.class);
-    for (var turn : local.openTurns(thread.id())) {
-      if (JSON.readTree(turn.journal()).path("stop").asBoolean()) {
-        local.end(turn.id(), thread.headEntryId(), "CANCELLED");
+    for (var run : local.openTurns(thread.id())) {
+      var journal = (ObjectNode) JSON.readTree(run.journal());
+      if (journal.path("stop").asBoolean()) {
+        continue;
       }
+      var checkpoint = checkpoint(journal);
+      var first = (TurnStartPayload) tx.entries().find(run.startEntryId()).orElseThrow().payload();
+      var projector =
+          new LocalStepProjector(
+              run.id(), LocalRuntimeEvidence.from(first.identity().agent()).runtime());
+      checkpoint =
+          projector.includePendingInputs(
+              checkpoint,
+              LocalStepProjector.pendingInputs(journal, tx.commands().listQueued(thread.id())));
+      var projection =
+          projector.terminate(checkpoint, new LocalStepFrame.Outcome("aborted", null, null));
+      var current = tx.threads().find(thread.id()).orElseThrow();
+      new LocalHistoryWriter()
+          .write(
+              tx,
+              run,
+              current,
+              projection.actions(),
+              request ->
+                  tx.commands()
+                      .find(thread.id(), Long.parseLong(request.substring("steer:".length())))
+                      .orElseThrow(),
+              stopRequestId,
+              reason);
+      journal.put("checkpoint", projection.checkpoint().toJson());
+      journal.put("waiting", false);
+      journal.put("stop", true);
+      journal.remove("question");
+      local.journal(run.id(), journal.toString());
     }
+    return new DriverStopResult(null, List.of());
   }
 
   @Override

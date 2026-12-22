@@ -64,9 +64,6 @@ class FakeAgentDriverTest {
     assertFalse(state.cancelsToolBatch());
     assertTrue(driver.liveExecution(null, null).isEmpty());
 
-    driver.completeStop(null, null);
-    assertEquals(1, driver.completeStopInvocations());
-
     driver.withLiveExecution(true);
     assertTrue(driver.liveExecution(null, null).isPresent());
 

@@ -121,9 +121,6 @@ public interface AgentDriver {
       List<ToolInvocation> siblings,
       DriverCommit commit);
 
-  /** Stop 已推进公共 Thread head 后调用；默认 no-op。外部 Driver 用来把私有 record 的 current head 与已提交 Thread 对齐。 */
-  default void completeStop(ThreadState thread, DriverCommit commit) {}
-
   /**
    * 停止 Driver 执行；返回已追加 barrier 与需要提交后取消的本地执行身份。
    *

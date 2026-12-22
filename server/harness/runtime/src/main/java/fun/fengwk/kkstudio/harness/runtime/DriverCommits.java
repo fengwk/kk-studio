@@ -79,31 +79,38 @@ public final class DriverCommits {
   }
 
   public static DriverCommit of(HarnessStore.Transaction tx, String driverId, UUID threadId) {
-    return new DriverCommit() {
-      @Override
-      public UUID nextId() {
-        return tx.nextId();
-      }
+    return new Commit(tx, driverId);
+  }
 
-      @Override
-      public Instant now() {
-        return tx.now();
-      }
+  /** Returns the caller-owned transaction for atomic multi-step history writers. */
+  public static HarnessStore.Transaction transactionOf(DriverCommit commit) {
+    return ((Commit) commit).tx();
+  }
 
-      @Override
-      public void insertEntry(Entry entry) {
-        tx.entries().insert(entry);
-      }
+  private record Commit(HarnessStore.Transaction tx, String driverId) implements DriverCommit {
+    @Override
+    public UUID nextId() {
+      return tx.nextId();
+    }
 
-      @Override
-      public void insertToolInvocations(List<ToolInvocation> invocations) {
-        tx.tools().insert(invocations);
-      }
+    @Override
+    public Instant now() {
+      return tx.now();
+    }
 
-      @Override
-      public <T> T privateStorage(Class<T> storageType) {
-        return tx.driverStorage(driverId, storageType);
-      }
-    };
+    @Override
+    public void insertEntry(Entry entry) {
+      tx.entries().insert(entry);
+    }
+
+    @Override
+    public void insertToolInvocations(List<ToolInvocation> invocations) {
+      tx.tools().insert(invocations);
+    }
+
+    @Override
+    public <T> T privateStorage(Class<T> storageType) {
+      return tx.driverStorage(driverId, storageType);
+    }
   }
 }

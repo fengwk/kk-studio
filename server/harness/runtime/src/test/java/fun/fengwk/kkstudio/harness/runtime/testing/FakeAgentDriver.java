@@ -181,8 +181,6 @@ public final class FakeAgentDriver implements AgentDriver {
   }
 
   private boolean liveExecution;
-  private int completeStopInvocations = 0;
-  private ThreadState lastCompleteStopThread;
 
   public FakeAgentDriver withLiveExecution(boolean live) {
     this.liveExecution = live;
@@ -194,20 +192,6 @@ public final class FakeAgentDriver implements AgentDriver {
     return liveExecution
         ? Optional.of(new DriverExecution(new UUID(0, 1), new UUID(0, 2), false, List.of()))
         : Optional.empty();
-  }
-
-  @Override
-  public void completeStop(ThreadState thread, DriverCommit commit) {
-    this.completeStopInvocations++;
-    this.lastCompleteStopThread = thread;
-  }
-
-  public int completeStopInvocations() {
-    return completeStopInvocations;
-  }
-
-  public ThreadState lastCompleteStopThread() {
-    return lastCompleteStopThread;
   }
 
   /** 可直接构造生成结果、工具调用、失败与本地执行身份的中立投影。 */

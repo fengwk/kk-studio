@@ -28,7 +28,8 @@ public final class LocalHistoryWriter {
       ThreadState thread,
       List<LocalStepAction> actions,
       Function<String, ThreadCommand> steerCommands,
-      UUID closeRequestId) {
+      UUID closeRequestId,
+      TurnEndReason stopReason) {
     var writer = new Batch(tx, run, thread);
     for (var action : actions) {
       if (action instanceof LocalStepAction.OpenStep open) {
@@ -106,7 +107,7 @@ public final class LocalHistoryWriter {
             close.continues(),
             outcome == TurnEndOutcome.FAILED
                 ? TurnEndReason.TURN_FAILED
-                : outcome == TurnEndOutcome.STOPPED ? TurnEndReason.USER_STOP : null,
+                : outcome == TurnEndOutcome.STOPPED ? stopReason : null,
             outcome == TurnEndOutcome.STOPPED ? closeRequestId : null);
       } else if (action instanceof LocalStepAction.WriteReceipt receipt) {
         writer.add(
@@ -142,7 +143,7 @@ public final class LocalHistoryWriter {
                     new AssistantError(
                         AssistantError.CANCELLED_CODE, "The Local turn was aborted."),
                     null));
-            writer.end(TurnEndOutcome.STOPPED, false, TurnEndReason.USER_STOP, closeRequestId);
+            writer.end(TurnEndOutcome.STOPPED, false, stopReason, closeRequestId);
           } else {
             if (kind.equals("completed")) {
               if (compact) {
@@ -188,13 +189,8 @@ public final class LocalHistoryWriter {
               }
               writer.end(TurnEndOutcome.CANCELLED, false, TurnEndReason.CANCELLED, null);
             } else {
-              writer.add(
-                  new AssistantErrorPayload(
-                      new AssistantError(
-                          compact ? "LOCAL_COMPACTION_FAILED" : "LOCAL_TURN_FAILED",
-                          "Local execution failed."),
-                      null));
-              writer.end(TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED, null);
+              throw new IllegalStateException(
+                  "Failed executions must close their step before Finish");
             }
           }
         }

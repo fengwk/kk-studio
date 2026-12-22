@@ -87,8 +87,7 @@ final class StopNodeConverger {
       TurnEndReason reason) {
     MaterializedNode materialized = materializedFacts(tx, original, committedTerminals);
     NodeFacts facts = materialized.facts();
-    List<ThreadCommand> cancelledCommands =
-        cancelQueuedCommands(tx, original.queued(), original.stopRequestId(), now);
+
     List<ThreadCommand> queuedNotifications =
         original.queued().stream().filter(command -> command.type().isNotification()).toList();
     List<UUID> toolExecutionIds = nonTerminalSiblingIds(facts.context());
@@ -111,23 +110,35 @@ final class StopNodeConverger {
             original.stopRequestId(),
             reason);
 
+    List<ThreadCommand> remaining =
+        original.queued().stream()
+            .map(
+                command -> tx.commands().find(command.threadId(), command.sequence()).orElseThrow())
+            .filter(command -> command.appliedEntryId() == null)
+            .toList();
+    List<ThreadCommand> cancelledCommands =
+        cancelQueuedCommands(tx, remaining, original.stopRequestId(), now);
+    ThreadState afterDriver = tx.threads().find(facts.thread().id()).orElseThrow();
+    var afterDriverPath = tx.entries().loadCurrent(afterDriver.headEntryId());
     StopTurnWrites.NodeStop node =
-        writeNodeStop(
-            tx,
-            facts,
-            queuedNotifications,
-            driverStop,
-            toolOutcomeHead,
-            original.stopRequestId(),
-            now,
-            targetIdentity,
-            reason);
+        !afterDriver.headEntryId().equals(facts.thread().headEntryId())
+                && afterDriverPath.openTurnStart().isEmpty()
+            ? new StopTurnWrites.NodeStop(afterDriver, afterDriver.headEntryId())
+            : writeNodeStop(
+                tx,
+                facts,
+                queuedNotifications,
+                driverStop,
+                toolOutcomeHead,
+                original.stopRequestId(),
+                now,
+                targetIdentity,
+                reason);
     ThreadState stoppedThread =
         StopTurnWrites.isForeignOpenTurn(facts.path(), facts.thread().id())
             ? node.thread()
             : StopTurnWrites.materializeQueuedNotifications(
                 tx, node.thread(), queuedNotifications, now);
-    driver.completeStop(node.thread(), DriverCommits.of(tx, driver.id(), facts.thread().id()));
     return new Converged(
         stoppedThread,
         StopReceipts.nodeReceipt(
