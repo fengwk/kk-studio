@@ -41,6 +41,10 @@ public class HarnessJobDTO {
   @JsonInclude(JsonInclude.Include.ALWAYS)
   private @Nullable String activity;
 
+  /** 子线程在步骤之间等待的直接后台任务数；非等待状态为 null。 */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  private @Nullable Integer waitingJobs;
+
   /** 已完成的模型轮数。 */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   private @Nullable Integer turns;

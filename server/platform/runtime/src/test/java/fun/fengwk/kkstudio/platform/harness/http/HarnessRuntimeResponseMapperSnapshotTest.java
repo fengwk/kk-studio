@@ -84,6 +84,7 @@ class HarnessRuntimeResponseMapperSnapshotTest {
             "agent",
             "model",
             "compiling",
+            null,
             2,
             3,
             id(97),

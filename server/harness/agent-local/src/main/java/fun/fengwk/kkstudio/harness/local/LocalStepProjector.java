@@ -453,6 +453,7 @@ public final class LocalStepProjector {
                 data.agent(),
                 data.model(),
                 data.activity(),
+                null,
                 data.turns(),
                 data.toolCalls(),
                 null,

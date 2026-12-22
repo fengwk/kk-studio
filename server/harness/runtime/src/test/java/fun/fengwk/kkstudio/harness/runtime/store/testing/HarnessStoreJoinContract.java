@@ -2613,6 +2613,33 @@ public abstract class HarnessStoreJoinContract {
   }
 
   /** 子线程自有 Turn 的三个定位 Entry（TURN_START / ASSISTANT 结果 / TURN_END）。 */
+  @Test
+  void childJobFactsCountOnlyTheCurrentSourceAndExcludeNonNotificationJoins() {
+    UUID child =
+        createChildThread(baseline.threadId(), baseline.sessionId(), baseline.rootEntryId());
+    insertCommand(child, 1L, TestIds.id(701));
+    ChildTurn old = insertCompletedChildTurn(child, baseline.sessionId(), baseline.rootEntryId());
+    ChildTurn current = insertCompletedChildTurn(child, baseline.sessionId(), old.turnEndId());
+    insertJoin(child, TestIds.id(702), 1L);
+    inTransaction(
+        store,
+        tx -> {
+          var thread = tx.threads().lock(child).orElseThrow();
+          tx.commands()
+              .update(List.of(queuedCommand(tx, child, 1L).markApplied(current.turnStartId())));
+          tx.threads().update(thread.advanceHead(current.turnEndId(), T2));
+        });
+    var facts = store.transaction(tx -> tx.joins().loadChildJobFacts(baseline.threadId()));
+    assertEquals(1, facts.size());
+    assertEquals(child, facts.getFirst().childThreadId());
+    assertFalse(facts.getFirst().stopped());
+    assertEquals(1, facts.getFirst().turns());
+    assertEquals(0, facts.getFirst().toolCalls());
+    assertNull(facts.getFirst().toolName());
+    assertNull(facts.getFirst().waitingJobs());
+    assertTrue(store.transaction(tx -> tx.joins().loadChildJobFacts(child)).isEmpty());
+  }
+
   private record ChildTurn(UUID turnStartId, UUID assistantId, UUID turnEndId) {}
 
   /** 在 {@code parentEntryId} 下插入一个结构合法的 COMPLETED Turn，其 TURN_START 由 {@code ownerThreadId} 拥有。 */

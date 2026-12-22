@@ -24,6 +24,7 @@ public record JobView(
     String agent,
     String model,
     String activity,
+    Integer waitingJobs,
     Integer turns,
     Integer toolCalls,
     UUID childThreadId,
@@ -45,6 +46,9 @@ public record JobView(
     }
     if (activity != null && activity.length() > MAX_TEXT) {
       throw new IllegalArgumentException("activity must be at most 200 characters");
+    }
+    if (waitingJobs != null && waitingJobs < 0) {
+      throw new IllegalArgumentException("waitingJobs must be non-negative");
     }
     if ((turns != null && turns < 0) || (toolCalls != null && toolCalls < 0)) {
       throw new IllegalArgumentException("job counts must not be negative");
