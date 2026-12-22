@@ -65,6 +65,7 @@ export function serve(open, options = {}) {
           if (native?.type === 'turn_end') steps.boundary();
         }
         if (record.kind === 'request' && record.direction === 'toApp' && record.body.kind === 'native') {
+          jobs.snapshot(record.body.native);
           const question = userQuestionOf(record.body.type, record.body.native);
           if (question && session.answerQuestion) { steps.close(true); emit('question', { requestId: record.id, question }); }
         }

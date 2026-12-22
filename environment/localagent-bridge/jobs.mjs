@@ -1,3 +1,5 @@
+import { clip } from './frames.mjs';
+
 const statuses = { pending: 'RUNNING', running: 'RUNNING', paused: 'RUNNING', completed: 'COMPLETED', succeeded: 'COMPLETED', failed: 'FAILED', stopped: 'CANCELLED', cancelled: 'CANCELLED', timed_out: 'TIMED_OUT' };
 export class Jobs {
   constructor(emit, { stoppable = false, now = Date.now, onReceipt = () => {}, onChange = () => {} } = {}) {
@@ -14,6 +16,10 @@ export class Jobs {
       job.stoppable = false;
       if (wakes && job.status !== 'CANCELLED' && (!previous || ['RUNNING', 'STOPPING'].includes(previous.status))) this.onReceipt(id);
     }
+    job.title = [...job.title].slice(0, 200).join('');
+    if (job.activity) job.activity = [...job.activity].slice(0, 200).join('');
+    if (job.report) job.report = clip(job.report, 16 << 10).text;
+    if (job.error) job.error = clip(job.error, 16 << 10).text;
     this.jobs.set(id, job);
     this.emit('job', { job });
     this.onChange();
@@ -22,13 +28,34 @@ export class Jobs {
     if (!e.kind.startsWith('task_')) return;
     if (e.kind === 'task_started') {
       if (!e.background || e.ambient) return;
-      this.update(e.taskId, { kind: /agent/i.test(e.taskType) ? 'SUBAGENT' : /shell|bash/i.test(e.taskType) ? 'SHELL' : 'OTHER', title: e.description || e.taskId, callId: e.toolCallId });
+      this.update(e.taskId, { kind: /agent/i.test(e.taskType) ? 'SUBAGENT' : /shell|bash/i.test(e.taskType) ? 'SHELL' : 'OTHER', title: e.description || e.taskId, callId: e.toolCallId, model: e.model });
     } else if (this.jobs.has(e.taskId)) {
       const fields = {};
       if (e.description) fields.activity = e.description;
-      if (e.kind === 'task_ended') fields.status = statuses[e.status] ?? 'UNKNOWN';
-      if (e.summary) fields.report = e.summary;
+      if (e.status) fields.status = statuses[e.status] ?? 'UNKNOWN';
+      if (e.output || e.summary) fields.report = e.output || e.summary;
+      if (e.error) fields.error = e.error;
       this.update(e.taskId, fields);
+    }
+  }
+  snapshot(n, diagnostic = console.error) {
+    if (n?.method !== 'setStatus' || n.statusKey !== 'pi-base:jobs') return;
+    let snapshot;
+    try {
+      if (typeof n.statusText !== 'string' || Buffer.byteLength(n.statusText) > 8192) throw new Error();
+      snapshot = JSON.parse(n.statusText);
+      if (snapshot?.v !== 1 || !Array.isArray(snapshot.jobs) || !snapshot.jobs.every(j => j && typeof j.id === 'string' && j.id.length && Buffer.byteLength(j.id) <= 256 && ['subagent', 'shell'].includes(j.kind) && j.status === 'running' &&
+        ['turns', 'toolCalls'].every(key => j[key] === undefined || Number.isSafeInteger(j[key]) && j[key] >= 0) &&
+        ['activity', 'model'].every(key => j[key] === undefined || typeof j[key] === 'string'))) throw new Error();
+    } catch {
+      if (!this.snapshotDiagnostic) { this.snapshotDiagnostic = true; diagnostic('Invalid pi-base:jobs activity snapshot ignored'); }
+      return;
+    }
+    for (const j of snapshot.jobs) {
+      if (this.jobs.has(j.id) && !this.live.some(job => job.jobId === j.id)) continue;
+      const fields = { kind: j.kind === 'subagent' ? 'SUBAGENT' : 'SHELL', stoppable: false };
+      for (const key of ['turns', 'toolCalls', 'activity', 'model']) if (j[key] !== undefined) fields[key] = j[key];
+      this.update(j.id, fields);
     }
   }
   native(n) {
