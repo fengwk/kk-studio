@@ -30,7 +30,7 @@ class ControlProtocolLocalTurnTest {
             ControlProtocolCodec.encodeBinary(
                 control(
                     LocalTurnControl.newBuilder()
-                        .setTurnId("turn-a")
+                        .setRunId("turn-a")
                         .setRequestId("req-a")
                         .setProbe(LocalRuntimeProbe.newBuilder().addRuntimes("codex"))
                         .build())));
@@ -39,7 +39,7 @@ class ControlProtocolLocalTurnTest {
             ControlProtocolCodec.encodeBinary(
                 result(
                     LocalTurnResult.newBuilder()
-                        .setTurnId("turn-a")
+                        .setRunId("turn-a")
                         .setRequestId("req-a")
                         .setState(LocalTurnState.LOCAL_TURN_RUNNING)
                         .setHistory(LocalTurnHistory.LOCAL_HISTORY_COMPLETE)
@@ -60,7 +60,7 @@ class ControlProtocolLocalTurnTest {
             ControlProtocolCodec.encodeBinary(
                 control(
                     LocalTurnControl.newBuilder()
-                        .setTurnId("turn-a")
+                        .setRunId("turn-a")
                         .setRequestId("req-attach")
                         .setAttach(
                             LocalTurnAttach.newBuilder().setAuthorization(authorization).build())
@@ -75,7 +75,7 @@ class ControlProtocolLocalTurnTest {
             ControlProtocolCodec.encodeBinary(
                 control(
                     LocalTurnControl.newBuilder()
-                        .setTurnId("turn-a")
+                        .setRunId("turn-a")
                         .setRequestId("req-a")
                         .build())));
     assertThrows(
@@ -84,7 +84,7 @@ class ControlProtocolLocalTurnTest {
             ControlProtocolCodec.encodeBinary(
                 control(
                     LocalTurnControl.newBuilder()
-                        .setTurnId("turn-a")
+                        .setRunId("turn-a")
                         .setRequestId("req-a")
                         .setAnswer(
                             LocalTurnAnswer.newBuilder()
@@ -96,6 +96,6 @@ class ControlProtocolLocalTurnTest {
         ControlProtocolException.class,
         () ->
             ControlProtocolCodec.encodeBinary(
-                result(LocalTurnResult.newBuilder().setTurnId("turn-a").build())));
+                result(LocalTurnResult.newBuilder().setRunId("turn-a").build())));
   }
 }

@@ -1119,7 +1119,6 @@ class PostgresqlLocalTurnStorageTest {
             "",
             "",
             "",
-            "",
             List.of(new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, "fixture")),
             false);
     var settings =

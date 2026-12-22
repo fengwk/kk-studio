@@ -3,9 +3,15 @@ package localagent
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/fengwk/kk-studio/environment/internal/executionipc"
+	"github.com/fengwk/kk-studio/environment/internal/localjournal"
+	p "github.com/fengwk/kk-studio/environment/internal/protocol"
+	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestV5FramesPreserveFields(t *testing.T) {
@@ -71,4 +77,68 @@ func TestV5FailedEventShape(t *testing.T) {
 	if fields["type"] != "ended" || fields["streamEpoch"] != "epoch" || fields["outcome"].(map[string]any)["kind"] != "failed" {
 		t.Fatalf("invalid failure: %s", data)
 	}
+}
+
+func TestV5JournalAndSubscriptionPreserveFrames(t *testing.T) {
+	s, err := NewService(t.Context(), nil, t.TempDir(), "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 1 })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { s.StopAdmission(); s.Wait() }()
+	id, execution := uuid.NewString(), uuid.NewString()
+	r := &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{ExecutionId: execution}, State: running, Epoch: "epoch", Expires: time.Now().Add(journalWindow), Requests: make(map[string]localjournal.Receipt)}
+	s.records[id] = r
+	sub, err := s.Subscribe(&p.AgentTurnOpen{RunId: id, ExecutionId: execution, StreamEpoch: "epoch"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, kind := range []string{"session", "text", "thinking", "tool", "step", "job", "input", "waiting", "resumed", "compaction", "question", "ended"} {
+		raw := fmt.Sprintf(`{"type":%q,"streamEpoch":"epoch","seq":%d,"step":4,"callId":"call","extra":{"all":[1,true]},"outcome":{"kind":"completed"}}`, kind, i+1)
+		s.observe(id, r, Event{Type: kind, StreamEpoch: "epoch", Raw: json.RawMessage(raw)})
+		data, err := sub.Next(t.Context(), uint64(i))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var event p.AgentTurnEvent
+		if err = proto.Unmarshal(data, &event); err != nil {
+			t.Fatal(err)
+		}
+		body := event.GetRuntimeEventJson()
+		if kind == "ended" {
+			body = event.GetTerminal().GetEventJson()
+		}
+		if body != raw {
+			t.Fatalf("%s lost fields: %s", kind, body)
+		}
+		disk := readTestRecord(t, s.file(id))
+		var stored p.AgentTurnEvent
+		if err = proto.Unmarshal(disk.Events[i], &stored); err != nil {
+			t.Fatal(err)
+		}
+		if !proto.Equal(&event, &stored) {
+			t.Fatalf("%s changed in journal", kind)
+		}
+	}
+}
+
+func TestV5LiveRunSurvivesClockAdvance(t *testing.T) {
+	s, err := NewService(t.Context(), nil, t.TempDir(), "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 1 })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { s.StopAdmission(); s.Wait() }()
+	id := uuid.NewString()
+	start := time.Now()
+	s.mu.Lock()
+	s.now = func() time.Time { return start.Add(25 * time.Hour) }
+	r := &localjournal.Record{Expires: start.Add(journalWindow)}
+	s.records[id] = r
+	s.live[id] = &liveTurn{}
+	s.prune(s.admissionNow())
+	if s.records[id] != r {
+		t.Error("live run expired after clock advance")
+	}
+	delete(s.live, id)
+	delete(s.records, id)
+	s.mu.Unlock()
 }

@@ -257,15 +257,16 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
       UUID previousTurn = latestTurn(created.threadId());
       awaitConfirmedExit(previousTurn);
       var firstPlan = localClients.plans.get(previousTurn.toString());
-      assertTrue(firstPlan.getInjectedContext().contains("chat_space: Turn preparation fixture"));
-      assertFalse(firstPlan.getInjectedContext().contains("MCP tools on this environment"));
-      assertFalse(firstPlan.getInjectedContext().contains("Your plugins"));
+      assertTrue(
+          firstPlan.getFreshSessionPrefix().contains("chat_space: Turn preparation fixture"));
+      assertFalse(firstPlan.getFreshSessionPrefix().contains("MCP tools on this environment"));
+      assertFalse(firstPlan.getFreshSessionPrefix().contains("Your plugins"));
 
       UUID secondTurn = submitIdle(created.threadId(), agent, "second turn");
       awaitConfirmedExit(secondTurn);
       var resumed = localClients.plans.get(secondTurn.toString());
       assertEquals(NATIVE_SESSION_ID, resumed.getNativeSessionId());
-      assertEquals("", resumed.getInjectedContext());
+      assertEquals("", resumed.getFreshSessionPrefix());
       assertEquals(
           NATIVE_SESSION_ID,
           jdbc.queryForObject(
@@ -279,7 +280,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
       awaitConfirmedExit(renamedTurn);
       var renamedPlan = localClients.plans.get(renamedTurn.toString());
       assertEquals(NATIVE_SESSION_ID, renamedPlan.getNativeSessionId());
-      assertTrue(renamedPlan.getInjectedContext().contains("chat_space: Renamed fixture"));
+      assertTrue(renamedPlan.getFreshSessionPrefix().contains("chat_space: Renamed fixture"));
 
       // Override only effort: the settled binding must not be passed to the Daemon.
       UUID overrideTurn =
@@ -489,7 +490,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
           forkPlan.getHandoffTempEntriesList().stream()
               .noneMatch(entry -> receiptId.toString().equals(entry.getEntryId())));
       assertTrue(
-          (forkPlan.getInjectedContext() + forkPlan.getFreshSessionContext())
+          (forkPlan.getFreshSessionPrefix() + forkPlan.getFreshSessionPrefix())
               .contains("[Unavailable attachment: attachment " + receiptId + "]"));
     }
   }
@@ -751,7 +752,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
       }
       if (control.hasAttach()) {
         String executionId = control.getAttach().getAuthorization().getExecutionId();
-        StartedTurn turn = owner.started.get(control.getTurnId());
+        StartedTurn turn = owner.started.get(control.getRunId());
         var result = reply(control).setExecutionId(executionId);
         if (turn == null) {
           result
@@ -772,10 +773,10 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
         LocalTurnPlan plan = control.getStart().getPlan();
         assertEquals(route.daemonInstanceId(), authorization.getDaemonInstanceId());
         assertEquals(route.routeGeneration().toString(), authorization.getRouteGeneration());
-        owner.plans.put(control.getTurnId(), plan);
-        String epoch = "fixture-epoch-" + control.getTurnId();
+        owner.plans.put(control.getRunId(), plan);
+        String epoch = "fixture-epoch-" + control.getRunId();
         owner.started.put(
-            control.getTurnId(), new StartedTurn(authorization.getExecutionId(), epoch, plan));
+            control.getRunId(), new StartedTurn(authorization.getExecutionId(), epoch, plan));
         return CompletableFuture.completedFuture(
             reply(control)
                 .setExecutionId(authorization.getExecutionId())
@@ -788,20 +789,20 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
 
     private static LocalTurnResult.Builder reply(LocalTurnControl control) {
       return LocalTurnResult.newBuilder()
-          .setTurnId(control.getTurnId())
+          .setRunId(control.getRunId())
           .setRequestId(control.getRequestId());
     }
 
     @Override
     public AgentTurnSubscription subscribe(AgentTurnOpen open) throws IOException {
-      StartedTurn turn = owner.started.get(open.getTurnId());
+      StartedTurn turn = owner.started.get(open.getRunId());
       if (turn == null || !turn.epoch().equals(open.getStreamEpoch())) {
         throw new IOException("AgentTurn opened an unknown fixture epoch");
       }
       List<AgentTurnEvent> events =
           List.of(
               AgentTurnEvent.newBuilder()
-                  .setTurnId(open.getTurnId())
+                  .setRunId(open.getRunId())
                   .setStreamEpoch(turn.epoch())
                   .setCursor(1)
                   .setRuntimeEventJson(
@@ -810,7 +811,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
                           + "\",\"capabilities\":{\"answer\":true,\"compact\":true,\"nativeAgent\":true,\"steer\":\"steer\"}}")
                   .build(),
               AgentTurnEvent.newBuilder()
-                  .setTurnId(open.getTurnId())
+                  .setRunId(open.getRunId())
                   .setStreamEpoch(turn.epoch())
                   .setCursor(2)
                   .setTerminal(
@@ -819,7 +820,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
                               "{\"type\":\"turn_ended\",\"outcome\":{\"kind\":\"completed\"}}"))
                   .build(),
               AgentTurnEvent.newBuilder()
-                  .setTurnId(open.getTurnId())
+                  .setRunId(open.getRunId())
                   .setStreamEpoch(turn.epoch())
                   .setCursor(3)
                   .setExit(LocalTurnExit.newBuilder().setConfirmed(true))

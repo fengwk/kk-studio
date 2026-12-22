@@ -36,7 +36,7 @@ final class MuxAgentTurnStream implements AgentTurnSubscription {
 
   private MuxAgentTurnStream(MuxStream stream, AgentTurnOpen open) throws IOException {
     this.stream = stream;
-    turnId = open.getTurnId();
+    turnId = open.getRunId();
     streamEpoch = open.getStreamEpoch();
     receivedCursor = open.getCommittedCursor();
     acknowledgedCursor = receivedCursor;
@@ -50,7 +50,7 @@ final class MuxAgentTurnStream implements AgentTurnSubscription {
   static MuxAgentTurnStream open(MuxSession session, AgentTurnOpen open) throws IOException {
     Objects.requireNonNull(session, "session");
     Objects.requireNonNull(open, "open");
-    if (open.getTurnId().isBlank()
+    if (open.getRunId().isBlank()
         || open.getExecutionId().isBlank()
         || open.getStreamEpoch().isBlank()
         || open.getSerializedSize() > MAX_OPEN_BYTES
@@ -85,7 +85,7 @@ final class MuxAgentTurnStream implements AgentTurnSubscription {
         throw new IOException("Invalid AgentTurnEvent protobuf", error);
       }
       if (!event.getUnknownFields().asMap().isEmpty()
-          || !turnId.equals(event.getTurnId())
+          || !turnId.equals(event.getRunId())
           || !streamEpoch.equals(event.getStreamEpoch())
           || receivedCursor == -1L
           || event.getCursor() != receivedCursor + 1
@@ -112,7 +112,7 @@ final class MuxAgentTurnStream implements AgentTurnSubscription {
       }
       AgentTurnAck ack =
           AgentTurnAck.newBuilder()
-              .setTurnId(turnId)
+              .setRunId(turnId)
               .setStreamEpoch(streamEpoch)
               .setCommittedCursor(committedCursor)
               .build();

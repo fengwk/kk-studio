@@ -57,7 +57,7 @@ func TestJournalTurnLifecycle(t *testing.T) {
 		t.Fatalf("first command: %v, %v", cmd, err)
 	}
 	var sent Plan
-	if err := json.Unmarshal(cmd.Plan, &sent); err != nil || sent.Input != "context\n\nfixture" {
+	if err := json.Unmarshal(cmd.Plan, &sent); err != nil || (sent.Input != "fixture" || sent.FreshSessionPrefix != "context") {
 		t.Fatalf("unexpected frozen input: %v", err)
 	}
 	epoch := cmd.StreamEpoch
@@ -179,7 +179,7 @@ func TestJournalTurnLifecycle(t *testing.T) {
 	if got := call(abort); got.ControlReceiptJson == "" {
 		t.Fatalf("abort must replay receipt: %v", got)
 	}
-	writeFrame(t, bridge.toHost, Event{Type: "turn_ended", StreamEpoch: epoch, Seq: 3})
+	writeFrame(t, bridge.toHost, Event{Type: "ended", StreamEpoch: epoch, Seq: 3})
 	readEvent := func(cursor uint64) *p.AgentTurnEvent {
 		t.Helper()
 		data, err := stream.Next(ctx, cursor)
@@ -316,7 +316,7 @@ func TestJournalTrimKeepsReconciliation(t *testing.T) {
 	s.records[id] = r
 	s.append(id, r, &p.AgentTurnEvent{Body: &p.AgentTurnEvent_RuntimeEventJson{RuntimeEventJson: strings.Repeat("x", bodyBudget)}})
 	s.mu.Unlock()
-	s.observe(id, r, Event{Type: "turn_ended", StreamEpoch: r.Epoch})
+	s.observe(id, r, Event{Type: "ended", StreamEpoch: r.Epoch})
 	attach := &p.LocalTurnControl{RunId: id, RequestId: "attach", Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: auth, StreamEpoch: r.Epoch}}}
 	out := s.Control(ctx, route, attach, false)
 	if out.History != trimmed || out.AckedCursor != 0 || out.LastCursor != 2 || out.State != logicalEnd || out.Terminal == nil || out.Exit != nil {

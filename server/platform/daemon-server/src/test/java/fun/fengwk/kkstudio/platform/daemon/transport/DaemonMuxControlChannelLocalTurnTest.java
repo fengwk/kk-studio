@@ -42,7 +42,7 @@ class DaemonMuxControlChannelLocalTurnTest {
         try {
           LocalTurnControl control =
               LocalTurnControl.newBuilder()
-                  .setTurnId("turn-control")
+                  .setRunId("turn-control")
                   .setRequestId("request-control")
                   .setProbe(LocalRuntimeProbe.newBuilder().addRuntimes("codex"))
                   .build();

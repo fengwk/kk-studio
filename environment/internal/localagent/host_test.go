@@ -251,7 +251,7 @@ func TestTurnLifecycle(t *testing.T) {
 	if !turn.HandleValid(plan.ExecutionHandle) || turn.Snapshot().Scope != nil {
 		t.Fatal("abort acknowledgement changed logical or process state")
 	}
-	writeFrame(t, bridge.toHost, Event{Type: "turn_ended", StreamEpoch: start.StreamEpoch, Seq: 2, Outcome: json.RawMessage(`{"kind":"aborted"}`)})
+	writeFrame(t, bridge.toHost, Event{Type: "ended", StreamEpoch: start.StreamEpoch, Seq: 2, Outcome: json.RawMessage(`{"kind":"aborted"}`)})
 	awaitSignal(t, ctx, turn.LogicalDone())
 	if turn.HandleValid(plan.ExecutionHandle) || turn.Snapshot().Scope != nil {
 		t.Fatal("logical end must invalidate the handle without settling the scope")
@@ -266,7 +266,7 @@ func TestTurnLifecycle(t *testing.T) {
 		t.Fatalf("unexpected scope result: %+v", scope)
 	}
 	duplicate, err = host.StartTurn(ctx, plan, nil)
-	if err != nil || duplicate != turn || duplicate.Snapshot().Terminal.Type != "turn_ended" || len(supervisor.specs) != 1 {
+	if err != nil || duplicate != turn || duplicate.Snapshot().Terminal.Type != "ended" || len(supervisor.specs) != 1 {
 		t.Fatalf("ended duplicate: %v", err)
 	}
 }
@@ -281,10 +281,10 @@ func TestUnconfirmedExit(t *testing.T) {
 	_, _, turn := startFake(t, plan, bridge)
 	stop := context.AfterFunc(ctx, func() { _ = bridge.toHost.Close() })
 	defer stop()
-	writeFrame(t, bridge.toHost, Event{Type: "turn_ended", StreamEpoch: "wrong", Seq: 1})
+	writeFrame(t, bridge.toHost, Event{Type: "ended", StreamEpoch: "wrong", Seq: 1})
 	awaitSignal(t, ctx, turn.ExitDone())
 	state := turn.Snapshot()
-	if state.Terminal.Type != "error" || state.Scope.Confirmed || !errors.Is(state.Scope.Err, native.ErrScopeNotConverged) || turn.HandleValid(plan.ExecutionHandle) {
+	if state.Terminal.Type != "ended" || state.Scope.Confirmed || !errors.Is(state.Scope.Err, native.ErrScopeNotConverged) || turn.HandleValid(plan.ExecutionHandle) {
 		t.Fatalf("invalid stream should be failed with unconfirmed exit: %+v", state)
 	}
 }

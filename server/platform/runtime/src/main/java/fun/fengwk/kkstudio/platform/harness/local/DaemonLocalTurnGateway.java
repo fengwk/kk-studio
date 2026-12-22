@@ -38,6 +38,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnStart;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnSteer;
+import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnStopJob;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
 
 import java.io.IOException;
@@ -109,7 +110,7 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
       default -> throw new IllegalArgumentException("Unknown Agent turn event body");
     }
     return new Event(
-        UUID.fromString(event.getTurnId()),
+        UUID.fromString(event.getRunId()),
         event.getStreamEpoch(),
         event.getCursor(),
         kind,
@@ -151,8 +152,7 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
             .addAllLaunchArgs(source.launchArgs())
             .setCwd(source.cwd())
             .setNativeSessionId(source.nativeSessionId())
-            .setInjectedContext(source.injectedContext())
-            .setFreshSessionContext(source.freshSessionContext())
+            .setFreshSessionPrefix(source.freshSessionPrefix())
             .setAppendSystemPrompt(source.appendSystemPrompt())
             .addAllAllowedOperations(ControlProtocolValidator.EXECUTION_OPERATIONS)
             .setInput(prepared.input().text());
@@ -171,7 +171,7 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
   private static LocalTurnControl control(
       UUID turnId, String requestId, UUID executionId, Control action) {
     LocalTurnControl.Builder builder =
-        LocalTurnControl.newBuilder().setTurnId(turnId.toString()).setRequestId(requestId);
+        LocalTurnControl.newBuilder().setRunId(turnId.toString()).setRequestId(requestId);
     if (action instanceof Attach attach) {
       builder.setAttach(
           LocalTurnAttach.newBuilder()
@@ -203,6 +203,13 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
                   .setExecutionId(executionId.toString())
                   .setQuestionId(answer.question())
                   .setAnswerJson(answer.json()));
+    } else if (action instanceof LocalTurnGateway.StopJob stop) {
+      builder
+          .setReceiptOnly(stop.receiptOnly())
+          .setStopJob(
+              LocalTurnStopJob.newBuilder()
+                  .setExecutionId(executionId.toString())
+                  .setJobId(stop.jobId()));
     } else if (action instanceof Steer steer) {
       var input =
           LocalTurnSteer.newBuilder()
@@ -308,7 +315,7 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
       } catch (TimeoutException timeout) {
         throw new IOException("Local turn control timed out", timeout);
       }
-      if (!turnId.toString().equals(result.getTurnId())
+      if (!turnId.toString().equals(result.getRunId())
           || !requestId.equals(result.getRequestId())
           || !executionId.toString().equals(result.getExecutionId())) {
         throw new IOException("Daemon returned a Local turn result with different identities");
@@ -321,7 +328,7 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
         throws IOException {
       AgentTurnOpen open =
           AgentTurnOpen.newBuilder()
-              .setTurnId(turnId.toString())
+              .setRunId(turnId.toString())
               .setExecutionId(executionId.toString())
               .setStreamEpoch(epoch)
               .setCommittedCursor(cursor)

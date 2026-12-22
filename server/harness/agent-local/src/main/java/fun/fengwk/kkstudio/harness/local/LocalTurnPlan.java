@@ -18,8 +18,7 @@ public record LocalTurnPlan(
     List<String> launchArgs,
     String cwd,
     String nativeSessionId,
-    String injectedContext,
-    String freshSessionContext,
+    String freshSessionPrefix,
     String appendSystemPrompt,
     List<Input> inputs,
     boolean compact) {
@@ -32,15 +31,11 @@ public record LocalTurnPlan(
     launchArgs = launchArgs == null ? List.of() : List.copyOf(launchArgs);
     cwd = normalize(cwd);
     nativeSessionId = normalize(nativeSessionId);
-    injectedContext = normalize(injectedContext);
-    freshSessionContext = normalize(freshSessionContext);
+    freshSessionPrefix = normalize(freshSessionPrefix);
     appendSystemPrompt = normalize(appendSystemPrompt);
     inputs = inputs == null ? List.of() : List.copyOf(inputs);
     if (compact
-        && (nativeSessionId.isBlank()
-            || !injectedContext.isEmpty()
-            || !freshSessionContext.isEmpty()
-            || !inputs.isEmpty())) {
+        && (nativeSessionId.isBlank() || !freshSessionPrefix.isEmpty() || !inputs.isEmpty())) {
       throw new IllegalArgumentException("Local compaction requires only a resumed session");
     }
   }

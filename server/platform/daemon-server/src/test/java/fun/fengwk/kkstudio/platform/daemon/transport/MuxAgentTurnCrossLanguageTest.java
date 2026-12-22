@@ -182,7 +182,7 @@ class MuxAgentTurnCrossLanguageTest {
               startRequestId.set(requestId);
               LocalTurnControl start =
                   LocalTurnControl.newBuilder()
-                      .setTurnId(TURN_ID)
+                      .setRunId(TURN_ID)
                       .setRequestId(requestId)
                       .setStart(
                           LocalTurnStart.newBuilder()
@@ -206,7 +206,7 @@ class MuxAgentTurnCrossLanguageTest {
                   "Go peer did not send the accepted START response");
               LocalTurnResult droppedReply = droppedStartReply.get();
               assertTrue(droppedReply != null, "START response was not captured before discard");
-              assertEquals(TURN_ID, droppedReply.getTurnId());
+              assertEquals(TURN_ID, droppedReply.getRunId());
               assertEquals(requestId, droppedReply.getRequestId());
               assertTrue(droppedReply.getErrorCode().isEmpty(), droppedReply.getErrorCode());
               ExecutionException lostStartFailure =
@@ -222,7 +222,7 @@ class MuxAgentTurnCrossLanguageTest {
                     client
                         .exchange(
                             LocalTurnControl.newBuilder()
-                                .setTurnId(TURN_ID)
+                                .setRunId(TURN_ID)
                                 .setRequestId(UUID.randomUUID().toString())
                                 .setAttach(
                                     LocalTurnAttach.newBuilder()
@@ -246,7 +246,7 @@ class MuxAgentTurnCrossLanguageTest {
               try (AgentTurnSubscription subscription =
                   client.subscribe(
                       AgentTurnOpen.newBuilder()
-                          .setTurnId(TURN_ID)
+                          .setRunId(TURN_ID)
                           .setExecutionId(EXECUTION_ID)
                           .setStreamEpoch(attach.getStreamEpoch())
                           .setCommittedCursor(0)
@@ -271,7 +271,7 @@ class MuxAgentTurnCrossLanguageTest {
                   client
                       .exchange(
                           LocalTurnControl.newBuilder()
-                              .setTurnId(TURN_ID)
+                              .setRunId(TURN_ID)
                               .setRequestId(UUID.randomUUID().toString())
                               .setAttach(
                                   LocalTurnAttach.newBuilder()
@@ -290,7 +290,7 @@ class MuxAgentTurnCrossLanguageTest {
               steerRequestId.set(UUID.randomUUID().toString());
               var steer =
                   LocalTurnControl.newBuilder()
-                      .setTurnId(TURN_ID)
+                      .setRunId(TURN_ID)
                       .setRequestId(steerRequestId.get())
                       .setSteer(
                           LocalTurnSteer.newBuilder()
@@ -315,7 +315,7 @@ class MuxAgentTurnCrossLanguageTest {
 
               LocalTurnControl answer =
                   LocalTurnControl.newBuilder()
-                      .setTurnId(TURN_ID)
+                      .setRunId(TURN_ID)
                       .setRequestId(UUID.randomUUID().toString())
                       .setAnswer(
                           LocalTurnAnswer.newBuilder()
@@ -337,7 +337,7 @@ class MuxAgentTurnCrossLanguageTest {
               try (AgentTurnSubscription subscription =
                   client.subscribe(
                       AgentTurnOpen.newBuilder()
-                          .setTurnId(TURN_ID)
+                          .setRunId(TURN_ID)
                           .setExecutionId(EXECUTION_ID)
                           .setStreamEpoch(resumedAttach.getStreamEpoch())
                           .setCommittedCursor(questionCursor)

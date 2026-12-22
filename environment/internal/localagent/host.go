@@ -67,10 +67,11 @@ type Capabilities struct {
 }
 
 type ProbeResult struct {
-	Runtime   string `json:"runtime"`
-	Installed bool   `json:"installed"`
-	Supported bool   `json:"supported"`
-	Version   string `json:"version"`
+	PermissionMode *string `json:"permissionMode,omitempty"`
+	Runtime        string  `json:"runtime"`
+	Installed      bool    `json:"installed"`
+	Supported      bool    `json:"supported"`
+	Version        string  `json:"version"`
 	// Probe facts are version-based estimates. Per-session controls depend on
 	// the opened session; in particular, OpenCode v2 steer needs a handshake.
 	Capabilities struct {

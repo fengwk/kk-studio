@@ -69,7 +69,7 @@ final class DaemonLocalTurnCoordinator {
             .setLocalTurnControl(control)
             .build();
     ControlProtocolCodec.validateBinary(envelope);
-    Pending call = new Pending(session, control.getTurnId());
+    Pending call = new Pending(session, control.getRunId());
     session.stateLock().lock();
     try {
       if (!session.supports("local-agent")
@@ -112,7 +112,7 @@ final class DaemonLocalTurnCoordinator {
       Pending candidate = pending.get(result.getRequestId());
       if (candidate != null
           && candidate.session == session
-          && candidate.turnId.equals(result.getTurnId())) {
+          && candidate.turnId.equals(result.getRunId())) {
         pending.remove(result.getRequestId());
         call = candidate;
       } else {
