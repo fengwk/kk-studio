@@ -179,8 +179,7 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
       releaseChildTransaction.countDown();
       executor.shutdownNow();
     }
-    agentService.deleteAgent(
-        ownerId, createdAgent.get().getName(), createdAgent.get().getVersion());
+    agentService.deleteAgent(ownerId, createdAgent.get().getId(), createdAgent.get().getVersion());
     modelService.deleteModel(ownerId, model.getName(), model.getVersion());
     providerService.deleteProvider(ownerId, provider.getName(), provider.getVersion());
   }
@@ -208,7 +207,7 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
                 await(start);
                 return agentService.updateAgent(
                     ownerId,
-                    createdAlpha.getName(),
+                    createdAlpha.getId(),
                     update(createdAlpha, List.of(createdOmega.getName())));
               });
       Future<AgentDTO> omegaUpdate =
@@ -218,7 +217,7 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
                 await(start);
                 return agentService.updateAgent(
                     ownerId,
-                    createdOmega.getName(),
+                    createdOmega.getId(),
                     update(createdOmega, List.of(createdAlpha.getName())));
               });
       assertTrue(ready.await(5, TimeUnit.SECONDS));
@@ -226,10 +225,10 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
 
       AgentDTO alpha = alphaUpdate.get(5, TimeUnit.SECONDS);
       AgentDTO omega = omegaUpdate.get(5, TimeUnit.SECONDS);
-      alpha = agentService.updateAgent(ownerId, alpha.getName(), update(alpha, List.of()));
-      omega = agentService.updateAgent(ownerId, omega.getName(), update(omega, List.of()));
-      agentService.deleteAgent(ownerId, alpha.getName(), alpha.getVersion());
-      agentService.deleteAgent(ownerId, omega.getName(), omega.getVersion());
+      alpha = agentService.updateAgent(ownerId, alpha.getId(), update(alpha, List.of()));
+      omega = agentService.updateAgent(ownerId, omega.getId(), update(omega, List.of()));
+      agentService.deleteAgent(ownerId, alpha.getId(), alpha.getVersion());
+      agentService.deleteAgent(ownerId, omega.getId(), omega.getVersion());
     } finally {
       start.countDown();
       executor.shutdownNow();

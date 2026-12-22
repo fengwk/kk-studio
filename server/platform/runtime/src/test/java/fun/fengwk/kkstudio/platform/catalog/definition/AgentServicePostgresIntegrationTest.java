@@ -118,7 +118,7 @@ class AgentServicePostgresIntegrationTest {
     update.setEnvironmentId(ownerEnvironment);
     update.setRuntime("claude");
     update.setDescription("updated description");
-    var edited = service.updateAgent(owner, "shared", update);
+    var edited = service.updateAgent(owner, mine.getId(), update);
 
     assertThat(edited.getName()).isEqualTo("shared");
     assertThat(edited.getDescription()).isEqualTo("updated description");
@@ -174,7 +174,8 @@ class AgentServicePostgresIntegrationTest {
     assertThat(frozen.effectiveParameters()).contains("\"subagents\":[]");
     assertThat(frozen.effectiveParameters()).doesNotContain("credential", "password");
 
-    tx.executeWithoutResult(status -> service.deleteAgent(owner, "shared", edited.getVersion()));
+    tx.executeWithoutResult(
+        status -> service.deleteAgent(owner, mine.getId(), edited.getVersion()));
     assertThat(service.sharedProjections(keys)).isEmpty();
     assertThrows(DomainException.class, () -> adapter.readDefault(edited.getId(), owner));
     assertThrows(
@@ -187,7 +188,7 @@ class AgentServicePostgresIntegrationTest {
         DomainException.class,
         () ->
             tx.executeWithoutResult(
-                status -> service.deleteAgent(owner, "shared", edited.getVersion())));
+                status -> service.deleteAgent(owner, mine.getId(), edited.getVersion())));
   }
 
   /** The pre-change Catalog explicitly rejected Local overrides before constructing a snapshot. */
@@ -276,7 +277,15 @@ class AgentServicePostgresIntegrationTest {
         .update();
 
     tx.executeWithoutResult(
-        status -> service.deleteAgent(owner, "reusable-agent", parent.getVersion()));
+        status ->
+            service.deleteAgent(
+                owner,
+                service.listAgents(owner).stream()
+                    .filter(a -> a.getName().equals("reusable-agent"))
+                    .findFirst()
+                    .orElseThrow()
+                    .getId(),
+                parent.getVersion()));
 
     assertThat(service.listAgents(owner))
         .extracting(AgentDTO::getName)
@@ -287,7 +296,7 @@ class AgentServicePostgresIntegrationTest {
     assertThat(deletedRow.defaultModelId()).isNull();
     // Outgoing subagent edge was cleared so child can now be deleted too.
     tx.executeWithoutResult(
-        status -> service.deleteAgent(owner, child.getName(), child.getVersion()));
+        status -> service.deleteAgent(owner, child.getId(), child.getVersion()));
     assertThat(repository.getById(owner, child.getId())).isNull();
     // Active name was released so a new Agent with the same name can be created immediately.
     var recreated = service.createAgent(owner, local("reusable-agent", "pi", null, List.of()));
@@ -320,7 +329,17 @@ class AgentServicePostgresIntegrationTest {
     update.setSkills(List.of());
     update.setDescription("updated description");
     update.setSubagentIds(List.of(retained.getId(), child.getId()));
-    var edited = tx.execute(status -> service.updateAgent(owner, "parent", update));
+    var edited =
+        tx.execute(
+            status ->
+                service.updateAgent(
+                    owner,
+                    service.listAgents(owner).stream()
+                        .filter(a -> a.getName().equals("parent"))
+                        .findFirst()
+                        .orElseThrow()
+                        .getId(),
+                    update));
 
     assertThat(edited.getDescription()).isEqualTo("updated description");
     assertThat(edited.getVersion()).isEqualTo(parent.getVersion() + 1);
@@ -330,7 +349,17 @@ class AgentServicePostgresIntegrationTest {
 
     update.setExpectedVersion(edited.getVersion());
     update.setSubagentIds(List.of(retained.getId(), added.getId()));
-    var result = tx.execute(status -> service.updateAgent(owner, "parent", update));
+    var result =
+        tx.execute(
+            status ->
+                service.updateAgent(
+                    owner,
+                    service.listAgents(owner).stream()
+                        .filter(a -> a.getName().equals("parent"))
+                        .findFirst()
+                        .orElseThrow()
+                        .getId(),
+                    update));
 
     assertThat(revokedDelegations).containsExactly(child.getId());
     assertThat(result.getSubagentIds()).containsExactlyInAnyOrder(retained.getId(), added.getId());
@@ -368,11 +397,37 @@ class AgentServicePostgresIntegrationTest {
             DomainException.class,
             () ->
                 tx.executeWithoutResult(
-                    status -> service.deleteAgent(owner, "target", target.getVersion())));
+                    status ->
+                        service.deleteAgent(
+                            owner,
+                            service.listAgents(owner).stream()
+                                .filter(a -> a.getName().equals("target"))
+                                .findFirst()
+                                .orElseThrow()
+                                .getId(),
+                            target.getVersion())));
     assertThat(conflict.code()).hasToString("IN_USE");
 
-    tx.executeWithoutResult(status -> service.deleteAgent(owner, "parent", parent.getVersion()));
-    tx.executeWithoutResult(status -> service.deleteAgent(owner, "target", target.getVersion()));
+    tx.executeWithoutResult(
+        status ->
+            service.deleteAgent(
+                owner,
+                service.listAgents(owner).stream()
+                    .filter(a -> a.getName().equals("parent"))
+                    .findFirst()
+                    .orElseThrow()
+                    .getId(),
+                parent.getVersion()));
+    tx.executeWithoutResult(
+        status ->
+            service.deleteAgent(
+                owner,
+                service.listAgents(owner).stream()
+                    .filter(a -> a.getName().equals("target"))
+                    .findFirst()
+                    .orElseThrow()
+                    .getId(),
+                target.getVersion()));
   }
 
   @Test
@@ -446,7 +501,15 @@ class AgentServicePostgresIntegrationTest {
     update.setEnvironmentId(ownerEnvironment);
     update.setRuntime("claude");
     update.setDescription("offline edit");
-    var offlineEdited = service.updateAgent(owner, "offline-env", update);
+    var offlineEdited =
+        service.updateAgent(
+            owner,
+            service.listAgents(owner).stream()
+                .filter(a -> a.getName().equals("offline-env"))
+                .findFirst()
+                .orElseThrow()
+                .getId(),
+            update);
     assertThat(offlineEdited.getDescription()).isEqualTo("offline edit");
     assertThat(offlineEdited.getEnvironmentId()).isEqualTo(ownerEnvironment);
 
@@ -457,7 +520,15 @@ class AgentServicePostgresIntegrationTest {
         .update();
     update.setExpectedVersion(offlineEdited.getVersion());
     update.setDescription("edit after environment removal");
-    var retained = service.updateAgent(owner, "offline-env", update);
+    var retained =
+        service.updateAgent(
+            owner,
+            service.listAgents(owner).stream()
+                .filter(a -> a.getName().equals("offline-env"))
+                .findFirst()
+                .orElseThrow()
+                .getId(),
+            update);
     assertThat(retained.getEnvironmentId()).isEqualTo(ownerEnvironment);
     assertThat(retained.getDescription()).isEqualTo("edit after environment removal");
     assertThat(
@@ -472,12 +543,29 @@ class AgentServicePostgresIntegrationTest {
     update.setEnvironmentId(otherOwnerEnvironment);
     assertThat(
             assertThrows(
-                    DomainException.class, () -> service.updateAgent(owner, "offline-env", update))
+                    DomainException.class,
+                    () ->
+                        service.updateAgent(
+                            owner,
+                            service.listAgents(owner).stream()
+                                .filter(a -> a.getName().equals("offline-env"))
+                                .findFirst()
+                                .orElseThrow()
+                                .getId(),
+                            update))
                 .code())
         .hasToString("VALIDATION");
     UUID reboundEnvironment = insertEnvironment(owner, "rebound-env");
     update.setEnvironmentId(reboundEnvironment);
-    var rebound = service.updateAgent(owner, "offline-env", update);
+    var rebound =
+        service.updateAgent(
+            owner,
+            service.listAgents(owner).stream()
+                .filter(a -> a.getName().equals("offline-env"))
+                .findFirst()
+                .orElseThrow()
+                .getId(),
+            update);
     assertThat(rebound.getEnvironmentId()).isEqualTo(reboundEnvironment);
   }
 

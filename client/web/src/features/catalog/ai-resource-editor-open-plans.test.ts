@@ -114,7 +114,7 @@ describe('ai-resource-editor-open-plans', () => {
 
   it('builds edit plan when the agent exists', () => {
     const agents = [agent('a1', 'MiniMax')]
-    const plan = editAgentEditorPlan(agents, 'a1')
+    const plan = editAgentEditorPlan(agents, agents[0].id)
     expect(plan).not.toBeNull()
     if (!plan) return
     expect(plan.kind).toBe('agent')
@@ -123,7 +123,7 @@ describe('ai-resource-editor-open-plans', () => {
 
   it('keeps an Agent edit plan identity when its Model is deleted or off-page', () => {
     const agents = [agent('a1', 'Deleted-Model')]
-    const plan = editAgentEditorPlan(agents, 'a1')
+    const plan = editAgentEditorPlan(agents, agents[0].id)
 
     expect(plan).not.toBeNull()
     if (!plan) return

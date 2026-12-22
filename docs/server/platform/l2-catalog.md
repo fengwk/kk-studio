@@ -45,7 +45,7 @@ erDiagram
 - **技能选择**：两个驱动均保存有序名称，不保存安装路径和版本。按名称精确匹配，优先选用工作目录的同名技能；缺失项不注入，也不从配置移除。内置 Agent 需启用 `read`；本地 Agent 需支持追加系统提示词。
 - **导入和导出**：配置文件使用 `environmentName` 表示 Local 绑定，先导入环境再按名称解析为 ID。不导出宿主机程序和技能文件。绑定环境被删除时，导出返回 `AGENT_ENVIRONMENT_UNAVAILABLE`，需先重新绑定。
 - **委派更新**：子代理按集合比较，仅插入新增的边、删除移除的边。集合不变时不写委派关系；只对移除的边发出 `AgentDelegationRemoved`。
-- **直接删除与外键软删降级**：删除接口（`DELETE /api/platform/agents/{name}?expectedVersion=`）按三步完成：
+- **直接删除与外键软删降级**：删除接口（`DELETE /api/platform/agents/{id}?expectedVersion=`）按三步完成：
   1. 若仍被其他活跃 Agent 引用为子代理，直接拒绝并返回 **`409 IN_USE`**；
   2. 在短事务内开启数据库 `SAVEPOINT` 尝试物理删除。若命中历史定时排期或会话的外键约束（`ON DELETE RESTRICT`），回滚保存点并自动降级为软删除：写入 `deleted_at`、清空 `default_model_id` 并删除其出向子代理边，绝不阻塞旧模型或原下属子代理的清理。
   3. 部分唯一索引（`where deleted_at is null`）立即释放同名名额，`AssetUnavailable(AGENT)` 的监听器在提交后清理共享、暂停排期并停止失权运行。

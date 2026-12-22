@@ -90,8 +90,8 @@ export function useCatalogPageController(scope: CatalogPageScope) {
       environments: resources.environments,
       deletePending: deletePending.agent,
       onCreate: editorActions.createAgent,
-      onEdit: (agent: AgentDTO) => editorActions.editAgent(agent.name),
-      onDelete: (agent: AgentDTO) => deleteResource.agent(agent.name, agent.version),
+      onEdit: (agent: AgentDTO) => editorActions.editAgent(agent.id),
+      onDelete: (agent: AgentDTO) => deleteResource.agent(agent.id, agent.version),
     },
     modelPanelProps: {
       models,

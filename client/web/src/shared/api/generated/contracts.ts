@@ -3231,8 +3231,8 @@ export interface ApiRoutes {
     path: { pluginId: string }
     response: void
   }
-  'DELETE /api/platform/agents/{name}': {
-    path: { name: string }
+  'DELETE /api/platform/agents/{id}': {
+    path: { id: string }
     query: { expectedVersion: string }
     response: void
   }
@@ -3373,6 +3373,10 @@ export interface ApiRoutes {
   }
   'GET /api/platform/agents': {
     response: AgentDTO[]
+  }
+  'GET /api/platform/agents/{id}': {
+    path: { id: string }
+    response: AgentDTO
   }
   'GET /api/platform/environment-summaries': {
     response: EnvironmentSummaryDTO[]
@@ -3783,8 +3787,8 @@ export interface ApiRoutes {
     body: PluginConfigurationUpdateRequestDTO
     response: PluginDTO
   }
-  'PUT /api/platform/agents/{name}': {
-    path: { name: string }
+  'PUT /api/platform/agents/{id}': {
+    path: { id: string }
     body: AgentUpdateDTO
     response: AgentDTO
   }

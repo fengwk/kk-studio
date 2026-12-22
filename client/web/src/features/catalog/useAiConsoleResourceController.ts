@@ -160,7 +160,7 @@ export function useAiConsoleResourceController(
         onConfirm: () => mutations.deleteAgent(name, expectedVersion),
       },
     } as const
-    deleteConfirmState.requestDelete({ ...actions[kind], name })
+    deleteConfirmState.requestDelete({ ...actions[kind], name: kind === 'agent' ? agents.find(a => a.id === name)?.name ?? name : name })
   }
 
   return {

@@ -196,7 +196,7 @@ public class ConfigSyncApplier {
                     return subagent.id();
                   })
               .toList());
-      agentService.updateAgent(ownerUserId, spec.name(), update);
+      agentService.updateAgent(ownerUserId, current.id(), update);
     }
   }
 

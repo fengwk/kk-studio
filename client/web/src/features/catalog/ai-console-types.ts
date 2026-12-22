@@ -130,6 +130,7 @@ export type ResourceModal =
   | {
       kind: 'agent'
       mode: 'edit'
+      id: string
       name: string
       expectedVersion: CatalogVersion
     }

@@ -107,7 +107,13 @@ class ConfigSyncAgentLockPostgresIntegrationTest extends PostgresSpringTestSuppo
                             writerLockedAgent.countDown();
                             await(allowWriterUpdate);
                             agentService.updateAgent(
-                                owner, SUBAGENT, updateSubagent(subagent, modelId));
+                                owner,
+                                agentService.listAgents(owner).stream()
+                                    .filter(a -> a.getName().equals(SUBAGENT))
+                                    .findFirst()
+                                    .orElseThrow()
+                                    .getId(),
+                                updateSubagent(subagent, modelId));
                           }));
       assertTrue(writerLockedAgent.await(10, TimeUnit.SECONDS));
 

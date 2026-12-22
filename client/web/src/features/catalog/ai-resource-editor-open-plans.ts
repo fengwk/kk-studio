@@ -76,9 +76,9 @@ export function createAgentEditorPlan(): Extract<ResourceEditorPlan, { kind: 'ag
 
 export function editAgentEditorPlan(
   agents: AgentDTO[],
-  agentName: string,
+  agentId: string,
 ): Extract<ResourceEditorPlan, { kind: 'agent' }> | null {
-  const agent = agents.find((item) => item.name === agentName)
+  const agent = agents.find((item) => item.id === agentId)
   if (!agent) {
     return null
   }
@@ -87,6 +87,7 @@ export function editAgentEditorPlan(
     modal: {
       kind: 'agent',
       mode: 'edit',
+      id: agent.id,
       name: agent.name,
       expectedVersion: agent.version,
     },

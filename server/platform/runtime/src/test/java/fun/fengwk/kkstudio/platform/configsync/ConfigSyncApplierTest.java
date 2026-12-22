@@ -157,8 +157,9 @@ class ConfigSyncApplierTest {
             List.of(leaf, root),
             List.of(new ConfigSyncPlan.PluginImport("portable.plugin", 3L, "{\"enabled\":true}")));
     UUID leafId = UUID.randomUUID();
+    UUID rootId = UUID.randomUUID();
     when(agents.getByName(ConfigSyncFixtures.OWNER_USER_ID, "root"))
-        .thenReturn(Agent.builder().version(7L).build());
+        .thenReturn(Agent.builder().id(rootId).version(7L).build());
     when(agents.getByName(ConfigSyncFixtures.OWNER_USER_ID, "leaf"))
         .thenReturn(Agent.builder().id(leafId).build());
 
@@ -194,7 +195,7 @@ class ConfigSyncApplierTest {
 
     ArgumentCaptor<AgentUpdateDTO> updateCaptor = ArgumentCaptor.forClass(AgentUpdateDTO.class);
     verify(agentService)
-        .updateAgent(eq(ConfigSyncFixtures.OWNER_USER_ID), eq("root"), updateCaptor.capture());
+        .updateAgent(eq(ConfigSyncFixtures.OWNER_USER_ID), eq(rootId), updateCaptor.capture());
     assertEquals(7L, updateCaptor.getValue().getExpectedVersion());
     assertEquals(List.of(leafId), updateCaptor.getValue().getSubagentIds());
     verify(pluginAgentDependencies)
@@ -299,7 +300,7 @@ class ConfigSyncApplierTest {
             applier.apply(
                 ConfigSyncFixtures.OWNER_USER_ID,
                 plan(List.of(), List.of(), List.of(), List.of(parent), List.of())));
-    verify(agentService, never()).updateAgent(any(), anyString(), any());
+    verify(agentService, never()).updateAgent(any(), any(), any());
   }
 
   // An empty plan still takes the lock but emits no catalog writes.

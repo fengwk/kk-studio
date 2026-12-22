@@ -101,12 +101,16 @@ public class AgentService {
     return toDto(repository.getById(owner, agent.id()));
   }
 
+  public AgentDTO getAgent(UUID owner, UUID id) {
+    return toDto(references.requireAgent(owner, id));
+  }
+
   @Transactional
-  public AgentDTO updateAgent(UUID owner, String name, AgentUpdateDTO dto) {
+  public AgentDTO updateAgent(UUID owner, UUID agentId, AgentUpdateDTO dto) {
     if (dto == null || dto.getExpectedVersion() == null) {
       throw DomainException.validation(RESOURCE, "expectedVersion is required");
     }
-    Agent current = references.requireAgent(owner, name);
+    Agent current = references.requireAgent(owner, agentId);
     ensureVersion(current, dto.getExpectedVersion());
     List<UUID> subagentIds = subagentIds(dto.getSubagentIds());
     UUID modelId = "builtin".equals(dto.getDriver()) ? dto.getDefaultModelId() : null;
@@ -142,8 +146,8 @@ public class AgentService {
   }
 
   @Transactional
-  public void deleteAgent(UUID owner, String name, long expectedVersion) {
-    Agent agent = repository.getByNameForUpdate(owner, name);
+  public void deleteAgent(UUID owner, UUID agentId, long expectedVersion) {
+    Agent agent = repository.getByIdForUpdate(owner, agentId);
     if (agent == null || agent.deleted()) {
       throw DomainException.notFound(RESOURCE);
     }
