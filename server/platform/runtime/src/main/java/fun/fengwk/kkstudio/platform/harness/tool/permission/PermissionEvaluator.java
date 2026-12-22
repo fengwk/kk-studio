@@ -6,6 +6,7 @@ import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionAction;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionRule;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.regex.Pattern;
@@ -81,11 +82,15 @@ public final class PermissionEvaluator {
   private PermissionAction evaluateBash(String command, ToolSettings settings, String toolName) {
     BashSurfaceAnalyzer.Analysis analysis = bashAnalyzer.analyze(command);
     if (!analysis.supported() || bashAnalyzer.requiresApproval(command)) {
+      List<String> candidates = new ArrayList<>(bashAnalyzer.buildCandidates(command));
+      for (String segment : analysis.segments()) {
+        candidates.addAll(bashAnalyzer.buildCandidates(segment));
+      }
       for (List<PermissionRule> rules :
           List.of(settings.globalRules(), settings.rulesFor(toolName))) {
         for (PermissionRule rule : rules) {
           if (rule.action() == PermissionAction.DENY
-              && bashAnalyzer.buildCandidates(command).stream()
+              && candidates.stream()
                   .anyMatch(candidate -> wildcardMatches(rule.pattern(), candidate))) {
             return PermissionAction.DENY;
           }
@@ -153,8 +158,8 @@ public final class PermissionEvaluator {
   }
 
   private boolean wildcardMatches(String pattern, String candidate) {
-    String normalizedPattern = display(pattern.trim());
-    String normalizedCandidate = display(candidate.trim());
+    String normalizedPattern = pattern.trim();
+    String normalizedCandidate = candidate.trim();
     StringBuilder regex = new StringBuilder("^");
     for (int i = 0; i < normalizedPattern.length(); i++) {
       char ch = normalizedPattern.charAt(i);
@@ -168,10 +173,6 @@ public final class PermissionEvaluator {
     }
     regex.append('$');
     return Pattern.compile(regex.toString()).matcher(normalizedCandidate).matches();
-  }
-
-  private static String display(String value) {
-    return value.replace('\\', '/');
   }
 
   /** 单次调用绝对 {@code path} 的 filesystem-root 匹配坐标与 raw path 末尾分隔符表达的 directory hint。 */

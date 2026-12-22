@@ -21,6 +21,15 @@ final class BashExecutableToken {
     return detects(token, '<', true) || detects(token, '>', true);
   }
 
+  static boolean hasDynamicSyntax(String token) {
+    return detects(token, '$', false)
+        || detects(token, '(', true)
+        || detects(token, ')', true)
+        || detects(token, '{', true)
+        || detects(token, '}', true)
+        || token.startsWith("[[");
+  }
+
   /**
    * 判断 token 是否在指定引号状态下出现 {@code target}。
    *

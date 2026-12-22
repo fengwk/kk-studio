@@ -106,18 +106,32 @@ class PermissionEvaluatorTest {
             "eval 'git status'",
             "$CMD status",
             "if true; then git status; fi",
-            "git status <<EOF\ndata\nEOF")) {
+            "git status <<EOF\ndata\nEOF",
+            "git status $((1+1))",
+            "[[ x == x ]]",
+            "git status ${X:-$(id)}",
+            "git status\\\n --short")) {
       ToolSettings allow =
           settings(Map.of(SHELL, List.of(new PermissionRule("*", PermissionAction.ALLOW))));
       assertEquals(
           PermissionAction.ASK,
-          evaluate(SHELL, "{\"command\":\"" + command.replace("\n", "\\n") + "\"}", allow),
+          evaluate(
+              SHELL,
+              "{\"command\":\""
+                  + command.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
+                  + "\"}",
+              allow),
           command);
       ToolSettings deny =
           settings(Map.of(SHELL, List.of(new PermissionRule("*", PermissionAction.DENY))));
       assertEquals(
           PermissionAction.DENY,
-          evaluate(SHELL, "{\"command\":\"" + command.replace("\n", "\\n") + "\"}", deny),
+          evaluate(
+              SHELL,
+              "{\"command\":\""
+                  + command.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
+                  + "\"}",
+              deny),
           command);
     }
   }

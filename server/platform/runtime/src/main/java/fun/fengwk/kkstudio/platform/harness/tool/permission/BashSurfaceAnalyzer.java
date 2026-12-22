@@ -64,11 +64,21 @@ public final class BashSurfaceAnalyzer {
 
   /** 额外执行面只能收紧权限，不得由命令通配符自动授权。 */
   boolean requiresApproval(String command) {
-    if (command.indexOf('\r') >= 0 || command.contains("\\\n")) {
+    if (command.indexOf('\r') >= 0
+        || command.contains("\\\n")
+        || command
+            .chars()
+            .anyMatch(
+                ch ->
+                    (Character.isWhitespace(ch) || Character.isSpaceChar(ch))
+                        && ch != ' '
+                        && ch != '\t'
+                        && ch != '\n')) {
       return true;
     }
     for (String token : BashTokenizer.tokenize(command)) {
-      if (BashExecutableToken.hasRedirection(token)) {
+      if (BashExecutableToken.hasRedirection(token)
+          || BashExecutableToken.hasDynamicSyntax(token)) {
         return true;
       }
     }
@@ -86,6 +96,12 @@ public final class BashSurfaceAnalyzer {
             "fc",
             "let",
             "local",
+            "nocorrect",
+            "noglob",
+            "-",
+            "foreach",
+            "repeat",
+            "always",
             "readonly",
             "shopt",
             "trap",
