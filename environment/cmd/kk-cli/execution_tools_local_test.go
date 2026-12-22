@@ -59,7 +59,7 @@ cd %q
 %q mcp call workspace.large > %q
 touch %q
 while [ ! -f %q ]; do sleep 0.02; done
-printf '{"type":"turn_ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed"}}\n' "$stream_epoch"
+printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed"}}\n' "$stream_epoch"
 `, differentCWD, cli, outputFile, calledFile, releaseFile)
 	if err := os.WriteFile(bridge, []byte(bridgeScript), 0700); err != nil {
 		t.Fatal(err)
