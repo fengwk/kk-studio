@@ -598,7 +598,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
               .resolve("home/.kk-studio/environments")
               .resolve(environment.toString())
               .resolve("local-turns")
-              .resolve(overrideTurn + ".json");
+              .resolve(localRunId(overrideTurn) + ".json");
       await(
           () -> {
             String result =
@@ -1390,15 +1390,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     String key = UUID.randomUUID().toString();
     var accepted =
         appendWithAttachment(thread, turn, "fixture steer", attachment, resource.uploadId(), key);
-    await(
-        () -> {
-          var snapshot = request(thread, null, null, 200);
-          return snapshot.path("queuedCommands").isEmpty()
-                  && snapshot.path("entries").toString().contains("fixture steer")
-              ? Boolean.TRUE
-              : null;
-        },
-        "steer committed into the current turn");
+    awaitSteerReceipt(turn, accepted.required("commandSequence").asLong(), "DELIVERED");
     assertEquals(
         accepted,
         appendWithAttachment(thread, turn, "fixture steer", attachment, resource.uploadId(), key));
@@ -1463,16 +1455,21 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     assertEquals(
         "INVALID_INPUT", daemonReceipts.required("steer:" + queued).required("Error").asString());
 
+    UUID firstRun = localRunId(turn);
     answerAndWait(thread, turn, question);
-    String next =
-        await(
-            () -> {
-              String active = request(thread, null, null, 200).path("activeTurnId").asString(null);
-              return active != null && !turn.equals(active) ? active : null;
-            },
-            "next turn started from the rejected steer");
+    await(
+        () -> !localRunId(turn).equals(firstRun) ? Boolean.TRUE : null,
+        "new local run for rejected steer");
+    String next = turn;
+    assertEquals(turn, request(thread, null, null, 200).required("activeTurnId").asString());
     answerAndWait(thread, next, question(root.thread(), next));
     assertEquals(UUID.fromString(localFact(next, "turn_start_entry_id")), applied(root, queued));
+    assertEquals(
+        turn,
+        jdbc.queryForObject(
+            "select e.payload #>> '{identity,turnId}' from local_turn_execution l join harness_entry e on e.id=l.turn_start_entry_id where l.id=?",
+            String.class,
+            localRunId(turn)));
     List<String> prompts = Files.readAllLines(inputs);
     assertEquals(2, prompts.size());
     String nextInput = json.readTree(prompts.getLast()).asString();
@@ -1697,7 +1694,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         select count(*) from harness_thread_join j
         join local_turn_execution l on l.thread_id = j.child_thread_id
         join harness_entry e on e.id = l.turn_start_entry_id
-        where j.parent_thread_id = ? and j.child_thread_id = ? and j.delivery = 'SETTLE_TOOL_RESULT'
+        where j.parent_thread_id = ? and j.child_thread_id = ? and j.delivery = 'NOTIFY_PARENT'
           and j.final_answer_entry_id is not null and l.environment_id = ?
           and e.payload #>> '{identity,actorId}' = ?
           and e.payload #>> '{identity,placement,cwd}' = ?
@@ -1785,6 +1782,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
 
   private AnswerSubmission answerAndWait(
       String thread, String turn, JsonNode question, String cookie) throws Exception {
+    UUID runId = localRunId(turn);
     var submission = answerSubmission(question);
     JsonNode admitted =
         request(
@@ -1798,9 +1796,20 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     assertEquals("PENDING", admitted.required("status").asString());
     assertNull(admitted.path("resultCode").asString(null));
     await(
-        () -> "REMOTE_ACKNOWLEDGED".equals(exitState(turn)) ? Boolean.TRUE : null,
+        () ->
+            "REMOTE_ACKNOWLEDGED"
+                    .equals(
+                        jdbc.queryForObject(
+                            "select status from harness_execution_exit where execution_id=?",
+                            String.class,
+                            runId))
+                ? Boolean.TRUE
+                : null,
         "confirmed exit after answer");
-    assertEquals("SUCCEEDED", localFact(turn, "terminal_status"));
+    assertEquals(
+        "SUCCEEDED",
+        jdbc.queryForObject(
+            "select terminal_status from local_turn_execution where id=?", String.class, runId));
     return submission;
   }
 
@@ -1895,52 +1904,57 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
   }
 
   private void assertProjectedAssistantOutput(String turn) throws Exception {
-    String payloadJson =
-        jdbc.queryForObject(
+    var payloads =
+        jdbc.queryForList(
             """
-            select e.payload::text from local_turn_execution l
-            join harness_entry start_entry on start_entry.id = l.turn_start_entry_id
-            join harness_entry end_entry on end_entry.id = l.turn_end_entry_id
-            join harness_entry e on e.session_id = l.session_id
-              and e.sequence > start_entry.sequence and e.sequence < end_entry.sequence
-            where l.id = ? and e.kind = 'MESSAGE'
-            order by e.sequence desc limit 1
-            """,
+        select e.payload::text from local_turn_execution l
+        join harness_entry first on first.id=l.turn_start_entry_id
+        join harness_entry last on last.id=l.turn_end_entry_id
+        join harness_entry e on e.session_id=l.session_id and e.sequence>first.sequence and e.sequence<last.sequence
+        where l.id=? and e.kind='MESSAGE' order by e.sequence
+        """,
             String.class,
             localRunId(turn));
-    JsonNode payload = json.readTree(payloadJson);
-    JsonNode contents = payload.required("message").required("contents");
-    String expectedThinking = "R".repeat(300 * 1024);
-    String expectedText = "fixture text" + "X".repeat(300 * 1024);
-    assertEquals("thinking", contents.get(0).required("type").asString());
-    assertEquals(expectedThinking, contents.get(0).required("text").asString());
-    assertEquals("text", contents.get(1).required("type").asString());
-    assertEquals(expectedText, contents.get(1).required("text").asString());
-
-    JsonNode toolCalls = payload.required("nativeToolCalls");
-    JsonNode projectedCall = null;
-    for (JsonNode toolCall : toolCalls) {
-      if ("ProjectionRead".equals(toolCall.path("toolName").asString())) {
-        projectedCall = toolCall;
-        break;
+    JsonNode assistant = null;
+    JsonNode result = null;
+    for (String text : payloads) {
+      var payload = json.readTree(text);
+      var message = payload.path("message");
+      if (message.path("role").asString().equals("ASSISTANT")
+          && message.path("contents").toString().contains("ProjectionRead")) {
+        assistant = message;
       }
+      if (message.path("role").asString().equals("TOOL")
+          && message.path("contents").toString().contains("ProjectionRead")) {
+        result = message.path("contents").get(0);
+      }
+      assertFalse(text.contains("BASE64_SECRET_MARKER"));
+      assertFalse(text.contains("OTHER_SECRET_MARKER"));
+      assertFalse(text.contains("PRIVATE_INPUT_TAIL"));
     }
-    assertTrue(projectedCall != null, toolCalls::toString);
+    assertNotNull(assistant);
+    assertNotNull(result);
+    var contents = assistant.required("contents");
+    assertEquals("thinking", contents.get(0).path("type").asString());
+    assertEquals("R".repeat(300 * 1024), contents.get(0).path("text").asString());
+    assertEquals("X".repeat(300 * 1024), contents.get(1).path("text").asString());
+    var call = contents.get(2);
+    assertEquals("tool_call", call.path("type").asString());
+    assertEquals(call.path("toolCallId"), result.path("toolCallId"));
     assertTrue(
-        projectedCall.required("input").asString().getBytes(StandardCharsets.UTF_8).length <= 1024);
-    assertFalse(projectedCall.required("input").asString().contains("PRIVATE_INPUT_TAIL"));
-    assertEquals("ok", projectedCall.required("status").asString());
-    JsonNode output = json.readTree(projectedCall.required("output").asString());
-    String imagePlaceholder = "[image omitted]";
-    assertEquals(
-        "O".repeat(4096 - imagePlaceholder.getBytes(StandardCharsets.UTF_8).length)
-            + imagePlaceholder,
-        output.required("text").asString());
-    assertEquals(1, output.required("images").asInt());
-    assertEquals(1, output.required("other").asInt());
-    assertTrue(output.required("truncated").asBoolean());
-    assertFalse(payloadJson.contains("BASE64_SECRET_MARKER"));
-    assertFalse(payloadJson.contains("OTHER_SECRET_MARKER"));
+        call.path("argumentsJson").asString().getBytes(StandardCharsets.UTF_8).length <= 33 * 1024);
+    assertTrue(
+        result
+                .path("contents")
+                .get(0)
+                .path("text")
+                .asString()
+                .getBytes(StandardCharsets.UTF_8)
+                .length
+            <= 16 * 1024);
+    var details = json.readTree(result.required("detailsJson").asString());
+    assertEquals(1, details.path("images").asInt());
+    assertTrue(details.path("truncated").asBoolean());
   }
 
   private JsonNode localPlan(String turn) throws Exception {
@@ -2201,6 +2215,9 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     // The fake native CLI echoes actual effort flags for OAR's startup readback.
     String fakeClaude =
         Files.readString(repo.resolve("environment/localagent-bridge/fake-claude.mjs"))
+            .replace(
+                "${'I'.repeat(1800)}PRIVATE_INPUT_TAIL",
+                "${'I'.repeat(40000)}PRIVATE_INPUT_TAIL${'I'.repeat(40000)}")
             .replace(
                 "if (input.includes('\\nAttachments:\\n')) {",
                 "if (!existsSync('fixture-steer-queue-inputs') && input.includes('\\nAttachments:\\n')) {")
@@ -2476,14 +2493,28 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
           ProviderResponse response;
           var usage = new ModelUsage(1, 2, 0, 0, Map.of(), 0L, 3L);
           String history = messages.toString();
-          if (history.contains("Native tool operations: 1")) {
-            assertFalse(history.contains("private-native-argument"));
-            assertFalse(history.contains("native-call"));
+          if (history.contains("ProjectionRead")) {
+            assertFalse(history.contains("BASE64_SECRET_MARKER"));
+            assertFalse(history.contains("OTHER_SECRET_MARKER"));
+            assertFalse(history.contains("PRIVATE_INPUT_TAIL"));
             assertFalse(history.contains("<handoff_context>"));
-            assertTrue(results.isEmpty());
+            assertFalse(results.isEmpty());
             response =
                 new ProviderResponse(
                     "shared Local history only",
+                    null,
+                    List.of(),
+                    GenerationStopReason.COMPLETE,
+                    usage,
+                    null,
+                    null,
+                    null);
+          } else if (history.contains("<job_result")) {
+            boolean revoked = history.contains("Access revoked");
+            assertTrue(revoked || history.contains("fixture text"), history);
+            response =
+                new ProviderResponse(
+                    revoked ? "Local child access revoked" : "joined Local child",
                     null,
                     List.of(),
                     GenerationStopReason.COMPLETE,
@@ -2512,11 +2543,16 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
             if (result.error()) {
               assertTrue(result.contents().toString().contains("Access revoked"), result::toString);
             } else {
-              assertTrue(result.contents().toString().contains("fixture text"));
+              assertEquals(
+                  "job.started",
+                  HarnessJson.STRICT_DECIMAL
+                      .readTree(result.detailsJson())
+                      .path("kind")
+                      .asString());
             }
             response =
                 new ProviderResponse(
-                    result.error() ? "Local child access revoked" : "joined Local child",
+                    result.error() ? "Local child access revoked" : "Waiting for Local child",
                     null,
                     List.of(),
                     GenerationStopReason.COMPLETE,

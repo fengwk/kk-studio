@@ -122,6 +122,7 @@ public final class LocalHistoryWriter {
                             ThreadJoinCompletionRenderer.render(receipt.receipt())))),
                 receipt.receipt()));
       } else if (action instanceof LocalStepAction.WriteCompaction compact) {
+        writer.compacted = true;
         var f = compact.frame();
         writer.add(
             new NativeCompactionPayload(
@@ -147,9 +148,11 @@ public final class LocalHistoryWriter {
           } else {
             if (kind.equals("completed")) {
               if (compact) {
-                writer.add(
-                    new NativeCompactionPayload(
-                        "manual", null, null, null, null, null, null, null));
+                if (!writer.compacted) {
+                  writer.add(
+                      new NativeCompactionPayload(
+                          "manual", null, null, null, null, null, null, null));
+                }
               } else {
                 writer.add(
                     new MessagePayload(
@@ -219,6 +222,7 @@ public final class LocalHistoryWriter {
     UUID start;
     UUID lastEnd;
     String status;
+    boolean compacted;
 
     Batch(HarnessStore.Transaction tx, LocalTurnStore.Turn run, ThreadState thread) {
       this.run = run;
@@ -228,6 +232,14 @@ public final class LocalHistoryWriter {
       head = thread.headEntryId();
       var open = tx.entries().loadCurrent(head).openTurnStartEntry();
       start = open == null ? null : open.id();
+      if (open != null && first.reason() == TurnStartReason.COMPACTION) {
+        var path = tx.entries().loadPath(head).entries();
+        boolean current = false;
+        for (var entry : path) {
+          current |= entry.id().equals(open.id());
+          compacted |= current && entry.payload() instanceof NativeCompactionPayload;
+        }
+      }
       lastEnd = run.lastStepEntryId();
     }
 
