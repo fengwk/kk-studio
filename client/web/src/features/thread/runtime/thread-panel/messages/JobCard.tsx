@@ -57,7 +57,7 @@ export function JobCard({ job, call, identity }: { job: JobCardView; call?: Tool
     <span className="thread-job-announcement" aria-live="polite">{announcement}</span>
     <ThreadDisclosure expanded={expanded} onExpandedChange={setExpanded} tone={failed ? 'error' : 'neutral'}
       hasDetails={Boolean(job.report || call?.arguments)} label={`${agent} · ${job.title} · ${status}`}
-      header={<span className="thread-job-header"><Icon size={14} aria-label={status} /><strong>{agent}</strong><span className="thread-job-title" title={job.title}>{job.title}</span><JobElapsed startedAt={job.startedAt} endedAt={job.endedAt} active={active} /></span>}
+      header={<span className="thread-job-header"><Icon size={14} aria-label={status} /><strong>{agent}</strong>{command === undefined && job.kind === 'SHELL' ? null : <span className="thread-job-title" title={job.title}>{job.title}</span>}<JobElapsed startedAt={job.startedAt} endedAt={job.endedAt} active={active} /></span>}
       actions={<>
         {job.childThreadId ? <ThreadInspectionButton threadId={job.childThreadId}>{t('ai.runtime.notification.entry.viewSubagentExecution')}</ThreadInspectionButton> : null}
         {job.stoppable && active ? <button type="button" disabled={pending || job.status === 'STOPPING' || !runtime.turnId || !runtime.threadId || !runtime.onCancelJob} onClick={() => void stop()}>{pending || job.status === 'STOPPING' ? t('ai.runtime.job.status.STOPPING') : t('ai.runtime.job.stop')}</button> : null}

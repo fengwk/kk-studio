@@ -21,5 +21,7 @@ it('counts and renders only unanchored jobs in a mixed history window', () => {
   expect(screen.getByText('后台任务（1）')).toBeInTheDocument()
   expect(screen.queryByTitle('$ Build · Build · 运行中')).not.toBeInTheDocument()
   fireEvent.click(screen.getByText('后台任务（1）'))
-  expect(screen.getByTitle('Missing')).toBeVisible()
+  // 没有派发命令可用时标题即命令位，不重复显示。
+  expect(screen.getByText('$ Missing')).toBeVisible()
+  expect(screen.getAllByText(/Missing/)).toHaveLength(1)
 })
