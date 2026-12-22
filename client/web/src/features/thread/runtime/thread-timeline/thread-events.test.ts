@@ -394,7 +394,7 @@ describe('buildThreadEventTimeline', () => {
       entry('user-1', 'MESSAGE', messagePayload('USER', [{ type: 'text', text: 'a' }])),
       {
         ...entry('assistant-1', 'MESSAGE', messagePayload('ASSISTANT', [{ type: 'text', text: 'r' }], usage)),
-        usageCost: { currency: 'USD', amount: '0.001250000000' },
+        usageCost: { currency: 'USD', amount: '0.001250000000', estimated: false },
       },
       entry('end-1', 'TURN_END', { outcome: 'COMPLETED' }),
     ]
@@ -420,7 +420,7 @@ describe('buildThreadEventTimeline', () => {
       entry('turn-1', 'TURN_START', { reason: 'USER_MESSAGE' }),
       {
         ...entry('assistant-1', 'MESSAGE', messagePayload('ASSISTANT', [{ type: 'text', text: '1' }], knownUsage)),
-        usageCost: { currency: 'USD', amount: '0.05' },
+        usageCost: { currency: 'USD', amount: '0.05', estimated: false },
       },
       entry('assistant-2', 'MESSAGE', messagePayload('ASSISTANT', [{ type: 'text', text: '2' }], missingUsage)),
       entry('end-1', 'TURN_END', { outcome: 'COMPLETED' }),
@@ -438,7 +438,7 @@ describe('buildThreadEventTimeline', () => {
       entry('assistant-1', 'MESSAGE', messagePayload('ASSISTANT', [{ type: 'text', text: '1' }], missingUsage)),
       {
         ...entry('assistant-2', 'MESSAGE', messagePayload('ASSISTANT', [{ type: 'text', text: '2' }], knownUsage)),
-        usageCost: { currency: 'USD', amount: '0.05' },
+        usageCost: { currency: 'USD', amount: '0.05', estimated: false },
       },
       entry('end-1', 'TURN_END', { outcome: 'COMPLETED' }),
     ]
@@ -459,7 +459,7 @@ describe('buildThreadEventTimeline', () => {
       entry('turn-1', 'TURN_START', { reason: 'USER_MESSAGE' }),
       {
         ...entry('assistant-1', 'MESSAGE', messagePayload('ASSISTANT', [{ type: 'text', text: 'model' }], knownUsage)),
-        usageCost: { currency: 'USD', amount: '0.008' },
+        usageCost: { currency: 'USD', amount: '0.008', estimated: false },
       },
       // 人工 ASSISTANT：无 assistantMetadata
       entry('assistant-manual', 'MESSAGE', messagePayload('ASSISTANT', [{ type: 'text', text: 'manual' }])),

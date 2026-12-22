@@ -5,7 +5,7 @@ import { MessageList } from '../thread-panel/messages/MessageList'
 import { buildThreadTimeline } from './thread-timeline-builder'
 import { parseNativeToolDetails } from './native-tool'
 
-const details = { kind: 'native.tool', action: { kind: 'read_file', target: '/repo/a', paths: ['a'], command: 'cat a', description: 'read' }, exitCode: 0, fileChanges: [{ path: 'a', status: 'modified' }], truncated: true, bytes: 100, images: [] }
+const details = { kind: 'native.tool', action: { kind: 'read_file', target: '/repo/a', paths: ['a'], command: 'cat a', description: 'read' }, exitCode: 0, fileChanges: [{ path: 'a', status: 'modified' }], truncated: true, bytes: 100, images: 2 }
 const tool = { toolCallId: 'call', toolName: 'Read', rendererKey: 'native', argumentsJson: '{}', status: null, resultText: null, detailsJson: JSON.stringify(details) }
 const output: HarnessActiveAssistantOutputDTO = { generationId: 'gen', turnStartEntryId: 'turn', requestHeadEntryId: 'head', status: 'RUNNING', attempt: 1, sequence: '0', contents: [{ type: 'tool', tool }], error: null, resultEntryId: null, createdAt: 1, updatedAt: 2 }
 function entry(entryId: string, entryType: HarnessSessionEntryDTO['entryType'], payload: unknown): HarnessSessionEntryDTO {
@@ -15,7 +15,7 @@ const entries = [entry('turn', 'TURN_START', {}), entry('assistant', 'MESSAGE', 
 
 describe('native tool projection', () => {
   it('parses known fields without retaining invalid optional fields', () => {
-    const expected = { action: details.action, exitCode: 0, fileChanges: details.fileChanges, truncated: true, bytes: 100, images: [] }
+    const expected = { action: details.action, exitCode: 0, fileChanges: details.fileChanges, truncated: true, bytes: 100, images: 2 }
     expect(parseNativeToolDetails(details)).toEqual(expected)
   })
   it('discards invalid fields and normalizes unknown actions', () => {

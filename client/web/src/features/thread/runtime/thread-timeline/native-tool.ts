@@ -7,7 +7,7 @@ export interface NativeToolDetails {
   fileChanges?: { path: string; status: string }[]
   truncated?: boolean
   bytes?: number
-  images?: unknown[]
+  images?: number
 }
 
 export function parseNativeToolDetails(details: unknown): NativeToolDetails | null {
@@ -27,7 +27,7 @@ export function parseNativeToolDetails(details: unknown): NativeToolDetails | nu
   if (Number.isSafeInteger(details.exitCode)) result.exitCode = details.exitCode as number
   if (Number.isSafeInteger(details.bytes) && Number(details.bytes) >= 0) result.bytes = details.bytes as number
   if (typeof details.truncated === 'boolean') result.truncated = details.truncated
-  if (Array.isArray(details.images)) result.images = details.images
+  if (Number.isSafeInteger(details.images) && Number(details.images) >= 0) result.images = details.images as number
   if (Array.isArray(details.fileChanges) && details.fileChanges.every((file) =>
     isRecord(file) && typeof file.path === 'string' && typeof file.status === 'string')) {
     result.fileChanges = details.fileChanges as NativeToolDetails['fileChanges']

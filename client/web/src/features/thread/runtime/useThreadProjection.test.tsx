@@ -14,6 +14,7 @@ const ROOT_THREAD_ID = 'root-thread-001'
 
 function createSnapshot(queuedCommands: HarnessThreadSnapshotDTO['queuedCommands'] = []): HarnessThreadSnapshotDTO {
   return {
+    jobs: [],
     version: '1',
     thread: {
       threadId: THREAD_ID,

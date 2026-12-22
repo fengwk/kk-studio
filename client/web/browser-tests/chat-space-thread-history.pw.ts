@@ -39,6 +39,7 @@ function snapshot(
   branchSettings: HarnessBranchSettingsDTO = BRANCH_SETTINGS,
 ): HarnessThreadSnapshotDTO {
   return {
+    jobs: [],
     version: '1',
     activeTurnId: null,
     currentActorId: null,

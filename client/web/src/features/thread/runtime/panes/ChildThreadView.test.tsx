@@ -29,6 +29,7 @@ vi.mock('@/shared/api/harness-service', () => ({
 
 function mockChildSnapshot(overrides: Partial<HarnessThreadSnapshotDTO> = {}): HarnessThreadSnapshotDTO {
   return {
+    jobs: [],
     version: '1',
     thread: {
       threadId: CHILD_THREAD_ID,
