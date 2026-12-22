@@ -66,20 +66,24 @@ public class HarnessPlacementQuery {
   }
 
   /** Latest closed turn owned by each named Thread and attributable to this Actor. */
-  public Map<UUID, TurnEndOutcome> latestOwnedTurnOutcomes(
+  public record OwnedExecution(
+      UUID turnId, UUID endEntryId, TurnEndOutcome outcome, Instant endedAt) {}
+
+  public Map<UUID, OwnedExecution> latestOwnedTurnOutcomes(
       UUID actorId, Collection<UUID> threadIds) {
     if (threadIds.isEmpty()) {
       return Map.of();
     }
     return jdbc.sql(
             """
-        select t.id, latest.outcome
+        select t.id, latest.*
         from harness_thread t
         cross join lateral (
-          select e.payload ->> 'outcome' as outcome
+          select s.payload #>> '{identity,turnId}' as turn_id, e.id as end_entry_id,
+            e.payload ->> 'outcome' as outcome, e.created_at as ended_at
           from harness_entry s
           join lateral (
-            select payload from harness_entry
+            select id, payload, created_at from harness_entry
             where kind = 'TURN_END' and payload #>> '{turnStartEntryId}' = cast(s.id as text)
               and session_id = s.session_id
             limit 1
@@ -96,11 +100,15 @@ public class HarnessPlacementQuery {
         .param("ids", threadIds)
         .query(
             rs -> {
-              Map<UUID, TurnEndOutcome> outcomes = new HashMap<>();
+              Map<UUID, OwnedExecution> outcomes = new HashMap<>();
               while (rs.next()) {
                 outcomes.put(
                     rs.getObject("id", UUID.class),
-                    TurnEndOutcome.valueOf(rs.getString("outcome")));
+                    new OwnedExecution(
+                        UUID.fromString(rs.getString("turn_id")),
+                        rs.getObject("end_entry_id", UUID.class),
+                        TurnEndOutcome.valueOf(rs.getString("outcome")),
+                        rs.getTimestamp("ended_at").toInstant()));
               }
               return Map.copyOf(outcomes);
             });

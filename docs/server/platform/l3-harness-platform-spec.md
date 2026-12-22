@@ -75,6 +75,12 @@
 | **资源访问** | `GET /sessions/{sessionId}/resources/{resourceId}`、`POST /sessions/{sessionId}/blobs/{blobId}/download-url`、`POST /sessions/{sessionId}/blobs/{blobId}/preview-url` | 校验会话持有并读取受管资源或签发短期下载/预览地址 |
 | **Builtin 调试** | `POST /builtin/threads/{threadId}/model-request-debug`、`GET /builtin/sessions/{sessionId}/entries/{entryId}/provider-request`、`POST /builtin/threads/{threadId}/stream-catchup` | 预演模型请求物化、查看历史请求快照、主动触发检查点追帧 |
 
+### 当前用户最近执行事实
+
+`GET /api/harness/actor-threads` 按当前登录 actor 返回最近 50 个执行根，并按空间可见性过滤。`status` 保持现有 RUNNING / COMPLETED / FAILED 投影。`lastExecution` 必出现但可为 null：只有线程 runtimeStatus 为 IDLE，且存在该 actor 自己在此线程拥有的已关闭步骤时才有值。WAITING、EXIT_PENDING、RUNNING 时均为 null。
+
+`lastExecution` 包含 `turnId`（TURN_START 的 identity.turnId）、`endEntryId`（TURN_END ID）、`outcome`（COMPLETED / FAILED / STOPPED / CANCELLED）与 `endedAt`（TURN_END 的 created_at，JSON 为 epoch 毫秒）。批量查询按自有 TURN_START 的 sequence 倒序选取最近已关闭步骤；不采用其他成员或继承历史的结果。未关闭步骤不替换已关闭事实，同一 turnId 的后续步骤可以产生新的 endEntryId。失败原因不下发，避免把敏感错误内容带入系统通知。
+
 ## 测试入口
 
 定向单测与 PostgreSQL 集成测试位于 [`server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform`](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform) 下的 `harness` 与 `orchestration` 子包。
