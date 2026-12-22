@@ -387,7 +387,7 @@ final class StopTurnWrites {
   }
 
   /** 把 Thread 置为 STOPPED 并推进 head；输入水位、nextCommandSequence 不变，version 严格 +1。 */
-  private static ThreadState advanceStopped(ThreadState thread, UUID headEntryId, Instant now) {
+  static ThreadState advanceStopped(ThreadState thread, UUID headEntryId, Instant now) {
     return advanceStopped(thread, headEntryId, thread.inputThroughSequence(), now);
   }
 
