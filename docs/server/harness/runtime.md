@@ -131,3 +131,5 @@ Builtin 摘要压缩让后续模型请求读取摘要和保留段，原历史仍
 ### 助手步骤元数据
 
 云端助手响应必须报告 `usage`；本地响应带 `nativeStep` 时允许 `usage=null`，表示没有原生用量事实，不折算为零，也不参与缓存复用推断或上下文压力判断。`nativeStep` 保存 runtime，以及可空的模型、思考强度、上下文 token 数、窗口与原生费用；金额和币种同时存在或同时缺省，金额以十进制字符串编码。
+
+费用读取按执行 Driver 区分：本地步骤直接投影 `nativeStep.costAmount/costCurrency`，标记 `estimated=true`，缺失时不返回费用；云端按实际用量与当前目录价计算，标记 `estimated=false`。本地费用读取不访问模型目录。
