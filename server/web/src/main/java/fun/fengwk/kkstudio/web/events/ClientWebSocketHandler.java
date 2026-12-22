@@ -659,7 +659,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     private record ActiveSubscription(Subscription handle) {}
 
     /**
-     * 单帧超限的 Thread 溢出簿记：记录本连接本订阅已按 {@code snapshot-ref} 逻辑交付的版本，同版本不再重复提示，正常快照 或 unsubscribe 清除。只在
+     * 单帧超限的 Thread 溢出簿记：记录本连接本订阅已按 {@code snapshot-ref} 逻辑交付的版本，同版本不重复提示，正常快照 或 unsubscribe 清除。只在
      * closeLock 内读写。
      */
     private final Map<ResourceKey, Long> overflowedSnapshotVersions = new HashMap<>();
@@ -1220,7 +1220,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         return false;
       }
       if (isOversizedSnapshotFrame(delivered)) {
-        // 正常快照已交付：该资源不再处于溢出提示状态。
+        // 正常快照已交付：该资源不处于溢出提示状态。
         overflowedSnapshotVersions.remove(resource);
       }
       return true;

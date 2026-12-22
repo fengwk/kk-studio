@@ -188,7 +188,7 @@ test('test intent: startup owns fixed bucket credentials and does not honor user
   assert.deepEqual(result.stdout.trim().split('\n'), ['kk-studio-e2e-matrix', '', 'kk-studio'])
 })
 
-test('test intent: legacy MinIO bucket cleanup helper is absent', () => {
+test('test intent: MinIO bucket cleanup helpers are absent', () => {
   assert.ok(!readText(E2E_LIB).includes('ensure_s3_storage'))
   assert.ok(!readText(E2E_LIB).includes('ensure_dedicated_s3_bucket'))
 })

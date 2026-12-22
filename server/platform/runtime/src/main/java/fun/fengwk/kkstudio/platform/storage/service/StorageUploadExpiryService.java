@@ -107,9 +107,9 @@ final class StorageUploadExpiryService {
   }
 
   /**
-   * 持锁后重新读取当下事实与最新 policy 并 claim 单行清理事实；不再满足 claim 条件时跳过，绝不使用过期快照。
+   * 持锁后重新读取当下事实与最新 policy 并 claim 单行清理事实；不满足 claim 条件时跳过，绝不使用过期快照。
    *
-   * <p>这里现读一份 TTL 快照：扫描之后、claim 之前发生的 extend 会让本行不再过期从而被跳过（不误删）；已请求清理或已 claim 的行不受 TTL 影响，只用于把清理续完。
+   * <p>这里现读一份 TTL 快照：扫描之后、claim 之前发生的 extend 会让本行尚未过期从而被跳过（不误删）；已请求清理或已 claim 的行不受 TTL 影响，只用于把清理续完。
    */
   private boolean cleanupClaimedUpload(UUID uploadId, UUID cleanupToken) {
     Instant claimNow = clock.instant();
@@ -126,7 +126,7 @@ final class StorageUploadExpiryService {
                       uploadId, claimNow, claimNow.plus(cleanupLease), cleanupToken);
               if (claimedRow != null) {
                 // 与 claim 同一事务登记：claim 冻结了之后的绑定（setBlobIdIfNull 要求未 claim），
-                // 因此这一刻起该 upload 的对象 key 不再可能被绑定为事实；迟到的 PUT/COPY 由耐久记录收敛。
+                // 因此这一刻起该 upload 的对象 key 不可能被绑定为事实；迟到的 PUT/COPY 由耐久记录收敛。
                 enqueueCleanupTargets(claimedRow);
               }
               return claimedRow;

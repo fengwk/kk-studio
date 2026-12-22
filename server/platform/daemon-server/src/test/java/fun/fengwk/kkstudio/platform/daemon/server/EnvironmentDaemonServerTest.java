@@ -3876,7 +3876,7 @@ class EnvironmentDaemonServerTest {
     fixture.receive(channel, runtimeStatusEnvelope(2L, DAEMON_VERSION, "1.0.10", 10L));
 
     // 更低 revision 是迟到快照，忽略而不关闭连接。
-    fixture.receive(channel, runtimeStatusEnvelope(1L, DAEMON_VERSION, "1.0.8", 1L));
+    fixture.receive(channel, runtimeStatusEnvelope(1L, DAEMON_VERSION, "1.0.0", 1L));
     assertEquals(
         new DaemonUpdateProgress("1.0.10", 10L, null),
         fixture.server.runtimeStatus(ENVIRONMENT_ID).orElseThrow().status().update());

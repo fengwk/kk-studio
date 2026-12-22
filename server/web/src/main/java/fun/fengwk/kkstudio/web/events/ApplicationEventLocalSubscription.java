@@ -26,7 +26,7 @@ final class ApplicationEventLocalSubscription implements Subscription {
   private boolean closed;
   private final ArrayDeque<Signal> pending = new ArrayDeque<>();
 
-  /** pending 已折叠为单个 Resync：激活前不再累积；只在 subscription lock 内读写。 */
+  /** pending 已折叠为单个 Resync：激活前不累积；只在 subscription lock 内读写。 */
   private boolean pendingCollapsed;
 
   ApplicationEventLocalSubscription(
@@ -98,7 +98,7 @@ final class ApplicationEventLocalSubscription implements Subscription {
         return;
       }
       if (!active) {
-        // 激活前缓冲有界：溢出清空并折叠为单个 Resync（客户端整体快照恢复），之后不再累积。
+        // 激活前缓冲有界：溢出清空并折叠为单个 Resync（客户端整体快照恢复），之后不累积。
         if (pendingCollapsed) {
           return;
         }

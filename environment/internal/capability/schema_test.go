@@ -8,7 +8,7 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/runtime"
 )
 
-// TestSchemas_DeclareEveryCapability verifies the embedded contract set and the 1.0.0 schema changes.
+// TestSchemas_DeclareEveryCapability verifies the embedded contract set.
 func TestSchemas_DeclareEveryCapability(t *testing.T) {
 	schemas, err := Schemas()
 	if err != nil {

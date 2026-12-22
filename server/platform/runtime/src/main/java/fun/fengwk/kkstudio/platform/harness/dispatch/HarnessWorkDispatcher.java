@@ -128,7 +128,7 @@ public final class HarnessWorkDispatcher implements AutoCloseable {
   }
 
   /**
-   * 停止调度：取消 periodic poll future，之后不再启动新的 drain iteration；已经进入数据库的 claim 可能提交，但会在 handoff 前归还。不
+   * 停止调度：取消 periodic poll future，之后不启动新的 drain iteration；已经进入数据库的 claim 可能提交，但会在 handoff 前归还。不
    * shutdown 注入 executor、不 interrupt 已接受 task、不等待 Processor task 完成。幂等。
    */
   public void stop() {

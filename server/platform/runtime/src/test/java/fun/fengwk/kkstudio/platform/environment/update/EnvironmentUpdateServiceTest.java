@@ -68,8 +68,8 @@ class EnvironmentUpdateServiceTest {
 
   private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
   private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
-  private static final String CURRENT = "1.0.8";
-  private static final String TARGET = "1.0.9";
+  private static final String CURRENT = "1.0.0";
+  private static final String TARGET = "1.0.1";
 
   private EnvironmentDaemonServer server;
   private EnvironmentRegistry registry;

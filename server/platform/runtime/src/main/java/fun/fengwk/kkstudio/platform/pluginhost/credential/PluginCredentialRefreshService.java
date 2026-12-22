@@ -26,7 +26,7 @@ import java.util.UUID;
  * 交互凭据的刷新：领取到期行、调用 Plugin 刷新器、按确定的结果终结。
  *
  * <p>结果分类只依据类型化异常：{@link PluginAuthRejectedException} 是确定性拒绝（需重新登录），{@link
- * PluginRenewalNotSentException} 证明请求未发出（有界延迟后重试），其余异常与租约过期都是结果未知，不重放也不再使用旧凭据。 终结以租约 token 与行版本做
+ * PluginRenewalNotSentException} 证明请求未发出（有界延迟后重试），其余异常与租约过期都是结果未知，不重放，也不使用旧凭据。 终结以租约 token 与行版本做
  * CAS，因此迟到的刷新结果不会覆盖人工替换后的新凭据。
  */
 @Slf4j

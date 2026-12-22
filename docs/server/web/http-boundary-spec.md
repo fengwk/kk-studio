@@ -12,7 +12,7 @@
 
 ### 认证与角色路径规则
 
-[账号过滤器](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/StudioAccountFilter.java)按下列顺序处理。已放行的请求不再进入后续步骤。
+[账号过滤器](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/StudioAccountFilter.java)按下列顺序处理。已放行的请求不进入后续步骤。
 
 1. **宿主安装与绑定**：`POST /api/daemon/bind` 与 `GET/HEAD /api/platform/environments/{uuid}/(install|uninstall)-script` 不检查浏览器 `Origin` 和登录 Cookie。绑定接口仍须核验一次性绑定码。
 2. **精确 `Origin` 校验**：`/ws/client` 及剩余非 `GET/HEAD` 的 `/api/**` 请求都要检查，包括登录。不符返回 **403**（`code=forbidden`，`reason=INVALID_ORIGIN`）。

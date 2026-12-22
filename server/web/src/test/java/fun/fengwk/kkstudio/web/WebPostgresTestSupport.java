@@ -58,7 +58,7 @@ import java.util.function.BooleanSupplier;
  *
  * <p>Schema 重置与后台数据库任务互斥：重置会 drop 并重建 {@code public} schema，因此 {@link #resetAndApplySchema} 先暂停本
  * Context 中确已运行的数据库后台生命周期（PostgreSQL notification bus、凭据刷新、存储维护）， 待 schema 与 fixture
- * seed/配置全部恢复后，只重启原先运行的那一组。这里按具体 bean 暂停而不是枚举全部 Spring 生命周期，也不永久 {@code close} 它们，因此 Web 服务器与本测试私有
+ * seed/配置全部恢复后，只重启重置前运行的那一组。这里按具体 bean 暂停而不是枚举全部 Spring 生命周期，也不永久 {@code close} 它们，因此 Web 服务器与本测试私有
  * Processor 执行器不受影响。
  *
  * <p>通知总线异步重连；如果重置后立即进入测试，迟到的 resync 可能用数据库值覆盖测试写入的内存设置。基座在每个 Context 的生产订阅注册完毕后，给 control 和
@@ -152,7 +152,7 @@ public abstract class WebPostgresTestSupport {
   @BeforeEach
   final void resetAndApplySchema() throws Exception {
     // 共享 Schema 即将被 drop 重建：只暂停本 Context 中确已运行、且会直接访问数据库的后台生命周期。
-    // 全部 stop 完成后才 reset；fixture seed 与配置恢复后只重启原先运行的那一组，不用 close（永久关闭）。
+    // 全部 stop 完成后才 reset；fixture seed 与配置恢复后只重启重置前运行的那一组，不用 close（永久关闭）。
     List<SmartLifecycle> pausedLifecycles =
         databaseLifecycles().stream().filter(SmartLifecycle::isRunning).toList();
     boolean restartBus = pausedLifecycles.contains(notificationBus);

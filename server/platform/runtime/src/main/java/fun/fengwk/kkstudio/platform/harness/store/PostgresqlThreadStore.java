@@ -418,7 +418,7 @@ final class PostgresqlThreadStore implements ThreadStore {
     return driverDeletion.lockForDeletion(tx, targets);
   }
 
-  /** 按稳定 Tool 锁序锁定全部 ToolInvocation；锁不到的调用已不存在，不再参与后续删除。 */
+  /** 按稳定 Tool 锁序锁定全部 ToolInvocation；锁不到的调用已不存在，不参与后续删除。 */
   private List<ToolInvocation> lockTools(List<UUID> targets) {
     List<ToolInvocation> tools = new ArrayList<>();
     for (UUID threadId : targets) {

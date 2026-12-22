@@ -16,11 +16,14 @@ import org.xml.sax.InputSource;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinCompletionRenderer;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
+import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
 
 import javax.xml.parsers.DocumentBuilderFactory;
 
 import java.io.StringReader;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * {@link ThreadJoinCompletionRenderer} 的 XML 完成消息渲染契约测试。
@@ -60,6 +63,30 @@ class ThreadJoinCompletionRendererTest {
     assertFalse(message.contains("<partial_result>"), message);
     assertFalse(message.contains("<error>"), message);
     assertFalse(message.contains("<resume>"), message);
+  }
+
+  @Test
+  void taskPromptNamesActualCompletionEnvelopeTag() {
+    // 测试意图：task.md 告知模型的完成消息标签必须与 ThreadJoinCompletionRenderer 渲染的外层标签一致。
+    String prompt = PromptRenderer.read("fun/fengwk/kkstudio/harness/prompts/tools/task.md");
+    String message =
+        ThreadJoinCompletionRenderer.render(
+            CHILD_THREAD_ID,
+            "coder",
+            ThreadJoinOutcome.COMPLETED,
+            "do the thing",
+            "done!",
+            null,
+            null);
+    String tag = outerTag(message);
+    assertEquals("subagent_result", tag, message);
+    assertTrue(prompt.contains("<" + tag + ">"), prompt);
+  }
+
+  private static String outerTag(String message) {
+    Matcher matcher = Pattern.compile("^<([A-Za-z][A-Za-z0-9_-]*)[\\s>]").matcher(message);
+    assertTrue(matcher.find(), message);
+    return matcher.group(1);
   }
 
   @Test

@@ -32,7 +32,7 @@ import java.util.Objects;
  * 解码、首字符 BOM 剥离和参数校验；调用方负责关闭输入流。IO 映射为 {@link PlatformReadException}，存储超时等未检查异常原样传播。
  *
  * <p>非文本判定与 Daemon codec 一致：原始字节的前 {@value #BINARY_PROBE_BYTES} 字节内出现 NUL 字节是二进制文件；其余非法 UTF-8 按
- * Unicode 3.9/WHATWG 的最大子部分规则各自替换为一个 U+FFFD，不再拒绝读取；{@value #BINARY_PROBE_BYTES} 字节之后的 NUL 按文本处理。
+ * Unicode 3.9/WHATWG 的最大子部分规则各自替换为一个 U+FFFD；{@value #BINARY_PROBE_BYTES} 字节之后的 NUL 按文本处理。
  */
 public final class TextReadWindow {
 

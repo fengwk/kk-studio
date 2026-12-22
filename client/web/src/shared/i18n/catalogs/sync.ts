@@ -95,8 +95,8 @@ export const syncCatalog = {
     'zh-CN': '导入配置',
   },
   'settings.sync.import.previewHint': {
-    'en-US': 'Review the planned changes before importing. Only the new personal configuration file is accepted; legacy files are not supported.',
-    'zh-CN': '导入前请确认以下变更计划。仅接受新版个人配置文件，不支持旧版文件。',
+    'en-US': 'Review the planned changes before importing. Only KK Studio personal configuration files are accepted.',
+    'zh-CN': '导入前请确认以下变更计划。仅接受 KK Studio 个人配置文件。',
   },
   'settings.sync.import.fileName': {
     'en-US': 'File: {{name}}',

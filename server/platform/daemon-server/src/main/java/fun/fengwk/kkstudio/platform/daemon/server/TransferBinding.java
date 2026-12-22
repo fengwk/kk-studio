@@ -16,7 +16,7 @@ final class TransferBinding {
 
   final DaemonResourceTicketService.TransferRequest request;
 
-  /** 本次传输当前拥有的全局上传 id；申请或提交成功后固化，释放后不再回执。 */
+  /** 本次传输当前拥有的全局上传 id；申请或提交成功后固化，释放后不回执。 */
   UUID currentUploadId;
 
   /** 申请票据；只在非 FAILED 时缓存，FAILED 必须允许后续重试再次触达票据服务。 */
@@ -25,7 +25,7 @@ final class TransferBinding {
   /** 提交票据；只在非 FAILED 时缓存。 */
   DaemonResourceTicketService.Ticket commitTicket;
 
-  /** 已释放标记：置位后不再回执、不再重复释放。 */
+  /** 已释放标记：置位后不回执、不重复释放。 */
   boolean released;
 
   TransferBinding(DaemonResourceTicketService.TransferRequest request) {

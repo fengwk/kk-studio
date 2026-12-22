@@ -61,13 +61,13 @@ public final class MiniMaxMavisTool implements PluginTool {
   /** 需要重新登录。 */
   private static final String CODE_REAUTH_REQUIRED = "MAVIS_CREDENTIAL_REAUTH_REQUIRED";
 
-  /** 刷新结果未知，不再使用该凭据。 */
+  /** 刷新结果未知，不使用该凭据。 */
   private static final String CODE_REFRESH_UNCERTAIN = "MAVIS_CREDENTIAL_REFRESH_UNCERTAIN";
 
   /** 凭据本地时限已过。 */
   private static final String CODE_EXPIRED = "MAVIS_CREDENTIAL_EXPIRED";
 
-  /** Provider 目录不再提供该能力。 */
+  /** Provider 目录不提供该能力。 */
   private static final String CODE_CAPABILITY_UNAVAILABLE = "MAVIS_CAPABILITY_UNAVAILABLE";
 
   /** 本部署没有绑定 Plugin 资源网关，或资源/媒体无法在契约内取得。 */
@@ -138,7 +138,7 @@ public final class MiniMaxMavisTool implements PluginTool {
 
   /**
    * 在调用线程上阻塞执行一次 Mavis 请求；本地资源只存在于调用栈内，线程返回即静止。线程被中断（取消）时抛出 {@link
-   * InterruptedException}，调用线程不再等待上游响应。
+   * InterruptedException}，调用线程不等待上游响应。
    */
   @Override
   public Result execute(Request request) throws InterruptedException {

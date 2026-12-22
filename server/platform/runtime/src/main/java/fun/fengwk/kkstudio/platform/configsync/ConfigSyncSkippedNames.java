@@ -7,7 +7,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
-/** 已累积 skip 中某一类别的条目名：该集合内的同名条目不再进入可用依赖池。 */
+/** 已累积 skip 中某一类别的条目名：该集合内的同名条目不进入可用依赖池。 */
 final class ConfigSyncSkippedNames {
 
   private ConfigSyncSkippedNames() {}

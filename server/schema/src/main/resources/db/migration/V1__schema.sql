@@ -1472,7 +1472,7 @@ comment on table model_group_cooldown is 'Model Group 组内成员固定冷却�
 comment on column model_group_cooldown.group_model_id is '所属模型组 ID';
 comment on column model_group_cooldown.member_model_id is '触发冷却的成员单模型 ID';
 comment on column model_group_cooldown.variant is '对应变体名';
-comment on column model_group_cooldown.group_version is '写入时冻结的组配置版本快照；组配置变更后旧版本冷却不再参与选择';
+comment on column model_group_cooldown.group_version is '写入时冻结的组配置版本快照；组配置变更后旧版本冷却不参与选择';
 comment on column model_group_cooldown.cooldown_until is '冷却截止时刻';
 comment on column model_group_cooldown.created_at is '创建时间';
 comment on column model_group_cooldown.updated_at is '最近更新时间';

@@ -68,7 +68,7 @@ final class SpawnTickets {
     }
   }
 
-  /** 停止父 Thread 不再接受新的执行子任务：不能只依赖 head 变化，STOPPED 是持久的拒绝条件。 */
+  /** 停止父 Thread 不接受新的执行子任务：不能只依赖 head 变化，STOPPED 是持久的拒绝条件。 */
   private static void requireParentAcceptsInvocation(ThreadState parent, SpawnRequest ticket) {
     if (parent.executionControl().isStopped()) {
       throw new IllegalArgumentException("join parent is stopped");

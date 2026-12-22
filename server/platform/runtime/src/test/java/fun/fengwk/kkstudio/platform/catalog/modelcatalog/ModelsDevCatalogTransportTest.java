@@ -53,7 +53,7 @@ class ModelsDevCatalogTransportTest {
   void injectsSystemProxySelectorEvenWhenTransportIsRegisteredFirst() {
     ProxySelector previous = ProxySelector.getDefault();
     try (var context = new AnnotationConfigApplicationContext()) {
-      // 原先按此顺序提前创建客户端，隐式捕获的是安装系统代理前的 JVM 默认值。
+      // 提前创建客户端会隐式捕获安装系统代理前的 JVM 默认值，因此代理选择器必须先安装。
       context.register(ModelsDevCatalogTransport.class, SystemNetworkConfiguration.class);
       context.registerBean(SystemSettingsSnapshot.class, () -> mock(SystemSettingsSnapshot.class));
       context.registerBean(
@@ -102,7 +102,7 @@ class ModelsDevCatalogTransportTest {
         var load = (CompletableFuture<?>) ReflectionTestUtils.getField(state, "load");
         assertTrue(partialBodySent.await(5, TimeUnit.SECONDS));
 
-        // 原先 JDK timeout 在响应头到达后失效，load.get 会先达到测试等待上限。
+        // 响应头到达后正文停滞时，请求仍受传输器总时限约束，在测试等待上限前失败。
         var failure = assertThrows(ExecutionException.class, () -> load.get(4, TimeUnit.SECONDS));
         assertInstanceOf(ModelCatalogFetchException.class, failure.getCause());
         assertEquals("models.dev request timed out", failure.getCause().getMessage());

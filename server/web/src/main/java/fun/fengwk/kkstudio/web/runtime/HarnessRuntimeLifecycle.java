@@ -22,7 +22,7 @@ import java.util.function.Supplier;
  * dispatcher，且 running 状态在任何失败路径都正确复位。stop 只有在底层 dispatcher 成功关闭后才开始排空；dispatcher.stop 异常时保持
  * running，允许再次停止；排空阶段失败会先关闭物理生命周期并保留锁，再上报首个异常。start 与 stop 串行，避免并发把状态和底层生命周期交错。
  *
- * <p>节点优雅关闭使用一个总 deadline（{@code drainTimeout + leaseDuration}），下层不再各自开启新的 lease 窗口：
+ * <p>节点优雅关闭使用一个总 deadline（{@code drainTimeout + leaseDuration}），下层不各自开启新的 lease 窗口：
  *
  * <ol>
  *   <li>停止 claim 派发（{@link HarnessWorkDispatcher#stop()}）；
@@ -159,7 +159,7 @@ final class HarnessRuntimeLifecycle implements SmartLifecycle {
     }
   }
 
-  /** 协调线程只等待后台 cleanup 到同一单调 deadline；超时或中断后请求中断，不再阻塞。 */
+  /** 协调线程只等待后台 cleanup 到同一单调 deadline；超时或中断后请求中断，不阻塞。 */
   private void awaitRemoteCleanup(Thread cleanupThread, long deadlineNanos) {
     Duration remaining = remainingUntil(deadlineNanos);
     try {

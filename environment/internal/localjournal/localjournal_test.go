@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -18,6 +19,7 @@ func writeRecord(t *testing.T, cardRoot string, fields map[string]any) string {
 		t.Fatal(err)
 	}
 	record := map[string]any{
+		"Format": 1,
 		"Authorization": map[string]any{
 			"execution_id":       uuid.New(),
 			"daemon_instance_id": uuid.New(),
@@ -171,5 +173,20 @@ func TestReceiptInFlightIsNotPersisted(t *testing.T) {
 	}
 	if got := loaded.Requests["steer"]; got.InFlight || got.Error != "DELIVERY_UNKNOWN" {
 		t.Fatalf("persisted receipt lost uncertainty or retained process state: %+v", got)
+	}
+}
+
+func TestDecodeRecordRequiresCurrentFormat(t *testing.T) {
+	for _, format := range []int{0, 2} {
+		t.Run(strconv.Itoa(format), func(t *testing.T) {
+			path := writeRecord(t, t.TempDir(), map[string]any{"Format": format})
+			body, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := DecodeRecord(body); err == nil {
+				t.Fatalf("format %d was accepted", format)
+			}
+		})
 	}
 }
