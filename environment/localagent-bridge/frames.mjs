@@ -41,6 +41,7 @@ export class Metrics {
     this.previousCost = resumed ? undefined : 0;
     this.childCostUnknown = false;
     this.messages = 0;
+    this.messageIds = new Set();
   }
   context() {
     const value = this.session.contextUsage?.()?.value;
@@ -55,12 +56,16 @@ export class Metrics {
       const usage = { input: Math.max(0, delta('input') - delta('cacheRead') - delta('cacheWrite')), output: delta('output'), cacheRead: delta('cacheRead'), cacheWrite: delta('cacheWrite') };
       if (t.reasoning !== undefined) usage.reasoning = delta('reasoning');
       this.previous = { ...t };
-      if (!this.messageUsage && (this.runtime !== 'claude' || this.messages <= 1)) this.steps.metrics = { ...this.steps.metrics, usage };
+      if (['input', 'output', 'cacheRead', 'cacheWrite'].every(key => Number.isFinite(t[key])) && !this.messageUsage && (this.runtime !== 'claude' || this.messages <= 1)) this.steps.metrics = { ...this.steps.metrics, usage };
       this.context();
     }
-    if (e.kind === 'turn_ended') { this.messages = 0; this.messageUsage = false; }
+    if (e.kind === 'turn_ended') { this.messages = 0; this.messageIds.clear(); this.messageUsage = false; }
   }
   native(n) {
+    if (this.runtime === 'pi' && n?.type === 'message_update' && /^(text|thinking|toolcall)_delta$/u.test(n.assistantMessageEvent?.type ?? '')) {
+      this.steps.open();
+      this.steps.firstContent ??= this.steps.now();
+    }
     if (this.runtime === 'pi' && n?.type === 'message_end' && n.message?.role === 'assistant') {
       const amount = n.message.usage?.cost?.total;
       if (Number.isFinite(amount)) this.steps.metrics = { ...this.steps.metrics, cost: { amount: String(amount), currency: 'USD' } };
@@ -68,10 +73,12 @@ export class Metrics {
     }
     if (this.runtime !== 'claude' || n?.parent_tool_use_id) return;
     const event = n?.type === 'stream_event' ? n.event : undefined;
-    if (event?.type === 'message_start') { this.messages++; this.steps.open(event.message?.id); this.messageTokens = { ...event.message?.usage }; }
+    if (event?.type === 'message_start') { this.messageIds.add(event.message?.id); this.messages = this.messageIds.size; this.steps.open(event.message?.id); this.messageTokens = { ...event.message?.usage }; }
+    if (event?.type === 'content_block_delta') this.steps.firstContent ??= this.steps.now();
     if (event?.type === 'message_delta') this.messageTokens = { ...this.messageTokens, ...event.usage };
     if (event?.type === 'message_stop') { this.claudeUsage(this.messageTokens); this.decode(); }
     if (n?.type === 'assistant' && n.message?.usage) {
+      this.messageIds.add(n.message.id); this.messages = this.messageIds.size;
       this.steps.open(n.message.id);
       this.claudeUsage(n.message.usage);
       this.decode();
@@ -83,7 +90,7 @@ export class Metrics {
     }
   }
   claudeUsage(u) {
-    if (!Number.isFinite(u?.input_tokens) || !Number.isFinite(u?.output_tokens)) return;
+    if (!u || !['input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens'].every(key => Number.isFinite(u[key]))) return;
     this.messageUsage = true;
     this.steps.metrics = { ...this.steps.metrics, usage: { input: u.input_tokens, output: u.output_tokens, cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0 } };
   }

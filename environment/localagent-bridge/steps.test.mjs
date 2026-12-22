@@ -66,3 +66,54 @@ test('randomized boundaries preserve frame ordering and all tool calls', () => {
     assert.equal(frames.filter(f => f.type === 'tool' && f.state === 'ended').length, calls);
   }
 });
+
+test('automatic compaction stays between steps and does not predict continuation', () => {
+  const { steps, frames } = harness();
+  steps.text('text', 'before');
+  steps.event({ kind: 'compaction_ended', trigger: 'auto', outcome: 'completed' });
+  assert.equal(frames.some(f => f.type === 'step'), false);
+  steps.text('text', 'after');
+  steps.close(false);
+  assert.deepEqual(frames.map(f => f.type), ['text', 'step', 'compaction', 'text', 'step']);
+  assertOrder(frames);
+});
+
+test('pi native turn_end outranks sequential tool execution completion', () => {
+  const { steps, frames } = harness();
+  for (const callId of ['one', 'two']) {
+    steps.tool({ kind: 'tool_call_started', callId, tool: 'read', input: '{}' });
+    steps.tool({ kind: 'tool_call_ended', callId, result: 'ok' });
+  }
+  assert.equal(frames.filter(f => f.type === 'step').length, 0);
+  steps.boundary();
+  steps.text('text', 'next');
+  steps.close(false);
+  assert.deepEqual(frames.filter(f => f.type === 'tool').map(f => f.step), [1, 1, 1, 1]);
+  assertOrder(frames);
+});
+
+test('a new model after a native boundary cannot relabel the previous step', () => {
+  const { steps, frames } = harness();
+  steps.event({ kind: 'model', model: 'first' }); steps.text('text', 'one'); steps.boundary();
+  steps.event({ kind: 'model', model: 'second' }); steps.text('text', 'two'); steps.close(false);
+  assert.deepEqual(frames.filter(f => f.type === 'step').map(f => f.model), ['first', 'second']);
+});
+
+test('tool input replacement does not charge cumulative snapshots as new content', () => {
+  const { steps, frames } = harness();
+  steps.tool({ kind: 'tool_call_started', callId: 'a', tool: 'read', input: '{}' });
+  for (let n = 1; n <= 2000; n++) steps.tool({ kind: 'tool_call_input', callId: 'a', input: 'x'.repeat(n) });
+  steps.close(false);
+  assert.equal(frames.at(-1).truncated, undefined);
+  assert.equal(frames.at(-2).input.length, 2000);
+});
+
+test('oversized extracted actions cannot bypass the single-step content budget', () => {
+  const frames = [];
+  const steps = new Steps((type, fields) => frames.push({ type, ...fields }), 'claude');
+  steps.tool({ kind: 'tool_call_started', callId: 'a', tool: 'Bash', input: JSON.stringify({ command: 'x'.repeat(2 << 20) }) });
+  steps.close(false);
+  assert.deepEqual(frames[0].action, { kind: 'run_command' });
+  assert.equal(frames.at(-1).truncated, true);
+  assert(Buffer.byteLength(frames[0].input) <= 32 << 10);
+});

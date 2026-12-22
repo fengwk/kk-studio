@@ -46,7 +46,7 @@ export function serve(open, options = {}) {
         session = await open(plan);
         if (plan.nativeSessionId && session.id !== plan.nativeSessionId) throw new Error('runtime did not reopen requested session');
       } catch (error) {
-        if (command.type !== 'start' || !plan.nativeSessionId || !plan.freshSessionPrefix) throw error;
+        if (command.type !== 'start' || !plan.nativeSessionId || typeof plan.freshSessionPrefix !== 'string') throw error;
         await session?.dispose();
         session = await open({ ...plan, nativeSessionId: undefined });
         fresh = true;
@@ -63,14 +63,14 @@ export function serve(open, options = {}) {
         convergence.touch();
         if (record.kind === 'frame') {
           const native = record.body.native;
-          metrics.native(native);
+          if (record.sessionId === session.id && !record.agentPath?.length) metrics.native(native);
           jobs.native(native);
-          if (native?.type === 'turn_end') steps.boundary();
+          if (native?.type === 'turn_end' && record.sessionId === session.id && !record.agentPath?.length) steps.boundary();
         }
         if (record.kind === 'request' && record.direction === 'toApp' && record.body.kind === 'native') {
           jobs.snapshot(record.body.native);
           const question = userQuestionOf(record.body.type, record.body.native);
-          if (question && session.answerQuestion) { steps.close(true); emit('question', { requestId: record.id, question }); }
+          if (question && session.answerQuestion) { steps.flush(); emit('question', { requestId: record.id, question }); }
         }
       }, { sessionId: session.id, afterSeq: -1 });
       unsubscribeEvents = session.events(event => {
@@ -78,6 +78,8 @@ export function serve(open, options = {}) {
         metrics.event(event);
         jobs.event(event);
         if (event.sessionId !== session.id || event.agentPath?.length) return;
+        steps.inputEvidence(event);
+        if (event.kind === 'exited') { finish({ kind: 'failed', code: 'runtime_exited', message: event.reason }); return; }
         if (['turn_active', 'turn_started'].includes(event.kind)) convergence.start();
         else if (event.kind === 'turn_ended' && command.type !== 'compact') convergence.end(outcomeOf(event.outcome));
         else steps.event(event);
@@ -85,7 +87,7 @@ export function serve(open, options = {}) {
       if (command.type === 'compact') {
         if (!session.compact) throw new Error('runtime does not support manual compaction');
         const compacted = await session.compact();
-        emit('compaction', { trigger: 'manual' });
+        if (!steps.compactions) emit('compaction', { trigger: 'manual' });
         finish(outcomeOf(compacted));
       } else {
         const inputId = randomUUID();

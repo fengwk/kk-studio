@@ -30,3 +30,16 @@ test('endedJobIds are cancellation facts and malformed activity snapshots diagno
   assert.equal(diagnostics.length, 1);
   assert.equal(jobs.jobs.has('bad'), false);
 });
+
+test('foreground tasks promoted to background retain native identity and can resume after completion', () => {
+  const jobs = new Jobs(() => {}, { stoppable: true });
+  jobs.event({ kind: 'task_started', taskId: 'promoted', taskType: 'shell', toolCallId: 'call', background: false, description: 'Shell' });
+  assert.equal(jobs.live.length, 0);
+  jobs.event({ kind: 'task_updated', taskId: 'promoted', background: true, status: 'running' });
+  assert.equal(jobs.live[0].kind, 'SHELL');
+  assert.equal(jobs.live[0].callId, 'call');
+  jobs.event({ kind: 'task_ended', taskId: 'promoted', status: 'completed' });
+  jobs.event({ kind: 'task_updated', taskId: 'promoted', status: 'running' });
+  assert.equal(jobs.live[0].endedAt, undefined);
+  assert.equal(jobs.live[0].stoppable, true);
+});

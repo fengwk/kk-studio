@@ -12,7 +12,7 @@ function setup() {
   let state;
   const jobs = new Jobs(emit, { onReceipt: id => state.receipts.add(id), onChange: () => state.check() });
   state = new Convergence({ emit, steps, jobs, ...clock, graceMillis: 50, idleMillis: 100,
-    finish: outcome => { state.dispose(); emit('ended', { outcome }); },
+    finish: outcome => { state.dispose(); steps.close(false); emit('ended', { outcome }); },
     stopJobs: async status => { for (const j of jobs.live) jobs.update(j.jobId, { status }, false); },
   });
   return { frames, state, jobs, steps, timers };
@@ -56,5 +56,17 @@ test('native activity resets idle deadline and expiry emits terminal jobs before
   assert.deepEqual(frames.slice(-3).map(f => f.type), ['job', 'job', 'ended']);
   assert.equal(jobs.live.length, 0);
   assert(frames.slice(-3, -1).every(f => f.job.status === 'TIMED_OUT'));
+  assertOrder(frames);
+});
+
+test('receipt grace defers continues until the next native step actually starts', () => {
+  const { state, jobs, steps, frames } = setup();
+  jobs.update('a', {});
+  steps.text('text', 'main');
+  jobs.update('a', { status: 'COMPLETED' });
+  state.end({ kind: 'completed' });
+  assert.equal(frames.filter(f => f.type === 'step').length, 0);
+  state.start(); steps.text('text', 'receipt answer'); state.end({ kind: 'completed' });
+  assert.deepEqual(frames.filter(f => f.type === 'step').map(f => f.continues), [true, false]);
   assertOrder(frames);
 });

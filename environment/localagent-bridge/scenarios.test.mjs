@@ -62,3 +62,11 @@ test('Claude stream-json: stop one task while its sibling continues', { timeout:
   assert(frames.some(f => f.type === 'job' && f.job.jobId === 'job-2' && f.job.status === 'COMPLETED'));
   assert(text(frames).includes('FINAL_REPORT'));
 });
+
+test('native exit during waiting settles jobs before the single failed terminal frame', { timeout: 30000 }, async () => {
+  const frames = await scenario('claude', 'BEGIN_EXIT');
+  assert.equal(frames.at(-1).outcome.kind, 'failed');
+  assert.equal(frames.at(-1).outcome.code, 'runtime_exited');
+  assert.equal(frames.at(-2).type, 'job');
+  assert.equal(frames.at(-2).job.status, 'UNKNOWN');
+});

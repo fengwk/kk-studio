@@ -39,3 +39,19 @@ test('Claude cumulative cost is differenced and omitted when child attribution i
   metrics.native({ type: 'result', total_cost_usd: 1.5 });
   assert.equal(steps.metrics.cost, undefined);
 });
+
+test('Claude multi-message costs are omitted rather than assigned to the final message', () => {
+  const steps = { metrics: {}, open() {} };
+  const metrics = new Metrics(steps, {}, 'claude');
+  for (const id of ['one', 'two']) metrics.native({ type: 'assistant', message: { id, usage: { input_tokens: 20, output_tokens: 5 } } });
+  metrics.native({ type: 'result', total_cost_usd: 0.25 });
+  assert.equal(steps.metrics.cost, undefined);
+});
+
+test('unreported token and context fields stay absent', () => {
+  const steps = { metrics: {} };
+  const metrics = new Metrics(steps, { contextUsage: () => ({ value: null }) }, 'pi');
+  metrics.event({ kind: 'usage', usage: { tokens: { input: 100, output: 20 } } });
+  assert.equal(steps.metrics.usage, undefined);
+  assert.equal(steps.metrics.context, undefined);
+});

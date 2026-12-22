@@ -29,6 +29,7 @@ async function jobFixture() {
     if (message.type !== 'user') continue;
     const input = message.message.content[0].text;
     if (input.includes('PING')) { assistant('PONG'); end(); continue; }
+    if (input.includes('EXIT')) setTimeout(() => process.exit(9), 150);
     const count = input.includes('TWO') ? 2 : 1;
     for (let index = 0; index < count; index++) {
       const id = `job-${index + 1}`, tool = `call-${index + 1}`;

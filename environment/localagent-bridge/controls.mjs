@@ -22,13 +22,20 @@ export async function control(command, { session, ended, convergence, steps, job
     } else if (command.type === 'steer' && session.deliver) {
       if (typeof command.requestId !== 'string' || !command.requestId || typeof command.input !== 'string') return { kind: 'rejected', code: 'invalid_input' };
       const inputId = randomUUID();
-      steps.inputs.set(inputId, command.requestId);
+      const pending = { requestId: command.requestId, accepted: false, waiting: true };
+      steps.inputs.set(inputId, pending);
       response = await session.deliver(command.input, { when: 'now', inputId });
       if (response.landed === 'rejected' || response.result?.kind === 'rejected') steps.inputs.delete(inputId);
+      else { pending.queued = response.landed === 'queued'; pending.accepted ||= !pending.queued; }
+      convergence.check();
       response = response.result ?? { kind: response.landed === 'rejected' ? 'rejected' : 'accepted', code: response.code, reason: response.reason };
     } else return unsupported;
     return { kind: response.kind, code: response.code, reason: response.reason };
   } catch {
+    if (command.type === 'steer') {
+      for (const pending of steps.inputs.values()) if (pending.requestId === command.requestId) pending.waiting = false;
+      convergence.check();
+    }
     if (command.type === 'abort') { convergence.stopping = false; convergence.check(); }
     return { kind: 'unknown', code: 'operation_failed' };
   }

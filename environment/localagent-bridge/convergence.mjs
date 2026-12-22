@@ -19,15 +19,16 @@ export class Convergence {
     if (this.waiting) { this.emit('resumed', {}); this.waiting = false; }
     this.running = true;
   }
-  end(outcome) { this.running = false; this.outcome = outcome; this.check(); }
+  end(outcome) { this.running = false; this.outcome = outcome; this.steps.boundary(); this.check(); }
   check() {
     if (this.disposed || this.stopping || this.running || !this.outcome) return;
-    this.steps.close(false);
     if (this.jobs.live.length) {
+      this.steps.close(false);
       if (!this.waiting) this.emit('waiting', { jobs: this.jobs.live.length });
       this.waiting = true;
       return;
     }
+    if (this.steps.pendingInputs) return;
     if (this.receipts.size) {
       if (!this.grace) this.grace = this.setTimer(() => { this.grace = undefined; this.receipts.clear(); this.check(); }, this.graceMillis);
       return;

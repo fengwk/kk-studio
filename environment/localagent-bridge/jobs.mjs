@@ -5,12 +5,17 @@ export class Jobs {
   constructor(emit, { stoppable = false, now = Date.now, onReceipt = () => {}, onChange = () => {} } = {}) {
     Object.assign(this, { emit, stoppable, now, onReceipt, onChange });
     this.jobs = new Map();
+    this.taskFacts = new Map();
   }
   get live() { return [...this.jobs.values()].filter(j => j.status === 'RUNNING' || j.status === 'STOPPING'); }
   update(id, fields, wakes = true) {
     if (typeof id !== 'string' || !id || Buffer.byteLength(id) > 256) return;
     const previous = this.jobs.get(id);
     const job = { jobId: id, kind: 'OTHER', status: 'RUNNING', title: id, startedAt: new Date(this.now()).toISOString(), stoppable: this.stoppable, ...previous, ...fields };
+    if (['RUNNING', 'STOPPING'].includes(job.status) && previous?.endedAt) {
+      delete job.endedAt;
+      job.stoppable = this.stoppable;
+    }
     if (!['RUNNING', 'STOPPING'].includes(job.status)) {
       job.endedAt ??= new Date(this.now()).toISOString();
       job.stoppable = false;
@@ -26,17 +31,19 @@ export class Jobs {
   }
   event(e) {
     if (!e.kind.startsWith('task_')) return;
-    if (e.kind === 'task_started') {
-      if (!e.background || e.ambient) return;
-      this.update(e.taskId, { kind: /agent/i.test(e.taskType) ? 'SUBAGENT' : /shell|bash/i.test(e.taskType) ? 'SHELL' : 'OTHER', title: e.description || e.taskId, callId: e.toolCallId, model: e.model });
-    } else if (this.jobs.has(e.taskId)) {
-      const fields = {};
-      if (e.description) fields.activity = e.description;
-      if (e.status) fields.status = statuses[e.status] ?? 'UNKNOWN';
-      if (e.output || e.summary) fields.report = e.output || e.summary;
-      if (e.error) fields.error = e.error;
-      this.update(e.taskId, fields);
-    }
+    const fact = { ...this.taskFacts.get(e.taskId), ...e };
+    this.taskFacts.set(e.taskId, fact);
+    if ((!fact.background || fact.ambient) && !this.jobs.has(e.taskId)) return;
+    const fields = this.jobs.has(e.taskId) ? {} : {
+      kind: /agent/i.test(fact.taskType) ? 'SUBAGENT' : /shell|bash/i.test(fact.taskType) ? 'SHELL' : 'OTHER',
+      title: fact.description || e.taskId, callId: fact.toolCallId, model: fact.model,
+    };
+    if (e.description && e.kind !== 'task_started') fields.activity = e.description;
+    if (e.kind === 'task_started') fields.status = 'RUNNING';
+    if (e.status) fields.status = statuses[e.status] ?? 'UNKNOWN';
+    if (e.output || e.summary) fields.report = e.output || e.summary;
+    if (e.error) fields.error = e.error;
+    this.update(e.taskId, fields);
   }
   snapshot(n, diagnostic = console.error) {
     if (n?.method !== 'setStatus' || n.statusKey !== 'pi-base:jobs') return;

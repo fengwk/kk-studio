@@ -10,6 +10,14 @@ if (!piBaseCopy || !piBinary || !claudeBinary) throw new Error('Usage: node manu
 const provider = fileURLToPath(new URL('./manual-pi-provider.mjs', import.meta.url));
 const text = frames => frames.filter(f => f.type === 'text').map(f => f.text).join('');
 let failed = false;
+function settled(frames, action, long = false) {
+  const outcome = frames.find(frame => frame.type === 'ended').outcome;
+  assert.equal(outcome.kind, action === 'abort' ? 'aborted' : 'completed');
+  const jobs = new Map(frames.filter(frame => frame.type === 'job').map(frame => [frame.job.jobId, frame.job]));
+  if (long) { assert.equal(jobs.size, 0); return; }
+  assert(jobs.size > 0);
+  for (const job of jobs.values()) assert(['COMPLETED', ...(action === 'abort' || action === 'stop_job' ? ['CANCELLED'] : [])].includes(job.status), `${job.jobId}: ${job.status}`);
+}
 async function check(name, run) {
   try { const frames = await run(); console.log(`PASS ${name}: ${frames.filter(f => f.type === 'step').length} steps, ${frames.filter(f => f.type === 'job').length} job frames`); }
   catch (error) { failed = true; console.error(`FAIL ${name}: ${error.message}`); }
@@ -33,6 +41,7 @@ for (const [name, input, action] of [['single subagent', 'BEGIN'], ['waiting ste
     if (action === 'abort') assert.equal(frames.find(f => f.type === 'ended').outcome.kind, 'aborted');
     else if (input === 'BEGIN_LONG') assert.equal(text(frames), 'x'.repeat(40000));
     else { assert(text(frames).includes('FINAL_REPORT')); if (action === 'steer') assert(text(frames).includes('PONG')); }
+    settled(frames, action, input === 'BEGIN_LONG');
     return frames;
   });
 }
@@ -51,6 +60,7 @@ try {
       if (action === 'abort') assert.equal(frames.find(f => f.type === 'ended').outcome.kind, 'aborted');
       else { assert(text(frames).includes('FINAL_REPORT')); if (action === 'steer') assert(text(frames).includes('PONG')); }
       if (action === 'stop_job') assert(frames.some(f => f.type === 'job' && f.job.status === 'CANCELLED'));
+      settled(frames, action);
       return frames;
     });
   }

@@ -547,3 +547,16 @@ test('whole bridge preserves 100000 native fragments and 2000 completed calls ac
   assert.equal(steps.at(-1).continues, false);
   assertOrder(frames);
 });
+
+test('fresh session prefix is prepended once and omitted on a successful resume', async t => {
+  const fresh = await run(t, 'hello', { freshSessionPrefix: 'history' });
+  assert.equal(text(fresh), 'fixture:history\n\nhello:new');
+  const resumed = await run(t, 'hello', { freshSessionPrefix: 'history', nativeSessionId: fresh[0].nativeSessionId });
+  assert.equal(text(resumed), `fixture:hello:${fresh[0].nativeSessionId}`);
+});
+
+test('execution handles are redacted in streamed assistant and tool data', async t => {
+  const frames = await run(t, 'fixture-handle', { env: { ...process.env, KK_EXECUTION_HANDLE: 'fixture-handle' } });
+  assert.equal(text(frames), 'fixture:[redacted]:new');
+  assert(!JSON.stringify(frames).includes('fixture-handle'));
+});

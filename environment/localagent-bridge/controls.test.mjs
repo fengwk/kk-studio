@@ -40,3 +40,23 @@ test('unsupported single-job stop and unknown control receipts remain explicit',
   assert.equal((await control({ type: 'answer', requestId: 'a', answer: {} }, ctx)).kind, 'unknown');
   assert.equal((await control({ type: 'steer', input: 'x' }, ctx)).code, 'unsupported');
 });
+
+test('unknown delivery without native consumption evidence cannot label an unrelated step as input', async () => {
+  const ctx = setup({ deliver: async () => { throw new Error('delivery unknown'); } });
+  assert.equal((await control({ type: 'steer', requestId: 'unknown', input: 'hello' }, ctx)).kind, 'unknown');
+  ctx.steps.text('text', 'unrelated receipt'); ctx.steps.close(false);
+  assert(!ctx.frames.some(frame => frame.type === 'input'));
+});
+
+test('queued delivery waits for matching native activation rather than the next unrelated response', async () => {
+  let inputId;
+  const ctx = setup({ deliver: async (_, options) => { inputId = options.inputId; return { landed: 'queued', result: { kind: 'accepted' } }; } });
+  await control({ type: 'steer', requestId: 'queued', input: 'hello' }, ctx);
+  ctx.steps.text('text', 'current response'); ctx.steps.close(false);
+  assert(!ctx.frames.some(f => f.type === 'input'));
+  assert.equal(ctx.steps.pendingInputs, true);
+  ctx.steps.inputEvidence({ kind: 'turn_active', inputId });
+  ctx.steps.text('text', 'queued response'); ctx.steps.close(false);
+  assert.equal(ctx.frames.find(f => f.type === 'input').requestId, 'queued');
+  assert.equal(ctx.steps.pendingInputs, false);
+});

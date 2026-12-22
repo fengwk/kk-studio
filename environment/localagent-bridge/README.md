@@ -47,4 +47,6 @@ pi 的 `extension_ui_request` 只有 UI 请求 ID，没有工具调用 ID；OAR 
 
 ## 构建与验证
 
-使用 Node 24 执行 `npm run build`、`npm test`、`npm audit`。构建保留实际打包依赖的 LICENSE/NOTICE，并单独生成携带的 Bottega CLI。测试在隔离 HOME 中使用脚本运行时、fake Claude 和真实 pi CLI 加离线 provider，不使用账户或付费接口。Go 消费方属于独立切片，必须支持协议 v5 后才能接入。
+使用 Node 24 执行 `npm run build`、`npm test`、`npm audit`。构建保留实际打包依赖的 LICENSE/NOTICE，并单独生成携带的 Bottega CLI。测试在隔离 HOME 中使用脚本运行时、fake Claude 和真实 pi CLI 加离线 provider，不使用账户或付费接口。优先使用 PATH 上的 pi；没有安装时使用 lockfile 中 pi-coding-agent 的 CLI，不跳过场景。Go 消费方属于独立切片，必须支持协议 v5 后才能接入。
+
+真实运行时的手动核验入口为 `node manual-check.mjs <pi-base只读副本> <pi可执行文件> <Claude可执行文件>`。先在仓库外临时目录准备 pi-base 源码与依赖的只读副本，不能指向正在开发的源目录。脚本为每个场景创建并清理独立 HOME；pi 使用离线 provider，Claude 的 Messages API 只监听本机环回地址，并禁用遥测与更新。默认测试不运行该手动入口。

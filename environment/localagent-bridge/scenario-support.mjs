@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, writeFile, rm, chmod, copyFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname, delimiter } from 'node:path';
@@ -17,13 +18,21 @@ export async function scenario(runtime, input, onFrame, { realPi, extension, pre
       PI_CODING_AGENT_DIR: agent, KK_IPC_ADDR: '127.0.0.1:1', KK_EXECUTION_HANDLE: 'fixture-handle', ...extraEnv };
     if (runtime === 'pi') {
       const cli = fileURLToPath(new URL('./node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js', import.meta.url));
-      const command = realPi ? `exec "${realPi}" "$@"` : `exec "${process.execPath}" "${cli}" "$@"`;
-      await writeFile(join(bin, 'pi'), `#!/bin/sh\n${command}\n`); await chmod(join(bin, 'pi'), 0o700);
+      const name = process.platform === 'win32' ? 'pi.cmd' : 'pi';
+      const installed = realPi ?? (process.env.PATH ?? '').split(delimiter).map(directory => join(directory, name)).find(path => existsSync(path));
+      const target = installed ? `"${installed}"` : `"${process.execPath}" "${cli}"`;
+      const launcher = join(bin, name);
+      await writeFile(launcher, process.platform === 'win32' ? `@${target} %*\r\n` : `#!/bin/sh\nexec ${target} "$@"\n`);
+      await chmod(launcher, 0o700);
       await writeFile(join(agent, 'settings.json'), JSON.stringify({ radiusIntroShown: true, compaction: { enabled: false }, retry: { enabled: false }, extensions: [extension ?? join(root, 'pi-fixture.mjs')], defaultProvider: 'bridge-offline', defaultModel: 'fixture', ...settings }));
     } else if (runtime === 'claude' && !extraEnv.ANTHROPIC_BASE_URL) {
       await copyFile(join(root, 'fake-claude.mjs'), join(bin, 'claude')); await chmod(join(bin, 'claude'), 0o700);
       env.KK_FIXTURE_JOBS = '1';
       env.OAR_CLAUDE_BIN = join(bin, 'claude');
+      if (process.platform === 'win32') {
+        env.OAR_CLAUDE_BIN += '.cmd';
+        await writeFile(env.OAR_CLAUDE_BIN, `@"${process.execPath}" "${join(bin, 'claude')}" %*\r\n`);
+      }
     }
     await prepare?.(home, agent);
     child = spawn(process.execPath, [join(root, entry)], { cwd: home, env, stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
