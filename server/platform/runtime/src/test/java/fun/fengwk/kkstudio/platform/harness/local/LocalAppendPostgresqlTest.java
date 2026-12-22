@@ -17,11 +17,13 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.history.*;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.*;
+import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.local.*;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.*;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.runtime.DriverCommits;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
@@ -57,7 +59,7 @@ class LocalAppendPostgresqlTest {
             run,
             "{\"agent\":{\"environmentId\":\""
                 + environment.value()
-                + "\"},\"localSystemReminder\":\"fixture reminder\",\"localRuntimeVersion\":\"test\",\"localRuntimeCapabilities\":{\"steer\":\"supported\"}}");
+                + "\"},\"localSystemReminder\":\"fixture reminder\",\"localRuntimeVersion\":\"test\",\"localRuntimeCapabilities\":{\"steer\":\"supported\",\"compact\":true}}");
     connectEnvironment(environment, node, route.instance(), route.generation());
     var preparation = mock(PostgresqlLocalTurnJournal.Preparation.class);
     when(preparation.prepare(any(), any(), any(), any(), any()))
@@ -294,6 +296,20 @@ class LocalAppendPostgresqlTest {
         new TurnStopCommand(
             seed.threadId(), seed.actor(), identity.turnId(), UUID.randomUUID(), version));
     var stopped = history();
+    assertTrue(
+        stopped.stream()
+            .anyMatch(
+                e ->
+                    e.payload() instanceof MessagePayload m
+                        && m.message().contents().stream()
+                            .anyMatch(ToolCallMessageContent.class::isInstance)));
+    assertTrue(
+        stopped.stream()
+            .anyMatch(
+                e ->
+                    e.payload() instanceof MessagePayload m
+                        && m.toolResultMetadata() != null
+                        && m.toolResultMetadata().status() == ToolResultStatus.CANCELLED));
     assertTrue(
         stopped.stream()
             .anyMatch(
@@ -539,6 +555,138 @@ class LocalAppendPostgresqlTest {
     append(1);
     var next = advanceThread();
     assertEquals("native-append", LocalAgentDriver.decodePlan(next.plan()).nativeSessionId());
+  }
+
+  @Test
+  void nativeCompactionRequiresMatchingIdentityAndReusableSession() {
+    frames(
+        "\"type\":\"text\",\"step\":1,\"text\":\"done\"",
+        "\"type\":\"step\",\"step\":1,\"continues\":false",
+        "\"type\":\"ended\",\"outcome\":{\"kind\":\"completed\"}");
+    exit();
+    store.transaction(
+        tx -> {
+          var thread = tx.threads().lock(seed.threadId()).orElseThrow();
+          var path = tx.entries().loadPath(thread.headEntryId());
+          var identity =
+              ((TurnStartPayload) tx.entries().find(seed.start()).orElseThrow().payload())
+                  .identity();
+          var driver = new LocalAgentDriver(mock(LocalTurnWorker.class));
+          var target =
+              new CompactThreadCommand.Idle(
+                  thread.id(),
+                  identity.actorId(),
+                  thread.headEntryId(),
+                  identity.agent(),
+                  identity.placement(),
+                  identity.authorizationSource());
+          assertTrue(
+              driver
+                  .nativeCompactionAvailability(
+                      target, thread, path, DriverCommits.storageOf(tx, "local"))
+                  .available());
+          var wrongActor =
+              new CompactThreadCommand.Idle(
+                  thread.id(),
+                  UUID.randomUUID(),
+                  thread.headEntryId(),
+                  identity.agent(),
+                  identity.placement(),
+                  identity.authorizationSource());
+          assertFalse(
+              driver
+                  .nativeCompactionAvailability(
+                      wrongActor, thread, path, DriverCommits.storageOf(tx, "local"))
+                  .available());
+          privateStore(tx).unbind(thread.id());
+          assertFalse(
+              driver
+                  .nativeCompactionAvailability(
+                      target, thread, path, DriverCommits.storageOf(tx, "local"))
+                  .available());
+          return null;
+        });
+  }
+
+  @Test
+  void unreplayableTerminalSnapshotClosesHistoryAndConfirmsExit() {
+    frames("\"type\":\"text\",\"step\":1,\"text\":\"partial\"");
+    assertTrue(
+        journal.observe(
+            claim,
+            route,
+            new Snapshot(
+                State.RUNNING,
+                History.COMPLETE,
+                "append",
+                0,
+                sequence,
+                "",
+                "",
+                "",
+                null,
+                true,
+                NoStart.UNSPECIFIED)));
+    assertEquals(
+        "FAILED",
+        store.readSnapshot(tx -> privateStore(tx).find(run).orElseThrow().terminalStatus()));
+    assertTrue(
+        history().stream()
+            .anyMatch(
+                e ->
+                    e.payload() instanceof AssistantErrorPayload error
+                        && error.error().code().equals("HISTORY_GAP")));
+    assertTrue(
+        store.<Boolean>readSnapshot(tx -> tx.exits().find(run).orElseThrow().state().confirmed()));
+  }
+
+  @Test
+  void explicitSnapshotRejectionPreservesItsCodeWithoutClaimingRemoteExit() {
+    assertTrue(
+        journal.observe(
+            claim,
+            route,
+            new Snapshot(
+                State.RUNNING,
+                History.COMPLETE,
+                "append",
+                0,
+                sequence,
+                "INVALID_PLAN",
+                "",
+                "",
+                null,
+                false,
+                NoStart.UNSPECIFIED)));
+    assertTrue(
+        history().stream()
+            .anyMatch(
+                e ->
+                    e.payload() instanceof AssistantErrorPayload error
+                        && error.error().code().equals("INVALID_PLAN")));
+    assertFalse(
+        store.<Boolean>readSnapshot(tx -> tx.exits().find(run).orElseThrow().state().confirmed()));
+  }
+
+  @Test
+  void settledSessionDeletionCleansNativeBindingAndRunRowsThroughDriverLifecycle() {
+    frames(
+        "\"type\":\"text\",\"step\":1,\"text\":\"done\"",
+        "\"type\":\"step\",\"step\":1,\"continues\":false",
+        "\"type\":\"ended\",\"outcome\":{\"kind\":\"completed\"}");
+    exit();
+    UUID session =
+        store.readSnapshot(tx -> tx.threads().find(seed.threadId()).orElseThrow().sessionId());
+    var runtime =
+        new HarnessRuntime(
+            store,
+            new DriverRegistry(new LocalAgentDriver(mock(LocalTurnWorker.class))),
+            () -> new CompactionConfig(1024));
+    runtime.deleteSessions(List.of(session), ignored -> {}, ignored -> {});
+    assertTrue(store.<Boolean>readSnapshot(tx -> tx.sessions().find(session).isEmpty()));
+    assertTrue(store.<Boolean>readSnapshot(tx -> privateStore(tx).find(run).isEmpty()));
+    assertTrue(
+        store.<Boolean>readSnapshot(tx -> privateStore(tx).binding(seed.threadId()).isEmpty()));
   }
 
   @Test
