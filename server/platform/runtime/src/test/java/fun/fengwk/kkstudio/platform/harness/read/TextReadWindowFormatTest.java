@@ -23,8 +23,8 @@ import java.util.regex.Pattern;
 /**
  * 受管文本格式化的契约测试：受管文本与本地 {@code fs.read} 必须同契约，窗口状态机由 {@link TextReadWindow} 提供。
  *
- * <p>本类覆盖适配器职责：替换式 UTF-8 解码、首个字符 BOM 剥离、参数校验、扫描超时/中断与 IO 失败的映射，以及受管入口的端到端窗口结果，包括空范围、 60000
- * 码点正文预算、截断元数据与“续读位置可无损重构全部源内容”。
+ * <p>本类覆盖适配器职责：替换式 UTF-8 解码、首个字符 BOM 剥离、参数校验、扫描超时/中断与 IO 失败的映射，以及受管入口的端到端窗口结果，包括空范围、 51200
+ * 字节正文预算、截断元数据与“续读位置可无损重构全部源内容”。
  */
 class TextReadWindowFormatTest {
 
@@ -78,7 +78,7 @@ class TextReadWindowFormatTest {
             "2|two",
             "3|three",
             "",
-            "[TRUNCATED: More file content remains. Next position: line 4, column 1.]"),
+            "[TRUNCATED: More file content remains. Next: offset=4.]"),
         result);
   }
 
@@ -148,7 +148,7 @@ class TextReadWindowFormatTest {
         format("\n", 1, 200, 1));
   }
 
-  /** 正文预算 60000 码点：行内命中预算时截断并指向第一个未返回字符。 */
+  /** 正文预算 51200 字节：行内命中预算时截断并指向第一个未返回字符。 */
   @Test
   void characterBudgetCutsMidLineAtSixtyThousandCodePoints() {
     String result = format("a".repeat(70000), 1, 2000, null);
@@ -159,38 +159,38 @@ class TextReadWindowFormatTest {
                 "\n",
                 "path: test.txt",
                 "ends_with_newline: no",
-                "range: 1:1-1:60000",
+                "range: 1:1-1:51200",
                 "truncated: yes",
-                "truncation_reason: character_limit",
-                "next: 1:60001",
+                "truncation_reason: byte_limit",
+                "next: 1:51201",
                 "")),
         result);
     String bodyLine =
         result.lines().filter(line -> line.startsWith("1|")).findFirst().orElseThrow();
-    assertEquals(60000, bodyLine.substring(2).length());
+    assertEquals(51200, bodyLine.substring(2).length());
   }
 
   /** 预算恰好命中 EOF 不算截断。 */
   @Test
   void characterBudgetExactlyAtEofIsNotTruncation() {
-    String result = format("a".repeat(60000), 1, 2000, null);
+    String result = format("a".repeat(51200), 1, 2000, null);
 
     assertTrue(
-        result.startsWith("path: test.txt\nends_with_newline: no\nrange: 1:1-1:60000\n"), result);
+        result.startsWith("path: test.txt\nends_with_newline: no\nrange: 1:1-1:51200\n"), result);
     assertFalse(result.contains("truncated"), result);
   }
 
   /** 增补平面码点（4 字节 UTF-8）在预算边界按完整码点切断，不留半代理项。 */
   @Test
   void supplementaryPlaneCodePointIsNotSplitAtBudgetBoundary() {
-    String result = format("a".repeat(59999) + "🚀" + "b".repeat(5), 1, 2000, null);
+    String result = format("a".repeat(51196) + "🚀" + "b".repeat(5), 1, 2000, null);
 
     String bodyLine =
         result.lines().filter(line -> line.startsWith("1|")).findFirst().orElseThrow();
     String fragment = bodyLine.substring(2);
-    assertEquals(60000, fragment.codePointCount(0, fragment.length()));
+    assertEquals(51197, fragment.codePointCount(0, fragment.length()));
     assertTrue(fragment.endsWith("🚀"), fragment.substring(fragment.length() - 4));
-    assertTrue(result.contains("next: 1:60001"), result);
+    assertTrue(result.contains("next: 1:51198"), result);
   }
 
   /** 增补平面码点恰好落在解码缓冲区边界时仍是完整码元对，正文与列计数都按码点计算。 */

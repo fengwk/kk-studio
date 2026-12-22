@@ -21,6 +21,9 @@ import fun.fengwk.kkstudio.harness.api.history.ToolResultReason;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobKind;
+import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -498,7 +501,12 @@ public final class StoreTestSupport {
       String text) {
     NotificationCommandPayload payload =
         new NotificationCommandPayload(
-            notificationId, kind, sourceThreadId, AgentMessage.user(text), null, null);
+            notificationId,
+            kind,
+            sourceThreadId,
+            AgentMessage.user(text),
+            jobReceipt(kind, sourceThreadId),
+            null);
     return new ThreadCommand(
         threadId,
         sequence,
@@ -509,6 +517,23 @@ public final class StoreTestSupport {
         null,
         null,
         T0);
+  }
+
+  /** 只有 JOB_RESULT 携带回执；同一来源的命令与 Entry 得到相同回执。 */
+  private static JobReceipt jobReceipt(NotificationKind kind, UUID sourceThreadId) {
+    if (kind != NotificationKind.JOB_RESULT) {
+      return null;
+    }
+    return new JobReceipt(
+        sourceThreadId.toString(),
+        JobKind.SUBAGENT,
+        JobStatus.COMPLETED,
+        "job",
+        null,
+        null,
+        sourceThreadId,
+        null,
+        null);
   }
 
   /** 物化到历史的 NOTIFICATION Entry。 */
@@ -526,7 +551,11 @@ public final class StoreTestSupport {
         sessionId,
         parentId,
         new NotificationPayload(
-            notificationId, kind, sourceThreadId, AgentMessage.user(text), null),
+            notificationId,
+            kind,
+            sourceThreadId,
+            AgentMessage.user(text),
+            jobReceipt(kind, sourceThreadId)),
         createdAt);
   }
 

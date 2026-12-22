@@ -1372,6 +1372,9 @@ describe('useAgentThreadController', () => {
       decodeTokens: null,
       decodeDurationMillis: null,
       contextInputTokens: 1_540,
+      contextWindow: null,
+      missingSteps: 0,
+      excludesJobs: false,
     })
   })
 

@@ -6,8 +6,6 @@ export const resourcesCatalog = {
   'ai.catalog.emptyProviderHint': { 'en-US': 'Add the API endpoint and credentials your models will use.', 'zh-CN': '配置模型服务的 API 地址和凭据，供模型调用使用。' },
   'ai.catalog.emptyModel': { 'en-US': 'Add your first model', 'zh-CN': '添加第一个模型' },
   'ai.catalog.emptyModelHint': { 'en-US': 'Choose a provider and define a model for your agents.', 'zh-CN': '选择提供商，配置 Agent 可以使用的模型。' },
-  'ai.catalog.emptyAgent': { 'en-US': 'Create your first agent', 'zh-CN': '创建第一个 Agent' },
-  'ai.catalog.emptyAgentHint': { 'en-US': 'Configure a built-in or local agent to use in your chat sessions.', 'zh-CN': '配置内置或本地 Agent，然后在会话中使用。' },
   'ai.catalog.resourceType.agent': {
     'en-US': 'Agent',
     'zh-CN': 'Agent',
@@ -389,6 +387,7 @@ export const resourcesCatalog = {
   },
   'ai.catalog.form.runtimeSelectEnvironment': { 'en-US': 'Select an environment first', 'zh-CN': '请先选择环境' },
   'ai.catalog.form.agentRuntime': { 'en-US': 'Runtime', 'zh-CN': '运行时' },
+  'ai.catalog.card.lastModel': { 'en-US': 'Last model', 'zh-CN': '最近模型' },
   'ai.catalog.form.agentModel': { 'en-US': 'Runtime model', 'zh-CN': '运行时模型' },
   'ai.catalog.form.agentEffort': { 'en-US': 'Effort', 'zh-CN': '推理强度' },
   'ai.catalog.form.agentNativeAgent': { 'en-US': 'Native agent', 'zh-CN': '原生 Agent' },

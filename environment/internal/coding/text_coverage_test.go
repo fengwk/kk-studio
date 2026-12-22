@@ -71,8 +71,8 @@ func TestReadTextWindowCoversValidationOffsetsAndTruncation(t *testing.T) {
 	if err != nil || !lineLimited.Truncated || lineLimited.TruncationReason != "line_limit" || lineLimited.NextLine != 2 {
 		t.Fatalf("line-limited window=%#v err=%v", lineLimited, err)
 	}
-	charLimited, err := readTextWindow(strings.Repeat("界", MaxReadCodePoints+1), WindowOptions{Offset: 1, Limit: 1, ColumnOffset: 1})
-	if err != nil || !charLimited.Truncated || charLimited.TruncationReason != "character_limit" || charLimited.EndColumn != MaxReadCodePoints {
+	charLimited, err := readTextWindow(strings.Repeat("界", MaxReadBodyBytes+1), WindowOptions{Offset: 1, Limit: 1, ColumnOffset: 1})
+	if err != nil || !charLimited.Truncated || charLimited.TruncationReason != "byte_limit" || charLimited.EndColumn != MaxReadBodyBytes/3 {
 		t.Fatalf("character-limited window=%#v err=%v", charLimited, err)
 	}
 }

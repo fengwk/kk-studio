@@ -45,11 +45,13 @@ export function AgentResourceCard({
   const label = formatAgentLabel(agent.name, environment?.name)
   const rows: ResourceCardRow[] = [
     [t('ai.catalog.form.agentDriver'), agent.driver],
-    [t('ai.catalog.card.effectiveModel'), formatEffectiveModel(model, agent.defaultModelId ?? '', agent.variant ?? null)],
+    [t('ai.catalog.card.effectiveModel'), agent.driver === 'local'
+      ? agent.model || t('ai.runtime.composer.localRuntimeDefault')
+      : formatEffectiveModel(model, agent.defaultModelId ?? '', agent.variant ?? null)],
     [t('ai.catalog.card.sharedSpaces'), String(agent.sharedSpaceCount)],
   ]
   if (agent.runtime) rows.push([t('ai.catalog.form.agentRuntime'), agent.runtime])
-  if (agent.model) rows.push([t('ai.catalog.form.agentModel'), agent.model])
+  if (agent.driver === 'local' && agent.lastModel) rows.push([t('ai.catalog.card.lastModel'), agent.lastModel])
   if (agent.tools.length) rows.push({ label: t('ai.catalog.form.agentTools'), tags: agent.tools, limit: 2 })
   if (agent.skills.length) rows.push({ label: t('ai.catalog.form.agentSkills'), tags: agent.skills, limit: 2 })
   if (agent.subagentIds.length) rows.push({ label: t('ai.catalog.form.agentSubagents'), tags: agent.subagentIds.map(id => agentNames?.get(id) ?? id), limit: 2 })

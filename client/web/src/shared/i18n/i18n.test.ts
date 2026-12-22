@@ -9,6 +9,7 @@ import {
   translate,
   useI18n,
 } from '@/shared/i18n'
+import { SYSTEM_SECTION_LABELS } from '@/shared/lib/system-section-labels'
 import { messageCatalog } from '@/shared/i18n/catalogs'
 
 describe('i18n runtime', () => {
@@ -104,6 +105,7 @@ describe('i18n catalog locale alignment', () => {
 
 // 有限值分别来自表单字段、协议枚举和界面状态；不得用前缀通配保留未使用文案。
 const dynamicKeys = new Set([
+  ...Object.values(SYSTEM_SECTION_LABELS).map(value => `ai.context.${value}`),
   ...["basics", "limits", "pricing", "execution", "prompt", "capabilities"].map(value => `ai.catalog.section.${value}`),
   ...["1", "2", "3", "4", "5", "6", "7"].map(value => `ai.catalog.form.weekday.${value}`),
   ...["pricingOverlapTokens", "pricingDuplicateTier", "pricingOverlapTime"].map(value => `ai.catalog.form.${value}`),

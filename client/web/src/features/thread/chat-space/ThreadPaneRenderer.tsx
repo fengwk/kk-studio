@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useAccount } from '@/features/account/account-context'
 import { DaemonUpgradeButton } from '@/features/environment/DaemonUpgradeButton'
+import { SystemContextProvider } from '@/features/thread/runtime/system-context-provider'
 import { formatModelLabel } from '@/features/catalog'
 import { getBuiltinModelSelection, getLocalModelSelection } from '@/shared/api/contracts/ai-runtime'
 import { useBoundBranchPanel } from '@/features/thread/runtime/controllers/useBoundBranchPanel'
@@ -51,7 +52,11 @@ import './thread-chat-space.css'
 type Props = PaneRendererProps<{ kind: 'thread'; threadId: string }>
 
 export function ThreadPaneRenderer(props: Props) {
-  return <LoadedPane key={`${props.space.id}:${props.target.threadId}`} {...props} />
+  return (
+    <SystemContextProvider>
+      <LoadedPane key={`${props.space.id}:${props.target.threadId}`} {...props} />
+    </SystemContextProvider>
+  )
 }
 
 function LoadedPane(props: Props) {
