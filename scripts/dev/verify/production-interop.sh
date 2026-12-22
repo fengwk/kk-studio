@@ -18,7 +18,7 @@ export KK_EXECUTION_TEST_CLI="$work/kk-cli"
 (cd environment && go test -c ./internal/transport -o "$IDE_MUX_TEST_PEER" && go test -c ./cmd/kk-cli -o "$KK_EXECUTION_TEST_PEER" && go build -o "$KK_EXECUTION_TEST_CLI" ./cmd/kk-cli)
 (cd environment && KK_STUDIO_TEST_TS_LSP=1 go test -count=1 ./internal/localagent ./internal/skills ./internal/lsp)
 mvn -f server/pom.xml -B -ntp -pl web -am test \
-  -Dtest=MuxAgentTurnCrossLanguageTest,ExecutionControlInteropTest,LocalTurnProductionChainTest,LocalTurnStartRejectionPostgresIntegrationTest,AccountRevocationNoiseReconnectPostgresIntegrationTest \
+  -Dtest=MuxAgentTurnCrossLanguageTest,ExecutionControlInteropTest,LocalTurnProductionChainTest,LocalJobStopProductionChainTest,LocalTurnStartRejectionPostgresIntegrationTest,AccountRevocationNoiseReconnectPostgresIntegrationTest \
   -Dsurefire.failIfNoSpecifiedTests=false
 # The same checksum-pinned runtime manifest is used for release packaging.
 url=$(node -p 'require("./environment/runtime-manifest.json").codeServer["linux-amd64"].url')
