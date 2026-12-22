@@ -536,7 +536,7 @@ final class StopControl {
    * Join 结算与父通知：所有节点已 STOPPED；父节点若在本集合内则通知直接固化到历史，否则投递为父命令并唤醒。已提交的最终结果先结算；
    * 延迟交付到全部节点关闭之后，避免父节点接到通知后又被本次 Stop 取消。
    */
-  private static void deliverJoins(
+  private void deliverJoins(
       HarnessStore.Transaction tx,
       List<StopNodeConverger.Materialized> committedTerminals,
       List<ThreadState> stoppedStates,
@@ -549,7 +549,8 @@ final class StopControl {
           terminal.terminalEntryId(),
           terminal.finalAnswerEntryId(),
           now,
-          false);
+          false,
+          driverRegistry);
     }
     for (ThreadState stopped : stoppedStates) {
       UUID boundary = stoppedBoundary(receipts, stopped);
@@ -558,7 +559,7 @@ final class StopControl {
         continue;
       }
       ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
-          tx, stopped, boundary, null, now, true);
+          tx, stopped, boundary, null, now, true, driverRegistry);
     }
   }
 

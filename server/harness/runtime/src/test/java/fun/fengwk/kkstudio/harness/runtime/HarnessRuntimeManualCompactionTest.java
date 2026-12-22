@@ -351,7 +351,13 @@ class HarnessRuntimeManualCompactionTest {
           UUID answer = appendCompletedInput(tx, child, prompt.message(), source);
           ThreadState done = tx.threads().lock(childId).orElseThrow();
           ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
-              tx, done, done.headEntryId(), answer, NOW, false);
+              tx,
+              done,
+              done.headEntryId(),
+              answer,
+              NOW,
+              false,
+              new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
           tx.work().lockClaimed(claim);
           tx.work().complete(claim);
         });
@@ -1337,7 +1343,8 @@ class HarnessRuntimeManualCompactionTest {
               tx,
               fact.threadId(),
               ExecutionExitLedger.confirm(tx, fact, ExecutionExitState.STUDIO_EXITED, NOW)
-                  .orElseThrow());
+                  .orElseThrow(),
+              new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
         });
   }
 

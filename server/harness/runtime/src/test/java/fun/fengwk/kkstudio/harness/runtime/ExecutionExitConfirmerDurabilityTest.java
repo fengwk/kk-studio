@@ -12,6 +12,7 @@ import org.junit.jupiter.api.io.TempDir;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournal;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournalException;
@@ -21,6 +22,7 @@ import fun.fengwk.kkstudio.harness.runtime.execution.FileExecutionExitJournal;
 import fun.fengwk.kkstudio.harness.runtime.execution.TestExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverThreadDeletion;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
@@ -51,7 +53,12 @@ class ExecutionExitConfirmerDurabilityTest {
 
     try (FileExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
       ExecutionExitConfirmer unavailable =
-          new ExecutionExitConfirmer(unavailableStore(), journal, clock);
+          new ExecutionExitConfirmer(
+              unavailableStore(),
+              journal,
+              clock,
+              () ->
+                  new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
       assertThrows(
           IllegalStateException.class,
           () -> unavailable.confirm(fact, ExecutionExitState.STUDIO_EXITED));
@@ -64,7 +71,11 @@ class ExecutionExitConfirmerDurabilityTest {
     try (FileExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
       ExecutionExitConfirmer restarted =
           new ExecutionExitConfirmer(
-              store, journal, Clock.fixed(T0.plusSeconds(10), ZoneOffset.UTC));
+              store,
+              journal,
+              Clock.fixed(T0.plusSeconds(10), ZoneOffset.UTC),
+              () ->
+                  new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
       restarted.replayPending();
       assertEquals(0, journal.loadAll().records().size());
     }
@@ -82,7 +93,12 @@ class ExecutionExitConfirmerDurabilityTest {
     ExecutionExitFact fact = register(store, baseline.threadId(), TestIds.id(1), T0);
     try (FileExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
       ExecutionExitConfirmer unavailable =
-          new ExecutionExitConfirmer(unavailableStore(), journal, Clock.fixed(T0, ZoneOffset.UTC));
+          new ExecutionExitConfirmer(
+              unavailableStore(),
+              journal,
+              Clock.fixed(T0, ZoneOffset.UTC),
+              () ->
+                  new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
       assertThrows(
           IllegalStateException.class,
           () -> unavailable.confirm(fact, ExecutionExitState.STUDIO_EXITED));
@@ -97,7 +113,11 @@ class ExecutionExitConfirmerDurabilityTest {
     try (FileExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
       ExecutionExitConfirmer restarted =
           new ExecutionExitConfirmer(
-              store, journal, Clock.fixed(T0.plusSeconds(10), ZoneOffset.UTC));
+              store,
+              journal,
+              Clock.fixed(T0.plusSeconds(10), ZoneOffset.UTC),
+              () ->
+                  new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
       restarted.replayPending();
       assertTrue(journal.loadAll().records().isEmpty());
     }
@@ -144,7 +164,11 @@ class ExecutionExitConfirmerDurabilityTest {
           public void close() {}
         };
     ExecutionExitConfirmer confirmer =
-        new ExecutionExitConfirmer(store, failingJournal, Clock.fixed(T0, ZoneOffset.UTC));
+        new ExecutionExitConfirmer(
+            store,
+            failingJournal,
+            Clock.fixed(T0, ZoneOffset.UTC),
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
 
     assertThrows(
         ExecutionExitJournalException.class,
@@ -161,7 +185,13 @@ class ExecutionExitConfirmerDurabilityTest {
     Clock clock = Clock.fixed(T0, ZoneOffset.UTC);
     ExecutionExitConfirmer confirmer;
     try (FileExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
-      confirmer = new ExecutionExitConfirmer(store, journal, clock);
+      confirmer =
+          new ExecutionExitConfirmer(
+              store,
+              journal,
+              clock,
+              () ->
+                  new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
       ExecutionExitFact unknown = expected(baseline.threadId(), TestIds.id(2), T0);
       assertThrows(
           IllegalStateException.class,
@@ -179,7 +209,13 @@ class ExecutionExitConfirmerDurabilityTest {
           return null;
         });
     try (FileExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
-      ExecutionExitConfirmer restarted = new ExecutionExitConfirmer(store, journal, clock);
+      ExecutionExitConfirmer restarted =
+          new ExecutionExitConfirmer(
+              store,
+              journal,
+              clock,
+              () ->
+                  new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
       assertEquals(
           ExecutionExitConfirmer.Outcome.THREAD_MISSING,
           restarted.confirm(deleted, ExecutionExitState.STUDIO_EXITED).outcome());
@@ -198,7 +234,12 @@ class ExecutionExitConfirmerDurabilityTest {
       journal.write(recordFor(missing));
       journal.write(recordFor(present));
       ExecutionExitConfirmer confirmer =
-          new ExecutionExitConfirmer(store, journal, Clock.fixed(T0, ZoneOffset.UTC));
+          new ExecutionExitConfirmer(
+              store,
+              journal,
+              Clock.fixed(T0, ZoneOffset.UTC),
+              () ->
+                  new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
 
       confirmer.replayPending();
 
@@ -219,7 +260,12 @@ class ExecutionExitConfirmerDurabilityTest {
     try (FileExecutionExitJournal delegate = new FileExecutionExitJournal(directory)) {
       ExecutionExitJournal journal = new FailingDeleteJournal(delegate);
       ExecutionExitConfirmer confirmer =
-          new ExecutionExitConfirmer(store, journal, Clock.fixed(T0, ZoneOffset.UTC));
+          new ExecutionExitConfirmer(
+              store,
+              journal,
+              Clock.fixed(T0, ZoneOffset.UTC),
+              () ->
+                  new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
 
       assertEquals(
           ExecutionExitConfirmer.Outcome.CONFIRMED,
@@ -243,7 +289,12 @@ class ExecutionExitConfirmerDurabilityTest {
 
     try (FileExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
       ExecutionExitConfirmer confirmer =
-          new ExecutionExitConfirmer(store, journal, Clock.fixed(T0, ZoneOffset.UTC));
+          new ExecutionExitConfirmer(
+              store,
+              journal,
+              Clock.fixed(T0, ZoneOffset.UTC),
+              () ->
+                  new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
       confirmer.confirm(fact, ExecutionExitState.STUDIO_EXITED);
 
       assertThrows(
@@ -283,7 +334,12 @@ class ExecutionExitConfirmerDurabilityTest {
     try (FileExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
       journal.write(recordFor(recorded));
       ExecutionExitConfirmer confirmer =
-          new ExecutionExitConfirmer(store, journal, Clock.fixed(T0, ZoneOffset.UTC));
+          new ExecutionExitConfirmer(
+              store,
+              journal,
+              Clock.fixed(T0, ZoneOffset.UTC),
+              () ->
+                  new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
 
       assertThrows(
           ExecutionExitJournalException.class,
@@ -302,7 +358,12 @@ class ExecutionExitConfirmerDurabilityTest {
 
     try (FileExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
       ExecutionExitConfirmer confirmer =
-          new ExecutionExitConfirmer(store, journal, Clock.fixed(T0, ZoneOffset.UTC));
+          new ExecutionExitConfirmer(
+              store,
+              journal,
+              Clock.fixed(T0, ZoneOffset.UTC),
+              () ->
+                  new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
 
       assertThrows(
           IllegalArgumentException.class,

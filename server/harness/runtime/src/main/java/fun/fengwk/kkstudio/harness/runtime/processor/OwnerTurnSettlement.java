@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.ThreadInputDemand;
 import fun.fengwk.kkstudio.harness.runtime.ThreadLifecycleCoordinator;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionResultEvaluator;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.join.ThreadJoinProjector;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimLostSignal;
@@ -42,6 +43,12 @@ import java.util.UUID;
  * AssistantErrorPayload。此处不含锁获取，调用方必须已持有该 Thread 行锁与 Claim。
  */
 final class OwnerTurnSettlement {
+
+  private final DriverRegistry driverRegistry;
+
+  OwnerTurnSettlement(DriverRegistry driverRegistry) {
+    this.driverRegistry = driverRegistry;
+  }
 
   private final ThreadLifecycleCoordinator coordinator = new ThreadLifecycleCoordinator();
 
@@ -211,7 +218,7 @@ final class OwnerTurnSettlement {
     }
     if (outcome == TurnEndOutcome.FAILED && !requestThread) {
       ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
-          tx, advanced, turnEndId, null, now, false);
+          tx, advanced, turnEndId, null, now, false, driverRegistry);
     }
     // final fence 最后执行：损失抛内部信号整事务回滚，绝无带 mutation 的 LOST 提交。
     if (tx.work().lockClaimed(claim).isEmpty()) {

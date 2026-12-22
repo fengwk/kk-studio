@@ -201,8 +201,11 @@ public class HarnessProcessorConfiguration {
 
   @Bean
   public ExecutionExitConfirmer executionExitConfirmer(
-      HarnessStore store, ExecutionExitJournal executionExitJournal, Clock clock) {
-    return new ExecutionExitConfirmer(store, executionExitJournal, clock);
+      HarnessStore store,
+      ExecutionExitJournal executionExitJournal,
+      Clock clock,
+      DriverRegistry drivers) {
+    return new ExecutionExitConfirmer(store, executionExitJournal, clock, () -> drivers);
   }
 
   /** 本地物理执行生命周期：首个 dispatcher 启动前完成 journal 恢复，Model/Tool Processor 共用同一物理集合。 */

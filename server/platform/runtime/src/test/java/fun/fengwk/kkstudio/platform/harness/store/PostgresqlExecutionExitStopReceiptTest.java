@@ -38,8 +38,10 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
@@ -407,7 +409,11 @@ class PostgresqlExecutionExitStopReceiptTest {
           ExecutionExitLedger.Confirmation confirmation =
               ExecutionExitLedger.confirm(tx, expected, ExecutionExitState.NOT_STARTED, tx.now())
                   .orElseThrow();
-          ExecutionExitLedger.advanceAfterConfirmation(tx, threadId, confirmation);
+          ExecutionExitLedger.advanceAfterConfirmation(
+              tx,
+              threadId,
+              confirmation,
+              new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
           return confirmation.changed();
         });
   }

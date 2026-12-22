@@ -37,8 +37,10 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.store.JoinStore;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
@@ -176,7 +178,8 @@ class ThreadLifecycleCoordinatorJoinTest {
               syncChild.turnEndId(),
               null,
               T1,
-              false);
+              false,
+              new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
           return null;
         });
 
@@ -286,6 +289,37 @@ class ThreadLifecycleCoordinatorJoinTest {
     assertNullWork();
   }
 
+  @Test
+  void stoppedChildWithDeferredInputCanSettleFromLatestTransactionState() {
+    markSourceApplied();
+    seedQueuedCustomMessageCommandAtSequenceTwo();
+    store.transaction(
+        tx -> {
+          ThreadTreeLocks.lockForThread(tx, childId);
+          for (UUID id :
+              List.of(root.threadId(), childId).stream().sorted(UuidOrder.COMPARATOR).toList()) {
+            tx.threads().lock(id);
+          }
+          var stale = tx.threads().find(childId).orElseThrow();
+          tx.threads()
+              .update(
+                  stale.reserveCommandSequencesAndSetControl(
+                      1, ThreadExecutionControl.STOPPED, T1));
+          // 故意传入写前对象；收敛必须读取本事务刚写入的停止状态，而非被排队输入阻塞。
+          ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
+              tx,
+              stale,
+              terminalEntryId,
+              null,
+              T1,
+              true,
+              new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
+          return null;
+        });
+    assertTrue(join(joinId).matched());
+    assertEquals(1, rootCommandCount());
+  }
+
   /** J5：直接子 Join 终止时单次原子事务完成结果冻结与父通知投递；未消费的通知作为输入需求阻止上游 Join 结算。 */
   @Test
   void grandChildDeliveryAtomicallyNotifiesChildAndBlocksUpstreamSettlementUntilConsumed() {
@@ -320,7 +354,8 @@ class ThreadLifecycleCoordinatorJoinTest {
               grandChildTerminal,
               null,
               T1,
-              false);
+              false,
+              new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
           return null;
         });
 
@@ -366,7 +401,13 @@ class ThreadLifecycleCoordinatorJoinTest {
                       (proxy, method, args) ->
                           method.getName().equals("joins") ? joins : method.invoke(tx, args));
           ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
-              wrapped, tx.threads().find(childId).orElseThrow(), terminalEntryId, null, T1, false);
+              wrapped,
+              tx.threads().find(childId).orElseThrow(),
+              terminalEntryId,
+              null,
+              T1,
+              false,
+              new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
           return null;
         });
 
@@ -686,7 +727,13 @@ class ThreadLifecycleCoordinatorJoinTest {
           }
           ThreadState child = tx.threads().find(childId).orElseThrow();
           ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
-              tx, child, terminalEntryId, null, T1, includeUnappliedSource);
+              tx,
+              child,
+              terminalEntryId,
+              null,
+              T1,
+              includeUnappliedSource,
+              new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
           return null;
         });
   }
@@ -763,7 +810,13 @@ class ThreadLifecycleCoordinatorJoinTest {
           }
           ThreadState compactionChild = tx.threads().find(compactionChildId).orElseThrow();
           ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
-              tx, compactionChild, compaction.turnEndId(), null, T1, false);
+              tx,
+              compactionChild,
+              compaction.turnEndId(),
+              null,
+              T1,
+              false,
+              new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
           return null;
         });
 

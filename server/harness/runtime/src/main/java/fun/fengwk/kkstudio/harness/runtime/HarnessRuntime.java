@@ -120,7 +120,7 @@ public final class HarnessRuntime {
     this.snapshotReader = new ThreadSnapshotReader(driverRegistry);
     this.statusReader = new ThreadStatusReader(driverRegistry);
     this.treeProjector = new ThreadTreeProjector(store, statusReader);
-    this.exitAbandonment = new ExecutionExitAbandonment(store);
+    this.exitAbandonment = new ExecutionExitAbandonment(store, () -> driverRegistry);
     this.interactionPages = new InteractionPages(store);
     this.stopControl = new StopControl(store, driverRegistry);
     this.toolInputControl = new ToolInputControl(this.store, driverRegistry);
@@ -340,7 +340,8 @@ public final class HarnessRuntime {
     }
     store.transaction(
         tx -> {
-          SessionDeletion.delete(tx, ids, deleteRelations, releaseRefs, driverRegistry);
+          SessionDeletion.delete(
+              tx, ids, deleteRelations, releaseRefs, driverRegistry, driverRegistry);
           return null;
         });
   }
@@ -351,7 +352,8 @@ public final class HarnessRuntime {
     Objects.requireNonNull(cleanup, "cleanup");
     store.transaction(
         tx -> {
-          SessionDeletion.deleteThread(tx, rootThreadId, expectedVersion, cleanup, driverRegistry);
+          SessionDeletion.deleteThread(
+              tx, rootThreadId, expectedVersion, cleanup, driverRegistry, driverRegistry);
           return null;
         });
   }

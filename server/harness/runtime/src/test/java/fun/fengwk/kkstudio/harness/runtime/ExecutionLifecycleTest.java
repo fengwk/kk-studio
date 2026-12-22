@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournal;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournalException;
@@ -24,6 +25,7 @@ import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionLifecycle;
 import fun.fengwk.kkstudio.harness.runtime.execution.MemoryExecutionExitJournal;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionDrain;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionHandle;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionIdentity;
@@ -59,7 +61,16 @@ class ExecutionLifecycleTest {
     baseline = HarnessRuntimeTestSupport.seedBaseline(store);
     journal = new MemoryExecutionExitJournal();
     lifecycle =
-        new ExecutionLifecycle(store, journal, new ExecutionExitConfirmer(store, journal, CLOCK));
+        new ExecutionLifecycle(
+            store,
+            journal,
+            new ExecutionExitConfirmer(
+                store,
+                journal,
+                CLOCK,
+                () ->
+                    new DriverRegistry(
+                        new FakeAgentDriver("fake"), new FakeAgentDriver("builtin"))));
     lifecycle.start();
   }
 
@@ -197,7 +208,16 @@ class ExecutionLifecycleTest {
   @Test
   void beginRequiresStartOnceAndDrainStopsAcceptance() {
     ExecutionLifecycle fresh =
-        new ExecutionLifecycle(store, journal, new ExecutionExitConfirmer(store, journal, CLOCK));
+        new ExecutionLifecycle(
+            store,
+            journal,
+            new ExecutionExitConfirmer(
+                store,
+                journal,
+                CLOCK,
+                () ->
+                    new DriverRegistry(
+                        new FakeAgentDriver("fake"), new FakeAgentDriver("builtin"))));
     LocalExecutionIdentity identity = identity();
     assertThrows(IllegalStateException.class, () -> fresh.begin(identity, () -> null));
     assertTrue(journal.loadAll().records().isEmpty());
@@ -366,7 +386,15 @@ class ExecutionLifecycleTest {
     FailingWriteJournal failingJournal = new FailingWriteJournal(delegate);
     ExecutionLifecycle isolated =
         new ExecutionLifecycle(
-            store, failingJournal, new ExecutionExitConfirmer(store, failingJournal, CLOCK));
+            store,
+            failingJournal,
+            new ExecutionExitConfirmer(
+                store,
+                failingJournal,
+                CLOCK,
+                () ->
+                    new DriverRegistry(
+                        new FakeAgentDriver("fake"), new FakeAgentDriver("builtin"))));
     isolated.start();
     LocalExecutionIdentity identity = identity();
     AtomicInteger registrations = new AtomicInteger();

@@ -57,6 +57,7 @@ import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -358,7 +359,11 @@ class PostgresqlHarnessExecutionLookupTest {
             store.afterCommit(action);
           }
         };
-    var ledger = new PostgresqlEnvOperationLedger(cachingStore, jdbc);
+    var ledger =
+        new PostgresqlEnvOperationLedger(
+            cachingStore,
+            jdbc,
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
 
     assertFalse(ledger.register(registration));
     assertTrue(ledger.find(operationId).isEmpty());
@@ -769,7 +774,14 @@ class PostgresqlHarnessExecutionLookupTest {
     var route = new PostgresqlEnvOperationLedger.Route(environment, instance, generation);
     var daemon =
         new Daemon(environment, instance, generation, RelayTypes.encodePublicKey(new byte[32]));
-    return new TargetFixture(new PostgresqlEnvOperationLedger(store, jdbc), route, daemon, node);
+    return new TargetFixture(
+        new PostgresqlEnvOperationLedger(
+            store,
+            jdbc,
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin"))),
+        route,
+        daemon,
+        node);
   }
 
   private static EnvOperationReceipt execReceipt(EnvOperationKey key, ExecOutcome.State state) {

@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
@@ -9,6 +8,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.ActiveExecutionQuery;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -28,9 +28,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /** Evidence for env exec/cp, committed with the original REMOTE exit fact. */
-@Component
 public final class PostgresqlEnvOperationLedger {
   // Keep in sync with the receiver's documented env-operation timing contract.
   public static final Duration EXEC_START_WINDOW = Duration.ofSeconds(25);
@@ -91,9 +91,12 @@ public final class PostgresqlEnvOperationLedger {
           .formatted(EnvironmentRouteOwnerSql.eligible("c"));
 
   private final HarnessStore store;
+  private final Supplier<DriverRegistry> drivers;
   private final JdbcClient jdbc;
 
-  public PostgresqlEnvOperationLedger(HarnessStore store, JdbcClient jdbc) {
+  public PostgresqlEnvOperationLedger(
+      HarnessStore store, JdbcClient jdbc, Supplier<DriverRegistry> drivers) {
+    this.drivers = Objects.requireNonNull(drivers);
     this.store = store;
     this.jdbc = jdbc;
   }
@@ -408,7 +411,8 @@ public final class PostgresqlEnvOperationLedger {
                           : ExecutionExitState.REMOTE_ACKNOWLEDGED,
                       tx.now())
                   .orElseThrow();
-          ExecutionExitLedger.advanceAfterConfirmation(tx, fact.threadId(), confirmation);
+          ExecutionExitLedger.advanceAfterConfirmation(
+              tx, fact.threadId(), confirmation, drivers.get());
           return true;
         });
   }

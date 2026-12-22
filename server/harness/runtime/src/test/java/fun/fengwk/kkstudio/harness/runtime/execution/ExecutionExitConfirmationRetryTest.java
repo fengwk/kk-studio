@@ -15,7 +15,9 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 
 import java.time.Clock;
 import java.util.List;
@@ -83,7 +85,11 @@ class ExecutionExitConfirmationRetryTest {
     Clock clock = mock(Clock.class);
     when(clock.millis()).thenReturn(0L);
     ExecutionExitConfirmer confirmer =
-        new ExecutionExitConfirmer(new InMemoryHarnessStore(), journal, clock);
+        new ExecutionExitConfirmer(
+            new InMemoryHarnessStore(),
+            journal,
+            clock,
+            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
     AtomicReference<Runnable> dispatch = new AtomicReference<>();
     ScheduledExecutorService timer = mock(ScheduledExecutorService.class);
     ScheduledFuture<?> future = mock(ScheduledFuture.class);
@@ -176,7 +182,11 @@ class ExecutionExitConfirmationRetryTest {
   }
 
   private static ExecutionExitConfirmer confirmer(ExecutionExitJournal journal) {
-    return new ExecutionExitConfirmer(new InMemoryHarnessStore(), journal, Clock.systemUTC());
+    return new ExecutionExitConfirmer(
+        new InMemoryHarnessStore(),
+        journal,
+        Clock.systemUTC(),
+        () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
   }
 
   private static final class ObservingJournal implements ExecutionExitJournal {

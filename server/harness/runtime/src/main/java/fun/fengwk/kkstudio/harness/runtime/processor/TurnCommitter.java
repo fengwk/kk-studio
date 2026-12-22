@@ -157,7 +157,7 @@ final class TurnCommitter {
   }
 
   /** rejected：AssistantError + FAILED TURN_END，并结算 Join。 */
-  private static void commitRejected(
+  private void commitRejected(
       HarnessStore.Transaction tx,
       ClaimedWork claim,
       ThreadState thread,
@@ -192,7 +192,7 @@ final class TurnCommitter {
         thread.advanceHeadAndInputThroughSequence(turnEndId, nextWatermark(plan, thread), now);
     tx.threads().update(advanced);
     ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
-        tx, advanced, turnEndId, null, now, false);
+        tx, advanced, turnEndId, null, now, false, driverRegistry);
     if (tx.work().lockClaimed(claim).isEmpty()) {
       throw new ClaimLostSignal();
     }

@@ -23,8 +23,10 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.Baseline;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverThreadDeletion;
 import fun.fengwk.kkstudio.harness.spi.store.EntryStore;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -166,7 +168,8 @@ class SessionDeletionTest {
               List.of(owned.sessionId()),
               deleteRelations,
               releaseRefs,
-              DriverThreadDeletion.NONE);
+              DriverThreadDeletion.NONE,
+              new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
           return null;
         });
 
@@ -230,7 +233,9 @@ class SessionDeletionTest {
                             throw new AssertionError(
                                 "releaseRefs must not run when relations fail");
                           },
-                          DriverThreadDeletion.NONE);
+                          DriverThreadDeletion.NONE,
+                          new DriverRegistry(
+                              new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
                       return null;
                     }));
 
@@ -264,7 +269,9 @@ class SessionDeletionTest {
                               throw new IllegalStateException("blob ref release failed");
                             }
                           },
-                          DriverThreadDeletion.NONE);
+                          DriverThreadDeletion.NONE,
+                          new DriverRegistry(
+                              new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
                       return null;
                     }));
 
@@ -300,7 +307,9 @@ class SessionDeletionTest {
                             throw new AssertionError(
                                 "releaseRefs must not run after closure drift");
                           },
-                          DriverThreadDeletion.NONE);
+                          DriverThreadDeletion.NONE,
+                          new DriverRegistry(
+                              new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
                       return null;
                     }));
 
@@ -340,7 +349,9 @@ class SessionDeletionTest {
                           List.of(owned.sessionId(), id(999L)),
                           ids -> received.add(ids),
                           ids -> received.add(ids),
-                          DriverThreadDeletion.NONE);
+                          DriverThreadDeletion.NONE,
+                          new DriverRegistry(
+                              new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
                       return null;
                     }));
 
@@ -365,7 +376,8 @@ class SessionDeletionTest {
               List.of(owned.sessionId(), owned.sessionId()),
               ids -> received.add(ids),
               ids -> received.add(ids),
-              DriverThreadDeletion.NONE);
+              DriverThreadDeletion.NONE,
+              new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
           return null;
         });
 
@@ -393,7 +405,8 @@ class SessionDeletionTest {
               List.of(owned.sessionId()),
               ids -> received.add(ids),
               ids -> received.add(ids),
-              DriverThreadDeletion.NONE);
+              DriverThreadDeletion.NONE,
+              new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
           return null;
         });
 
@@ -464,7 +477,8 @@ class SessionDeletionTest {
                 removedEntries.addAll(removed);
                 retainedEntries.addAll(retained);
               },
-              DriverThreadDeletion.NONE);
+              DriverThreadDeletion.NONE,
+              new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
           return null;
         });
 

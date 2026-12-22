@@ -8,11 +8,13 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.execution.UnconfirmedExecution;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
  * 用户显式放弃一次执行代次退出确认的事务主体。
@@ -23,8 +25,10 @@ import java.util.UUID;
 public final class ExecutionExitAbandonment {
 
   private final HarnessStore store;
+  private final Supplier<DriverRegistry> drivers;
 
-  public ExecutionExitAbandonment(HarnessStore store) {
+  public ExecutionExitAbandonment(HarnessStore store, Supplier<DriverRegistry> drivers) {
+    this.drivers = Objects.requireNonNull(drivers);
     this.store = Objects.requireNonNull(store, "store");
   }
 
@@ -129,7 +133,7 @@ public final class ExecutionExitAbandonment {
                       () ->
                           new IllegalStateException(
                               "execution " + executionId + " remains unconfirmed"));
-          ExecutionExitLedger.advanceAfterConfirmation(tx, threadId, confirmation);
+          ExecutionExitLedger.advanceAfterConfirmation(tx, threadId, confirmation, drivers.get());
           return null;
         });
   }
