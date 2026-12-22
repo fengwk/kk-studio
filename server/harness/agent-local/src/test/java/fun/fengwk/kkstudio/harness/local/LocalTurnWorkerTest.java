@@ -43,7 +43,12 @@ class LocalTurnWorkerTest {
   private static final UUID ORIGINAL_GENERATION =
       UUID.fromString("d14aa232-4a95-4a2a-bf6d-4570cb5f258e");
   private static final Authorization AUTHORIZATION =
-      new Authorization(EXECUTION_ID, ORIGINAL_INSTANCE, ORIGINAL_GENERATION, 1_700_000_000_000L);
+      new Authorization(
+          EXECUTION_ID,
+          UUID.randomUUID(),
+          ORIGINAL_INSTANCE,
+          ORIGINAL_GENERATION,
+          1_700_000_000_000L);
   private static final PreparedPlan PLAN =
       new PreparedPlan(
           new LocalTurnPlan(

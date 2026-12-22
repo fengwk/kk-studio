@@ -49,9 +49,10 @@ class EnvironmentDaemonServerLocalTurnTest {
                     .setPlan(LocalTurnPlan.getDefaultInstance())
                     .setAuthorization(
                         LocalLaunchAuthorization.newBuilder()
-                            .setExecutionId("exec-local")
-                            .setDaemonInstanceId("original-instance")
-                            .setRouteGeneration("original-route-generation")
+                            .setTurnId("66666666-6666-4666-8666-666666666666")
+                            .setExecutionId("55555555-5555-4555-8555-555555555555")
+                            .setDaemonInstanceId("33333333-3333-4333-8333-333333333333")
+                            .setRouteGeneration("44444444-4444-4444-8444-444444444444")
                             .setIssuedAtMillis(1L)))
             .build();
     fixture.close(channel);
@@ -66,7 +67,7 @@ class EnvironmentDaemonServerLocalTurnTest {
         client.subscribe(
             AgentTurnOpen.newBuilder()
                 .setRunId(TURN_ID)
-                .setExecutionId("exec-local")
+                .setExecutionId("55555555-5555-4555-8555-555555555555")
                 .setStreamEpoch("epoch-local")
                 .setCommittedCursor(0)
                 .build())) {
@@ -102,7 +103,7 @@ class EnvironmentDaemonServerLocalTurnTest {
             staleClient.subscribe(
                 AgentTurnOpen.newBuilder()
                     .setRunId(TURN_ID)
-                    .setExecutionId("exec-local")
+                    .setExecutionId("55555555-5555-4555-8555-555555555555")
                     .setStreamEpoch("epoch-local")
                     .build()));
   }
@@ -195,7 +196,7 @@ class EnvironmentDaemonServerLocalTurnTest {
             client.subscribe(
                 AgentTurnOpen.newBuilder()
                     .setRunId(TURN_ID)
-                    .setExecutionId("exec-local")
+                    .setExecutionId("55555555-5555-4555-8555-555555555555")
                     .setStreamEpoch("epoch-local")
                     .build()));
     fixture.close(channel);

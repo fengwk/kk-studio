@@ -1465,6 +1465,7 @@ func (x *LocalTempReference) GetFilename() string {
 
 type LocalLaunchAuthorization struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
+	TurnId           string                 `protobuf:"bytes,5,opt,name=turn_id,json=turnId,proto3" json:"turn_id,omitempty"`
 	ExecutionId      string                 `protobuf:"bytes,1,opt,name=execution_id,json=executionId,proto3" json:"execution_id,omitempty"`
 	DaemonInstanceId string                 `protobuf:"bytes,2,opt,name=daemon_instance_id,json=daemonInstanceId,proto3" json:"daemon_instance_id,omitempty"`
 	RouteGeneration  string                 `protobuf:"bytes,3,opt,name=route_generation,json=routeGeneration,proto3" json:"route_generation,omitempty"`
@@ -1501,6 +1502,13 @@ func (x *LocalLaunchAuthorization) ProtoReflect() protoreflect.Message {
 // Deprecated: Use LocalLaunchAuthorization.ProtoReflect.Descriptor instead.
 func (*LocalLaunchAuthorization) Descriptor() ([]byte, []int) {
 	return file_local_agent_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *LocalLaunchAuthorization) GetTurnId() string {
+	if x != nil {
+		return x.TurnId
+	}
+	return ""
 }
 
 func (x *LocalLaunchAuthorization) GetExecutionId() string {
@@ -2576,8 +2584,9 @@ const file_local_agent_proto_rawDesc = "" +
 	"\x14append_system_prompt\x18\x0f \x01(\tR\x12appendSystemPrompt\"K\n" +
 	"\x12LocalTempReference\x12\x19\n" +
 	"\bentry_id\x18\x01 \x01(\tR\aentryId\x12\x1a\n" +
-	"\bfilename\x18\x02 \x01(\tR\bfilename\"\xc0\x01\n" +
-	"\x18LocalLaunchAuthorization\x12!\n" +
+	"\bfilename\x18\x02 \x01(\tR\bfilename\"\xd9\x01\n" +
+	"\x18LocalLaunchAuthorization\x12\x17\n" +
+	"\aturn_id\x18\x05 \x01(\tR\x06turnId\x12!\n" +
 	"\fexecution_id\x18\x01 \x01(\tR\vexecutionId\x12,\n" +
 	"\x12daemon_instance_id\x18\x02 \x01(\tR\x10daemonInstanceId\x12)\n" +
 	"\x10route_generation\x18\x03 \x01(\tR\x0frouteGeneration\x12(\n" +

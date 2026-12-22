@@ -44,7 +44,7 @@ type LocalRuntimeHost interface {
 }
 
 type Plan struct {
-	TurnID             string   `json:"turnId"`
+	RunID              string   `json:"runId"`
 	Runtime            string   `json:"runtime"`
 	Cwd                string   `json:"cwd"`
 	Input              string   `json:"input,omitempty"`
@@ -255,7 +255,7 @@ func (h *host) Compact(ctx context.Context, plan Plan, observe func(Event)) (*Tu
 }
 
 func (h *host) start(ctx context.Context, operation string, plan Plan, observe func(Event)) (*Turn, error) {
-	if plan.TurnID == "" {
+	if plan.RunID == "" {
 		return nil, errors.New("turn ID is required")
 	}
 	body, err := json.Marshal(plan)
@@ -287,7 +287,7 @@ func (h *host) start(ctx context.Context, operation string, plan Plan, observe f
 func (h *host) reserve(ctx context.Context, plan Plan, operation string, fingerprint [sha256.Size]byte) (*Turn, bool, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if turn := h.turns[plan.TurnID]; turn != nil {
+	if turn := h.turns[plan.RunID]; turn != nil {
 		if turn.fingerprint != fingerprint {
 			return nil, false, ErrPlanConflict
 		}
@@ -306,7 +306,7 @@ func (h *host) reserve(ctx context.Context, plan Plan, operation string, fingerp
 		return nil, false, errors.New("input is required")
 	}
 	turn := newTurn(fingerprint, sha256.Sum256([]byte(plan.ExecutionHandle)))
-	h.turns[plan.TurnID] = turn
+	h.turns[plan.RunID] = turn
 	return turn, true, nil
 }
 

@@ -94,7 +94,12 @@ printf '{"type":"turn_ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"comp
 	}
 	registry := new(executionipc.Registry)
 	forwarder := new(executionForwarder)
-	ipc, err := executionipc.Listen(registry, forwarder.call)
+	ipc, err := executionipc.Listen(registry, func(ctx context.Context, identity executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
+		if identity.ExecutionID != "523e4567-e89b-42d3-a456-426614174000" || identity.TurnID != "66666666-6666-4666-8666-666666666666" {
+			t.Errorf("IPC identity does not preserve authorization: execution=%s turn=%s", identity.ExecutionID, identity.TurnID)
+		}
+		return forwarder.call(ctx, identity, request)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +192,7 @@ printf '{"type":"turn_ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"comp
 	instanceID := "623e4567-e89b-42d3-a456-426614174000"
 	generation := "723e4567-e89b-42d3-a456-426614174000"
 	turnID := "823e4567-e89b-42d3-a456-426614174000"
-	authorization := &protocol.LocalLaunchAuthorization{ExecutionId: executionID, DaemonInstanceId: instanceID, RouteGeneration: generation, IssuedAtMillis: time.Now().UnixMilli()}
+	authorization := &protocol.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: executionID, DaemonInstanceId: instanceID, RouteGeneration: generation, IssuedAtMillis: time.Now().UnixMilli()}
 	start := &protocol.LocalTurnControl{RunId: turnID, RequestId: "start-local-cwd", Action: &protocol.LocalTurnControl_Start{Start: &protocol.LocalTurnStart{
 		Plan: &protocol.LocalTurnPlan{Runtime: "claude", Cwd: frozenCWD, Input: "execute the local fixture", AllowedOperations: []string{string(executionipc.MCPCall)}}, Authorization: authorization,
 	}}}

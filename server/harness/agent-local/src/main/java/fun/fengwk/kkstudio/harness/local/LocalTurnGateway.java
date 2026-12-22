@@ -31,7 +31,8 @@ public interface LocalTurnGateway {
 
   record Route(UUID environmentId, UUID instance, UUID generation) {}
 
-  record Authorization(UUID executionId, UUID instance, UUID generation, long issuedAtMillis) {
+  record Authorization(
+      UUID executionId, UUID turnId, UUID instance, UUID generation, long issuedAtMillis) {
     public boolean original(Route route) {
       return instance.equals(route.instance()) && generation.equals(route.generation());
     }

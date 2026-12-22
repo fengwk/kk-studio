@@ -24,7 +24,7 @@ func BenchmarkJournalSave(b *testing.B) {
 			if err := native.EnsurePrivateDirectory(s.dir); err != nil {
 				b.Fatal(err)
 			}
-			r := &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{ExecutionId: "benchmark"}, Requests: map[string]localjournal.Receipt{}, Expires: time.Now().Add(time.Hour)}
+			r := &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: "benchmark"}, Requests: map[string]localjournal.Receipt{}, Expires: time.Now().Add(time.Hour)}
 			data := make([]byte, 1024)
 			var written int64
 			b.ResetTimer()

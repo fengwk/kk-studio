@@ -205,7 +205,11 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           }
           Authorization authorization =
               new Authorization(
-                  fact.executionId(), daemon, generation, fact.registeredAt().toEpochMilli());
+                  fact.executionId(),
+                  work.identity().turnId(),
+                  daemon,
+                  generation,
+                  fact.registeredAt().toEpochMilli());
           var pendingAnswer = work.answers().delivery(work.stopped() || turn.endEntryId() != null);
           return new LocalTurnWorker.Launch(
               authorization,

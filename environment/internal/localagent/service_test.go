@@ -40,7 +40,7 @@ func TestJournalTurnLifecycle(t *testing.T) {
 	}
 	route := Route{uuid.New(), uuid.New()}
 	id, execution := uuid.New(), uuid.New()
-	auth := &p.LocalLaunchAuthorization{ExecutionId: execution, DaemonInstanceId: route.Instance, RouteGeneration: route.Generation, IssuedAtMillis: time.Now().UnixMilli()}
+	auth := &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: execution, DaemonInstanceId: route.Instance, RouteGeneration: route.Generation, IssuedAtMillis: time.Now().UnixMilli()}
 	plan := &p.LocalTurnPlan{Runtime: "claude", Cwd: cwd, Input: "fixture", FreshSessionPrefix: "context"}
 	start := &p.LocalTurnControl{RunId: id, RequestId: "start", Action: &p.LocalTurnControl_Start{Start: &p.LocalTurnStart{Plan: plan, Authorization: auth}}}
 	attach := &p.LocalTurnControl{RunId: id, RequestId: "attach", Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: auth}}}
@@ -224,7 +224,7 @@ func TestRuntimeFrameWaitsForSubscriptionAckBeforeTrim(t *testing.T) {
 	}
 	defer func() { s.StopAdmission(); s.Wait() }()
 	id, execution, epoch := uuid.New(), uuid.New(), "stream-epoch"
-	r := &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{ExecutionId: execution}, State: running, Epoch: epoch, Expires: s.now().Add(journalWindow), Requests: make(map[string]localjournal.Receipt)}
+	r := &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: execution}, State: running, Epoch: epoch, Expires: s.now().Add(journalWindow), Requests: make(map[string]localjournal.Receipt)}
 	s.mu.Lock()
 	s.records[id] = r
 	s.append(id, r, &p.AgentTurnEvent{Body: &p.AgentTurnEvent_RuntimeEventJson{RuntimeEventJson: strings.Repeat("x", bodyBudget-2048)}})
@@ -240,7 +240,7 @@ func TestRuntimeFrameWaitsForSubscriptionAckBeforeTrim(t *testing.T) {
 	}()
 	// Writes to a different record wake all subscribers, but are not ACK progress.
 	otherID := uuid.New()
-	other := &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{ExecutionId: uuid.New()}, State: running, Epoch: "other", Expires: s.now().Add(journalWindow), Requests: make(map[string]localjournal.Receipt)}
+	other := &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: uuid.New()}, State: running, Epoch: "other", Expires: s.now().Add(journalWindow), Requests: make(map[string]localjournal.Receipt)}
 	s.mu.Lock()
 	s.records[otherID] = other
 	s.mu.Unlock()
@@ -294,7 +294,7 @@ waitingForAck:
 
 	// Shutdown interrupts backpressure without waiting for the grace period.
 	id = uuid.New()
-	r = &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{ExecutionId: execution}, State: running, Epoch: epoch, Expires: s.now().Add(journalWindow), Requests: make(map[string]localjournal.Receipt)}
+	r = &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: execution}, State: running, Epoch: epoch, Expires: s.now().Add(journalWindow), Requests: make(map[string]localjournal.Receipt)}
 	s.mu.Lock()
 	s.records[id] = r
 	s.append(id, r, &p.AgentTurnEvent{Body: &p.AgentTurnEvent_RuntimeEventJson{RuntimeEventJson: strings.Repeat("x", bodyBudget-2048)}})
@@ -332,7 +332,7 @@ func TestJournalTrimKeepsReconciliation(t *testing.T) {
 	defer func() { s.StopAdmission(); s.Wait() }()
 	id := uuid.New()
 	route := Route{uuid.New(), uuid.New()}
-	auth := &p.LocalLaunchAuthorization{ExecutionId: uuid.New(), DaemonInstanceId: route.Instance, RouteGeneration: route.Generation, IssuedAtMillis: time.Now().UnixMilli()}
+	auth := &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: uuid.New(), DaemonInstanceId: route.Instance, RouteGeneration: route.Generation, IssuedAtMillis: time.Now().UnixMilli()}
 	r := &localjournal.Record{Authorization: auth, State: running, Epoch: "epoch", Expires: s.now().Add(journalWindow), Requests: make(map[string]localjournal.Receipt)}
 	s.mu.Lock()
 	s.records[id] = r

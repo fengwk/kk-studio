@@ -51,7 +51,7 @@ async function run(t, input, options = {}) {
   const send = command => child.stdin.write(`${JSON.stringify(command)}\n`);
   const frames = [];
   const streamEpoch = nativeSessionId ? 'resumed-epoch' : 'first-epoch';
-  send({ type, id: 1, streamEpoch, plan: { turnId: 'fixture-turn', cwd, input, nativeSessionId, freshSessionPrefix,
+  send({ type, id: 1, streamEpoch, plan: { runId: 'fixture-run', cwd, input, nativeSessionId, freshSessionPrefix,
     runtime, appendSystemPrompt, nativeAgent: runtime === 'claude' ? 'fixture-profile' : undefined } });
   for await (const line of createInterface({ input: child.stdout })) {
     const frame = JSON.parse(line);

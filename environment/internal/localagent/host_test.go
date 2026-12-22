@@ -179,7 +179,7 @@ func TestTurnLifecycle(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	bridge := newFakeBridge(t)
-	plan := Plan{TurnID: "turn-1", Runtime: "claude", Cwd: t.TempDir(), Input: "fixture", NativeSessionID: "saved-1", IPCAddr: "127.0.0.1:1", ExecutionHandle: "fixture-handle"}
+	plan := Plan{RunID: "turn-1", Runtime: "claude", Cwd: t.TempDir(), Input: "fixture", NativeSessionID: "saved-1", IPCAddr: "127.0.0.1:1", ExecutionHandle: "fixture-handle"}
 	host, supervisor, turn := startFake(t, plan, bridge)
 	if !turn.HandleValid(plan.ExecutionHandle) || turn.HandleValid("other-handle") {
 		t.Fatal("handle not bound to this turn")
@@ -216,12 +216,12 @@ func TestTurnLifecycle(t *testing.T) {
 		t.Fatal("unexpected bridge plan")
 	}
 	writeFrame(t, bridge.toHost, Event{Type: "session", StreamEpoch: start.StreamEpoch, Seq: 1, NativeSessionID: "saved-1", Capabilities: Capabilities{Answer: true}})
-	if _, err := host.Steer(ctx, plan.TurnID, "request", "not allowed"); !errors.Is(err, ErrUnsupported) {
+	if _, err := host.Steer(ctx, plan.RunID, "request", "not allowed"); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("unsupported steer: %v", err)
 	}
 	answered := make(chan error, 1)
 	go func() {
-		result, err := host.Answer(ctx, plan.TurnID, "q1", QuestionAnswer{Kind: "declined"})
+		result, err := host.Answer(ctx, plan.RunID, "q1", QuestionAnswer{Kind: "declined"})
 		if err == nil && result.Kind != "answered" {
 			err = errors.New("answer was not acknowledged")
 		}
@@ -237,7 +237,7 @@ func TestTurnLifecycle(t *testing.T) {
 	}
 	aborted := make(chan error, 1)
 	go func() {
-		result, err := host.Abort(ctx, plan.TurnID)
+		result, err := host.Abort(ctx, plan.RunID)
 		if err == nil && result.Kind != "accepted" {
 			err = errors.New("abort was not acknowledged")
 		}
@@ -256,7 +256,7 @@ func TestTurnLifecycle(t *testing.T) {
 	if turn.HandleValid(plan.ExecutionHandle) || turn.Snapshot().Scope != nil {
 		t.Fatal("logical end must invalidate the handle without settling the scope")
 	}
-	if _, err := host.Abort(ctx, plan.TurnID); !errors.Is(err, ErrNotActive) {
+	if _, err := host.Abort(ctx, plan.RunID); !errors.Is(err, ErrNotActive) {
 		t.Fatalf("late abort: %v", err)
 	}
 	_ = bridge.toHost.Close()
@@ -277,7 +277,7 @@ func TestUnconfirmedExit(t *testing.T) {
 	defer cancel()
 	bridge := newFakeBridge(t)
 	bridge.terminates = native.ErrScopeNotConverged
-	plan := Plan{TurnID: "bad-epoch", Runtime: "claude", Cwd: t.TempDir(), Input: "fixture", IPCAddr: "127.0.0.1:1", ExecutionHandle: "fixture-handle"}
+	plan := Plan{RunID: "bad-epoch", Runtime: "claude", Cwd: t.TempDir(), Input: "fixture", IPCAddr: "127.0.0.1:1", ExecutionHandle: "fixture-handle"}
 	_, _, turn := startFake(t, plan, bridge)
 	stop := context.AfterFunc(ctx, func() { _ = bridge.toHost.Close() })
 	defer stop()

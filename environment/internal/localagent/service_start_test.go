@@ -98,7 +98,7 @@ func startRequest(turn, cwd string, route Route, issued time.Time, nativeAgent b
 	if nativeAgent {
 		plan.NativeAgent = "agent"
 	}
-	return &p.LocalTurnControl{RunId: turn, RequestId: uuid.New(), Action: &p.LocalTurnControl_Start{Start: &p.LocalTurnStart{Plan: plan, Authorization: &p.LocalLaunchAuthorization{ExecutionId: uuid.New(), DaemonInstanceId: route.Instance, RouteGeneration: route.Generation, IssuedAtMillis: issued.UnixMilli()}}}}
+	return &p.LocalTurnControl{RunId: turn, RequestId: uuid.New(), Action: &p.LocalTurnControl_Start{Start: &p.LocalTurnStart{Plan: plan, Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: uuid.New(), DaemonInstanceId: route.Instance, RouteGeneration: route.Generation, IssuedAtMillis: issued.UnixMilli()}}}}
 }
 
 func awaitStartProbe(t *testing.T, host *startTestHost, result <-chan *p.LocalTurnResult) {
@@ -343,7 +343,7 @@ func TestSealExpiredOfferWithFullJournalRejectsLateStartAfterClockRollback(t *te
 		if i == 0 {
 			expires = issued.Add(2 * launchWindow)
 		}
-		r := &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{ExecutionId: id}, State: exited,
+		r := &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: id}, State: exited,
 			Exit: &p.LocalTurnExit{Confirmed: true}, Requests: make(map[string]localjournal.Receipt), Expires: expires}
 		if !s.save(id, r) {
 			s.mu.Unlock()

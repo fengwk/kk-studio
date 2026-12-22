@@ -21,7 +21,7 @@ func writeJournalFixture(t *testing.T, dir string, r *localjournal.Record) strin
 	}
 	id := uuid.New()
 	if r.Authorization == nil {
-		r.Authorization = &p.LocalLaunchAuthorization{ExecutionId: uuid.New(), DaemonInstanceId: uuid.New(), RouteGeneration: uuid.New(), IssuedAtMillis: time.Now().UnixMilli()}
+		r.Authorization = &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: uuid.New(), DaemonInstanceId: uuid.New(), RouteGeneration: uuid.New(), IssuedAtMillis: time.Now().UnixMilli()}
 	}
 	if r.Requests == nil {
 		r.Requests = make(map[string]localjournal.Receipt)

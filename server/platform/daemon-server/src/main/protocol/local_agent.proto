@@ -136,6 +136,7 @@ message LocalTempReference {
   string filename = 2;
 }
 message LocalLaunchAuthorization {
+  string turn_id = 5;
   string execution_id = 1;
   string daemon_instance_id = 2;
   string route_generation = 3;
