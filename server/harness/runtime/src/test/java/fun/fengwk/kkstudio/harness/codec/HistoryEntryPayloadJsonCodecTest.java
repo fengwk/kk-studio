@@ -366,7 +366,8 @@ class HistoryEntryPayloadJsonCodecTest {
             ModelSelection.model("actual-model", "high"),
             Instant.parse("2026-01-01T00:00:05Z"),
             "priority",
-            "high");
+            "high",
+            null);
     MessagePayload payload = new MessagePayload(assistant("answer"), metadata, null);
 
     MessagePayload decoded =

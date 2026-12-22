@@ -649,7 +649,7 @@ class UsageCostProjectionServiceTest {
         new MessagePayload(
             new AgentMessage(AgentMessageRole.ASSISTANT, List.of(new TextMessageContent("hi"))),
             new AssistantMessageMetadata(
-                GenerationStopReason.COMPLETE, usage, null, MODEL_A, NOW, null, null),
+                GenerationStopReason.COMPLETE, usage, null, MODEL_A, NOW, null, null, null),
             null),
         NOW);
   }

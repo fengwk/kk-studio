@@ -52,6 +52,7 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.session.NativeAssistantBlockContent;
+import fun.fengwk.kkstudio.harness.api.session.NativeStepMetadata;
 import fun.fengwk.kkstudio.harness.api.session.SystemReminder;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
@@ -463,7 +464,8 @@ class ModelRequestMaterializerTest {
             ModelSelection.model(model, variant),
             null,
             null,
-            effort),
+            effort,
+            null),
         null);
   }
 
@@ -807,6 +809,15 @@ class ModelRequestMaterializerTest {
     Map<Long, Long> shortWrite = Map.of(300L, 20L);
     return Stream.of(
         legacyCacheMetadata(),
+        new AssistantMessageMetadata(
+            GenerationStopReason.COMPLETE,
+            null,
+            null,
+            new ModelSelection("model", "v1"),
+            T0,
+            null,
+            null,
+            new NativeStepMetadata("pi", null, null, null, null, null, null)),
         cacheMetadata("other-model", "v1", T0, 20L, shortWrite),
         cacheMetadata("model", "other-variant", T0, 20L, shortWrite),
         cacheMetadata("model", "v1", null, 20L, shortWrite),
