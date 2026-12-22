@@ -378,7 +378,7 @@ public final class ExecutionExitLedger {
     if (end.continueModel()) {
       return false;
     }
-    // 与普通终态物化共用同一最终回答判定：COMPLETED 且无续作义务时，只取紧邻 TURN_END 的 ASSISTANT 消息。
+    // 普通终态只取紧邻 TURN_END 的助手消息；本地步骤允许其后跟随该步骤的原生工具结果。
     Entry precedingEntry = terminalIndex > 0 ? path.entries().get(terminalIndex - 1) : null;
     if (start.payload() instanceof TurnStartPayload step
         && step.identity().agent().driverId().equals("local")) {
