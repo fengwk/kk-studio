@@ -2,6 +2,8 @@ import type { LocaleCatalog } from '@/shared/i18n/types'
 
 /** 对话空间：Thread 运行时、编辑区、历史分支、人工交互与首次配置引导。 */
 export const chatCatalog = {
+  'ai.runtime.shell.background': { 'en-US': 'Background execution', 'zh-CN': '后台运行' },
+  'ai.runtime.shell.timeout': { 'en-US': 'Time limit (seconds)', 'zh-CN': '时限（秒）' },
   'ai.runtime.action.approvalFailed': {
     'en-US': 'approve the tool call',
     'zh-CN': '审批工具调用',
