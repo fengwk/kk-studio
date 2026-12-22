@@ -11,7 +11,7 @@
     },
     "limit": {
       "type": "integer",
-      "description": "Positive integer maximum number of text lines to return. Defaults to 2000 and must not exceed 2000. The returned body is additionally bounded to 60000 Unicode code points."
+      "description": "Positive integer maximum number of text lines to return. Defaults to 200 and must not exceed 2000. The returned body is additionally bounded to 51200 UTF-8 bytes of file content, excluding line numbers, metadata and line separators; code points are never split."
     },
     "column_offset": {
       "type": "integer",

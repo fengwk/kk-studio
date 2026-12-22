@@ -172,7 +172,7 @@ func directoryPage(names []string, offset, limit, prefixBytes int) ([]string, in
 
 // directoryContinuation renders the notice that more entries follow the page.
 func directoryContinuation(offset, shownEnd, total int) string {
-	return fmt.Sprintf("[Showing entries %d-%d of %d. Re-run read with offset=%d to continue.]", offset, shownEnd, total, shownEnd+1)
+	return fmt.Sprintf("[Showing entries %d-%d of %d. Next: offset=%d.]", offset, shownEnd, total, shownEnd+1)
 }
 
 // readFile dispatches a regular file to its image, other-media or text reader.
