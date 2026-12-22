@@ -30,7 +30,6 @@ type Event struct {
 	Seq             uint64          `json:"seq"`
 	NativeSessionID string          `json:"nativeSessionId,omitempty"`
 	Capabilities    Capabilities    `json:"capabilities,omitempty"`
-	Event           json.RawMessage `json:"event,omitempty"` // OAR event, including its original seq
 	Outcome         json.RawMessage `json:"outcome,omitempty"`
 	RequestID       string          `json:"requestId,omitempty"`
 	Question        json.RawMessage `json:"question,omitempty"`

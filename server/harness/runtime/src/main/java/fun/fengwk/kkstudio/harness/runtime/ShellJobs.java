@@ -36,8 +36,8 @@ public final class ShellJobs {
     }
     ShellJob finished = job.finish(status, result, tx.now());
     tx.shellJobs().update(finished);
-    terminal.onTerminal(tx, tx.threads().find(job.threadId()).orElseThrow(), finished);
     tx.work().delete(new WorkTarget(WorkTargetType.JOB, job.id()));
+    terminal.onTerminal(tx, tx.threads().find(job.threadId()).orElseThrow(), finished);
     return finished;
   }
 

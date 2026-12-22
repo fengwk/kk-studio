@@ -74,3 +74,26 @@ Local 协议封闭定义了 5 条控制指令（`Attach`、`Start`、`Abort`、`
 平台说明与技能清单合并后的内容哈希参与原生会话配置指纹。新建原生会话时在 TURN_START 前写 baseline SYSTEM（platform 与非空的 4-skills），复用和压缩运行不写；用户消息保留原文。支持追加系统提示词的运行时通过 appendSystemPrompt 接收平台段落，其余运行时通过带 system-reminder 标签的 freshSessionPrefix 接收；历史交接追加在该前缀之后。
 
 本地步骤与云端共用消息结构：工具调用写入助手消息的 ToolCall 内容，结果写入独立 TOOL 消息，不再保存旁路摘要。共享历史保留执行工具细节；SYSTEM 正文仍由段落所有者规则控制，普通历史只显示段落名称与字节数。
+
+## 原生启动参数与追加提示词
+
+`launchArgs` 是参数数组，不经过 shell 展开。当前 OAR 0.157.0 的提示词通道与参数限制如下；平台不额外禁止未经证实会覆盖追加文本的参数。OAR 的参数拒绝发生在启动时，不等同于保存配置时校验。
+
+| 运行时 | 平台追加文本通道 | 用户参数位置与现有限制 |
+| --- | --- | --- |
+| Claude | 私有文件 `--append-system-prompt-file` | 用户参数在提示词参数之后；OAR 已拒绝 `--system-prompt`、`--system-prompt-file`、`--append-system-prompt`、`--append-system-prompt-file`，包括等号赋值形式 |
+| Qwen | `--append-system-prompt` | 用户参数在其后；OAR 已拒绝 `--system-prompt`、`--append-system-prompt`，包括等号和 camelCase 形式 |
+| Qoder | 私有文件 `--append-system-prompt-file` | 用户参数在其后；OAR 已拒绝与 Claude 相同的四项提示词参数，包括等号和 camelCase 形式 |
+| Codex | `thread/start`、`thread/resume` 的 `developerInstructions`；读取有效配置中的 `developer_instructions` 后与平台文本拼接 | 参数在 `app-server` 的默认配置参数之后、`--listen` 之前；配置项不是用来替换该请求字段的重复命令行参数 |
+| OpenCode | 私有 instructions 文件，追加到 `OPENCODE_CONFIG_CONTENT.instructions` | 用户参数在 `acp` 之后；不是重复提示词参数；已有 instructions 保留 |
+| Antigravity | ACP 会话元数据 `antigravity.systemPrompt.append` | 用户参数在 ACP 启动参数之后；原生握手未声明追加能力时明确拒绝 |
+| Kimi | KAP 创建及恢复请求的 `append_system_prompt` | 用户参数在 `web --json --host … --port …` 之后；ACP 回退不支持追加时明确拒绝 |
+| Factory | `droid.initialize_session` 的 `systemPrompt` preset append | 用户参数在 exec 协议参数之后；恢复请求不支持写入提示词时明确拒绝 |
+| Grok | ACP initialize 元数据 `rules` | 用户参数位于 `stdio` 前；仅追加提示词的恢复请求明确拒绝 |
+| Muse | MSP 会话 `config.developerPrompt` | 用户参数追加到 serve 启动参数；fork 不接受提示词变更时明确拒绝 |
+| CodeBuddy、Devin | 不支持 OAR 追加通道，平台使用新会话输入前缀 | 用户参数追加到 ACP 参数；不存在待覆盖的追加提示词启动参数 |
+| pi、dsh、bottega | 不属于自定义启动参数范围 | 保存时禁止非空 `launchArgs` |
+
+这些实现未显示尚未拦截的重复提示词参数覆盖路径，因此不新增保存时参数黑名单。协议字段通道不能据此推断所有未来原生版本、第三方配置开关或插件的优先级；未经原生源码或公开文档确认的组合不作保证，也不预防性拒绝。Claude、Qwen、Qoder 的冲突参数在 OAR 启动前已被拒绝，不会执行到原生重复参数解析，因此不依赖其合并或后者覆盖规则。
+
+保存 Agent 的运行时选项由平台 `AgentService.validateLocalRuntime` 检查；驱动的 `validateSettings` 经 `DriverRegistry.validate` 用于执行接纳，并非当前保存链路。若新增保存时限制，不能只修改驱动校验而遗漏保存入口。

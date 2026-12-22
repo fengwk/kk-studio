@@ -168,7 +168,8 @@ public final class HarnessRuntimeTestSupport {
         new DriverRegistry(List.of(driver(store, UNUSED_RESOLVER))),
         DEFAULT_COMPACTION_PROVIDER,
         modelCanceller,
-        toolCanceller);
+        toolCanceller,
+        ignored -> {});
   }
 
   public static BuiltinAgentDriver driver(HarnessStore store, TurnResolver resolver) {

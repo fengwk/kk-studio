@@ -33,7 +33,8 @@ class JobCancellationAdmissionTest {
       job = UUID.randomUUID(),
       childId = UUID.randomUUID(),
       actor = UUID.randomUUID();
-  private final StopControl control = new StopControl(store, mock(DriverRegistry.class));
+  private final StopControl control =
+      new StopControl(store, mock(DriverRegistry.class), ignored -> {});
 
   @BeforeEach
   void setup() {

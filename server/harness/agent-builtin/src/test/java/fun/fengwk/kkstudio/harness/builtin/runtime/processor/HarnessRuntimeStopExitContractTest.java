@@ -113,7 +113,8 @@ class HarnessRuntimeStopExitContractTest {
                             (threadId, rootSessionId, candidatePath, preparation) -> null))),
                 () -> new CompactionConfig(20_000),
                 ignored -> {},
-                fixture.processor::cancel);
+                fixture.processor::cancel,
+                ignored -> {});
         parentId = insertSourceAndJoin(fixture, joinId);
         ClaimedWork claim =
             ToolProcessorTestSupport.claim(fixture.store, fixture.toolInvocationId, NOW);
@@ -294,7 +295,8 @@ class HarnessRuntimeStopExitContractTest {
                             (threadId, rootSessionId, candidatePath, preparation) -> null))),
                 () -> new CompactionConfig(20_000),
                 ignored -> {},
-                fixture.processor::cancel);
+                fixture.processor::cancel,
+                ignored -> {});
         UUID leafId = fixture.baseline.threadId();
         UUID joinId = UUID.randomUUID();
         UUID parentId = insertSourceAndJoin(fixture, joinId);

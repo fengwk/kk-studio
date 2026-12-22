@@ -207,7 +207,7 @@ public record ShellJob(
         startedAt == null ? createdAt : startedAt,
         deadlineAt,
         endedAt,
-        !status.terminal());
+        !status.terminal() && cancelReason == null);
   }
 
   private ShellJob copy(

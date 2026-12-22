@@ -155,7 +155,11 @@ final class PostgresqlShellJobStore implements ShellJobStore {
     tx.checkOpen();
     tx.requireLocked(LockKey.thread(job.threadId()));
     tx.requireLocked(LockKey.shellJob(job.id()));
-    job.validateUpdateFrom(find(job.id()).orElseThrow());
+    var previous = find(job.id()).orElseThrow();
+    job.validateUpdateFrom(previous);
+    if (previous.status() != job.status() || previous.cancelReason() != job.cancelReason()) {
+      tx.notifyThreadSnapshotChanged(job.threadId());
+    }
     PostgresqlHarnessTransaction.requireSingleUpdate(
         tx.updateJdbc(
             """

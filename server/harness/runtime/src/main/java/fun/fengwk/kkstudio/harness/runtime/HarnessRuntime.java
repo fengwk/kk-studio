@@ -32,6 +32,8 @@ import fun.fengwk.kkstudio.harness.api.history.SessionEntryPage;
 import fun.fengwk.kkstudio.harness.api.interaction.EnvironmentToolWait;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWaitPage;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingInteractionPage;
+import fun.fengwk.kkstudio.harness.api.job.JobOperations;
+import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
 import fun.fengwk.kkstudio.harness.api.join.TaskAppendReceipt;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
@@ -84,7 +86,7 @@ import java.util.function.Predicate;
  * <p>Thread 控制请求值类型位于 {@code harness.api.thread}。
  */
 @Slf4j
-public final class HarnessRuntime {
+public final class HarnessRuntime implements JobOperations {
 
   private static final Consumer<UUID> NO_OP_CANCELLER = ignored -> {};
 
@@ -107,7 +109,13 @@ public final class HarnessRuntime {
       HarnessStore store,
       DriverRegistry driverRegistry,
       CompactionConfigProvider compactionConfigProvider) {
-    this(store, driverRegistry, compactionConfigProvider, NO_OP_CANCELLER, NO_OP_CANCELLER);
+    this(
+        store,
+        driverRegistry,
+        compactionConfigProvider,
+        NO_OP_CANCELLER,
+        NO_OP_CANCELLER,
+        NO_OP_CANCELLER);
   }
 
   /** 由具体 Driver/Processor wiring 与 local execution adapter 共用的构造方法。 */
@@ -116,7 +124,9 @@ public final class HarnessRuntime {
       DriverRegistry driverRegistry,
       CompactionConfigProvider compactionConfigProvider,
       Consumer<UUID> driverExecutionCanceller,
-      Consumer<UUID> toolExecutionCanceller) {
+      Consumer<UUID> toolExecutionCanceller,
+      Consumer<UUID> shellExecutionCanceller) {
+    Objects.requireNonNull(shellExecutionCanceller, "shellExecutionCanceller");
     this.store = Objects.requireNonNull(store, "store");
     this.driverRegistry = Objects.requireNonNull(driverRegistry, "driverRegistry");
     this.acceptCommandsControl = new AcceptCommandsControl(store, driverRegistry);
@@ -125,7 +135,11 @@ public final class HarnessRuntime {
     this.treeProjector = new ThreadTreeProjector(store, statusReader);
     this.exitAbandonment = new ExecutionExitAbandonment(store, () -> driverRegistry);
     this.interactionPages = new InteractionPages(store);
-    this.stopControl = new StopControl(store, driverRegistry);
+    this.stopControl =
+        new StopControl(
+            store,
+            driverRegistry,
+            id -> cancelLocalExecution(shellExecutionCanceller, "Shell", id));
     this.toolInputControl = new ToolInputControl(this.store, driverRegistry);
     this.manualCompactionControl =
         new ManualCompactionControl(
@@ -565,6 +579,19 @@ public final class HarnessRuntime {
   /** Accepts a manual compaction and installs its work in one transaction. */
   public CompactThreadResult compactThread(CompactThreadCommand command) {
     return manualCompactionControl.compactThread(command);
+  }
+
+  public List<JobView> listOwnJobs(UUID threadId) {
+    return store.readSnapshot(
+        tx -> {
+          ThreadState thread = tx.threads().find(threadId).orElseThrow();
+          return LiveJobs.read(tx, thread, ExecutionActivity.read(tx, thread, driverRegistry));
+        });
+  }
+
+  public String cancelOwnJob(UUID threadId, String jobId) {
+    return stopControl.cancelOwnJob(
+        threadId, UUID.fromString(jobId), this::cancelStoppedExecutions);
   }
 
   /** Cancels a cloud or native Job without stopping its owner or siblings. */

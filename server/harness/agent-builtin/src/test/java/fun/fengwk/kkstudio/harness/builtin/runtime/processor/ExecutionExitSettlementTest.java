@@ -268,7 +268,8 @@ class ExecutionExitSettlementTest {
                             (threadId, rootSessionId, candidatePath, preparation) -> null))),
                 () -> new CompactionConfig(20_000),
                 ignored -> {},
-                processor::cancel);
+                processor::cancel,
+                ignored -> {});
         UUID leafId = fixture.baseline.threadId();
         UUID parentId = parentOf(fixture.store, leafId);
         UUID joinId = UUID.randomUUID();
@@ -426,7 +427,8 @@ class ExecutionExitSettlementTest {
                     fixture.store, (threadId, rootSessionId, path, preparation) -> null))),
         () -> new CompactionConfig(20_000),
         ignored -> {},
-        fixture.processor::cancel);
+        fixture.processor::cancel,
+        ignored -> {});
   }
 
   /** 有界停止 fixture 私有 scheduler，避免 ExecutorService.close 的潜在无界等待。 */

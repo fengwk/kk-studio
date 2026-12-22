@@ -43,6 +43,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class ShellJobProcessorTest {
   protected static final EnvironmentId ENV = EnvironmentId.of(new UUID(0, 901));
   protected HarnessStore store;
+  private UUID nodeId = new UUID(0, 902);
+
+  protected UUID replacementNode() {
+    return UUID.randomUUID();
+  }
+
   private ScheduledExecutorService scheduler;
   private Runnable heartbeatTick;
   private ShellJobProcessor processor;
@@ -61,8 +67,7 @@ public class ShellJobProcessorTest {
     return store.transaction(
         tx ->
             tx.work()
-                .claimNext(
-                    WorkTargetType.JOB, UUID.randomUUID(), Duration.ofMinutes(5), new UUID(0, 902))
+                .claimNext(WorkTargetType.JOB, UUID.randomUUID(), Duration.ofMinutes(5), nodeId)
                 .orElseThrow());
   }
 
@@ -271,6 +276,24 @@ public class ShellJobProcessorTest {
     assertEquals(1, remote.attaches);
     remote.result(0, "EXITED");
     assertEquals(ShellJobStatus.SUCCEEDED, job().status());
+  }
+
+  @Test
+  void cancellationSurvivesNodeHandoverWithoutStartingAgain() {
+    processor.process(claim());
+    var original = remote.handle;
+    processor.drain(Duration.ZERO);
+    cancelJob();
+    assertFalse(original.cancelled);
+    nodeId = replacementNode();
+    processor = newProcessor();
+    processor.process(claim());
+    assertEquals(1, remote.invokes);
+    assertEquals(1, remote.attaches);
+    assertTrue(remote.handle.cancelled);
+    remote.result(137, "EXITED");
+    assertEquals(ShellJobStatus.CANCELLED, job().status());
+    assertEquals(1, delivered.get());
   }
 
   @Test

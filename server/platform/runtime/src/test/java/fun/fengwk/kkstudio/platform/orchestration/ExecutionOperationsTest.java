@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentStatus;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSummaryStatus;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization.AuthorizationSource;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess.Asset;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess.Qualification;
@@ -67,7 +68,8 @@ class ExecutionOperationsTest {
   @BeforeEach
   void setUp() {
     when(runtimes.getIfAvailable()).thenReturn(runtime);
-    lookup = new HarnessExecutionLookup(runtimes, access, agents);
+    lookup =
+        new HarnessExecutionLookup(runtimes, access, agents, mock(HarnessPlacementQuery.class));
     operations =
         new ExecutionOperations(
             lookup,

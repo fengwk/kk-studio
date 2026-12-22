@@ -87,6 +87,13 @@ block-beta
 
 `shell` 传入 `background: true` 时立即返回 Job ID，命令结束后自动送达 `<job_result>` 并继续当前执行。`title` 可选，缺省取命令首个非空行。工具结果详情为 `kind=job.started`，携带 `jobId`、`jobKind=SHELL`、`title` 与 `deadlineAt`。结果的退出原因写在 `error`，输出写在 `report`；远端以失败帧结束时只有文本，退出说明与输出同在 `error`。后台命令随对话停止，不用于启动需要长期存活的服务。
 
+## 后台任务查看与停止
+
+当前执行提供 `task` 或 `shell` 时，自动附带内部工具 `job_list` 与 `job_cancel`；子 Agent 适用相同规则。两者不出现在 Agent 可选配置与能力清单，不需要审批，也不进入 shell 权限规则。
+
+- `job_list()` 读取当前线程未结束的子任务和后台 shell，按启动时间、Job ID 排序；每项展示身份、类型、标题、状态、已运行时长、Agent 或命令、动作或等待数量、时限。空列表返回 `No background tasks are running.`。结果自动送达，不应反复调用来等待。
+- `job_cancel(ids)` 接受 1～20 个 Job ID，逐项返回已请求停止、已经结束或不存在。仅可操作当前线程自己启动的任务；子任务停止覆盖其后代，其他任务不受影响。取消回执在当前步骤边界写入，不作为新模型输入；先完成的任务保留原结果。
+
 ## 子代理后台委派（`task`）
 
 冻结的子 Agent 参数逐项保存可空 `environmentId`。当前执行只暴露环境为空或与自身 placement 环境相同的子 Agent；未选择环境时只暴露云端子 Agent。全部被过滤时既不展示可用子 Agent 段，也不提供 `task` 工具。请求其他环境的子 Agent 时，拒绝信息说明原因并列出当前可用名称。同一父 Agent 配置内名称必须唯一，不提供别名。派发和续接仍校验最新目录环境绑定，防止冻结后改环境绕过限制。
@@ -114,5 +121,7 @@ block-beta
 - [Common](../common.md)：领域错误模型、严格 JSON 编解码与统一输入 Schema
 
 ---
+
+后台 shell 与子任务、Driver 原生任务合并投影到线程快照，按开始时间和任务 ID 排序。shell 任务提供截止时间，不重复提供活动描述；已请求取消的任务显示 `STOPPING` 且不可重复停止。云端压缩提交时，同时保存尚未结束的 shell 清单，包括任务 ID、标题、`SHELL` 类型、命令首行和截止时间；压缩不终止任务，终态仍通过原有结果回执交付。
 
 上级：[Harness](README.md) · [Server](../README.md) · [系统设计](../../system-design.md)

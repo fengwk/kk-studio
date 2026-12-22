@@ -1447,7 +1447,8 @@ class PostgresqlCompactionChildTest {
               builtinRegistry(store, resolver),
               () -> new CompactionConfig(20_000),
               stoppingModelProcessor::cancel,
-              toolProcessor::cancel);
+              toolProcessor::cancel,
+              ignored -> {});
       runtime = stoppingRuntime;
       modelProcessor = stoppingModelProcessor;
       PostgresqlThreadProcessorTestSupport.AdmittedRoot outer =

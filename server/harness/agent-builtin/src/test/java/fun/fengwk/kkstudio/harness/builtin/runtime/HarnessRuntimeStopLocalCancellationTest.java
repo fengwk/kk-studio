@@ -244,7 +244,8 @@ class HarnessRuntimeStopLocalCancellationTest {
                         store, HarnessRuntimeTestSupport.UNUSED_RESOLVER))),
             HarnessRuntimeTestSupport.DEFAULT_COMPACTION_PROVIDER,
             invocationId -> {},
-            cancelledTools::add);
+            cancelledTools::add,
+            ignored -> {});
 
     StopResult result =
         runtime.stopTurn(

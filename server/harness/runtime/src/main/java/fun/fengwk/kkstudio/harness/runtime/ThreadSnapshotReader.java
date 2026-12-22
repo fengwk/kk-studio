@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.runtime;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
-import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
@@ -14,13 +13,11 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.stream.Stream;
 
 /**
  * Thread snapshot 的装配：在调用方已锁定 Thread 行的同一事务内读取 queued Commands、Driver 私有状态、Tool siblings 与 收敛事实。
@@ -51,11 +48,7 @@ final class ThreadSnapshotReader {
     List<ToolInvocation> toolSiblings = toolSiblingsOf(locked.context());
     var stops = tx.stops().loadByThread(thread.id());
     var activity = ExecutionActivity.read(tx, thread, driverRegistry);
-    var jobs =
-        Stream.concat(activity.jobs().stream(), SubagentJobs.read(tx, thread).stream())
-            .filter(job -> !job.status().isTerminal())
-            .sorted(Comparator.comparing(JobView::startedAt).thenComparing(JobView::jobId))
-            .toList();
+    var jobs = LiveJobs.read(tx, thread, activity);
     var unconfirmedExecutions =
         tx.exits().loadUnconfirmed(thread.id()).stream()
             .map(exit -> ExecutionExitAbandonment.summarize(tx, thread, exit))

@@ -116,7 +116,10 @@ final class OwnerTurnSettlement {
     EntryPayload resultPayload = resultPayload(tx, join, receipt, start);
     if (resultPayload instanceof CompactionPayload summary) {
       resultPayload =
-          CompactionJobs.append(summary, tx.joins().loadIncompleteChildren(thread.id()));
+          CompactionJobs.append(
+              summary,
+              tx.joins().loadIncompleteChildren(thread.id()),
+              tx.shellJobs().loadUnfinished(thread.id()));
     }
     TurnEndOutcome outcome = outcomeOf(resultPayload, receipt);
     boolean continueModel =
