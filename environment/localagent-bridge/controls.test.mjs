@@ -19,7 +19,9 @@ test('idle steer uses deliver and input appears before the next step', async () 
   const ctx = setup({ deliver: async (...args) => { calls.push(args); return { landed: 'prompted', result: { kind: 'accepted' } }; } });
   assert.equal((await control({ type: 'steer', requestId: 'r', input: 'hello' }, ctx)).kind, 'accepted');
   ctx.steps.text('text', 'reply'); ctx.steps.close(false);
-  assert.deepEqual(calls, [['hello', { when: 'now', inputId: 'r' }]]);
+  assert.equal(calls[0][0], 'hello');
+  assert.equal(calls[0][1].when, 'now');
+  assert.match(calls[0][1].inputId, /^[0-9a-f-]{36}$/u);
   assert.equal(ctx.frames[0].type, 'input');
   assert.equal(ctx.frames[0].requestId, 'r');
 });

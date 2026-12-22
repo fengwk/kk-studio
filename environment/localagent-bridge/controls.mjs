@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 export async function control(command, { session, ended, convergence, steps, jobs, finish, stopJobs }) {
   if (ended || !session) return { kind: 'rejected', code: 'not_active' };
   const unsupported = { kind: 'rejected', code: 'unsupported' };
@@ -19,9 +21,10 @@ export async function control(command, { session, ended, convergence, steps, job
       response = await session.answerQuestion(command.requestId, command.answer);
     } else if (command.type === 'steer' && session.deliver) {
       if (typeof command.requestId !== 'string' || !command.requestId || typeof command.input !== 'string') return { kind: 'rejected', code: 'invalid_input' };
-      steps.inputs.set(command.requestId, command.requestId);
-      response = await session.deliver(command.input, { when: 'now', inputId: command.requestId });
-      if (response.landed === 'rejected' || response.result?.kind === 'rejected') steps.inputs.delete(command.requestId);
+      const inputId = randomUUID();
+      steps.inputs.set(inputId, command.requestId);
+      response = await session.deliver(command.input, { when: 'now', inputId });
+      if (response.landed === 'rejected' || response.result?.kind === 'rejected') steps.inputs.delete(inputId);
       response = response.result ?? { kind: response.landed === 'rejected' ? 'rejected' : 'accepted', code: response.code, reason: response.reason };
     } else return unsupported;
     return { kind: response.kind, code: response.code, reason: response.reason };

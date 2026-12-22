@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { Convergence } from './convergence.mjs';
 import { Jobs } from './jobs.mjs';
 import { Steps } from './steps.mjs';
-import { assertOrder } from './steps.test.mjs';
+import { assertOrder } from './test-order.mjs';
 function setup() {
   const frames = [], timers = new Map(); let id = 0;
   const emit = (type, fields) => frames.push({ type, ...fields });

@@ -12,9 +12,9 @@ export function serve(open, options = {}) {
   const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
   const stopped = Promise.withResolvers();
   const commands = new Set(), controls = new Set();
-  let session, steps, jobs, convergence, epoch, started = false, ending = false, seq = 0;
+  let session, steps, jobs, convergence, epoch, started = false, ending = false, seq = 0, outputBroken = false;
   const handle = process.env.KK_EXECUTION_HANDLE;
-  const output = frameWriter(process.stdout, error => { console.error(error.message); process.exitCode = 1; finish({ kind: 'failed', code: 'output_failed' }); });
+  const output = frameWriter(process.stdout, error => { outputBroken = true; console.error(error.message); process.exitCode = 1; finish({ kind: 'failed', code: 'output_failed' }); });
   const write = frame => output.write(`${JSON.stringify(frame, (_, value) => handle && typeof value === 'string' ? value.replaceAll(handle, '[redacted]') : value)}\n`);
   const emit = (type, fields = {}) => write({ type, streamEpoch: epoch, seq: ++seq, ...fields });
   const result = (id, outcome) => write({ type: 'result', id, outcome });
@@ -79,7 +79,7 @@ export function serve(open, options = {}) {
         jobs.event(event);
         if (event.sessionId !== session.id || event.agentPath?.length) return;
         if (['turn_active', 'turn_started'].includes(event.kind)) convergence.start();
-        else if (event.kind === 'turn_ended') convergence.end(outcomeOf(event.outcome));
+        else if (event.kind === 'turn_ended' && command.type !== 'compact') convergence.end(outcomeOf(event.outcome));
         else steps.event(event);
       }, { cursor: { sessionId: session.id, afterSeq: -1 } });
       if (command.type === 'compact') {
@@ -107,6 +107,7 @@ export function serve(open, options = {}) {
       await Promise.allSettled(controls);
       try { await session?.dispose(); } catch { console.error('OAR session disposal failed'); process.exitCode = 1; }
       await output.flush();
+      if (outputBroken) process.exit(1);
     }
   }
   lines.on('close', () => { if (!ending) finish({ kind: 'aborted' }); });

@@ -16,7 +16,7 @@ export function callId(value) {
 export function toolFrame(runtime, event, previous = {}) {
   const tool = event.tool ?? previous.tool ?? 'unknown';
   const input = event.input ?? previous.input;
-  const action = classifyTool(runtime, tool, input);
+  const action = classifyTool(runtime ?? 'scripted', tool, input);
   const frame = { ...previous, callId: callId(event.callId), tool, state: event.kind === 'tool_call_ended' ? 'ended' : 'started',
     action: { kind: action.kind, target: action.detail, paths: action.paths, command: action.command, description: action.description } };
   if (typeof input === 'string') {

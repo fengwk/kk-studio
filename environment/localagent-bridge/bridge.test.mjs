@@ -9,6 +9,7 @@ import { Writable } from 'node:stream';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { assertOrder } from './test-order.mjs';
 import { frameWriter } from './output.mjs';
 import { inventory } from './inventory.mjs';
 import { listModels, open, probe, runtimes } from './runtime.mjs';
@@ -38,7 +39,7 @@ async function fakeCLI(t, command) {
 }
 
 async function run(t, input, options = {}) {
-  const { nativeSessionId, onFrame, freshSessionInput, env, cwd = process.cwd(), runtime, type = 'start', diagnostics, appendSystemPrompt } = options;
+  const { nativeSessionId, onFrame, freshSessionPrefix, env, cwd = process.cwd(), runtime, type = 'start', diagnostics, appendSystemPrompt } = options;
   const child = spawn(process.execPath, [fixture], { cwd, env, stdio: ['pipe', 'pipe', diagnostics ? 'pipe' : 'inherit'] });
   if (diagnostics) child.stderr.setEncoding('utf8').on('data', diagnostics);
   t.after(() => child.kill());
@@ -50,7 +51,7 @@ async function run(t, input, options = {}) {
   const send = command => child.stdin.write(`${JSON.stringify(command)}\n`);
   const frames = [];
   const streamEpoch = nativeSessionId ? 'resumed-epoch' : 'first-epoch';
-  send({ type, id: 1, streamEpoch, plan: { turnId: 'fixture-turn', cwd, input, nativeSessionId, freshSessionInput,
+  send({ type, id: 1, streamEpoch, plan: { turnId: 'fixture-turn', cwd, input, nativeSessionId, freshSessionPrefix,
     runtime, appendSystemPrompt, nativeAgent: runtime === 'claude' ? 'fixture-profile' : undefined } });
   for await (const line of createInterface({ input: child.stdout })) {
     const frame = JSON.parse(line);
@@ -64,7 +65,7 @@ async function run(t, input, options = {}) {
   return frames;
 }
 
-const text = frames => frames.find(frame => frame.event?.kind === 'text_delta')?.event.text;
+const text = frames => frames.filter(frame => frame.type === 'text').map(frame => frame.text).join('');
 
 test('the list-models CLI emits a definite unsupported result for an unknown runtime', async () => {
   const { stdout } = await execute(process.execPath, [main, '--list-models', 'missing', process.cwd()]);
@@ -179,111 +180,99 @@ test('a second bridge opens the saved native ID in a fresh stream, then both pro
   const sessionId = fresh[0].nativeSessionId;
   assert(sessionId);
   assert.equal(text(fresh), 'fixture:hello:new');
-  assert.equal(fresh.at(-1).type, 'turn_ended');
+  assert.equal(fresh.at(-1).type, 'ended');
   assert.equal(fresh.at(-1).outcome.kind, 'completed');
   const resumed = await run(t, 'resume', { nativeSessionId: sessionId });
   assert.equal(resumed[0].nativeSessionId, sessionId);
   assert.equal(text(resumed), `fixture:resume:${sessionId}`);
-  assert.equal(resumed.at(-1).type, 'turn_ended');
+  assert.equal(resumed.at(-1).type, 'ended');
 });
 
 test('assistant text is split losslessly and tool output is a bounded secret-free preview', { timeout: 10000 }, async t => {
   const frames = await run(t, 'projection');
-  const events = frames.filter(frame => frame.type === 'event').map(frame => frame.event);
-  assert.equal(events.filter(event => event.kind === 'text_delta').map(event => event.text).join(''), 'A🙂漢'.repeat(7000));
-  assert.equal(events.filter(event => event.kind === 'reasoning').map(event => event.content.text).join(''), 'R'.repeat(40 * 1024));
-  const started = events.find(event => event.kind === 'tool_call_started');
-  assert(started);
-  assert(Buffer.byteLength(started.input) <= 1024);
-  const ended = events.find(event => event.kind === 'tool_call_ended');
-  assert(ended);
+  assert.equal(text(frames), 'A🙂漢'.repeat(7000));
+  assert.equal(frames.filter(f => f.type === 'thinking').map(f => f.text).join(''), 'R'.repeat(40 * 1024));
+  const started = frames.find(f => f.type === 'tool' && f.state === 'started');
+  const ended = frames.find(f => f.type === 'tool' && f.state === 'ended');
+  assert(started && ended);
+  assert(Buffer.byteLength(started.input) <= 32768);
   assert.equal(ended.result, 'ok');
-  assert(Buffer.byteLength(ended.content.text) <= 4096);
-  assert(ended.content.text.includes('[image omitted]'));
-  assert.equal(ended.content.images, 1);
-  assert.equal(ended.content.other, 1);
-  assert.equal(ended.content.truncated, true);
+  assert(Buffer.byteLength(ended.output.text) <= 16384);
+  assert.equal(ended.output.images, 1);
+  assert.equal(ended.output.other, 1);
+  assert.equal(ended.output.truncated, true);
   assert(!JSON.stringify(frames).includes('BASE64_SECRET_MARKER'));
   assert(!JSON.stringify(frames).includes('OTHER_SECRET_MARKER'));
-  assert.equal(frames.at(-1).type, 'turn_ended');
+  assert.equal(frames.at(-1).type, 'ended');
   assert.equal(frames.at(-1).outcome.kind, 'completed');
-  assert(frames.every(frame => Buffer.byteLength(JSON.stringify(frame)) < 128 * 1024));
-  assert(events.findIndex(event => event.kind === 'text_delta')
-    < events.findIndex(event => event.kind === 'reasoning'));
-  assert(events.findIndex(event => event.kind === 'reasoning')
-    < events.findIndex(event => event.kind === 'tool_call_started'));
-  assert(events.findIndex(event => event.kind === 'tool_call_started')
-    < events.findIndex(event => event.kind === 'tool_call_ended'));
+  assert(frames.every(f => Buffer.byteLength(JSON.stringify(f)) < 128 * 1024));
+  assertOrder(frames);
 });
 
 test('an abort gets a control acknowledgement and a separate native terminal event', { timeout: 10000 }, async t => {
   const frames = await run(t, 'wait-for-abort', { onFrame(frame, send) {
-    if (frame.event?.kind === 'text_delta') send({ type: 'abort', id: 2 });
+    if (frame.type === 'text') send({ type: 'abort', id: 2 });
   } });
   assert.equal(frames.find(frame => frame.type === 'result' && frame.id === 2)?.outcome.kind, 'accepted');
-  assert.equal(frames.find(frame => frame.type === 'turn_ended')?.outcome.kind, 'aborted');
+  assert.equal(frames.find(frame => frame.type === 'ended')?.outcome.kind, 'aborted');
 });
 
 test('a thrown control after acceptance yields an unknown receipt without ending the turn', { timeout: 10000 }, async t => {
   // Lose the steer receipt after the runtime accepted it, then end the turn separately.
   const frames = await run(t, 'lost-steer-receipt', { onFrame(frame, send) {
-    if (frame.event?.kind === 'text_delta') send({ type: 'steer', id: 2, input: 'follow-up' });
+    if (frame.type === 'text') send({ type: 'steer', id: 2, requestId: 'follow-up', input: 'follow-up' });
     if (frame.type === 'result' && frame.id === 2) send({ type: 'abort', id: 3 });
   } });
   assert.deepEqual(frames.find(frame => frame.type === 'result' && frame.id === 2)?.outcome,
     { kind: 'unknown', code: 'operation_failed' });
   assert.equal(frames.find(frame => frame.type === 'result' && frame.id === 3)?.outcome.kind, 'accepted');
-  assert.equal(frames.find(frame => frame.type === 'turn_ended')?.outcome.kind, 'aborted');
+  assert.equal(frames.find(frame => frame.type === 'ended')?.outcome.kind, 'aborted');
 });
 
 test('an unexpected resume ID falls back without sending the resume input', { timeout: 10000 }, async t => {
-  const frames = await run(t, 'resume', { nativeSessionId: 'wrong-session-id', freshSessionInput: 'handoff' });
-  assert.equal(text(frames), 'fixture:handoff:new');
+  const frames = await run(t, 'resume', { nativeSessionId: 'wrong-session-id', freshSessionPrefix: 'handoff' });
+  assert.equal(text(frames), 'fixture:handoff\n\nresume:new');
   assert.equal(frames.filter(frame => frame.type === 'session').length, 1);
-  assert.equal(frames.at(-1).type, 'turn_ended');
+  assert.equal(frames.at(-1).type, 'ended');
 });
 
 test('a native exit after prompt does not fall back or fabricate native turn_ended', { timeout: 10000 }, async t => {
-  const frames = await run(t, 'exit-without-end', { nativeSessionId: 'saved-session', freshSessionInput: 'handoff' });
+  const frames = await run(t, 'exit-without-end', { nativeSessionId: 'saved-session', freshSessionPrefix: 'handoff' });
   assert.equal(text(frames), 'fixture:exit-without-end:saved-session');
   assert.equal(frames.filter(frame => frame.type === 'session').length, 1);
-  assert.equal(frames.at(-1).type, 'error');
-  assert.equal(frames.at(-1).code, 'no_turn_end');
-  assert(!frames.some(frame => frame.type === 'turn_ended'));
+  assert.equal(frames.at(-1).type, 'ended');
+  assert.equal(frames.at(-1).outcome.kind, 'failed');
+  assert.equal(frames.filter(frame => frame.type === 'ended').length, 1);
 });
 
 test('reusing the start ID stops the session without dispatching the duplicate', { timeout: 10000 }, async t => {
   const frames = await run(t, 'wait-for-abort', { onFrame(frame, send) {
-    if (frame.event?.kind === 'text_delta') send({ type: 'abort', id: 1 });
+    if (frame.type === 'text') send({ type: 'abort', id: 1 });
   } });
-  assert.equal(frames.at(-1).type, 'error');
-  assert.equal(frames.at(-1).code, 'duplicate_command_id');
+  assert.equal(frames.at(-1).type, 'ended');
+  assert.equal(frames.at(-1).outcome.code, 'duplicate_command_id');
   assert.equal(frames.filter(frame => frame.type === 'result' && frame.id === 1).length, 1);
-  assert(!frames.some(frame => frame.type === 'turn_ended'));
+  assert.equal(frames.filter(frame => frame.type === 'ended').length, 1);
 });
 
-test('a long native turn clips raw payloads, streams whole records and disposes on the record budget', { timeout: 20000 }, async t => {
+test('a long native execution streams all steps beyond the former record budget', { timeout: 20000 }, async t => {
   // Exercise real bridge assembly and OAR retention with a fake native process.
   const cli = await fakeCLI(t, 'claude');
   let diagnostic = '';
   const frames = await run(t, 'fixture pressure', {
     ...cli, nativeSessionId: 'saved-session', runtime: 'claude', diagnostics: chunk => { diagnostic += chunk; },
   });
-  const events = frames.flatMap(frame => frame.event ? [frame.event] : []);
-  const reasoning = events.filter(event => event.kind === 'reasoning').map(event => event.content.text);
-  assert.equal(reasoning.length, 64);
-  assert.deepEqual(reasoning, Array.from({ length: 64 }, (_, index) => `${index}:` + 'R'.repeat(1024)));
-  const liveText = events.filter(event => event.kind === 'text_delta').map(event => event.text).join('');
-  const expectedText = Array.from({ length: 64 }, (_, index) => `${index}:` + 'Z'.repeat(256 * 1024)).join('');
-  assert(liveText === expectedText, 'live text differs from the complete ordered prefix');
-  assert.equal(events.find(event => event.tool === 'PressureRead')?.input.length, 1024);
+  const reasoning = frames.filter(f => f.type === 'thinking').map(f => f.text);
+  assert.equal(reasoning.length, 72);
+  assert.deepEqual(reasoning, Array.from({ length: 72 }, (_, index) => `${index}:` + 'R'.repeat(1024)));
+  assert.equal(text(frames), Array.from({ length: 72 }, (_, index) => `${index}:` + 'Z'.repeat(256 * 1024)).join(''));
   const retained = JSON.parse(diagnostic);
   assert.equal(retained.clippedText, true);
   assert.equal(retained.clippedTool, true);
   assert(retained.retainedNativeBytes <= (1 << 20), diagnostic);
-  assert.deepEqual(frames.filter(frame => ['error', 'turn_ended', 'input_handled'].includes(frame.type)), [frames.at(-1)]);
-  assert.equal(frames.at(-1).code, 'record_budget_exceeded');
-  assert.match(frames.at(-1).message, /record budget/);
+  assert.equal(frames.filter(f => f.type === 'ended').length, 1);
+  assert.equal(frames.at(-1).outcome.kind, 'completed');
+  assertOrder(frames);
   // Wait for bridge close and independently verify that its fake CLI is gone.
   const pid = Number(await readFile(join(cli.cwd, 'fixture-pressure-pid'), 'utf8'));
   assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
@@ -304,7 +293,7 @@ test('probe and native open agree on questions at and above the stable floor', {
     const frames = await run(t, undefined,
       { ...cli, env, nativeSessionId: 'saved-session', runtime: 'claude', type: 'compact' });
     assert.equal(frames[0].capabilities.answer, answer, version);
-    assert.equal(frames.at(-1).type, 'compact_ended');
+    assert.equal(frames.at(-1).type, 'ended');
   }
 });
 
@@ -476,7 +465,7 @@ test('probe reports the bundled OAR identity for bundled bottega', async () => {
   const registry = stubRegistry('bottega', { kind: 'available', via: 'bundled' }, calls);
   assert.deepEqual(await probe('bottega', registry), {
     runtime: 'bottega', installed: true, version: 'bundled-oar-0.157.0', supported: true,
-    capabilities: { answer: false, steer: 'supported', compact: false, nativeAgent: false, piExtensions: false },
+    capabilities: { answer: false, steer: 'supported', compact: false, nativeAgent: false, piExtensions: false, permissionMode: 'native' },
   });
 });
 
@@ -544,6 +533,17 @@ test('the native bridge forwards appendSystemPrompt to the CLI on resume', { tim
   const frames = await run(t, undefined, {
     ...cli, runtime: 'claude', nativeSessionId: 'saved-session', appendSystemPrompt: 'FROZEN SKILLS', type: 'compact',
   });
-  assert.equal(frames.at(-1).type, 'compact_ended');
+  assert.equal(frames.at(-1).type, 'ended');
   assert.equal(await readFile(join(cli.cwd, 'fixture-append-prompts'), 'utf8'), 'FROZEN SKILLS\n');
+});
+
+test('whole bridge preserves 100000 native fragments and 2000 completed calls across 2001 steps', { timeout: 60000 }, async t => {
+  const frames = await run(t, 'stress');
+  assert.equal(text(frames), 'x'.repeat(100000) + 'DONE');
+  assert.equal(frames.filter(f => f.type === 'tool' && f.state === 'ended').length, 2000);
+  const steps = frames.filter(f => f.type === 'step');
+  assert.equal(steps.length, 2001);
+  assert(steps.slice(0, -1).every(f => f.continues));
+  assert.equal(steps.at(-1).continues, false);
+  assertOrder(frames);
 });

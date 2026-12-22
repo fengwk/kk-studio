@@ -5,7 +5,7 @@
   "engines": { "node": ">=24" },
   "scripts": {
     "build": "node build.mjs",
-    "test": "node build.mjs --test && node --test bridge.test.mjs"
+    "test": "node build.mjs --test && node --test *.test.mjs"
   },
   "dependencies": { "@botiverse/oar": "0.157.0" },
   "devDependencies": { "esbuild": "0.28.1" },
