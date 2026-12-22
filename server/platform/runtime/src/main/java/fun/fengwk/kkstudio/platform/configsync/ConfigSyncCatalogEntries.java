@@ -193,7 +193,11 @@ final class ConfigSyncCatalogEntries {
     declared.add(environmentName == null ? name : environmentName + "/" + name);
     final String resolvedEnvironmentName = environmentName;
     validateEntry(ConfigSyncKind.AGENTS, name, () -> agentService.validateImport(name, properties));
-    if (skipUnknown(entry, ConfigSyncKind.AGENTS, name, skipped)) {
+    if (skipUnknown(
+        entry,
+        ConfigSyncKind.AGENTS,
+        environmentName == null ? name : environmentName + "/" + name,
+        skipped)) {
       return null;
     }
     return new AgentSpec(name, modelSelection, properties, subagents, resolvedEnvironmentName);

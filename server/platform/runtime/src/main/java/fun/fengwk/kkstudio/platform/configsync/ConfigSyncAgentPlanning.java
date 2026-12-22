@@ -28,30 +28,35 @@ final class ConfigSyncAgentPlanning {
       RuntimeToolCatalog toolCatalog,
       List<ConfigSyncSkipped> skipped,
       List<ConfigSyncRef> imported) {
-    Set<String> skippedAgents = ConfigSyncSkippedNames.of(skipped, ConfigSyncKind.AGENTS);
+    Set<String> skippedAgents = new LinkedHashSet<>();
+    ConfigSyncSkippedNames.of(skipped, ConfigSyncKind.AGENTS)
+        .forEach(key -> skippedAgents.add(ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, key)));
     Set<String> agentPool = new LinkedHashSet<>();
     for (var agent : snapshot.agents()) {
-      if (!agent.deleted() && !skippedAgents.contains(snapshot.agentKey(agent))) {
-        agentPool.add(snapshot.agentKey(agent));
+      if (!agent.deleted()
+          && !skippedAgents.contains(
+              ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, snapshot.agentKey(agent)))) {
+        agentPool.add(ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, snapshot.agentKey(agent)));
       }
     }
-    candidates.forEach(spec -> agentPool.add(spec.key()));
+    candidates.forEach(
+        spec -> agentPool.add(ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, spec.key())));
     AgentDependencies dependencies =
         new AgentDependencies(availableModelKeys, availableEnvironmentNames, toolCatalog);
     boolean agentPoolChanged = true;
     while (agentPoolChanged) {
       agentPoolChanged = false;
       for (AgentSpec spec : candidates) {
-        if (agentPool.contains(spec.key())
+        if (agentPool.contains(ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, spec.key()))
             && dependencies.unsatisfiedReason(agentPool, spec) != null) {
-          agentPool.remove(spec.key());
+          agentPool.remove(ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, spec.key()));
           agentPoolChanged = true;
         }
       }
     }
     List<AgentSpec> agents = new ArrayList<>();
     for (AgentSpec spec : candidates) {
-      if (agentPool.contains(spec.key())) {
+      if (agentPool.contains(ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, spec.key()))) {
         agents.add(spec);
         imported.add(ConfigSyncRefs.ref(ConfigSyncKind.AGENTS, spec.key()));
       } else {
@@ -108,7 +113,7 @@ final class ConfigSyncAgentPlanning {
         }
       }
       for (String subagent : spec.subagentNames()) {
-        if (!agentPool.contains(subagent)) {
+        if (!agentPool.contains(ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, subagent))) {
           return "missing subagent: " + subagent;
         }
       }

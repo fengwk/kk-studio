@@ -120,7 +120,13 @@ public final class ConfigSyncParser {
     if (key.contains("/")) {
       return key;
     }
-    var matches = agents.stream().filter(agent -> agent.name().equals(key)).toList();
+    var matches =
+        agents.stream()
+            .filter(
+                agent ->
+                    ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, agent.name())
+                        .equals(ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, key)))
+            .toList();
     if (matches.stream().anyMatch(agent -> agent.environmentName() == null)) {
       return key;
     }
