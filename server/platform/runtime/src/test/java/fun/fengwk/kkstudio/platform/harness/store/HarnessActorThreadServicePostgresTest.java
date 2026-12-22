@@ -205,7 +205,7 @@ class HarnessActorThreadServicePostgresTest {
     // The queued first turn makes the row RUNNING, but must not make the inherited failure owned.
     assertTrue(
         new HarnessPlacementQuery(jdbc)
-            .latestOwnedTurnOutcomes(actor, List.of(branch.threadId()))
+            .latestOwnedExecutions(actor, List.of(branch.threadId()))
             .isEmpty());
     assertStatus(rows, success.id(), ThreadRuntimeStatus.IDLE, "COMPLETED", actor);
   }
@@ -293,9 +293,7 @@ class HarnessActorThreadServicePostgresTest {
       assertEquals(null, row.getLastExecution());
     } else {
       var owned =
-          new HarnessPlacementQuery(jdbc)
-              .latestOwnedTurnOutcomes(actor, List.of(thread))
-              .get(thread);
+          new HarnessPlacementQuery(jdbc).latestOwnedExecutions(actor, List.of(thread)).get(thread);
       if (owned != null) {
         assertEquals(owned.turnId().toString(), row.getLastExecution().turnId());
         assertEquals(owned.endEntryId().toString(), row.getLastExecution().endEntryId());

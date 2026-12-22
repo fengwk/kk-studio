@@ -70,15 +70,61 @@ describe('notification eligibility', () => {
   })
 })
 
-it('selects new terminal entries, not steps, stops, cancellations, or initial rows', () => {
-  const previous = new Map([['root', thread]])
-  const row = (outcome: 'COMPLETED' | 'FAILED' | 'STOPPED' | 'CANCELLED', endEntryId = 'end') => ({ ...thread, lastExecution: { turnId: 'turn', endEntryId, outcome, endedAt: 1 } })
-  expect(newExecutionNotifications(previous, [row('COMPLETED'), row('FAILED')])).toHaveLength(2)
-  expect(newExecutionNotifications(previous, [row('STOPPED'), row('CANCELLED'), { ...thread, lastExecution: null }])).toEqual([])
-  expect(newExecutionNotifications(new Map(), [row('COMPLETED')])).toEqual([])
-  expect(newExecutionNotifications(new Map([['root', { ...thread, updatedAt: 2 }]]), [row('COMPLETED')])).toEqual([])
-  expect(newExecutionNotifications(new Map([['root', row('COMPLETED')]]), [row('COMPLETED')])).toEqual([])
-  expect(newExecutionNotifications(new Map([['root', row('COMPLETED')]]), [row('COMPLETED', 'resumed-end')])).toHaveLength(1)
+describe('execution observations', () => {
+  const running = (actor = 'me') => ({ ...thread, status: 'RUNNING', currentActorId: actor, lastExecution: null })
+  const ended = (id = 'end', outcome: 'COMPLETED' | 'FAILED' | 'STOPPED' | 'CANCELLED' = 'COMPLETED') => ({ ...thread, status: 'COMPLETED', currentActorId: null, lastExecution: { turnId: 'same-turn', endEntryId: id, outcome, endedAt: 10 }, updatedAt: 10 }) as unknown as HarnessActorThreadDTO
+  function observer() {
+    let state: Parameters<typeof newExecutionNotifications>[0] = new Map()
+    return (rows: HarnessActorThreadDTO[]) => {
+      const result = newExecutionNotifications(state, rows, 'me')
+      state = result.next
+      return result
+    }
+  }
+  it.each(['COMPLETED', 'FAILED'] as const)('notifies after local exit confirmation without comparing timestamps: %s', outcome => {
+    const read = observer()
+    expect(read([running()]).notify).toEqual([])
+    const pending = { ...running(), currentActorId: null, updatedAt: 10 } as unknown as HarnessActorThreadDTO
+    expect(read([pending]).next.get('root')?.ownRunObserved).toBe(true)
+    const result = read([ended('end', outcome)])
+    expect(result.notify).toHaveLength(1)
+    expect(result.next.get('root')?.ownRunObserved).toBe(false)
+    expect(read([ended('end', outcome)]).notify).toEqual([])
+  })
+  it('retains known ends across other actors and suppresses their reappearance', () => {
+    const read = observer()
+    expect(read([ended()]).notify).toEqual([])
+    expect(read([running('other')]).next.get('root')?.lastKnownEndEntryId).toBe('end')
+    expect(read([ended()]).notify).toEqual([])
+  })
+  it('does not notify historical personal facts when the baseline is another actor running', () => {
+    const read = observer()
+    expect(read([running('other')]).notify).toEqual([])
+    expect(read([ended()]).notify).toEqual([])
+  })
+  it('notifies a new end for the same turn even when the entire run occurred between reads', () => {
+    const read = observer()
+    read([ended('first')])
+    expect(read([ended('second')]).notify).toHaveLength(1)
+  })
+  it.each(['STOPPED', 'CANCELLED'] as const)('consumes %s without notifying or suppressing the next execution', outcome => {
+    const read = observer()
+    read([running()])
+    const result = read([ended('stopped', outcome)])
+    expect(result.notify).toEqual([])
+    expect(result.next.get('root')).toEqual({ lastKnownEndEntryId: 'stopped', ownRunObserved: false })
+    read([running()])
+    expect(read([ended('next')]).notify).toHaveLength(1)
+  })
+  it('treats vanished and reappearing threads as new baselines', () => {
+    const read = observer()
+    read([ended('first')])
+    expect(read([]).next.size).toBe(0)
+    expect(read([ended('second')]).notify).toEqual([])
+    read([])
+    read([running()])
+    expect(read([ended('third')]).notify).toHaveLength(1)
+  })
 })
 it('bounds claims to 200 and tolerates damaged records', async () => {
   const create = browser()

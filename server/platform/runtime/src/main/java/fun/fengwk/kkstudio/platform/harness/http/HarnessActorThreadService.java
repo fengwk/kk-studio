@@ -48,7 +48,7 @@ public class HarnessActorThreadService {
     var visible = visibility.visibleThreads(actor, recent);
     var statuses = runtime.getThreadStatuses(recent.stream().filter(visible::containsKey).toList());
     var outcomes =
-        placements.latestOwnedTurnOutcomes(
+        placements.latestOwnedExecutions(
             actor.userId(),
             statuses.stream()
                 .filter(status -> status.runtimeStatus() == ThreadRuntimeStatus.IDLE)

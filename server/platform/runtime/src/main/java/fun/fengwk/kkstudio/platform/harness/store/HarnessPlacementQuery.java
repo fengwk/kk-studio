@@ -65,12 +65,12 @@ public class HarnessPlacementQuery {
         .list();
   }
 
-  /** Latest closed turn owned by each named Thread and attributable to this Actor. */
+  /** Durable terminal facts for an actor-owned execution step. */
   public record OwnedExecution(
       UUID turnId, UUID endEntryId, TurnEndOutcome outcome, Instant endedAt) {}
 
-  public Map<UUID, OwnedExecution> latestOwnedTurnOutcomes(
-      UUID actorId, Collection<UUID> threadIds) {
+  /** Latest closed turn owned by each named Thread and attributable to this Actor. */
+  public Map<UUID, OwnedExecution> latestOwnedExecutions(UUID actorId, Collection<UUID> threadIds) {
     if (threadIds.isEmpty()) {
       return Map.of();
     }

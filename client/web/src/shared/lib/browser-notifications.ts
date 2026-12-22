@@ -16,15 +16,33 @@ export function notificationSupport(): 'unsupported' | NotificationPermission {
   return typeof Notification === 'undefined' || !navigator.locks ? 'unsupported' : Notification.permission
 }
 
-/** A known root must acquire a new terminal entry after the baseline. */
-export function newExecutionNotifications(previous: ReadonlyMap<string, HarnessActorThreadDTO>, threads: HarnessActorThreadDTO[]): HarnessActorThreadDTO[] {
-  return threads.filter(thread => {
-    const last = thread.lastExecution
+interface ExecutionObservation {
+  lastKnownEndEntryId: string | null
+  ownRunObserved: boolean
+}
+
+/** Missing rows establish a baseline; null end facts preserve the last known identity. */
+export function newExecutionNotifications(
+  previous: ReadonlyMap<string, ExecutionObservation>, threads: HarnessActorThreadDTO[], userId: string,
+): { next: Map<string, ExecutionObservation>; notify: HarnessActorThreadDTO[] } {
+  const next = new Map<string, ExecutionObservation>()
+  const notify: HarnessActorThreadDTO[] = []
+  for (const thread of threads) {
     const before = previous.get(thread.threadId)
-    return before != null && last != null && before.lastExecution?.endEntryId !== last.endEntryId
-      && last.endedAt > before.updatedAt
-      && (last.outcome === 'COMPLETED' || last.outcome === 'FAILED')
-  })
+    const last = thread.lastExecution
+    if (last != null) {
+      if (last.endEntryId !== before?.lastKnownEndEntryId
+        && (before?.lastKnownEndEntryId != null || before?.ownRunObserved)
+        && (last.outcome === 'COMPLETED' || last.outcome === 'FAILED')) notify.push(thread)
+      next.set(thread.threadId, { lastKnownEndEntryId: last.endEntryId, ownRunObserved: false })
+    } else {
+      next.set(thread.threadId, {
+        lastKnownEndEntryId: before?.lastKnownEndEntryId ?? null,
+        ownRunObserved: before?.ownRunObserved === true || (thread.status === 'RUNNING' && thread.currentActorId === userId),
+      })
+    }
+  }
+  return { next, notify }
 }
 
 /** Only fresh, root-thread human interactions with a confirmed current actor qualify. */
