@@ -6,6 +6,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
@@ -389,6 +391,65 @@ class LocalAppendPostgresqlTest {
     assertEquals(
         (long) sequence,
         store.<Long>readSnapshot(tx -> privateStore(tx).find(run).orElseThrow().cursor()));
+    assertEquals(
+        ThreadRuntimeStatus.IDLE, runtime.getThreadSnapshot(seed.threadId()).runtimeStatus());
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void stoppingAnExecutionWithBackgroundJobsWritesOneStopBoundary(boolean waiting) {
+    // 等待期间停止时没有打开的步骤，只有任务取消回执；停止仍须写出自己的边界并返回成功。
+    frames("\"type\":\"text\",\"step\":1,\"text\":\"started a job\"");
+    if (waiting) {
+      frames("\"type\":\"step\",\"step\":1,\"continues\":false", "\"type\":\"waiting\",\"jobs\":1");
+    }
+    frames(
+        "\"type\":\"job\",\"job\":{\"jobId\":\"live-job\",\"kind\":\"SHELL\",\"status\":\"RUNNING\",\"title\":\"live\",\"startedAt\":\"2026-01-01T00:00:00Z\",\"stoppable\":true}");
+    var runtime =
+        new HarnessRuntime(
+            store,
+            new DriverRegistry(new LocalAgentDriver(mock(LocalTurnWorker.class))),
+            () -> new CompactionConfig(1024));
+    var before = runtime.getThreadSnapshot(seed.threadId());
+    assertEquals(
+        waiting ? ThreadRuntimeStatus.WAITING : ThreadRuntimeStatus.RUNNING,
+        before.runtimeStatus());
+    UUID stopRequestId = UUID.randomUUID();
+
+    var result =
+        runtime.stopTurn(
+            new TurnStopCommand(
+                seed.threadId(),
+                seed.actor(),
+                before.activeIdentity().turnId(),
+                stopRequestId,
+                before.thread().version()));
+
+    var stopped = history();
+    var boundaries =
+        stopped.stream()
+            .filter(
+                e ->
+                    e.payload() instanceof TurnEndPayload end
+                        && end.outcome() == TurnEndOutcome.STOPPED
+                        && stopRequestId.equals(end.closeRequestId()))
+            .toList();
+    assertEquals(1, boundaries.size());
+    assertEquals(
+        boundaries.getFirst().id(), result.stoppedThreads().getFirst().stoppedTurnEndEntryId());
+    assertEquals(
+        1,
+        stopped.stream()
+            .filter(
+                e ->
+                    e.payload() instanceof NotificationPayload notification
+                        && notification.job() != null
+                        && notification.job().status() == JobStatus.CANCELLED)
+            .count());
+    assertTrue(runtime.getThreadSnapshot(seed.threadId()).jobs().isEmpty());
+    sequence++;
+    journal.commitEvents(
+        claim, route, List.of(new Event(run, "append", sequence, EventKind.EXIT, null, true)));
     assertEquals(
         ThreadRuntimeStatus.IDLE, runtime.getThreadSnapshot(seed.threadId()).runtimeStatus());
   }

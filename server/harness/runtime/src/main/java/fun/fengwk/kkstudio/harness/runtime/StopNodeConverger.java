@@ -118,27 +118,17 @@ final class StopNodeConverger {
             .toList();
     List<ThreadCommand> cancelledCommands =
         cancelQueuedCommands(tx, remaining, original.stopRequestId(), now);
-    ThreadState afterDriver = tx.threads().find(facts.thread().id()).orElseThrow();
-    if (!afterDriver.headEntryId().equals(facts.thread().headEntryId())
-        && !afterDriver.executionControl().isStopped()) {
-      afterDriver = StopTurnWrites.advanceStopped(afterDriver, afterDriver.headEntryId(), now);
-      tx.threads().update(afterDriver);
-    }
-    var afterDriverPath = tx.entries().loadCurrent(afterDriver.headEntryId());
     StopTurnWrites.NodeStop node =
-        !afterDriver.headEntryId().equals(facts.thread().headEntryId())
-                && afterDriverPath.openTurnStart().isEmpty()
-            ? new StopTurnWrites.NodeStop(afterDriver, afterDriver.headEntryId())
-            : writeNodeStop(
-                tx,
-                facts,
-                queuedNotifications,
-                driverStop,
-                toolOutcomeHead,
-                original.stopRequestId(),
-                now,
-                targetIdentity,
-                reason);
+        stopNode(
+            tx,
+            facts,
+            queuedNotifications,
+            driverStop,
+            toolOutcomeHead,
+            original.stopRequestId(),
+            now,
+            targetIdentity,
+            reason);
     ThreadState stoppedThread =
         StopTurnWrites.isForeignOpenTurn(facts.path(), facts.thread().id())
             ? node.thread()
@@ -246,6 +236,52 @@ final class StopNodeConverger {
         .filter(sibling -> !sibling.status().isTerminal())
         .map(ToolInvocation::id)
         .toList();
+  }
+
+  /**
+   * Driver 可能已在历史中写出本次停止的 STOPPED 边界（其后还可跟任务回执），此时直接采用它；只写了回执等内容而没有边界时（例如仅剩后台任务在等待）， 从 Driver
+   * 推进后的历史继续补写公共停止边界。
+   */
+  private static StopTurnWrites.NodeStop stopNode(
+      HarnessStore.Transaction tx,
+      NodeFacts facts,
+      List<ThreadCommand> queuedNotifications,
+      DriverStopResult driverStop,
+      UUID toolOutcomeHead,
+      UUID stopRequestId,
+      Instant now,
+      TurnIdentity targetIdentity,
+      TurnEndReason reason) {
+    ThreadState afterDriver = tx.threads().find(facts.thread().id()).orElseThrow();
+    NodeFacts current = facts;
+    if (!afterDriver.headEntryId().equals(facts.thread().headEntryId())) {
+      EntryPath path = tx.entries().loadPath(afterDriver.headEntryId());
+      for (Entry entry : path.entries().reversed()) {
+        if (entry.id().equals(facts.thread().headEntryId())) {
+          break;
+        }
+        if (entry.payload() instanceof TurnEndPayload end
+            && end.outcome() == TurnEndOutcome.STOPPED
+            && stopRequestId.equals(end.closeRequestId())) {
+          ThreadState stopped =
+              StopTurnWrites.advanceStopped(afterDriver, afterDriver.headEntryId(), now);
+          tx.threads().update(stopped);
+          return new StopTurnWrites.NodeStop(stopped, entry.id());
+        }
+      }
+      current =
+          new NodeFacts(afterDriver, path, facts.driverState(), facts.siblings(), facts.context());
+    }
+    return writeNodeStop(
+        tx,
+        current,
+        queuedNotifications,
+        driverStop,
+        toolOutcomeHead,
+        stopRequestId,
+        now,
+        targetIdentity,
+        reason);
   }
 
   private static StopTurnWrites.NodeStop writeNodeStop(
