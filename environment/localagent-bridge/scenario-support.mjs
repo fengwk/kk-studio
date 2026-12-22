@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import { assertOrder } from './test-order.mjs';
 const root = dirname(fileURLToPath(import.meta.url));
-export async function scenario(runtime, input, onFrame, { realPi, extension, settings = {}, env: extraEnv = {}, entry = 'main.mjs', timeout = 30000 } = {}) {
+export async function scenario(runtime, input, onFrame, { realPi, extension, prepare, settings = {}, env: extraEnv = {}, entry = 'main.mjs', timeout = 30000 } = {}) {
   const home = await mkdtemp(join(tmpdir(), 'bridge-v5-'));
   let child, timer;
   try {
@@ -25,6 +25,7 @@ export async function scenario(runtime, input, onFrame, { realPi, extension, set
       env.KK_FIXTURE_JOBS = '1';
       env.OAR_CLAUDE_BIN = join(bin, 'claude');
     }
+    await prepare?.(home, agent);
     child = spawn(process.execPath, [join(root, entry)], { cwd: home, env, stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
     let stderr = '';
     child.stderr.setEncoding('utf8').on('data', data => { stderr += data; });
