@@ -1697,22 +1697,12 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     String childThread = "/api/harness/threads/" + childThreadId;
     answerAndWait(childThread, childTurn, pending, member.cookie());
     assertFalse(localFact(childTurn, "native_session_id").isBlank());
-    try {
-      await(
-          () ->
-              request(parentThread, null, null, 200).toString().contains("joined Local child")
-                  ? Boolean.TRUE
-                  : null,
-          "Builtin consumed the Local Join result");
-    } catch (AssertionError failure) {
-      throw new AssertionError(
-          "parent="
-              + request(parentThread, null, null, 200)
-              + " joins="
-              + jdbc.queryForList(
-                  "select * from harness_thread_join where parent_thread_id=?", parent.thread()),
-          failure);
-    }
+    await(
+        () ->
+            request(parentThread, null, null, 200).toString().contains("joined Local child")
+                ? Boolean.TRUE
+                : null,
+        "Builtin consumed the Local Join result");
     assertEquals(
         1,
         jdbc.queryForObject(
