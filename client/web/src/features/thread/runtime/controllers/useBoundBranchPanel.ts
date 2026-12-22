@@ -1,4 +1,3 @@
-import { agentSelectOptions } from '@/shared/lib/agent-groups'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAccount } from '@/features/account/account-context'
@@ -20,6 +19,7 @@ import {
 } from '@/features/thread/runtime/controllers/useAgentThreadController'
 import { chatSpaceKeys } from '@/features/chat-space/queries'
 import { ApiError, request } from '@/shared/api/client'
+import { agentSelectOptions } from '@/shared/lib/agent-groups'
 import { agentService } from '@/shared/api/agent-service'
 import { harnessService, type HarnessThreadTurnRequest } from '@/shared/api/harness-service'
 import { errorDetailMessage } from '@/shared/lib/user-facing-error'
@@ -102,7 +102,13 @@ export function useBoundBranchPanel({
     queryFn: ({ signal }) => request('GET /api/chat-spaces/{spaceId}/agents', { path: { spaceId } }, { signal }),
     enabled: user != null,
   })
-  const environments = useQuery({ queryKey: [...chatSpaceKeys.space(spaceId), 'environments'], queryFn: ({ signal }) => request('GET /api/chat-spaces/{spaceId}/environments', { path: { spaceId } }, { signal }), enabled: user != null })
+  const environments = useQuery({
+    queryKey: [...chatSpaceKeys.space(spaceId), 'environments'],
+    queryFn: ({ signal }) => request(
+      'GET /api/chat-spaces/{spaceId}/environments', { path: { spaceId } }, { signal },
+    ),
+    enabled: user != null,
+  })
   const agents = useMemo(() => {
     const own = agentIdentities.data ?? []
     const ownIds = new Set(own.map(({ id }) => id))
@@ -490,7 +496,11 @@ export function useBoundBranchPanel({
         if (!bound || bound === environmentId) return true
         return agent.id === selectedAgentId
       })
-      , environments.data ?? [], { builtin: t('ai.catalog.group.builtin'), unavailable: t('ai.catalog.form.environmentUnavailable'), ownership: agent => t(agent.owned ? 'ai.runtime.draft.ownAgent' : 'ai.runtime.draft.sharedAgent') })
+      , environments.data ?? [], {
+        builtin: t('ai.catalog.group.builtin'),
+        unavailable: t('ai.catalog.form.environmentUnavailable'),
+        ownership: agent => t(agent.owned ? 'ai.runtime.draft.ownAgent' : 'ai.runtime.draft.sharedAgent'),
+      })
       .map(option => {
         const agent = agents.find(agent => agent.id === option.value)!
         const bound = agent.driver === 'local' ? agent.environmentId : null
