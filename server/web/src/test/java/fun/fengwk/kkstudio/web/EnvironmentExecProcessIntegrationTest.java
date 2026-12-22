@@ -1169,10 +1169,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       byte[] exportedBytes = Files.readAllBytes(exportPath);
       String exportedText = new String(exportedBytes, StandardCharsets.UTF_8);
       assertTrue(exportedText.contains("hello"), exportedText);
-      assertEquals(
-          1,
-          exportedText.split("Shared Chat Space context was injected\\.", -1).length - 1,
-          exportedText);
+      assertTrue(exportedText.contains("Tool: shell"), exportedText);
+      assertTrue(exportedText.contains("assistant reply"), exportedText);
       assertFalse(exportedText.contains(privateMarker), exportedText);
 
       long publishedReceipts = countDirectories(managedTemp);
@@ -1461,22 +1459,6 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
 
   private Seed seedRunningShell(UUID environment, UUID space, String cwd) {
     return seedRunningShell(environment, space, cwd, null);
-  }
-
-  private String sharedSpaceReminder(UUID sessionId, UUID threadId, UUID environment, String cwd) {
-    return """
-        <system-reminder>
-        You are working in a shared ChatSpace. A Session is a conversation tree bound to one Environment (a host machine) and one working directory (cwd). You are executing on one Thread (branch) of it.
-
-        Context:
-        - session_id: %s
-        - thread_id: %s
-        - environment: %s
-        - cwd: %s
-        </system-reminder>
-        """
-        .formatted(sessionId, threadId, environment, cwd)
-        .stripTrailing();
   }
 
   private Seed seedRunningShell(UUID environment, UUID space, String cwd, String privateMarker) {
