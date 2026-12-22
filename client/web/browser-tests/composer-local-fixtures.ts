@@ -46,6 +46,7 @@ function entry(
 }
 
 export const LOCAL_COMPOSER_SNAPSHOT: HarnessThreadSnapshotDTO = {
+  jobs: [],
   version: '3',
   activeTurnId: LOCAL_COMPOSER_ACTIVE_TURN_START_ID,
   baseEntryId: null,

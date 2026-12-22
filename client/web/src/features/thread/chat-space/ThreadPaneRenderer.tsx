@@ -112,6 +112,7 @@ function LoadedPane(props: Props) {
     environmentName: placedEnvironment?.name,
     online: placedEnvironment?.ready === true,
     capabilityEnvironments,
+    cwd: placement?.cwd ?? undefined,
   }
   const unavailable = projection.unavailable || isNotFoundError(projection.snapshotQuery.error)
   const editableRoot = projection.isRoot === true && !unavailable

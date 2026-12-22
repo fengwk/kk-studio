@@ -9,7 +9,7 @@ function entry(
   entryId: string,
   entryType: EntryType,
   payload: unknown,
-  usageCost: { currency: string; amount: string } | null = null,
+  usageCost: { currency: string; amount: string; estimated: boolean } | null = null,
 ): HarnessSessionEntryDTO {
   return {
     entryId,
@@ -25,7 +25,7 @@ function entry(
 function assistant(
   entryId: string,
   usage: Record<string, unknown>,
-  usageCost: { currency: string; amount: string } | null = null,
+  usageCost: { currency: string; amount: string; estimated: boolean } | null = null,
 ): HarnessSessionEntryDTO {
   return entry(entryId, 'MESSAGE', {
     message: { role: 'ASSISTANT', contents: [{ type: 'text', text: 'summary draft' }] },
@@ -70,7 +70,7 @@ describe('compaction branch projection', () => {
         cacheWriteTokens: 0,
         reasoningTokens: 0,
         providerTotalTokens: 210,
-      }, { currency: 'USD', amount: '0.0042' }),
+      }, { currency: 'USD', amount: '0.0042', estimated: false }),
       entry('end', 'TURN_END', { outcome: 'COMPLETED', continueModel: false }),
     ])
 

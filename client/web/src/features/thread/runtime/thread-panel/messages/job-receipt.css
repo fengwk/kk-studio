@@ -1,0 +1,66 @@
+/*
+ * JOB_RESULT 轻量信息卡：外壳、header 布局、chevron 与 info/error 染色
+ * 统一由 thread-disclosure.css 提供；这里只定义回执身份、来源链接和内容分区。
+ */
+.thread-job-receipt {
+  font-size: var(--font-size-xs);
+}
+
+/* 身份行使用行内流，以便收起态由容器的 2 行 clamp 统一截断。 */
+.thread-job-receipt-summary {
+  min-width: 0;
+}
+
+.thread-job-receipt-agent {
+  color: var(--fg);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* 状态只用小图标，语义由 aria-label/title 保留；已返回与已取消同为蓝色。 */
+.thread-job-receipt-state {
+  display: inline-flex;
+  align-items: center;
+  color: var(--fg-muted);
+  vertical-align: middle;
+}
+
+.thread-job-receipt-state svg {
+  width: 12px;
+  height: 12px;
+}
+
+.thread-job-receipt-state.is-completed,
+.thread-job-receipt-state.is-cancelled {
+  color: var(--info);
+}
+
+.thread-job-receipt-state.is-error {
+  color: var(--danger);
+}
+
+/* 来源是独立操作，可见文字只保留「查看执行」。 */
+.thread-job-receipt-source {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  color: var(--info);
+  font-size: var(--font-size-xs);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.thread-job-receipt-source:hover {
+  text-decoration: underline;
+}
+
+.thread-job-receipt-source svg {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+}
+
+.thread-job-receipt-cancelled {
+  color: var(--info);
+}

@@ -1,3 +1,7 @@
+import { JobCard } from './JobCard'
+import { JobViewsContext } from './JobViewsContext'
+import { jobCallKey } from '../../thread-timeline/job-views'
+import { ToolWorkdirContext } from './ToolWorkdirContext'
 import { ArrowUpRight, CircleX } from 'lucide-react'
 import type { ComponentType, ReactNode } from 'react'
 import { useContext, useId, useState } from 'react'
@@ -24,7 +28,7 @@ import {
 } from '@/features/thread/runtime/thread-panel/messages/tool-message-content'
 import { buildToolMessageView } from '@/features/thread/runtime/thread-panel/messages/tool-message-view'
 import { useApprovalReviewVisibleElsewhere } from '@/features/thread/runtime/interactions/approval-review-context'
-import { parseTaskReceipt } from '@/features/thread/runtime/state/task-tool-parser'
+import { parseJobStarted } from '../../thread-timeline/job-facts'
 import { ThreadInspectionButton } from '@/features/thread/runtime/panes/ThreadInspectionButton'
 import { ToolCapabilityUpgradeContext } from '@/features/thread/runtime/thread-panel/messages/ToolCapabilityUpgradeContext'
 import type { ToolDialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
@@ -52,7 +56,14 @@ function resolveAuthoritativeToolTimestamp(message: ToolDialogueMessage): number
  * shell/write/edit 的短窗口不随详情展开或执行阶段改变；完整记录单独展示。
  * shell 的错误只与最终可见的尾部窗口去重。
  */
-export function ToolMessageBlock({
+export function ToolMessageBlock(props: { message: ToolDialogueMessage; result?: ToolDialogueMessage; renderer?: ComponentType<ToolRendererProps> }) {
+  const views = useContext(JobViewsContext)
+  const identity = jobCallKey(props.message)
+  const job = views.byToolCall.get(identity)
+  return job ? <JobCard job={job} call={props.message} identity={identity} /> : <ToolMessageBlockBody {...props} />
+}
+
+function ToolMessageBlockBody({
   message,
   result,
   renderer: Renderer,
@@ -61,7 +72,7 @@ export function ToolMessageBlock({
   result?: ToolDialogueMessage
   renderer?: ComponentType<ToolRendererProps>
 }) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const view = buildToolMessageView({
     message,
     result,
@@ -71,7 +82,9 @@ export function ToolMessageBlock({
   const [expanded, setExpanded] = useState(false)
   // 同一调用是否已有一张可见审批卡；只有该调用自己的卡片影响去重。
   const approvalCardVisible = useApprovalReviewVisibleElsewhere(message.invocationId)
-  const summary = formatToolCallSummary(view.toolName, view.arguments, { expanded })
+  const cwd = useContext(ToolWorkdirContext)
+  const summary = formatToolCallSummary(view.toolName, view.arguments, { expanded, locale, cwd })
+  const native = result?.native ?? message.native
   const capabilityEnvironments = useContext(ToolCapabilityUpgradeContext)
   const capabilityEnvironment = message.environmentId == null
     ? undefined
@@ -86,7 +99,7 @@ export function ToolMessageBlock({
   const isAskUser = normalizedName === 'ask_user'
   const isMutation = normalizedName === 'write' || normalizedName === 'edit'
   const showTextPreview = isShell
-  const taskReceipt = isTask ? parseTaskReceipt(view.resultMessage?.details) : null
+  const taskReceipt = isTask && !view.hasError ? parseJobStarted(view.resultMessage?.details) : null
   const shell = isShell
     ? shellOutput(joinTextContents(splitContents(view.contents).text), view.resultMessage?.details, view.hasError)
     : null
@@ -94,13 +107,11 @@ export function ToolMessageBlock({
     ? t('ai.runtime.tool.timedOut')
     : view.executionState === 'environment'
     ? t('ai.runtime.tool.environment', { environment: message.requiredEnvironmentName ?? '' })
-    : view.executionState === 'waiting-child'
-      ? t('ai.runtime.tool.waitingChild')
-      : taskReceipt != null
-      ? t(`ai.runtime.tool.task.${taskReceipt.status}`)
       : t(`ai.runtime.tool.${view.executionState}`)
 
-  const errorText = shell?.note ?? (view.errorText?.trim() ? view.errorText : undefined)
+  const errorText = shell?.note ?? (native?.exitCode != null && native.exitCode !== 0
+    ? t('ai.runtime.tool.nativeExit', { code: native.exitCode })
+    : view.errorText?.trim() ? view.errorText : undefined)
   const errorTrimmed = errorText?.trim() ?? ''
   const errorIsOutput = errorTrimmed !== ''
     && joinTextContents(view.contents.filter((content) => content.type === 'text')).trim() === errorTrimmed
@@ -150,7 +161,7 @@ export function ToolMessageBlock({
   const rendererResult =
     Renderer != null
     && view.resultMessage != null
-    && (taskReceipt == null || taskReceipt.status === 'completed' || taskReceipt.status === 'failed' || taskReceipt.status === 'cancelled')
+    && taskReceipt == null
   const rendererResultMessage = rendererResult
     ? withoutExactError(view.resultMessage!, errorTrimmed, isShell)
     : undefined
@@ -208,7 +219,7 @@ export function ToolMessageBlock({
   const shellBody = isShell ? (shellDetails
     ? shell?.note ? [{ type: 'text' as const, text }, ...split.resources] : contents
     : split.resources) : []
-  const hasBody = shellBody.length > 0 || shell?.storedPath != null || mutationDetails || errorHidden
+  const hasBody = (native?.fileChanges?.length ?? 0) > 0 || shellBody.length > 0 || shell?.storedPath != null || mutationDetails || errorHidden
     || bodyContents.length > 0 || hasRendererBody || taskPromptAvailable || askRecordAvailable
   const body = expanded && hasBody ? (
     <div
@@ -219,6 +230,7 @@ export function ToolMessageBlock({
     >
       {errorHidden && !(shellDetails && errorIsOutput)
         ? <ToolOutputViewport bounded={false}>{errorText}</ToolOutputViewport> : null}
+      {native?.fileChanges?.map((file, index) => <div key={index}>{file.status} {file.path}</div>)}
       {shellBody.length > 0 ? <ToolContentView contents={shellBody} /> : null}
       {shell?.storedPath ? (
         <ToolOutputViewport bounded={false}>
@@ -235,7 +247,7 @@ export function ToolMessageBlock({
   ) : undefined
 
   const taskThreadId = taskReceipt?.threadId
-    ?? (isTask && view.resultMessage == null ? message.childThreadId : null)
+    ?? (isTask ? message.childThreadId : null)
   const actions = taskThreadId != null
     ? (
       <ThreadInspectionButton
@@ -250,7 +262,7 @@ export function ToolMessageBlock({
     )
     : undefined
 
-  const showState = shell?.timedOut || ['environment', 'waiting-child', 'approval', 'input', 'failed', 'cancelled', 'unknown']
+  const showState = shell?.timedOut || ['environment', 'approval', 'input', 'failed', 'cancelled', 'unknown']
     .includes(view.executionState)
   const timestampTooltipId = useId()
   const authoritativeTimestamp = resolveAuthoritativeToolTimestamp(message)
@@ -278,7 +290,7 @@ export function ToolMessageBlock({
         body={reviewShownInApprovalCard ? undefined : body}
         label={`${summary.name}: ${stateLabel}`}
         header={(
-          <span className="thread-tool-summary">
+          <span className="thread-tool-summary" title={summary.title ?? summary.text}>
             <span className="thread-tool-name">{summary.name}</span>
             {showState ? <span className="thread-tool-state-label"> · {stateLabel}</span> : null}
             {message.invocationStatus === 'READY' && message.queuedBehindToolCallUnfinished

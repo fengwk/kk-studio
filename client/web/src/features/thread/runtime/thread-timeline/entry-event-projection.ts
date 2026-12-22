@@ -1,3 +1,4 @@
+import { parseJobReceipt } from './job-facts'
 import type {
   EntryAuditMessage,
   EntryForkMessage,
@@ -155,7 +156,7 @@ export function projectUnknownEntry(entry: HarnessSessionEntryDTO): EntryAuditMe
 }
 
 const NOTIFICATION_TITLE_KEYS: Record<string, TranslationKey> = {
-  SUBAGENT_RESULT: 'ai.runtime.notification.entry.SUBAGENT_RESULTTitle',
+  JOB_RESULT: 'ai.runtime.notification.entry.JOB_RESULTTitle',
   TASK_BUDGET: 'ai.runtime.notification.entry.TASK_BUDGETTitle',
 }
 
@@ -217,7 +218,8 @@ export function projectNotificationEntry(
   const text = message != null && typeof message === 'object' && !Array.isArray(message)
     ? messageContentsText((message as Record<string, unknown>).contents)
     : ''
-  const titleKey = NOTIFICATION_TITLE_KEYS[kind]
+  const job = kind === 'JOB_RESULT' ? parseJobReceipt(record.job) : null
+  const titleKey = kind === 'JOB_RESULT' && !job ? undefined : NOTIFICATION_TITLE_KEYS[kind]
   return {
     ...eventFields(
       entry,
@@ -227,7 +229,7 @@ export function projectNotificationEntry(
       text || translate('ai.runtime.notification.entry.emptyText'),
     ),
     kind: 'notification',
-    notification: { kind, sourceThreadId },
+    notification: { kind, sourceThreadId, job },
   }
 }
 

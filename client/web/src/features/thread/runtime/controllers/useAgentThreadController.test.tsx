@@ -144,6 +144,7 @@ function snapshotOf(
   extras: Partial<HarnessThreadSnapshotDTO> = {},
 ): HarnessThreadSnapshotDTO {
   return {
+    jobs: [],
     version: currentThread.version,
     activeTurnId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     thread: currentThread,
@@ -1349,7 +1350,7 @@ describe('useAgentThreadController', () => {
               },
             }),
             // 费用只来自读取投影，不来自 payload 内的任何 cost 字段
-            usageCost: { currency: 'USD', amount: '0.25' },
+            usageCost: { currency: 'USD', amount: '0.25', estimated: false },
           },
           entry('end-1', 'TURN_END', { outcome: 'COMPLETED', continueModel: false }),
         ],

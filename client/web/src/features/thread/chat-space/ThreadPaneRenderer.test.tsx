@@ -63,6 +63,7 @@ function idleThreadWithSentMessage(): HarnessThreadSnapshotDTO {
     usageCost: null,
   } satisfies HarnessThreadSnapshotDTO['entries'][number]
   return {
+    jobs: [],
     version: '1',
     activeTurnId: null,
     thread: {

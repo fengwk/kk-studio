@@ -1,21 +1,16 @@
-import { isCanonicalUuid } from '@/shared/lib/uuid'
 import { isRecord } from '@/shared/lib/value'
 
 interface TaskToolArguments {
+  title: string | null
   subagentType: string | null
   prompt: string | null
   threadId: string | null
   maxTurns: number | null
 }
 
-export interface TaskToolReceipt {
-  status: 'running' | 'completed' | 'failed' | 'cancelled'
-  threadId: string
-}
-
 /**
  * 解析 task 调用参数 JSON（后端 TaskTool.parseArguments 的只读投影）：
- * subagent_type / prompt 必填，thread_id / max_turns 可选。
+ * title / subagent_type / thread_id / max_turns 可选，续接可省略 subagent_type。
  * 使用规范字段名解析。
  * 非数字的 max_turns 直接丢弃为 null，绝不 Number() 强转。
  */
@@ -24,47 +19,18 @@ export function parseTaskArguments(json: string): TaskToolArguments {
   try {
     value = JSON.parse(json)
   } catch {
-    return { subagentType: null, prompt: null, threadId: null, maxTurns: null }
+    return { title: null, subagentType: null, prompt: null, threadId: null, maxTurns: null }
   }
   if (!isRecord(value)) {
-    return { subagentType: null, prompt: null, threadId: null, maxTurns: null }
+    return { title: null, subagentType: null, prompt: null, threadId: null, maxTurns: null }
   }
   return {
+    title: nonBlankString(value.title),
     subagentType: nonBlankString(value.subagent_type),
     prompt: nonBlankString(value.prompt),
     threadId: nonBlankString(value.thread_id),
     maxTurns: positiveInteger(value.max_turns),
   }
-}
-
-/**
- * 只读取规范 task.result details，不从自然语言正文推断线程身份。
- */
-export function parseTaskReceipt(value: unknown): TaskToolReceipt | null {
-  if (!isRecord(value) || value.kind !== 'task.result') {
-    return null
-  }
-  const status = taskStatus(value.status)
-  if (status == null) {
-    return null
-  }
-  if (typeof value.thread_id !== 'string') {
-    return null
-  }
-  const threadId = value.thread_id.trim()
-  if (!isCanonicalUuid(threadId)) {
-    return null
-  }
-  return {
-    status,
-    threadId,
-  }
-}
-
-function taskStatus(value: unknown): TaskToolReceipt['status'] | null {
-  return value === 'running' || value === 'completed' || value === 'failed' || value === 'cancelled'
-    ? value
-    : null
 }
 
 function positiveInteger(value: unknown): number | null {

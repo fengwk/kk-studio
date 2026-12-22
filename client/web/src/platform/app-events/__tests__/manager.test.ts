@@ -29,6 +29,7 @@ const SNAPSHOT_NEXT_HEAD = 'eeeeeeee-0000-4000-8000-000000000003'
 
 function threadSnapshot(threadId: string, version = '1'): HarnessThreadSnapshotDTO {
   return {
+    jobs: [],
     version,
     thread: {
       threadId, name: 'Thread', sessionId: SNAPSHOT_SESSION, rootThreadId: threadId,

@@ -1,3 +1,6 @@
+import type { AppLocale } from '@/shared/i18n'
+import { chatCatalog } from '@/shared/i18n/catalogs/chat'
+import { displayPath } from './ToolWorkdirContext'
 import {
   parseToolArguments,
   type ParsedToolArguments,
@@ -7,6 +10,7 @@ import { isRecord } from '@/shared/lib/value'
 /** 工具卡片 Header 的单行摘要；detail 为已知工具的紧凑参数或未知工具的紧凑 JSON。 */
 export interface ToolCallSummary {
   name: string
+  title?: string
   detail: string
   text: string
 }
@@ -20,15 +24,24 @@ export interface ToolCallSummary {
 export function formatToolCallSummary(
   toolName: string,
   rawArguments: string,
-  options?: { expanded?: boolean },
+  options?: { expanded?: boolean; locale?: AppLocale; cwd?: string },
 ): ToolCallSummary {
-  const name = toolName.trim() || 'Tool'
-  const normalizedName = name.toLowerCase()
+  const rawName = toolName.trim() || 'Tool'
+  const normalizedName = rawName.toLowerCase()
+  const key = `ai.runtime.tool.verb.${normalizedName}`
+  const name = normalizedName === 'shell' ? '$' : key in chatCatalog
+    ? chatCatalog[key as keyof typeof chatCatalog][options?.locale ?? 'en-US'] : rawName
   const parsed = parseToolArguments(rawArguments)
-  const detail = formatKnownToolDetail(normalizedName, parsed.values, options?.expanded === true)
+  const values = { ...parsed.values }
+  if (typeof values.path === 'string') {
+    values.path = values.path.startsWith('resource://') ? values.path.split('/').filter(Boolean).at(-1) : displayPath(values.path, options?.cwd)
+  }
+  const detail = formatKnownToolDetail(normalizedName, values, options?.expanded === true)
     ?? formatRawArguments(parsed, rawArguments)
   return {
     name,
+    ...(parsed.values.path !== values.path && typeof parsed.values.path === 'string'
+      ? { title: `${name} ${detail}\n${parsed.values.path}` } : {}),
     detail,
     text: detail ? `${name} ${detail}` : name,
   }
@@ -54,7 +67,7 @@ function formatKnownToolDetail(
       if (!command) {
         return null
       }
-      return withOptions(`${command}${workdirSuffix(values)}`, [
+      return withOptions(`${command.split(/\r?\n/)[0]}${/\r?\n/.test(command) ? ' …' : ''}${workdirSuffix(values)}`, [
         ['timeout_seconds', values.timeout_seconds],
       ])
     }
@@ -66,7 +79,7 @@ function formatKnownToolDetail(
       }
       const base = `${JSON.stringify(pattern)} in ${path || '.'}${fromWorkdirSuffix(values)}`
       return withOptions(base, [
-        ['glob', values.glob],
+        ['include', values.include],
         ['ignore_case', values.ignore_case === true ? true : undefined],
         ['literal', values.literal === true ? true : undefined],
         ['limit', values.limit],
@@ -74,7 +87,7 @@ function formatKnownToolDetail(
       ])
     }
     case 'find': {
-      const glob = stringField(values.glob)
+      const glob = stringField(values.pattern)
       const path = stringField(values.path)
       if (!glob || !path) {
         return null
@@ -101,11 +114,18 @@ function formatKnownToolDetail(
       const target = stringField(values.target)
       return `${base}${target ? ` ${JSON.stringify(target)}` : ''}`.trim()
     }
+    case 'job_list':
+    case 'job_cancel':
+    case 'compact':
+    case 'wait':
     case 'ask_user':
       // 问题/选项/答案整体下移到只读记录，Header 只保留工具名。
       return ''
+    case 'web':
+    case 'fetch': return stringField(values.target) || stringField(values.query) || stringField(values.url)
+    case 'subagent': return stringField(values.description) || stringField(values.target)
     case 'task': {
-      const subagentType = stringField(values.subagent_type)
+      const subagentType = stringField(values.title) || stringField(values.subagent_type)
       const options: Array<[string, unknown]> = [['max_turns', values.max_turns]]
       // 收起时由 Header 操作「查看执行」承载目标，不展示完整 thread_id；
       // 展开后仍保留原始参数供核对。

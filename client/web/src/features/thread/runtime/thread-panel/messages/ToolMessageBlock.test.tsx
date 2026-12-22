@@ -72,7 +72,7 @@ describe('ToolMessageBlock shell', () => {
       queuedBehindToolCallId: 'earlier-call', queuedBehindToolCallUnfinished: true,
     })} />)
     expect(container.querySelector('.thread-tool-summary'))
-      .toHaveTextContent('edit · 等待前一个对此文件的修改')
+      .toHaveTextContent('编辑 · 等待前一个对此文件的修改')
 
     setLocale('en-US')
     rerender(<ToolMessageBlock message={message({
@@ -80,7 +80,7 @@ describe('ToolMessageBlock shell', () => {
       queuedBehindToolCallId: 'earlier-call', queuedBehindToolCallUnfinished: true,
     })} />)
     expect(container.querySelector('.thread-tool-summary'))
-      .toHaveTextContent('edit · Waiting for the earlier change to this file')
+      .toHaveTextContent('Edit · Waiting for the earlier change to this file')
 
     rerender(<ToolMessageBlock message={message({
       phase: 'call', toolName: 'edit', invocationStatus: 'READY',
@@ -114,7 +114,7 @@ describe('ToolMessageBlock shell', () => {
       <ToolMessageBlock message={message({ phase: 'call', invocationStatus: status })} />,
     )
     expect(container.querySelector('.thread-block-tool')).toHaveAttribute('data-invocation-state', state)
-    expect(container.querySelector('.thread-block-tool')).toHaveAttribute('title', `read: ${label}`)
+    expect(container.querySelector('.thread-block-tool')).toHaveAttribute('title', `读取: ${label}`)
     // 只有需要用户注意的状态把标签保留在 Header；排队、执行中和成功不加文字噪音。
     if (labeled) {
       expect(container.querySelector('.thread-tool-state-label')).toHaveTextContent(label)
@@ -131,12 +131,12 @@ describe('ToolMessageBlock shell', () => {
       requiredEnvironmentId: 'environment-frozen', requiredEnvironmentName: 'archlinux',
       waitingForEnvironment: true, arguments: '{"command":"pwd"}',
     })} />)
-    expect(container.querySelector('.thread-tool-summary')).toHaveTextContent('shell · 等待环境 archlinux 上线')
+    expect(container.querySelector('.thread-tool-summary')).toHaveTextContent('$ · 等待环境 archlinux 上线')
     expect(container.querySelector('.animate-spin')).toBeNull()
     rerender(<ToolMessageBlock message={message({
       phase: 'call', toolName: 'task', invocationStatus: 'SUCCEEDED',
     })} />)
-    expect(container.querySelector('.thread-block-tool')).toHaveAttribute('title', 'task: 成功')
+    expect(container.querySelector('.thread-block-tool')).toHaveAttribute('title', '派发: 成功')
     expect(screen.queryByText('· 成功')).not.toBeInTheDocument()
   })
 
@@ -183,27 +183,6 @@ describe('ToolMessageBlock shell', () => {
     expect(screen.queryByRole('button', { name: /Upgrade/ })).not.toBeInTheDocument()
   })
 
-  it('shows WAITING_CHILD as a static localized subagent-result wait', () => {
-    const { container, rerender } = render(<ToolMessageBlock message={message({
-      phase: 'call', toolName: 'task', invocationStatus: 'WAITING_CHILD',
-    })} />)
-    const disclosure = container.querySelector('.thread-block-tool')
-    expect(disclosure).toHaveAttribute('data-invocation-state', 'waiting-child')
-    expect(disclosure).toHaveAttribute('title', 'task: 等待子 Agent 结果')
-    expect(container.querySelector('.thread-tool-state-label')).toHaveTextContent('等待子 Agent 结果')
-    expect(disclosure).toHaveAttribute('aria-busy', 'false')
-    expect(container.querySelector('.animate-spin')).toBeNull()
-
-    setLocale('en-US')
-    rerender(<ToolMessageBlock message={message({
-      phase: 'call', toolName: 'task', invocationStatus: 'WAITING_CHILD',
-    })} />)
-    expect(container.querySelector('.thread-tool-state-label'))
-      .toHaveTextContent('Waiting for subagent result')
-    expect(container.querySelector('.animate-spin')).toBeNull()
-    setLocale('zh-CN')
-  })
-
   it('does not label a SUCCEEDED invocation with an error result as a successful tool operation', () => {
     const { container } = render(<ToolMessageBlock
       message={message({ phase: 'call', invocationStatus: 'SUCCEEDED' })}
@@ -211,7 +190,7 @@ describe('ToolMessageBlock shell', () => {
     />)
     expect(container.querySelector('.thread-block-tool')).toHaveAttribute('data-invocation-state', 'failed')
     expect(screen.getByText('permission failure')).toBeInTheDocument()
-    expect(container.querySelector('.thread-block-tool')).toHaveAttribute('title', 'read: 失败')
+    expect(container.querySelector('.thread-block-tool')).toHaveAttribute('title', '读取: 失败')
   })
 
   it('announces reading intent when the user toggles a card (streaming growth must not steal it)', async () => {
@@ -1241,9 +1220,9 @@ describe('ToolMessageBlock per-tool bodies', () => {
       rendererKey: 'task',
       arguments: resumeArguments,
       details: {
-        kind: 'task.result',
-        status: 'completed',
-        thread_id: '00000000-0000-0000-0000-000000000002',
+        kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+
+        threadId: '00000000-0000-0000-0000-000000000002',
       },
       contents: [text('Subagent report.')],
     })
@@ -1258,7 +1237,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
       </ThreadNavigationContext.Provider>,
     )
 
-    // 导航只使用 task.result 指定的 threadId，Header 收起时不展示完整 UUID。
+    // 导航只使用 job.started 指定的 threadId，Header 收起时不展示完整 UUID。
     const link = screen.getByRole('button', { name: '查看子 Agent 执行' })
     expect(link).toHaveAttribute('type', 'button')
     await user.click(link)
@@ -1275,10 +1254,10 @@ describe('ToolMessageBlock per-tool bodies', () => {
     expect(container.querySelector('.thread-tool-summary-detail'))
       .toHaveTextContent('coder [thread_id=00000000-0000-0000-0000-000000000001]')
     expect(screen.getByText('continue working on subtask')).toBeInTheDocument()
-    expect(screen.getByText('Subagent report.')).toBeInTheDocument()
+    expect(screen.queryByText('Subagent report.')).not.toBeInTheDocument()
     unmount()
 
-    // 有结果但缺少 details 时不回退到 invocation 子线程 ID，展开后保留原始正文。
+    // 有结果但缺少 details 时使用调用的子线程 ID，展开后保留原始正文。
     const resultWithoutDetails = message({
       phase: 'result',
       toolName: 'task',
@@ -1295,30 +1274,30 @@ describe('ToolMessageBlock per-tool bodies', () => {
         />
       </ThreadNavigationContext.Provider>,
     )
-    expect(screen.queryByRole('button', { name: '查看子 Agent 执行' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '查看子 Agent 执行' })).toBeInTheDocument()
     expect(screen.queryByText('Raw output without details receipt.')).not.toBeInTheDocument()
     await user.click(expandButton()!)
     expect(screen.getByText('Raw output without details receipt.')).toBeInTheDocument()
     unmount2()
 
-    // 有结果但回执 UUID 非法时，也不得回退到调用参数或 invocation 子线程 ID。
+    // 派发详情非法时不读取参数中的线程，使用调用的子线程 ID。
     const { unmount: unmount3 } = render(
       <ThreadNavigationContext.Provider value={vi.fn()}>
         <ToolMessageBlock
           message={callMessage}
-          result={{ ...resultWithCanonicalDetails, details: { kind: 'task.result', status: 'completed', thread_id: 'invalid' },
+          result={{ ...resultWithCanonicalDetails, details: { kind: 'job.started', jobId: '', jobKind: 'SUBAGENT', title: 'Inspect', threadId: 'invalid' },
             contents: [text('Invalid receipt output')] }}
           renderer={TaskToolRenderer}
         />
       </ThreadNavigationContext.Provider>,
     )
-    expect(screen.queryByRole('button', { name: '查看子 Agent 执行' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '查看子 Agent 执行' })).toBeInTheDocument()
     expect(screen.queryByText('Invalid receipt output')).not.toBeInTheDocument()
     await user.click(expandButton()!)
     expect(screen.getByText('Invalid receipt output')).toBeInTheDocument()
     unmount3()
 
-    // 失败终态仍以 task.result 为导航依据：子 Thread 链接与错误原文同时保留。
+    // 失败终态仍以 job.started 为导航依据：子 Thread 链接与错误原文同时保留。
     const failedResult = message({
       phase: 'result',
       status: 'error',
@@ -1327,9 +1306,9 @@ describe('ToolMessageBlock per-tool bodies', () => {
       rendererKey: 'task',
       arguments: resumeArguments,
       details: {
-        kind: 'task.result',
-        status: 'failed',
-        thread_id: '00000000-0000-0000-0000-000000000003',
+        kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+
+        threadId: '00000000-0000-0000-0000-000000000003',
       },
       contents: [text('Failure explanation detail')],
     })
@@ -1351,7 +1330,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
     expect(screen.getByText('Failure explanation detail')).toBeInTheDocument()
     failed.unmount()
 
-    // 通用错误 details 没有回执时不使用 invocation 子线程 ID，错误原文仍保留。
+    // 通用错误 details 没有派发事实时仍可打开调用的子线程，错误原文保留。
     const genericError = render(
       <ThreadNavigationContext.Provider value={vi.fn()}>
         <ToolMessageBlock
@@ -1361,7 +1340,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
         />
       </ThreadNavigationContext.Provider>,
     )
-    expect(screen.queryByRole('button', { name: '查看子 Agent 执行' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '查看子 Agent 执行' })).toBeInTheDocument()
     expect(genericError.container.querySelector('.thread-tool-error')).toHaveTextContent(
       'Subagent dispatch rejected: budget exceeded',
     )
@@ -1400,8 +1379,8 @@ describe('ToolMessageBlock per-tool bodies', () => {
         <ToolMessageBlock message={call} renderer={TaskToolRenderer} result={message({
           phase: 'result', toolName: 'task', rendererKey: 'task',
           details: {
-            kind: 'task.result', status: 'completed',
-            thread_id: '00000000-0000-0000-0000-000000000002',
+            kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+            threadId: '00000000-0000-0000-0000-000000000002',
           },
           contents: [text('subagent report')],
         })} />
@@ -1416,8 +1395,8 @@ describe('ToolMessageBlock per-tool bodies', () => {
     const result = message({
       phase: 'result', toolName: 'task', rendererKey: 'task',
       details: {
-        kind: 'task.result', status: 'completed',
-        thread_id: '00000000-0000-0000-0000-000000000021',
+        kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+        threadId: '00000000-0000-0000-0000-000000000021',
       },
       contents: [],
     })
@@ -1449,8 +1428,8 @@ describe('ToolMessageBlock per-tool bodies', () => {
         })} renderer={TaskToolRenderer} result={message({
           phase: 'result', toolName: 'task', rendererKey: 'task',
           details: {
-            kind: 'task.result', status: 'completed',
-            thread_id: '00000000-0000-0000-0000-000000000002',
+            kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+            threadId: '00000000-0000-0000-0000-000000000002',
           },
           contents: [text('subagent report')],
         })} />
@@ -1468,7 +1447,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
     expect(within(details).queryByRole('button', { name: '查看子 Agent 执行' })).toBeNull()
   })
 
-  it('shows synchronous task completion, report, and child navigation', async () => {
+  it('shows successful dispatch and child navigation without duplicating its acknowledgment', async () => {
     const user = userEvent.setup()
     const { container } = render(
       <ThreadNavigationContext.Provider value={vi.fn()}>
@@ -1480,8 +1459,8 @@ describe('ToolMessageBlock per-tool bodies', () => {
           result={message({
             phase: 'result', toolName: 'task', rendererKey: 'task',
             details: {
-              kind: 'task.result', status: 'completed',
-              thread_id: '00000000-0000-0000-0000-000000000002',
+              kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+              threadId: '00000000-0000-0000-0000-000000000002',
             },
             contents: [text('subagent report')],
           })}
@@ -1490,11 +1469,11 @@ describe('ToolMessageBlock per-tool bodies', () => {
       </ThreadNavigationContext.Provider>,
     )
 
-    expect(container.querySelector('.thread-block-tool')).toHaveAttribute('title', 'task: 已完成')
+    expect(container.querySelector('.thread-block-tool')).toHaveAttribute('title', '派发: 成功')
     expect(screen.getByRole('button', { name: '查看子 Agent 执行' }))
       .toHaveAttribute('type', 'button')
     await user.click(expandButton()!)
-    expect(screen.getByText('subagent report')).toBeInTheDocument()
+    expect(screen.queryByText('subagent report')).not.toBeInTheDocument()
   })
 
   it('shows streaming task arguments once and retains collapse across completed arguments', async () => {
@@ -1507,7 +1486,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
     const { container, rerender } = render(<ToolMessageBlock message={call} renderer={TaskToolRenderer} />)
     const header = container.querySelector('.thread-tool-summary')!
     // 未闭合参数默认收起；已解析的短参数仍留在标题。
-    expect(header).toHaveTextContent('task [max_turns=15]')
+    expect(header).toHaveTextContent('派发 [max_turns=15]')
     expect(header.textContent).not.toContain('Objective')
     expect(container.querySelector('.thread-tool-output')).toBeNull()
 
@@ -1526,7 +1505,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
       arguments: JSON.stringify({ max_turns: 15, prompt: 'Objective\ncompleted prompt', subagent_type: 'Searcher' }),
     }
     rerender(<ToolMessageBlock message={complete} renderer={TaskToolRenderer} />)
-    expect(header).toHaveTextContent('task Searcher [max_turns=15]')
+    expect(header).toHaveTextContent('派发 Searcher [max_turns=15]')
     expect(header.textContent).not.toContain('Objective')
     expect(expandButton()).toHaveAttribute('aria-expanded', 'false')
     expect(container.querySelector('.thread-tool-output')).toBeNull()
@@ -1915,7 +1894,7 @@ describe('ToolMessageBlock integrated disclosure boundaries', () => {
       details: { process: { outcome: 'TIMED_OUT' }, textOutput: { totalBytes: 512, path } },
     })} />)
 
-    expect(card()).toHaveAccessibleName('shell: 执行超时')
+    expect(card()).toHaveAccessibleName('$: 执行超时')
     expect(container.querySelector('.thread-disclosure-error-text')).toHaveTextContent(note)
     const preview = container.querySelector('.thread-disclosure-preview')!
     expect(preview.querySelector('pre')?.textContent).toBe(lines.slice(-10).join('\n'))

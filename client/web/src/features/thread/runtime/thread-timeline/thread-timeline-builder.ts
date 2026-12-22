@@ -1,3 +1,4 @@
+import { projectLiveNativeTools } from './live-native-tools'
 import { asRecord } from '@/features/thread/runtime/thread-timeline/payload-json'
 import { getString } from '@/shared/lib/value'
 import type {
@@ -79,6 +80,10 @@ export function buildThreadTimeline(
     }
   }
 
+  if (!activeAssistantOutput?.resultEntryId || !entries.some((entry) => entry.entryId === activeAssistantOutput.resultEntryId)) {
+    projectLiveNativeTools(messages, activeAssistantOutput)
+  }
+
   return {
     messages,
     queuedMessages,
@@ -92,7 +97,7 @@ function assignDurableToolCardKeys(entries: HarnessSessionEntryDTO[], messages: 
   const entriesById = new Map(entries.map((entry) => [entry.entryId, entry]))
   const nextIndex = new Map<string, number>()
   for (const message of messages) {
-    if (message.role !== 'tool' || message.phase !== 'call' || !message.subjectEntryId) {
+    if (message.role !== 'tool' || message.phase !== 'call' || message.cardKey || !message.subjectEntryId) {
       continue
     }
     const entryId = message.subjectEntryId

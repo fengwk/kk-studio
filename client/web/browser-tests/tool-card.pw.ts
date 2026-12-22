@@ -183,7 +183,7 @@ for (const width of [1440, 360, 320]) {
     await harness(page, 'task')
     const card = page.locator('.thread-turn-tool')
     await expect(card.locator('.thread-tool-summary')).toHaveText(
-      'task Explorer [max_turns=4]',
+      'Delegate Explorer [max_turns=4]',
     )
     await expect(card.locator('.thread-tool-state-label, .task-tool-fields')).toHaveCount(0)
     // 收起时不显示 prompt，也不展示完整 thread_id。

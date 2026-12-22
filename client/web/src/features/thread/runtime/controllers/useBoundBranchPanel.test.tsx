@@ -125,6 +125,7 @@ function snapshotOf(
   extras: Partial<HarnessThreadSnapshotDTO> = {},
 ): HarnessThreadSnapshotDTO {
   return {
+    jobs: [],
     version: currentThread.version,
     thread: currentThread,
     activeTurnId: 'turn-1',

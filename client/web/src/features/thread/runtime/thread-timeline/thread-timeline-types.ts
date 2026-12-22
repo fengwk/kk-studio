@@ -1,6 +1,7 @@
+import type { JobReceipt } from './job-facts'
+import type { NativeToolDetails } from './native-tool'
 import type { EditReview } from '@/features/thread/runtime/state/mutation-review'
 import type { ImageInputTier } from '@/shared/api/contracts/ai-runtime'
-import type { LocalHistorySummary } from '@/shared/api/generated/contracts'
 
 type DialogueRole =
   | 'user'
@@ -123,7 +124,6 @@ export interface TextDialogueMessage extends BaseDialogueMessage {
   aborted?: boolean
   metadata?: Record<string, unknown>
   /** Server-projected Local facts; never reconstructed from the private MESSAGE payload. */
-  localHistory?: LocalHistorySummary
 }
 
 /** Model attempt 失败审计：partial 与具体错误分离，避免把 partial 当成错误 raw text。 */
@@ -158,6 +158,7 @@ export interface ToolDialogueMessage extends BaseDialogueMessage {
   /** result 阶段的有序结果内容；call 阶段为空数组。 */
   contents: ToolContent[]
   details?: Record<string, unknown>
+  native?: NativeToolDetails
   status?: DialogueStatus
   errorMessage?: string
   /** Structured ToolInvocationError kind, retained to render specific recovery UX. */
@@ -215,6 +216,7 @@ export interface MetaDialogueMessage extends BaseDialogueMessage {
  * NOTIFICATION Entry 的权威 kind 与来源。kind 保留后端原文，未知值不得被假定为子代理结果。
  */
 export interface EntryNotification {
+  job: JobReceipt | null
   kind: string
   sourceThreadId: string | null
 }

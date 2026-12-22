@@ -7,9 +7,23 @@ import type {
   ToolDialogueMessage,
 } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 
+export function canonicalTool(message: ToolDialogueMessage, result?: ToolDialogueMessage): { toolName: string; arguments: string } {
+  const original = { toolName: message.toolName, arguments: message.arguments || result?.arguments || '' }
+  if (message.rendererKey !== 'native') return original
+  const action = (result?.native ?? message.native)?.action
+  if (!action) return original
+  switch (action.kind) {
+    case 'run_command': return { toolName: 'shell', arguments: JSON.stringify({ command: action.command, description: action.description }) }
+    case 'read_file': return { toolName: 'read', arguments: JSON.stringify({ path: action.target ?? action.paths?.[0], ...(action.paths && action.paths.length > 1 ? { paths: action.paths } : {}) }) }
+    case 'edit_file': return { toolName: 'edit', arguments: JSON.stringify({ path: action.target ?? action.paths?.[0] }) }
+    case 'search': return { toolName: 'grep', arguments: JSON.stringify({ pattern: action.target }) }
+    default: return original
+  }
+}
+
 type ToolVisualState = 'pending' | 'success' | 'error'
 type ToolExecutionState =
-  | 'preparing' | 'queued' | 'environment' | 'approval' | 'input' | 'waiting-child'
+  | 'preparing' | 'queued' | 'environment' | 'approval' | 'input'
   | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'unknown'
 
 /** 状态仅取 durable invocation；模型流里的 call.done 只是参数完整。 */
@@ -20,7 +34,6 @@ function toolExecutionState(
     case 'READY': return message.waitingForEnvironment ? 'environment' : 'queued'
     case 'WAITING_APPROVAL': return 'approval'
     case 'WAITING_INPUT': return 'input'
-    case 'WAITING_CHILD': return 'waiting-child'
     case 'RUNNING': return 'running'
     case 'SUCCEEDED': return 'succeeded'
     case 'FAILED': return 'failed'
@@ -92,9 +105,10 @@ export function buildToolMessageView({
 }): ToolMessageView {
   const callMessage = message.phase === 'call' ? message : undefined
   const resultMessage = result ?? (message.phase === 'result' ? message : undefined)
-  const toolName = message.toolName || 'Tool'
+  const canonical = canonicalTool(message, result)
+  const toolName = canonical.toolName || 'Tool'
   const normalizedName = toolName.trim().toLowerCase()
-  const argumentsValue = callMessage?.arguments || resultMessage?.arguments || message.arguments
+  const argumentsValue = canonical.arguments
   const argumentsStreaming =
     callMessage != null
     && callMessage.subjectEntryId == null
@@ -124,7 +138,7 @@ export function buildToolMessageView({
     || (callMessage != null && !argumentsStreaming)
   )
 
-  const preview = previewForToolCall(toolName, argumentsValue, {
+  const preview = message.rendererKey === 'native' && normalizedName === 'edit' && !editReview ? null : previewForToolCall(toolName, argumentsValue, {
     editReview,
     streaming: argumentsStreaming,
     isWaitingReview,
@@ -209,7 +223,9 @@ function toolErrorFacts({
   const errorText = resolveErrorText(message, callMessage, resultMessage)
   const source = resultMessage ?? callMessage
   const hasError =
-    errorText != null || source?.status === 'error' || Boolean(source?.errorMessage)
+    ((resultMessage?.native ?? callMessage?.native)?.exitCode != null
+      && (resultMessage?.native ?? callMessage?.native)?.exitCode !== 0)
+    || errorText != null || source?.status === 'error' || Boolean(source?.errorMessage)
     || callMessage?.invocationStatus === 'FAILED'
   return {
     errorText,
