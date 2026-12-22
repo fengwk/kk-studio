@@ -497,9 +497,23 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
           publishAttachment(
               root, actor, environment, cwd, "steer-note.txt", "steer attachment bytes\n");
       var steerResource = uploadResource("steer-resource.txt", "steer resource bytes\n");
-      assertSupportedSteer(
-          thread, turn, cwd, steerAttachment, startResource.blobId(), steerResource);
+      long steerSequence =
+          assertSupportedSteer(
+              thread, turn, cwd, steerAttachment, startResource.blobId(), steerResource);
       AnswerSubmission answer = answerAndWait(thread, turn, question);
+      UUID appliedStep = applied(root, steerSequence);
+      assertNotNull(appliedStep);
+      assertNotEquals(UUID.fromString(localFact(turn, "turn_start_entry_id")), appliedStep);
+      assertEquals(
+          "TURN_START",
+          jdbc.queryForObject(
+              "select kind from harness_entry where id=?", String.class, appliedStep));
+      assertEquals(
+          1,
+          jdbc.queryForObject(
+              "select count(*) from harness_entry where parent_entry_id=? and kind='MESSAGE' and payload #>> '{message,contents,0,text}'='fixture steer'",
+              Integer.class,
+              appliedStep));
       assertSuccessfulAnswerReplay(thread, turn, answer);
       assertProjectedAssistantOutput(turn);
       assertTrue(request(thread, null, null, 200).toString().contains("fixture text"));
@@ -1380,7 +1394,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
 
   private record CliResult(int exitCode, String output) {}
 
-  private void assertSupportedSteer(
+  private long assertSupportedSteer(
       String thread,
       String turn,
       Path cwd,
@@ -1406,6 +1420,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
             "steer-resource:resource-" + resource.blobId() + ":steer resource bytes"),
         Files.readAllLines(cwd.resolve("fixture-native-attachments")));
     assertEquals(turn, request(thread, null, null, 200).required("activeTurnId").asString());
+    return accepted.required("commandSequence").asLong();
   }
 
   private void assertRejectedSteerQueues(Path files, UUID actor, UUID environment, String agent)
