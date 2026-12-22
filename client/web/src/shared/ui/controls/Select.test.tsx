@@ -11,6 +11,21 @@ const OPTIONS = [
 ]
 
 describe('Select', () => {
+  it('groups options without adding keyboard stops and keeps the trigger label', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    render(<Select aria-label="Grouped" value="one" onChange={onChange} options={[
+      { value: 'one', label: 'pi', triggerLabel: 'pi · archlinux', group: { id: 'a', label: 'archlinux', ready: true } },
+      { value: 'two', label: 'pi', group: { id: 'b', label: 'offline', ready: false } },
+      { value: 'three', label: 'disabled', disabled: true, group: { id: 'b', label: 'offline', ready: false } },
+    ]} />)
+    expect(screen.getByLabelText('Grouped')).toHaveTextContent('pi · archlinux')
+    await user.click(screen.getByLabelText('Grouped'))
+    expect(screen.getByRole('group', { name: /archlinux/ })).toBeInTheDocument()
+    expect(screen.getAllByRole('option')).toHaveLength(3)
+    await user.keyboard('{ArrowDown}{Enter}')
+    expect(onChange).toHaveBeenCalledWith('two')
+  })
   afterEach(() => vi.restoreAllMocks())
   it('renders a labelled listbox trigger rather than a native select', () => {
     render(
