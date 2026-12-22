@@ -32,6 +32,9 @@ import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobKind;
+import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
@@ -197,9 +200,19 @@ class TurnPlanBuilderCompactionTest {
             new UserMessageCommandPayload(userMessage("append"), identity, identity.turnId()),
             new NotificationCommandPayload(
                 TestIds.id(904),
-                NotificationKind.SUBAGENT_RESULT,
+                NotificationKind.JOB_RESULT,
                 TestIds.id(905),
                 userMessage("result"),
+                new JobReceipt(
+                    "job",
+                    JobKind.SUBAGENT,
+                    JobStatus.COMPLETED,
+                    "agent",
+                    null,
+                    null,
+                    null,
+                    null,
+                    null),
                 identity),
             new UserMessageCommandPayload(userMessage("another execution"), other, null));
     var commands =

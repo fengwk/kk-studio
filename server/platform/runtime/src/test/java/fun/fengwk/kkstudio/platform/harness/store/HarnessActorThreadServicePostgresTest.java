@@ -150,8 +150,8 @@ class HarnessActorThreadServicePostgresTest {
     assertStatus(rows, queued.id(), ThreadRuntimeStatus.RUNNING, "RUNNING", actor);
     assertStatus(rows, running.id(), ThreadRuntimeStatus.RUNNING, "RUNNING", actor);
     assertStatus(rows, continuation.id(), ThreadRuntimeStatus.RUNNING, "RUNNING", actor);
-    assertStatus(rows, waiting.id(), ThreadRuntimeStatus.WAITING, "RUNNING", null);
-    assertStatus(rows, exitPending.id(), ThreadRuntimeStatus.EXIT_PENDING, "RUNNING", null);
+    assertStatus(rows, waiting.id(), ThreadRuntimeStatus.WAITING, "RUNNING", actor);
+    assertStatus(rows, exitPending.id(), ThreadRuntimeStatus.EXIT_PENDING, "RUNNING", actor);
     assertStatus(rows, stopped.id(), ThreadRuntimeStatus.IDLE, "COMPLETED", null);
   }
 
@@ -200,14 +200,19 @@ class HarnessActorThreadServicePostgresTest {
     openTurn(success.id(), actor, 6); // Skip this unclosed turn when selecting the outcome.
 
     var rows = list();
-    assertStatus(rows, source.id(), ThreadRuntimeStatus.IDLE, "FAILED", actor);
+    assertStatus(rows, source.id(), ThreadRuntimeStatus.RUNNING, "RUNNING", actor);
     assertStatus(rows, branch.threadId(), ThreadRuntimeStatus.RUNNING, "RUNNING", actor);
     // The queued first turn makes the row RUNNING, but must not make the inherited failure owned.
     assertTrue(
         new HarnessPlacementQuery(jdbc)
             .latestOwnedExecutions(actor, List.of(branch.threadId()))
             .isEmpty());
-    assertStatus(rows, success.id(), ThreadRuntimeStatus.IDLE, "COMPLETED", actor);
+    assertStatus(rows, success.id(), ThreadRuntimeStatus.RUNNING, "RUNNING", actor);
+    var owned =
+        new HarnessPlacementQuery(jdbc)
+            .latestOwnedExecutions(actor, List.of(source.id(), success.id()));
+    assertEquals(TurnEndOutcome.FAILED, owned.get(source.id()).outcome());
+    assertEquals(TurnEndOutcome.COMPLETED, owned.get(success.id()).outcome());
   }
 
   /**
