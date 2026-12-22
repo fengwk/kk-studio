@@ -80,7 +80,7 @@ flowchart TD
 
 ### 物理退出账本
 
-停止回执说明 Server 已处理停止请求。要判断能否继续，还需分别核对本地驱动（`DRIVER`）、本地工具（`TOOL`）、远端调用（`REMOTE`）和原生进程范围（`LOCAL_TURN`）每次执行的退出记录。
+停止回执说明 Server 已处理停止请求。要判断能否继续，还需分别核对本地驱动（`DRIVER`）、本地工具（`TOOL`）、远端调用（`REMOTE`）、原生进程范围（`LOCAL_TURN`）和后台 shell（`JOB`）每次执行的退出记录。
 
 | 记录 | 确认范围 |
 | --- | --- |
@@ -100,6 +100,22 @@ flowchart TD
 - **模型调用**：旧尝试占用原重试预算；预算允许时可发起新尝试，不能拼接旧的部分输出。预算耗尽则失败。
 - **工具调用**：`task` 优先查已有 Join。远端工具仅在该次尝试有唯一、环境匹配且带能力标识的远端记录，状态为 `UNCONFIRMED` 或 `REMOTE_ACKNOWLEDGED` 时尝试重新连接原执行（默认窗口 **10 分钟**）。无可用 Join 或重连依据时记 `UNKNOWN`，不重新执行。只有明确标为可重试的失败、工具只读或幂等且策略允许时，才从 `RUNNING` 回到 `READY`。
 - **Local 原生回合**：向 Daemon 核对原执行，区分尚未启动、仍在运行、逻辑结束和进程退出。启动已发但未获确认时不重复启动。
+
+### 后台 shell 执行
+
+后台 shell 的权威状态来自 `harness_shell_job`，不从 Work 行推断。Job ID 同时用作 Daemon invocation ID 和 `JOB` 退出记录 ID。登记与调度入口已经具备，但模型 `shell` 工具尚未接入后台模式。
+
+处理器按 Thread → Tool（仍存在时）→ ShellJob → Work 顺序加锁。启动前及每次心跳均复核 TURN_START 冻结身份、账号授权代次和当前访问资格；失效时登记 `ACCESS_REVOKED` 取消意图。READY 已取消或过期时不调用 Daemon，否则在同一事务内变为 RUNNING 并登记退出事实，提交后才发送 `process.exec`，超时使用登记时冻结的 deadline 剩余时间。
+
+- 发送前 Busy 确定失败；发送前 Unavailable 确定未执行，允许回到 READY，保留原 deadline 和取消意图。
+- 发送结果不确定或节点接管时只使用 `attach`，找不到原调用记 UNKNOWN，绝不重新启动。
+- 重新挂接时环境不可用则保持 RUNNING 并重排；重新处理时若已超过 deadline 加 **1 分钟**宽限且仍联系不上，记 UNKNOWN。持有句柄时由心跳检查同一上界。
+- 取消使用句柄的协作 `cancel`，每次心跳重新读取取消意图并可重复发送。真实终态前保持 RUNNING；已有取消意图时真实结果保存不变，任务状态记 CANCELLED。宽限结束仍缺真实终态则记 UNKNOWN，不伪造退出证明。
+- 远端结果沿用工具结果 JSON，包括原始 `process.exec` details，编码后上限 **1 MiB**。退出确认独立调用公共确认器，不以任务结果或回执交付推断退出。
+
+终态提交调用唯一的事务内 `onTerminal(tx, thread, job)` 接入点。默认实现为空，不写历史、不请求线程推进；任务行保留，`delivery_command_sequence = null` 表示尚未交付。
+
+关停移交停止心跳、释放 Work 领取并停止旧节点写结果，不调用会向远端发送取消的 `terminate`。Transport 仍可能持有旧 listener，迟到的退出确认仍可落账；任务结果由新节点挂接后写入。
 
 ## 上下文压缩
 

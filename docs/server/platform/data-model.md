@@ -544,6 +544,10 @@ block-beta
 | `ended_at` | `timestamptz(3)` | 可空 | 首次终态时间 |
 | `deadline_at` | `timestamptz(3)` | `NOT NULL` | 登记时冻结的截止时间；包含等待启动与运行时间 |
 
+后台 shell 通过 `JOB` Work 执行，Job ID 与 Daemon invocation ID、JOB 退出记录 ID 相同。READY 仅在未取消且期限未到时转 RUNNING；只有 Transport 明确保证首次调用未发送，才允许 RUNNING 回到 READY，保留 deadline 与取消意图。其余 RUNNING 恢复只挂接原调用，不重放命令。
+
+终态结果使用现有工具结果 JSON，保留 `process.exec` 的输出与 details，编码后不超过 1 MiB。终态行保留；`delivery_command_sequence` 为空表示待交付。终态回调与任务更新、Work 完成同事务，默认回调不写历史或唤醒线程。取消意图不代表进程已经退出；超过 deadline 加 1 分钟仍无真实终态时记 UNKNOWN，保留未确认退出事实。
+
 #### `harness_execution_exit`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
