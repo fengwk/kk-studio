@@ -48,8 +48,11 @@ public final class BashSurfaceAnalyzer {
 
   /** 切分顶层命令段，并标记无法静态确定执行面的语法。 */
   public Analysis analyze(String command) {
-    BashSegmentScanner.ScanResult scan =
-        BashSegmentScanner.scan(BashCommandText.normalize(command));
+    String text = BashCommandText.normalize(command);
+    if (text.indexOf('\r') >= 0) {
+      return Analysis.unsupported("carriage_return", List.of());
+    }
+    BashSegmentScanner.ScanResult scan = BashSegmentScanner.scan(text);
     if (scan.reason() != null) {
       return Analysis.unsupported(scan.reason(), scan.segments());
     }

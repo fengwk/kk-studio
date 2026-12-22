@@ -40,6 +40,10 @@ final class BashTokenizer {
         continue;
       }
       if (quote == Quote.DOUBLE || quote == Quote.BACKTICK) {
+        if (ch == '\\' && next != null && next == '\n') {
+          i++;
+          continue;
+        }
         current.append(ch);
         if (ch == '\\' && next != null) {
           current.append(next);
@@ -53,6 +57,10 @@ final class BashTokenizer {
       }
       if (ch == '#' && current.length() == 0) {
         inComment = true;
+        continue;
+      }
+      if (ch == '\\' && next != null && next == '\n') {
+        i++;
         continue;
       }
       if (ch == '\\' && next != null) {

@@ -168,7 +168,11 @@ class PermissionEvaluatorTest {
             "git status & rm x",
             "git status\nrm x",
             "git status # harmless\nrm x",
-            "git status && rm x")) {
+            "git status && rm x",
+            "git status\\ # && rm x",
+            "git status \\>&rm x",
+            "git status # comment \\\nrm x",
+            "r\\\nm x")) {
       String json =
           "{\"command\":\""
               + command.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
@@ -200,10 +204,38 @@ class PermissionEvaluatorTest {
                     new PermissionRule("private.txt", PermissionAction.DENY))));
     for (String path :
         List.of(
-            "c:/REPO/PRIVATE.TXT", "//HOST/SHARE/PRIVATE.TXT", "C:/repo/public/../Private.txt")) {
+            "c:/REPO/PRIVATE.TXT",
+            "//HOST/SHARE/PRIVATE.TXT",
+            "C:/repo/public/../Private.txt",
+            "c:\\REPO\\PRIVATE.TXT",
+            "\\\\HOST\\SHARE\\private.txt")) {
       assertEquals(
-          PermissionAction.DENY, evaluateRaw(WRITE, "{\"path\":\"" + path + "\"}", windows), path);
+          PermissionAction.DENY,
+          evaluateRaw(WRITE, "{\"path\":\"" + path.replace("\\", "\\\\") + "\"}", windows),
+          path);
     }
+  }
+
+  /** pi-base wildcard contract: quoted arguments may contain literal newlines. */
+  @Test
+  void commandWildcardsMatchNewlinesWithoutChangingCommandSpelling() {
+    String call = "{\"command\":\"echo 'first\\nlast' tail\"}";
+    ToolSettings allow =
+        settings(
+            Map.of(
+                SHELL,
+                List.of(
+                    new PermissionRule("*", PermissionAction.ASK),
+                    new PermissionRule("echo *tail", PermissionAction.ALLOW))));
+    assertEquals(PermissionAction.ALLOW, evaluate(SHELL, call, allow));
+    ToolSettings deny =
+        settings(
+            Map.of(
+                SHELL,
+                List.of(
+                    new PermissionRule("*", PermissionAction.ALLOW),
+                    new PermissionRule("echo *tail", PermissionAction.DENY))));
+    assertEquals(PermissionAction.DENY, evaluate(SHELL, call, deny));
   }
 
   @Test

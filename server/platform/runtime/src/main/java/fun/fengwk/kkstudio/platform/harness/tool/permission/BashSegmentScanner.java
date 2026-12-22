@@ -27,6 +27,7 @@ final class BashSegmentScanner {
     int braceDepth = 0;
     int doubleBracketDepth = 0;
     boolean inComment = false;
+    boolean previousRedirection = false;
     List<BashHeredoc.PendingHeredoc> pendingHeredocs = new ArrayList<>();
 
     for (int i = 0; i < input.length(); i++) {
@@ -59,6 +60,10 @@ final class BashSegmentScanner {
         continue;
       }
       if (quote == Quote.DOUBLE) {
+        if (ch == '\\' && next != null && next == '\n') {
+          i++;
+          continue;
+        }
         current.append(ch);
         if (ch == '\\' && next != null) {
           current.append(next);
@@ -78,17 +83,24 @@ final class BashSegmentScanner {
         inComment = true;
         continue;
       }
+      if (ch == '\\' && next != null && next == '\n') {
+        i++;
+        continue;
+      }
       if (ch == '\\' && next != null) {
+        previousRedirection = false;
         current.append(ch).append(next);
         i++;
         continue;
       }
       if (ch == '\'') {
+        previousRedirection = false;
         quote = Quote.SINGLE;
         current.append(ch);
         continue;
       }
       if (ch == '"') {
+        previousRedirection = false;
         quote = Quote.DOUBLE;
         current.append(ch);
         continue;
@@ -138,8 +150,9 @@ final class BashSegmentScanner {
         continue;
       }
       if (parenDepth == 0 && braceDepth == 0 && doubleBracketDepth == 0) {
-        int operatorLength = topLevelOperatorLength(input, i);
+        int operatorLength = topLevelOperatorLength(input, i, previousRedirection);
         if (operatorLength > 0) {
+          previousRedirection = false;
           pushCurrent(segments, current, pendingHeredocs);
           if (ch == '\n' && !pendingHeredocs.isEmpty()) {
             BashHeredoc.ConsumeResult consumed =
@@ -154,6 +167,7 @@ final class BashSegmentScanner {
           continue;
         }
       }
+      previousRedirection = ch == '<' || ch == '>';
       current.append(ch);
     }
 
@@ -202,19 +216,16 @@ final class BashSegmentScanner {
   }
 
   /** 识别顶层控制运算符，同时排除 {@code &>}、{@code >&}、{@code >|} 等重定向。 */
-  private static int topLevelOperatorLength(String input, int index) {
+  private static int topLevelOperatorLength(String input, int index, boolean previousRedirection) {
     char ch = input.charAt(index);
     Character next = index + 1 < input.length() ? input.charAt(index + 1) : null;
-    Character previous = index > 0 ? input.charAt(index - 1) : null;
     if (ch == '&' && next != null && next == '&') {
       return 2;
     }
-    if (ch == '&'
-        && (next == null || next != '>')
-        && (previous == null || previous != '>' && previous != '<')) {
+    if (ch == '&' && (next == null || next != '>') && !previousRedirection) {
       return 1;
     }
-    if (ch == '|' && previous != null && previous == '>') {
+    if (ch == '|' && previousRedirection) {
       return 0;
     }
     if (ch == '|' && next != null && (next == '|' || next == '&')) {

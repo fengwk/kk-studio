@@ -160,12 +160,12 @@ class BashSurfaceAnalyzerCoverageTest {
     assertEquals(List.of("echo foo#bar", "echo done"), staticSegments("echo foo#bar && echo done"));
   }
 
-  /** 行连接与 CRLF 在分段前归一化，不产生伪命令段（来源：pi-base bash-command-analyzer）。 */
+  /** 按 Shell 语义连接续行；CRLF 不等于 LF，不能自动授权（来源：pi-base bash-command-analyzer）。 */
   @Test
-  void normalizesContinuationsAndCrlfBeforeSegmenting() {
+  void handlesContinuationsAndRejectsCrlf() {
     assertEquals(
         List.of("npm test", "npm run build"), staticSegments("npm test \\\n  && npm run build"));
-    assertEquals(List.of("git status", "npm test"), staticSegments("git status\r\nnpm test"));
+    assertReason("git status\r\nnpm test", "carriage_return");
   }
 
   /** heredoc delimiter 的 spaced/attached/strip-tabs/escaped/quoted 形式均按 Bash lexical 规则处理。 */
@@ -231,7 +231,8 @@ class BashSurfaceAnalyzerCoverageTest {
         List.of("A=1", "echo", "'a b'", "\"c d\"", "e\\ f", "(nested value)", "{x y}"),
         BashTokenizer.tokenize("A=1 echo 'a b' \"c d\" e\\ f (nested value) {x y} # ignored"));
     assertEquals(List.of("echo", "`date`"), BashTokenizer.tokenize("echo `date`"));
-    assertEquals(List.of("echo", "continued"), BashTokenizer.tokenize("echo \\\r\ncontinued"));
+    assertEquals(
+        List.of("echo", "\\\r", "continued"), BashTokenizer.tokenize("echo \\\r\ncontinued"));
     assertTrue(analyzer.analyze("A=1 B=2").supported());
     assertTrue(analyzer.analyze("  ").segments().isEmpty());
     assertTrue(analyzer.buildCandidates(" ").isEmpty());

@@ -172,7 +172,7 @@ public final class PermissionEvaluator {
       }
     }
     regex.append('$');
-    return Pattern.compile(regex.toString()).matcher(normalizedCandidate).matches();
+    return Pattern.compile(regex.toString(), Pattern.DOTALL).matcher(normalizedCandidate).matches();
   }
 
   /** 单次调用绝对 {@code path} 的 filesystem-root 匹配坐标与 raw path 末尾分隔符表达的 directory hint。 */
