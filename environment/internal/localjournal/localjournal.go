@@ -101,21 +101,25 @@ type Receipt struct {
 }
 
 type Record struct {
-	Authorization    *p.LocalLaunchAuthorization
-	Cwd              string
-	HeldTempEntries  []temp.ExecutionEntry `json:",omitempty"`
-	Digest           [32]byte
-	State            p.LocalTurnState
-	NoStartEvidence  p.LocalNoStartEvidence `json:",omitempty"`
-	Epoch            string
-	Ack, Last, Floor uint64
-	Events           [][]byte // protobuf AgentTurnEvent; JSON encodes each as base64
-	BodyBytes        int
-	Requests         map[string]Receipt
-	Question         string
-	Terminal         *p.LocalTurnTerminal
-	Exit             *p.LocalTurnExit
-	Expires          time.Time
+	Format                     int
+	Persisted, RemovedSegments uint64 `json:"-"`
+	BackpressureUsed           bool   `json:"-"`
+	BackpressureAck            uint64 `json:"-"`
+	Authorization              *p.LocalLaunchAuthorization
+	Cwd                        string
+	HeldTempEntries            []temp.ExecutionEntry `json:",omitempty"`
+	Digest                     [32]byte
+	State                      p.LocalTurnState
+	NoStartEvidence            p.LocalNoStartEvidence `json:",omitempty"`
+	Epoch                      string
+	Ack, Last, Floor           uint64
+	Events                     [][]byte `json:",omitempty"` // protobuf AgentTurnEvent; JSON encodes each as base64
+	BodyBytes                  int
+	Requests                   map[string]Receipt
+	Question                   string
+	Terminal                   *p.LocalTurnTerminal
+	Exit                       *p.LocalTurnExit
+	Expires                    time.Time
 }
 
 func DecodeRecord(body []byte) (*Record, error) {
@@ -131,7 +135,7 @@ func DecodeRecord(body []byte) (*Record, error) {
 	if err := d.Decode(new(json.RawMessage)); err != io.EOF {
 		return nil, errors.New("unexpected data after record")
 	}
-	if r.Authorization == nil || r.Expires.IsZero() || r.Requests == nil || r.Ack > r.Floor || r.Floor > r.Last || uint64(len(r.Events)) != r.Last-r.Floor || !r.validHolds() {
+	if r.Authorization == nil || r.Expires.IsZero() || r.Requests == nil || r.Ack > r.Floor || r.Floor > r.Last || (r.Format != 2 && uint64(len(r.Events)) != r.Last-r.Floor) || !r.validHolds() {
 		return nil, errors.New("invalid record")
 	}
 	return r, nil

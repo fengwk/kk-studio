@@ -170,6 +170,11 @@ func readTestRecord(t *testing.T, filename string) *localjournal.Record {
 	if err := json.Unmarshal(body, &r); err != nil {
 		t.Fatal(err)
 	}
+	if r.Format == 2 {
+		if err := r.LoadEvents(filepath.Dir(filename), strings.TrimSuffix(filepath.Base(filename), ".json")); err != nil {
+			t.Fatal(err)
+		}
+	}
 	return &r
 }
 

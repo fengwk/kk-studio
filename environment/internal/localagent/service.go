@@ -586,7 +586,8 @@ func (s *Service) observe(id string, r *localjournal.Record, e Event) {
 			if bytes > bodyBudget {
 				floor = r.Last + 1
 			}
-			if floor > r.Ack && time.Now().Before(deadline) && !s.closing {
+			if floor > r.Ack && (!r.BackpressureUsed || r.BackpressureAck != r.Ack) && time.Now().Before(deadline) && !s.closing {
+				r.BackpressureUsed, r.BackpressureAck = true, r.Ack
 				changed := s.changed
 				remaining := time.Until(deadline)
 				s.mu.Unlock()
@@ -1021,6 +1022,12 @@ func terminalFact(e Event) *p.LocalTurnTerminal {
 	body, _ := json.Marshal(e)
 	_ = json.Unmarshal(body, &fields)
 	_ = json.Unmarshal(fields.Outcome, &outcome)
+	if len(outcome.Kind) > 64 {
+		outcome.Kind = outcome.Kind[:64]
+		for !utf8.ValidString(outcome.Kind) {
+			outcome.Kind = outcome.Kind[:len(outcome.Kind)-1]
+		}
+	}
 	if len(outcome.Message) > 4096 {
 		outcome.Message = outcome.Message[:4096]
 		for !utf8.ValidString(outcome.Message) {

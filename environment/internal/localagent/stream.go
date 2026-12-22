@@ -69,8 +69,6 @@ func (sub *Subscription) Ack(ack *p.AgentTurnAck, sent uint64) error {
 	if r.Ack > r.Floor {
 		r.Trim(r.Ack)
 	}
-	if !s.save(sub.id, r) {
-		return ErrJournalGap
-	}
+	s.notify()
 	return nil
 }
