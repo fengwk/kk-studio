@@ -2,6 +2,7 @@ package localagent
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -108,5 +109,53 @@ func TestOversizedTerminalCannotExhaustMetadata(t *testing.T) {
 	}
 	if len(metadata) > 16<<10 {
 		t.Fatalf("metadata retained event body: %d", len(metadata))
+	}
+}
+
+func TestCrashAfterEachJournalWriteStep(t *testing.T) {
+	for _, stage := range []string{"event-created", "event-appended", "event-synced", "event-closed", "metadata-published", "segments-removed"} {
+		t.Run(stage, func(t *testing.T) {
+			dir := t.TempDir()
+			s, err := NewService(t.Context(), nil, dir, "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 1 })
+			if err != nil {
+				t.Fatal(err)
+			}
+			id, execution := uuid.New(), uuid.New()
+			r := &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{ExecutionId: execution}, State: running, Epoch: "epoch", Requests: map[string]localjournal.Receipt{}, Expires: time.Now().Add(time.Hour)}
+			s.records[id] = r
+			if !s.save(id, r) {
+				t.Fatal(s.failed)
+			}
+			hit := false
+			s.journalCheckpoint = func(point string) error {
+				if point == stage {
+					hit = true
+					return errors.New("injected crash")
+				}
+				return nil
+			}
+			s.observe(id, r, Event{Type: "text", StreamEpoch: "epoch", Raw: json.RawMessage(`{"type":"text","text":"durable"}`)})
+			if !hit || s.failed == nil {
+				t.Fatal("crash point not reached")
+			}
+			s.StopAdmission()
+			s.Wait()
+			restarted, err := NewService(t.Context(), nil, dir, "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 1 })
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { restarted.StopAdmission(); restarted.Wait() }()
+			recovered := restarted.records[id]
+			want := uint64(0)
+			if stage == "metadata-published" || stage == "segments-removed" {
+				want = 1
+			}
+			if recovered.Last != want || recovered.Floor != 0 || uint64(len(recovered.Events)) != want {
+				t.Fatalf("crash recovery invented/lost frames: %+v", recovered)
+			}
+			if recovered.Exit.GetConfirmed() {
+				t.Fatal("crash invented exit evidence")
+			}
+		})
 	}
 }

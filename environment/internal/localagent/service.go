@@ -43,24 +43,25 @@ const (
 type Route struct{ Instance, Generation string }
 
 type Service struct {
-	host            LocalRuntimeHost
-	temp            *temp.Manager
-	registry        *executionipc.Registry
-	ipc, dir        string
-	limit           func() int
-	mu              sync.Mutex
-	records         map[string]*localjournal.Record
-	live            map[string]*liveTurn
-	starting        map[string]bool
-	tempHolds       map[string]map[string][]func()
-	changed         chan struct{}
-	failed          error
-	closing         bool
-	now             func() time.Time
-	admissionMillis int64 // nondecreasing wall-clock projection, guarded by mu
-	stopped         chan struct{}
-	swept           chan struct{}
-	work            sync.WaitGroup
+	journalCheckpoint func(string) error
+	host              LocalRuntimeHost
+	temp              *temp.Manager
+	registry          *executionipc.Registry
+	ipc, dir          string
+	limit             func() int
+	mu                sync.Mutex
+	records           map[string]*localjournal.Record
+	live              map[string]*liveTurn
+	starting          map[string]bool
+	tempHolds         map[string]map[string][]func()
+	changed           chan struct{}
+	failed            error
+	closing           bool
+	now               func() time.Time
+	admissionMillis   int64 // nondecreasing wall-clock projection, guarded by mu
+	stopped           chan struct{}
+	swept             chan struct{}
+	work              sync.WaitGroup
 }
 
 const bodyBackpressureGrace = 2 * time.Second

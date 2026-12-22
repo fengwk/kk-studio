@@ -33,6 +33,9 @@ func (r *Record) AppendEvents(dir, id string) error {
 			if err = native.WritePrivateFile(path, nil); err != nil {
 				return err
 			}
+			if err := r.checkpoint("event-created"); err != nil {
+				return err
+			}
 		} else if err != nil {
 			return err
 		}
@@ -54,9 +57,18 @@ func (r *Record) AppendEvents(dir, id string) error {
 			err = io.ErrShortWrite
 		}
 		if err == nil {
+			err = r.checkpoint("event-appended")
+		}
+		if err == nil {
 			err = file.Sync()
 		}
+		if err == nil {
+			err = r.checkpoint("event-synced")
+		}
 		err = errors.Join(err, file.Close())
+		if err == nil {
+			err = r.checkpoint("event-closed")
+		}
 		if err != nil {
 			return err
 		}
@@ -164,4 +176,11 @@ func (r *Record) discardEvents() {
 	r.Floor = r.Last
 	r.Persisted = r.Last
 	r.RemovedSegments = r.Floor / EventSegmentFrames
+}
+
+func (r *Record) checkpoint(stage string) error {
+	if r.AfterWrite != nil {
+		return r.AfterWrite(stage)
+	}
+	return nil
 }

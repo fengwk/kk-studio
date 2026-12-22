@@ -101,6 +101,7 @@ type Receipt struct {
 }
 
 type Record struct {
+	AfterWrite                 func(string) error `json:"-"`
 	Format                     int
 	Persisted, RemovedSegments uint64 `json:"-"`
 	BackpressureUsed           bool   `json:"-"`

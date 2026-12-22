@@ -118,6 +118,7 @@ func (s *Service) save(id string, r *localjournal.Record) bool {
 	if s.failed != nil {
 		return false
 	}
+	r.AfterWrite = s.journalCheckpoint
 	err := r.AppendEvents(s.dir, id)
 	r.Format = 2
 	metadata := *r
@@ -130,8 +131,14 @@ func (s *Service) save(id string, r *localjournal.Record) bool {
 	if err == nil {
 		err = native.WritePrivateFile(s.file(id), body)
 	}
+	if err == nil && s.journalCheckpoint != nil {
+		err = s.journalCheckpoint("metadata-published")
+	}
 	if err == nil {
 		err = r.RemoveObsolete(s.dir, id)
+	}
+	if err == nil && s.journalCheckpoint != nil {
+		err = s.journalCheckpoint("segments-removed")
 	}
 	if err != nil {
 		s.failed = fmt.Errorf("save local turn journal %s: %w", s.file(id), err)
