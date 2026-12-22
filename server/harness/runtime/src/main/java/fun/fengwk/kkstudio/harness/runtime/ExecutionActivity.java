@@ -68,6 +68,7 @@ public record ExecutionActivity(
   public static ExecutionActivity read(
       HarnessStore.Transaction tx, ThreadState thread, DriverRegistry drivers) {
     var state = tx.entries().loadCurrent(thread.headEntryId());
+    var queued = tx.commands().listQueued(thread.id());
     var driver = drivers.of(state.baseSettings());
     var live = driver.liveExecution(DriverCommits.storageOf(tx, driver.id()), thread).orElse(null);
     ThreadLiveState flow =
@@ -103,7 +104,7 @@ public record ExecutionActivity(
                     || (live != null && !live.waiting()),
                 continuation,
                 compaction || tx.joins().hasIncompleteOwnerChild(thread.id()),
-                ThreadInputDemand.hasInputDemand(tx, thread),
+                ThreadInputDemand.hasInputDemand(tx, thread, queued),
                 tx.joins().countIncompleteChildren(thread.id()),
                 live != null && live.waiting(),
                 exits));
@@ -118,7 +119,7 @@ public record ExecutionActivity(
             ownIdentity(tx.entries().find(live.turnStartEntryId()).orElseThrow(), thread.id());
       }
       if (identity == null) {
-        for (var command : tx.commands().listQueued(thread.id())) {
+        for (var command : queued) {
           if (command.payload() instanceof UserMessageCommandPayload message
               && message.identity() != null) {
             identity = message.identity();
