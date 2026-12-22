@@ -3,7 +3,7 @@
   "properties": {
     "command": {"type": "string", "description": "Shell command to execute."},
     "workdir": {"type": "string", "description": "Absolute directory on the target daemon's file system that this call runs in. Required on every call; it is never inherited from a previous call, a session default, or the environment root. Provide an expanded absolute path (no '~', no environment variable placeholders); Windows targets use a drive-rooted or UNC path."},
-    "timeout_seconds": {"type": "integer", "description": "Positive timeout in seconds. Defaults to 300 (5 minutes). For commands that may run longer, provide a larger value."}
+    "timeout_seconds": {"type": "integer", "description": "Positive timeout in seconds. Defaults to 120 seconds. Maximum 86400 seconds (24 hours). At the limit, termination of the command and its process tree is requested."}
   },
   "required": ["command", "workdir"],
   "additionalProperties": false
