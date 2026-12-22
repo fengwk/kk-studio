@@ -92,7 +92,8 @@ class BuiltinHarnessContributorConfigurationTest {
 
     BuiltinHarnessContributor contributor =
         new BuiltinHarnessContributorConfiguration()
-            .builtinHarnessContributor(BuiltinFileToolsTestSupport.fileTools(), task);
+            .builtinHarnessContributor(
+                BuiltinFileToolsTestSupport.fileTools(), task, mock(ObjectProvider.class));
 
     HarnessCatalog catalog = HarnessCatalog.from(List.of(contributor));
     assertEquals(

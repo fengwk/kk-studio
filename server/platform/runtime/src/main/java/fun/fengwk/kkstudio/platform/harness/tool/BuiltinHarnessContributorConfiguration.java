@@ -114,7 +114,9 @@ public class BuiltinHarnessContributorConfiguration {
   @Bean
   @ConditionalOnMissingBean
   public BuiltinHarnessContributor builtinHarnessContributor(
-      List<Tool> builtinFileTools, TaskTool taskTool) {
-    return new BuiltinHarnessContributor(builtinFileTools, taskTool);
+      List<Tool> builtinFileTools,
+      TaskTool taskTool,
+      ObjectProvider<HarnessRuntime> runtimeProvider) {
+    return new BuiltinHarnessContributor(builtinFileTools, taskTool, runtimeProvider::getObject);
   }
 }

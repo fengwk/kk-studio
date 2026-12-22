@@ -134,6 +134,58 @@ final class StopControl {
     store.afterCommit(() -> afterCommit.accept(commit));
   }
 
+  String cancelOwnJob(UUID threadId, UUID jobId, Consumer<Commit> afterCommit) {
+    return store.transaction(
+        tx -> {
+          ThreadTreeLocks.lockForThread(tx, threadId);
+          var join =
+              tx.joins()
+                  .find(jobId)
+                  .filter(
+                      j ->
+                          threadId.equals(j.parentThreadId())
+                              && j.delivery() == JoinDelivery.NOTIFY_PARENT)
+                  .orElse(null);
+          if (join != null) {
+            if (join.matched()) {
+              return "Already finished.";
+            }
+            var child = tx.threads().find(join.childThreadId()).orElseThrow();
+            if (!child.executionControl().isStopped()) {
+              UUID stopId = tx.nextId();
+              var tree = StopTreeCollector.collect(tx, child, stopId);
+              var locked = lockSessionsAndThreads(tx, tree);
+              var command = new StopCommand(child.id(), stopId, locked.get(child.id()).version());
+              var candidates = requireUnusedStopIdentities(tx, tree, locked);
+              var contexts = lockStopRows(tx, candidates);
+              var commit =
+                  converge(
+                      tx, command, locked.get(child.id()), contexts, null, TurnEndReason.USER_STOP);
+              store.afterCommit(() -> afterCommit.accept(commit));
+            }
+            return "Cancellation requested.";
+          }
+          var shell =
+              tx.shellJobs()
+                  .find(jobId)
+                  .filter(job -> threadId.equals(job.threadId()))
+                  .orElse(null);
+          if (shell != null) {
+            if (shell.status().terminal()) {
+              return "Already finished.";
+            }
+            tx.threads().lock(threadId).orElseThrow();
+            shellJobs.requestCancel(tx, jobId, ShellJobCancelReason.MODEL);
+            store.afterCommit(() -> shellCanceller.accept(jobId));
+            return "Cancellation requested.";
+          }
+          // 子任务与后台 shell 的回执命令都以 Job ID 作为幂等键，任务行删除后仍可辨认。
+          return tx.commands().findByIdempotencyKey(threadId, jobId).isPresent()
+              ? "Already finished."
+              : "Not found.";
+        });
+  }
+
   void cancelJob(
       UUID threadId, String jobId, UUID actorId, UUID turnId, Consumer<Commit> afterCommit) {
     store.transaction(

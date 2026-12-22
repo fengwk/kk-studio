@@ -45,7 +45,10 @@ public class ShellJobProcessorTest {
   protected HarnessStore store;
   private UUID nodeId = new UUID(0, 902);
 
-  protected UUID replacementNode() { return UUID.randomUUID(); }
+  protected UUID replacementNode() {
+    return UUID.randomUUID();
+  }
+
   private ScheduledExecutorService scheduler;
   private Runnable heartbeatTick;
   private ShellJobProcessor processor;
@@ -64,8 +67,7 @@ public class ShellJobProcessorTest {
     return store.transaction(
         tx ->
             tx.work()
-                .claimNext(
-                    WorkTargetType.JOB, UUID.randomUUID(), Duration.ofMinutes(5), nodeId)
+                .claimNext(WorkTargetType.JOB, UUID.randomUUID(), Duration.ofMinutes(5), nodeId)
                 .orElseThrow());
   }
 

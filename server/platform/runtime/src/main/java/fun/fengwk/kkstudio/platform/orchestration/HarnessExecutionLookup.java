@@ -9,12 +9,12 @@ import fun.fengwk.kkstudio.harness.api.ActiveExecution;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization.AuthorizationSource;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
 
-import java.util.Optional;
 import java.util.List;
-import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
+import java.util.Optional;
 import java.util.UUID;
 
 /** Joins the frozen Harness identity with current space authorization in one read snapshot. */
@@ -26,7 +26,10 @@ public class HarnessExecutionLookup implements ExecutionLookup {
   private final HarnessPlacementQuery placements;
 
   HarnessExecutionLookup(
-      ObjectProvider<HarnessRuntime> runtimes, SpaceAccess access, AgentAccessQuery agents, HarnessPlacementQuery placements) {
+      ObjectProvider<HarnessRuntime> runtimes,
+      SpaceAccess access,
+      AgentAccessQuery agents,
+      HarnessPlacementQuery placements) {
     this.runtimes = runtimes;
     this.access = access;
     this.agents = agents;
@@ -49,10 +52,13 @@ public class HarnessExecutionLookup implements ExecutionLookup {
     UUID authorizationSession = active.sessionId();
     if (delegated != null) {
       var roots = placements.threadRoots(List.of(active.rootThreadId()));
-      if (roots.isEmpty()) { return Optional.empty(); }
+      if (roots.isEmpty()) {
+        return Optional.empty();
+      }
       authorizationSession = roots.getFirst().sessionId();
     }
-    var current = access.visiblePlacement(actor, ItemKind.SESSION, authorizationSession).orElse(null);
+    var current =
+        access.visiblePlacement(actor, ItemKind.SESSION, authorizationSession).orElse(null);
     var frozen = turn.placement();
     UUID environment = active.environmentId().value();
     if (current == null

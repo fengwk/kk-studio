@@ -968,7 +968,13 @@ class PostgresqlHarnessExecutionLookupTest {
                 ToolSideEffect.READ_ONLY,
                 Duration.ofMinutes(1)));
     return HarnessCatalog.from(
-        List.of(new BuiltinHarnessContributor(BuiltinFileToolsTestSupport.fileTools(), task)));
+        List.of(
+            new BuiltinHarnessContributor(
+                BuiltinFileToolsTestSupport.fileTools(),
+                task,
+                () -> {
+                  throw new UnsupportedOperationException("job execution not used in this fixture");
+                })));
   }
 
   private Seed seedRunningShell() {

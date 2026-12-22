@@ -119,19 +119,19 @@ func TestNodeBridgeIntegration(t *testing.T) {
 	}
 	awaitSignal(t, ctx, turn.ExitDone())
 	state := turn.Snapshot()
-	if state.Terminal == nil || state.Terminal.Type != "turn_ended" || state.NativeSessionID != plan.NativeSessionID ||
+	if state.Terminal == nil || state.Terminal.Type != "ended" || state.NativeSessionID != plan.NativeSessionID ||
 		state.Scope == nil || !state.Scope.Confirmed || state.Scope.Status.Code == nil || *state.Scope.Status.Code != 0 {
 		t.Fatalf("expected a resumed turn and independently settled scope: %+v terminal=%+v scope=%+v", state, state.Terminal, state.Scope)
 	}
-	var sawText bool
+	var text string
 	for _, event := range stream {
-		var payload struct{ Kind, Text string }
-		if event.Type == "event" && json.Unmarshal(event.Event, &payload) == nil && payload.Kind == "text_delta" && payload.Text == "fixture text [redacted]" {
-			sawText = true
+		var frame struct{ Text string }
+		if event.Type == "text" && json.Unmarshal(event.Raw, &frame) == nil {
+			text += frame.Text
 		}
 	}
-	if !sawText || turn.HandleValid(plan.ExecutionHandle) {
-		t.Fatal("missing redacted fixture text or handle remains active")
+	if text != "fixture text [redacted]" || turn.HandleValid(plan.ExecutionHandle) {
+		t.Fatalf("unredacted fixture text %q or handle remains active", text)
 	}
 
 	// The compact operation uses new scope/handle and native completion evidence.
@@ -142,7 +142,7 @@ func TestNodeBridgeIntegration(t *testing.T) {
 	}
 	awaitSignal(t, ctx, compaction.ExitDone())
 	compacted := compaction.Snapshot()
-	if compacted.Terminal.Type != "compact_ended" || string(compacted.Terminal.Outcome) != `{"kind":"completed"}` ||
+	if compacted.Terminal.Type != "ended" || string(compacted.Terminal.Outcome) != `{"kind":"completed"}` ||
 		!compacted.Scope.Confirmed || compaction.StreamEpoch() == turn.StreamEpoch() || compaction.HandleValid(plan.ExecutionHandle) {
 		t.Fatalf("native compaction did not complete: terminal=%+v scope=%+v", compacted.Terminal, compacted.Scope)
 	}

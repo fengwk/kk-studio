@@ -32,6 +32,8 @@ import fun.fengwk.kkstudio.harness.api.history.SessionEntryPage;
 import fun.fengwk.kkstudio.harness.api.interaction.EnvironmentToolWait;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWaitPage;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingInteractionPage;
+import fun.fengwk.kkstudio.harness.api.job.JobOperations;
+import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
 import fun.fengwk.kkstudio.harness.api.join.TaskAppendReceipt;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
@@ -84,7 +86,7 @@ import java.util.function.Predicate;
  * <p>Thread 控制请求值类型位于 {@code harness.api.thread}。
  */
 @Slf4j
-public final class HarnessRuntime {
+public final class HarnessRuntime implements JobOperations {
 
   private static final Consumer<UUID> NO_OP_CANCELLER = ignored -> {};
 
@@ -577,6 +579,19 @@ public final class HarnessRuntime {
   /** Accepts a manual compaction and installs its work in one transaction. */
   public CompactThreadResult compactThread(CompactThreadCommand command) {
     return manualCompactionControl.compactThread(command);
+  }
+
+  public List<JobView> listOwnJobs(UUID threadId) {
+    return store.readSnapshot(
+        tx -> {
+          ThreadState thread = tx.threads().find(threadId).orElseThrow();
+          return LiveJobs.read(tx, thread, ExecutionActivity.read(tx, thread, driverRegistry));
+        });
+  }
+
+  public String cancelOwnJob(UUID threadId, String jobId) {
+    return stopControl.cancelOwnJob(
+        threadId, UUID.fromString(jobId), this::cancelStoppedExecutions);
   }
 
   /** Cancels a cloud or native Job without stopping its owner or siblings. */

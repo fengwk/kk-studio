@@ -101,8 +101,13 @@ class ShellJobProcessorPostgresTest extends ShellJobProcessorTest {
   protected UUID replacementNode() {
     UUID node = UUID.randomUUID();
     var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
-    jdbc.update("insert into cluster_node(id,internal_url,lease_until) values (?, 'http://localhost:2', now() + interval '1 hour')", node);
-    jdbc.update("update environment_connection set cluster_node_id = ? where environment_id = ?", node, ENV.value());
+    jdbc.update(
+        "insert into cluster_node(id,internal_url,lease_until) values (?, 'http://localhost:2', now() + interval '1 hour')",
+        node);
+    jdbc.update(
+        "update environment_connection set cluster_node_id = ? where environment_id = ?",
+        node,
+        ENV.value());
     return node;
   }
 

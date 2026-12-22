@@ -19,14 +19,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import fun.fengwk.kkstudio.harness.api.TurnCommand;
-import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
-import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
@@ -42,6 +34,7 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.api.ActiveExecution;
+import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
@@ -50,6 +43,7 @@ import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
@@ -69,6 +63,7 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ShellJobProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
+import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
@@ -81,8 +76,13 @@ import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 import fun.fengwk.kkstudio.platform.orchestration.AgentSnapshotResolver;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -313,8 +313,12 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
   @Test
   void parentStopAlsoCancelsShellInItsSubagent() {
     start("ASYNC_TASK|%s|BG_SHELL|nested", true);
-    awaitTrue(() -> !store.readSnapshot(tx -> tx.joins().loadIncompleteChildren(parentId)).isEmpty(), "child is delegated");
-    UUID child = store.readSnapshot(tx -> tx.joins().loadIncompleteChildren(parentId).getFirst().childThreadId());
+    awaitTrue(
+        () -> !store.readSnapshot(tx -> tx.joins().loadIncompleteChildren(parentId)).isEmpty(),
+        "child is delegated");
+    UUID child =
+        store.readSnapshot(
+            tx -> tx.joins().loadIncompleteChildren(parentId).getFirst().childThreadId());
     UUID id = onlyJob();
     awaitTrue(
         () -> runtime.getThreadSnapshot(parentId).runtimeStatus() == ThreadRuntimeStatus.WAITING,
@@ -421,35 +425,94 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
     awaitIdleWith(2);
     runtime.cancelJob(parentId, first.toString(), identity.actorId(), UUID.randomUUID());
     assertEquals(1, receipts().stream().filter(r -> r.jobId().equals(first.toString())).count());
-    var response = HttpClient.newHttpClient().send(adminRequest(URI.create("http://localhost:" + port + "/api/harness/threads/" + parentId + "/jobs/" + first + "/cancel"))
-        .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString("{\"turnId\":\"" + UUID.randomUUID() + "\"}")).build(), HttpResponse.BodyHandlers.ofString());
+    var response =
+        HttpClient.newHttpClient()
+            .send(
+                adminRequest(
+                        URI.create(
+                            "http://localhost:"
+                                + port
+                                + "/api/harness/threads/"
+                                + parentId
+                                + "/jobs/"
+                                + first
+                                + "/cancel"))
+                    .header("Content-Type", "application/json")
+                    .POST(
+                        HttpRequest.BodyPublishers.ofString(
+                            "{\"turnId\":\"" + UUID.randomUUID() + "\"}"))
+                    .build(),
+                HttpResponse.BodyHandlers.ofString());
     assertEquals(204, response.statusCode(), response.body());
-
   }
 
   @Test
   void automaticCompactionRetainsTheLiveShellInventory() {
-    start("BG_SHELL|long-running", true); awaitWaiting(); UUID id = onlyJob();
+    start("BG_SHELL|long-running", true);
+    awaitWaiting();
+    UUID id = onlyJob();
     var identity = TurnControlCommands.identity(runtime, parentId);
     CompactionTestSettings.setKeepRecent(systemSettings);
     for (int index = 0; index < 2; index++) {
       int before = echoGateway.calls();
-      runtime.submitTurn(new TurnCommand.Append(parentId, identity.actorId(), UUID.randomUUID(), identity.turnId(),
-          AgentMessage.user(("history-" + index + " ").repeat(1600))), AcceptancePreflight.IDENTITY);
-      awaitTrue(() -> echoGateway.calls() > before && runtime.getThreadSnapshot(parentId).runtimeStatus() == ThreadRuntimeStatus.WAITING, "history is committed");
+      runtime.submitTurn(
+          new TurnCommand.Append(
+              parentId,
+              identity.actorId(),
+              UUID.randomUUID(),
+              identity.turnId(),
+              AgentMessage.user(("history-" + index + " ").repeat(1600))),
+          AcceptancePreflight.IDENTITY);
+      awaitTrue(
+          () ->
+              echoGateway.calls() > before
+                  && runtime.getThreadSnapshot(parentId).runtimeStatus()
+                      == ThreadRuntimeStatus.WAITING,
+          "history is committed");
     }
     echoGateway.contextLimitOnce("compact shell");
-    runtime.submitTurn(new TurnCommand.Append(parentId, identity.actorId(), UUID.randomUUID(), identity.turnId(), AgentMessage.user("compact shell")), AcceptancePreflight.IDENTITY);
-    awaitTrue(() -> echoGateway.contexts().stream().anyMatch(text -> text.contains("Running background tasks at compaction commit") && text.contains(id.toString()) && text.contains("deadlineAt") && text.contains("long-running"))
-        && runtime.getThreadSnapshot(parentId).runtimeStatus() == ThreadRuntimeStatus.WAITING, "next model request keeps shell identity after compaction");
-    assertEquals(1, transport.launches()); transport.exit(id, 0, "finished after compaction"); awaitIdleWith(1);
+    runtime.submitTurn(
+        new TurnCommand.Append(
+            parentId,
+            identity.actorId(),
+            UUID.randomUUID(),
+            identity.turnId(),
+            AgentMessage.user("compact shell")),
+        AcceptancePreflight.IDENTITY);
+    awaitTrue(
+        () ->
+            echoGateway.contexts().stream()
+                    .anyMatch(
+                        text ->
+                            text.contains("Running background tasks at compaction commit")
+                                && text.contains(id.toString())
+                                && text.contains("deadlineAt")
+                                && text.contains("long-running"))
+                && runtime.getThreadSnapshot(parentId).runtimeStatus()
+                    == ThreadRuntimeStatus.WAITING,
+        "next model request keeps shell identity after compaction");
+    assertEquals(1, transport.launches());
+    transport.exit(id, 0, "finished after compaction");
+    awaitIdleWith(1);
   }
 
   @Test
   void liveShellPreventsSessionDeletion() {
-    start("BG_SHELL|busy", true); awaitWaiting(); onlyJob();
+    start("BG_SHELL|busy", true);
+    awaitWaiting();
+    onlyJob();
     UUID session = runtime.getThreadSnapshot(parentId).thread().sessionId();
-    assertThrows(DomainException.class, () -> runtime.deleteSessions(List.of(session), ids -> { throw new AssertionError("must not delete relations"); }, ids -> { throw new AssertionError("must not release refs"); }));
+    assertThrows(
+        DomainException.class,
+        () ->
+            runtime.deleteSessions(
+                List.of(session),
+                ids -> {
+                  throw new AssertionError("must not delete relations");
+                },
+                ids -> {
+                  throw new AssertionError("must not release refs");
+                }));
   }
 
   private void start(String prompt, boolean yolo) {

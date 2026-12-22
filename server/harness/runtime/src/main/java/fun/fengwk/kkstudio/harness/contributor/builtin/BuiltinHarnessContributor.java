@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.contributor.builtin;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
+import fun.fengwk.kkstudio.harness.api.job.JobOperations;
 import fun.fengwk.kkstudio.harness.contributor.api.ContributorDescriptor;
 import fun.fengwk.kkstudio.harness.contributor.api.ContributorId;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
@@ -23,6 +24,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * 第一方内置功能包 Contributor。
@@ -47,8 +49,11 @@ public final class BuiltinHarnessContributor implements HarnessContributor {
 
   private final List<Tool> fileTools;
   private final Tool taskTool;
+  private final Supplier<? extends JobOperations> runtime;
 
-  public BuiltinHarnessContributor(List<Tool> fileTools, Tool taskTool) {
+  public BuiltinHarnessContributor(
+      List<Tool> fileTools, Tool taskTool, Supplier<? extends JobOperations> runtime) {
+    this.runtime = runtime;
     this.fileTools = List.copyOf(Objects.requireNonNull(fileTools, "fileTools"));
     this.taskTool = Objects.requireNonNull(taskTool, "taskTool");
     if (this.fileTools.size() != FILE_TOOL_NAMES.size()) {
@@ -118,6 +123,11 @@ public final class BuiltinHarnessContributor implements HarnessContributor {
 
     // The task tool is exposed only when selected in the Agent configuration.
     registrar.registerTool("runtime.task", taskTool, ToolVisibility.SELECTABLE, 0);
+
+    registrar.registerTool(
+        "runtime.job-list", new JobTool(false, runtime), ToolVisibility.INTERNAL, 0);
+    registrar.registerTool(
+        "runtime.job-cancel", new JobTool(true, runtime), ToolVisibility.INTERNAL, 0);
 
     // 人工输入工具：Runtime 在 dispatch 前按 provenance 把内置 ask_user 冻结为 WAITING_INPUT。
     registrar.registerTool("ask-user", new AskUserTool(), ToolVisibility.SELECTABLE, 0);

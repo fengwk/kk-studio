@@ -57,6 +57,12 @@ public final class EchoModelGateway extends SingleModelGateway {
     return started.contains(prompt);
   }
 
+  private final List<String> systemInstructions = new CopyOnWriteArrayList<>();
+
+  public List<String> systemInstructions() {
+    return List.copyOf(systemInstructions);
+  }
+
   private final List<String> contexts = new CopyOnWriteArrayList<>();
   private final Set<String> contextLimits = ConcurrentHashMap.newKeySet();
 
@@ -87,6 +93,7 @@ public final class EchoModelGateway extends SingleModelGateway {
     Objects.requireNonNull(execution, "execution");
     ProviderRequest request = execution.request();
     contexts.add(request.messages().toString());
+    systemInstructions.add(request.systemInstruction());
     inputs.add(
         lastUserText(request)
             + " [lastRole="

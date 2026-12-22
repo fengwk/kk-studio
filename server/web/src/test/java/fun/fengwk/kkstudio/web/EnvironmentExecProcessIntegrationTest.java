@@ -207,7 +207,11 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       UUID timeout = startShellJob(seed, environment.id(), "sleep 30", 1);
       awaitReceipt(timeout, JobStatus.TIMED_OUT);
       Path childFile = workdir.resolve("child.pid");
-      Seed stoppedSeed = seedRunningShell(environment.id().value(), chatSpaces.create(ADMIN_ID, "stopped-shell").id(), workdir.toString());
+      Seed stoppedSeed =
+          seedRunningShell(
+              environment.id().value(),
+              chatSpaces.create(ADMIN_ID, "stopped-shell").id(),
+              workdir.toString());
       UUID cancelled =
           startShellJob(stoppedSeed, environment.id(), "sleep 45 & echo $! > child.pid; wait", 30);
       awaitMarker(childFile);

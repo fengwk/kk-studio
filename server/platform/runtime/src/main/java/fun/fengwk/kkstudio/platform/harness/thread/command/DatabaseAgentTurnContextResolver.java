@@ -312,6 +312,10 @@ public final class DatabaseAgentTurnContextResolver {
         throw rejection("duplicate agent tool name: " + toolName);
       }
     }
+    if (toolNames.contains("task") || toolNames.contains("shell")) {
+      toolNames.add("job_list");
+      toolNames.add("job_cancel");
+    }
     return List.copyOf(toolNames);
   }
 

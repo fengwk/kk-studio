@@ -55,7 +55,12 @@ class BuiltinHarnessContributorTest {
   @Test
   void contributorDescriptorMatchesSpecification() {
     BuiltinHarnessContributor contributor =
-        new BuiltinHarnessContributor(stubFileTools(), stubTool("task", ToolRequirements.none()));
+        new BuiltinHarnessContributor(
+            stubFileTools(),
+            stubTool("task", ToolRequirements.none()),
+            () -> {
+              throw new UnsupportedOperationException("job execution not used in this fixture");
+            });
     ContributorDescriptor descriptor = contributor.descriptor();
 
     assertEquals(new ContributorId("builtin"), descriptor.id());
@@ -68,9 +73,22 @@ class BuiltinHarnessContributorTest {
   void nullConstructorArgumentsAreRejected() {
     assertThrows(
         NullPointerException.class,
-        () -> new BuiltinHarnessContributor(null, stubTool("task", ToolRequirements.none())));
+        () ->
+            new BuiltinHarnessContributor(
+                null,
+                stubTool("task", ToolRequirements.none()),
+                () -> {
+                  throw new UnsupportedOperationException("job execution not used in this fixture");
+                }));
     assertThrows(
-        NullPointerException.class, () -> new BuiltinHarnessContributor(stubFileTools(), null));
+        NullPointerException.class,
+        () ->
+            new BuiltinHarnessContributor(
+                stubFileTools(),
+                null,
+                () -> {
+                  throw new UnsupportedOperationException("job execution not used in this fixture");
+                }));
   }
 
   @Test
@@ -87,7 +105,11 @@ class BuiltinHarnessContributorTest {
         IllegalArgumentException.class,
         () ->
             new BuiltinHarnessContributor(
-                wrongFileTools, stubTool("task", ToolRequirements.none())));
+                wrongFileTools,
+                stubTool("task", ToolRequirements.none()),
+                () -> {
+                  throw new UnsupportedOperationException("job execution not used in this fixture");
+                }));
 
     // 文件工具数量不足同样被拒绝
     assertThrows(
@@ -95,28 +117,47 @@ class BuiltinHarnessContributorTest {
         () ->
             new BuiltinHarnessContributor(
                 List.of(stubTool("read", ToolRequirements.routed())),
-                stubTool("task", ToolRequirements.none())));
+                stubTool("task", ToolRequirements.none()),
+                () -> {
+                  throw new UnsupportedOperationException("job execution not used in this fixture");
+                }));
 
     // 传错 taskTool 名字
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new BuiltinHarnessContributor(
-                stubFileTools(), stubTool("other", ToolRequirements.none())));
+                stubFileTools(),
+                stubTool("other", ToolRequirements.none()),
+                () -> {
+                  throw new UnsupportedOperationException("job execution not used in this fixture");
+                }));
 
     // taskTool descriptor 为 null
     Tool nullDescTask = mock(Tool.class);
     when(nullDescTask.descriptor()).thenReturn(null);
     assertThrows(
         IllegalArgumentException.class,
-        () -> new BuiltinHarnessContributor(stubFileTools(), nullDescTask));
+        () ->
+            new BuiltinHarnessContributor(
+                stubFileTools(),
+                nullDescTask,
+                () -> {
+                  throw new UnsupportedOperationException("job execution not used in this fixture");
+                }));
   }
 
   @Test
   void catalogFreezesExactInventoryOf12ToolsAndAssociatedCapabilities() {
     List<Tool> fileTools = stubFileTools();
     Tool task = stubTool("task", ToolRequirements.none());
-    BuiltinHarnessContributor contributor = new BuiltinHarnessContributor(fileTools, task);
+    BuiltinHarnessContributor contributor =
+        new BuiltinHarnessContributor(
+            fileTools,
+            task,
+            () -> {
+              throw new UnsupportedOperationException("job execution not used in this fixture");
+            });
 
     HarnessCatalog catalog = HarnessCatalog.from(List.of(contributor));
 
@@ -124,7 +165,7 @@ class BuiltinHarnessContributorTest {
 
     // Tools inventory: exactly 12 tools（含 1 个人工输入工具与 1 个上下文整理工具）
     List<ToolContribution> tools = catalog.tools();
-    assertEquals(12, tools.size(), "exact total 12 tools expected");
+    assertEquals(14, tools.size(), "exact total 14 tools expected");
 
     // Selectable tools: 5 file + 4 environment + task + ask_user; compact remains internal.
     List<ToolContribution> selectables = catalog.selectableTools();
@@ -223,7 +264,13 @@ class BuiltinHarnessContributorTest {
   void builtinToolsAreExactlyTheFiveFileToolsPlusFourHostCapabilities() {
     List<Tool> fileTools = stubFileTools();
     Tool task = stubTool("task", ToolRequirements.none());
-    BuiltinHarnessContributor contributor = new BuiltinHarnessContributor(fileTools, task);
+    BuiltinHarnessContributor contributor =
+        new BuiltinHarnessContributor(
+            fileTools,
+            task,
+            () -> {
+              throw new UnsupportedOperationException("job execution not used in this fixture");
+            });
 
     HarnessCatalog catalog = HarnessCatalog.from(List.of(contributor));
 
@@ -424,7 +471,12 @@ class BuiltinHarnessContributorTest {
         HarnessCatalog.from(
             List.of(
                 new BuiltinHarnessContributor(
-                    stubFileTools(), stubTool("task", ToolRequirements.none()))));
+                    stubFileTools(),
+                    stubTool("task", ToolRequirements.none()),
+                    () -> {
+                      throw new UnsupportedOperationException(
+                          "job execution not used in this fixture");
+                    })));
 
     String description =
         catalog.findTool("shell").orElseThrow().definition().descriptor().description();

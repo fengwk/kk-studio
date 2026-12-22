@@ -279,7 +279,12 @@ class AgentConfigValidatorTest {
       when(dummyTask.descriptor()).thenReturn(hostDescriptor("task"));
       when(dummyTask.requirements()).thenReturn(ToolRequirements.none());
       contributors.add(
-          new BuiltinHarnessContributor(BuiltinFileToolsTestSupport.fileTools(), dummyTask));
+          new BuiltinHarnessContributor(
+              BuiltinFileToolsTestSupport.fileTools(),
+              dummyTask,
+              () -> {
+                throw new UnsupportedOperationException("job execution not used in this fixture");
+              }));
 
       if (!tools.isEmpty()) {
         contributors.add(
