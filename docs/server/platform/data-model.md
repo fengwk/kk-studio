@@ -425,7 +425,7 @@ block-beta
 | `session_id` | `uuid` | `NOT NULL`，FK `harness_session` | 所属 Session |
 | `parent_entry_id` | `uuid` | 可空，同会话复合 FK | 父 Entry；ROOT 为 null，其余必须非 null 且不能指向自身 |
 | `kind` | `varchar(32)` | `NOT NULL` | Entry 类型（ROOT/SYSTEM/TURN_START/MESSAGE/MODEL_ATTEMPT_FAILURE/NATIVE_COMPACTION/CUSTOM_MESSAGE/ASSISTANT_ERROR/ASSISTANT_ABORTED/COMPACTION/TURN_END/NOTIFICATION/SETTINGS/FORK） |
-| `payload` | `jsonb` | `NOT NULL` | 按 kind 编码的不可变 JSON object；TURN_START 保存或引用冻结接受快照，MESSAGE 可携带 injectedContext 与 NativeToolCall |
+| `payload` | `jsonb` | `NOT NULL` | NOTIFICATION 的 JOB_RESULT 必须含 job 对象，TASK_BUDGET 不含 job；按 kind 编码的不可变 JSON object；TURN_START 保存或引用冻结接受快照，MESSAGE 可携带 injectedContext 与 NativeToolCall |
 | `path_turn_count` | `integer` | `NOT NULL` | 物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 INPUT 与 CONTINUATION 回合起始数，供有界成本读取 |
 | `path_tool_call_count` | `integer` | `NOT NULL` | 物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 ASSISTANT 消息工具调用数，供有界成本读取 |
 | `sequence` | `bigint` | 生成列（自增标识） | 数据库分配的追加序号：同一 Session 内严格递增且父先于子，只用于创建序读取与 keyset 分页 |

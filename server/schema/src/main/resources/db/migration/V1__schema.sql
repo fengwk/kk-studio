@@ -425,6 +425,13 @@ create table harness_entry (
     -- 语句末检查：同一集合删除中移除引用双方
     constraint fk_harness_entry_parent foreign key (session_id, parent_entry_id)
         references harness_entry (session_id, id) on delete no action,
+    constraint ck_harness_entry_notification_job check (
+        kind <> 'NOTIFICATION' or coalesce(
+            (payload ->> 'kind' = 'JOB_RESULT' and jsonb_typeof(payload -> 'job') = 'object')
+            or (payload ->> 'kind' = 'TASK_BUDGET' and (not (payload ? 'job') or payload -> 'job' = 'null'::jsonb)),
+            false
+        )
+    ),
     constraint ck_harness_entry_kind check (
         kind in (
             'ROOT',
@@ -485,7 +492,7 @@ comment on column harness_entry.id is 'Entry 的全局唯一 UUID';
 comment on column harness_entry.session_id is '所属 Session';
 comment on column harness_entry.parent_entry_id is '父 Entry；ROOT 为 null，其余必须非 null 且不能指向自身';
 comment on column harness_entry.kind is 'Entry 类型（ROOT/SYSTEM/TURN_START/MESSAGE/MODEL_ATTEMPT_FAILURE/NATIVE_COMPACTION/CUSTOM_MESSAGE/ASSISTANT_ERROR/ASSISTANT_ABORTED/COMPACTION/TURN_END/NOTIFICATION/SETTINGS/FORK）';
-comment on column harness_entry.payload is '按 kind 编码的不可变 JSON object；TURN_START 保存或引用冻结接受快照，MESSAGE 可携带 injectedContext 与 NativeToolCall';
+comment on column harness_entry.payload is 'NOTIFICATION 的 JOB_RESULT 必须含 job 对象，TASK_BUDGET 不含 job；按 kind 编码的不可变 JSON object；TURN_START 保存或引用冻结接受快照，MESSAGE 可携带 injectedContext 与 NativeToolCall';
 comment on column harness_entry.path_turn_count is '物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 INPUT 与 CONTINUATION 回合起始数，供有界成本读取';
 comment on column harness_entry.path_tool_call_count is '物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 ASSISTANT 消息工具调用数，供有界成本读取';
 comment on column harness_entry.sequence is '数据库分配的追加序号：同一 Session 内严格递增且父先于子，只用于创建序读取与 keyset 分页';
@@ -630,6 +637,13 @@ create table harness_thread_command (
     constraint fk_harness_thread_command_applied foreign key (applied_entry_id)
         references harness_entry (id) on delete restrict,
     constraint uk_harness_thread_command_idempotency unique (thread_id, idempotency_key),
+    constraint ck_harness_thread_command_notification_job check (
+        kind <> 'NOTIFICATION' or coalesce(
+            (payload ->> 'kind' = 'JOB_RESULT' and jsonb_typeof(payload -> 'job') = 'object')
+            or (payload ->> 'kind' = 'TASK_BUDGET' and (not (payload ? 'job') or payload -> 'job' = 'null'::jsonb)),
+            false
+        )
+    ),
     constraint ck_harness_thread_command_kind check (
         kind in (
             'USER_MESSAGE',

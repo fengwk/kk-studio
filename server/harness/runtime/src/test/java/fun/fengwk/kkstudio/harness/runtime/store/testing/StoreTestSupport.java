@@ -498,7 +498,7 @@ public final class StoreTestSupport {
       String text) {
     NotificationCommandPayload payload =
         new NotificationCommandPayload(
-            notificationId, kind, sourceThreadId, AgentMessage.user(text));
+            notificationId, kind, sourceThreadId, AgentMessage.user(text), null, null);
     return new ThreadCommand(
         threadId,
         sequence,
@@ -525,7 +525,8 @@ public final class StoreTestSupport {
         id,
         sessionId,
         parentId,
-        new NotificationPayload(notificationId, kind, sourceThreadId, AgentMessage.user(text)),
+        new NotificationPayload(
+            notificationId, kind, sourceThreadId, AgentMessage.user(text), null),
         createdAt);
   }
 

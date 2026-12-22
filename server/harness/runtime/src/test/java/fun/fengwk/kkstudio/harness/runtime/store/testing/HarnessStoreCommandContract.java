@@ -1093,10 +1093,10 @@ public abstract class HarnessStoreCommandContract {
     UUID notificationId = TestIds.id(41);
     UUID sourceThreadId = TestIds.id(42);
     insertNotificationCommand(
-        notificationId, NotificationKind.SUBAGENT_RESULT, sourceThreadId, "delegated result", 1);
+        notificationId, NotificationKind.JOB_RESULT, sourceThreadId, "delegated result", 1);
     UUID matchingEntryId =
         insertNotificationEntry(
-            notificationId, NotificationKind.SUBAGENT_RESULT, sourceThreadId, "delegated result");
+            notificationId, NotificationKind.JOB_RESULT, sourceThreadId, "delegated result");
     // 正向：四字段一致的 NOTIFICATION Entry 可被应用。
     inTransaction(
         store,
@@ -1117,7 +1117,7 @@ public abstract class HarnessStoreCommandContract {
 
     // 负向：kind 不一致的 NOTIFICATION Entry 被拒绝。
     insertNotificationCommand(
-        notificationId, NotificationKind.SUBAGENT_RESULT, sourceThreadId, "delegated result", 2);
+        notificationId, NotificationKind.JOB_RESULT, sourceThreadId, "delegated result", 2);
     UUID mismatchedEntryId =
         insertNotificationEntry(
             notificationId, NotificationKind.TASK_BUDGET, sourceThreadId, "delegated result");
@@ -1134,7 +1134,7 @@ public abstract class HarnessStoreCommandContract {
 
     // 负向：NOTIFICATION 命令不得引用非 NOTIFICATION Entry（TURN_START）。
     insertNotificationCommand(
-        notificationId, NotificationKind.SUBAGENT_RESULT, sourceThreadId, "delegated result", 3);
+        notificationId, NotificationKind.JOB_RESULT, sourceThreadId, "delegated result", 3);
     UUID turnStartEntryId =
         store.transaction(
             tx -> {
@@ -1184,14 +1184,14 @@ public abstract class HarnessStoreCommandContract {
     // 测试意图：未接纳通知判据只看给定 sequence 之后已应用的 NOTIFICATION；QUEUED/CANCELLED 通知、已应用的其它命令与其它 Thread 都不算。
     UUID sourceThreadId = TestIds.id(42);
     insertNotificationCommand(
-        TestIds.id(41), NotificationKind.SUBAGENT_RESULT, sourceThreadId, "applied", 1);
+        TestIds.id(41), NotificationKind.JOB_RESULT, sourceThreadId, "applied", 1);
     UUID appliedEntryId =
         insertNotificationEntry(
-            TestIds.id(41), NotificationKind.SUBAGENT_RESULT, sourceThreadId, "applied");
+            TestIds.id(41), NotificationKind.JOB_RESULT, sourceThreadId, "applied");
     insertNotificationCommand(
-        TestIds.id(43), NotificationKind.SUBAGENT_RESULT, sourceThreadId, "queued", 2);
+        TestIds.id(43), NotificationKind.JOB_RESULT, sourceThreadId, "queued", 2);
     insertNotificationCommand(
-        TestIds.id(44), NotificationKind.SUBAGENT_RESULT, sourceThreadId, "cancelled", 3);
+        TestIds.id(44), NotificationKind.JOB_RESULT, sourceThreadId, "cancelled", 3);
     inTransaction(
         store,
         tx -> {

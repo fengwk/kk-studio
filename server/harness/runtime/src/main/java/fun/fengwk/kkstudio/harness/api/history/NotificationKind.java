@@ -7,7 +7,7 @@ package fun.fengwk.kkstudio.harness.api.history;
  */
 public enum NotificationKind {
   /** 子 Thread 委派执行结果（subagent completion）。 */
-  SUBAGENT_RESULT,
+  JOB_RESULT,
   /** 委派任务短期 turn 预算提醒。 */
   TASK_BUDGET
 }

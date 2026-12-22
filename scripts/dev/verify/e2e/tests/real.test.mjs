@@ -818,9 +818,9 @@ test('assertAssistantUsage 接受各协议未报告或已知的 providerTotalTok
   )
 })
 
-test('task 完成结果只认 NOTIFICATION(kind=SUBAGENT_RESULT) 的 sourceThreadId/notificationId，拒绝 CUSTOM_MESSAGE、用户伪 XML 与 TASK_BUDGET', () => {
+test('task 完成结果只认 NOTIFICATION(kind=JOB_RESULT) 的 sourceThreadId/notificationId，拒绝 CUSTOM_MESSAGE、用户伪 XML 与 TASK_BUDGET', () => {
   // 测试意图：完成结果由 Runtime 在子 Thread 到达首个终态边界结算 join 后作为 NOTIFICATION 交付，
-  // 身份是持久字段 kind=SUBAGENT_RESULT + sourceThreadId + notificationId，不靠正文里的
+  // 身份是持久字段 kind=JOB_RESULT + sourceThreadId + notificationId，不靠正文里的
   // <subagent_result> XML。普通 CUSTOM_MESSAGE、用户自己贴的 <system-reminder>/<subagent_result>
   // 以及同属 NOTIFICATION 的 TASK_BUDGET 提醒都必须被拒绝，否则父 Thread 会把历史回显、用户文本
   // 或预算提醒误当成新的委派结果。
@@ -830,7 +830,7 @@ test('task 完成结果只认 NOTIFICATION(kind=SUBAGENT_RESULT) 的 sourceThrea
   const otherNotificationId = '55555555-5555-4555-8555-555555555555'
   const envelope = '<subagent_result thread_id="t1" agent="c" state="completed"><task></task><result>M</result></subagent_result>'
   const notification = ({
-    kind = 'SUBAGENT_RESULT',
+    kind = 'JOB_RESULT',
     sourceThreadId = childThreadId,
     id = notificationId,
     text = envelope,

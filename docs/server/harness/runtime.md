@@ -123,3 +123,7 @@ Builtin 摘要压缩让后续模型请求读取摘要和保留段，原历史仍
 ---
 
 上级：[Harness](README.md) · [Server](../README.md) · [系统设计](../../system-design.md)
+
+### 任务结果通知
+
+`JOB_RESULT` 通知和命令都携带非空 `JobReceipt`；`TASK_BUDGET` 不携带回执。回执中的 `report`、`error` 各限制为 16 KiB UTF-8。子任务报告超过上限时保留首部并附截断标记，模型可见文本仍使用完整的任务通知消息。
