@@ -433,14 +433,14 @@ public final class ControlProtocolValidator {
     requireNoUnknown(control, "localTurnControl");
     if (control.getActionCase() == LocalTurnControl.ActionCase.LIST_MODELS) {
       if (!control.getRunId().isEmpty()) {
-        throw new ControlProtocolException("localTurnControl.listModels must not declare turnId");
+        throw new ControlProtocolException("localTurnControl.listModels must not declare runId");
       }
     } else if (control.getActionCase() == LocalTurnControl.ActionCase.INVENTORY) {
       if (!control.getRunId().isEmpty()) {
-        throw new ControlProtocolException("localTurnControl.inventory must not declare turnId");
+        throw new ControlProtocolException("localTurnControl.inventory must not declare runId");
       }
     } else {
-      requireText(true, control.getRunId(), "localTurnControl.turnId", 128, true);
+      requireText(true, control.getRunId(), "localTurnControl.runId", 128, true);
     }
     requireText(true, control.getRequestId(), "localTurnControl.requestId", 128, true);
     switch (control.getActionCase()) {
@@ -603,10 +603,10 @@ public final class ControlProtocolValidator {
     if (result.hasModels() || result.hasInventory()) {
       if (!result.getRunId().isEmpty()) {
         throw new ControlProtocolException(
-            "localTurnResult must not declare turnId for query result");
+            "localTurnResult must not declare runId for query result");
       }
     } else if (!result.getRunId().isEmpty() || result.getErrorCode().isEmpty()) {
-      requireText(true, result.getRunId(), "localTurnResult.turnId", 128, true);
+      requireText(true, result.getRunId(), "localTurnResult.runId", 128, true);
     }
     requireText(true, result.getRequestId(), "localTurnResult.requestId", 128, true);
     if (result.getState() == LocalTurnState.UNRECOGNIZED

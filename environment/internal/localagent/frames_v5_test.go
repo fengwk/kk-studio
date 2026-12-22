@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestV5FramesPreserveFields(t *testing.T) {
@@ -177,5 +178,27 @@ func TestV5SteerRequestAndStopJobCommands(t *testing.T) {
 			cancel()
 			<-done
 		})
+	}
+}
+
+func TestV5TerminalFactBoundsMessage(t *testing.T) {
+	raw := fmt.Sprintf(`{"type":"ended","streamEpoch":"epoch","seq":9,"outcome":{"kind":"failed","code":"failure","message":%q}}`, strings.Repeat("界", 100000))
+	e := Event{Type: "ended", StreamEpoch: "epoch", Seq: 9, Raw: json.RawMessage(raw)}
+	fact := terminalFact(e)
+	var decoded struct {
+		Type    string `json:"type"`
+		Outcome struct {
+			Message string `json:"message"`
+		} `json:"outcome"`
+	}
+	if err := json.Unmarshal([]byte(fact.EventJson), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Type != "ended" || len(decoded.Outcome.Message) > 4096 || !utf8.ValidString(decoded.Outcome.Message) {
+		t.Fatal("unbounded terminal fact")
+	}
+	body, err := json.Marshal(e)
+	if err != nil || string(body) != raw {
+		t.Fatal("original terminal body changed")
 	}
 }

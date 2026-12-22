@@ -266,7 +266,8 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
       awaitConfirmedExit(secondTurn);
       var resumed = localClients.plans.get(secondTurn.toString());
       assertEquals(NATIVE_SESSION_ID, resumed.getNativeSessionId());
-      assertEquals("", resumed.getFreshSessionPrefix());
+      assertTrue(resumed.getFreshSessionPrefix().contains("chat_space: Turn preparation fixture"));
+      assertTrue(resumed.getFreshSessionPrefix().contains("new session opening"));
       assertEquals(
           NATIVE_SESSION_ID,
           jdbc.queryForObject(

@@ -1266,7 +1266,7 @@ export interface EnvironmentLocalRuntimeDTO {
   installed: boolean
   supported: boolean
   nativeAgent: boolean
-  permissionMode: string
+  permissionMode?: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRuntimeConfigurationDTO */

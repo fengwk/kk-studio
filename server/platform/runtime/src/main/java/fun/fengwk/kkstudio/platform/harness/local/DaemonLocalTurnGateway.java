@@ -169,9 +169,9 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
   }
 
   private static LocalTurnControl control(
-      UUID turnId, String requestId, UUID executionId, Control action) {
+      UUID runId, String requestId, UUID executionId, Control action) {
     LocalTurnControl.Builder builder =
-        LocalTurnControl.newBuilder().setRunId(turnId.toString()).setRequestId(requestId);
+        LocalTurnControl.newBuilder().setRunId(runId.toString()).setRequestId(requestId);
     if (action instanceof Attach attach) {
       builder.setAttach(
           LocalTurnAttach.newBuilder()
@@ -288,9 +288,9 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
     }
 
     @Override
-    public Snapshot exchange(UUID turnId, String requestId, UUID executionId, Control action)
+    public Snapshot exchange(UUID runId, String requestId, UUID executionId, Control action)
         throws IOException, InterruptedException {
-      LocalTurnControl request = control(turnId, requestId, executionId, action);
+      LocalTurnControl request = control(runId, requestId, executionId, action);
       if (request == null) {
         return rejectedPlan();
       }
@@ -315,7 +315,7 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
       } catch (TimeoutException timeout) {
         throw new IOException("Local turn control timed out", timeout);
       }
-      if (!turnId.toString().equals(result.getRunId())
+      if (!runId.toString().equals(result.getRunId())
           || !requestId.equals(result.getRequestId())
           || !executionId.toString().equals(result.getExecutionId())) {
         throw new IOException("Daemon returned a Local turn result with different identities");
@@ -324,28 +324,28 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
     }
 
     @Override
-    public Stream subscribe(UUID turnId, UUID executionId, String epoch, long cursor)
+    public Stream subscribe(UUID runId, UUID executionId, String epoch, long cursor)
         throws IOException {
       AgentTurnOpen open =
           AgentTurnOpen.newBuilder()
-              .setRunId(turnId.toString())
+              .setRunId(runId.toString())
               .setExecutionId(executionId.toString())
               .setStreamEpoch(epoch)
               .setCommittedCursor(cursor)
               .build();
       AgentTurnSubscription subscription = client.subscribe(open);
-      return new DaemonStream(subscription, turnId, epoch);
+      return new DaemonStream(subscription, runId, epoch);
     }
   }
 
   private static final class DaemonStream implements Stream {
     private final AgentTurnSubscription subscription;
-    private final UUID turnId;
+    private final UUID runId;
     private final String epoch;
 
-    private DaemonStream(AgentTurnSubscription subscription, UUID turnId, String epoch) {
+    private DaemonStream(AgentTurnSubscription subscription, UUID runId, String epoch) {
       this.subscription = subscription;
-      this.turnId = turnId;
+      this.runId = runId;
       this.epoch = epoch;
     }
 
@@ -358,7 +358,7 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
       } catch (IllegalArgumentException invalid) {
         throw new IOException("Daemon returned an invalid Local turn event", invalid);
       }
-      if (!turnId.equals(mapped.turnId()) || !epoch.equals(mapped.epoch())) {
+      if (!runId.equals(mapped.turnId()) || !epoch.equals(mapped.epoch())) {
         throw new IOException("Daemon returned a Local turn event with different identities");
       }
       return mapped;

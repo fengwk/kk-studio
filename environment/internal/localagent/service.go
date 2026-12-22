@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 	"github.com/fengwk/kk-studio/environment/internal/localjournal"
@@ -561,7 +562,7 @@ func (s *Service) observe(id string, r *localjournal.Record, e Event) {
 		if isTerminal {
 			r.State, r.Question = logicalEnd, ""
 			// Keep the terminal outcome independently of replayable stream bodies.
-			r.Terminal = &p.LocalTurnTerminal{EventJson: string(body)}
+			r.Terminal = terminalFact(e)
 			event.Body = &p.AgentTurnEvent_Terminal{Terminal: &p.LocalTurnTerminal{EventJson: string(body)}}
 		} else {
 			event.Body = &p.AgentTurnEvent_RuntimeEventJson{RuntimeEventJson: string(body)}
@@ -1006,4 +1007,37 @@ func classifyControlResult(result ControlResult, err error) (controlDisposition,
 		}
 	}
 	return controlUnknown, "DELIVERY_UNKNOWN"
+}
+
+func terminalFact(e Event) *p.LocalTurnTerminal {
+	var outcome struct {
+		Kind    string `json:"kind"`
+		Code    string `json:"code,omitempty"`
+		Message string `json:"message,omitempty"`
+	}
+	var fields struct {
+		Outcome json.RawMessage `json:"outcome"`
+	}
+	body, _ := json.Marshal(e)
+	_ = json.Unmarshal(body, &fields)
+	_ = json.Unmarshal(fields.Outcome, &outcome)
+	if len(outcome.Message) > 4096 {
+		outcome.Message = outcome.Message[:4096]
+		for !utf8.ValidString(outcome.Message) {
+			outcome.Message = outcome.Message[:len(outcome.Message)-1]
+		}
+	}
+	if len(outcome.Code) > 256 {
+		outcome.Code = outcome.Code[:256]
+		for !utf8.ValidString(outcome.Code) {
+			outcome.Code = outcome.Code[:len(outcome.Code)-1]
+		}
+	}
+	fact, _ := json.Marshal(struct {
+		Type        string `json:"type"`
+		StreamEpoch string `json:"streamEpoch"`
+		Seq         uint64 `json:"seq,omitempty"`
+		Outcome     any    `json:"outcome"`
+	}{"ended", e.StreamEpoch, e.Seq, outcome})
+	return &p.LocalTurnTerminal{EventJson: string(fact)}
 }
