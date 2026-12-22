@@ -1,6 +1,9 @@
 package fun.fengwk.kkstudio.harness.local;
 
+import tools.jackson.databind.JsonNode;
+
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
+import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
@@ -33,6 +36,34 @@ public record LocalStepView(
       String resultText,
       String detailsJson)
       implements Content {}
+
+  public static List<JobView> jobs(LocalStepCheckpoint checkpoint, JsonNode journal) {
+    return from(checkpoint).jobs().stream()
+        .map(
+            job -> {
+              if (!journal.path("jobStops").has(job.jobId())) {
+                return job;
+              }
+              return new JobView(
+                  job.jobId(),
+                  job.kind(),
+                  JobStatus.STOPPING,
+                  job.title(),
+                  job.toolCallId(),
+                  job.agent(),
+                  job.model(),
+                  job.activity(),
+                  job.waitingJobs(),
+                  job.turns(),
+                  job.toolCalls(),
+                  job.childThreadId(),
+                  job.startedAt(),
+                  job.deadlineAt(),
+                  job.endedAt(),
+                  false);
+            })
+        .toList();
+  }
 
   public static LocalStepView from(LocalStepCheckpoint checkpoint) {
     var contents = new ArrayList<Content>();

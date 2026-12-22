@@ -121,6 +121,11 @@ public interface AgentDriver {
       List<ToolInvocation> siblings,
       DriverCommit commit);
 
+  /** Requests cancellation of a Driver-native live Job; null means no matching live Job. */
+  default DriverWorkRequest cancelJob(ThreadState thread, String jobId, DriverCommit commit) {
+    return null;
+  }
+
   /**
    * 停止 Driver 执行；返回已追加 barrier 与需要提交后取消的本地执行身份。
    *

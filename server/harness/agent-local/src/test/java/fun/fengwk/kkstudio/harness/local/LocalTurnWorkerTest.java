@@ -75,6 +75,41 @@ class LocalTurnWorkerTest {
           UUID.fromString("6638d35a-66cd-4ee1-87cc-af6b6a8211bb"));
 
   @Test
+  void sendsPendingNativeJobStopOnceAndReplacementDoesNotResendUnknownDelivery() {
+    var journal = new FakeJournal(launch(true, false, EPOCH, 1, false));
+    journal.jobStop = new LocalTurnWorker.JobStop("native/a", "stable-request");
+    var first = new FakeConnection(ORIGINAL_ROUTE);
+    first.reply(snapshot(State.RUNNING, EPOCH, 1));
+    first.failNextJobStop = true;
+    worker(first, journal).accept(claim());
+    assertEquals(1, first.count(LocalTurnGateway.StopJob.class));
+    assertEquals("stable-request", first.controls.get(1).requestId());
+    var replacement = new FakeConnection(REPLACEMENT_ROUTE);
+    replacement.reply(snapshot(State.RUNNING, EPOCH, 1));
+    worker(replacement, journal).accept(claim());
+    assertEquals(0, replacement.count(LocalTurnGateway.StopJob.class));
+    journal.jobStop = new LocalTurnWorker.JobStop("native/b", "second-request");
+    var delivered = new FakeConnection(REPLACEMENT_ROUTE);
+    delivered.reply(snapshot(State.RUNNING, EPOCH, 1));
+    delivered.reply(
+        new Snapshot(
+            State.RUNNING,
+            History.COMPLETE,
+            EPOCH,
+            0,
+            1,
+            "",
+            "{\"kind\":\"accepted\"}",
+            "",
+            null,
+            false,
+            LocalTurnGateway.NoStart.UNSPECIFIED));
+    worker(delivered, journal).accept(claim());
+    assertTrue(journal.order.contains("job-stop:accepted"));
+    assertEquals(1, delivered.count(LocalTurnGateway.StopJob.class));
+  }
+
+  @Test
   void lostStartReplyIsReconciledByReplacementWorkerUsingOriginalAuthorization() {
     FakeJournal journal = new FakeJournal(launch(false, false, "", 0, false));
     FakeConnection first = new FakeConnection(ORIGINAL_ROUTE);
@@ -370,6 +405,21 @@ class LocalTurnWorkerTest {
     private boolean exitCommitted;
     private int yieldCount;
     private LocalTurnWorker.Steer steer;
+    private LocalTurnWorker.JobStop jobStop;
+
+    @Override
+    public LocalTurnWorker.JobStop reserveJobStop(ClaimedWork claim, Route route) {
+      var stop = jobStop;
+      jobStop = null;
+      return stop;
+    }
+
+    @Override
+    public void recordJobStop(
+        ClaimedWork claim, Route route, LocalTurnWorker.JobStop stop, Snapshot reply) {
+      assertEquals("{\"kind\":\"accepted\"}", reply.receipt());
+      order.add("job-stop:accepted");
+    }
 
     private FakeJournal(LocalTurnWorker.Launch launch) {
       this.launch = launch;
@@ -460,6 +510,7 @@ class LocalTurnWorkerTest {
     private final List<Long> acknowledgements = new ArrayList<>();
     private IOException failNextStart;
     private boolean failNextSteer;
+    private boolean failNextJobStop;
     private boolean failNextAck;
     private int openCount;
     private long openCursor;
@@ -486,6 +537,10 @@ class LocalTurnWorkerTest {
     public Snapshot exchange(UUID turnId, String requestId, UUID executionId, Control control)
         throws IOException {
       controls.add(new Call(requestId, control));
+      if (control instanceof LocalTurnGateway.StopJob && failNextJobStop) {
+        failNextJobStop = false;
+        throw new IOException("lost stop_job reply");
+      }
       if (control instanceof Start && failNextStart != null) {
         IOException failure = failNextStart;
         failNextStart = null;

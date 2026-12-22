@@ -241,13 +241,14 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
       var identity = TurnControlCommands.identity(runtime, parentId);
       assertThrows(
           DomainException.class,
-          () -> runtime.cancelJob(parentId, jobId, UUID.randomUUID(), identity.turnId()));
+          () ->
+              runtime.cancelJob(parentId, jobId.toString(), UUID.randomUUID(), identity.turnId()));
       assertThrows(
           DomainException.class,
-          () -> runtime.cancelJob(parentId, jobId, owner, UUID.randomUUID()));
+          () -> runtime.cancelJob(parentId, jobId.toString(), owner, UUID.randomUUID()));
       assertThrows(
           DomainException.class,
-          () -> runtime.cancelJob(job.childThreadId(), jobId, owner, identity.turnId()));
+          () -> runtime.cancelJob(job.childThreadId(), jobId.toString(), owner, identity.turnId()));
       if (mode.equals("COMPLETED")) {
         echoGateway.release(heldPrompt);
         awaitTrue(() -> joinOf(jobId).matched(), "completion wins");
@@ -260,7 +261,7 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
         cancelHttp(parentId, jobId.toString(), "{\"turnId\":\"invalid\"}", 400);
         cancelHttp(parentId, jobId.toString(), "{\"turnId\":\"" + identity.turnId() + "\"}", 204);
       } else {
-        runtime.cancelJob(parentId, jobId, owner, identity.turnId());
+        runtime.cancelJob(parentId, jobId.toString(), owner, identity.turnId());
       }
       if (!mode.equals("COMPLETED")) {
         assertTrue(threadState(job.childThreadId()).executionControl().isStopped());
@@ -272,12 +273,13 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
       assertEquals(ThreadExecutionControl.RUNNABLE, threadState(parentId).executionControl());
       long version = threadState(job.childThreadId()).version();
       UUID head = headEntryId(job.childThreadId());
-      runtime.cancelJob(parentId, jobId, owner, UUID.randomUUID());
+      runtime.cancelJob(parentId, jobId.toString(), owner, UUID.randomUUID());
       assertEquals(version, threadState(job.childThreadId()).version());
       assertEquals(head, headEntryId(job.childThreadId()));
       assertThrows(
           DomainException.class,
-          () -> runtime.cancelJob(parentId, jobId, UUID.randomUUID(), UUID.randomUUID()));
+          () ->
+              runtime.cancelJob(parentId, jobId.toString(), UUID.randomUUID(), UUID.randomUUID()));
       if (mode.equals("RUNNING")) {
         assertEquals(ThreadCommandState.QUEUED, resultCommands(parentId).getFirst().state());
         echoGateway.release("reply:" + rootPrompt);
@@ -308,7 +310,7 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
           },
           "the receipt is recorded before replay is compared");
       var parentBefore = threadState(parentId);
-      runtime.cancelJob(parentId, jobId, owner, UUID.randomUUID());
+      runtime.cancelJob(parentId, jobId.toString(), owner, UUID.randomUUID());
       assertEquals(parentBefore, threadState(parentId));
       if (mode.equals("NESTED")) {
         UUID leafId =
