@@ -675,7 +675,7 @@ describe('ai-resource-form-validation', () => {
     it('requires a configured model on agent edit', () => {
       expect(
         validate(
-          { kind: 'agent', mode: 'edit', name: 'assistant', expectedVersion: '1' },
+          { kind: 'agent', mode: 'edit', id: '00000000-0000-4000-8000-000000000001', name: 'assistant', expectedVersion: '1' },
           { agentDraft: agent({ defaultModelId: '' }) },
         ).fields,
       ).toHaveProperty('defaultModelId')

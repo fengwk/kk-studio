@@ -409,7 +409,7 @@ describe('buildThreadEventTimeline', () => {
   })
 
   // 定向用例：Turn 内存在缺 usage 的模型调用时，双向顺序均污染 TURN_END 的 cost 与 tokens 为未知
-  it('pollutes turn usage bidirectionally in thread events when a model output lacks usage', () => {
+  it('preserves partial turn usage bidirectionally in thread events when a model output lacks usage', () => {
     const knownUsage = {
       usage: { inputTokens: 50, outputTokens: 25, cacheReadTokens: 0, cacheWriteTokens: 0 },
     }
@@ -427,10 +427,10 @@ describe('buildThreadEventTimeline', () => {
     ]
     const eventsForward = build(entriesForward)
     const turnEndForward = eventsForward.find((e) => e.id === 'entry:end-1')!
-    expect(turnEndForward.details.find((row) => row.label === '输入 tokens')?.value).toBe('—')
-    expect(turnEndForward.details.find((row) => row.label === '输出 tokens')?.value).toBe('—')
-    expect(turnEndForward.details.find((row) => row.label === '费用')?.value).toBe('—')
-    expect(turnEndForward.details.find((row) => row.label === '缓存写 tokens')?.value).toBe('—')
+    expect(turnEndForward.details.find((row) => row.label === '输入 tokens')?.value).toBe('50')
+    expect(turnEndForward.details.find((row) => row.label === '输出 tokens')?.value).toBe('25')
+    expect(turnEndForward.details.find((row) => row.label === '费用')?.value).toBe('$0.05')
+    expect(turnEndForward.details.find((row) => row.label === '缓存写 tokens')?.value).toBe('0')
 
     // 2. 顺序 B: missing + known（双向一致性）
     const entriesBackward = [
@@ -444,9 +444,9 @@ describe('buildThreadEventTimeline', () => {
     ]
     const eventsBackward = build(entriesBackward)
     const turnEndBackward = eventsBackward.find((e) => e.id === 'entry:end-1')!
-    expect(turnEndBackward.details.find((row) => row.label === '输入 tokens')?.value).toBe('—')
-    expect(turnEndBackward.details.find((row) => row.label === '输出 tokens')?.value).toBe('—')
-    expect(turnEndBackward.details.find((row) => row.label === '费用')?.value).toBe('—')
+    expect(turnEndBackward.details.find((row) => row.label === '输入 tokens')?.value).toBe('50')
+    expect(turnEndBackward.details.find((row) => row.label === '输出 tokens')?.value).toBe('25')
+    expect(turnEndBackward.details.find((row) => row.label === '费用')?.value).toBe('$0.05')
     expect(turnEndBackward.details).toEqual(turnEndForward.details)
   })
 

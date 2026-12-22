@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.harness.thread.SystemSectionService;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 
@@ -27,7 +28,7 @@ class HarnessSessionHistoryControllerTest {
   private final HarnessRuntime runtime = mock(HarnessRuntime.class);
   private final HarnessVisibility visibility = mock(HarnessVisibility.class);
   private final HarnessSessionHistoryController history =
-      new HarnessSessionHistoryController(runtime, visibility);
+      new HarnessSessionHistoryController(runtime, visibility, mock(SystemSectionService.class));
   private final StudioPrincipal actor =
       new StudioPrincipal(HarnessRuntimeTestFixtures.id(50), "alice", StudioRole.USER);
 
@@ -48,7 +49,12 @@ class HarnessSessionHistoryControllerTest {
         .thenReturn(new SessionEntryPage(List.of(entry), true));
     var page = history.listEntries(root.sessionId(), root.id(), 1, actor);
     assertEquals(entry.id().toString(), page.getNextCursor());
-    assertTrue(page.getItems().getFirst().getPayload().isEmpty());
+    assertEquals(
+        "agent",
+        page.getItems().getFirst().getPayload().path("sections").get(0).path("name").asText());
+    assertEquals(
+        14, page.getItems().getFirst().getPayload().path("sections").get(0).path("bytes").asInt());
+    assertTrue(!page.getItems().getFirst().getPayload().toString().contains("private prompt"));
   }
 
   @Test

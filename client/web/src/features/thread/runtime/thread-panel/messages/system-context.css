@@ -1,0 +1,19 @@
+.thread-system-context {
+  color: var(--fg-muted);
+  font-size: var(--font-size-xs);
+  padding: var(--space-2) var(--space-4);
+}
+.thread-system-context summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.thread-system-context details {
+  margin-block-start: var(--space-2);
+}
+.thread-system-context pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: monospace;
+  font-size: var(--font-size-xs);
+  color: var(--fg);
+}

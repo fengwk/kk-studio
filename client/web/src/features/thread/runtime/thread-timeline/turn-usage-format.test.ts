@@ -31,7 +31,7 @@ describe('turn usage projection and formatting', () => {
     it('does not turn an overflowing cache denominator into a measured zero', () => {
       const tokens = { input: Number.MAX_SAFE_INTEGER, output: 0, cacheRead: 1, cacheWrite: 0, cost: null }
       expect(calculateCacheHitRate(tokens)).toBeNull()
-      expect(formatTurnUsageText(tokens)).toContain('cache —')
+      expect(formatTurnUsageText(tokens)).not.toContain('缓存')
     })
     it('returns null when denominator is 0', () => {
       expect(calculateCacheHitRate({ input: 0, cacheRead: 0, cacheWrite: 0 })).toBeNull()
@@ -134,7 +134,7 @@ describe('turn usage projection and formatting', () => {
       expect(parsed?.cost).toBeNull()
     })
 
-    it('requires the four non-negative safe integer fields and returns null for no metadata, unknown for invalid', () => {
+    it('validates independent non-negative safe integer fields and returns null for no metadata, unknown for invalid', () => {
       // 只有字段缺失才是无模型调用；显式空对象、数组和 primitive 不能漏计。
       expect(parseAssistantUsage(null)).toBeNull()
       expect(parseAssistantUsage(undefined)).toBeNull()
@@ -160,18 +160,10 @@ describe('turn usage projection and formatting', () => {
       // 有模型 metadata 但缺 usage 或字段非法：返回全 unknown TurnUsage（不创造真 0）
       expect(parseAssistantUsage({ usage: null })).toEqual(unknownUsage)
       expect(parseAssistantUsage({ usage: {} })).toEqual(unknownUsage)
-      expect(parseAssistantUsage({
-        usage: { inputTokens: 10, outputTokens: 20, cacheReadTokens: 5 }, // 缺少 cacheWriteTokens
-      })).toEqual(unknownUsage)
-      expect(parseAssistantUsage({
-        usage: { inputTokens: -1, outputTokens: 20, cacheReadTokens: 0, cacheWriteTokens: 0 },
-      })).toEqual(unknownUsage)
-      expect(parseAssistantUsage({
-        usage: { inputTokens: 1.5, outputTokens: 20, cacheReadTokens: 0, cacheWriteTokens: 0 },
-      })).toEqual(unknownUsage)
-      expect(parseAssistantUsage({
-        usage: { inputTokens: '10', outputTokens: 20, cacheReadTokens: 0, cacheWriteTokens: 0 },
-      })).toEqual(unknownUsage)
+      expect(parseAssistantUsage({ usage: { inputTokens: 10, outputTokens: 20, cacheReadTokens: 5 } })).toMatchObject({ input: 10, output: 20, cacheRead: 5, cacheWrite: null })
+      for (const inputTokens of [-1, 1.5, '10']) {
+        expect(parseAssistantUsage({ usage: { inputTokens, outputTokens: 20, cacheReadTokens: 0, cacheWriteTokens: 0 } })).toMatchObject({ input: null, output: 20, cacheRead: 0, cacheWrite: 0 })
+      }
 
       // 四必填真实全零也必须保留；缺费用/测速不是缺 usage。
       expect(parseAssistantUsage({
@@ -358,9 +350,9 @@ describe('turn usage projection and formatting', () => {
     })
 
     // 缺失或跨币种时不得伪造完整总额
-    it('drops the total when a part is unpriced or in another currency', () => {
+    it('preserves known prices and separates currencies', () => {
       const priced = usage({ cost: { currency: 'USD', amount: '0.1' } })
-      expect(mergeTurnUsage(priced, usage({ cost: null })).cost).toBeNull()
+      expect(mergeTurnUsage(priced, usage({ cost: null })).cost).toEqual(priced.cost)
       expect(mergeTurnUsage(priced, usage({ cost: { currency: 'EUR', amount: '0.1' } })).cost).toBeNull()
     })
 
@@ -382,21 +374,21 @@ describe('turn usage projection and formatting', () => {
       expect(merged.contextInputTokens).toBe(20)
     })
 
-    it('keeps reasoning and providerTotal as null if either is null', () => {
+    it('accumulates known reasoning and providerTotal', () => {
       const known = usage({ output: 20, reasoning: 10, providerTotal: 100 })
       const unknownReasoning = usage({ output: 20, reasoning: null, providerTotal: 50 })
       const merged1 = mergeTurnUsage(known, unknownReasoning)
-      expect(merged1.reasoning).toBeNull()
+      expect(merged1.reasoning).toBe(10)
       expect(merged1.providerTotal).toBe(150)
 
       const unknownTotal = usage({ output: 20, reasoning: 5, providerTotal: null })
       const merged2 = mergeTurnUsage(known, unknownTotal)
       expect(merged2.reasoning).toBe(15)
-      expect(merged2.providerTotal).toBeNull()
+      expect(merged2.providerTotal).toBe(100)
     })
 
     // 定向用例：known + unknown 顺序双向合并（最小未知传播）
-    it('merges known and unknown bidirectionally with identical unknown propagation', () => {
+    it('merges known and unknown bidirectionally with identical known partial sums', () => {
       const known: TurnUsage = {
         input: 100,
         output: 50,
@@ -429,13 +421,13 @@ describe('turn usage projection and formatting', () => {
 
       // 双向顺序下，所有计数与费用字段均变为 null（未知传播）
       for (const merged of [forward, backward]) {
-        expect(merged.input).toBeNull()
-        expect(merged.output).toBeNull()
-        expect(merged.cacheRead).toBeNull()
-        expect(merged.cacheWrite).toBeNull()
-        expect(merged.reasoning).toBeNull()
-        expect(merged.providerTotal).toBeNull()
-        expect(merged.cost).toBeNull()
+        expect(merged.input).toBe(100)
+        expect(merged.output).toBe(50)
+        expect(merged.cacheRead).toBe(20)
+        expect(merged.cacheWrite).toBe(10)
+        expect(merged.reasoning).toBe(15)
+        expect(merged.providerTotal).toBe(170)
+        expect(merged.cost).toEqual(known.cost)
         // 有效测速样本保留
         expect(merged.decodeTokens).toBe(50)
         expect(merged.decodeDurationMillis).toBe(1000)
@@ -495,7 +487,7 @@ describe('turn usage projection and formatting', () => {
       })
       const merged = mergeTurnUsage(u1, u2)
       expect(merged.cost).toEqual({ currency: 'USD', amount: '0.008' })
-      expect(merged.reasoning).toBeNull()
+      expect(merged.reasoning).toBe(20)
     })
   })
 
@@ -511,7 +503,7 @@ describe('turn usage projection and formatting', () => {
         decodeTokens: 50,
         decodeDurationMillis: 1000,
       })
-      expect(text).toBe('↑100 · ↓50 · R50 · W0 · $0.005 · cache 33.33% · 50 tok/s')
+      expect(text).toBe('↑100 · ↓50 · 缓存 33.33% · $0.005 · 50 tok/s')
     })
 
     it('formats a quarter cache hit rate with two decimals and keeps missing speed as noData', () => {
@@ -519,7 +511,7 @@ describe('turn usage projection and formatting', () => {
         input: 150, output: 50, cacheRead: 50, cacheWrite: 0,
         cost: { currency: 'USD', amount: '0.005' },
       })).toBe(
-        '↑150 · ↓50 · R50 · W0 · $0.005 · cache 25.00% · — tok/s',
+        '↑150 · ↓50 · 缓存 25.00% · $0.005',
       )
     })
 
@@ -528,7 +520,7 @@ describe('turn usage projection and formatting', () => {
       expect(formatTurnUsageText({
         input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: null,
       })).toBe(
-        '↑0 · ↓0 · R0 · W0 · — · cache 0.00% · — tok/s',
+        '↑0 · ↓0 · 缓存 0.00%',
       )
 
       // 真实 0：费用 $0，速率 0 tok/s，真实 0 保留
@@ -538,7 +530,7 @@ describe('turn usage projection and formatting', () => {
         decodeTokens: 0,
         decodeDurationMillis: 1000,
       })).toBe(
-        '↑0 · ↓0 · R0 · W0 · $0 · cache 0.00% · 0 tok/s',
+        '↑0 · ↓0 · 缓存 0.00% · $0 · 0 tok/s',
       )
     })
 
@@ -548,7 +540,7 @@ describe('turn usage projection and formatting', () => {
         cost: { currency: 'USD', amount: '0.005' },
         decodeTokens: 50,
         decodeDurationMillis: 1000,
-      })).toBe('↑100 · ↓50 · R0 · W20 · $0.005 · cache 0.00% · 50 tok/s')
+      })).toBe('↑100 · ↓50 · 缓存 0.00% · $0.005 · 50 tok/s')
     })
 
     // 定向用例：0 与未知不同；全未知 usage 在中英文下全部显示 noData，不创造真 0
@@ -562,7 +554,7 @@ describe('turn usage projection and formatting', () => {
         decodeTokens: null,
         decodeDurationMillis: null,
       }
-      const expected = '↑— · ↓— · R— · W— · — · cache — · — tok/s'
+      const expected = ''
       expect(formatTurnUsageText(unknownUsage)).toBe(expected)
       try {
         setLocale('en-US')
@@ -579,7 +571,29 @@ describe('turn usage projection and formatting', () => {
       })!
       expect(parsed.output).toBeNull()
       expect(calculateDecodeTokensPerSecond(parsed)).toBeNull()
-      expect(formatTurnUsageText(parsed)).toBe('↑— · ↓— · R— · W— · — · cache — · — tok/s')
+      expect(formatTurnUsageText(parsed)).toBe('↑10 · 缓存 0.00% · 上下文 10')
     })
+  })
+})
+
+describe('optional footer facts', () => {
+  it('preserves every independent combination of known and missing token metrics', () => {
+    const fields = ['input', 'output', 'cacheRead', 'cacheWrite'] as const
+    for (let mask = 0; mask < 16; mask++) {
+      const value = usage({ input: null, output: null, cacheRead: null, cacheWrite: null })
+      fields.forEach((field, index) => { value[field] = mask & (1 << index) ? 0 : null })
+      const text = formatTurnUsageText(value)
+      expect(text.includes('↑0')).toBe(value.input === 0)
+      expect(text.includes('↓0')).toBe(value.output === 0)
+      expect(text.includes('缓存')).toBe(value.input === 0 && value.cacheRead === 0 && value.cacheWrite === 0)
+      expect(text).not.toMatch(/—|null|undefined/)
+    }
+  })
+  it('preserves native context and estimated cost even with no usage object', () => {
+    const parsed = parseAssistantUsage({ usage: null, nativeStep: { contextTokens: 0, contextWindow: 100 } }, { currency: 'USD', amount: '0', estimated: true })!
+    expect(formatTurnUsageText(parsed)).toBe('≈$0 · 上下文 0%')
+    const tokens = parseAssistantUsage({ nativeStep: { contextTokens: 123 } })!
+    expect(formatTurnUsageText(tokens)).toBe('上下文 123')
+    expect(formatTurnUsageText(usage({ costs: [{ currency: 'USD', amount: '1' }, { currency: 'EUR', amount: '2' }] }))).toContain('$1 · €2')
   })
 })

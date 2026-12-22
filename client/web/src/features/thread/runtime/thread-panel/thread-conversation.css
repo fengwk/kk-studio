@@ -565,10 +565,8 @@ pre.thread-event-detail-payload {
 }
 
 .thread-block-meta.kind-turn_usage .thread-meta-text {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  overflow-wrap: normal;
+  white-space: normal;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 

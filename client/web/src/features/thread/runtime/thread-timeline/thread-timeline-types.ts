@@ -16,6 +16,7 @@ export type ToolAttachmentType = 'image' | 'audio' | 'video' | 'file'
 type MetaMessageKind = 'turn_usage'
 /** Durable Entry 的非对话审计事件；未知值也必须留在时间线中。 */
 type EntryEventKind =
+  | 'system'
   | 'root'
   | 'settings_change'
   | 'invalid_settings'
@@ -34,15 +35,21 @@ type EntryEventKind =
 export interface UsageCost {
   currency: string
   amount: string
+  estimated?: boolean
 }
 
 /**
  * 已关闭 Turn 或 branch 的 provider usage；reasoning 是 output 的子集，不可重复累加。
- * input、output、cacheRead、cacheWrite 允许为 nullable（null 表示未知/传播未知）。
+ * input、output、cacheRead、cacheWrite 允许为 nullable（null 表示未知）。
  * reasoning 与 providerTotal 为 nullable（null 表示未知/未提供）。
- * cost 是读取投影（null 表示未定价/不适用/未知），同一 branch 内跨币种或含缺失项时不得伪造成完整总额。
+ * cost 是读取投影（null 表示未定价/不适用/未知），只累加已知部分，跨币种分别列出。
  */
 export interface TurnUsage {
+  contextWindow?: number | null
+  missingSteps?: number
+  excludesJobs?: boolean
+  costs?: UsageCost[]
+
   input: number | null
   output: number | null
   cacheRead: number | null
@@ -201,6 +208,7 @@ export interface MetaDialogueMessage extends BaseDialogueMessage {
   role: 'meta'
   kind: MetaMessageKind
   text: string
+  stepLabel?: string
   /** TURN_END 后发射的类型化 usage；Branch Usage 只聚合该字段。无 usage 的纯回合结束 footer 不带该字段。 */
   turnUsage?: TurnUsage
   /**
@@ -255,6 +263,8 @@ interface EntryEventBase extends BaseDialogueMessage {
 
 /** 只陈述自身事实的审计 Entry（会话起点、设置变更、未知/不支持内容等）。 */
 export interface EntryAuditMessage extends EntryEventBase {
+  systemContext?: { sessionId: string; baseline: boolean; sections: { name: string; bytes: number }[]; removedSections: string[]; addedTools: number; removedTools: number }
+
   kind: Exclude<EntryEventKind, 'notification' | 'fork' | 'compaction'>
 }
 
