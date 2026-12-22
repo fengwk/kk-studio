@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 /** Rejection cases pin the protocol validator's concrete errors for malformed messages. */
 class ControlProtocolValidatorRejectionTest {
 
@@ -235,6 +237,18 @@ class ControlProtocolValidatorRejectionTest {
             .setRouteGeneration("44444444-4444-4444-8444-444444444444")
             .setIssuedAtMillis(0)
             .build();
+    for (String turnId : List.of("", "not-a-uuid", "66666666-6666-4666-8666-66666666666A")) {
+      assertRejected(
+          "localTurnControl.start.authorization.turnId must be a canonical lowercase UUID",
+          localTurnControl(
+              localAction()
+                  .setStart(
+                      LocalTurnStart.newBuilder()
+                          .setPlan(LocalTurnPlan.getDefaultInstance())
+                          .setAuthorization(
+                              invalidTimestamp.toBuilder().setIssuedAtMillis(1).setTurnId(turnId)))
+                  .build()));
+    }
     assertRejected(
         "localTurnControl.start.authorization.issuedAtMillis must be positive",
         localTurnControl(
