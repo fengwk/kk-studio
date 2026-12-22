@@ -274,6 +274,14 @@ class VisibleHistoryTest {
     assertEquals(
         List.of(new TextMessageContent(""), new TextMessageContent("[No shared output]")),
         ((MessagePayload) VisibleHistory.sharedPayload(message)).message().contents());
+    var empty =
+        new MessagePayload(
+            new AgentMessage(AgentMessageRole.ASSISTANT, List.of(new TextMessageContent(""))),
+            null,
+            null);
+    assertEquals(
+        List.of(new TextMessageContent("")),
+        ((MessagePayload) VisibleHistory.sharedPayload(empty)).message().contents());
     var aborted =
         new AssistantAbortedPayload(
             new AgentMessage(

@@ -1,4 +1,4 @@
-import { formatDurationMillis } from '@/shared/lib/duration-format'
+import { Button } from '@/shared/ui/controls/Button'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { CircleCheck, CircleSlash, CircleX, LoaderCircle } from 'lucide-react'
 import type { JobCardView } from '../../thread-timeline/job-views'
@@ -17,7 +17,17 @@ import './job-card.css'
 function JobElapsed({ startedAt, endedAt, deadlineAt, active }: { startedAt: number | null; endedAt: number | null; deadlineAt: number | null; active: boolean }) {
   const now = useJobClock()
   if (startedAt == null || (!active && endedAt == null)) return null
-  return <span>{formatDurationMillis(Math.max(0, Math.floor(((endedAt ?? now) - startedAt) / 1000)) * 1000)}{deadlineAt == null ? null : ` / ${formatDurationMillis(Math.max(0, deadlineAt - startedAt))}`}</span>
+  return <span>{formatElapsedSeconds(Math.max(0, Math.floor(((endedAt ?? now) - startedAt) / 1000)))}{deadlineAt == null ? null : ` / ${formatDeadlineSeconds(Math.max(0, Math.round((deadlineAt - startedAt) / 1000)))}`}</span>
+}
+
+function formatElapsedSeconds(seconds: number): string {
+  return seconds >= 60 ? `${Math.floor(seconds / 60)}m${seconds % 60 ? ` ${seconds % 60}s` : ''}` : `${seconds}s`
+}
+
+function formatDeadlineSeconds(seconds: number): string {
+  if (seconds >= 3600) return `${Math.floor(seconds / 3600)}h${seconds % 3600 ? ` ${Math.floor((seconds % 3600) / 60)}m` : ''}`
+  if (seconds >= 60) return `${Math.floor(seconds / 60)}m${seconds % 60 ? ` ${seconds % 60}s` : ''}`
+  return `${seconds}s`
 }
 
 export function JobCard({ job, call, identity }: { job: JobCardView; call?: ToolDialogueMessage; identity: string }) {
@@ -60,7 +70,7 @@ export function JobCard({ job, call, identity }: { job: JobCardView; call?: Tool
       header={<span className="thread-job-header"><Icon size={14} aria-label={status} /><strong>{agent}</strong>{command === undefined && job.kind === 'SHELL' ? null : <span className="thread-job-title" title={job.title}>{job.title}</span>}<JobElapsed startedAt={job.startedAt} endedAt={job.endedAt} deadlineAt={job.deadlineAt} active={active} /></span>}
       actions={<>
         {job.childThreadId ? <ThreadInspectionButton threadId={job.childThreadId}>{t('ai.runtime.notification.entry.viewSubagentExecution')}</ThreadInspectionButton> : null}
-        {job.stoppable && active ? <button type="button" disabled={pending || job.status === 'STOPPING' || !runtime.turnId || !runtime.threadId || !runtime.onCancelJob} onClick={() => void stop()}>{pending || job.status === 'STOPPING' ? t('ai.runtime.job.status.STOPPING') : t('ai.runtime.job.stop')}</button> : null}
+        {job.stoppable && active ? <Button variant="secondary" size="compact" className="thread-job-stop" disabled={pending || job.status === 'STOPPING' || !runtime.turnId || !runtime.threadId || !runtime.onCancelJob} onClick={() => void stop()}>{pending || job.status === 'STOPPING' ? t('ai.runtime.job.status.STOPPING') : t('ai.runtime.job.stop')}</Button> : null}
       </>}
       preview={activity ? <div>{activity}</div> : undefined}
       error={error || (failed && job.error) ? <div className="thread-disclosure-error" role="alert">{error ?? job.error?.split(/\r?\n/)[0]}</div> : undefined}

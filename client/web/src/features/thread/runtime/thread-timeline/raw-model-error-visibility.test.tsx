@@ -128,7 +128,7 @@ describe('raw model error visibility (所见即所得：真实错误不脱敏、
         throw new Error(`expected assistant, got ${message.role}`)
       }
       expect(message.status).toBe('error')
-      expect(message.text).toBe(RAW_VENDOR_ERROR_BODY)
+      expect(message.text).toBe('助手回复失败')
     })
 
     it('preserves raw multiline error in snapshot generationFailures', () => {
@@ -214,7 +214,7 @@ describe('raw model error visibility (所见即所得：真实错误不脱敏、
       if (message2.role !== 'assistant') {
         throw new Error(`expected assistant, got ${message2.role}`)
       }
-      expect(message2.text).toBe(translate('ai.runtime.entry.assistantRequestFailed'))
+      expect(message2.text).toBe(translate('ai.runtime.message.assistantFailed'))
     })
   })
 

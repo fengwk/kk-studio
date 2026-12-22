@@ -320,13 +320,14 @@ public final class VisibleHistory {
 
   private static List<AgentMessageContent> sharedContents(List<AgentMessageContent> source) {
     List<AgentMessageContent> contents = new ArrayList<>();
+    boolean removed = false;
     for (AgentMessageContent content : source) {
       switch (content) {
         case AttachmentMessageContent
-        ignored -> {} // Only retained Resource references are portable.
-        case NativeAssistantBlockContent ignored -> {}
-        case RedactedThinkingMessageContent ignored -> {}
-        case ThinkingMessageContent ignored -> {}
+        ignored -> removed = true; // Only retained Resource references are portable.
+        case NativeAssistantBlockContent ignored -> removed = true;
+        case RedactedThinkingMessageContent ignored -> removed = true;
+        case ThinkingMessageContent ignored -> removed = true;
         case TextMessageContent text -> contents.add(new TextMessageContent(text.text()));
         case ToolCallMessageContent call -> contents.add(
             new ToolCallMessageContent(
@@ -346,10 +347,11 @@ public final class VisibleHistory {
         default -> contents.add(content);
       }
     }
-    if (contents.isEmpty()
-        || (contents.stream()
-            .allMatch(
-                content -> content instanceof TextMessageContent text && text.text().isEmpty()))) {
+    if (removed
+        && (contents.isEmpty()
+            || contents.stream()
+                .allMatch(
+                    content -> content instanceof TextMessageContent text && text.text().isEmpty()))) {
       contents.add(new TextMessageContent("[No shared output]"));
     }
     return contents;

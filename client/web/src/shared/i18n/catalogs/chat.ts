@@ -830,6 +830,7 @@ export const chatCatalog = {
     'en-US': 'Copy all',
     'zh-CN': '复制全文',
   },
+  'ai.runtime.message.noSharedOutput': { 'en-US': 'No shared output', 'zh-CN': '无共享输出内容' },
   'ai.runtime.message.assistantFailed': {
     'en-US': 'Assistant response failed',
     'zh-CN': '助手回复失败',

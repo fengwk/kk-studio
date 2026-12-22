@@ -11,12 +11,14 @@ describe('step labels', () => {
     expect(stepAgentLabel(start)).toBe('Coder')
     expect(stepAgentLabel(null)).toBe('')
     expect(stepModelLabel(start, { nativeStep: { model: 'native', effort: 'low' }, model: { modelName: 'actual' } })).toBe('native · low')
-    expect(stepModelLabel(start, { model: { modelName: 'actual', effort: 'medium' } })).toBe('actual · medium')
+    expect(stepModelLabel(start, { model: { modelName: 'internal:model', variant: 'high' } })).toBe('selected · high')
     expect(stepModelLabel({ ...start, executedSelection: { driver: 'builtin', settings: { modelName: 'fallback' } } }, null)).toBe('fallback')
     expect(stepModelLabel(start, null)).toBe('selected · high')
     expect(stepModelLabel({ settings: { execution: { settings: { model: 'local', effort: 'low' } } } }, {})).toBe('local · low')
     expect(stepModelLabel({}, {})).toBe('')
     expect(stepModelLabel(start, { nativeStep: { model: 'native' } })).toBe('native')
+    const groupStart = { ...start, settings: { ...start.settings, execution: { driver: 'builtin', settings: { modelName: 'Model group', variant: 'default' } } }, identity: { agent: { effectiveParameters: JSON.stringify({ model: { kind: 'GROUP', members: [{ ownerId: 'owner', modelId: 'member-id', name: 'Member Public' }] } }) } } }
+    expect(stepModelLabel(groupStart, { model: { modelName: 'owner:member-id', variant: 'high' } })).toBe('Member Public · high')
   })
   it('suppresses only consecutive unchanged labels in the same execution, retaining branch entries', () => {
     const context: EntryProjectionContext = { pendingTurnSummary: null, lastSettings: null }

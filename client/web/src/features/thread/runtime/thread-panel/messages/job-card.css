@@ -27,12 +27,29 @@
 
 .thread-job-receipt-link {
   display: flex;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
   gap: var(--space-2);
   align-items: center;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.thread-job-receipt-link:hover {
+  color: var(--info);
+}
+
+.thread-job-receipt-link:focus-visible {
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
 }
 
 .thread-job-header > strong {

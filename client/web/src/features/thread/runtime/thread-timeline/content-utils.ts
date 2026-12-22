@@ -1,3 +1,4 @@
+import { translate } from '@/shared/i18n'
 import { isCanonicalUuid } from '@/shared/lib/uuid'
 import { getString } from '@/shared/lib/value'
 import { isImageTier } from '@/features/thread/runtime/state/thread-message-validation'
@@ -32,7 +33,8 @@ export function toDialogueContents(
 export function contentText(content: Record<string, unknown>): string {
   const type = getString(content.type)
   if (type === 'text' || type === 'thinking') {
-    return getString(content.text)
+    const text = getString(content.text)
+    return text === '[No shared output]' ? translate('ai.runtime.message.noSharedOutput') : text
   }
   if (type === 'json') {
     return stringifyJsonContent(content.json)

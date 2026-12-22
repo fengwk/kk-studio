@@ -1250,8 +1250,8 @@ describe('thread timeline', () => {
 
     expect(timeline.messages).toMatchObject([
       { id: '1', role: 'user', text: '问题' },
-      { id: '2', role: 'assistant', text: '第一次失败', status: 'error' },
-      { id: '3', role: 'assistant', text: '第二次失败', status: 'error' },
+      { id: '2', role: 'assistant', text: '助手回复失败', status: 'error' },
+      { id: '3', role: 'assistant', text: '助手回复失败', status: 'error' },
       { id: '4', role: 'assistant', text: '最终成功', status: 'done' },
     ])
   })

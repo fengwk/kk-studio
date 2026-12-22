@@ -1,4 +1,4 @@
-import { LOCAL_STEP_ERROR_CODES } from './model-failure-summary'
+import { LOCAL_STEP_ERROR_CODES, modelFailureKindKeys } from './model-failure-summary'
 import { stepAgentLabel, stepModelLabel } from './step-footer'
 import {
   asRecord,
@@ -310,11 +310,13 @@ function projectAssistantError(
     )
     return
   }
+  const code = getString(error.code)
+  const kindKey = code ? modelFailureKindKeys.get(code) : undefined
   messages.push({
     id: entry.entryId,
     role: 'assistant',
     subjectEntryId: entry.entryId,
-    text: getString(error.message) || translate('ai.runtime.entry.assistantRequestFailed'),
+    text: translate(kindKey ?? 'ai.runtime.message.assistantFailed'),
     createdAt: entry.createdAt,
     status: 'error',
   })

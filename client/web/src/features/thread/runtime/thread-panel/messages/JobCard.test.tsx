@@ -56,7 +56,7 @@ describe('JobCard', () => {
   })
   it('shows the shell elapsed time and frozen deadline', () => {
     mount({ ...job, kind: 'SHELL', startedAt: 0, endedAt: 5000, deadlineAt: 60000, status: 'COMPLETED' })
-    expect(screen.getByText('5 秒 / 60 秒')).toBeVisible()
+    expect(screen.getByText('5s / 1m')).toBeVisible()
   })
   it('ticks locally, pauses while hidden, and does not rerender the parent', () => {
     vi.useFakeTimers()

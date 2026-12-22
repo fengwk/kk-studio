@@ -83,7 +83,7 @@ describe('thread timeline edge branches', () => {
     )
 
     expect(timeline.messages.some((m) => m.role === 'user' && m.text === '系统提示')).toBe(true)
-    expect(timeline.messages.some((m) => m.role === 'assistant' && String(m.text).includes('boom'))).toBe(true)
+    expect(timeline.messages.some((m) => m.role === 'assistant' && m.text === '助手回复失败')).toBe(true)
     expect(timeline.messages.some((m) => m.role === 'tool' && m.status === 'error')).toBe(true)
     // 工具结果保留有序内容：资源作为 contents 里的 resource 项，而不是扁平附件列表。
     expect(timeline.messages.some((m) =>
@@ -176,7 +176,7 @@ describe('thread timeline edge branches', () => {
       {
         id: 'planning-error',
         role: 'assistant',
-        text: 'planning failure',
+        text: '助手回复失败',
         status: 'error',
       },
     ])
@@ -678,7 +678,7 @@ describe('thread timeline edge branches', () => {
       [],
     )
     expect(timeline.messages).toMatchObject([
-      { id: 'err', role: 'assistant', text: '助手请求失败', status: 'error' },
+      { id: 'err', role: 'assistant', text: '助手回复失败', status: 'error' },
     ])
   })
 
@@ -1193,7 +1193,7 @@ describe('Turn usage after TURN_END', () => {
       expect(meta).not.toHaveProperty('details')
     }
     expect(timeline.messages).toContainEqual(expect.objectContaining({
-      id: 'error-1', role: 'assistant', status: 'error', text: 'boom',
+      id: 'error-1', role: 'assistant', status: 'error', text: '助手回复失败',
     }))
   })
 
