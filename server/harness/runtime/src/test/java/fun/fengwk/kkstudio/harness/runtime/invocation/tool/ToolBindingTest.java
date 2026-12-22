@@ -28,12 +28,17 @@ class ToolBindingTest {
 
   @Test
   void exposesDefinitionContributorAndEnvironmentComponents() {
-    // 反射契约锁定 durable binding 的五个组件。
+    // 反射契约锁定 durable binding 的六个组件。
     assertTrue(ToolBinding.class.isRecord());
     RecordComponent[] components = ToolBinding.class.getRecordComponents();
     assertEquals(
         List.of(
-            "definition", "contributor", "environmentSupport", "environmentId", "environmentName"),
+            "definition",
+            "contributor",
+            "environmentSupport",
+            "environmentId",
+            "environmentName",
+            "workdir"),
         Arrays.stream(components).map(RecordComponent::getName).toList());
     assertEquals(AgentToolDefinition.class, components[0].getType());
     assertEquals(ContributorBinding.class, components[1].getType());

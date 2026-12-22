@@ -1,0 +1,112 @@
+package fun.fengwk.kkstudio.harness.tool;
+
+import tools.jackson.databind.node.ObjectNode;
+
+import fun.fengwk.kkstudio.common.json.JsonValues;
+import fun.fengwk.kkstudio.common.schema.InputNormalizer;
+import fun.fengwk.kkstudio.common.schema.InputSchema;
+import fun.fengwk.kkstudio.common.schema.InputValidator;
+import fun.fengwk.kkstudio.common.schema.StringSchema;
+import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
+
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+/** 执行参数的唯一归一化入口；返回副本，绝不改变历史调用。 */
+public final class ToolArgumentCanonicalizer {
+  private static final Set<String> PATH_TOOLS =
+      Set.of(
+          "read",
+          "write",
+          "edit",
+          "grep",
+          "find",
+          "lsp_goto_definition",
+          "lsp_workspace_symbols",
+          "lsp_java_decompile");
+
+  private ToolArgumentCanonicalizer() {}
+
+  public static InputSchema modelSchema(String name, InputSchema schema) {
+    if (!PATH_TOOLS.contains(name) && !"shell".equals(name)) {
+      return schema;
+    }
+    var properties = new LinkedHashMap<>(schema.properties());
+    properties.put(
+        "workdir",
+        new StringSchema(
+            "Working directory, absolute or relative to the frozen execution directory."));
+    if (properties.containsKey("path")) {
+      properties.put(
+          "path", new StringSchema("File or directory path, absolute or relative to workdir."));
+    }
+    var required = new LinkedHashSet<>(schema.required());
+    required.remove("workdir");
+    if ("grep".equals(name) || "find".equals(name)) {
+      required.remove("path");
+    }
+    return new InputSchema(
+        schema.description(), properties, required, schema.additionalProperties());
+  }
+
+  public static ToolCall canonicalize(ToolCall raw, ToolBinding binding) {
+    if (!raw.toolName().equals(binding.descriptor().name())) {
+      throw new IllegalArgumentException("toolName does not match descriptor");
+    }
+    boolean builtin = "builtin".equals(binding.contributor().contributorId());
+    boolean pathTool = builtin && PATH_TOOLS.contains(raw.toolName());
+    boolean shell = builtin && "shell".equals(raw.toolName());
+    InputSchema schema = binding.descriptor().inputSchema();
+    ObjectNode args = (ObjectNode) JsonValues.readTree(raw.argumentsJson());
+    if (schema.properties().containsKey("path") && !args.has("path")) {
+      List<String> aliases =
+          List.of("file", "filePath", "file_path").stream().filter(args::has).toList();
+      if (aliases.size() == 1) {
+        String alias = aliases.getFirst();
+        args.set("path", args.remove(alias));
+      }
+    }
+    String normalized = InputNormalizer.normalize(JsonValues.write(args), schema);
+    InputValidator.validate(normalized, schema);
+    args = (ObjectNode) JsonValues.readTree(normalized);
+    if (pathTool || shell) {
+      String base = binding.workdir();
+      String cwd = base;
+      if (args.has("workdir")) {
+        cwd = resolve(base, args.path("workdir").asText());
+      }
+      if (pathTool) {
+        if (args.has("path")) {
+          args.put("path", resolve(cwd, args.path("path").asText()));
+        } else if (("grep".equals(raw.toolName()) || "find".equals(raw.toolName()))
+            && cwd != null) {
+          args.put("path", cwd);
+        }
+        if ("lsp_java_decompile".equals(raw.toolName()) && args.has("target")) {
+          String target = args.path("target").asText();
+          if (!target.contains("jdt://")) {
+            args.put("target", resolve(cwd, target));
+          }
+        }
+        args.remove("workdir");
+      } else if (cwd != null) {
+        args.put("workdir", cwd);
+      }
+    }
+    return new ToolCall(raw.id(), raw.toolName(), JsonValues.write(args));
+  }
+
+  private static String resolve(String base, String path) {
+    try {
+      return LexicalTargetPath.resolve(
+          base == null && LexicalTargetPath.isAbsolute(path) ? "/" : base, path);
+    } catch (IllegalArgumentException invalid) {
+      throw new IllegalArgumentException(
+          invalid.getMessage()
+              + "; use an absolute path or a relative path under the selected Environment workdir",
+          invalid);
+    }
+  }
+}
