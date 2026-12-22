@@ -205,7 +205,7 @@ class HarnessActorThreadServicePostgresTest {
     // The queued first turn makes the row RUNNING, but must not make the inherited failure owned.
     assertTrue(
         new HarnessPlacementQuery(jdbc)
-            .latestOwnedTurnOutcomes(actor, List.of(branch.threadId()))
+            .latestOwnedExecutions(actor, List.of(branch.threadId()))
             .isEmpty());
     assertStatus(rows, success.id(), ThreadRuntimeStatus.IDLE, "COMPLETED", actor);
   }
@@ -235,6 +235,35 @@ class HarnessActorThreadServicePostgresTest {
     }
   }
 
+  @Test
+  void exposesOwnedEndFactsWithoutSubstitutingAnotherActorsOutcome() {
+    var completed = newRoot(1);
+    UUID completedEnd = closeTurn(completed.id(), actor, 1, TurnEndOutcome.COMPLETED, false);
+    var failed = newRoot(2);
+    UUID failedEnd = closeTurn(failed.id(), actor, 2, TurnEndOutcome.FAILED, false);
+    closeTurn(failed.id(), other, 3, TurnEndOutcome.COMPLETED, false);
+    var stopped = newRoot(3);
+    UUID stoppedEnd = closeTurn(stopped.id(), actor, 4, TurnEndOutcome.STOPPED, false);
+    var rows = list();
+    for (var row : rows) {
+      var last = row.getLastExecution();
+      UUID id = UUID.fromString(row.getThreadId());
+      UUID expectedEnd =
+          id.equals(completed.id())
+              ? completedEnd
+              : id.equals(failed.id()) ? failedEnd : stoppedEnd;
+      TurnEndOutcome expectedOutcome =
+          id.equals(completed.id())
+              ? TurnEndOutcome.COMPLETED
+              : id.equals(failed.id()) ? TurnEndOutcome.FAILED : TurnEndOutcome.STOPPED;
+      assertEquals(expectedEnd.toString(), last.endEntryId());
+      assertEquals(expectedOutcome, last.outcome());
+      assertTrue(last.turnId() != null);
+      assertTrue(last.endedAt() != null);
+    }
+    assertEquals(3, rows.size());
+  }
+
   private List<HarnessActorThreadDTO> list() {
     return reads.execute(
         ignored -> service.list(new StudioPrincipal(actor, "actor", StudioRole.USER)));
@@ -260,6 +289,18 @@ class HarnessActorThreadServicePostgresTest {
             .findFirst()
             .orElseThrow();
     assertEquals(status, row.getStatus());
+    if (runtimeStatus != ThreadRuntimeStatus.IDLE) {
+      assertEquals(null, row.getLastExecution());
+    } else {
+      var owned =
+          new HarnessPlacementQuery(jdbc).latestOwnedExecutions(actor, List.of(thread)).get(thread);
+      if (owned != null) {
+        assertEquals(owned.turnId().toString(), row.getLastExecution().turnId());
+        assertEquals(owned.endEntryId().toString(), row.getLastExecution().endEntryId());
+        assertEquals(owned.outcome(), row.getLastExecution().outcome());
+        assertEquals(owned.endedAt(), row.getLastExecution().endedAt());
+      }
+    }
     assertEquals(currentActor == null ? null : currentActor.toString(), row.getCurrentActorId());
     assertEquals(full.thread().headEntryId().toString(), row.getHeadEntryId());
     assertEquals(full.thread().version(), row.getVersion());
@@ -395,7 +436,13 @@ class HarnessActorThreadServicePostgresTest {
                   reply,
                   at,
                   new TurnEndPayload(
-                      start, outcome, continues, failed ? TurnEndReason.TURN_FAILED : null, null));
+                      start,
+                      outcome,
+                      continues,
+                      failed
+                          ? TurnEndReason.TURN_FAILED
+                          : outcome == TurnEndOutcome.STOPPED ? TurnEndReason.USER_STOP : null,
+                      outcome == TurnEndOutcome.STOPPED ? UUID.randomUUID() : null));
           tx.threads().update(thread.advanceHead(end, at));
           return end;
         });

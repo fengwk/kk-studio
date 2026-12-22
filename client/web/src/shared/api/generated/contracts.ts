@@ -1465,6 +1465,7 @@ export interface HarnessActorThreadDTO {
   chatSpaceName: string
   version: string
   updatedAt: number
+  lastExecution: HarnessLastExecutionDTO | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessAgentMessageContentDTO */
@@ -1570,6 +1571,14 @@ export interface HarnessJobDTO {
   startedAt: number
   deadlineAt: number | null
   stoppable: boolean
+}
+
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessLastExecutionDTO */
+export interface HarnessLastExecutionDTO {
+  turnId: string
+  endEntryId: string
+  outcome: TurnEndOutcome
+  endedAt: number
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessLocalModelDTO */

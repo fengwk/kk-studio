@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessActorThreadDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessLastExecutionDTO;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
@@ -47,7 +48,7 @@ public class HarnessActorThreadService {
     var visible = visibility.visibleThreads(actor, recent);
     var statuses = runtime.getThreadStatuses(recent.stream().filter(visible::containsKey).toList());
     var outcomes =
-        placements.latestOwnedTurnOutcomes(
+        placements.latestOwnedExecutions(
             actor.userId(),
             statuses.stream()
                 .filter(status -> status.runtimeStatus() == ThreadRuntimeStatus.IDLE)
@@ -69,10 +70,19 @@ public class HarnessActorThreadService {
       UUID spaceId = visible.get(thread.id()).placement().spaceId();
       dto.setSpaceId(spaceId.toString());
       dto.setSpaceName(titles.computeIfAbsent(spaceId, id -> spaces.title(id).orElseThrow()));
+      var last = outcomes.get(thread.id());
+      if (status.runtimeStatus() == ThreadRuntimeStatus.IDLE && last != null) {
+        dto.setLastExecution(
+            new HarnessLastExecutionDTO(
+                last.turnId().toString(),
+                last.endEntryId().toString(),
+                last.outcome(),
+                last.endedAt()));
+      }
       dto.setStatus(
           status.runtimeStatus() != ThreadRuntimeStatus.IDLE
               ? "RUNNING"
-              : outcomes.get(thread.id()) == TurnEndOutcome.FAILED ? "FAILED" : "COMPLETED");
+              : last != null && last.outcome() == TurnEndOutcome.FAILED ? "FAILED" : "COMPLETED");
       result.add(dto);
     }
     return List.copyOf(result);
