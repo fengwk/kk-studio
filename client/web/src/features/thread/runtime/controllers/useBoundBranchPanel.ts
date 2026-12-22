@@ -1,4 +1,3 @@
-import { listChatSpaceEnvironments } from '@/features/chat-space/chat-space-api'
 import { agentSelectOptions } from '@/shared/lib/agent-groups'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -103,7 +102,7 @@ export function useBoundBranchPanel({
     queryFn: ({ signal }) => request('GET /api/chat-spaces/{spaceId}/agents', { path: { spaceId } }, { signal }),
     enabled: user != null,
   })
-  const environments = useQuery({ queryKey: [...chatSpaceKeys.space(spaceId), 'environments'], queryFn: ({ signal }) => listChatSpaceEnvironments(spaceId, signal), enabled: user != null })
+  const environments = useQuery({ queryKey: [...chatSpaceKeys.space(spaceId), 'environments'], queryFn: ({ signal }) => request('GET /api/chat-spaces/{spaceId}/environments', { path: { spaceId } }, { signal }), enabled: user != null })
   const agents = useMemo(() => {
     const own = agentIdentities.data ?? []
     const ownIds = new Set(own.map(({ id }) => id))

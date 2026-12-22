@@ -43,7 +43,14 @@
 }
 
 .ui-select-option-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.ui-select-menu > [role='group'] {
+  min-width: 0;
 }
 
 .ui-select-menu.is-compact .ui-select-option {

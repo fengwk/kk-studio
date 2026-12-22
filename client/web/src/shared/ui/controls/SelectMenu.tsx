@@ -90,7 +90,7 @@ export function SelectMenu({
             onKeyDown={(event) => onOptionKeyDown(event, option)}
             onMouseEnter={() => onHoverIndex(index)}
           >
-            <span className="ui-select-option-label">{option.label}</span>
+            <span className="ui-select-option-label" title={option.label}>{option.label}</span>
             <span className="ui-select-option-indicator" aria-hidden="true">
               {isSelected ? <Check /> : null}
             </span>
