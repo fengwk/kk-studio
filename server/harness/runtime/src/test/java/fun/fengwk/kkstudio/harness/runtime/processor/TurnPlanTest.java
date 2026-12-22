@@ -19,11 +19,14 @@ import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
@@ -31,6 +34,7 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -239,6 +243,25 @@ class TurnPlanTest {
             "other-delegation",
             source.head().id(),
             0);
+    var history = new ArrayList<>(source.entries());
+    var previousStart = TestIds.id(112);
+    history.add(
+        new Entry(
+            previousStart,
+            source.root().sessionId(),
+            source.head().id(),
+            TurnStartPayload.execution(
+                TurnStartReason.INPUT, source.baseSettings(), baseline.threadId(), null, original),
+            NOW));
+    history.add(
+        new Entry(
+            TestIds.id(113),
+            source.root().sessionId(),
+            previousStart,
+            new TurnEndPayload(
+                previousStart, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT, null),
+            NOW));
+    source = new EntryPath(history);
     var first = notification(store, baseline.threadId(), 108, original);
     var sibling = notification(store, baseline.threadId(), 109, original);
     var later = notification(store, baseline.threadId(), 110, other);
@@ -260,16 +283,7 @@ class TurnPlanTest {
     assertEquals(sibling.sequence(), plan.cutoffSequence());
     assertTrue(plan.hasDeferredUserMessages());
     var start = (TurnStartPayload) plan.candidateEntries().getFirst().payload();
-    assertEquals(
-        new TurnIdentity(
-            TestIds.id(108),
-            original.actorId(),
-            original.agent(),
-            original.placement(),
-            original.authorizationSource(),
-            source.head().id(),
-            7),
-        start.identity());
+    assertEquals(original, start.identity());
   }
 
   private static ThreadCommand notification(

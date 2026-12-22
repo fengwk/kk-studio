@@ -12,22 +12,31 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionBranchContract;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
@@ -155,6 +164,89 @@ class TurnPlanBuilderCompactionTest {
     assertNull(((TurnStartPayload) plan.candidateEntries().getFirst().payload()).compaction());
     CustomMessagePayload frozen = (CustomMessagePayload) plan.candidateEntries().get(1).payload();
     assertEquals(instruction, frozen.message());
+  }
+
+  @Test
+  void harvestsConsecutiveInputsAndNotificationForTheSameExecution() {
+    var store = new InMemoryHarnessStore();
+    var baseline = seedBaseline(store);
+    var source = path(store, baseline.threadId());
+    var settings = new BranchSettings("agent", new ExecutionSelection("fake", "{}"));
+    var identity =
+        new TurnIdentity(
+            TestIds.id(900),
+            TestIds.id(901),
+            new TurnIdentity.AgentSnapshot(
+                TestIds.id(902), TestIds.id(901), "v1", "fake", settings, "{}"),
+            null,
+            "test",
+            baseline.rootEntryId(),
+            1);
+    var other =
+        new TurnIdentity(
+            TestIds.id(903),
+            identity.actorId(),
+            identity.agent(),
+            null,
+            "test",
+            baseline.rootEntryId(),
+            1);
+    var payloads =
+        List.of(
+            new UserMessageCommandPayload(userMessage("start"), identity, null),
+            new UserMessageCommandPayload(userMessage("append"), identity, identity.turnId()),
+            new NotificationCommandPayload(
+                TestIds.id(904),
+                NotificationKind.SUBAGENT_RESULT,
+                TestIds.id(905),
+                userMessage("result"),
+                identity),
+            new UserMessageCommandPayload(userMessage("another execution"), other, null));
+    var commands =
+        payloads.stream()
+            .map(
+                payload ->
+                    command(
+                        store,
+                        baseline.threadId(),
+                        seedCommand(store, baseline.threadId(), payload)))
+            .toList();
+
+    var plan = build(baseline.threadId(), source, TurnStartReason.INPUT, commands, null);
+
+    assertEquals(commands.subList(0, 3), plan.consumedCommands());
+    assertEquals(
+        identity, ((TurnStartPayload) plan.candidateEntries().getFirst().payload()).identity());
+    assertEquals(commands.get(3).sequence() - 1, plan.cutoffSequence());
+
+    var history = new ArrayList<>(source.entries());
+    history.addAll(plan.candidateEntries());
+    history.add(
+        new Entry(
+            TestIds.id(9500),
+            source.root().sessionId(),
+            history.getLast().id(),
+            new TurnEndPayload(
+                plan.turnStartEntryId(),
+                TurnEndOutcome.CANCELLED,
+                false,
+                TurnEndReason.HISTORY_CUT,
+                null),
+            NOW));
+    var resumed =
+        new TurnPlanBuilder()
+            .build(
+                baseline.threadId(),
+                new EntryPath(history),
+                TurnStartReason.INPUT,
+                List.of(commands.get(2)),
+                commands.get(2).sequence(),
+                ids(9600),
+                NOW,
+                null,
+                false);
+    assertEquals(
+        identity, ((TurnStartPayload) resumed.candidateEntries().getFirst().payload()).identity());
   }
 
   private static TurnPlan build(
