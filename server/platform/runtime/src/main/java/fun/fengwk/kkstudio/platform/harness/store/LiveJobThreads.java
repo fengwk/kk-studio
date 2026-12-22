@@ -11,6 +11,8 @@ final class LiveJobThreads {
       select parent_thread_id as thread_id from harness_thread_join
       where terminal_entry_id is null
       union
+      select thread_id from harness_shell_job where status in ('READY', 'RUNNING')
+      union
       %s
       """
           .formatted(LocalActiveRoots.WAITING_THREADS_SQL);

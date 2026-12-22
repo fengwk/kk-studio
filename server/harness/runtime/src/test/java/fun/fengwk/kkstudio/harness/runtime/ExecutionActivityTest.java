@@ -38,6 +38,9 @@ import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
+import fun.fengwk.kkstudio.harness.api.job.ShellJob;
+import fun.fengwk.kkstudio.harness.api.job.ShellJobCancelReason;
+import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
@@ -156,6 +159,72 @@ class ExecutionActivityTest {
     var queued = f.queue();
     assertEquals(ThreadRuntimeStatus.RUNNING, f.read().status());
     assertEquals(queued, f.read().identity(), "排队消息优先于最近关闭步骤");
+  }
+
+  @Test
+  void shellJobKeepsClosedExecutionAliveAndOnlyLiveUncancelledJobHasIdentity() {
+    var f = new Fixture();
+    var identity = f.start(true);
+    f.close(false);
+    UUID id = UUID.randomUUID();
+    f.store.transaction(
+        tx -> {
+          tx.threads().lock(f.baseline.threadId()).orElseThrow();
+          tx.shellJobs()
+              .insert(
+                  new ShellJob(
+                      id,
+                      f.baseline.threadId(),
+                      f.start.id(),
+                      EnvironmentId.of(f.baseline.threadId()),
+                      "call",
+                      "command",
+                      "{}",
+                      ShellJobStatus.READY,
+                      null,
+                      null,
+                      null,
+                      T1,
+                      T1,
+                      null,
+                      null,
+                      T1.plusSeconds(60)));
+          return null;
+        });
+    assertEquals(ThreadRuntimeStatus.WAITING, f.read().status());
+    assertEquals(identity, f.read().identity());
+    f.exit(id, null, ExecutionExitKind.JOB);
+    assertEquals(ThreadRuntimeStatus.WAITING, f.read().status());
+    assertEquals(
+        identity,
+        f.store.transaction(
+            tx -> ActiveExecutionQuery.find(tx, id, f.drivers).orElseThrow().turn()));
+    f.store.transaction(
+        tx -> {
+          tx.threads().lock(f.baseline.threadId()).orElseThrow();
+          var job = tx.shellJobs().lockForUpdate(id).orElseThrow();
+          tx.shellJobs().update(job.requestCancellation(ShellJobCancelReason.USER, T1));
+          return null;
+        });
+    assertEquals(
+        Optional.empty(), f.store.transaction(tx -> ActiveExecutionQuery.find(tx, id, f.drivers)));
+    f.store.transaction(
+        tx -> {
+          tx.threads().lock(f.baseline.threadId()).orElseThrow();
+          var job = tx.shellJobs().lockForUpdate(id).orElseThrow();
+          tx.shellJobs().update(job.finish(ShellJobStatus.CANCELLED, null, T1));
+          return null;
+        });
+    assertEquals(ThreadRuntimeStatus.EXIT_PENDING, f.read().status());
+    assertEquals(
+        Optional.empty(), f.store.transaction(tx -> ActiveExecutionQuery.find(tx, id, f.drivers)));
+    f.store.transaction(
+        tx -> {
+          tx.threads().lock(f.baseline.threadId()).orElseThrow();
+          tx.exits().confirm(tx.exits().find(id).orElseThrow(), ExecutionExitState.NOT_STARTED, T1);
+          return null;
+        });
+    assertEquals(ThreadRuntimeStatus.IDLE, f.read().status());
   }
 
   @Test
