@@ -1,0 +1,151 @@
+package fun.fengwk.kkstudio.harness.local;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
+import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
+
+import java.lang.reflect.Proxy;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+
+class LocalPlatformPlanTest {
+  @ParameterizedTest
+  @CsvSource({"claude,false", "pi,false", "codebuddy,true", "devin,true"})
+  void freezesPlatformAsSystemWithoutModifyingUserInput(String runtime, boolean prefix) {
+    UUID session = UUID.randomUUID();
+    UUID threadId = UUID.randomUUID();
+    UUID environment = UUID.randomUUID();
+    var settings =
+        new BranchSettings(
+            "agent",
+            new ExecutionSelection("local", "{\"runtime\":\"" + runtime + "\",\"launchArgs\":[]}"));
+    var parameters = HarnessJson.STRICT_DECIMAL.createObjectNode();
+    parameters.putObject("agent").put("environmentId", environment.toString());
+    parameters.put("localRuntimeVersion", "1");
+    parameters.put("localPlatformPrompt", "platform text");
+    parameters.put("localSkillsPrompt", prefix ? "" : "skills text");
+    var identity =
+        new TurnIdentity(
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            new TurnIdentity.AgentSnapshot(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                "1",
+                "local",
+                settings,
+                parameters.toString()),
+            new TurnIdentity.Placement(environment, "/work"),
+            "{}",
+            UUID.randomUUID(),
+            0);
+    var root =
+        new Entry(UUID.randomUUID(), session, null, new RootPayload(settings), Instant.EPOCH);
+    var start =
+        new Entry(
+            UUID.randomUUID(),
+            session,
+            root.id(),
+            new TurnStartPayload(
+                TurnStartReason.INPUT, settings, threadId, null, null, null, null, null, identity),
+            Instant.EPOCH);
+    var input =
+        new Entry(
+            UUID.randomUUID(),
+            session,
+            start.id(),
+            new MessagePayload(AgentMessage.user("original input"), null, null),
+            Instant.EPOCH);
+    var thread =
+        new ThreadState(
+            threadId,
+            session,
+            null,
+            input.id(),
+            "0".repeat(64),
+            "thread",
+            threadId,
+            null,
+            ThreadKind.USER,
+            ThreadConstraints.NONE,
+            ThreadExecutionControl.RUNNABLE,
+            0,
+            1,
+            0,
+            Instant.EPOCH,
+            Instant.EPOCH);
+    var gateway = proxy(LocalTurnGateway.class);
+    var driver =
+        new LocalAgentDriver(new LocalTurnWorker(gateway, proxy(LocalTurnWorker.Journal.class)));
+    var accepted =
+        (TurnResolution.Accepted)
+            driver.resolveTurn(session, thread, new EntryPath(List.of(root, start, input)), null);
+    assertTrue(accepted.systemChange().baseline());
+    assertEquals("platform text", accepted.systemChange().sections().get("platform"));
+    assertEquals(!prefix, accepted.systemChange().sections().containsKey("4-skills"));
+    assertTrue(accepted.systemChange().addedTools().isEmpty());
+    var frozen = new AtomicReference<String>();
+    DriverCommit commit =
+        (DriverCommit)
+            Proxy.newProxyInstance(
+                DriverCommit.class.getClassLoader(),
+                new Class<?>[] {DriverCommit.class},
+                (ignored, method, args) -> {
+                  if (method.getName().equals("nextId")) {
+                    return UUID.randomUUID();
+                  }
+                  if (method.getName().equals("privateStorage")) {
+                    return Proxy.newProxyInstance(
+                        LocalTurnStore.class.getClassLoader(),
+                        new Class<?>[] {LocalTurnStore.class},
+                        (p, m, a) -> {
+                          if (m.getName().equals("insert")) {
+                            frozen.set(((LocalTurnStore.Turn) a[0]).plan());
+                            return null;
+                          }
+                          throw new AssertionError(m.getName());
+                        });
+                  }
+                  throw new AssertionError(method.getName());
+                });
+    accepted.install(commit, threadId, start.id(), input.id());
+    var plan = HarnessJson.STRICT_DECIMAL.readTree(frozen.get());
+    assertEquals(
+        prefix ? "<system-reminder>\nplatform text\n</system-reminder>" : "",
+        plan.path("freshSessionPrefix").asString());
+    assertEquals(
+        prefix ? "" : "platform text\n\nskills text", plan.path("appendSystemPrompt").asString());
+    assertEquals("original input", plan.path("inputs").get(0).path("value").asString());
+  }
+
+  private static <T> T proxy(Class<T> type) {
+    return type.cast(
+        Proxy.newProxyInstance(
+            type.getClassLoader(),
+            new Class<?>[] {type},
+            (p, m, a) -> {
+              throw new AssertionError(m.getName());
+            }));
+  }
+}
