@@ -47,6 +47,11 @@ public class SubagentTurnAdmission {
 
   public record Prepared(Selection selection, TurnPreparation.Prepared preparation) {}
 
+  public void validate(
+      UUID root, TurnIdentity parent, UUID agent, String name, TurnPreparation.Target target) {
+    transactions.executeWithoutResult(status -> select(root, parent, agent, name, target));
+  }
+
   public Prepared prepare(
       UUID root, TurnIdentity parent, UUID agent, String name, TurnPreparation.Target target) {
     var selection =
@@ -82,6 +87,7 @@ public class SubagentTurnAdmission {
       UUID root, TurnIdentity parent, UUID id, String name, TurnPreparation.Target target) {
     String source = authorization.lockDelegation(root, parent, id);
     AgentSnapshot agent = agents.resolve(id, parent.agent().ownerId(), null);
+    TurnPreparation.requireBoundEnvironment(agent, parent.placement());
     var candidate =
         turnPreparation.select(
             TurnPreparation.Purpose.MESSAGE,

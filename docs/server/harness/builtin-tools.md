@@ -85,6 +85,8 @@ block-beta
 
 ## 子代理后台委派（`task`）
 
+冻结的子 Agent 参数逐项保存可空 `environmentId`。当前执行只暴露环境为空或与自身 placement 环境相同的子 Agent；未选择环境时只暴露云端子 Agent。全部被过滤时既不展示可用子 Agent 段，也不提供 `task` 工具。请求其他环境的子 Agent 时，拒绝信息说明原因并列出当前可用名称。同一父 Agent 配置内名称必须唯一，不提供别名。派发和续接仍校验最新目录环境绑定，防止冻结后改环境绕过限制。
+
 - **立即返回**：`task(title, subagent_type, prompt, max_turns?, thread_id?)` 登记子线程和 `NOTIFY_PARENT` Join 后，以普通成功工具结果返回。`title` 必填，规范化空白后为 1～200 字符；Join 同时记录模型工具调用 ID。Job ID 是该工具调用的持久 UUID。
 - **结果交付**：工具文本告知 Job ID、`thread_id`、结果自动送达且不要轮询。详情为 `kind=job.started`，携带 `jobId`、`jobKind=SUBAGENT`、`title`、`agent`、`threadId`。子线程及其后台任务全部收敛后，Join 冻结且只产生一条回执；完成和失败唤醒父执行，沿用其冻结身份，同一输入边界的回执合并处理。
 - **续接与防重**：传入 `thread_id` 沿用已完成子线程的历史，创建新 Job，不允许换 Agent。运行中的子任务在树锁内向当前冻结执行追加用户消息，返回 `kind=job.appended`、原 `jobId` 和 `threadId`，不新建 Join 或第二条回执。`max_turns` 不适用于追加，传入会被拒绝。续接只需 `thread_id` 和 `prompt`；省略 `title` 沿用最近 Job 标题，省略 `subagent_type` 沿用原角色，显式换角色被拒绝。停止但未收敛的子执行明确拒绝追加，待其收敛后才能建立新 Job。同一工具调用重试或节点切换后回放首次结果；追加命令即使在原 Job 已收敛后重放，也不会创建新 Job。追加与新 Job 的写入都在树锁内复核，避免收敛竞态丢失消息。

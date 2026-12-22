@@ -114,6 +114,13 @@ public class SubagentTaskRunner implements SubagentRunner {
     ParentInvocation parent = parentInvocation(runtime, request);
     if (request.resumeThreadId() != null) {
       requireResumeOwnership(runtime, request, parent.subagentAgentId());
+      admission.validate(
+          parent.rootThreadId(),
+          parent.identity(),
+          parent.subagentAgentId(),
+          request.subagentType(),
+          new TurnPreparation.Target(
+              visibleSessionId(runtime, parent.rootThreadId()), childThreadId));
       var append = runtime.appendSubagentTask(original);
       if (append.isPresent()) {
         return appended(append.get());
@@ -472,16 +479,36 @@ public class SubagentTaskRunner implements SubagentRunner {
       throw reject("parent turn has no frozen subagent capabilities");
     }
     List<SubagentBinding> allowed = turnStart.capabilities().subagentBindings();
-    if (allowed.stream().noneMatch(binding -> binding.name().equals(request.subagentType()))) {
-      throw reject(
-          "subagent_type \""
-              + request.subagentType()
-              + "\" is not allowed; available: "
-              + availableNames(allowed));
-    }
     TurnIdentity identity = turnStart.identity();
     if (identity == null) {
       throw reject("parent turn has no frozen execution identity");
+    }
+    if (allowed.stream().noneMatch(binding -> binding.name().equals(request.subagentType()))) {
+      boolean otherEnvironment =
+          HarnessJson.STRICT
+              .readTree(identity.agent().effectiveParameters())
+              .path("subagents")
+              .valueStream()
+              .anyMatch(
+                  node ->
+                      request.subagentType().equals(node.path("name").asText())
+                          && !node.path("environmentId").isNull()
+                          && !node.path("environmentId").isMissingNode()
+                          && (identity.placement() == null
+                              || !identity
+                                  .placement()
+                                  .environmentId()
+                                  .toString()
+                                  .equals(node.path("environmentId").asText())));
+      throw reject(
+          "subagent_type \""
+              + request.subagentType()
+              + "\" "
+              + (otherEnvironment
+                  ? "belongs to another environment and cannot run in this session"
+                  : "is not allowed")
+              + "; available: "
+              + availableNames(allowed));
     }
     UUID targetAgentId = frozenSubagentId(identity.agent(), request.subagentType());
     return new ParentInvocation(

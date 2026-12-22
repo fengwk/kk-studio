@@ -69,8 +69,8 @@ public final class DatabaseAgentTurnContextResolver {
       throw rejection("frozen Agent metadata is unavailable");
     }
     Agent agent = frozenAgent(identity, agentNode, effectiveParameters);
-    AgentConfigDTO agentConfig = frozenAgentConfig(agentNode, effectiveParameters);
-    List<SubagentBinding> subagentBindings = frozenSubagents(effectiveParameters);
+    AgentConfigDTO agentConfig = frozenAgentConfig(agentNode, effectiveParameters, identity);
+    List<SubagentBinding> subagentBindings = frozenSubagents(effectiveParameters, identity);
 
     TurnIdentity.Placement placement = identity.placement();
     var frozen = TurnPreparation.builtinContext(effectiveParameters);
@@ -144,9 +144,13 @@ public final class DatabaseAgentTurnContextResolver {
       throw rejection("frozen Agent identity does not match turn identity");
     }
     List<UUID> subagentIds =
-        frozenSubagentNodes(effectiveParameters).stream().map(n -> uuidField(n, "id")).toList();
+        frozenSubagentNodes(effectiveParameters, identity).stream()
+            .map(n -> uuidField(n, "id"))
+            .toList();
     List<String> subagentNames =
-        frozenSubagentNodes(effectiveParameters).stream().map(n -> textField(n, "name")).toList();
+        frozenSubagentNodes(effectiveParameters, identity).stream()
+            .map(n -> textField(n, "name"))
+            .toList();
     JsonNode launchArgsNode = node.path("launchArgs");
     List<String> launchArgs = textList(launchArgsNode, "launchArgs");
     JsonNode versionNode = node.path("version");
@@ -185,18 +189,21 @@ public final class DatabaseAgentTurnContextResolver {
     }
   }
 
-  private static AgentConfigDTO frozenAgentConfig(JsonNode agentNode, JsonNode parameters) {
+  private static AgentConfigDTO frozenAgentConfig(
+      JsonNode agentNode, JsonNode parameters, TurnIdentity identity) {
     AgentConfigDTO config = new AgentConfigDTO();
     config.setEnvironmentId(nullableUuid(agentNode, "environmentId"));
     config.setTools(textList(agentNode.path("tools"), "tools"));
     config.setSkills(textList(agentNode.path("skills"), "skills"));
     config.setSubagents(
-        frozenSubagentNodes(parameters).stream().map(node -> textField(node, "name")).toList());
+        frozenSubagentNodes(parameters, identity).stream()
+            .map(node -> textField(node, "name"))
+            .toList());
     return config;
   }
 
-  private static List<SubagentBinding> frozenSubagents(JsonNode parameters) {
-    return frozenSubagentNodes(parameters).stream()
+  private static List<SubagentBinding> frozenSubagents(JsonNode parameters, TurnIdentity identity) {
+    return frozenSubagentNodes(parameters, identity).stream()
         .map(
             node ->
                 new SubagentBinding(
@@ -207,13 +214,21 @@ public final class DatabaseAgentTurnContextResolver {
         .toList();
   }
 
-  private static List<JsonNode> frozenSubagentNodes(JsonNode parameters) {
+  private static List<JsonNode> frozenSubagentNodes(JsonNode parameters, TurnIdentity identity) {
     JsonNode subagents = parameters.path("subagents");
     if (!subagents.isArray()) {
       throw rejection("frozen subagent metadata is unavailable");
     }
     List<JsonNode> result = new ArrayList<>(subagents.size());
-    subagents.forEach(result::add);
+    subagents.forEach(
+        node -> {
+          UUID environment = nullableUuid(node, "environmentId");
+          if (environment == null
+              || (identity.placement() != null
+                  && environment.equals(identity.placement().environmentId()))) {
+            result.add(node);
+          }
+        });
     return List.copyOf(result);
   }
 
@@ -280,6 +295,9 @@ public final class DatabaseAgentTurnContextResolver {
   private List<String> resolveToolNames(RuntimeToolCatalog catalog, AgentConfigDTO config) {
     LinkedHashSet<String> toolNames = new LinkedHashSet<>();
     for (String toolName : config.getTools()) {
+      if ("task".equals(toolName) && config.getSubagents().isEmpty()) {
+        continue;
+      }
       if (toolName == null || toolName.isBlank()) {
         throw rejection("invalid agent tool name: " + toolName);
       }
