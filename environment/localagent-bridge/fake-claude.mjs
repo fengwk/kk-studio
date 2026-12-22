@@ -19,6 +19,7 @@ async function jobFixture() {
       const request = message.request;
       if (request.subtype === 'stop_task') {
         clearTimeout(tasks.get(request.task_id)); tasks.delete(request.task_id);
+        send({ type: 'system', subtype: 'task_updated', task_id: request.task_id, patch: { status: 'killed' } });
         send({ type: 'system', subtype: 'task_notification', task_id: request.task_id, status: 'killed', summary: 'Stopped' });
       }
       const response = request.subtype === 'initialize' ? { commands: [{ name: 'compact', builtin: true }] }
@@ -37,8 +38,11 @@ async function jobFixture() {
       send({ type: 'system', subtype: 'task_started', task_id: id, task_type: input.includes('AGENT') ? 'local_agent' : 'local_bash', is_backgrounded: true, description: `Job ${index}`, tool_use_id: tool });
       send({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: tool, content: 'Started' }] } });
       send({ type: 'system', subtype: 'task_progress', task_id: id, description: 'Working' });
+      if (input.includes('STOP_PREVIEW')) send({ type: 'system', subtype: 'task_updated', task_id: id, patch: { status: 'completed' } });
+      if (input.includes('PREVIEW') && !input.includes('STOP_PREVIEW')) setTimeout(() => send({ type: 'system', subtype: 'task_updated', task_id: id, patch: { status: 'completed' } }), 100);
       tasks.set(id, setTimeout(() => {
         tasks.delete(id);
+        send({ type: 'system', subtype: 'task_updated', task_id: id, patch: { status: 'completed' } });
         send({ type: 'system', subtype: 'task_notification', task_id: id, status: 'completed', summary: 'OFFLINE_OK' });
         const resume = () => { assistant('FINAL_REPORT'); end(); };
         if (input.includes('RACE')) setTimeout(resume, 400); else resume();
