@@ -219,39 +219,4 @@ public class HarnessPlacementQuery {
         .query(BranchTitle.class)
         .list();
   }
-
-  /** Durable inputs and open turns remain obligations even if their Work is between transitions. */
-  public boolean hasPendingInputOrTurn(UUID root) {
-    return jdbc.sql(
-            """
-        with recursive members as (
-          select id, head_entry_id, input_through_sequence
-          from harness_thread where root_thread_id = :root
-        ), tails(thread_id, kind, parent_entry_id, payload) as (
-          select m.id, e.kind, e.parent_entry_id, e.payload
-          from members m join harness_entry e on e.id = m.head_entry_id
-          union all
-          select t.thread_id, e.kind, e.parent_entry_id, e.payload
-          from tails t join harness_entry e on e.id = t.parent_entry_id
-          where t.kind in ('NOTIFICATION', 'SETTINGS', 'NATIVE_COMPACTION', 'FORK', 'SYSTEM')
-        )
-        select exists (
-          select 1 from members m join harness_thread_command c on c.thread_id = m.id
-          where c.cancelled_at is null and (c.applied_entry_id is null or
-             (c.kind = 'NOTIFICATION' and c.sequence > m.input_through_sequence))
-        ) or exists (
-          select 1 from tails t
-          where t.kind not in ('ROOT','TURN_END','NOTIFICATION','SETTINGS',
-             'NATIVE_COMPACTION','FORK','SYSTEM')
-          or (t.kind = 'TURN_END' and t.payload ->> 'continueModel' = 'true' and exists (
-            select 1 from harness_entry s
-            where s.id = cast(t.payload ->> 'turnStartEntryId' as uuid)
-              and s.payload ->> 'ownerThreadId' = cast(t.thread_id as text)
-          ))
-        )
-        """)
-        .param("root", root)
-        .query(Boolean.class)
-        .single();
-  }
 }

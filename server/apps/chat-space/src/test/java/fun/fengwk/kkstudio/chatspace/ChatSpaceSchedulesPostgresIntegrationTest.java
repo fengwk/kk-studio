@@ -65,6 +65,8 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
@@ -75,6 +77,8 @@ import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
+import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
@@ -282,6 +286,99 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     } finally {
       context.close();
     }
+  }
+
+  @Test
+  void waitingForChildMakesScheduledConversationBusy() {
+    harnessStore.transaction(
+        tx -> {
+          var parent = tx.threads().lock(thread).orElseThrow();
+          var session = tx.nextId();
+          var child = UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff");
+          var head = tx.nextId();
+          tx.sessions().insert(new Session(session, "child", tx.now()));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      head,
+                      session,
+                      null,
+                      new RootPayload(tx.entries().loadBranchSettings(parent.headEntryId())),
+                      tx.now()));
+          tx.threads()
+              .insert(
+                  new ThreadState(
+                      child,
+                      session,
+                      thread,
+                      head,
+                      "0".repeat(64),
+                      "child",
+                      thread,
+                      null,
+                      ThreadKind.SUBAGENT,
+                      parent.constraints(),
+                      parent.executionControl(),
+                      0,
+                      2,
+                      0,
+                      tx.now(),
+                      tx.now()));
+          tx.commands()
+              .insert(
+                  List.of(
+                      new ThreadCommand(
+                          child,
+                          1,
+                          new CustomMessageCommandPayload(AgentMessage.user("child")),
+                          tx.nextId(),
+                          "0".repeat(64),
+                          null,
+                          null,
+                          null,
+                          tx.now())));
+          tx.joins()
+              .insert(
+                  new ThreadJoin(
+                      tx.nextId(),
+                      "0".repeat(64),
+                      thread,
+                      child,
+                      1,
+                      "child",
+                      null,
+                      0,
+                      null,
+                      null,
+                      null,
+                      tx.now(),
+                      tx.now(),
+                      JoinDelivery.NOTIFY_PARENT,
+                      null));
+          return null;
+        });
+    assertEquals("WAITING", harness.getThreadSnapshot(thread).runtimeStatus().name());
+    var draft =
+        new ChatSpaceScheduleDraftDTO(
+            "Waiting",
+            "scheduled input",
+            true,
+            new ScheduleTriggerDTO(
+                ScheduleTriggerDTO.Type.REPEAT,
+                ScheduleTriggerDTO.Frequency.CRON,
+                null,
+                null,
+                null,
+                null,
+                "* * * * *",
+                null),
+            "UTC",
+            agent,
+            new ChatSpaceScheduleTargetDTO(Type.CONTINUE, thread, null, null, null));
+    var schedule = schedules.create(actor, space, UUID.randomUUID(), draft);
+    var result = schedules.run(actor, space, schedule.id(), UUID.randomUUID());
+    assertEquals(ChatSpaceScheduleRunDTO.Result.SKIPPED, result.result());
+    assertEquals("BUSY", result.reason());
   }
 
   @Test

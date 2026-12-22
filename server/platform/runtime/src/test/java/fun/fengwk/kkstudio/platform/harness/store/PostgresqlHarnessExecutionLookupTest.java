@@ -16,6 +16,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
+import org.mockito.Mockito;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -59,6 +61,7 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverExecution;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
@@ -93,6 +96,7 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.ZoneOffset;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -108,6 +112,20 @@ class PostgresqlHarnessExecutionLookupTest {
   private static final EnvironmentId ENVIRONMENT =
       EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
 
+  private final Map<UUID, DriverExecution> localRuns = new HashMap<>();
+
+  private DriverRegistry lookupDrivers() {
+    var driver = Mockito.spy(new FakeAgentDriver("builtin"));
+    Mockito.doAnswer(
+            call -> {
+              var thread = (ThreadState) call.getArgument(1);
+              return Optional.ofNullable(localRuns.get(thread.id()));
+            })
+        .when(driver)
+        .liveExecution(ArgumentMatchers.any(), ArgumentMatchers.any());
+    return new DriverRegistry(driver);
+  }
+
   private HarnessStore store;
   private HarnessRuntime runtime;
 
@@ -116,8 +134,7 @@ class PostgresqlHarnessExecutionLookupTest {
     store = PostgresqlHarnessStoreFixture.resetAndCreate();
     PostgresqlHarnessStoreFixture.seedEnvironment(
         UUID.fromString("11111111-1111-1111-1111-111111111111"));
-    runtime =
-        new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
+    runtime = new HarnessRuntime(store, lookupDrivers(), () -> null);
   }
 
   @Test
@@ -357,11 +374,7 @@ class PostgresqlHarnessExecutionLookupTest {
             store.afterCommit(action);
           }
         };
-    var ledger =
-        new PostgresqlEnvOperationLedger(
-            cachingStore,
-            jdbc,
-            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
+    var ledger = new PostgresqlEnvOperationLedger(cachingStore, jdbc, () -> lookupDrivers());
 
     assertFalse(ledger.register(registration));
     assertTrue(ledger.find(operationId).isEmpty());
@@ -392,8 +405,7 @@ class PostgresqlHarnessExecutionLookupTest {
     store = PostgresqlHarnessStoreFixture.resetAndCreate();
     PostgresqlHarnessStoreFixture.seedEnvironment(
         UUID.fromString("11111111-1111-1111-1111-111111111111"));
-    runtime =
-        new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
+    runtime = new HarnessRuntime(store, lookupDrivers(), () -> null);
     Seed stopped = seedRunningShell();
     store.transaction(
         tx -> {
@@ -405,6 +417,97 @@ class PostgresqlHarnessExecutionLookupTest {
           return null;
         });
     assertTrue(runtime.findActiveExecution(stopped.remoteId()).isEmpty());
+  }
+
+  @Test
+  void localRunKeepsHostAuthorityAcrossStepsAndWaitingUntilStopped() {
+    var local = seedLocalTurn();
+    store.transaction(
+        tx -> {
+          var thread = tx.threads().lock(local.threadId()).orElseThrow();
+          var first = tx.entries().find(local.startId()).orElseThrow();
+          var input = tx.nextId();
+          tx.entries()
+              .insert(
+                  new Entry(
+                      input,
+                      thread.sessionId(),
+                      thread.headEntryId(),
+                      StoreTestSupport.userMessagePayload(),
+                      tx.now()));
+          var assistant = tx.nextId();
+          tx.entries()
+              .insert(
+                  new Entry(
+                      assistant,
+                      thread.sessionId(),
+                      input,
+                      StoreTestSupport.assistantPayload(),
+                      tx.now()));
+          var end = tx.nextId();
+          tx.entries()
+              .insert(
+                  new Entry(
+                      end,
+                      thread.sessionId(),
+                      assistant,
+                      new TurnEndPayload(
+                          local.startId(), TurnEndOutcome.COMPLETED, false, null, null),
+                      tx.now()));
+          var second = tx.nextId();
+          tx.entries()
+              .insert(new Entry(second, thread.sessionId(), end, first.payload(), tx.now()));
+          tx.threads().update(thread.advanceHead(second, tx.now()));
+          return null;
+        });
+    assertEquals(local.identity(), runtime.findActiveExecution(local.id()).orElseThrow().turn());
+    store.transaction(
+        tx -> {
+          var thread = tx.threads().lock(local.threadId()).orElseThrow();
+          var input = tx.nextId();
+          tx.entries()
+              .insert(
+                  new Entry(
+                      input,
+                      thread.sessionId(),
+                      thread.headEntryId(),
+                      StoreTestSupport.userMessagePayload(),
+                      tx.now()));
+          var assistant = tx.nextId();
+          tx.entries()
+              .insert(
+                  new Entry(
+                      assistant,
+                      thread.sessionId(),
+                      input,
+                      StoreTestSupport.assistantPayload(),
+                      tx.now()));
+          var end = tx.nextId();
+          tx.entries()
+              .insert(
+                  new Entry(
+                      end,
+                      thread.sessionId(),
+                      assistant,
+                      new TurnEndPayload(
+                          thread.headEntryId(), TurnEndOutcome.COMPLETED, false, null, null),
+                      tx.now()));
+          tx.threads().update(thread.advanceHead(end, tx.now()));
+          return null;
+        });
+    localRuns.put(
+        local.threadId(), new DriverExecution(local.id(), local.startId(), true, List.of()));
+    assertEquals(local.identity(), runtime.findActiveExecution(local.id()).orElseThrow().turn());
+    store.transaction(
+        tx -> {
+          var thread = tx.threads().lock(local.threadId()).orElseThrow();
+          tx.threads()
+              .update(
+                  thread.reserveCommandSequencesAndSetControl(
+                      1, ThreadExecutionControl.STOPPED, tx.now()));
+          return null;
+        });
+    assertTrue(runtime.findActiveExecution(local.id()).isEmpty());
   }
 
   @Test
@@ -461,6 +564,7 @@ class PostgresqlHarnessExecutionLookupTest {
           tx.threads().update(thread.advanceHead(end, tx.now()));
           return null;
         });
+    localRuns.remove(local.threadId());
     assertTrue(runtime.findActiveExecution(local.id()).isEmpty());
     assertFalse(
         ledger.register(
@@ -496,7 +600,7 @@ class PostgresqlHarnessExecutionLookupTest {
     var processor =
         new ThreadProcessor(
             store,
-            new DriverRegistry(new FakeAgentDriver("builtin")),
+            lookupDrivers(),
             new ThreadProcessorConfig(() -> Duration.ofSeconds(1), () -> null));
     processor.process(claim);
     assertTrue(store.readSnapshot(tx -> tx.work().find(wake)).isEmpty());
@@ -774,13 +878,7 @@ class PostgresqlHarnessExecutionLookupTest {
     var daemon =
         new Daemon(environment, instance, generation, RelayTypes.encodePublicKey(new byte[32]));
     return new TargetFixture(
-        new PostgresqlEnvOperationLedger(
-            store,
-            jdbc,
-            () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin"))),
-        route,
-        daemon,
-        node);
+        new PostgresqlEnvOperationLedger(store, jdbc, () -> lookupDrivers()), route, daemon, node);
   }
 
   private static EnvOperationReceipt execReceipt(EnvOperationKey key, ExecOutcome.State state) {
@@ -851,6 +949,7 @@ class PostgresqlHarnessExecutionLookupTest {
               null,
               ENVIRONMENT,
               start);
+          localRuns.put(thread, new DriverExecution(turn, start, false, List.of()));
           return new LocalSeed(turn, thread, start, identity);
         });
   }

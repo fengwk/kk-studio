@@ -507,7 +507,7 @@ public class ChatSpaceSchedules {
             return null;
           }
           if (schedule.target().type() == Type.BRANCH
-              && placements.hasPendingInputOrTurn(schedule.target().threadId())) {
+              && !harness.getObject().isTreeConverged(schedule.target().threadId())) {
             throw DomainException.conflict("TURN_BUSY", "Source has an active turn");
           }
           TurnIdentity.AgentSnapshot agent =
@@ -870,7 +870,7 @@ public class ChatSpaceSchedules {
           spaces.advanceTree(schedule.chatSpaceId());
         }
         // Branch admission still holds the source row lock. Pending input can leave head unchanged.
-        if (placements.hasPendingInputOrTurn(target.threadId())) {
+        if (!harness.getObject().isTreeConverged(target.threadId())) {
           throw DomainException.conflict("TURN_BUSY", "Source has pending execution");
         }
         yield receipt.threadId();
