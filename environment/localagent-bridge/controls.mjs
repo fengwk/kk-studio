@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 export async function control(command, { session, ended, convergence, steps, jobs, finish, stopJobs }) {
   if (ended || !session) return { kind: 'rejected', code: 'not_active' };
   const unsupported = { kind: 'rejected', code: 'unsupported' };
+  let deliveryId;
   try {
     let response;
     if (command.type === 'abort') {
@@ -22,21 +23,21 @@ export async function control(command, { session, ended, convergence, steps, job
     } else if (command.type === 'steer' && session.deliver) {
       if (typeof command.requestId !== 'string' || !command.requestId || typeof command.input !== 'string') return { kind: 'rejected', code: 'invalid_input' };
       const inputId = randomUUID();
-      const pending = { requestId: command.requestId, accepted: false, waiting: true };
+      const pending = { requestId: command.requestId, accepted: false, received: false };
+      deliveryId = inputId;
+      steps.deliveries.add(inputId);
       steps.inputs.set(inputId, pending);
+      convergence.check();
       response = await session.deliver(command.input, { when: 'now', inputId });
       if (response.landed === 'rejected' || response.result?.kind === 'rejected') steps.inputs.delete(inputId);
-      else { pending.queued = response.landed === 'queued'; pending.accepted ||= !pending.queued; }
-      convergence.check();
+      else { pending.received = true; pending.queued = response.landed === 'queued'; pending.accepted ||= !pending.queued; }
       response = response.result ?? { kind: response.landed === 'rejected' ? 'rejected' : 'accepted', code: response.code, reason: response.reason };
     } else return unsupported;
     return { kind: response.kind, code: response.code, reason: response.reason };
   } catch {
-    if (command.type === 'steer') {
-      for (const pending of steps.inputs.values()) if (pending.requestId === command.requestId) pending.waiting = false;
-      convergence.check();
-    }
     if (command.type === 'abort') { convergence.stopping = false; convergence.check(); }
     return { kind: 'unknown', code: 'operation_failed' };
+  } finally {
+    if (deliveryId) { steps.deliveries.delete(deliveryId); convergence.check(); }
   }
 }

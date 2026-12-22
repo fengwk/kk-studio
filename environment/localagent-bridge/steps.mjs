@@ -13,6 +13,7 @@ export class Steps {
     this.meta = {};
     this.calls = new Map();
     this.inputs = new Map();
+    this.deliveries = new Set();
     this.boundaries = [];
     this.compactions = 0;
   }
@@ -112,7 +113,12 @@ export class Steps {
     for (const [type, fields] of this.boundaries) this.emit(type, fields);
     this.boundaries = [];
   }
-  get pendingInputs() { return [...this.inputs.values()].some(input => input.waiting || input.accepted); }
+  get pendingInputs() { return this.inputs.size > 0; }
+  settleInputs() {
+    this.close(false);
+    for (const pending of this.inputs.values()) if (pending.received) this.emit('input', { requestId: pending.requestId });
+    this.inputs.clear();
+  }
   inputEvidence(e) {
     const pending = this.inputs.get(e.inputId);
     if (pending && e.kind === 'input_queued') { pending.queued = true; pending.accepted = false; }
