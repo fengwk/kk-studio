@@ -1,0 +1,560 @@
+package fun.fengwk.kkstudio.harness.runtime.processor;
+
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import fun.fengwk.kkstudio.common.result.TextResultContent;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.*;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.environment.capability.*;
+import fun.fengwk.kkstudio.harness.runtime.ShellJobs;
+import fun.fengwk.kkstudio.harness.runtime.execution.*;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.spi.work.*;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/** The same durable execution scenarios also run against PostgreSQL. */
+public class ShellJobProcessorTest {
+  protected static final EnvironmentId ENV = EnvironmentId.of(new UUID(0, 901));
+  protected HarnessStore store;
+  private ScheduledExecutorService scheduler;
+  private Runnable heartbeatTick;
+  private ShellJobProcessor processor;
+  private final FakeTransport remote = new FakeTransport();
+  private final AtomicInteger delivered = new AtomicInteger();
+  private volatile boolean authorized = true;
+  private UUID threadId;
+  private UUID jobId;
+
+  protected HarnessStore createStore() {
+    return new InMemoryHarnessStore((node, env, now) -> true);
+  }
+
+  protected ClaimedWork claim() {
+    return store.transaction(
+        tx ->
+            tx.work()
+                .claimNext(
+                    WorkTargetType.JOB, UUID.randomUUID(), Duration.ofMinutes(5), new UUID(0, 902))
+                .orElseThrow());
+  }
+
+  @BeforeEach
+  void setup() {
+    store = createStore();
+    scheduler = mock(ScheduledExecutorService.class);
+    when(scheduler.scheduleAtFixedRate(any(Runnable.class), anyLong(), anyLong(), any()))
+        .thenAnswer(
+            inv -> {
+              heartbeatTick = inv.getArgument(0);
+              return mock(ScheduledFuture.class);
+            });
+    processor = newProcessor();
+    store.transaction(
+        tx -> {
+          var b = new Baseline(tx.nextId(), tx.nextId(), tx.nextId());
+          threadId = b.threadId();
+          tx.sessions().insert(session(b.sessionId()));
+          tx.entries().insert(rootEntry(b.rootEntryId(), b.sessionId()));
+          UUID start = tx.nextId();
+          TurnStartPayload template = (TurnStartPayload) resolvedTurnStartPayload(threadId);
+          TurnIdentity identity =
+              new TurnIdentity(
+                  UUID.randomUUID(),
+                  UUID.randomUUID(),
+                  new TurnIdentity.AgentSnapshot(
+                      UUID.randomUUID(), UUID.randomUUID(), "v", "builtin", branchSettings(), "{}"),
+                  new TurnIdentity.Placement(ENV.value(), "/tmp"),
+                  "{}",
+                  b.rootEntryId(),
+                  1);
+          tx.entries()
+              .insert(
+                  new Entry(
+                      start,
+                      b.sessionId(),
+                      b.rootEntryId(),
+                      new TurnStartPayload(
+                          template.reason(),
+                          template.settings(),
+                          threadId,
+                          template.contextWindow(),
+                          template.maxOutputTokens(),
+                          null,
+                          null,
+                          template.capabilities(),
+                          identity),
+                      T1));
+          tx.threads().insert(siblingRoot(threadId, b.sessionId(), start, "shell"));
+          tx.threads().lock(threadId).orElseThrow();
+          jobId = tx.nextId();
+          Instant now = tx.now();
+          assertEquals(
+              ShellJobLimits.Admission.ACCEPTED,
+              ShellJobs.register(
+                  tx,
+                  new ShellJob(
+                      jobId,
+                      threadId,
+                      start,
+                      ENV,
+                      "call",
+                      "Build",
+                      "{\"command\":\"echo ok\",\"workdir\":\"/tmp\"}",
+                      ShellJobStatus.READY,
+                      null,
+                      null,
+                      null,
+                      now,
+                      now,
+                      null,
+                      null,
+                      now.plusSeconds(60))));
+          return null;
+        });
+  }
+
+  private ShellJobProcessor newProcessor() {
+    ExecutionExitJournal journal = mock(ExecutionExitJournal.class);
+    when(journal.write(any())).thenAnswer(inv -> inv.getArgument(0));
+    when(journal.loadAll()).thenReturn(new ExecutionExitJournalSnapshot(List.of(), List.of()));
+    var confirmer = new ExecutionExitConfirmer(store, journal, Clock.systemUTC());
+    var lifecycle = new ExecutionLifecycle(store, journal, confirmer);
+    lifecycle.start();
+    return new ShellJobProcessor(
+        store,
+        remote,
+        () -> new ProcessorLeaseConfig(Duration.ofMinutes(5), Duration.ofMinutes(1)),
+        Clock.systemUTC(),
+        scheduler,
+        Runnable::run,
+        lifecycle,
+        confirmer,
+        (tx, identity) -> authorized,
+        (tx, thread, job) -> delivered.incrementAndGet());
+  }
+
+  @AfterEach
+  void cleanup() {
+    processor.close();
+    scheduler.shutdownNow();
+  }
+
+  private ShellJob job() {
+    return store.transaction(tx -> tx.shellJobs().find(jobId).orElseThrow());
+  }
+
+  private void cancelJob() {
+    store.transaction(
+        tx -> {
+          tx.threads().lock(threadId).orElseThrow();
+          ShellJobs.requestCancel(tx, jobId, ShellJobCancelReason.USER);
+          return null;
+        });
+    processor.cancel(jobId);
+  }
+
+  @Test
+  void normalCompletionAndLateExitConfirmationAreIndependent() {
+    assertEquals(ProcessResult.STARTED, processor.process(claim()));
+    remote.result(0, "EXITED");
+    assertEquals(ShellJobStatus.SUCCEEDED, job().status());
+    assertNull(job().deliveryCommandSequence());
+    assertTrue(job().result().contains("exitCode"));
+    assertEquals(1, delivered.get());
+    remote.listener.onExitConfirmed();
+    assertEquals(
+        ExecutionExitState.REMOTE_ACKNOWLEDGED,
+        store.transaction(tx -> tx.exits().find(jobId).orElseThrow().state()));
+  }
+
+  @Test
+  void nonzeroExitFailsAndEarlyExitConfirmationDoesNotFinishJob() {
+    processor.process(claim());
+    remote.listener.onExitConfirmed();
+    assertEquals(ShellJobStatus.RUNNING, job().status());
+    remote.result(7, "EXITED");
+    assertEquals(ShellJobStatus.FAILED, job().status());
+  }
+
+  @Test
+  void daemonTimeoutIsTimedOut() {
+    processor.process(claim());
+    remote.result(0, "TIMED_OUT");
+    assertEquals(ShellJobStatus.TIMED_OUT, job().status());
+  }
+
+  @Test
+  void cancellationBeforeStartNeverInvokes() {
+    cancelJob();
+    assertEquals(ProcessResult.TERMINATED, processor.process(claim()));
+    assertEquals(ShellJobStatus.CANCELLED, job().status());
+    assertEquals(0, remote.invokes);
+  }
+
+  @Test
+  void runningCancellationWaitsForActualTerminalAndKeepsOutput() {
+    processor.process(claim());
+    cancelJob();
+    assertTrue(remote.handle.cancelled);
+    assertFalse(remote.handle.terminated);
+    assertEquals(ShellJobStatus.RUNNING, job().status());
+    remote.result(0, "EXITED");
+    assertEquals(ShellJobStatus.CANCELLED, job().status());
+    assertTrue(job().result().contains("exitCode"));
+  }
+
+  @Test
+  void uncertainSendOnlyAttachesAfterHandover() {
+    remote.startFailure = new EnvironmentCapabilitySendUncertainException("uncertain");
+    processor.process(claim());
+    processor.drain(Duration.ZERO);
+    processor = newProcessor();
+    releaseDelay();
+    processor.process(claim());
+    assertEquals(1, remote.invokes);
+    assertEquals(1, remote.attaches);
+    remote.result(0, "EXITED");
+    assertEquals(ShellJobStatus.SUCCEEDED, job().status());
+  }
+
+  protected void releaseDelay() {
+    store.transaction(
+        tx -> {
+          tx.threads().lock(threadId).orElseThrow();
+          tx.work().request(new WorkTarget(WorkTargetType.JOB, jobId), ENV);
+          return null;
+        });
+  }
+
+  @Test
+  void drainTransfersWithoutCancellingRemote() {
+    processor.process(claim());
+    FakeHandle original = remote.handle;
+    processor.drain(Duration.ZERO);
+    assertFalse(original.cancelled);
+    assertFalse(original.terminated);
+    processor = newProcessor();
+    processor.process(claim());
+    assertEquals(1, remote.invokes);
+    assertEquals(1, remote.attaches);
+    remote.result(0, "EXITED");
+    assertEquals(ShellJobStatus.SUCCEEDED, job().status());
+  }
+
+  @Test
+  void recoverNotFoundIsUnknownAndDoesNotReplay() {
+    processor.process(claim());
+    processor.drain(Duration.ZERO);
+    processor = newProcessor();
+    processor.process(claim());
+    remote.listener.onError(new EnvironmentCapabilitySendUncertainException("not found"));
+    assertEquals(ShellJobStatus.UNKNOWN, job().status());
+    assertEquals(1, remote.invokes);
+  }
+
+  @Test
+  void busyIsFailedAndDefinitelyNotStarted() {
+    remote.startFailure = new EnvironmentCapabilityBusyException("capacity full");
+    processor.process(claim());
+    assertEquals(ShellJobStatus.FAILED, job().status());
+    assertTrue(job().result().contains("capacity full"));
+    assertEquals(
+        ExecutionExitState.NOT_STARTED,
+        store.transaction(tx -> tx.exits().find(jobId).orElseThrow().state()));
+  }
+
+  @Test
+  void authorizationFailureCancelsWithoutSending() {
+    authorized = false;
+    processor.process(claim());
+    assertEquals(ShellJobStatus.CANCELLED, job().status());
+    assertEquals(ShellJobCancelReason.ACCESS_REVOKED, job().cancelReason());
+    assertEquals(0, remote.invokes);
+  }
+
+  @Test
+  void duplicateDeliveryDoesNotStartTwice() {
+    ClaimedWork claim = claim();
+    processor.process(claim);
+    assertEquals(ProcessResult.LOST_OWNERSHIP, processor.process(claim));
+    remote.result(0, "EXITED");
+    remote.result(0, "EXITED");
+    assertEquals(1, remote.invokes);
+    assertEquals(1, delivered.get());
+  }
+
+  @Test
+  void unavailableBeforeSendReturnsReadyAndLaterInvokesOnceAccepted() {
+    remote.startFailure = new EnvironmentCapabilityUnavailableException("offline");
+    assertEquals(ProcessResult.RESCHEDULED, processor.process(claim()));
+    Instant deadline = job().deadlineAt();
+    assertEquals(ShellJobStatus.READY, job().status());
+    assertNull(job().startedAt());
+    remote.startFailure = null;
+    releaseDelay();
+    processor.process(claim());
+    assertEquals(deadline, job().deadlineAt());
+    remote.result(0, "EXITED");
+    assertEquals(ShellJobStatus.SUCCEEDED, job().status());
+  }
+
+  @Test
+  void remoteFailurePreservesErrorText() {
+    processor.process(claim());
+    remote.listener.onError(new EnvironmentCapabilityFailedException("daemon capacity full"));
+    assertEquals(ShellJobStatus.FAILED, job().status());
+    assertTrue(job().result().contains("daemon capacity full"));
+  }
+
+  @Test
+  void authorityIsRecheckedWhileRunning() {
+    processor.process(claim());
+    authorized = false;
+    processor.cancel(jobId);
+    assertEquals(ShellJobCancelReason.ACCESS_REVOKED, job().cancelReason());
+    assertEquals(ShellJobStatus.RUNNING, job().status());
+    assertTrue(remote.handle.cancelled);
+    remote.result(0, "EXITED");
+    assertEquals(ShellJobStatus.CANCELLED, job().status());
+  }
+
+  @Test
+  void cancelledAndCompletedConcurrentlyHaveOneTerminalCommit() throws Exception {
+    processor.process(claim());
+    try (var workers = Executors.newFixedThreadPool(2)) {
+      var start = new CountDownLatch(1);
+      var cancel =
+          workers.submit(
+              () -> {
+                start.await();
+                cancelJob();
+                return null;
+              });
+      var complete =
+          workers.submit(
+              () -> {
+                start.await();
+                remote.result(0, "EXITED");
+                return null;
+              });
+      start.countDown();
+      cancel.get(10, TimeUnit.SECONDS);
+      complete.get(10, TimeUnit.SECONDS);
+    }
+    assertTrue(
+        job().status() == ShellJobStatus.SUCCEEDED || job().status() == ShellJobStatus.CANCELLED);
+    assertEquals(1, delivered.get());
+  }
+
+  @Test
+  void readyDeadlineHasAlreadyExpiredNeverInvokes() {
+    cancelJob();
+    processor.process(claim());
+    ShellJob previous = job();
+    store.transaction(
+        tx -> {
+          tx.threads().lock(threadId).orElseThrow();
+          jobId = tx.nextId();
+          Instant now = tx.now();
+          ShellJobs.register(
+              tx,
+              new ShellJob(
+                  jobId,
+                  threadId,
+                  previous.turnStartEntryId(),
+                  ENV,
+                  "expired",
+                  "Expired",
+                  previous.request(),
+                  ShellJobStatus.READY,
+                  null,
+                  null,
+                  null,
+                  now.minusSeconds(120),
+                  now,
+                  null,
+                  null,
+                  now.minusSeconds(1)));
+          return null;
+        });
+    processor.process(claim());
+    assertEquals(ShellJobStatus.TIMED_OUT, job().status());
+    assertEquals(0, remote.invokes);
+  }
+
+  @Test
+  void heartbeatReadsCancellationWithoutAccelerationAndResendsCancel() {
+    processor.process(claim());
+    store.transaction(
+        tx -> {
+          tx.threads().lock(threadId).orElseThrow();
+          ShellJobs.requestCancel(tx, jobId, ShellJobCancelReason.MODEL);
+          return null;
+        });
+    assertFalse(remote.handle.cancelled);
+    heartbeatTick.run();
+    assertTrue(remote.handle.cancelled);
+    remote.handle.cancelled = false;
+    heartbeatTick.run();
+    assertTrue(remote.handle.cancelled);
+    remote.result(0, "EXITED");
+    assertEquals(ShellJobStatus.CANCELLED, job().status());
+  }
+
+  @Test
+  void expiredRunningCancellationIsUnknownWithoutFabricatingExit() {
+    Assumptions.assumeTrue(store instanceof InMemoryHarnessStore);
+    processor.process(claim());
+    cancelJob();
+    ((InMemoryHarnessStore) store).setNow(job().deadlineAt().plus(ShellJobProcessor.EXIT_GRACE));
+    heartbeatTick.run();
+    assertTrue(remote.handle.terminated);
+    assertEquals(ShellJobStatus.UNKNOWN, job().status());
+    assertEquals(
+        ExecutionExitState.UNCONFIRMED,
+        store.transaction(tx -> tx.exits().find(jobId).orElseThrow().state()));
+  }
+
+  @Test
+  void revokedAuthorityIsCheckedByHeartbeat() {
+    processor.process(claim());
+    authorized = false;
+    heartbeatTick.run();
+    assertTrue(remote.handle.cancelled);
+    assertEquals(ShellJobCancelReason.ACCESS_REVOKED, job().cancelReason());
+    remote.listener.onError(new EnvironmentCapabilityCancelledException("cancelled"));
+    assertEquals(ShellJobStatus.CANCELLED, job().status());
+  }
+
+  @Test
+  void oldNodeCannotOverwriteNewNodesResult() {
+    processor.process(claim());
+    EnvironmentCapabilityExecutionListener old = remote.listener;
+    processor.drain(Duration.ZERO);
+    processor = newProcessor();
+    processor.process(claim());
+    old.onComplete(new EnvironmentCapabilityResult("call", List.of(), true, "{}"));
+    assertEquals(ShellJobStatus.RUNNING, job().status());
+    remote.result(0, "EXITED");
+    assertEquals(1, delivered.get());
+    assertEquals(ShellJobStatus.SUCCEEDED, job().status());
+  }
+
+  @Test
+  void attachingWhileOfflineKeepsRunning() {
+    processor.process(claim());
+    processor.drain(Duration.ZERO);
+    processor = newProcessor();
+    remote.attachFailure = new EnvironmentCapabilityUnavailableException("offline");
+    assertEquals(ProcessResult.RESCHEDULED, processor.process(claim()));
+    assertEquals(ShellJobStatus.RUNNING, job().status());
+    remote.attachFailure = null;
+    releaseDelay();
+    processor.process(claim());
+    remote.result(0, "EXITED");
+    assertEquals(1, remote.invokes);
+  }
+
+  @Test
+  void oversizedResultIsRejectedAndTerminalRedeliveryDoesNotDeliverTwice() {
+    processor.process(claim());
+    remote.listener.onComplete(
+        new EnvironmentCapabilityResult(
+            "call", List.of(new TextResultContent("x".repeat(1024 * 1024))), false, "{}"));
+    assertEquals(ShellJobStatus.FAILED, job().status());
+    releaseDelay();
+    assertEquals(ProcessResult.TERMINATED, processor.process(claim()));
+    assertEquals(1, delivered.get());
+  }
+
+  private static final class FakeHandle implements EnvironmentCapabilityExecutionHandle {
+    boolean cancelled;
+    boolean terminated;
+
+    public void cancel() {
+      cancelled = true;
+    }
+
+    public boolean isCancelled() {
+      return cancelled;
+    }
+
+    public void terminate(EnvironmentCapabilityTerminationCause cause) {
+      terminated = true;
+      cancelled = true;
+    }
+
+    public Duration terminalDeliveryGrace() {
+      return Duration.ofSeconds(1);
+    }
+  }
+
+  private static final class FakeTransport implements EnvironmentCapabilityTransport {
+    int invokes;
+    int attaches;
+    RuntimeException startFailure;
+    RuntimeException attachFailure;
+    EnvironmentCapabilityExecutionListener listener;
+    FakeHandle handle;
+
+    public EnvironmentCapabilityExecutionHandle invoke(
+        EnvironmentId env,
+        EnvironmentCapabilityExecutionRequest request,
+        EnvironmentCapabilityExecutionListener listener) {
+      invokes++;
+      if (startFailure != null) {
+        throw startFailure;
+      }
+      this.listener = listener;
+      return handle = new FakeHandle();
+    }
+
+    public EnvironmentCapabilityExecutionHandle attach(
+        EnvironmentId env,
+        UUID id,
+        String capability,
+        EnvironmentCapabilityExecutionListener listener) {
+      attaches++;
+      if (attachFailure != null) {
+        throw attachFailure;
+      }
+      this.listener = listener;
+      return handle = new FakeHandle();
+    }
+
+    void result(int code, String outcome) {
+      if (!handle.terminated) {
+        listener.onComplete(
+            new EnvironmentCapabilityResult(
+                "call",
+                List.of(),
+                code != 0,
+                "{\"process\":{\"outcome\":\"" + outcome + "\",\"exitCode\":" + code + "}}"));
+      }
+    }
+  }
+}

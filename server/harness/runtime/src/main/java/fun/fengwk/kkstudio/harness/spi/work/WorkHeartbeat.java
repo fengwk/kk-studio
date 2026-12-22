@@ -11,6 +11,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 /**
  * 单个 claim 的进程内 lease heartbeat 两层执行组件（供 Thread / Model / Tool processor 复用）。
@@ -29,6 +30,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @Slf4j
 public final class WorkHeartbeat {
 
+  private final Consumer<HarnessStore.Transaction> beforeRenew;
+  private final Runnable afterRenew;
   private final HarnessStore store;
   private final ScheduledExecutorService scheduler;
   private final Executor heartbeatWorker;
@@ -49,6 +52,20 @@ public final class WorkHeartbeat {
       Executor heartbeatWorker,
       ProcessorLeaseConfig config,
       Runnable onLostOwnership) {
+    this(store, scheduler, heartbeatWorker, config, onLostOwnership, tx -> {}, () -> {});
+  }
+
+  /** 业务复核先于 Work 锁；事务提交后才允许发送取消。 */
+  public WorkHeartbeat(
+      HarnessStore store,
+      ScheduledExecutorService scheduler,
+      Executor heartbeatWorker,
+      ProcessorLeaseConfig config,
+      Runnable onLostOwnership,
+      Consumer<HarnessStore.Transaction> beforeRenew,
+      Runnable afterRenew) {
+    this.beforeRenew = Objects.requireNonNull(beforeRenew);
+    this.afterRenew = Objects.requireNonNull(afterRenew);
     this.store = Objects.requireNonNull(store, "store");
     this.scheduler = Objects.requireNonNull(scheduler, "scheduler");
     this.heartbeatWorker = Objects.requireNonNull(heartbeatWorker, "heartbeatWorker");
@@ -156,9 +173,11 @@ public final class WorkHeartbeat {
         try {
           store.transaction(
               tx -> {
+                beforeRenew.accept(tx);
                 tx.work().renew(claim, config.leaseDuration());
                 return null;
               });
+          afterRenew.run();
         } catch (RuntimeException failure) {
           log.warn("work lease renewal failed for {}; ownership is lost", claim.target(), failure);
           stopScheduled();
