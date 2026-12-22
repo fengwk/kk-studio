@@ -726,7 +726,6 @@ create table harness_tool_invocation (
         status in (
             'WAITING_APPROVAL',
             'WAITING_INPUT',
-            'WAITING_CHILD',
             'READY',
             'RUNNING',
             'SUCCEEDED',
@@ -745,12 +744,12 @@ create table harness_tool_invocation (
 
 create index idx_harness_tool_invocation_thread_nonterminal
     on harness_tool_invocation (thread_id)
-    where status in ('WAITING_APPROVAL', 'WAITING_INPUT', 'WAITING_CHILD', 'READY', 'RUNNING');
+    where status in ('WAITING_APPROVAL', 'WAITING_INPUT', 'READY', 'RUNNING');
 create index idx_harness_tool_invocation_pending
     on harness_tool_invocation (created_at, id)
     where status in ('WAITING_APPROVAL', 'WAITING_INPUT');
 
-comment on table harness_tool_invocation is 'ToolInvocation：一次 tool 调用的 durable 生命周期记录，按 (thread_id, turn_start_entry_id, assistant_entry_id, call_index) 对齐；WAITING_INPUT 等待人输入，WAITING_CHILD 等待已接受 task 的 Join，batch apply 后行被物理删除';
+comment on table harness_tool_invocation is 'ToolInvocation：一次 tool 调用的 durable 生命周期记录，按 (thread_id, turn_start_entry_id, assistant_entry_id, call_index) 对齐；WAITING_INPUT 等待人输入，batch apply 后行被物理删除';
 comment on column harness_tool_invocation.id is 'ToolInvocation 的全局唯一 UUID';
 comment on column harness_tool_invocation.thread_id is '公共归属 ThreadId；工具能力从该 Thread 的 turn_start_entry_id 冻结快照读取，不依赖 ModelInvocation';
 comment on column harness_tool_invocation.turn_start_entry_id is '公共归属 TurnStart；必须属于 thread_id 且是 assistant_entry_id 所在分支的 open turn';
@@ -758,7 +757,7 @@ comment on column harness_tool_invocation.assistant_entry_id is '携带对应 To
 comment on column harness_tool_invocation.call_index is 'assistant 消息内 tool call 的下标（从 0 递增）';
 comment on column harness_tool_invocation.call is '冻结的 ToolCall（JSON object）';
 comment on column harness_tool_invocation.binding is '冻结的 tool binding（JSON object，仅在 immediate FAILED attempt=0 槽位可空）';
-comment on column harness_tool_invocation.status is '生命周期状态（含 WAITING_APPROVAL、WAITING_INPUT 与 WAITING_CHILD）';
+comment on column harness_tool_invocation.status is '生命周期状态（含 WAITING_APPROVAL 与 WAITING_INPUT）';
 comment on column harness_tool_invocation.attempt is '已确认的 start 尝试次数（从 0 递增）';
 comment on column harness_tool_invocation.approval is '审批记录（JSON object，可空）';
 comment on column harness_tool_invocation.result is 'terminal 成功结果（JSON object，与 error 互斥）';

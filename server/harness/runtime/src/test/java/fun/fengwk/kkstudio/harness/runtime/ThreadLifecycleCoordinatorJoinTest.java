@@ -908,7 +908,7 @@ class ThreadLifecycleCoordinatorJoinTest {
         tx -> {
           tx.threads().lock(root.threadId());
           ToolInvocation tool = tx.tools().lock(toolId).orElseThrow();
-          tx.tools().update(List.of(tool.waitForChild(T1)));
+
           return null;
         });
   }

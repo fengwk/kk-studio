@@ -316,9 +316,7 @@ public final class ThreadLifecycleCoordinator {
         continue;
       }
       ToolInvocation tool = tx.tools().find(join.invocationId()).orElse(null);
-      if (tool != null
-          && (tool.status() == ToolInvocationStatus.RUNNING
-              || tool.status() == ToolInvocationStatus.WAITING_CHILD)) {
+      if (tool != null && tool.status() == ToolInvocationStatus.RUNNING) {
         targets.add(new WorkTarget(WorkTargetType.TOOL, join.invocationId()));
       }
     }

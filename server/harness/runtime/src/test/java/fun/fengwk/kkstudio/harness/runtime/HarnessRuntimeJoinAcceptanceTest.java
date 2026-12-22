@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T0;
-import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T5;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.approveTool;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.markRunningTool;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedModelFreeToolBaseline;
@@ -138,7 +137,7 @@ class HarnessRuntimeJoinAcceptanceTest {
         tx -> {
           ToolInvocation firstRunning = tx.tools().lock(firstInvocationId).orElseThrow();
           ToolInvocation secondRunning = tx.tools().lock(secondInvocationId).orElseThrow();
-          tx.tools().update(List.of(firstRunning.waitForChild(T5), secondRunning.waitForChild(T5)));
+
           return null;
         });
 

@@ -123,7 +123,7 @@ public class HarnessAccountEligibility {
                 and payload ->> 'identity' is not null
             union all
             select thread_id from harness_tool_invocation
-              where status in ('WAITING_APPROVAL','WAITING_INPUT','WAITING_CHILD','READY','RUNNING')
+              where status in ('WAITING_APPROVAL','WAITING_INPUT','READY','RUNNING')
             union all
             select child_thread_id from harness_thread_join
               where terminal_entry_id is null and superseded_by_invocation_id is null

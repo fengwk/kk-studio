@@ -14,11 +14,6 @@ import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.IntegerSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.harness.api.SpawnQuotaExceededException;
-import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
-import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
-import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
-import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
-import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolExecutionContext;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolExecutionRequest;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolOutcome;
@@ -165,43 +160,6 @@ class TaskToolTest {
     assertTrue(text(outcome.result()).contains("Do not poll"));
   }
 
-  @Test
-  void materializesTaskReceiptsFromJoinWithoutRetainingAnExecutionThread() {
-    ThreadJoin join = join();
-    ToolResult failure =
-        SubagentTaskRequest.resultFromJoin(
-            JsonMapper.builder().build(),
-            "call-task",
-            CHILD_SESSION_ID,
-            join,
-            receipt(ThreadJoinOutcome.ERROR, null, "compiler failed", "partial output"));
-    ToolResult cancellation =
-        SubagentTaskRequest.resultFromJoin(
-            JsonMapper.builder().build(),
-            "call-task",
-            CHILD_SESSION_ID,
-            join,
-            receipt(ThreadJoinOutcome.CANCELLED, null, "Cancelled by parent.", null));
-    ToolResult noAnswer =
-        SubagentTaskRequest.resultFromJoin(
-            JsonMapper.builder().build(),
-            "call-task",
-            CHILD_SESSION_ID,
-            join,
-            receipt(ThreadJoinOutcome.COMPLETED, null, null, null));
-
-    assertTrue(failure.error());
-    assertEquals("failed", status(failure));
-    assertTrue(text(failure).contains("compiler failed"));
-    assertTrue(text(failure).contains("partial output"));
-    assertTrue(cancellation.error());
-    assertEquals("cancelled", status(cancellation));
-    assertTrue(text(cancellation).contains("Cancelled by parent."));
-    assertTrue(noAnswer.error());
-    assertEquals("failed", status(noAnswer));
-    assertTrue(text(noAnswer).contains("without a final answer"));
-  }
-
   /** 额度满由类型判定（可被调用链包装），不依赖异常文本。 */
   @Test
   void concurrencyLimitReturnsExplicitNotStartedError() {
@@ -275,33 +233,6 @@ class TaskToolTest {
     return new TaskTool(runner, JsonMapper.builder().build());
   }
 
-  private static ThreadJoin join() {
-    return new ThreadJoin(
-        INVOCATION_ID,
-        "0".repeat(64),
-        PARENT_THREAD_ID,
-        CHILD_THREAD_ID,
-        1L,
-        "coder",
-        10,
-        0L,
-        null,
-        null,
-        null,
-        Instant.parse("2026-06-01T00:00:00Z"),
-        Instant.parse("2026-06-01T00:00:00Z"),
-        JoinDelivery.SETTLE_TOOL_RESULT,
-        null,
-        "Agent task",
-        null);
-  }
-
-  private static ThreadJoinReceipt receipt(
-      ThreadJoinOutcome outcome, String report, String error, String partial) {
-    return new ThreadJoinReceipt(
-        INVOCATION_ID, CHILD_THREAD_ID, "coder", outcome, "work", report, partial, error);
-  }
-
   private static SubagentTaskAcceptance acceptance() {
     return new SubagentTaskAcceptance(
         CHILD_SESSION_ID, CHILD_THREAD_ID, false, INVOCATION_ID, "Review task", "coder", false);
@@ -339,10 +270,6 @@ class TaskToolTest {
     ToolResult result = tool.execute(createRequest(tool, arguments), ignored -> {}).result();
     assertTrue(result.error());
     assertTrue(text(result).contains(expected), text(result));
-  }
-
-  private static String status(ToolResult result) {
-    return JsonMapper.builder().build().readTree(result.detailsJson()).get("status").stringValue();
   }
 
   private static String text(ToolResult result) {

@@ -344,15 +344,13 @@ class HarnessRuntimeResponseMapperSnapshotTest {
   @Test
   void projectsJoinThreadIdsByInvocationAndKeepsMissingJoinNull() {
     // 测试意图：同类型并行调用按各自 invocation id 映射子 Thread，缺失的 Join 保持 null。
-    ToolInvocation first =
-        toolInvocation(ToolInvocationStatus.WAITING_CHILD, null, null, null, null, 1);
-    ToolInvocation second =
-        toolInvocation(ToolInvocationStatus.WAITING_CHILD, null, null, null, null, 1);
+    ToolInvocation first = toolInvocation(ToolInvocationStatus.RUNNING, null, null, null, null, 1);
+    ToolInvocation second = toolInvocation(ToolInvocationStatus.RUNNING, null, null, null, null, 1);
     when(second.id()).thenReturn(id(101));
     when(second.callIndex()).thenReturn(1);
     when(second.call()).thenReturn(new ToolCall("call-2", "task", "{}"));
     ThreadSnapshot base =
-        withToolSiblings(toolSnapshot(ToolInvocationStatus.WAITING_CHILD), List.of(first, second));
+        withToolSiblings(toolSnapshot(ToolInvocationStatus.RUNNING), List.of(first, second));
     ThreadSnapshot joined =
         new ThreadSnapshot(
             base.thread(),

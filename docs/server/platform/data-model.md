@@ -481,7 +481,7 @@ block-beta
 | `call_index` | `integer` | `NOT NULL` | assistant 消息内 tool call 的下标（从 0 递增） |
 | `call` | `jsonb` | `NOT NULL` | 冻结的 ToolCall（JSON object） |
 | `binding` | `jsonb` | 可空 | 冻结的 tool binding（JSON object，仅在 immediate FAILED attempt=0 槽位可空） |
-| `status` | `varchar(32)` | `NOT NULL` | 生命周期状态（含 WAITING_APPROVAL、WAITING_INPUT 与 WAITING_CHILD） |
+| `status` | `varchar(32)` | `NOT NULL` | 生命周期状态（含 WAITING_APPROVAL 与 WAITING_INPUT） |
 | `attempt` | `integer` | `NOT NULL` | 已确认的 start 尝试次数（从 0 递增） |
 | `approval` | `jsonb` | 可空 | 审批记录（JSON object，可空） |
 | `result` | `jsonb` | 可空 | terminal 成功结果（JSON object，与 error 互斥） |
