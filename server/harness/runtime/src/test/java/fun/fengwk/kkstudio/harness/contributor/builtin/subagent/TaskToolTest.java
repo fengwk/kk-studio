@@ -268,6 +268,8 @@ class TaskToolTest {
         Instant.parse("2026-06-01T00:00:00Z"),
         Instant.parse("2026-06-01T00:00:00Z"),
         JoinDelivery.SETTLE_TOOL_RESULT,
+        null,
+        "Agent task",
         null);
   }
 

@@ -499,6 +499,8 @@ block-beta
 | `child_thread_id` | `uuid` | `NOT NULL`，FK `harness_thread` | 目标子 Thread UUID |
 | `source_command_sequence` | `bigint` | `NOT NULL` | 子 Thread 接受源 prompt 的 command sequence |
 | `agent_name` | `varchar(256)` | `NOT NULL` | 本次执行的 Agent 名 |
+| `title` | `varchar(200)` | `NOT NULL`，`CHECK (btrim(title) <> '')` | 任务标题：规范化空白后非空，至多 200 字符 |
+| `tool_call_id` | `varchar(256)` | 可空 | 无外键：模型生成的外部工具调用 ID，非工具发起时为空 |
 | `delivery` | `varchar(32)` | `NOT NULL` | 结算后的交付方式：NOTIFY_PARENT 投递父通知；SETTLE_OWNER_TURN 冻结结果并唤醒父 Thread 的开放 Turn owner；SETTLE_TOOL_RESULT 冻结结果并结算父 Thread 中等待它的同步 task 调用；RECEIPT_ONLY 只冻结结果（无父 Thread） |
 | `superseded_by_invocation_id` | `uuid` | 可空 | 接管本未完成 join 的后续 invocation UUID；被取代的 join 保留源命令与身份，不再占配额或交付 |
 | `max_turns` | `integer` | 可空 | 软预算最大 turn 数（可空） |

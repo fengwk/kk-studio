@@ -291,6 +291,8 @@ class ToolTerminalWritesTest {
                       NOW,
                       NOW,
                       JoinDelivery.SETTLE_TOOL_RESULT,
+                      null,
+                      "Agent task",
                       null)
                   .superseded(tx.nextId(), NOW);
           tx.joins().insert(join);

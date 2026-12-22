@@ -98,6 +98,8 @@ class ThreadLifecycleCoordinatorJoinTest {
                       T0,
                       T0,
                       JoinDelivery.NOTIFY_PARENT,
+                      null,
+                      "Agent task",
                       null));
           return null;
         });
@@ -552,6 +554,8 @@ class ThreadLifecycleCoordinatorJoinTest {
                       T0,
                       T0,
                       JoinDelivery.SETTLE_TOOL_RESULT,
+                      null,
+                      "Agent task",
                       null));
           return null;
         });
@@ -579,6 +583,8 @@ class ThreadLifecycleCoordinatorJoinTest {
                       T0,
                       T0,
                       delivery,
+                      null,
+                      "Agent task",
                       null));
           return null;
         });
@@ -823,6 +829,8 @@ class ThreadLifecycleCoordinatorJoinTest {
                       T0,
                       T0,
                       JoinDelivery.SETTLE_OWNER_TURN,
+                      null,
+                      "Agent task",
                       null));
           return null;
         });

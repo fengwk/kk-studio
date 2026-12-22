@@ -32,9 +32,19 @@ public record ThreadJoin(
     Instant createdAt,
     Instant updatedAt,
     JoinDelivery delivery,
-    UUID supersededByInvocationId) {
+    UUID supersededByInvocationId,
+    String title,
+    String toolCallId) {
 
   public ThreadJoin {
+    Objects.requireNonNull(title, "title");
+    title = title.replaceAll("(?U)\\s+", " ").strip();
+    if (title.isEmpty() || title.length() > 200) {
+      throw new IllegalArgumentException("title must contain 1 to 200 characters");
+    }
+    if (toolCallId != null && (toolCallId.isBlank() || toolCallId.length() > 256)) {
+      throw new IllegalArgumentException("toolCallId must contain 1 to 256 characters");
+    }
     Objects.requireNonNull(invocationId, "invocationId");
     Objects.requireNonNull(childThreadId, "childThreadId");
     Objects.requireNonNull(createdAt, "createdAt");
@@ -100,7 +110,9 @@ public record ThreadJoin(
         createdAt,
         now,
         delivery,
-        null);
+        null,
+        title,
+        toolCallId);
   }
 
   public ThreadJoin delivered(long sequence, Instant now) {
@@ -122,7 +134,9 @@ public record ThreadJoin(
         createdAt,
         now,
         delivery,
-        supersededByInvocationId);
+        supersededByInvocationId,
+        title,
+        toolCallId);
   }
 
   public ThreadJoin remind(long turn, Instant now) {
@@ -144,7 +158,9 @@ public record ThreadJoin(
         createdAt,
         now,
         delivery,
-        supersededByInvocationId);
+        supersededByInvocationId,
+        title,
+        toolCallId);
   }
 
   /**
@@ -177,7 +193,9 @@ public record ThreadJoin(
         createdAt,
         now,
         delivery,
-        successorInvocationId);
+        successorInvocationId,
+        title,
+        toolCallId);
   }
 
   public static void validateTransition(ThreadJoin old, ThreadJoin next) {
@@ -189,6 +207,8 @@ public record ThreadJoin(
         || !old.childThreadId.equals(next.childThreadId)
         || old.sourceCommandSequence != next.sourceCommandSequence
         || !old.agent.equals(next.agent)
+        || !old.title.equals(next.title)
+        || !Objects.equals(old.toolCallId, next.toolCallId)
         || !Objects.equals(old.maxTurns, next.maxTurns)
         || !old.createdAt.equals(next.createdAt)
         || next.reminderTurn < old.reminderTurn

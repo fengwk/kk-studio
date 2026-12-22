@@ -1001,6 +1001,8 @@ class SubagentTaskRunnerTest {
         NOW,
         NOW,
         JoinDelivery.SETTLE_TOOL_RESULT,
+        null,
+        "Agent task",
         null);
   }
 

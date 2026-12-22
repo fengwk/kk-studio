@@ -254,6 +254,8 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
                       now,
                       now,
                       JoinDelivery.NOTIFY_PARENT,
+                      null,
+                      "Agent task",
                       null));
           UUID joinBC = tx.nextId();
           tx.joins()
@@ -273,6 +275,8 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
                       now,
                       now,
                       JoinDelivery.NOTIFY_PARENT,
+                      null,
+                      "Agent task",
                       null));
 
           if (bTerminalPending) {

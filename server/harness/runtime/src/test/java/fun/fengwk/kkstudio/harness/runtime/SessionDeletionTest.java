@@ -584,6 +584,8 @@ class SessionDeletionTest {
                       T0,
                       T0,
                       JoinDelivery.SETTLE_TOOL_RESULT,
+                      null,
+                      "Agent task",
                       null));
           tx.joins()
               .update(tx.joins().find(JOIN_ID).orElseThrow().match(child.headEntryId(), null, T0));

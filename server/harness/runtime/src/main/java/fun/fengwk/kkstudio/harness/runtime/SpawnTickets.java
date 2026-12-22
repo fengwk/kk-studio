@@ -161,6 +161,8 @@ final class SpawnTickets {
                 now,
                 now,
                 ticket.delivery(),
+                null,
+                "Agent task",
                 null));
     // 新票据落库后才 supersede 既有未完成票据，保证 superseded_by FK 指向已存在的新行；
     // 旧票据只记录接管身份并保留其 invocation identity 与排队源命令，随后不再占用配额、不再产生重复交付。

@@ -116,6 +116,8 @@ class ToolProcessorRecoveryTest {
                   ToolProcessorTestSupport.NOW,
                   ToolProcessorTestSupport.NOW,
                   JoinDelivery.SETTLE_TOOL_RESULT,
+                  null,
+                  "Agent task",
                   null);
           tx.joins().insert(join);
           if (matched) {
