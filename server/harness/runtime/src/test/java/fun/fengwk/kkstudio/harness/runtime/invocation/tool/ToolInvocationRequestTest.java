@@ -56,6 +56,7 @@ class ToolInvocationRequestTest {
             new ContributorBinding("core", "read"),
             EnvironmentSupport.NONE,
             null,
+            null,
             null);
     ToolCall durable = new ToolCall("call-1", "read", "{\"path\":null,\"offset\":\"10\"}");
 

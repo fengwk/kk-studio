@@ -643,7 +643,8 @@ class ToolExecutionGatewayRemoteDeadlineTest {
                 contribution.id().contributorId().value(), contribution.id().localName()),
             EnvironmentSupport.REQUIRED,
             ENV,
-            "remote-env"));
+            "remote-env",
+            (ENV) == null ? null : "/workspace"));
   }
 
   /** 记录 invoke 发生并委托 {@link ToolGatewayTestSupport.FakeTransport}。 */

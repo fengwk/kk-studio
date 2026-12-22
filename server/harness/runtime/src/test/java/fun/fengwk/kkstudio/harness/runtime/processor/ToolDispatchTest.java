@@ -456,7 +456,8 @@ class ToolDispatchTest {
         contributor,
         spec.environmentSupport(),
         spec.boundEnvironment() ? ENV : null,
-        spec.boundEnvironment() ? "dev" : null);
+        spec.boundEnvironment() ? "dev" : null,
+        (spec.boundEnvironment() ? ENV : null) == null ? null : "/workspace");
   }
 
   private static String callId(int callIndex) {

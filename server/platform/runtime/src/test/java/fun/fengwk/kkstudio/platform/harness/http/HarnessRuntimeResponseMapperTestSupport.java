@@ -241,7 +241,10 @@ final class HarnessRuntimeResponseMapperTestSupport {
         new ContributorBinding("test", "bash"),
         EnvironmentSupport.REQUIRED,
         EnvironmentId.parse("11111111-1111-1111-1111-111111111111"),
-        "test-env");
+        "test-env",
+        (EnvironmentId.parse("11111111-1111-1111-1111-111111111111")) == null
+            ? null
+            : "/workspace");
   }
 
   static ToolBinding hostToolBinding() {
@@ -249,6 +252,7 @@ final class HarnessRuntimeResponseMapperTestSupport {
         new AgentToolDefinition(descriptor(), ToolVisibility.SELECTABLE),
         new ContributorBinding("test", "bash"),
         EnvironmentSupport.NONE,
+        null,
         null,
         null);
   }

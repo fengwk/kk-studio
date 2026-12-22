@@ -501,7 +501,12 @@ class EditReviewPreflightTest {
     return new ToolInvocationRequest(
         new ToolCall("call-1", "edit", args),
         new ToolBinding(
-            contribution.definition(), contributor, EnvironmentSupport.REQUIRED, ENV_ID, "env-1"));
+            contribution.definition(),
+            contributor,
+            EnvironmentSupport.REQUIRED,
+            ENV_ID,
+            "env-1",
+            (ENV_ID) == null ? null : "/workspace"));
   }
 
   private static final class FakeHandle implements EnvironmentCapabilityExecutionHandle {

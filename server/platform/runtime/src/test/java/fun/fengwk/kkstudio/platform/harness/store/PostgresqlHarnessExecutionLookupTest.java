@@ -153,7 +153,8 @@ class PostgresqlHarnessExecutionLookupTest {
             new ContributorBinding(shell.id().contributorId().value(), shell.id().localName()),
             EnvironmentSupport.REQUIRED,
             ENVIRONMENT,
-            "test-env");
+            "test-env",
+            (ENVIRONMENT) == null ? null : "/workspace");
     String requestedWorkdir = "/different/process-workdir";
     var request =
         new ToolInvocationRequest(
@@ -920,7 +921,8 @@ class PostgresqlHarnessExecutionLookupTest {
             StoreTestSupport.hostBinding().contributor(),
             EnvironmentSupport.REQUIRED,
             ENVIRONMENT,
-            "test-env");
+            "test-env",
+            (ENVIRONMENT) == null ? null : "/workspace");
     return store.transaction(
         tx -> {
           tx.sessions().insert(StoreTestSupport.session(sessionId));

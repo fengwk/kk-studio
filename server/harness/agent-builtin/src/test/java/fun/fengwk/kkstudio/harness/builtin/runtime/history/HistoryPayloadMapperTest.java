@@ -95,6 +95,7 @@ class HistoryPayloadMapperTest {
                     new ContributorBinding("core", "grep"),
                     EnvironmentSupport.NONE,
                     null,
+                    null,
                     null)),
             null,
             null,
@@ -250,6 +251,7 @@ class HistoryPayloadMapperTest {
                     new ContributorBinding("core", "grep"),
                     EnvironmentSupport.NONE,
                     null,
+                    null,
                     null)),
             null,
             null,
@@ -280,7 +282,8 @@ class HistoryPayloadMapperTest {
             new ContributorBinding("core", "fs.read"),
             EnvironmentSupport.REQUIRED,
             new EnvironmentId(id(1)),
-            "dev");
+            "dev",
+            (new EnvironmentId(id(1))) == null ? null : "/workspace");
 
     MessagePayload payload =
         BUILTIN_MAPPER.assistantPayload(response, List.of(environmentBinding), null, null, null);
@@ -654,6 +657,7 @@ class HistoryPayloadMapperTest {
         definition("bash"),
         new ContributorBinding("core", "bash"),
         EnvironmentSupport.NONE,
+        null,
         null,
         null);
   }

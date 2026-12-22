@@ -743,6 +743,7 @@ public final class HarnessRuntimeTestSupport {
         new ContributorBinding("builtin", "ask-user"),
         EnvironmentSupport.NONE,
         null,
+        null,
         null);
   }
 
@@ -1359,6 +1360,7 @@ public final class HarnessRuntimeTestSupport {
               new ContributorBinding("core", name),
               EnvironmentSupport.NONE,
               null,
+              null,
               null));
     }
     return spec(
@@ -1508,6 +1510,7 @@ public final class HarnessRuntimeTestSupport {
         toolDefinition("bash"),
         new ContributorBinding("core", "bash"),
         EnvironmentSupport.NONE,
+        null,
         null,
         null);
   }

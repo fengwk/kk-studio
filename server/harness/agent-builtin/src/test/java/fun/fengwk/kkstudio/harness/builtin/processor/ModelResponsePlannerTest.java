@@ -376,6 +376,7 @@ class ModelResponsePlannerTest {
         new ContributorBinding("core", name),
         EnvironmentSupport.NONE,
         null,
+        null,
         null);
   }
 

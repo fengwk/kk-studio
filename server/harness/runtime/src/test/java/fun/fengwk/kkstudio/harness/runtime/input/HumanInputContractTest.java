@@ -339,6 +339,7 @@ class HumanInputContractTest {
         new ContributorBinding(contributorId, localName),
         EnvironmentSupport.NONE,
         null,
+        null,
         null);
   }
 }

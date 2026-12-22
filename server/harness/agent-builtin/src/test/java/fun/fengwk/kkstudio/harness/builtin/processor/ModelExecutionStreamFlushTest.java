@@ -1512,6 +1512,7 @@ class ModelExecutionStreamFlushTest {
             new ContributorBinding("core", "bash"),
             EnvironmentSupport.NONE,
             null,
+            null,
             null);
     return modelSpec(List.of(binding));
   }

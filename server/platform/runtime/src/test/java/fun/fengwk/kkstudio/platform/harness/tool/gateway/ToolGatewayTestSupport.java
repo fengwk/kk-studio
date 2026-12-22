@@ -160,6 +160,7 @@ final class ToolGatewayTestSupport {
             new ContributorBinding("test", "host-tool"),
             EnvironmentSupport.NONE,
             null,
+            null,
             null));
   }
 
@@ -184,7 +185,8 @@ final class ToolGatewayTestSupport {
             contributor,
             EnvironmentSupport.REQUIRED,
             environmentId,
-            "test-env"));
+            "test-env",
+            (environmentId) == null ? null : "/workspace"));
   }
 
   static ToolGateway.Execution execution(ToolInvocationRequest request) {

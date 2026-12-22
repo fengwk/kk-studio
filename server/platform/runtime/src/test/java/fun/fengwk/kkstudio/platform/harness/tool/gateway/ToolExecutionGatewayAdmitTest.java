@@ -348,6 +348,7 @@ class ToolExecutionGatewayAdmitTest {
                 new ContributorBinding("test", "forged-name"),
                 EnvironmentSupport.NONE,
                 null,
+                null,
                 null));
     assertInstanceOf(
         ToolGateway.Rejected.class, gateway.admit(ToolGatewayTestSupport.execution(forged)));
@@ -550,6 +551,7 @@ class ToolExecutionGatewayAdmitTest {
                 new ContributorBinding("host-contrib", "edit"),
                 EnvironmentSupport.NONE,
                 null,
+                null,
                 null));
     ToolGatewayTestSupport.FakeTransport transport = new ToolGatewayTestSupport.FakeTransport();
     ToolExecutionGateway gateway =
@@ -587,7 +589,8 @@ class ToolExecutionGatewayAdmitTest {
             new ContributorBinding(edit.id().contributorId().value(), edit.id().localName()),
             EnvironmentSupport.REQUIRED,
             ToolGatewayTestSupport.ENV_A,
-            "test-env"));
+            "test-env",
+            (ToolGatewayTestSupport.ENV_A) == null ? null : "/workspace"));
   }
 
   private static ToolInvocationRequest writeRequest(HarnessCatalog catalog, String callId) {
@@ -599,7 +602,8 @@ class ToolExecutionGatewayAdmitTest {
             new ContributorBinding(write.id().contributorId().value(), write.id().localName()),
             EnvironmentSupport.REQUIRED,
             ToolGatewayTestSupport.ENV_A,
-            "test-env"));
+            "test-env",
+            (ToolGatewayTestSupport.ENV_A) == null ? null : "/workspace"));
   }
 
   private static ToolApproval approved(ToolEditReview review) {

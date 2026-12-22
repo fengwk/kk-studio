@@ -1035,7 +1035,8 @@ class ModelRequestMaterializerTest {
         new ContributorBinding("core", "fs.read"),
         EnvironmentSupport.REQUIRED,
         new EnvironmentId(id(9L)),
-        environmentName);
+        environmentName,
+        (new EnvironmentId(id(9L))) == null ? null : "/workspace");
   }
 
   private static ProviderBlockData sampleProviderBlockData(String value) {
@@ -1118,6 +1119,7 @@ class ModelRequestMaterializerTest {
         new ContributorBinding("test", name),
         EnvironmentSupport.NONE,
         null,
+        null,
         null);
   }
 
@@ -1142,6 +1144,7 @@ class ModelRequestMaterializerTest {
             ToolVisibility.SELECTABLE),
         new ContributorBinding("core", "bash"),
         EnvironmentSupport.NONE,
+        null,
         null,
         null);
   }

@@ -467,6 +467,7 @@ class HistoryEntryPayloadJsonCodecTest {
             new ContributorBinding("core", "custom-tool"),
             EnvironmentSupport.NONE,
             null,
+            null,
             null);
 
     ToolResultMetadata metadata =

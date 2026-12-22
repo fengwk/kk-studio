@@ -92,7 +92,8 @@ class ToolFileMutationOrderTest {
             new ContributorBinding("builtin", toolName),
             environmentId == null ? EnvironmentSupport.NONE : EnvironmentSupport.ROUTED,
             environmentId,
-            environmentId == null ? null : "test");
+            environmentId == null ? null : "test",
+            (environmentId) == null ? null : "/workspace");
     return new ToolInvocation(
         UUID.randomUUID(),
         UUID.randomUUID(),

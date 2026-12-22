@@ -460,6 +460,7 @@ class HistoryEntryPayloadTest {
             new ContributorBinding("core", "bash"),
             EnvironmentSupport.NONE,
             null,
+            null,
             null);
 
     // synthetic 结果不允许携带工具名称

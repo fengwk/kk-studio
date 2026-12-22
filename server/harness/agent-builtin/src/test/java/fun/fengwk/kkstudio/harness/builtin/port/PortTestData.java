@@ -67,6 +67,7 @@ public final class PortTestData {
         new ContributorBinding("core", "bash"),
         EnvironmentSupport.NONE,
         null,
+        null,
         null);
   }
 
