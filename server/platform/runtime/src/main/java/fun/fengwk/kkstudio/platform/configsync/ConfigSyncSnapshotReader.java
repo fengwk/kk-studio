@@ -58,7 +58,7 @@ public class ConfigSyncSnapshotReader {
                         .build())
             .toList();
     List<Environment> environments =
-        environmentRepository.listNewestFirst(ownerUserId).stream()
+        environmentRepository.listIncludingDeleted(ownerUserId).stream()
             .peek(environment -> environment.setRegistrationTokenHash(null))
             .toList();
     return new ConfigSyncSnapshot(
