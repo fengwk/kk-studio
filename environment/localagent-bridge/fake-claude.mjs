@@ -222,7 +222,9 @@ if (basename(process.argv[1]) === 'opencode' && process.argv[2] === '--help') {
         if (resume) {
           assert.equal(input, 'fixture input');
         } else {
-          assert.match(input, /^<system-reminder>[\s\S]*\n\nfixture input(?:\nAttached file: start-note\.txt\nAttached file: resource-[0-9a-f-]{36}\nAttachments:\n- "start-note\.txt": "[^"]+"\n- "resource-[0-9a-f-]{36}": "[^"]+")?$/u);
+          assert.match(readFileSync(args[args.indexOf('--append-system-prompt-file') + 1], 'utf8'), /You are working in a shared ChatSpace/u);
+          assert(!input.includes('You are working in a shared ChatSpace'));
+          assert.match(input, /fixture input(?:\nAttached file: start-note\.txt\nAttached file: resource-[0-9a-f-]{36}\nAttachments:\n- "start-note\.txt": "[^"]+"\n- "resource-[0-9a-f-]{36}": "[^"]+")?$/u);
           const historyPath = input.match(/^Handoff history file: (.+)$/mu)?.[1];
           const history = historyPath && JSON.parse(historyPath);
           if (existsSync('fixture-missing-history') || existsSync('fixture-expect-handoff')) {

@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.harness.task;
 
 import org.jspecify.annotations.Nullable;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -58,6 +59,23 @@ public record CollaborationContext(
                     + arch
                     + ")",
         "cwd", cwd == null ? false : line(cwd));
+  }
+
+  /** Only facts that remain stable for a native session binding. */
+  Map<String, Object> localValues() {
+    var values = new HashMap<>(values());
+    values.remove("chatSpace");
+    String os =
+        environment.operatingSystem() == null
+            ? "unknown"
+            : environment.operatingSystem().wireValue();
+    String arch = architecture == null ? "unknown" : architecture;
+    values.put(
+        "environment",
+        environment.environmentId() == null
+            ? false
+            : environment.environmentId() + " (" + os + "/" + arch + ")");
+    return Map.copyOf(values);
   }
 
   Map<String, Object> cliValues() {

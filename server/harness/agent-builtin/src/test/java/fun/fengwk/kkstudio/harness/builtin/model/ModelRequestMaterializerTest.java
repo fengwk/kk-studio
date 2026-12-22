@@ -166,7 +166,18 @@ class ModelRequestMaterializerTest {
 
     ProviderRequest request =
         MATERIALIZER.materialize(
-            new EntryPath(List.of(root, baseline, change)),
+            new EntryPath(
+                List.of(
+                    root,
+                    baseline,
+                    entry(4, 2, resolvedStart(TurnStartReason.INPUT, null)),
+                    entry(7, 4, user("previous question")),
+                    entry(6, 7, assistant("previous")),
+                    entry(
+                        5,
+                        6,
+                        new TurnEndPayload(id(4), TurnEndOutcome.COMPLETED, false, null, null)),
+                    entry(3, 5, change.payload()))),
             spec(
                 ProviderType.OPENAI,
                 descriptor(),
@@ -178,7 +189,7 @@ class ModelRequestMaterializerTest {
 
     assertEquals("[agent]\nnew", request.systemInstruction());
     assertTrue(request.tools().isEmpty());
-    assertTrue(request.messages().isEmpty());
+    assertEquals(2, request.messages().size());
   }
 
   /** Repeated stored SYSTEM deltas must leave the real wire prefix and prior messages intact. */
@@ -313,7 +324,20 @@ class ModelRequestMaterializerTest {
             Map.of("agent", "[agent]\nnew"));
 
     ProviderRequest request =
-        MATERIALIZER.materialize(new EntryPath(List.of(root, baseline, change)), spec);
+        MATERIALIZER.materialize(
+            new EntryPath(
+                List.of(
+                    root,
+                    baseline,
+                    entry(4, 2, resolvedStart(TurnStartReason.INPUT, null)),
+                    entry(7, 4, user("previous question")),
+                    entry(6, 7, assistant("previous")),
+                    entry(
+                        5,
+                        6,
+                        new TurnEndPayload(id(4), TurnEndOutcome.COMPLETED, false, null, null)),
+                    entry(3, 5, change.payload()))),
+            spec);
 
     assertEquals("[agent]\nold", request.systemInstruction());
     assertEquals(1, request.tools().size());
@@ -329,8 +353,8 @@ class ModelRequestMaterializerTest {
             .get(0)
             .path("type")
             .asString());
-    assertEquals(1, request.messages().size());
-    ProviderMessage system = request.messages().getFirst();
+    assertEquals(3, request.messages().size());
+    ProviderMessage system = request.messages().getLast();
     assertEquals(ProviderMessageRole.SYSTEM, system.role());
     assertEquals(1, system.contents().size());
     assertEquals(
@@ -390,13 +414,26 @@ class ModelRequestMaterializerTest {
             Map.of("agent", "[agent] current"));
 
     ProviderRequest request =
-        MATERIALIZER.materialize(new EntryPath(List.of(root, baseline, change)), spec);
+        MATERIALIZER.materialize(
+            new EntryPath(
+                List.of(
+                    root,
+                    baseline,
+                    entry(4, 2, resolvedStart(TurnStartReason.INPUT, null)),
+                    entry(7, 4, user("previous question")),
+                    entry(6, 7, assistant("previous")),
+                    entry(
+                        5,
+                        6,
+                        new TurnEndPayload(id(4), TurnEndOutcome.COMPLETED, false, null, null)),
+                    entry(3, 5, change.payload()))),
+            spec);
 
     assertTrue(request.baselineHasClientTools());
     assertEquals("[agent] baseline", request.systemInstruction());
     assertEquals(List.of("bash"), request.tools().stream().map(tool -> tool.name()).toList());
-    assertEquals(1, request.messages().size());
-    ProviderMessage system = request.messages().getFirst();
+    assertEquals(3, request.messages().size());
+    ProviderMessage system = request.messages().getLast();
     assertEquals(ProviderMessageRole.SYSTEM, system.role());
     assertEquals(1, system.contents().size());
     assertEquals(

@@ -71,6 +71,31 @@ class EntryPathTest {
 
   private static final Instant BASE = Instant.ofEpochSecond(1000L);
 
+  @ParameterizedTest
+  @CsvSource({"local,builtin", "builtin,local"})
+  void systemBaselineBelongsToTheFollowingTurnDriver(String owner, String other) {
+    var settings = new BranchSettings("agent", new ExecutionSelection(owner, "{}"));
+    Entry root = root(settings);
+    Entry baseline =
+        new Entry(
+            id(900L),
+            SESSION_ID,
+            root.id(),
+            new SystemPayload(
+                Map.of("platform", "private local context"), List.of(), List.of(), true),
+            time(id(900L)));
+    Entry start =
+        new Entry(
+            id(901L),
+            SESSION_ID,
+            baseline.id(),
+            new TurnStartPayload(TurnStartReason.INPUT, settings, id(100L)),
+            time(id(901L)));
+    var path = new EntryPath(List.of(root, baseline, start));
+    assertTrue(path.systemContext(owner).isPresent());
+    assertTrue(path.systemContext(other).isEmpty());
+  }
+
   @Test
   void validPathWithOpenTurnDerivesHeadSettingsAndOpenTurnStart() {
     Entry root = root(settings("root"));

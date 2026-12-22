@@ -223,7 +223,7 @@ final class ManualCompactionControl {
       maxOutputTokens = resolved.maxOutputTokens();
     } else {
       accepted = (TurnResolution.Accepted) resolution;
-      if (accepted.systemChange() != null || accepted.injectedContext() != null) {
+      if (accepted.systemChange() != null) {
         throw new IllegalStateException(
             "Native compaction cannot replace the conversation context");
       }

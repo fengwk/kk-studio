@@ -260,15 +260,15 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
       awaitConfirmedExit(previousTurn);
       var firstPlan = localClients.plans.get(previousTurn.toString());
       assertTrue(
-          firstPlan.getFreshSessionPrefix().contains("chat_space: Turn preparation fixture"));
-      assertFalse(firstPlan.getFreshSessionPrefix().contains("MCP tools on this environment"));
-      assertFalse(firstPlan.getFreshSessionPrefix().contains("Your plugins"));
+          firstPlan.getAppendSystemPrompt().contains("You are working in a shared ChatSpace"));
+      assertEquals("", firstPlan.getFreshSessionPrefix());
+      assertFalse(firstPlan.getAppendSystemPrompt().contains("Turn preparation fixture"));
 
       UUID secondTurn = submitIdle(created.threadId(), agent, "second turn");
       awaitConfirmedExit(secondTurn);
       var resumed = localClients.plans.get(secondTurn.toString());
       assertEquals(NATIVE_SESSION_ID, resumed.getNativeSessionId());
-      assertTrue(resumed.getFreshSessionPrefix().contains("chat_space: Turn preparation fixture"));
+      assertEquals(firstPlan.getAppendSystemPrompt(), resumed.getAppendSystemPrompt());
       assertTrue(resumed.getFreshSessionPrefix().contains("new session opening"));
       assertEquals(
           NATIVE_SESSION_ID,
@@ -277,13 +277,19 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
               String.class,
               previousTurn));
 
-      // A display-only change updates the reminder, not the native reuse fingerprint.
+      // Mutable display names never change frozen platform sections or the reuse fingerprint.
       spaces.rename(actor, space, 0, "Renamed fixture");
       UUID renamedTurn = submitIdle(created.threadId(), agent, "after rename");
       awaitConfirmedExit(renamedTurn);
       var renamedPlan = localClients.plans.get(renamedTurn.toString());
       assertEquals(NATIVE_SESSION_ID, renamedPlan.getNativeSessionId());
-      assertTrue(renamedPlan.getFreshSessionPrefix().contains("chat_space: Renamed fixture"));
+      assertEquals(firstPlan.getAppendSystemPrompt(), renamedPlan.getAppendSystemPrompt());
+      assertEquals(
+          1,
+          jdbc.queryForObject(
+              "select count(*) from harness_entry e join harness_thread t on t.session_id=e.session_id where t.id=? and e.kind='SYSTEM'",
+              Integer.class,
+              created.threadId()));
 
       // Override only effort: the settled binding must not be passed to the Daemon.
       UUID overrideTurn =
@@ -293,6 +299,12 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
       var overriddenPlan = localClients.plans.get(overrideTurn.toString());
       assertEquals("high", overriddenPlan.getEffort());
       assertEquals("", overriddenPlan.getNativeSessionId());
+      assertEquals(
+          2,
+          jdbc.queryForObject(
+              "select count(*) from harness_entry e join harness_thread t on t.session_id=e.session_id where t.id=? and e.kind='SYSTEM'",
+              Integer.class,
+              created.threadId()));
       assertEquals(4, localClients.probeCount.get());
       assertFalse(localClients.probedInsideTransaction.get());
     }

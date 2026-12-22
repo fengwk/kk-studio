@@ -33,7 +33,6 @@ import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -43,9 +42,8 @@ import java.util.UUID;
 @Component
 public class TurnPreparation {
   private static final String BUILTIN_HOST = "builtinPromptHost";
-  private static final String LOCAL_APPEND_PROMPT = "localAppendSystemPrompt";
-  private static final String REMINDER =
-      "fun/fengwk/kkstudio/harness/prompts/local/system-reminder.md";
+  private static final String LOCAL_SKILLS_PROMPT = "localSkillsPrompt";
+  private static final String REMINDER = "fun/fengwk/kkstudio/harness/prompts/local/platform.md";
 
   private static final String LOCAL_DRIVER = "local";
 
@@ -108,7 +106,7 @@ public class TurnPreparation {
       @Nullable HostAgentContext host,
       @Nullable Available runtime,
       @Nullable HostStamp hostStamp,
-      @Nullable String localAppendSystemPrompt) {}
+      @Nullable String localSkillsPrompt) {}
 
   private record EnvironmentFacts(
       long version,
@@ -306,7 +304,7 @@ public class TurnPreparation {
   }
 
   private static String frozenAppendPrompt(JsonNode parameters, List<String> skillNames) {
-    JsonNode value = parameters.get(LOCAL_APPEND_PROMPT);
+    JsonNode value = parameters.get(LOCAL_SKILLS_PROMPT);
     if (value != null && value.isString()) {
       return value.asString();
     }
@@ -367,12 +365,10 @@ public class TurnPreparation {
           HarnessJson.STRICT.valueToTree(
               new FrozenBuiltin(prepared.collaboration(), prepared.host())));
     } else {
-      var values = new HashMap<>(prepared.collaboration().values());
-      values.putAll(prepared.collaboration().cliValues());
+      var values = prepared.collaboration().localValues();
       parameters.put(
-          "localSystemReminder", PromptRenderer.render(REMINDER, values).stripTrailing());
-      parameters.put(
-          LOCAL_APPEND_PROMPT, Objects.requireNonNull(prepared.localAppendSystemPrompt()));
+          "localPlatformPrompt", PromptRenderer.render(REMINDER, values).stripTrailing());
+      parameters.put(LOCAL_SKILLS_PROMPT, Objects.requireNonNull(prepared.localSkillsPrompt()));
       var evidence = Objects.requireNonNull(prepared.runtime());
       parameters.put("localRuntimeVersion", evidence.version());
       parameters

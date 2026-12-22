@@ -58,6 +58,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.UUID;
 
 /** Freezes the accepted Catalog snapshot and installs one environment-affine Work per turn. */
@@ -246,10 +247,12 @@ public final class LocalAgentDriver implements AgentDriver {
               placement.cwd(),
               previous.nativeSessionId(),
               "",
-              appendSystemPrompt,
+              LocalRuntimeIds.NO_SKILLS.contains(settings.runtime())
+                  ? ""
+                  : mergePrompt(reminder(identity), appendSystemPrompt),
               List.of(),
               true);
-      return new Accepted(thread.sessionId(), placement.environmentId(), plan);
+      return new Accepted(thread.sessionId(), placement.environmentId(), plan, null);
     }
     List<LocalTurnPlan.Input> inputs = new ArrayList<>();
     boolean hasUsableInput = false;
@@ -292,21 +295,38 @@ public final class LocalAgentDriver implements AgentDriver {
             settings.launchArgs(),
             placement.cwd(),
             nativeSessionId,
-            reminder,
-            appendSystemPrompt,
+            LocalRuntimeIds.NO_SKILLS.contains(settings.runtime())
+                ? "<system-reminder>\n" + reminder + "\n</system-reminder>"
+                : "",
+            LocalRuntimeIds.NO_SKILLS.contains(settings.runtime())
+                ? ""
+                : mergePrompt(reminder, appendSystemPrompt),
             inputs,
             false);
     if (inputAndContextSize(plan) > 256 * 1024) {
       return rejected("The frozen Local turn exceeds the Daemon request limit.");
     }
-    return new Accepted(thread.sessionId(), placement.environmentId(), plan);
+    var sections = new TreeMap<String, String>();
+    sections.put("platform", reminder);
+    if (!appendSystemPrompt.isBlank()) {
+      sections.put("4-skills", appendSystemPrompt);
+    }
+    return new Accepted(
+        thread.sessionId(),
+        placement.environmentId(),
+        plan,
+        reuse ? null : new SystemPayload(sections, List.of(), List.of(), true));
   }
 
   /** Head preceding this run's first step, excluding trailing control entries. */
   public static UUID runInputHead(EntryPath path, UUID startEntryId) {
     for (int index = 1; index < path.entries().size(); index++) {
       if (path.entries().get(index).id().equals(startEntryId)) {
-        return EntryCurrentState.from(new EntryPath(path.entries().subList(0, index)))
+        int end = index;
+        if (path.entries().get(end - 1).payload() instanceof SystemPayload) {
+          end--;
+        }
+        return EntryCurrentState.from(new EntryPath(path.entries().subList(0, end)))
             .headIgnoringTrailingControlEntries()
             .id();
       }
@@ -356,7 +376,7 @@ public final class LocalAgentDriver implements AgentDriver {
                 .add(agent.version())
                 .add(execution.settingsJson())
                 .add(runtimeVersion(identity))
-                .add(Sha256.hex(appendSystemPrompt))
+                .add(Sha256.hex(mergePrompt(reminder(identity), appendSystemPrompt)))
                 .toString());
     return new Binding(
         thread.id(),
@@ -368,12 +388,15 @@ public final class LocalAgentDriver implements AgentDriver {
         settings(execution.settingsJson()).runtime(),
         fingerprint,
         head,
-        nativeId,
-        Sha256.hex(reminder(identity)));
+        nativeId);
+  }
+
+  private static String mergePrompt(String platform, String skills) {
+    return skills.isBlank() ? platform : platform + "\n\n" + skills;
   }
 
   private static String reminder(TurnIdentity identity) {
-    var text = JSON.readTree(identity.agent().effectiveParameters()).path("localSystemReminder");
+    var text = JSON.readTree(identity.agent().effectiveParameters()).path("localPlatformPrompt");
     return text.isString() ? text.asString() : "";
   }
 
@@ -382,12 +405,12 @@ public final class LocalAgentDriver implements AgentDriver {
   }
 
   private static String appendSystemPrompt(JsonNode parameters) {
-    var text = parameters.path("localAppendSystemPrompt");
+    var text = parameters.path("localSkillsPrompt");
     return text.isString() ? text.asString() : "";
   }
 
   private static boolean hasFrozenAppendPrompt(JsonNode parameters) {
-    return parameters.path("localAppendSystemPrompt").isString();
+    return parameters.path("localSkillsPrompt").isString();
   }
 
   private static TurnResolution.Rejected rejected(String message) {
@@ -650,7 +673,8 @@ public final class LocalAgentDriver implements AgentDriver {
     }
   }
 
-  private record Accepted(UUID sessionId, UUID environmentId, LocalTurnPlan plan)
+  private record Accepted(
+      UUID sessionId, UUID environmentId, LocalTurnPlan plan, SystemPayload systemChange)
       implements TurnResolution.Accepted {
     @Override
     public Integer contextWindow() {
@@ -666,16 +690,6 @@ public final class LocalAgentDriver implements AgentDriver {
     public TurnCapabilities capabilities() {
       // Local 的原生工具不使用 Studio 的图片缩放策略。
       return new TurnCapabilities(List.of(), TurnMediaCapabilities.NONE, ImageInputTier.P1080);
-    }
-
-    @Override
-    public SystemPayload systemChange() {
-      return null;
-    }
-
-    @Override
-    public String injectedContext() {
-      return plan.freshSessionPrefix().isEmpty() ? null : plan.freshSessionPrefix();
     }
 
     @Override

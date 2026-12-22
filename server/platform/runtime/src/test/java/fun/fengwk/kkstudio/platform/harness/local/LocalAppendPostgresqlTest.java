@@ -59,7 +59,7 @@ class LocalAppendPostgresqlTest {
             run,
             "{\"agent\":{\"environmentId\":\""
                 + environment.value()
-                + "\"},\"localSystemReminder\":\"fixture reminder\",\"localRuntimeVersion\":\"test\",\"localRuntimeCapabilities\":{\"steer\":\"supported\",\"compact\":true}}");
+                + "\"},\"localPlatformPrompt\":\"fixture reminder\",\"localRuntimeVersion\":\"test\",\"localRuntimeCapabilities\":{\"steer\":\"supported\",\"compact\":true}}");
     connectEnvironment(environment, node, route.instance(), route.generation());
     var preparation = mock(PostgresqlLocalTurnJournal.Preparation.class);
     when(preparation.prepare(any(), any(), any(), any(), any()))

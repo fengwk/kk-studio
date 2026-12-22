@@ -23,6 +23,8 @@ flowchart TD
 - **配置与并发边界**：`nativeAgent` 仅允许用于 `claude`，`launchArgs` 禁止用于 `pi`、`dsh` 和 `bottega`。冻结启动计划（输入与交接上下文）上限 **256 KiB** UTF-8，Daemon 侧每台宿主并发会话数默认 **4**（允许范围 `1–128`）。
 - **任务调度**：使用 `LOCAL_TURN` 后台任务（必须满足环境亲和、锁 `rank = 30`），单次认领最多消费 **128** 条事件。
 
+本地平台上下文只包含平台说明、`kk-cli` 用法、Session/Thread 标识、环境 ID 与系统架构和工作目录，不包含 ChatSpace 名称、环境名称、MCP 或插件清单；当前信息通过 `kk-cli space inspect`、`kk-cli env list`、`kk-cli plugin list` 查询。
+
 平台技能按声明顺序组装为 `appendSystemPrompt`，不改写用户消息、项目规则或原生系统提示词。`codebuddy` 和 `devin` 不接受平台技能。Kimi 必须支持 KAP，Antigravity 由原生握手决定。清单变更使原生复用指纹失效；断线重连不能重新投递输入。
 
 ## 至多一次 `START` 与断线对账机制
@@ -68,3 +70,5 @@ Local 协议封闭定义了 5 条控制指令（`Attach`、`Start`、`Abort`、`
 只要任务仍存活且有停止标记，投影为 `STOPPING`、不可再次停止。拒绝后恢复原生状态；任务终态、运行结束或整体停止时清理标记。停止请求不生成 CANCELLED 回执，只有原生终态帧写入最终结果。Daemon 校验运行与执行身份，将 `stop_job` 转发到 bridge，再返回控制回执；同一原生会话的其他任务与后续输入继续运行。
 
 上级：[Harness](README.md) · [Server](../README.md) · [系统设计](../../system-design.md)
+
+平台说明与技能清单合并后的内容哈希参与原生会话配置指纹。新建原生会话时在 TURN_START 前写 baseline SYSTEM（platform 与非空的 4-skills），复用和压缩运行不写；用户消息保留原文。支持追加系统提示词的运行时通过 appendSystemPrompt 接收平台段落，其余运行时通过带 system-reminder 标签的 freshSessionPrefix 接收；历史交接追加在该前缀之后。
