@@ -1,47 +1,50 @@
 # LocalAgent bridge
 
-Build `dist/bridge.mjs` with `npm ci && npm run build` using Node 24. In a Daemon distribution the bundle lives at `runtime/localagent/bridge.mjs`. The Daemon checks the bundled code-server Node version first; if it is missing or older than Node 24, it checks `runtime/localagent/node` (`node.exe` on Windows). Each turn starts the bridge in its own native process scope. The bridge opens an isolated OAR session before submitting any input. Pass the previous `nativeSessionId` as-is to reopen that history. When `freshSessionInput` is supplied for a normal start, a failed resume open may fall back once to a fresh isolated session in the same supervised process scope; it submits the alternate input instead of the resume input. No failure during or after prompt dispatch can trigger a fallback. The caller supplies the authorized working directory, execution handle and IPC address. The daemon prepends the `kk-cli` directory to the currently applied Bash login `PATH` for both probes and new operations. It passes that `PATH` and the per-turn IPC address and handle to the native session. OAR uses the user's native CLI configuration. A CLI's login shell can reorder `PATH`; provide the absolute `kk-cli` path in that case.
+bridge 使用 Node 24 和 OAR 0.157.0，在独立原生进程范围内打开会话。构建命令为 `npm ci && npm run build`，发行包入口为 `runtime/localagent/bridge.mjs`。pi 使用显式 `pi` 命令的 RPC 子进程模式，不使用嵌入式 SDK 会话。
 
-The host reports logical end and invalidates the handle before it reports native scope settlement. After logical end the bridge disposes its OAR session and exits; the daemon waits for supervisor evidence, with bounded forced cleanup if needed. A failed convergence report is not proof of exit. The daemon caches each admitted ID and its plan fingerprint for its lifetime. Repeating the same start returns the original `Turn` and does not replace the stream observer; a conflicting plan is rejected. `Turn.Snapshot`, `LogicalDone`, `ExitDone` and `HandleValid` are the caller's state/authorization inputs. The Daemon service journals acceptance before invoking the host. It never replays pending input or answers on restart; an accepted launch can still lack a provable result. The bridge epoch and `seq` identify the native source; the separate `agent-turn` journal cursor is acknowledged only after Studio commits it. Session handoff is decided by Studio; an accepted abort does not imply exit.
+## 输入与输出
 
-Execution is enabled on Linux (native subreaper), Windows (Job Objects), and macOS. On macOS the native helper snapshots its descendants via sysctl every 200 ms and records each observed PID with its start time, including descendants that change session or process group. The helper waits for the original session and all recorded descendants to stop before it confirms scope exit. A detached descendant can escape observation if it loses its link to the tracked tree before any snapshot sees it (for example, by double-forking between snapshots). macOS exit evidence only covers the sampled scope and the original session.
+stdin/stdout 每行一个 UTF-8 JSON 对象，stderr 仅用于诊断。每条命令包含唯一的正整数 `id`；控制回执为 `result{id,outcome}`，不占用流序号。重复命令 ID 不会再次派发，并以 `ended` 结束执行。
 
-## Stdio protocol
+第一条命令是 `start` 或 `compact`，携带 `streamEpoch` 和 `plan`。plan 包含 `runtime`、绝对路径 `cwd`，以及 start 的 `input`。可选项为 `nativeSessionId`、`model`、`effort`、`launchArgs`、`nativeAgent`、`appendSystemPrompt`、`freshSessionPrefix`。仅首次打开原生会话，或恢复失败且允许回退时，将 `freshSessionPrefix` 与原始输入以两个换行拼接。输入已经派发后的失败不能回退或重发。
 
-Use one UTF-8 JSON object per line on stdin/stdout. Stderr is for diagnostics. Every command has a positive numeric `id`, unique within the process. A duplicate stops the operation with `duplicate_command_id` without dispatching the duplicate. The first command also carries the daemon-generated `streamEpoch` and `plan`:
+控制命令为 `abort`、`steer{requestId,input}`、`stop_job{jobId}`、`answer{requestId,answer}`。等待期间通过 OAR `deliver` 投递追加输入；停止全部任务后才关闭会话。不支持的控制显式返回 `unsupported`；无法确认命令是否到达时返回 `unknown`，不自动重试。
 
-```json
-{"type":"start","id":1,"streamEpoch":"unique-epoch","plan":{"turnId":"turn-id","runtime":"claude","cwd":"/absolute/path","nativeSessionId":"saved-native-id","input":"message"}}
-```
+除 `result` 外，所有帧含 `type`、`streamEpoch`、从 1 连续递增的 `seq`。
 
-- `runtime`: `claude`, `codex`, `opencode`, `pi` (native RPC), `antigravity`, `bottega`, `codebuddy`, `devin`, `dsh`, `factory`, `grok`, `kimi`, `muse`, `qwen`, or `qoder`. `model`, `effort`, `launchArgs`, `nativeAgent`, and `appendSystemPrompt` are optional. `launchArgs` are literal arguments subject to OAR's restrictions; `pi`, `dsh`, and `bottega` refuse them. The bridge maps `nativeAgent` to Claude's `--agent`; the other adapters refuse this option. `appendSystemPrompt` is appended after native instructions and is refused for `codebuddy` and `devin`, plus conditional runtimes whose installed version or protocol does not support it. Claude and Codex carry it across resume until compaction; Pi, DSH, Qwen, and Bottega resend it; Factory and Grok omit it on resume so the saved prompt remains active.
-- `compact` is an alternate first command. It requires an existing `nativeSessionId` and no `input`. It invokes native manual compaction in an idle session; it does not send `/compact` as a message. Availability is checked on the opened session.
-- `abort`, `steer` (`input`), and `answer` (`requestId`, `answer`) target the current session. An answer is `{"kind":"answered","answers":{"item-id":{"text":"reply"}}}` (or `selected` labels), or `{"kind":"declined"}`.
-
-Stream frames have `type`, `streamEpoch` and a strictly increasing bridge `seq` starting at 1. A reopened session uses a new epoch. The nested OAR event `seq` is not a bridge cursor; multiple facts may share that OAR sequence.
-
-| Frame | Payload and meaning |
+| 帧 | 字段 |
 | --- | --- |
-| `session` | `nativeSessionId` and opened `capabilities` (`answer`, `steer`, `compact`). |
-| `event` | `event`: attributed OAR event, e.g. `text_delta`, reasoning, tool lifecycle or a child turn ending. An OAR process-exit event is not a daemon scope-exit receipt. |
-| `question` | `requestId`, `question.questions`: OAR's normalized items, including choice and sensitivity metadata. |
-| `turn_ended` | `outcome`: the root native turn ended. It does not mean the process scope exited. |
-| `compact_ended` | `outcome`: native compaction result; `completed` requires OAR's native evidence. |
-| `input_handled` | `outcome`: native input disposition without a model turn. |
-| `error` | `code` and optional `message` or `outcome`: the operation failed without a root native turn end. |
+| `session` | 首帧；`nativeSessionId`、`capabilities{answer,steer,compact,stopJob}` |
+| `text` / `thinking` | `step`、`text`；每帧最多 16 KiB，100 ms 合并，边界前刷新 |
+| `tool` | `step`、`callId`、`state`、`tool`、`action`、可选输入和结果；同调用后到字段覆盖先到字段 |
+| `step` | `step`、`continues`，可选模型、思考强度、主 Agent 用量、原生费用、上下文和生成时间 |
+| `job` | 完整 `job` 快照；任务可以跨步骤生存 |
+| `input` | `requestId`，追加输入从下一个步骤起生效 |
+| `waiting` / `resumed` | 等待中的存活任务数 `jobs` / 恢复执行 |
+| `compaction` | `trigger` 和原生程序提供的压缩指标 |
+| `question` | `requestId`、OAR 归一问卷 |
+| `ended` | 唯一终止帧，`outcome{kind,code?,message?}` |
 
-The bridge opens OAR sessions with `retainedBytes` set to 1 MiB: OAR trims older frame payloads after delivering complete records to live observers. The bridge charges all records against a 16 MiB turn budget (UTF-8 JSON bytes, excluding the OAR-managed native frame body, with a 1 KiB minimum per record). Tool events are charged before elision. The bridge projects the record that crosses the budget, emits `error` with `code: "record_budget_exceeded"`, and starts session disposal. This is not a process-exit receipt or an RSS limit.
+步骤证据按原生步骤结束、消息 ID 变化、上一批工具结束后出现新内容判断。只有确定是否续写时才发 `step`。一个步骤的文本、思考与工具帧必须先于该步骤的关闭帧；输入、等待、恢复、压缩与结束只在步骤间出现。单步骤内容上限 1 MiB，截断时在关闭帧标记 `truncated`，没有整次执行的累计内容预算或调用次数上限。
 
-Stdout 帧按顺序写入，阻塞时等待 `drain`。缓冲上限为 8 MiB（包括 stdout 尚未写出的字节），不按排队帧数限制；超限会关闭 stdout 并停止操作，不会静默丢弃事件。
+工具动作使用 OAR `classifyTool`；输入最多 32 KiB，输出文本最多 16 KiB，均保留首尾。图片仅记录数量，不转发二进制。超长调用 ID 使用 SHA256 摘要。执行句柄在序列化时脱敏。stdout 按 FIFO 等待 `drain`，只按 8 MiB 字节预算限制缓冲，不限制排队帧数；真正超限会停止执行而非丢帧。
 
-Control receipts are separate `{"type":"result","id":2,"outcome":{"kind":"accepted"}}` frames without stream cursors. The bridge passes through the OAR outcome (`kind`, `code`, `reason`) when a control call returns. Before invoking OAR, the bridge can reject a control with `not_active` or `unsupported`. If an OAR `abort`, `answerQuestion`, or `steer` call throws, the bridge returns `{"kind":"unknown","code":"operation_failed"}`: the command may already have reached the native CLI. Reconcile an unknown or lost receipt without resending the command.
+## 后台任务与收敛
 
-Control receipts can arrive after logical end. In particular, accepting `abort` is not evidence of logical end or process exit. EOF without a terminal frame is a host failure; the supervisor reports exit separately.
+OAR `task_*` 事件是任务事实。pi 另外读取工具结果 `details.job`、`details.endedJobIds/outcomes`、`pi-base-job-result` 自定义消息的 `details.jobs[]`，以及 `setStatus` 的 `pi-base:jobs` 活动快照。不从正文推测任务事实。活动快照必须是 v1 JSON、最多 8 KiB；格式错误忽略并仅诊断一次。
 
-`node dist/bridge.mjs --probe <runtime>` is a separate one-shot entry point covering all fifteen runtimes. It uses the same OAR installation checks as start and compact, including each runtime's discovery fallbacks. It returns an installation/version summary and version-based capability estimates without opening a session, checking authentication or testing a provider. The bundled Bottega CLI reports `version: "bundled-oar-0.157.0"`. Probe and open use the same SemVer comparison: build metadata does not affect precedence, and a prerelease is below its own release but can meet a lower release floor. Pi RPC, Antigravity, and Qoder require stable releases. OpenCode is checked within its supported major lines; v2 steering still needs the native handshake.
+主步骤结束后，有存活任务则输出 `waiting` 并保持会话；没有任务但有未消费回执时最多等 5 秒；否则结束。新模型步骤消费回执，取消任务不产生待消费回执。最后一个原生事件后 2 小时没有活动，先逐项输出剩余任务的终态，再结束会话。时限可通过 `serve` 的测试选项注入。
 
-`node dist/bridge.mjs --inventory <runtime> <absolute-cwd> <kind>` queries one of `skills`, `models`, `commands`, `tools` or `mcpServers` on explicit request. Only display labels are returned, not credentials or plugin configuration. Native readers can load extensions and contact configured servers.
+用量只计算主 Agent，未缓存输入不包含缓存读写。上下文来自 OAR `contextUsage`。pi 费用取消息的 `usage.cost`；Claude 费用只在能从累计费用分离主 Agent 时填写，不能区分的省略。生成耗时不包含工具执行时间。原生程序没有提供的指标省略，不补零。
 
-## Build and test
+## 权限与发现
 
-Use Node `v24.22.3` on `PATH`. From this directory run `npm ci --ignore-scripts`, `npm run build`, and `npm test`. The build pins OAR 0.157.0 from the npm registry and emits a standalone ESM file with the bundled package notices; when the optional Bottega package is present it also emits the separate `dist/bottega.cjs` CLI used for bundled Bottega turns. The bridge tests use OAR's scripted runtime and isolated fake executables. On Linux, from the `environment/` Go module root, set `KK_LOCALAGENT_TEST_NODE` to the absolute path of the same Node executable and run `CGO_ENABLED=0 go test ./internal/localagent/...`. The integration test copies the production bundle away from `node_modules` and uses an isolated fake CLI.
+`--probe <runtime>` 查询安装、版本和能力，不打开模型会话。`permissionMode` 根据 OAR 0.157.0 源码确定：Claude 默认 `bypass`；pi RPC 为 `prompts_denied`；其他运行时或显式权限参数为 `native`。
+
+pi 的 `extension_ui_request` 只有 UI 请求 ID，没有工具调用 ID；OAR 对 select/confirm/input/editor 自动回复 `cancelled:true`。pi-base 权限拦截返回 `block:true,reason`，拒绝原因进入工具结果正文，没有专用的结构化权限原因。因此 bridge 不通过标题、正文或时间邻近关系猜测对应工具，也不伪造 `cancelled`；工具失败仍按原生 `isError` / OAR 结果展示。
+
+`--list-models <runtime> <cwd>` 查询模型，`--inventory <runtime> <cwd> <kind>` 查询原生目录。目录读取可能加载扩展或访问配置的服务，不能把它当作纯安装探测。
+
+## 构建与验证
+
+使用 Node 24 执行 `npm run build`、`npm test`、`npm audit`。构建保留实际打包依赖的 LICENSE/NOTICE，并单独生成携带的 Bottega CLI。测试在隔离 HOME 中使用脚本运行时、fake Claude 和真实 pi CLI 加离线 provider，不使用账户或付费接口。Go 消费方属于独立切片，必须支持协议 v5 后才能接入。
