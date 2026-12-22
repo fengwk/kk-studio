@@ -500,6 +500,33 @@ describe('decodeServerMessage', () => {
     expect(INVALID_EVENT_PAYLOAD).toBe('INVALID_EVENT_PAYLOAD')
   })
 
+  it('accepts the Environment name carried by Threads whose Agent is bound to an Environment', () => {
+    const snapshot = threadSnapshot()
+    const bound = (name: unknown) => ({
+      ...snapshot,
+      thread: {
+        ...snapshot.thread, agentEnvironmentName: name,
+        branchSettings: { ...snapshot.thread.branchSettings, agentEnvironmentName: name },
+      },
+    })
+    const frame = (data: unknown) => ({ type: 'event', resource: threadResource, name: 'snapshot', data })
+    expect(decodeServerMessage(JSON.stringify(frame(bound('archlinux'))))).toEqual(frame(bound('archlinux')))
+    expect(decodeServerMessage(JSON.stringify(frame(bound(1))))).toEqual(invalidPayload(threadResource, 'thread', 'snapshot'))
+
+    const node = {
+      agentEnvironmentName: 'archlinux', threadId: THREAD_ID, headEntryId: THREAD_ID, version: '3',
+      currentActorId: null, kind: 'USER', parentThreadId: null, name: 'root', agentName: 'agent',
+      execution: { driver: 'local', settings: {} }, status: 'RUNNING', executionControl: 'RUNNABLE',
+      turnCount: 1, toolCallCount: 0, outcome: null, updatedAt: 0,
+    }
+    const tree = (value: unknown) => ({
+      type: 'event', resource: treeResource, name: 'snapshot', cursor: 'a'.repeat(64), data: { nodes: [value] },
+    })
+    expect(decodeServerMessage(JSON.stringify(tree(node)))).toEqual(tree(node))
+    expect(decodeServerMessage(JSON.stringify(tree({ ...node, agentEnvironmentName: 1 }))))
+      .toEqual(invalidPayload(treeResource, 'thread-tree', 'snapshot'))
+  })
+
   it('decodes thread snapshot and realtime frames with their distinct cursor rules', () => {
     expect(decodeServerMessage(JSON.stringify({
       type: 'event', resource: threadResource, name: 'snapshot', data: threadSnapshot(),

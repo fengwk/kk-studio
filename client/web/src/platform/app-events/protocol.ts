@@ -77,8 +77,23 @@ import {
 } from '@/shared/api/generated/contracts'
 import type {
   ChatSpaceTreeDTO,
+  HarnessActiveAssistantOutputDTO,
+  HarnessActiveToolDTO,
+  HarnessBranchSettingsDTO,
+  HarnessCancelledInputDTO,
+  HarnessExecutionExitDTO,
+  HarnessExecutionSelectionDTO,
+  HarnessGenerationFailureDTO,
+  HarnessJobDTO,
+  HarnessLocalRuntimeCapabilitiesDTO,
+  HarnessSessionEntryDTO,
+  HarnessStoppedThreadReceiptDTO,
+  HarnessThreadCommandDTO,
+  HarnessThreadDTO,
   HarnessThreadSnapshotDTO,
   HarnessThreadTreeNodeDTO,
+  HarnessUsageCostDTO,
+  ToolInvocationDTO,
 } from '@/shared/api/generated/contracts'
 import type { DaemonTarget } from '@/platform/mux/daemon-connections'
 import { isCanonicalUuid } from '@/shared/lib/uuid'
@@ -678,12 +693,13 @@ function isEventNameFor(
 }
 
 export function isThreadSnapshot(value: unknown, threadId: string): value is HarnessThreadSnapshotDTO {
-  if (!isRecord(value) || !hasExactFields(value, [
-    'version', 'thread', 'baseEntryId', 'entries', 'queuedCommands',
-    'activeAssistantOutput', 'generationFailures', 'toolInvocations', 'stopReceipts',
-    'unconfirmedExecutions', 'jobs',
-    ...['activeTurnId', 'currentActorId', 'localRuntimeCapabilities'].filter((field) => Object.hasOwn(value, field)),
-  ])) {
+  if (!isRecord(value) || !hasDtoFields<HarnessThreadSnapshotDTO>(value, {
+    version: 'required', thread: 'required', activeTurnId: 'optional', currentActorId: 'optional',
+    localRuntimeCapabilities: 'optional', baseEntryId: 'required', entries: 'required',
+    queuedCommands: 'required', activeAssistantOutput: 'required', generationFailures: 'required',
+    toolInvocations: 'required', jobs: 'required', stopReceipts: 'required',
+    unconfirmedExecutions: 'required',
+  })) {
     return false
   }
   const snapshot = value as unknown as HarnessThreadSnapshotDTO
@@ -710,22 +726,22 @@ export function isThreadSnapshot(value: unknown, threadId: string): value is Har
 }
 
 function isLocalRuntimeCapabilities(value: unknown): boolean {
-  return isRecord(value) && hasExactFields(value, [
-    'runtime', 'steer', 'answer', 'compact', 'nativeAgent',
-    ...['version'].filter((field) => Object.hasOwn(value, field)),
-  ])
+  return isRecord(value) && hasDtoFields<HarnessLocalRuntimeCapabilitiesDTO>(value, {
+    runtime: 'required', version: 'optional', steer: 'required', answer: 'required', compact: 'required',
+    nativeAgent: 'required',
+  })
     && typeof value.runtime === 'string' && value.runtime.length > 0
     && (value.version == null || (typeof value.version === 'string' && value.version.length > 0))
     && ['steer', 'answer', 'compact', 'nativeAgent'].every((field) => typeof value[field] === 'boolean')
 }
 
 function isThreadDTO(value: unknown, threadId: string, version: string): boolean {
-  const fields = [
-    'threadId', 'parentThreadId', 'name', 'sessionId', 'headEntryId', 'rootThreadId',
-    'yoloEnabled', 'nextCommandSequence', 'version', 'status', 'executionControl',
-    'branchSettings', 'createdAt', 'updatedAt',
-  ]
-  if (!hasExactFields(value, fields) || !isRecord(value)) {
+  if (!hasDtoFields<HarnessThreadDTO>(value, {
+    agentEnvironmentName: 'optional', threadId: 'required', parentThreadId: 'required', name: 'required',
+    sessionId: 'required', headEntryId: 'required', rootThreadId: 'required', yoloEnabled: 'required',
+    nextCommandSequence: 'required', version: 'required', status: 'required', executionControl: 'required',
+    branchSettings: 'required', createdAt: 'required', updatedAt: 'required',
+  }) || !isRecord(value)) {
     return false
   }
   const settings = value.branchSettings
@@ -737,16 +753,22 @@ function isThreadDTO(value: unknown, threadId: string, version: string): boolean
     && isCanonicalUuid(value.headEntryId)
     && isCanonicalUuid(value.rootThreadId)
     && typeof value.name === 'string'
+    && (value.agentEnvironmentName == null || typeof value.agentEnvironmentName === 'string')
     && typeof value.yoloEnabled === 'boolean'
     && typeof value.nextCommandSequence === 'string'
     && CANONICAL_DECIMAL.test(value.nextCommandSequence)
     && THREAD_RUNTIME_STATUS_VALUES.includes(value.status as (typeof THREAD_RUNTIME_STATUS_VALUES)[number])
     && THREAD_EXECUTION_CONTROL_VALUES.includes(value.executionControl as (typeof THREAD_EXECUTION_CONTROL_VALUES)[number])
     && isRecord(settings)
-    && hasExactFields(settings, ['agentName', 'execution'])
+    && hasDtoFields<HarnessBranchSettingsDTO>(settings, {
+      agentName: 'required', execution: 'required', agentEnvironmentName: 'optional',
+    })
     && typeof settings.agentName === 'string'
+    && (settings.agentEnvironmentName == null || typeof settings.agentEnvironmentName === 'string')
     && isRecord(settings.execution)
-    && hasExactFields(settings.execution, ['driver', 'settings'])
+    && hasDtoFields<HarnessExecutionSelectionDTO>(settings.execution, {
+      driver: 'required', settings: 'required',
+    })
     && typeof settings.execution.driver === 'string'
     && finiteNumber(value.createdAt)
     && finiteNumber(value.updatedAt)
@@ -756,15 +778,19 @@ function isThreadSnapshotEntry(value: unknown): boolean {
   if (!isRecord(value)) {
     return false
   }
-  const fields = ['entryId', 'sessionId', 'parentEntryId', 'entryType', 'payload', 'createdAt', 'usageCost']
-  return hasExactFields(value, fields)
+  return hasDtoFields<HarnessSessionEntryDTO>(value, {
+    entryId: 'required', sessionId: 'required', parentEntryId: 'required', entryType: 'required',
+    payload: 'required', createdAt: 'required', usageCost: 'required',
+  })
     && isCanonicalUuid(value.entryId)
     && isCanonicalUuid(value.sessionId)
     && (value.parentEntryId === null || isCanonicalUuid(value.parentEntryId))
     && ENTRY_TYPE_VALUES.includes(value.entryType as (typeof ENTRY_TYPE_VALUES)[number])
     && finiteNumber(value.createdAt)
     && (value.usageCost === null
-      || (hasExactFields(value.usageCost, ['currency', 'amount', 'estimated'])
+      || (hasDtoFields<HarnessUsageCostDTO>(value.usageCost, {
+        currency: 'required', amount: 'required', estimated: 'required',
+      })
         && isRecord(value.usageCost)
         && typeof value.usageCost.currency === 'string'
         && typeof value.usageCost.amount === 'string'
@@ -772,9 +798,10 @@ function isThreadSnapshotEntry(value: unknown): boolean {
 }
 
 function isThreadCommand(value: unknown): boolean {
-  return hasExactFields(value, [
-    'threadId', 'sequence', 'type', 'state', 'idempotencyKey', 'payload', 'cancelledAt', 'createdAt',
-  ]) && isRecord(value)
+  return hasDtoFields<HarnessThreadCommandDTO>(value, {
+    threadId: 'required', sequence: 'required', type: 'required', state: 'required',
+    idempotencyKey: 'required', payload: 'required', cancelledAt: 'required', createdAt: 'required',
+  }) && isRecord(value)
     && isCanonicalUuid(value.threadId)
     && typeof value.sequence === 'string' && CANONICAL_DECIMAL.test(value.sequence)
     && THREAD_COMMAND_TYPE_VALUES.includes(value.type as (typeof THREAD_COMMAND_TYPE_VALUES)[number])
@@ -785,10 +812,11 @@ function isThreadCommand(value: unknown): boolean {
 }
 
 function isGenerationFailure(value: unknown): boolean {
-  return hasExactFields(value, [
-    'generationId', 'turnStartEntryId', 'requestHeadEntryId', 'attempt', 'sequence', 'text',
-    'thinking', 'errorCode', 'errorMessage', 'failedAt', 'retryAt',
-  ]) && isRecord(value)
+  return hasDtoFields<HarnessGenerationFailureDTO>(value, {
+    generationId: 'required', turnStartEntryId: 'required', requestHeadEntryId: 'required',
+    attempt: 'required', sequence: 'required', text: 'required', thinking: 'required',
+    errorCode: 'required', errorMessage: 'required', failedAt: 'required', retryAt: 'required',
+  }) && isRecord(value)
     && isCanonicalUuid(value.generationId)
     && isCanonicalUuid(value.turnStartEntryId)
     && isCanonicalUuid(value.requestHeadEntryId)
@@ -799,13 +827,15 @@ function isGenerationFailure(value: unknown): boolean {
 }
 
 function isToolInvocation(value: unknown): boolean {
-  const fields = [
-    'id', 'threadId', 'turnStartEntryId', 'assistantEntryId', 'callIndex', 'status',
-    'attempt', 'toolCallId', 'queuedBehindToolCallId', 'toolName', 'rendererKey', 'environmentId',
-    'requiredEnvironmentId', 'requiredEnvironmentName', 'environmentWaitFreshnessAt',
-    'waitingForEnvironment', 'argumentsJson', 'approval', 'result', 'error', 'createdAt', 'updatedAt',
-  ]
-  return hasExactFields(value, fields) && isRecord(value)
+  return hasDtoFields<ToolInvocationDTO>(value, {
+    id: 'required', threadId: 'required', turnStartEntryId: 'required', assistantEntryId: 'required',
+    callIndex: 'required', status: 'required', attempt: 'required', toolCallId: 'required',
+    queuedBehindToolCallId: 'required', toolName: 'required', rendererKey: 'required',
+    environmentId: 'required', requiredEnvironmentId: 'required', requiredEnvironmentName: 'required',
+    environmentWaitFreshnessAt: 'required', waitingForEnvironment: 'required', argumentsJson: 'required',
+    approval: 'required', result: 'required', error: 'required', createdAt: 'required',
+    updatedAt: 'required',
+  }) && isRecord(value)
     && isCanonicalUuid(value.id) && isCanonicalUuid(value.threadId)
     && isCanonicalUuid(value.turnStartEntryId)
     && isCanonicalUuid(value.assistantEntryId) && Number.isSafeInteger(value.callIndex)
@@ -821,9 +851,10 @@ function isToolInvocation(value: unknown): boolean {
 }
 
 function isStopReceipt(value: unknown): boolean {
-  return hasExactFields(value, [
-    'threadId', 'stopRequestId', 'stoppedTurnEndEntryId', 'cancelledCommandCount', 'cancelledInputs',
-  ]) && isRecord(value)
+  return hasDtoFields<HarnessStoppedThreadReceiptDTO>(value, {
+    threadId: 'required', stopRequestId: 'required', stoppedTurnEndEntryId: 'required',
+    cancelledCommandCount: 'required', cancelledInputs: 'required',
+  }) && isRecord(value)
     && isCanonicalUuid(value.threadId) && isCanonicalUuid(value.stopRequestId)
     && nullableUuid(value.stoppedTurnEndEntryId)
     && Number.isSafeInteger(value.cancelledCommandCount) && Array.isArray(value.cancelledInputs)
@@ -831,7 +862,9 @@ function isStopReceipt(value: unknown): boolean {
 }
 
 function isCancelledInput(value: unknown): boolean {
-  return hasExactFields(value, ['sequence', 'idempotencyKey', 'type', 'payload'])
+  return hasDtoFields<HarnessCancelledInputDTO>(value, {
+    sequence: 'required', idempotencyKey: 'required', type: 'required', payload: 'required',
+  })
     && isRecord(value)
     && typeof value.sequence === 'string' && CANONICAL_DECIMAL.test(value.sequence)
     && typeof value.idempotencyKey === 'string'
@@ -839,7 +872,10 @@ function isCancelledInput(value: unknown): boolean {
 }
 
 function isExecutionExit(value: unknown): boolean {
-  return hasExactFields(value, ['executionId', 'kind', 'registeredAt', 'turnId', 'actorId', 'expectedVersion'])
+  return hasDtoFields<HarnessExecutionExitDTO>(value, {
+    executionId: 'required', kind: 'required', registeredAt: 'required', turnId: 'required',
+    actorId: 'required', expectedVersion: 'required',
+  })
     && isRecord(value) && isCanonicalUuid(value.executionId)
     && (value.turnId === null || isCanonicalUuid(value.turnId))
     && (value.actorId === null || isCanonicalUuid(value.actorId))
@@ -849,11 +885,11 @@ function isExecutionExit(value: unknown): boolean {
 }
 
 function isActiveAssistantOutput(value: unknown): boolean {
-  const fields = [
-    'generationId', 'turnStartEntryId', 'requestHeadEntryId', 'status', 'attempt', 'sequence',
-    'contents', 'error', 'resultEntryId', 'createdAt', 'updatedAt',
-  ]
-  return hasExactFields(value, fields) && isRecord(value)
+  return hasDtoFields<HarnessActiveAssistantOutputDTO>(value, {
+    generationId: 'required', turnStartEntryId: 'required', requestHeadEntryId: 'required',
+    status: 'required', attempt: 'required', sequence: 'required', contents: 'required', error: 'required',
+    resultEntryId: 'required', createdAt: 'required', updatedAt: 'required',
+  }) && isRecord(value)
     && isCanonicalUuid(value.generationId) && isCanonicalUuid(value.turnStartEntryId)
     && isCanonicalUuid(value.requestHeadEntryId)
     && GENERATION_STATUS_VALUES.includes(value.status as (typeof GENERATION_STATUS_VALUES)[number])
@@ -873,15 +909,22 @@ function isActiveContent(value: unknown): boolean {
   }
   if (value.type !== 'tool' || value.text != null || !isRecord(value.tool)) return false
   const tool = value.tool
-  return hasExactFields(tool, ['toolCallId', 'toolName', 'rendererKey', 'argumentsJson', 'status', 'resultText', 'detailsJson'])
+  return hasDtoFields<HarnessActiveToolDTO>(tool, {
+    toolCallId: 'required', toolName: 'required', rendererKey: 'required', argumentsJson: 'required',
+    status: 'required', resultText: 'required', detailsJson: 'required',
+  })
     && ['toolCallId', 'toolName', 'rendererKey', 'argumentsJson', 'detailsJson'].every((key) => typeof tool[key] === 'string')
     && (tool.status === null || TOOL_RESULT_STATUS_VALUES.includes(tool.status as typeof TOOL_RESULT_STATUS_VALUES[number]))
     && nullableString(tool.resultText)
 }
 
 function isJob(value: unknown): boolean {
-  if (!isRecord(value) || !hasExactFields(value, ['jobId', 'kind', 'status', 'title', 'toolCallId',
-    'agent', 'model', 'activity', 'waitingJobs', 'turns', 'toolCalls', 'childThreadId', 'startedAt', 'deadlineAt', 'stoppable'])) return false
+  if (!isRecord(value) || !hasDtoFields<HarnessJobDTO>(value, {
+    jobId: 'required', kind: 'required', status: 'required', title: 'required', toolCallId: 'required',
+    agent: 'required', model: 'required', activity: 'required', waitingJobs: 'required', turns: 'required',
+    toolCalls: 'required', childThreadId: 'required', startedAt: 'required', deadlineAt: 'required',
+    stoppable: 'required',
+  })) return false
   return typeof value.jobId === 'string' && typeof value.title === 'string'
     && JOB_KIND_VALUES.includes(value.kind as typeof JOB_KIND_VALUES[number])
     && JOB_STATUS_VALUES.includes(value.status as typeof JOB_STATUS_VALUES[number])
@@ -1023,12 +1066,12 @@ function isThreadTreeNode(value: unknown): value is HarnessThreadTreeNodeDTO {
   if (!isRecord(value)) {
     return false
   }
-  const requiredFields = [
-    'threadId', 'kind', 'parentThreadId', 'name', 'agentName', 'execution', 'status',
-    'executionControl', 'turnCount', 'toolCallCount', 'outcome', 'updatedAt',
-    'headEntryId', 'version', 'currentActorId',
-  ]
-  return hasExactFields(value, requiredFields)
+  return hasDtoFields<HarnessThreadTreeNodeDTO>(value, {
+    agentEnvironmentName: 'optional', threadId: 'required', headEntryId: 'required', version: 'required',
+    currentActorId: 'required', kind: 'required', parentThreadId: 'required', name: 'required',
+    agentName: 'required', execution: 'required', status: 'required', executionControl: 'required',
+    turnCount: 'required', toolCallCount: 'required', outcome: 'required', updatedAt: 'required',
+  })
     && isCanonicalUuid(value.threadId)
     && isCanonicalUuid(value.headEntryId)
     && parseCursor(value.version) != null
@@ -1037,8 +1080,11 @@ function isThreadTreeNode(value: unknown): value is HarnessThreadTreeNodeDTO {
     && THREAD_KIND_VALUES.includes(value.kind as HarnessThreadTreeNodeDTO['kind'])
     && typeof value.name === 'string'
     && typeof value.agentName === 'string'
+    && (value.agentEnvironmentName == null || typeof value.agentEnvironmentName === 'string')
     && isRecord(value.execution)
-    && hasExactFields(value.execution, ['driver', 'settings'])
+    && hasDtoFields<HarnessExecutionSelectionDTO>(value.execution, {
+      driver: 'required', settings: 'required',
+    })
     && typeof value.execution.driver === 'string'
     && THREAD_RUNTIME_STATUS_VALUES.includes(value.status as HarnessThreadTreeNodeDTO['status'])
     && THREAD_EXECUTION_CONTROL_VALUES.includes(
@@ -1179,4 +1225,14 @@ function hasExactFields(value: unknown, fields: readonly string[]): boolean {
   return (
     isRecord(value) && Object.keys(value).length === fields.length && hasOnlyFields(value, fields)
   )
+}
+
+/** 契约类型的字段清单：契约增减字段或改变可选性时，清单不同步则编译失败。 */
+type DtoFields<T> = { [K in keyof T]-?: object extends Pick<T, K> ? 'optional' : 'required' }
+
+/** 只接受契约声明的字段，且必需字段齐全。 */
+function hasDtoFields<T>(value: unknown, fields: DtoFields<T>): boolean {
+  return isRecord(value)
+    && hasOnlyFields(value, Object.keys(fields))
+    && Object.entries(fields).every(([field, presence]) => presence === 'optional' || Object.hasOwn(value, field))
 }
