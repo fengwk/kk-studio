@@ -426,7 +426,7 @@ public final class LocalAgentDriver implements AgentDriver {
     var runs = turns.openTurns(thread.id());
     if (lock) {
       // WAITING has no open history step, but Stop still mutates the live native run.
-      runs.forEach(candidate -> turns.lock(candidate.id()).orElseThrow());
+      runs = runs.stream().map(run -> turns.lock(run.id()).orElseThrow()).toList();
     }
     Entry anchor = state.openTurnStartEntry();
     if (anchor == null
