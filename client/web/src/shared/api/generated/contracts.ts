@@ -1569,6 +1569,11 @@ export const HARNESS_IMAGE_INPUT_TIER_VALUES: readonly HarnessImageInputTier[] =
   'ORIGINAL',
 ]
 
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessJobCancelDTO */
+export interface HarnessJobCancelDTO {
+  turnId: string
+}
+
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessJobDTO */
 export interface HarnessJobDTO {
   jobId: string
@@ -1579,6 +1584,7 @@ export interface HarnessJobDTO {
   agent: string | null
   model: string | null
   activity: string | null
+  waitingJobs: number | null
   turns: number | null
   toolCalls: number | null
   childThreadId: string | null
@@ -3714,6 +3720,11 @@ export interface ApiRoutes {
     path: { executionId: string; threadId: string }
     body: HarnessExecutionAbandonDTO
     response: HarnessThreadSnapshotDTO
+  }
+  'POST /api/harness/threads/{threadId}/jobs/{jobId}/cancel': {
+    path: { jobId: string; threadId: string }
+    body: HarnessJobCancelDTO
+    response: void
   }
   'POST /api/harness/threads/{threadId}/local-turns/{runId}/question': {
     path: { runId: string; threadId: string }

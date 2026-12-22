@@ -566,6 +566,15 @@ public final class HarnessRuntime {
     return manualCompactionControl.compactThread(command);
   }
 
+  /** Cancels one notification Job without stopping its parent or siblings. */
+  public void cancelJob(UUID parentThreadId, UUID jobId, UUID actorId, UUID turnId) {
+    Objects.requireNonNull(parentThreadId, "parentThreadId");
+    Objects.requireNonNull(jobId, "jobId");
+    Objects.requireNonNull(actorId, "actorId");
+    Objects.requireNonNull(turnId, "turnId");
+    stopControl.cancelJob(parentThreadId, jobId, actorId, turnId, this::cancelStoppedExecutions);
+  }
+
   /** Stops an execution root at its locked version; a missing root is a no-op. */
   public void stopRoot(UUID rootThreadId) {
     Objects.requireNonNull(rootThreadId, "rootThreadId");

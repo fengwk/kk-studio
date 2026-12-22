@@ -15,6 +15,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T4;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.askUserBinding;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.assistantResponse;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.command;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.hostBinding;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.inTransaction;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.resolvedTurnStartPayload;
@@ -212,11 +213,87 @@ class PostgresqlHarnessTransactionNotificationTest {
     }
   }
 
+  @Test
+  void childStepAndToolBoundariesInvalidateParentWithoutChangingItsVersion() throws SQLException {
+    SessionRoot root = seedSessionRoot(store);
+    ToolChain parent = seedToolChain(store, root, null, null, ToolKind.BASH);
+    ToolChain child =
+        seedToolChain(store, root, parent.threadId(), parent.threadId(), ToolKind.BASH);
+    long version =
+        store.transaction(tx -> tx.threads().find(parent.threadId()).orElseThrow().version());
+    try (InvalidationListener listener = InvalidationListener.openThreadSnapshots(dataSource)) {
+      inTransaction(
+          store,
+          tx -> {
+            var thread = tx.threads().lock(child.threadId()).orElseThrow();
+            tx.threads().update(thread.touchVersion(T2));
+          });
+      listener.expectExactly(
+          snapshotNotification(child.threadId()), snapshotNotification(parent.threadId()));
+      updateTool(store, child.toolId(), tool -> tool.markApprovalNotRequired(T2));
+      listener.expectExactly(
+          snapshotNotification(child.threadId()), snapshotNotification(parent.threadId()));
+      updateTool(store, child.toolId(), tool -> tool.markRunning(T4));
+      listener.expectExactly(
+          snapshotNotification(child.threadId()), snapshotNotification(parent.threadId()));
+    }
+    assertEquals(
+        version,
+        store
+            .<Long>transaction(tx -> tx.threads().find(parent.threadId()).orElseThrow().version())
+            .longValue());
+  }
+
+  @Test
+  void childRunningToolIsExposedAsJobActivity() {
+    SessionRoot root = seedSessionRoot(store);
+    ToolChain parent = seedToolChain(store, root, null, null, ToolKind.BASH);
+    ToolChain child =
+        seedToolChain(store, root, parent.threadId(), parent.threadId(), ToolKind.BASH);
+    inTransaction(
+        store,
+        tx -> {
+          var thread = tx.threads().lock(child.threadId()).orElseThrow();
+          var source = command(child.threadId(), 1L, tx.nextId());
+          tx.commands().insert(List.of(source));
+          tx.commands().loadQueued(child.threadId());
+          tx.commands().update(List.of(source.markApplied(child.turnStartId())));
+          tx.threads().update(thread.reserveCommandSequences(1, T2));
+          tx.joins()
+              .insert(
+                  new ThreadJoin(
+                      tx.nextId(),
+                      "a".repeat(64),
+                      parent.threadId(),
+                      child.threadId(),
+                      1L,
+                      "coder",
+                      null,
+                      0L,
+                      null,
+                      null,
+                      null,
+                      T2,
+                      T2,
+                      JoinDelivery.NOTIFY_PARENT,
+                      "Inspect",
+                      "call-1"));
+        });
+    updateTool(store, child.toolId(), tool -> tool.markApprovalNotRequired(T2));
+    updateTool(store, child.toolId(), tool -> tool.markRunning(T4));
+    var jobs = runtime.getThreadSnapshot(parent.threadId()).jobs();
+    assertEquals(1, jobs.size());
+    assertEquals(toolCall("call-1").toolName(), jobs.getFirst().activity());
+    assertEquals(1, jobs.getFirst().toolCalls());
+  }
+
   /** 同版本的 durable checkpoint 仍发布 Thread 快照失效，且 rollback 不发布。 */
   @Test
   void checkpointChangePublishesSnapshotSignalWithoutVersionChange() throws SQLException {
     SessionRoot root = seedSessionRoot(store);
-    ToolChain chain = seedToolChain(store, root, null, null, ToolKind.BASH, true);
+    ToolChain parent = seedToolChain(store, root, null, null, ToolKind.BASH);
+    ToolChain chain =
+        seedToolChain(store, root, parent.threadId(), parent.threadId(), ToolKind.BASH, true);
     UUID modelId = chain.modelId();
     long versionBefore =
         store.transaction(tx -> tx.threads().find(chain.threadId()).orElseThrow().version());

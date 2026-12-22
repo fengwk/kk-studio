@@ -31,6 +31,9 @@ public interface JoinStore {
   /** 按创建时间、调用 ID 读取父线程尚未冻结的 NOTIFY_PARENT Join。 */
   List<ThreadJoin> loadIncompleteChildren(UUID parentThreadId);
 
+  /** 一次批量读取父线程的全部未冻结通知子任务展示事实。 */
+  List<ChildJobFacts> loadChildJobFacts(UUID parentThreadId);
+
   /** 统计父 Thread 下未完成的通知子 Join 数量。 */
   int countIncompleteChildren(UUID parentThreadId);
 

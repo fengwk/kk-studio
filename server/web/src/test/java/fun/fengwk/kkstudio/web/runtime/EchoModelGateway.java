@@ -57,6 +57,17 @@ public final class EchoModelGateway extends SingleModelGateway {
     return started.contains(prompt);
   }
 
+  private final List<String> contexts = new CopyOnWriteArrayList<>();
+  private final Set<String> contextLimits = ConcurrentHashMap.newKeySet();
+
+  public List<String> contexts() {
+    return List.copyOf(contexts);
+  }
+
+  public void contextLimitOnce(String prompt) {
+    contextLimits.add(prompt);
+  }
+
   private final Set<String> failures = ConcurrentHashMap.newKeySet();
 
   public void fail(String prompt) {
@@ -75,6 +86,7 @@ public final class EchoModelGateway extends SingleModelGateway {
   public Admission admit(Execution execution) {
     Objects.requireNonNull(execution, "execution");
     ProviderRequest request = execution.request();
+    contexts.add(request.messages().toString());
     inputs.add(
         lastUserText(request)
             + " [lastRole="
@@ -99,6 +111,11 @@ public final class EchoModelGateway extends SingleModelGateway {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("controlled child interrupted", interrupted);
           }
+        }
+        if (contextLimits.remove(lastUserText(request))) {
+          return new Failed(
+              new ModelInvocationError(
+                  ProviderErrorKind.CONTEXT_LIMIT, "controlled context overflow"));
         }
         if (failures.contains(lastUserText(request))) {
           return new Failed(

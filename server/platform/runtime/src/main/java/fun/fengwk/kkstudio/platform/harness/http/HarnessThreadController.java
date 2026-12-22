@@ -11,11 +11,13 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessExecutionAbandonDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessJobCancelDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessLocalModelsDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessManualCompactionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadCompactDTO;
@@ -147,6 +149,25 @@ public class HarnessThreadController {
         HarnessRuntimeRequestMapper.toSetThreadYoloCommand(threadId.toString(), request);
     UUID turnId = HarnessRuntimeRequestMapper.toTurnYoloTurnId(request);
     return threadService.updateYolo(principal, command, turnId);
+  }
+
+  @PostMapping("/{threadId}/jobs/{jobId}/cancel")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void cancelJob(
+      @PathVariable UUID threadId,
+      @PathVariable String jobId,
+      @RequestBody HarnessJobCancelDTO request,
+      StudioPrincipal principal) {
+    UUID turnId;
+    try {
+      turnId = UUID.fromString(request.turnId());
+      if (!turnId.toString().equalsIgnoreCase(request.turnId())) {
+        throw new IllegalArgumentException("noncanonical UUID");
+      }
+    } catch (IllegalArgumentException | NullPointerException invalid) {
+      throw DomainException.validation("turnId", "turnId must be a canonical UUID");
+    }
+    threadService.cancelJob(principal, threadId, jobId, turnId);
   }
 
   /** 停止当前 Thread 与完整后代，返回聚合回执（stopRequestId + version CAS 幂等）。 */

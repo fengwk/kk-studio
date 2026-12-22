@@ -75,6 +75,9 @@ final class PostgresqlThreadStore implements ThreadStore {
     // 插入即持久化了新的权威快照；version 与快照各自使用独立信号。
     tx.notifyThreadVersion(thread.id(), thread.version());
     tx.notifyThreadSnapshotChanged(thread.id());
+    if (thread.parentThreadId() != null) {
+      tx.notifyThreadSnapshotChanged(thread.parentThreadId());
+    }
     tx.notifyExecutionTree(thread.rootThreadId());
     if (joinedChild) {
       // A newly created child has no pre-existing row to lock in UUID order. Its parent is
@@ -233,6 +236,9 @@ final class PostgresqlThreadStore implements ThreadStore {
       // 仅以写前事实（stored）与成功写后事实（thread）比较：同 version 写入（exact replay）保持静默。
       tx.notifyThreadVersion(thread.id(), thread.version());
       tx.notifyThreadSnapshotChanged(thread.id());
+      if (thread.parentThreadId() != null) {
+        tx.notifyThreadSnapshotChanged(thread.parentThreadId());
+      }
       tx.notifyExecutionTree(thread.rootThreadId());
     }
   }

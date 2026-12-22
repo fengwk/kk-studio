@@ -136,11 +136,14 @@ export function ThreadPane({
   const transcript: ThreadPanelTranscriptInput = {
     messages: projection.timeline.messages,
     jobRuntime: {
-      jobs: projection.jobs,
+      jobs: canAppend ? projection.jobs : projection.jobs.map(job => ({ ...job, stoppable: false })),
       threadId: projection.threadId,
       turnId: projection.snapshotQuery.data?.activeTurnId,
-      onCancelJob: projection.snapshotQuery.data?.activeTurnId
-        ? (jobId) => cancelJob(projection.threadId, jobId, projection.snapshotQuery.data!.activeTurnId!)
+      onCancelJob: canAppend && projection.snapshotQuery.data?.activeTurnId
+        ? async (jobId) => {
+          await cancelJob(projection.threadId, jobId, projection.snapshotQuery.data!.activeTurnId!)
+          await projection.snapshotQuery.refetch()
+        }
         : undefined,
     },
     queuedMessages: projection.timeline.queuedMessages,

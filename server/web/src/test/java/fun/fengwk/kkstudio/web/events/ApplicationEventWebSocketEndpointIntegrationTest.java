@@ -30,6 +30,7 @@ import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
@@ -43,17 +44,25 @@ import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
+import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.codec.HistoryEntryPayloadJsonCodec;
+import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
+import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
@@ -109,6 +118,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   @Autowired private WebSocketHooks hooks;
   @Autowired private JdbcClient jdbc;
   @Autowired private HarnessRuntime runtime;
+  @Autowired private HarnessStore harnessStore;
   @Autowired private ChatSpaceService chatSpaces;
 
   @TestConfiguration(proxyBeanMethods = false)
@@ -1087,6 +1097,114 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         + "\"}"
         + (cursor == null ? "" : ",\"afterTreeCursor\":\"" + cursor + "\"")
         + "}";
+  }
+
+  @Test
+  void childJobChangesReachTheParentSocketWithoutIncreasingParentVersion() throws Exception {
+    String parentId = createChatSpaceThread("parent job subscription");
+    UUID parent = UUID.fromString(parentId);
+    FrameCollector collector = new FrameCollector();
+    MuxWebSocketTestClient socket = connect(collector);
+    assertConnected(collector);
+    socket
+        .sendText(
+            "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread\",\"id\":\""
+                + parentId
+                + "\"}}",
+            true)
+        .get(10, TimeUnit.SECONDS);
+    collector.nextText();
+    JsonNode baseline = MAPPER.readTree(collector.nextText()).path("data");
+    UUID child =
+        harnessStore.transaction(
+            tx -> {
+              tx.threads().lockTree(parent);
+              var owner = tx.threads().lock(parent).orElseThrow();
+              UUID id = tx.nextId();
+              var now = tx.now();
+              tx.threads()
+                  .insert(
+                      new ThreadState(
+                          id,
+                          owner.sessionId(),
+                          parent,
+                          owner.headEntryId(),
+                          "a".repeat(64),
+                          "socket-child",
+                          owner.rootThreadId(),
+                          null,
+                          ThreadKind.SUBAGENT,
+                          ThreadConstraints.NONE,
+                          ThreadExecutionControl.RUNNABLE,
+                          0,
+                          2,
+                          0,
+                          now,
+                          now));
+              var input = new UserMessageCommandPayload(AgentMessage.user("background work"));
+              tx.commands()
+                  .insert(
+                      List.of(
+                          new ThreadCommand(
+                              id,
+                              1,
+                              input,
+                              tx.nextId(),
+                              ThreadCommandPayloadJsonCodec.requestHash(input),
+                              null,
+                              null,
+                              null,
+                              now)));
+              tx.joins()
+                  .insert(
+                      new ThreadJoin(
+                          tx.nextId(),
+                          "a".repeat(64),
+                          parent,
+                          id,
+                          1,
+                          "coder",
+                          null,
+                          0,
+                          null,
+                          null,
+                          null,
+                          now,
+                          now,
+                          JoinDelivery.NOTIFY_PARENT,
+                          "Socket Job",
+                          "socket-call"));
+              return id;
+            });
+    JsonNode running = nextJobStatus(collector, "RUNNING");
+    assertEquals(child.toString(), running.path("jobs").get(0).path("childThreadId").asText());
+    harnessStore.transaction(
+        tx -> {
+          tx.threads().lockTree(parent);
+          var target = tx.threads().lock(child).orElseThrow();
+          tx.threads()
+              .update(
+                  target.reserveCommandSequencesAndSetControl(
+                      1, ThreadExecutionControl.STOPPED, tx.now()));
+          return null;
+        });
+    JsonNode stopping = nextJobStatus(collector, "STOPPING");
+    assertEquals(baseline.path("thread").path("version"), stopping.path("thread").path("version"));
+    assertFalse(stopping.path("jobs").get(0).path("stoppable").asBoolean());
+    socket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(10, TimeUnit.SECONDS);
+  }
+
+  private static JsonNode nextJobStatus(FrameCollector collector, String status) throws Exception {
+    for (int i = 0; i < 8; i++) {
+      JsonNode event = MAPPER.readTree(collector.nextText());
+      JsonNode data = event.path("data");
+      if (event.path("name").asText().equals("snapshot")
+          && data.path("jobs").size() == 1
+          && data.path("jobs").get(0).path("status").asText().equals(status)) {
+        return data;
+      }
+    }
+    throw new AssertionError("parent socket did not receive job status " + status);
   }
 
   @Test

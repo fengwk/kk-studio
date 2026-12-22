@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.spi.store.ChildJobFacts;
 import fun.fengwk.kkstudio.harness.spi.store.JoinStore;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction.LockKey;
 
@@ -125,6 +126,68 @@ final class PostgresqlJoinStore implements JoinStore {
         order by created_at, invocation_id
         """,
         PostgresqlHarnessRows.JOIN,
+        parentThreadId);
+  }
+
+  @Override
+  public List<ChildJobFacts> loadChildJobFacts(UUID parentThreadId) {
+    tx.checkOpen();
+    Objects.requireNonNull(parentThreadId, "parentThreadId");
+    return tx.queryList(
+        """
+        with recursive jobs as materialized (
+          select j.invocation_id, j.child_thread_id, t.head_entry_id, t.execution_control,
+                 c.applied_entry_id
+          from harness_thread_join j
+          join harness_thread t on t.id = j.child_thread_id
+          join harness_thread_command c on c.thread_id = j.child_thread_id
+            and c.sequence = j.source_command_sequence
+          where j.parent_thread_id = ? and j.terminal_entry_id is null
+            and j.delivery = 'NOTIFY_PARENT'
+        ), history as (
+          select j.child_thread_id, j.applied_entry_id, e.id, e.parent_entry_id, e.kind, e.payload, 0 as depth, true as in_job
+          from jobs j join harness_entry e on e.id = j.head_entry_id
+          where j.applied_entry_id is not null
+          union all
+          select h.child_thread_id, h.applied_entry_id, e.id, e.parent_entry_id, e.kind, e.payload, h.depth + 1, h.in_job and h.id <> h.applied_entry_id
+          from history h join harness_entry e on e.id = h.parent_entry_id
+          where h.in_job or h.kind <> 'TURN_START'
+        )
+        select j.child_thread_id, j.execution_control = 'STOPPED' as stopped,
+          (select coalesce(settings ->> 'modelName', settings ->> 'model')
+           from history h
+           cross join lateral (select (h.payload
+             #>> '{identity,agent,settings,execution,settingsJson}')::jsonb as settings) execution
+           where h.child_thread_id = j.child_thread_id and h.kind = 'TURN_START'
+             and h.payload ->> 'ownerThreadId' = j.child_thread_id::text
+           order by h.depth limit 1) as model,
+          (select count(*)::int from history h where h.child_thread_id = j.child_thread_id
+             and h.in_job and h.kind = 'TURN_START' and h.payload ->> 'reason' not in ('COMPACTION','STOP')) as turns,
+          ((select count(*) from history h where h.child_thread_id = j.child_thread_id
+             and h.in_job and h.kind = 'MESSAGE' and h.payload #>> '{message,role}' = 'TOOL')
+           + (select count(*) from harness_tool_invocation t where t.thread_id = j.child_thread_id))::int as tool_calls,
+          tool.call ->> 'toolName' as tool_name, tool.call ->> 'argumentsJson' as arguments_json,
+          case when coalesce((select h.payload ->> 'continueModel' from history h
+              where h.child_thread_id = j.child_thread_id and h.kind in ('TURN_START','TURN_END')
+              order by h.depth limit 1), 'true') = 'false'
+            then nullif((select count(*)::int from harness_thread_join c
+              where c.parent_thread_id = j.child_thread_id and c.terminal_entry_id is null
+                and c.delivery = 'NOTIFY_PARENT'), 0) end as waiting_jobs
+        from jobs j
+        left join lateral (select t.call from harness_tool_invocation t
+          where t.thread_id = j.child_thread_id and t.status = 'RUNNING'
+          order by t.created_at, t.id limit 1) tool on true
+        """,
+        (rs, row) ->
+            new ChildJobFacts(
+                PostgresqlHarnessRows.uuid(rs, "child_thread_id"),
+                rs.getBoolean("stopped"),
+                rs.getString("model"),
+                rs.getInt("turns"),
+                rs.getInt("tool_calls"),
+                rs.getString("tool_name"),
+                rs.getString("arguments_json"),
+                (Integer) rs.getObject("waiting_jobs")),
         parentThreadId);
   }
 

@@ -8,9 +8,12 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
+import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -375,8 +378,24 @@ public final class ExecutionExitLedger {
     if (end.continueModel()) {
       return false;
     }
-    // 与普通终态物化共用同一最终回答判定：COMPLETED 且无续作义务时，只取紧邻 TURN_END 的 ASSISTANT 消息。
+    // 普通终态只取紧邻 TURN_END 的助手消息；本地步骤允许其后跟随该步骤的原生工具结果。
     Entry precedingEntry = terminalIndex > 0 ? path.entries().get(terminalIndex - 1) : null;
+    if (start.payload() instanceof TurnStartPayload step
+        && step.identity() != null
+        && step.identity().agent().driverId().equals("local")) {
+      int index = terminalIndex - 1;
+      while (index >= 0
+          && path.entries().get(index).payload() instanceof MessagePayload message
+          && message.message().role() == AgentMessageRole.TOOL
+          && message.message().contents().stream()
+              .allMatch(
+                  content ->
+                      content instanceof ToolResultMessageContent result
+                          && result.rendererKey().equals("native"))) {
+        index--;
+      }
+      precedingEntry = index >= 0 ? path.entries().get(index) : null;
+    }
     UUID finalAnswerEntryId =
         FinalAnswerEntry.resolve(end.outcome(), end.continueModel(), precedingEntry);
     ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(

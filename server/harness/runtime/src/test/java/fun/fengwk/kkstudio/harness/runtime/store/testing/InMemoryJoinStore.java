@@ -11,6 +11,10 @@ import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.runtime.ThreadLifecycleCoordinator;
+import fun.fengwk.kkstudio.harness.spi.store.ChildJobFacts;
 import fun.fengwk.kkstudio.harness.spi.store.JoinStore;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
 
@@ -116,6 +120,68 @@ final class InMemoryJoinStore implements JoinStore {
         .sorted(
             Comparator.comparing(ThreadJoin::createdAt)
                 .thenComparing(ThreadJoin::invocationId, UuidOrder.COMPARATOR))
+        .toList();
+  }
+
+  @Override
+  public List<ChildJobFacts> loadChildJobFacts(UUID parentThreadId) {
+    return loadIncompleteChildren(parentThreadId).stream()
+        .map(
+            join -> {
+              var child = tx.threads().find(join.childThreadId()).orElseThrow();
+              var path = tx.entries().loadPath(child.headEntryId());
+              var source =
+                  tx.commands().find(child.id(), join.sourceCommandSequence()).orElseThrow();
+              var tools =
+                  state.toolInvocations.values().stream()
+                      .filter(t -> t.threadId().equals(child.id()))
+                      .toList();
+              var tool =
+                  tools.stream()
+                      .filter(t -> t.status() == ToolInvocationStatus.RUNNING)
+                      .sorted(Comparator.comparing(t -> t.createdAt()))
+                      .findFirst()
+                      .orElse(null);
+              int calls = tools.size();
+              boolean count = false;
+              String model = null;
+              for (Entry entry : path.entries()) {
+                if (entry.id().equals(source.appliedEntryId())) {
+                  count = true;
+                }
+                if (count
+                    && entry.payload() instanceof MessagePayload m
+                    && m.message().role() == AgentMessageRole.TOOL) {
+                  calls++;
+                }
+                if (entry.payload() instanceof TurnStartPayload start
+                    && child.id().equals(start.ownerThreadId())
+                    && start.identity() != null) {
+                  var settings =
+                      HarnessJson.STRICT.readTree(
+                          start.identity().agent().settings().execution().settingsJson());
+                  model =
+                      settings.path("modelName").asString(settings.path("model").asString(null));
+                }
+              }
+              int waiting = countIncompleteChildren(child.id());
+              boolean betweenSteps =
+                  path.openTurnStart().isEmpty()
+                      && path.entries().stream()
+                          .filter(e -> e.payload() instanceof TurnEndPayload)
+                          .reduce((a, b) -> b)
+                          .filter(e -> !((TurnEndPayload) e.payload()).continueModel())
+                          .isPresent();
+              return new ChildJobFacts(
+                  child.id(),
+                  child.executionControl().isStopped(),
+                  model,
+                  ThreadLifecycleCoordinator.countActualTurns(tx, path, join),
+                  calls,
+                  tool == null ? null : tool.call().toolName(),
+                  tool == null ? null : tool.call().argumentsJson(),
+                  betweenSteps && waiting > 0 ? waiting : null);
+            })
         .toList();
   }
 
