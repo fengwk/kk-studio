@@ -28,7 +28,10 @@ public interface JoinStore {
   /** 读取子 Thread 上尚未冻结结果 的 Join。 */
   List<ThreadJoin> loadIncomplete(UUID childThreadId);
 
-  /** 统计父 Thread 下未完成的异步通知或同步工具结果子 Join 数量。 */
+  /** 按创建时间、调用 ID 读取父线程尚未冻结的 NOTIFY_PARENT Join。 */
+  List<ThreadJoin> loadIncompleteChildren(UUID parentThreadId);
+
+  /** 统计父 Thread 下未完成的通知子 Join 数量。 */
   int countIncompleteChildren(UUID parentThreadId);
 
   /** 判断父 Thread 是否存在未完成的 SETTLE_OWNER_TURN 子 Join。 */

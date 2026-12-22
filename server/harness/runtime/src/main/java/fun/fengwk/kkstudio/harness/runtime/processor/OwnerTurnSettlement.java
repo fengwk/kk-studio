@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.ThreadInputDemand;
 import fun.fengwk.kkstudio.harness.runtime.ThreadLifecycleCoordinator;
+import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionJobs;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionResultEvaluator;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.join.ThreadJoinProjector;
@@ -113,6 +114,10 @@ final class OwnerTurnSettlement {
                     new IllegalStateException(
                         "matched compaction join produced no receipt: " + join.invocationId()));
     EntryPayload resultPayload = resultPayload(tx, join, receipt, start);
+    if (resultPayload instanceof CompactionPayload summary) {
+      resultPayload =
+          CompactionJobs.append(summary, tx.joins().loadIncompleteChildren(thread.id()));
+    }
     TurnEndOutcome outcome = outcomeOf(resultPayload, receipt);
     boolean continueModel =
         outcome == TurnEndOutcome.COMPLETED && start.trigger() != CompactionTrigger.USER_REQUEST;

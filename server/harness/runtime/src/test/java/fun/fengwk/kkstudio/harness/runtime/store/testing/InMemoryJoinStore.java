@@ -104,6 +104,22 @@ final class InMemoryJoinStore implements JoinStore {
   }
 
   @Override
+  public List<ThreadJoin> loadIncompleteChildren(UUID parentThreadId) {
+    tx.checkOpen();
+    Objects.requireNonNull(parentThreadId, "parentThreadId");
+    return state.joins.values().stream()
+        .filter(
+            join ->
+                parentThreadId.equals(join.parentThreadId())
+                    && !join.matched()
+                    && join.delivery() == JoinDelivery.NOTIFY_PARENT)
+        .sorted(
+            Comparator.comparing(ThreadJoin::createdAt)
+                .thenComparing(ThreadJoin::invocationId, UuidOrder.COMPARATOR))
+        .toList();
+  }
+
+  @Override
   public int countIncompleteChildren(UUID parentThreadId) {
     tx.checkOpen();
     Objects.requireNonNull(parentThreadId, "parentThreadId");
