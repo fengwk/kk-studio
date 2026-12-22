@@ -46,7 +46,9 @@ import java.util.UUID;
 public final class ThreadLifecycleCoordinator {
 
   public static final String DEFAULT_MAX_TURNS_REMINDER_TEXT =
-      PromptRenderer.render("fun/fengwk/kkstudio/harness/prompts/messages/task-budget.md", Map.of())
+      PromptRenderer.render(
+              "fun/fengwk/kkstudio/harness/prompts/messages/task-budget.md",
+              Map.of("used", "{used}", "budget", "{budget}"))
           .stripTrailing();
   public static final String DEFAULT_MAX_TURNS_REMINDER_TAG = "task-budget";
 
@@ -329,7 +331,7 @@ public final class ThreadLifecycleCoordinator {
         .isPresent();
   }
 
-  /** 在已确定继续运行的边界把 max-turn 短预算提醒作为 NOTIFICATION 物化到历史（按 Join 幂等，不分配邮箱 sequence）。 */
+  /** 在已确定继续运行的边界把 max-turn 短预算提醒作为 NOTIFICATION 物化到历史（按 Join 与提醒步数幂等，不分配邮箱 sequence）。 */
   public ThreadState remindSoftBudgetIfDue(
       HarnessStore.Transaction tx, ThreadState thread, EntryPath path, Instant now) {
     Objects.requireNonNull(tx, "tx");
@@ -344,16 +346,17 @@ public final class ThreadLifecycleCoordinator {
     ThreadState current = thread;
     EntryPath currentPath = path;
     for (ThreadJoin join : joins) {
-      if (join.maxTurns() == null || join.maxTurns() <= 0 || join.reminderTurn() > 0) {
+      if (join.maxTurns() == null || join.maxTurns() <= 0 || join.matched()) {
         continue;
       }
       int actualTurns = countActualTurns(tx, currentPath, join);
-      if (actualTurns < join.maxTurns()) {
+      if (actualTurns < join.maxTurns()
+          || (join.reminderTurn() > 0 && actualTurns - join.reminderTurn() < 5)) {
         continue;
       }
       UUID notificationId =
           UUID.nameUUIDFromBytes(
-              (DEFAULT_MAX_TURNS_REMINDER_TAG + ":" + join.invocationId())
+              (DEFAULT_MAX_TURNS_REMINDER_TAG + ":" + join.invocationId() + ":" + actualTurns)
                   .getBytes(StandardCharsets.UTF_8));
       if (containsNotification(currentPath, notificationId)) {
         continue;
@@ -370,7 +373,11 @@ public final class ThreadLifecycleCoordinator {
                   join.childThreadId(),
                   new AgentMessage(
                       AgentMessageRole.USER,
-                      List.of(new TextMessageContent(DEFAULT_MAX_TURNS_REMINDER_TEXT))),
+                      List.of(
+                          new TextMessageContent(
+                              DEFAULT_MAX_TURNS_REMINDER_TEXT
+                                  .replace("{used}", Integer.toString(actualTurns))
+                                  .replace("{budget}", join.maxTurns().toString())))),
                   null),
               now);
       tx.entries().insert(entry);

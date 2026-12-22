@@ -18,5 +18,5 @@ Continuing an existing child:
 - A completed child starts a new Job on the same history. A stopped child whose execution has not yet converged rejects appends explicitly; wait for convergence before continuing.
 
 Budget and stopping:
-- `max_turns` is an optional interaction-turn soft budget for this invocation; when omitted, the default shown in the system prompt applies. An unfinished child is reminded to return a phase report when the budget is reached.
+- `max_turns` is a positive soft step budget for a built-in subagent Job, using the configured default when omitted. Unfinished tasks are reminded at the budget and every five steps thereafter to report completed work, remaining work, and blockers; this does not forcibly stop them. Local (pi/Claude) subagents have no platform step budget: omit `max_turns`, because the platform cannot inject reminders during their native run.
 - Stopping the parent thread also stops its child threads; cancellation receipts are recorded without waking the parent.

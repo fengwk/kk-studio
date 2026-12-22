@@ -290,6 +290,40 @@ class SubagentTaskRunnerTest {
         "call-1");
   }
 
+  private void stubLocalChild() {
+    var settings = new BranchSettings(AGENT, new ExecutionSelection("local", "{}"));
+    var snapshot =
+        new TurnIdentity.AgentSnapshot(TARGET_AGENT_ID, OWNER_ID, "1", "local", settings, "{}");
+    when(admission.prepare(any(), any(), any(), any(), any()))
+        .thenReturn(
+            new SubagentTurnAdmission.Prepared(
+                new SubagentTurnAdmission.Selection(null, snapshot, AUTHORIZATION_SOURCE, null),
+                null));
+  }
+
+  @Test
+  void localSubagentRejectsExplicitBudget() {
+    stubParent(List.of(AGENT));
+    stubLocalChild();
+    var failure =
+        assertThrows(
+            SubagentTaskRejectedException.class, () -> runner(config()).accept(request(10, null)));
+    assertTrue(failure.getMessage().contains("cannot inject reminders"));
+    verify(runtime, never()).spawn(any(), any());
+  }
+
+  @Test
+  void localSubagentDoesNotInheritDefaultBudget() {
+    stubParent(List.of(AGENT));
+    stubLocalChild();
+    var accepted = accepted(UUID.randomUUID(), UUID.randomUUID(), false);
+    when(runtime.spawn(any(), any())).thenReturn(accepted);
+    runner(config()).accept(request(null, null));
+    ArgumentCaptor<SpawnRequest> spawn = ArgumentCaptor.forClass(SpawnRequest.class);
+    verify(runtime).spawn(spawn.capture(), any());
+    assertNull(spawn.getValue().budget().maxTurns());
+  }
+
   @Test
   void acceptsTaskWithoutWaitingForJoinCompletion() {
     stubParent(List.of(AGENT));

@@ -504,7 +504,7 @@ block-beta
 | `tool_call_id` | `varchar(256)` | 可空 | 无外键：模型生成的外部工具调用 ID，非工具发起时为空 |
 | `delivery` | `varchar(32)` | `NOT NULL` | 结算后的交付方式：NOTIFY_PARENT 投递父通知；SETTLE_OWNER_TURN 冻结结果并唤醒父 Thread 的开放 Turn owner；RECEIPT_ONLY 只冻结结果（无父 Thread） |
 | `max_turns` | `integer` | 可空 | 软预算最大 turn 数（可空） |
-| `reminder_turn` | `bigint` | `NOT NULL`，默认 `0` | 已发出的 max_turns 软提醒轮次计数 |
+| `reminder_turn` | `bigint` | `NOT NULL`，默认 `0` | 上次发出 max_turns 软提醒时的已用步骤数（首次达预算提醒，此后每满 5 步再提醒） |
 | `terminal_entry_id` | `uuid` | 可空 | 冻结的 terminal Entry UUID（可空，非空表示 matched） |
 | `final_answer_entry_id` | `uuid` | 可空 | 可空的最终回答 Entry UUID（仅 terminal_entry_id 非空时可非空） |
 | `delivery_command_sequence` | `bigint` | 可空 | 向父 Thread 投递结果 NOTIFICATION 的 command sequence（非空必须已 matched 且 parent_thread_id 非空） |

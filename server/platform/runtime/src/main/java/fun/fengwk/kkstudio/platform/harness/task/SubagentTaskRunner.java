@@ -128,10 +128,17 @@ public class SubagentTaskRunner implements SubagentRunner {
             new TurnPreparation.Target(
                 visibleSessionId(runtime, parent.rootThreadId()), childThreadId));
     // 默认 maxTurns 是软预算默认值：一次接受内只物化一次，避免重试/回放改写既有 join 的预算。
-    int maxTurns =
-        request.maxTurns() != null
-            ? request.maxTurns()
-            : configProvider.subagentConfig().maxTurns();
+    boolean local = "local".equals(prepared.selection().snapshot().driverId());
+    if (local && request.maxTurns() != null) {
+      throw reject(
+          "max_turns does not apply to Local subagents: the platform cannot inject reminders during a native run; omit max_turns.");
+    }
+    Integer maxTurns =
+        local
+            ? null
+            : request.maxTurns() != null
+                ? request.maxTurns()
+                : configProvider.subagentConfig().maxTurns();
     return submit(
         runtime, request, original, parent, prepared, childThreadId, requestHash, maxTurns);
   }
@@ -165,7 +172,7 @@ public class SubagentTaskRunner implements SubagentRunner {
       SubagentTurnAdmission.Prepared prepared,
       UUID childThreadId,
       String requestHash,
-      int maxTurns) {
+      Integer maxTurns) {
     RuntimeException lastFailure = null;
     for (int attempt = 0; attempt < ACCEPT_ATTEMPTS; attempt++) {
       SubagentTaskAcceptance replayed = replay(runtime, request, childThreadId, requestHash);
@@ -292,7 +299,7 @@ public class SubagentTaskRunner implements SubagentRunner {
       TurnIdentity.AgentSnapshot snapshot,
       UUID childThreadId,
       String requestHash,
-      int maxTurns) {
+      Integer maxTurns) {
     BranchSettings settings = snapshot.settings();
     SubagentConfig config = parent.config();
     SpawnRequest.Budget budget =

@@ -12,7 +12,7 @@
     },
     "max_turns": {
       "type": "integer",
-      "description": "Positive soft turn budget for a new Job. Not allowed when appending to a running task."
+      "description": "Positive soft step budget for a built-in subagent Job; defaults to runtime policy. Reminds at the budget and every five more steps, without forced termination. Not allowed for Local subagents or when appending to a running task."
     },
     "thread_id": {
       "type": "string",

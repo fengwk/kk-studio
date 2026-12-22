@@ -873,7 +873,7 @@ comment on column harness_thread_join.title is '任务标题：规范化空白�
 comment on column harness_thread_join.tool_call_id is '无外键：模型生成的外部工具调用 ID，非工具发起时为空';
 comment on column harness_thread_join.delivery is '结算后的交付方式：NOTIFY_PARENT 投递父通知；SETTLE_OWNER_TURN 冻结结果并唤醒父 Thread 的开放 Turn owner；RECEIPT_ONLY 只冻结结果（无父 Thread）';
 comment on column harness_thread_join.max_turns is '软预算最大 turn 数（可空）';
-comment on column harness_thread_join.reminder_turn is '已发出的 max_turns 软提醒轮次计数';
+comment on column harness_thread_join.reminder_turn is '上次发出 max_turns 软提醒时的已用步骤数（首次达预算提醒，此后每满 5 步再提醒）';
 comment on column harness_thread_join.terminal_entry_id is '冻结的 terminal Entry UUID（可空，非空表示 matched）';
 comment on column harness_thread_join.final_answer_entry_id is '可空的最终回答 Entry UUID（仅 terminal_entry_id 非空时可非空）';
 comment on column harness_thread_join.delivery_command_sequence is '向父 Thread 投递结果 NOTIFICATION 的 command sequence（非空必须已 matched 且 parent_thread_id 非空）';
