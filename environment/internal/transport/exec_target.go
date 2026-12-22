@@ -21,7 +21,7 @@ import (
 const (
 	execLease        = 5 * time.Second
 	execHeartbeat    = 2 * time.Second
-	execHardLimit    = 5 * time.Minute
+	execHardLimit    = 24 * time.Hour
 	execWriteLimit   = 10 * time.Second
 	execCleanupLimit = 7 * time.Second
 	execRetention    = 5 * time.Minute

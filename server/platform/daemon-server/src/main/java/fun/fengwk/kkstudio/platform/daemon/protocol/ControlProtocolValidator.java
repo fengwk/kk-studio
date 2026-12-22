@@ -432,15 +432,15 @@ public final class ControlProtocolValidator {
   private static void validateLocalTurnControl(LocalTurnControl control) {
     requireNoUnknown(control, "localTurnControl");
     if (control.getActionCase() == LocalTurnControl.ActionCase.LIST_MODELS) {
-      if (!control.getTurnId().isEmpty()) {
-        throw new ControlProtocolException("localTurnControl.listModels must not declare turnId");
+      if (!control.getRunId().isEmpty()) {
+        throw new ControlProtocolException("localTurnControl.listModels must not declare runId");
       }
     } else if (control.getActionCase() == LocalTurnControl.ActionCase.INVENTORY) {
-      if (!control.getTurnId().isEmpty()) {
-        throw new ControlProtocolException("localTurnControl.inventory must not declare turnId");
+      if (!control.getRunId().isEmpty()) {
+        throw new ControlProtocolException("localTurnControl.inventory must not declare runId");
       }
     } else {
-      requireText(true, control.getTurnId(), "localTurnControl.turnId", 128, true);
+      requireText(true, control.getRunId(), "localTurnControl.runId", 128, true);
     }
     requireText(true, control.getRequestId(), "localTurnControl.requestId", 128, true);
     switch (control.getActionCase()) {
@@ -530,6 +530,20 @@ public final class ControlProtocolValidator {
             "localTurnControl.answer.answerJson",
             64 * 1024);
       }
+      case STOP_JOB -> {
+        if (control.getStopJob().getJobId().getBytes(StandardCharsets.UTF_8).length > 256) {
+          throw new ControlProtocolException(
+              "localTurnControl.stopJob.jobId exceeds its byte limit");
+        }
+        requireText(
+            true,
+            control.getStopJob().getExecutionId(),
+            "localTurnControl.stopJob.executionId",
+            128,
+            true);
+        requireText(
+            true, control.getStopJob().getJobId(), "localTurnControl.stopJob.jobId", 256, true);
+      }
       case STEER -> {
         requireText(
             true,
@@ -587,12 +601,12 @@ public final class ControlProtocolValidator {
   private static void validateLocalTurnResult(LocalTurnResult result) {
     requireNoUnknown(result, "localTurnResult");
     if (result.hasModels() || result.hasInventory()) {
-      if (!result.getTurnId().isEmpty()) {
+      if (!result.getRunId().isEmpty()) {
         throw new ControlProtocolException(
-            "localTurnResult must not declare turnId for query result");
+            "localTurnResult must not declare runId for query result");
       }
-    } else if (!result.getTurnId().isEmpty() || result.getErrorCode().isEmpty()) {
-      requireText(true, result.getTurnId(), "localTurnResult.turnId", 128, true);
+    } else if (!result.getRunId().isEmpty() || result.getErrorCode().isEmpty()) {
+      requireText(true, result.getRunId(), "localTurnResult.runId", 128, true);
     }
     requireText(true, result.getRequestId(), "localTurnResult.requestId", 128, true);
     if (result.getState() == LocalTurnState.UNRECOGNIZED

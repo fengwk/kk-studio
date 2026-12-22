@@ -15,7 +15,7 @@ sequenceDiagram
   participant Lease as 租约存储
   participant Daemon as Env Daemon
 
-  Daemon->>Server: Noise IK + REGISTER(protocolVersion: 9)
+  Daemon->>Server: Noise IK + REGISTER(protocolVersion: 10)
   Server->>Lease: 申请连接租约
   Server-->>Daemon: AUTH_ACK
   Daemon->>Server: OPEN(control)

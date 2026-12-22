@@ -220,6 +220,7 @@ func (s fakeSupervisor) Start(_ context.Context, spec native.ProcessSpec) (nativ
 }
 func (fakeSupervisor) Close(context.Context) error { return nil }
 
+// pi-base docs/tools/shell.zh-CN.md: large output remains available through a file and preview.
 func TestProcessMergesOutputSpillsAndEmitsProgress(t *testing.T) {
 	dataDir := t.TempDir()
 	output := strings.Repeat("x", 100*1024)
@@ -296,6 +297,7 @@ func TestProcessUnknownExitStatusDoesNotAssumeZero(t *testing.T) {
 	}
 }
 
+// pi-base docs/tools/shell.zh-CN.md: timeout reports its actual budget and terminates the process tree.
 func TestProcessTimeoutTerminatesAndReportsTimeoutOutcome(t *testing.T) {
 	dataDir := t.TempDir()
 	started := make(chan struct{})
@@ -320,7 +322,7 @@ func TestProcessTimeoutTerminatesAndReportsTimeoutOutcome(t *testing.T) {
 	if err := json.Unmarshal(result.Details, &details); err != nil {
 		t.Fatal(err)
 	}
-	if details.Process.Outcome != "TIMED_OUT" || details.Process.ExitCode != nil || !strings.Contains(result.Contents[0].Text, "[Command timed out after 10 ms and was terminated.") {
+	if details.Process.Outcome != "TIMED_OUT" || details.Process.ExitCode != nil || !strings.Contains(result.Contents[0].Text, "[Command timed out after 10 ms and was terminated. Captured output above may be incomplete; side effects already performed are not rolled back.]") {
 		t.Fatalf("result=%#v", result)
 	}
 	process.mu.Lock()
@@ -336,6 +338,18 @@ func TestProcessTimeoutTerminatesAndReportsTimeoutOutcome(t *testing.T) {
 	}
 }
 
+// pi-base docs/tools/shell.zh-CN.md: foreground timeout is bounded; KK caps it at 24h.
+func TestProcessRejectsTimeoutAboveMaximum(t *testing.T) {
+	confirmed := 0
+	result, err := testProvider(t).executeProcess(context.Background(),
+		runtime.CapabilityCall{InvocationID: "over-limit", TimeoutMillis: 86400001},
+		runtime.CapabilityContext{ConfirmExecutionExit: func() { confirmed++ }}, "true", t.TempDir())
+	if err != nil || !result.Error || !strings.Contains(result.Contents[0].Text, "timeout_seconds must not exceed 86400") || confirmed != 1 {
+		t.Fatalf("result=%#v err=%v confirmed=%d", result, err, confirmed)
+	}
+}
+
+// pi-base docs/tools/shell.zh-CN.md: cancellation terminates the running process.
 // Cancellation after the process starts terminates it and returns a cancelled result.
 func TestProcessCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())

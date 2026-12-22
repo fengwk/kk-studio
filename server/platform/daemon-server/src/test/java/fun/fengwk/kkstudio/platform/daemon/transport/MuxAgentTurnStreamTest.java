@@ -118,7 +118,7 @@ class MuxAgentTurnStreamTest {
       NullPointerException missingOpen =
           assertThrows(NullPointerException.class, () -> MuxAgentTurnStream.open(session, null));
       assertEquals("open", missingOpen.getMessage());
-      assertInvalidOpen(session, valid.toBuilder().setTurnId(" ").build());
+      assertInvalidOpen(session, valid.toBuilder().setRunId(" ").build());
       assertInvalidOpen(session, valid.toBuilder().setExecutionId("").build());
       assertInvalidOpen(session, valid.toBuilder().setStreamEpoch(" ").build());
       assertInvalidOpen(session, valid.toBuilder().setExecutionId("x".repeat(1100)).build());
@@ -173,14 +173,14 @@ class MuxAgentTurnStreamTest {
   void rejectsEventsWithoutBodyOrWithWrongIdentityOrCursor() throws Exception {
     assertRejectedEvent(
         AgentTurnEvent.newBuilder()
-            .setTurnId("turn-1")
+            .setRunId("turn-1")
             .setStreamEpoch("epoch-1")
             .setCursor(1)
             .build(),
         0);
     assertRejectedEvent(
         AgentTurnEvent.newBuilder()
-            .setTurnId("other")
+            .setRunId("other")
             .setStreamEpoch("epoch-1")
             .setCursor(1)
             .setRuntimeEventJson("{}")
@@ -317,7 +317,7 @@ class MuxAgentTurnStreamTest {
 
   private static AgentTurnEvent event(long cursor) {
     return AgentTurnEvent.newBuilder()
-        .setTurnId("turn-1")
+        .setRunId("turn-1")
         .setStreamEpoch("epoch-1")
         .setCursor(cursor)
         .setRuntimeEventJson("{}")
@@ -326,7 +326,7 @@ class MuxAgentTurnStreamTest {
 
   private static AgentTurnOpen openAt(long cursor) {
     return AgentTurnOpen.newBuilder()
-        .setTurnId("turn-1")
+        .setRunId("turn-1")
         .setExecutionId("exec-1")
         .setStreamEpoch("epoch-1")
         .setCommittedCursor(cursor)

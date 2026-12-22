@@ -10,11 +10,11 @@ func TestLocalInventoryQueryValidation(t *testing.T) {
 	if err := validateMessage(&Envelope{Payload: &Envelope_LocalTurnControl{LocalTurnControl: query}}); err != nil {
 		t.Fatalf("inventory query rejected: %v", err)
 	}
-	query.TurnId = "turn"
+	query.RunId = "turn"
 	if err := validateMessage(&Envelope{Payload: &Envelope_LocalTurnControl{LocalTurnControl: query}}); err == nil {
 		t.Fatal("inventory query accepted a turn ID")
 	}
-	query.TurnId = ""
+	query.RunId = ""
 	for _, invalid := range []*LocalInventoryQuery{
 		{Runtime: "claude", Cwd: "relative", Kind: "skills"},
 		{Runtime: "claude", Cwd: "/workspace\n", Kind: "skills"},
@@ -38,11 +38,11 @@ func TestLocalInventoryResultValidation(t *testing.T) {
 	if err := validateMessage(&Envelope{Payload: &Envelope_LocalTurnResult{LocalTurnResult: result}}); err != nil {
 		t.Fatalf("inventory result rejected: %v", err)
 	}
-	result.TurnId = "turn"
+	result.RunId = "turn"
 	if err := validateMessage(&Envelope{Payload: &Envelope_LocalTurnResult{LocalTurnResult: result}}); err == nil {
 		t.Fatal("inventory result accepted a turn ID")
 	}
-	result.TurnId = ""
+	result.RunId = ""
 	for _, invalid := range []*LocalInventoryResult{
 		{Kind: LocalInventoryResult_KIND_UNSPECIFIED},
 		{Kind: LocalInventoryResult_UNSUPPORTED, Items: []*LocalInventoryItem{{Name: "leak"}}},

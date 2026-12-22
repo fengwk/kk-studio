@@ -90,7 +90,7 @@ describe('MarkdownRenderer', () => {
     expect(screen.getByText('outro')).toBeInTheDocument()
 
     await waitFor(() => {
-      expect(view.container.querySelector('.md-viz')?.innerHTML).toContain('graph TD; A-->B')
+      expect(view.container.querySelector('.md-viz svg')?.getAttribute('data-source')).toBe('graph TD; A-->B')
     })
     expect(kchart.diagram).toHaveBeenCalledWith('graph TD; A-->B', expect.anything())
   })
@@ -123,7 +123,7 @@ describe('MarkdownRenderer', () => {
       expect(view.container.querySelectorAll('.md-viz')).toHaveLength(2)
     })
     await waitFor(() => {
-      expect(view.container.querySelector('.md-viz')?.innerHTML).toContain('graph LR; A-->C')
+      expect(view.container.querySelector('.md-viz svg')?.getAttribute('data-source')).toBe('graph LR; A-->C')
     })
     expect(kchart.diagram).toHaveBeenCalledTimes(2)
     expect(kchart.diagram).toHaveBeenCalledWith('graph LR; A-->C', expect.anything())

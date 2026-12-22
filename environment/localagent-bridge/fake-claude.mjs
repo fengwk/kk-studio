@@ -7,6 +7,52 @@ import { once } from 'node:events';
 import { basename } from 'node:path';
 import { createInterface } from 'node:readline';
 
+async function jobFixture() {
+  const send = frame => console.log(JSON.stringify(frame));
+  const tasks = new Map();
+  let messages = 0;
+  const assistant = text => send({ type: 'assistant', message: { id: `message-${++messages}`, role: 'assistant', model: 'fixture', content: [{ type: 'text', text }], usage: { input_tokens: 20, output_tokens: 5 } } });
+  const end = () => send({ type: 'result', subtype: 'success', is_error: false, usage: { input_tokens: 20, output_tokens: 5 } });
+  for await (const line of createInterface({ input: process.stdin })) {
+    const message = JSON.parse(line);
+    if (message.type === 'control_request') {
+      const request = message.request;
+      if (request.subtype === 'stop_task') {
+        clearTimeout(tasks.get(request.task_id)); tasks.delete(request.task_id);
+        send({ type: 'system', subtype: 'task_notification', task_id: request.task_id, status: 'killed', summary: 'Stopped' });
+      }
+      const response = request.subtype === 'initialize' ? { commands: [{ name: 'compact', builtin: true }] }
+        : request.subtype === 'get_usage' ? { session: { model_usage: {} } } : {};
+      send({ type: 'control_response', response: { subtype: 'success', request_id: message.request_id, response } });
+      continue;
+    }
+    if (message.type !== 'user') continue;
+    const input = message.message.content[0].text;
+    if (input.includes('PING')) { assistant('PONG'); end(); continue; }
+    if (input.includes('EXIT')) setTimeout(() => process.exit(9), 150);
+    const count = input.includes('TWO') ? 2 : 1;
+    for (let index = 0; index < count; index++) {
+      const id = `job-${index + 1}`, tool = `call-${index + 1}`;
+      send({ type: 'assistant', message: { id: `dispatch-${index}`, content: [{ type: 'tool_use', id: tool, name: input.includes('AGENT') ? 'Agent' : 'Bash', input: { command: 'offline', run_in_background: true } }] } });
+      send({ type: 'system', subtype: 'task_started', task_id: id, task_type: input.includes('AGENT') ? 'local_agent' : 'local_bash', is_backgrounded: true, description: `Job ${index}`, tool_use_id: tool });
+      send({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: tool, content: 'Started' }] } });
+      send({ type: 'system', subtype: 'task_progress', task_id: id, description: 'Working' });
+      tasks.set(id, setTimeout(() => {
+        tasks.delete(id);
+        send({ type: 'system', subtype: 'task_notification', task_id: id, status: 'completed', summary: 'OFFLINE_OK' });
+        const resume = () => { assistant('FINAL_REPORT'); end(); };
+        if (input.includes('RACE')) setTimeout(resume, 400); else resume();
+      }, input.includes('RACE') ? 300 : 800 + index * 200));
+    }
+    assistant('DISPATCHED');
+    if (input.includes('RACE')) setTimeout(end, 500); else end();
+  }
+}
+if (process.env.KK_FIXTURE_JOBS === '1' && process.argv[2] !== '--version') {
+  await jobFixture();
+  process.exit(0);
+}
+
 function writePrivateFile(file, contents) {
   const temporaryFile = `${file}.${process.pid}.tmp`;
   writeFileSync(temporaryFile, contents, { mode: 0o600 });

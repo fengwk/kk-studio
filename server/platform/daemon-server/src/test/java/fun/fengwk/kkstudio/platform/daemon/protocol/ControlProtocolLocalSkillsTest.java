@@ -35,7 +35,7 @@ class ControlProtocolLocalSkillsTest {
             ControlProtocolCodec.encodeBinary(
                 control(
                     LocalTurnControl.newBuilder()
-                        .setTurnId("turn-a")
+                        .setRunId("turn-a")
                         .setRequestId("req-a")
                         .setSkills(
                             LocalSkillsRequest.newBuilder().setRequestJson("{\"action\":\"list\"}"))
@@ -45,7 +45,7 @@ class ControlProtocolLocalSkillsTest {
             ControlProtocolCodec.encodeBinary(
                 result(
                     LocalTurnResult.newBuilder()
-                        .setTurnId("turn-a")
+                        .setRunId("turn-a")
                         .setRequestId("req-a")
                         .setSkills(LocalSkillsResult.newBuilder().setResultJson("{\"items\":[]}"))
                         .build())));
@@ -54,7 +54,7 @@ class ControlProtocolLocalSkillsTest {
             ControlProtocolCodec.encodeBinary(
                 result(
                     LocalTurnResult.newBuilder()
-                        .setTurnId("turn-a")
+                        .setRunId("turn-a")
                         .setRequestId("req-a")
                         .setSkills(
                             LocalSkillsResult.newBuilder()
@@ -71,7 +71,7 @@ class ControlProtocolLocalSkillsTest {
             ControlProtocolCodec.encodeBinary(
                 control(
                     LocalTurnControl.newBuilder()
-                        .setTurnId("turn-a")
+                        .setRunId("turn-a")
                         .setRequestId("req-a")
                         .setProbe(LocalRuntimeProbe.newBuilder().addAllRuntimes(all))
                         .build())));
@@ -82,7 +82,7 @@ class ControlProtocolLocalSkillsTest {
             ControlProtocolCodec.encodeBinary(
                 control(
                     LocalTurnControl.newBuilder()
-                        .setTurnId("turn-a")
+                        .setRunId("turn-a")
                         .setRequestId("req-a")
                         .setProbe(LocalRuntimeProbe.newBuilder().addAllRuntimes(all))
                         .build())));
@@ -92,7 +92,7 @@ class ControlProtocolLocalSkillsTest {
             ControlProtocolCodec.encodeBinary(
                 control(
                     LocalTurnControl.newBuilder()
-                        .setTurnId("turn-a")
+                        .setRunId("turn-a")
                         .setRequestId("req-a")
                         .setProbe(LocalRuntimeProbe.newBuilder().addRuntimes(" "))
                         .build())));
@@ -106,7 +106,7 @@ class ControlProtocolLocalSkillsTest {
             ControlProtocolCodec.encodeBinary(
                 control(
                     LocalTurnControl.newBuilder()
-                        .setTurnId("turn-a")
+                        .setRunId("turn-a")
                         .setRequestId("req-a")
                         .setSkills(LocalSkillsRequest.newBuilder().setRequestJson("[]"))
                         .build())));
@@ -126,7 +126,7 @@ class ControlProtocolLocalSkillsTest {
             ControlProtocolCodec.encodeBinary(
                 result(
                     LocalTurnResult.newBuilder()
-                        .setTurnId("turn-a")
+                        .setRunId("turn-a")
                         .setRequestId("req-a")
                         .setSkills(
                             LocalSkillsResult.newBuilder()
@@ -140,7 +140,7 @@ class ControlProtocolLocalSkillsTest {
             ControlProtocolCodec.encodeBinary(
                 result(
                     LocalTurnResult.newBuilder()
-                        .setTurnId("turn-a")
+                        .setRunId("turn-a")
                         .setRequestId("req-a")
                         .setSkills(
                             LocalSkillsResult.newBuilder()
@@ -153,7 +153,7 @@ class ControlProtocolLocalSkillsTest {
             ControlProtocolCodec.encodeBinary(
                 result(
                     LocalTurnResult.newBuilder()
-                        .setTurnId("turn-a")
+                        .setRunId("turn-a")
                         .setRequestId("req-a")
                         .setSkills(
                             LocalSkillsResult.newBuilder()
@@ -166,7 +166,7 @@ class ControlProtocolLocalSkillsTest {
             ControlProtocolCodec.encodeBinary(
                 result(
                     LocalTurnResult.newBuilder()
-                        .setTurnId("turn-a")
+                        .setRunId("turn-a")
                         .setRequestId("req-a")
                         .setSkills(LocalSkillsResult.newBuilder().setResultJson("[]"))
                         .build())));

@@ -42,7 +42,7 @@ func validateLocalInventoryResult(v *LocalTurnResult) error {
 	if v == nil || v.GetInventory() == nil {
 		return nil
 	}
-	if v.GetTurnId() != "" {
+	if v.GetRunId() != "" {
 		return invalid("local inventory result must not declare a turn ID")
 	}
 	result := v.GetInventory()

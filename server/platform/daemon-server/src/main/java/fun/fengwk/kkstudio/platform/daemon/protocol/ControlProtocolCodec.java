@@ -11,7 +11,7 @@ import com.google.protobuf.InvalidProtocolBufferException;
 public final class ControlProtocolCodec {
 
   /** Control protocol version checked in protected REGISTER. */
-  public static final int PROTOCOL_VERSION = 9;
+  public static final int PROTOCOL_VERSION = 10;
 
   /** The management family is independent of the negotiated business stream. */
   public static boolean isManagement(MessageType type) {

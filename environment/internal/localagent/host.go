@@ -37,7 +37,8 @@ type LocalRuntimeHost interface {
 	StartTurn(ctx context.Context, plan Plan, observe func(Event)) (*Turn, error)
 	Abort(ctx context.Context, turnID string) (ControlResult, error)
 	Answer(ctx context.Context, turnID, requestID string, answer QuestionAnswer) (ControlResult, error)
-	Steer(ctx context.Context, turnID, input string) (ControlResult, error)
+	Steer(ctx context.Context, turnID, requestID, input string) (ControlResult, error)
+	StopJob(ctx context.Context, turnID, jobID string) (ControlResult, error)
 	// Compact starts an isolated, idle operation against an existing native session.
 	Compact(ctx context.Context, plan Plan, observe func(Event)) (*Turn, error)
 }
@@ -48,7 +49,7 @@ type Plan struct {
 	Cwd                string   `json:"cwd"`
 	Input              string   `json:"input,omitempty"`
 	NativeSessionID    string   `json:"nativeSessionId,omitempty"`
-	FreshSessionInput  string   `json:"freshSessionInput,omitempty"`
+	FreshSessionPrefix string   `json:"freshSessionPrefix,omitempty"`
 	Model              string   `json:"model,omitempty"`
 	Effort             string   `json:"effort,omitempty"`
 	NativeAgent        string   `json:"nativeAgent,omitempty"`
@@ -59,16 +60,18 @@ type Plan struct {
 }
 
 type Capabilities struct {
+	StopJob bool `json:"stopJob"`
 	Answer  bool `json:"answer"`
 	Steer   bool `json:"steer"`
 	Compact bool `json:"compact"`
 }
 
 type ProbeResult struct {
-	Runtime   string `json:"runtime"`
-	Installed bool   `json:"installed"`
-	Supported bool   `json:"supported"`
-	Version   string `json:"version"`
+	PermissionMode *string `json:"permissionMode,omitempty"`
+	Runtime        string  `json:"runtime"`
+	Installed      bool    `json:"installed"`
+	Supported      bool    `json:"supported"`
+	Version        string  `json:"version"`
 	// Probe facts are version-based estimates. Per-session controls depend on
 	// the opened session; in particular, OpenCode v2 steer needs a handshake.
 	Capabilities struct {
@@ -317,11 +320,11 @@ func (h *host) Answer(ctx context.Context, turnID, requestID string, answer Ques
 	return h.control(ctx, turnID, command{Type: "answer", RequestID: requestID, Answer: &answer})
 }
 
-func (h *host) Steer(ctx context.Context, turnID, input string) (ControlResult, error) {
+func (h *host) Steer(ctx context.Context, turnID, requestID, input string) (ControlResult, error) {
 	if input == "" {
 		return ControlResult{}, errors.New("steer input is required")
 	}
-	return h.control(ctx, turnID, command{Type: "steer", Input: input})
+	return h.control(ctx, turnID, command{Type: "steer", RequestID: requestID, Input: input})
 }
 
 func (h *host) control(ctx context.Context, turnID string, cmd command) (ControlResult, error) {
@@ -332,4 +335,8 @@ func (h *host) control(ctx context.Context, turnID string, cmd command) (Control
 		return ControlResult{}, fmt.Errorf("unknown local turn: %w", ErrNotActive)
 	}
 	return turn.control(ctx, cmd)
+}
+
+func (h *host) StopJob(ctx context.Context, turnID, jobID string) (ControlResult, error) {
+	return h.control(ctx, turnID, command{Type: "stop_job", JobID: jobID})
 }

@@ -36,7 +36,7 @@ func (c *ControlConnection) DispatchLocalTurn(q *p.LocalTurnControl, gate func(f
 		defer cancel()
 		return c.SendBusiness(ctx, &p.Envelope{MessageType: p.MessageType_LOCAL_TURN_RESULT, EnvironmentId: &c.environmentID, Payload: &p.Envelope_LocalTurnResult{LocalTurnResult: result}})
 	}
-	reply := &p.LocalTurnResult{TurnId: q.TurnId, RequestId: q.RequestId}
+	reply := &p.LocalTurnResult{RunId: q.RunId, RequestId: q.RequestId}
 	if c.localTurns == nil {
 		reply.ErrorCode = "UNAVAILABLE"
 		return respond(reply)
