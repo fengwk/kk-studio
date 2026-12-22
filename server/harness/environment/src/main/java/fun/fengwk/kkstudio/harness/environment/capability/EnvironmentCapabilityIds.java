@@ -18,7 +18,7 @@ public final class EnvironmentCapabilityIds {
       new EnvironmentCapabilityId("process.exec");
   public static final EnvironmentCapabilityId FS_GREP = new EnvironmentCapabilityId("fs.grep");
 
-  /** 搜索需显式提供 glob；能力身份区分参数契约，防止端点错配时忽略筛选。 */
+  /** 搜索需显式提供 pattern；能力身份区分参数契约，防止端点错配时忽略筛选。 */
   public static final EnvironmentCapabilityId FS_FIND_FILES =
       new EnvironmentCapabilityId("fs.find-files");
 

@@ -27,7 +27,7 @@ func TestSearchTimeoutEmptyResultsAreNonError(t *testing.T) {
 		args     map[string]any
 		empty    string
 	}{
-		{name: "find", executor: Provider{}.findCapability, args: map[string]any{"path": root, "glob": "*.zzz", "limit": 10}, empty: "No files matched the glob"},
+		{name: "find", executor: Provider{}.findCapability, args: map[string]any{"path": root, "pattern": "*.zzz", "limit": 10}, empty: "No files matched the pattern"},
 		{name: "grep", executor: Provider{}.grepCapability, args: map[string]any{"path": root, "pattern": "zzz", "literal": true, "limit": 10}, empty: "No matches found"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -63,7 +63,7 @@ func TestSearchCancellationReturnsCancelledError(t *testing.T) {
 	root := t.TempDir()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	arguments, err := json.Marshal(map[string]any{"path": root, "glob": "*"})
+	arguments, err := json.Marshal(map[string]any{"path": root, "pattern": "*"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,8 +95,8 @@ func TestSearchLimitNoticeContainsOnlyFirstNResults(t *testing.T) {
 		args     map[string]any
 		want     string
 	}{
-		{name: "find", executor: Provider{}.findCapability, args: map[string]any{"path": root, "glob": "*.txt", "limit": 1}, want: "[1 results limit reached. Refine the pattern or raise limit.]"},
-		{name: "grep", executor: Provider{}.grepCapability, args: map[string]any{"path": root, "pattern": "x", "literal": true, "limit": 2}, want: "[2 matches limit reached. Refine the pattern or raise limit.]"},
+		{name: "find", executor: Provider{}.findCapability, args: map[string]any{"path": root, "pattern": "*.txt", "limit": 1}, want: "[1 results limit reached; more may exist. Narrow path or refine the pattern, or raise limit.]"},
+		{name: "grep", executor: Provider{}.grepCapability, args: map[string]any{"path": root, "pattern": "x", "literal": true, "limit": 2}, want: "[2 matches limit reached; more may exist. Narrow path or refine the pattern, or raise limit.]"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			arguments, err := json.Marshal(test.args)
@@ -124,7 +124,7 @@ func TestGrepExactLimitNoticeText(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := invokeCoding(t, Provider{}, "fs.grep", map[string]any{"path": root, "pattern": "x", "literal": true, "limit": 1}, nil)
-	want := "a.txt:1:x\n\n[1 matches limit reached. Refine the pattern or raise limit.]"
+	want := "a.txt:1:x\n\n[1 matches limit reached; more may exist. Narrow path or refine the pattern, or raise limit.]"
 	if result.Error || result.Contents[0].Text != want {
 		t.Fatalf("result=%#v want text %q", result, want)
 	}
@@ -211,9 +211,9 @@ func TestSearchCapabilitiesUseRootRelativeGlobs(t *testing.T) {
 	} {
 		t.Run(tc.glob, func(t *testing.T) {
 			path := filepath.Join(root, tc.subdir)
-			find := invokeCoding(t, Provider{}, "fs.find-files", map[string]any{"path": path, "glob": tc.glob}, nil)
-			grep := invokeCoding(t, Provider{}, "fs.grep", map[string]any{"path": path, "pattern": "needle", "literal": true, "glob": tc.glob}, nil)
-			wantFind, wantGrep := "No files matched the glob", "No matches found"
+			find := invokeCoding(t, Provider{}, "fs.find-files", map[string]any{"path": path, "pattern": tc.glob}, nil)
+			grep := invokeCoding(t, Provider{}, "fs.grep", map[string]any{"path": path, "pattern": "needle", "literal": true, "include": tc.glob}, nil)
+			wantFind, wantGrep := "No files matched the pattern", "No matches found"
 			if len(tc.files) != 0 {
 				wantFind = strings.Join(tc.files, "\n")
 				var lines []string
@@ -240,8 +240,9 @@ func TestInvalidSearchGlobIsInputRejection(t *testing.T) {
 	} {
 		t.Run(tc.glob, func(t *testing.T) {
 			for _, capability := range []string{"fs.find-files", "fs.grep"} {
-				args := map[string]any{"path": root, "glob": tc.glob}
+				args := map[string]any{"path": root, "pattern": tc.glob}
 				if capability == "fs.grep" {
+					args["include"] = args["pattern"]
 					args["pattern"], args["literal"] = "needle", true
 				}
 				result := invokeCoding(t, Provider{}, capability, args, nil)
@@ -275,7 +276,7 @@ func TestGrepGlobAndDirectFileBehavior(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	args := map[string]any{"path": root, "pattern": "x", "literal": true, "glob": "*.ts"}
+	args := map[string]any{"path": root, "pattern": "x", "literal": true, "include": "*.ts"}
 	included := invokeCoding(t, Provider{}, "fs.grep", args, nil)
 	if included.Error || included.Contents[0].Text != "keep.ts:1:x" {
 		t.Fatalf("glob result=%#v", included)
@@ -286,7 +287,7 @@ func TestGrepGlobAndDirectFileBehavior(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	direct := invokeCoding(t, Provider{}, "fs.grep", map[string]any{"path": file, "pattern": "x", "literal": true, "glob": "*.js"}, nil)
+	direct := invokeCoding(t, Provider{}, "fs.grep", map[string]any{"path": file, "pattern": "x", "literal": true, "include": "*.js"}, nil)
 	if direct.Error || direct.Contents[0].Text != filepath.ToSlash(resolvedFile)+":1:x" {
 		t.Fatalf("direct-file result=%#v", direct)
 	}
@@ -316,8 +317,8 @@ func TestFormatSearchSkippedPathSummary(t *testing.T) {
 		skipped []string
 		want    string
 	}{
-		{"single", []string{"large.txt"}, "[1 path(s) could not be searched: large.txt]"},
-		{"truncated", []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"}, "[11 path(s) could not be searched: a, b, c, d, e, f, g, h, i, j, ...]"},
+		{"single", []string{"large.txt"}, "Not searched:\nunreadable: 1 (large.txt)"},
+		{"truncated", []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"}, "Not searched:\nunreadable: 11 (a, b, c, d, e, f, g, h, i, j)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			result := Provider{}.formatSearchResult(runtime.CapabilityCall{InvocationID: tc.name}, cwd, search.SearchOutcome{Skipped: tc.skipped}, 10, "No matches found", "matches")
@@ -402,8 +403,8 @@ func TestEmptyFindAndGrepListIgnoredPaths(t *testing.T) {
 		args       map[string]any
 		want       string
 	}{
-		{capability: "fs.find-files", args: map[string]any{"path": root, "glob": "secret*.txt"}, want: "No files matched the glob"},
-		{capability: "fs.grep", args: map[string]any{"path": root, "pattern": "match", "literal": true, "glob": "secret*.txt"}, want: "No matches found"},
+		{capability: "fs.find-files", args: map[string]any{"path": root, "pattern": "secret*.txt"}, want: "No files matched the pattern"},
+		{capability: "fs.grep", args: map[string]any{"path": root, "pattern": "match", "literal": true, "include": "secret*.txt"}, want: "No matches found"},
 	} {
 		result := invokeCoding(t, Provider{}, test.capability, test.args, nil)
 		want := test.want + "\n[No matches. Not searched because of ignore rules: " + ignored + "]"

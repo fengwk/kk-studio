@@ -7,7 +7,7 @@
     },
     "edits": {
       "type": "array",
-      "description": "One or more independent exact replacements, all matched and validated against the original file content. A replacement that is unchanged after newline normalization is allowed alongside other changes but is skipped when applying the edits. Use one entry for a single change.",
+      "description": "One or more independent exact replacements, all matched and validated against the original file content. A replacement that is unchanged after newline normalization is allowed alongside other changes but is skipped when applying the edits. Line endings normalize for matching; mixed-file replacements preserve each consumed ending and use LF for additional breaks. Use one entry for a single change.",
       "items": {
         "type": "object",
         "properties": {

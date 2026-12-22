@@ -1,4 +1,4 @@
-import { groupAgents } from './agent-groups'
+import { groupAgents } from '@/shared/lib/agent-groups'
 import './ai-console-panels.css'
 import { Button } from '@/shared/ui/controls/Button'
 import { Boxes, Cable } from 'lucide-react'

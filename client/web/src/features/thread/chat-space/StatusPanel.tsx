@@ -3,6 +3,7 @@ import { request } from '@/shared/api/client'
 import type { ChatSpaceDTO, HarnessActorThreadDTO, InteractionDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import { formatBackendDate } from '@/shared/lib/date-format'
+import { isAcceptingExecutionInput } from '@/shared/lib/thread-execution-status'
 import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { useResourceSync } from '@/platform/app-events/useResourceSync'
@@ -42,7 +43,7 @@ export function StatusPanel({ spaces, onOpenThread }: { spaces: ChatSpaceDTO[]; 
   const actionable = interactions.items.filter(item => item.type !== 'ENVIRONMENT_WAIT')
   const waitingRoots = new Set(actionable.map(item => item.rootThreadId))
   const waiting = (threads.data ?? []).filter(thread => waitingRoots.has(thread.threadId))
-  const running = (threads.data ?? []).filter(thread => thread.status === 'RUNNING' && !waitingRoots.has(thread.threadId))
+  const running = (threads.data ?? []).filter(thread => isAcceptingExecutionInput(thread.status) && !waitingRoots.has(thread.threadId))
   const failed = (threads.data ?? []).filter(thread => thread.status === 'FAILED' && !waitingRoots.has(thread.threadId))
   const completed = (threads.data ?? []).filter(thread => thread.status === 'COMPLETED' && !waitingRoots.has(thread.threadId))
 

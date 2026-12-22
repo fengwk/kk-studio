@@ -7,6 +7,8 @@ import {
 } from '@/features/thread/runtime/thread-panel/messages/tool-previews'
 import { isRecord } from '@/shared/lib/value'
 
+import { LOCALIZED_TOOL_VERBS } from '@/shared/i18n/tool-verbs'
+
 /** 工具卡片 Header 的单行摘要；detail 为已知工具的紧凑参数或未知工具的紧凑 JSON。 */
 export interface ToolCallSummary {
   name: string
@@ -29,7 +31,7 @@ export function formatToolCallSummary(
   const rawName = toolName.trim() || 'Tool'
   const normalizedName = rawName.toLowerCase()
   const key = `ai.runtime.tool.verb.${normalizedName}`
-  const name = normalizedName === 'shell' ? '$' : key in chatCatalog
+  const name = normalizedName === 'shell' ? '$' : LOCALIZED_TOOL_VERBS.some(verb => verb === normalizedName)
     ? chatCatalog[key as keyof typeof chatCatalog][options?.locale ?? 'en-US'] : rawName
   const parsed = parseToolArguments(rawArguments)
   const values = { ...parsed.values }
@@ -87,12 +89,12 @@ function formatKnownToolDetail(
       ])
     }
     case 'find': {
-      const glob = stringField(values.pattern)
+      const pattern = stringField(values.pattern)
       const path = stringField(values.path)
-      if (!glob || !path) {
+      if (!pattern || !path) {
         return null
       }
-      return withOptions(`${glob} in ${path}`, [
+      return withOptions(`${pattern} in ${path}`, [
         ['limit', values.limit],
         ['timeout_seconds', values.timeout_seconds],
       ])

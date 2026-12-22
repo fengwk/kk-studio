@@ -64,7 +64,7 @@ export function projectEntryRecord(
   switch (entry.entryType) {
     case 'SYSTEM': {
       const baseline = payload.baseline === true
-      const sectionNames = Object.keys(asRecord(payload.sections))
+      const sectionNames = namedList(payload.sections)
       const removedSections = stringList(payload.removedSections)
       const addedTools = namedList(payload.addedTools)
       const removedTools = stringList(payload.removedTools)

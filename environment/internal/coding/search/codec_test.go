@@ -3,13 +3,14 @@ package search
 import (
 	"context"
 	"errors"
+	"github.com/fengwk/kk-studio/environment/internal/textcodec"
 	"os"
 	"path/filepath"
 	"testing"
 )
 
 // Files whose declared encoding cannot be used are listed by absolute path, binary files are
-// skipped silently and every decodable file is matched against its decoded text.
+// counted without paths and every decodable file is matched against its decoded text.
 func TestGrepContextReportsRejectedFiles(t *testing.T) {
 	// grep lists real paths; temp directories sit behind symlinks (macOS) or short names (Windows).
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -97,5 +98,14 @@ func TestGrepLoneCRLineNumbersMatchRead(t *testing.T) {
 		if outcome.Results[index] != want[index] {
 			t.Fatalf("multiline results=%q want %q", outcome.Results, want)
 		}
+	}
+}
+
+// pi-base docs/tools/grep.md: size rejection is not an encoding failure or a negative match.
+func TestGrepClassifiesDeclaredEncodingSizeLimit(t *testing.T) {
+	scan := &grepScan{}
+	stop, err := scan.skipRejected("large.txt", &textcodec.TooLargeError{})
+	if stop || err != nil || len(scan.outcome.TooLarge) != 1 || scan.outcome.RejectedCount != 0 {
+		t.Fatalf("outcome=%#v err=%v", scan.outcome, err)
 	}
 }

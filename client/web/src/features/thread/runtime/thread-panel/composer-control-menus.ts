@@ -1,3 +1,4 @@
+import type { SelectOption } from '@/shared/ui/controls/Select'
 import type {
   ThreadComposerControlMenu,
   ThreadComposerModelOption,
@@ -7,7 +8,7 @@ import type {
 export interface SelectableItem {
   id: string
   label: string
-  group?: string
+  group?: SelectOption['group']
   detail?: string
   badge?: string
   disabled?: boolean
@@ -49,15 +50,15 @@ export function menuItems({
 }: {
   menu: ThreadComposerControlMenu
   models: readonly ThreadComposerModelOption[]
-  agents: readonly { value: string; label: string }[]
+  agents: readonly SelectOption[]
   query: string
   variantTarget: ThreadComposerModelOption | null
 }): SelectableItem[] {
   const needle = query.trim().toLowerCase()
   if (menu === 'agent') {
     return agents
-      .filter(({ label }) => !needle || label.toLowerCase().includes(needle))
-      .map(({ value, label }) => ({ id: value, label }))
+      .filter(({ label, group }) => !needle || `${label} ${group?.label ?? ''}`.toLowerCase().includes(needle))
+      .map(({ value, label, group, disabled }) => ({ id: value, label, group, disabled }))
   }
   if (menu === 'model') {
     return models.flatMap((model) => {

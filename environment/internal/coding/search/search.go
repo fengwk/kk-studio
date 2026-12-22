@@ -11,6 +11,8 @@ import (
 
 // SearchOutcome contains deterministic results and the reason an incomplete scan stopped.
 type SearchOutcome struct {
+	BinaryCount        int
+	TooLarge           []string
 	Results            []string
 	Skipped            []string
 	Rejected           []string
@@ -98,7 +100,7 @@ func grepContextWithReader(ctx context.Context, root, pattern string, literal, i
 		root:       root,
 		directFile: directFile,
 		limit:      limit,
-		outcome:    SearchOutcome{IgnoreSkipped: discovered.ignored, IgnoreSkippedCount: discovered.ignoredCount, Incomplete: discovered.timedOut},
+		outcome:    SearchOutcome{Skipped: discovered.skipped, IgnoreSkipped: discovered.ignored, IgnoreSkippedCount: discovered.ignoredCount, Incomplete: discovered.timedOut},
 	}
 	if discovered.timedOut {
 		scan.outcome.StopReason = "TIMED_OUT"

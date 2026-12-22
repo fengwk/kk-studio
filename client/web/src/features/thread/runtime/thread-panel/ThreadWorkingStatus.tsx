@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useI18n } from '@/shared/i18n'
 import '@/features/thread/runtime/thread-panel/thread-widgets.css'
 
@@ -6,10 +7,12 @@ export function ThreadWorkingStatus({
   active,
   label,
   animated = false,
+  action,
 }: {
   active: boolean
   label?: string
   animated?: boolean
+  action?: ReactNode
 }) {
   const { t } = useI18n()
   if (!active) {
@@ -27,6 +30,7 @@ export function ThreadWorkingStatus({
         aria-hidden="true"
       />
       <span>{label ?? t('ai.runtime.thread.working')}</span>
+      {action}
     </div>
   )
 }

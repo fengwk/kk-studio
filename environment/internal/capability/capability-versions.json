@@ -22,30 +22,30 @@
     }
   },
   "fs.edit": {
-    "version": 2,
+    "version": 3,
     "files": {
-      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/fs.edit.schema.json": "b580d70655cccce3bde1fd4eed724601a67231acd62332e4a29f992ca7005376",
+      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/fs.edit.schema.json": "40a97a3118fefe2bf963434fd5a129748743c2f3085a99ee4cf30767c3f6c18c",
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"
     }
   },
   "fs.edit.preview": {
-    "version": 2,
+    "version": 3,
     "files": {
-      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/fs.edit.preview.schema.json": "b580d70655cccce3bde1fd4eed724601a67231acd62332e4a29f992ca7005376",
+      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/fs.edit.preview.schema.json": "40a97a3118fefe2bf963434fd5a129748743c2f3085a99ee4cf30767c3f6c18c",
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"
     }
   },
   "fs.find-files": {
-    "version": 2,
+    "version": 3,
     "files": {
-      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/fs.find-files.schema.json": "d563d57d1363b1c04f8070ed64b1be7bb15aafabdd375a4774233deb7a841538",
+      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/fs.find-files.schema.json": "1762f34940023a38ec349a6979daaf4b1e299aaadd8845865f7e01bb5cd9f9f1",
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"
     }
   },
   "fs.grep": {
-    "version": 2,
+    "version": 3,
     "files": {
-      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/fs.grep.schema.json": "ccb0d996e5ab517651216c2097924b0201f0d5b0ab8c09891837052c4e882585",
+      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/fs.grep.schema.json": "c34d2663422b0a67594dd19ee86ac2c908bce012d15a9ba1d8d11607bfac9af8",
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"
     }
   },
@@ -57,16 +57,16 @@
     }
   },
   "fs.write": {
-    "version": 2,
+    "version": 3,
     "files": {
-      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/fs.write.schema.json": "70d1ce78b3d343f79465a7f76708330486f54ba2fdb966ec548a11454eccc975",
+      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/fs.write.schema.json": "73852a26527765e16e2f9510a2a681916cd8630adb2b8feab54d1583dd8552a6",
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"
     }
   },
   "fs.write.preview": {
-    "version": 2,
+    "version": 3,
     "files": {
-      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/fs.write.preview.schema.json": "0e548a7efeb9a95989c61629b78fc9db29d40bb1859c057041bed1fa60d11efc",
+      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/fs.write.preview.schema.json": "632c1741fcb1b091f805b343907752e4a985a9dd554e6a1216ed3f16b02915a0",
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"
     }
   },
@@ -101,23 +101,23 @@
     }
   },
   "lsp.goto-definition": {
-    "version": 2,
+    "version": 3,
     "files": {
-      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/lsp.goto-definition.schema.json": "b70c334c7df9ac24884dccf8d6ca6b85570b5ded2287845c0db75d8ca6028dbc",
+      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/lsp.goto-definition.schema.json": "c82cf27de87868171976b28291b6825b9d85c49b23f4dfa6b60b1ac7428a49e2",
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"
     }
   },
   "lsp.java-decompile": {
-    "version": 2,
+    "version": 3,
     "files": {
-      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/lsp.java-decompile.schema.json": "fb2d1767da37f87593085b7d9e9ecfcc783860254f6f53db2b9d586e3e56258a",
+      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/lsp.java-decompile.schema.json": "5d4ca2e911a26c6204ee07cf0cd92dd61b40f5f3efa8f5c3fec92382a9a9e97c",
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"
     }
   },
   "lsp.workspace-symbols": {
-    "version": 2,
+    "version": 3,
     "files": {
-      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/lsp.workspace-symbols.schema.json": "7ed0d862de669c80caa51e389d9522bcd2e2974ba327527aeb08419ecaf7fddc",
+      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/lsp.workspace-symbols.schema.json": "fcd3e7a4c941a928954880948cd330236c38fdfadbe7eaecbb88149b1f85ada2",
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"
     }
   },
