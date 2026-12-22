@@ -5,12 +5,12 @@ final class BashCommandText {
 
   private BashCommandText() {}
 
-  /** 统一换行并把续行连接成空格，使后续扫描只需处理 {@code \n}。 */
+  /** 保留 Shell 原文；续行必须在扫描器的引号和注释状态中处理。 */
   static String normalize(String command) {
     if (command == null) {
       throw new IllegalArgumentException("command must not be null");
     }
-    return command.replace("\r\n", "\n").replace('\r', '\n').replace("\\\n", " ");
+    return command;
   }
 
   /** {@code $(} 才是命令替换；{@code $((} 是算术展开，不属于替换起点。 */
@@ -36,6 +36,18 @@ final class BashCommandText {
 
   /** {@code #} 只有在词首或空白之后才开始注释。 */
   static boolean isCommentStart(CharSequence current) {
-    return current.isEmpty() || Character.isWhitespace(current.charAt(current.length() - 1));
+    if (current.isEmpty()) {
+      return true;
+    }
+    int end = current.length() - 1;
+    char last = current.charAt(end);
+    if (last != ' ' && last != '\t' && last != '\n') {
+      return false;
+    }
+    int backslashes = 0;
+    for (int i = end - 1; i >= 0 && current.charAt(i) == '\\'; i--) {
+      backslashes++;
+    }
+    return backslashes % 2 == 0;
   }
 }

@@ -19,7 +19,6 @@ final class BashTokenizer {
     StringBuilder current = new StringBuilder();
     Quote quote = null;
     int parenDepth = 0;
-    int braceDepth = 0;
     int doubleBracketDepth = 0;
     boolean inComment = false;
     for (int i = 0; i < input.length(); i++) {
@@ -40,6 +39,10 @@ final class BashTokenizer {
         continue;
       }
       if (quote == Quote.DOUBLE || quote == Quote.BACKTICK) {
+        if (ch == '\\' && next != null && next == '\n') {
+          i++;
+          continue;
+        }
         current.append(ch);
         if (ch == '\\' && next != null) {
           current.append(next);
@@ -53,6 +56,10 @@ final class BashTokenizer {
       }
       if (ch == '#' && current.length() == 0) {
         inComment = true;
+        continue;
+      }
+      if (ch == '\\' && next != null && next == '\n') {
+        i++;
         continue;
       }
       if (ch == '\\' && next != null) {
@@ -97,20 +104,7 @@ final class BashTokenizer {
         current.append(ch);
         continue;
       }
-      if (ch == '{') {
-        braceDepth++;
-        current.append(ch);
-        continue;
-      }
-      if (ch == '}' && braceDepth > 0) {
-        braceDepth--;
-        current.append(ch);
-        continue;
-      }
-      if (Character.isWhitespace(ch)
-          && parenDepth == 0
-          && braceDepth == 0
-          && doubleBracketDepth == 0) {
+      if (Character.isWhitespace(ch) && parenDepth == 0 && doubleBracketDepth == 0) {
         pushToken(tokens, current);
         continue;
       }

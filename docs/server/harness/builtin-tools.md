@@ -41,7 +41,7 @@ block-beta
 | `read` | `resource://files/<uuid>` 或宿主机绝对路径 | 受管 Blob 走 Platform，本地路径走 Daemon；共用窗口分页 |
 | `write` / `edit` | 宿主机绝对路径 | 同批次同文件串行执行；需审批时先只读生成真实 diff 预览 |
 | `find` / `grep` | 宿主机绝对路径（`find` 限目录，`grep` 支持目录或文件） | Daemon Go 原生实现（不依赖宿主机 `rg`），遵循 `.gitignore` |
-| `shell` | 默认冻结会话 `cwd`，可用绝对 `workdir` 覆盖 | 非交互登录 Shell（`bash -lc`），默认 **300 秒**超时，自动注入 `kk-cli` IPC |
+| `shell` | 默认冻结会话 `cwd`，可用绝对 `workdir` 覆盖 | 非交互登录 Shell（`bash -lc`），默认 **120 秒**超时，自动注入 `kk-cli` IPC |
 | `lsp_goto_definition` / `lsp_workspace_symbols` / `lsp_java_decompile` | 宿主机绝对路径（自动探测项目根） | Daemon 共享 LSP 池，默认 **180 秒**超时，闲置 **5 分钟**自动回收 |
 | `task` | 无需路径，继承当前 Environment 与独立子历史 | 非阻塞持久 Join 委派（`WAITING_CHILD`），对模型保持同步返回语义 |
 | `ask_user` | 无需环境（可选配） | 派发前拦截进入 `WAITING_INPUT` 并冻结问卷，等待用户作答或拒答 |
@@ -64,7 +64,9 @@ block-beta
 
 ## 命令执行（`shell`）
 
-- **登录 Shell 与进程树回收**：`shell` 以 `bash -lc` 执行（继承登录环境 `PATH`），默认超时 **300 秒**；终止时由原生进程监管器先温和停止再强制结束整棵进程树。
+- **权限匹配**：`allow` 只匹配完整命令段；允许附加参数必须显式写通配符。移除环境变量前缀、程序路径或尾部参数的候选仅用于匹配 `ask` / `deny`。各命令段按 `deny > ask > allow` 合并，无法静态分析时询问（原命令或已解析命令段命中 `deny` 时拒绝）。静态描述符复制（`N>&M`、`N>&-`）及目标原文恰为 `/dev/null` 的安全重定向不参与 allow 命令匹配；ask / deny 同时匹配原文和剥离后的命令。其他重定向（含引号或变量目标、`<>`、heredoc、here-string）、动态包装命令、命令替换、算术及复杂参数展开和续行不自动授权。非命令名位置允许 `$NAME` / `${NAME}` 简单变量展开，以及不构成独立 `{` / `}` token 的花括号字面量。命令规则不替换反斜杠。绝对路径规则先折叠 `.` / `..`、统一分隔符；Windows 盘符与 UNC 路径不区分大小写，Unix 路径区分大小写。
+
+- **登录 Shell 与进程树回收**：`shell` 以 `bash -lc` 执行（继承登录环境 `PATH`），默认超时 **120 秒**、上限 **24 小时**；终止时由原生进程监管器先温和停止再强制结束整棵进程树。
 - **大输出落盘**：超出内联预算的大输出自动落盘至受管 Temp 并返回预览与 `details.textOutput.path`。
 
 ## LSP 代码诊断与导航

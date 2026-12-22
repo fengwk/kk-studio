@@ -39,6 +39,9 @@ func (p Provider) executeProcess(ctx context.Context, call runtime.CapabilityCal
 			}
 		}, executionExited, capability.ConfirmExecutionExit)
 	}()
+	if call.TimeoutMillis > int64((24*time.Hour)/time.Millisecond) {
+		return errorResult(call.InvocationID, rejectInput("timeout_seconds must not exceed 86400")), nil
+	}
 	if strings.TrimSpace(command) == "" {
 		return errorResult(call.InvocationID, rejectInput("command must be a non-empty string")), nil
 	}

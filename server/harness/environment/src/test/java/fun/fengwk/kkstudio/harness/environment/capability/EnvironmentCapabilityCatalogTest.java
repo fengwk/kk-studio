@@ -281,7 +281,7 @@ class EnvironmentCapabilityCatalogTest {
         EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.FS_WRITE_PREVIEW)
             .defaultTimeout());
     assertEquals(
-        Duration.ofSeconds(300),
+        Duration.ofSeconds(120),
         EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.PROCESS_EXEC)
             .defaultTimeout());
     assertEquals(

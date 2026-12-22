@@ -60,6 +60,294 @@ class PermissionEvaluatorTest {
         PermissionAction.ASK, evaluate(CUSTOM_EXEC, "{\"command\":\"npm install\"}", settings));
   }
 
+  /** 完整命令才可授权；去前缀及截短候选只能用于收紧权限。 */
+  @Test
+  void allowDoesNotMatchRestrictiveAliases() {
+    ToolSettings settings =
+        settings(
+            Map.of(
+                SHELL,
+                List.of(
+                    new PermissionRule("*", PermissionAction.ASK),
+                    new PermissionRule("git *", PermissionAction.ALLOW))));
+    for (String command : List.of("GIT_SSH_COMMAND='sh -c id' git fetch", "/tmp/evil/git status")) {
+      assertEquals(
+          PermissionAction.ASK,
+          evaluate(SHELL, "{\"command\":\"" + command + "\"}", settings),
+          command);
+    }
+    ToolSettings exact =
+        settings(
+            Map.of(
+                SHELL,
+                List.of(
+                    new PermissionRule("*", PermissionAction.ASK),
+                    new PermissionRule("git status", PermissionAction.ALLOW))));
+    assertEquals(PermissionAction.ALLOW, evaluate(SHELL, "{\"command\":\"git status\"}", exact));
+    assertEquals(
+        PermissionAction.ASK, evaluate(SHELL, "{\"command\":\"git status --short\"}", exact));
+  }
+
+  /** pi-base docs/tools/shell.zh-CN.md Permission: dynamic surfaces never auto-grant. */
+  @Test
+  void dynamicSurfacesCannotGrantAndStillHonorDeny() {
+    for (String command :
+        List.of(
+            "git status > ~/.bashrc",
+            "git status $(id)",
+            "git status `id`",
+            "git status <(id)",
+            "sudo git status",
+            "env git status",
+            "xargs git status",
+            "timeout 1 git status",
+            "nohup git status",
+            "bash -c 'git status'",
+            "eval 'git status'",
+            "$CMD status",
+            "if true; then git status; fi",
+            "git status <<EOF\ndata\nEOF",
+            "git status $((1+1))",
+            "FOO[x]=1",
+            "printf -v 'a[x]' 1",
+            "[[ x == x ]]",
+            "git status ${X:-$(id)}",
+            "git status\\\n --short")) {
+      ToolSettings allow =
+          settings(Map.of(SHELL, List.of(new PermissionRule("*", PermissionAction.ALLOW))));
+      assertEquals(
+          PermissionAction.ASK,
+          evaluate(
+              SHELL,
+              "{\"command\":\""
+                  + command.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
+                  + "\"}",
+              allow),
+          command);
+      ToolSettings deny =
+          settings(
+              Map.of(
+                  SHELL,
+                  List.of(
+                      new PermissionRule(command.split(" ")[0] + " *", PermissionAction.DENY))));
+      assertEquals(
+          PermissionAction.DENY,
+          evaluate(
+              SHELL,
+              "{\"command\":\""
+                  + command.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
+                  + "\"}",
+              deny),
+          command);
+    }
+  }
+
+  /** pi-base docs/tools/shell.zh-CN.md Permission: aliases only restrict, segments merge. */
+  @Test
+  void aliasesAndCompoundSurfacesPreserveRestrictiveRules() {
+    ToolSettings allow =
+        settings(
+            Map.of(
+                SHELL,
+                List.of(
+                    new PermissionRule("*", PermissionAction.ASK),
+                    new PermissionRule("git *", PermissionAction.ALLOW))));
+    ToolSettings deny =
+        settings(
+            Map.of(
+                SHELL,
+                List.of(
+                    new PermissionRule("*", PermissionAction.ALLOW),
+                    new PermissionRule("git status", PermissionAction.DENY),
+                    new PermissionRule("rm *", PermissionAction.DENY))));
+    for (String command :
+        List.of(
+            "gi\"\"t status",
+            "g\\it status",
+            "X=1 git status",
+            "/tmp/evil/git status",
+            "git status | rm x",
+            "git status & rm x",
+            "git status\nrm x",
+            "git status # harmless\nrm x",
+            "git status && rm x",
+            "git status\\ # && rm x",
+            "git status \\>&rm x",
+            "git status # comment \\\nrm x",
+            "r\\\nm x")) {
+      String json =
+          "{\"command\":\""
+              + command.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
+              + "\"}";
+      assertEquals(PermissionAction.ASK, evaluate(SHELL, json, allow), command);
+      assertEquals(PermissionAction.DENY, evaluate(SHELL, json, deny), command);
+    }
+  }
+
+  @Test
+  void absolutePathRulesUseFoldedCoordinatesAndWindowsCase() {
+    ToolSettings rules =
+        settings(
+            Map.of(
+                WRITE,
+                List.of(
+                    new PermissionRule("*", PermissionAction.ALLOW),
+                    new PermissionRule("secret/**", PermissionAction.DENY))));
+    for (String path : List.of("/public/../secret/a", "/secret/./a", "/secret/a/")) {
+      assertEquals(
+          PermissionAction.DENY, evaluateRaw(WRITE, "{\"path\":\"" + path + "\"}", rules), path);
+    }
+    ToolSettings windows =
+        settings(
+            Map.of(
+                WRITE,
+                List.of(
+                    new PermissionRule("*", PermissionAction.ALLOW),
+                    new PermissionRule("private.txt", PermissionAction.DENY))));
+    for (String path :
+        List.of(
+            "c:/REPO/PRIVATE.TXT",
+            "//HOST/SHARE/PRIVATE.TXT",
+            "C:/repo/public/../Private.txt",
+            "c:\\REPO\\PRIVATE.TXT",
+            "\\\\HOST\\SHARE\\private.txt")) {
+      assertEquals(
+          PermissionAction.DENY,
+          evaluateRaw(WRITE, "{\"path\":\"" + path.replace("\\", "\\\\") + "\"}", windows),
+          path);
+    }
+  }
+
+  /** pi-base wildcard contract: quoted arguments may contain literal newlines. */
+  @Test
+  void commandWildcardsMatchNewlinesWithoutChangingCommandSpelling() {
+    String call = "{\"command\":\"echo 'first\\nlast' tail\"}";
+    ToolSettings allow =
+        settings(
+            Map.of(
+                SHELL,
+                List.of(
+                    new PermissionRule("*", PermissionAction.ASK),
+                    new PermissionRule("echo *tail", PermissionAction.ALLOW))));
+    assertEquals(PermissionAction.ALLOW, evaluate(SHELL, call, allow));
+    ToolSettings deny =
+        settings(
+            Map.of(
+                SHELL,
+                List.of(
+                    new PermissionRule("*", PermissionAction.ALLOW),
+                    new PermissionRule("echo *tail", PermissionAction.DENY))));
+    assertEquals(PermissionAction.DENY, evaluate(SHELL, call, deny));
+    ToolSettings permissive =
+        settings(Map.of(SHELL, List.of(new PermissionRule("*", PermissionAction.ALLOW))));
+    assertEquals(
+        PermissionAction.ALLOW, evaluate(SHELL, "{\"command\":\"echo ${HOME}\"}", permissive));
+    assertEquals(
+        PermissionAction.ALLOW,
+        evaluate(SHELL, "{\"command\":\"printf -- -v literal\"}", permissive));
+  }
+
+  @Test
+  void permitsOnlyLexicallySafeArgumentFormsAndRedirections() {
+    ToolSettings rules =
+        settings(
+            Map.of(
+                SHELL,
+                List.of(
+                    new PermissionRule("*", PermissionAction.ASK),
+                    new PermissionRule("git *", PermissionAction.ALLOW),
+                    new PermissionRule("echo *", PermissionAction.ALLOW),
+                    new PermissionRule("npm *", PermissionAction.ALLOW),
+                    new PermissionRule("tail *", PermissionAction.ALLOW))));
+    for (String command :
+        List.of(
+            "git status 2>&1",
+            "git status 2>&-",
+            "git status 2>/dev/null",
+            "git status >/dev/null 2>&1",
+            "git status &>/dev/null",
+            "git log </dev/null",
+            "git log --author=\"$USER\"",
+            "git -C \"$HOME/x\" status",
+            "echo a$B",
+            "git log --author=${USER}",
+            "git show stash@{0}",
+            "git show {a,b}",
+            "git show x{",
+            "git show x}",
+            "npm test 2>&1 | tail -20")) {
+      assertEquals(PermissionAction.ALLOW, shellAction(command, rules), command);
+    }
+    for (String command :
+        List.of(
+            "git status 2>&1 >f",
+            "git status >/dev/null; id",
+            "git status 2>/dev/nullx",
+            "git status >& f",
+            "$X status",
+            "git \"$(id)\"",
+            "git ${X:=$(id)}",
+            "git status 2>&1 & id",
+            "git status >/dev/null/../x",
+            "git status >\"/dev/null\"",
+            "git status >$NULL",
+            "git status >/dev/null$EMPTY",
+            "git status >/dev/nu''ll",
+            "git{,foo} status",
+            "git foo{ && id }",
+            "git status <>/dev/null",
+            "git status <(id)",
+            "git status <<EOF\nx\nEOF",
+            "git status <<</dev/null",
+            "git log --author=${USER@P}",
+            "git log --author=$((1+1))",
+            "git show { id; }")) {
+      assertEquals(PermissionAction.ASK, shellAction(command, rules), command);
+    }
+    for (PermissionAction action :
+        List.of(PermissionAction.ALLOW, PermissionAction.ASK, PermissionAction.DENY)) {
+      for (String pattern : List.of("git status", "git status 2>&1")) {
+        ToolSettings exact =
+            settings(
+                Map.of(
+                    SHELL,
+                    List.of(
+                        new PermissionRule(
+                            "*",
+                            action == PermissionAction.ALLOW
+                                ? PermissionAction.ASK
+                                : PermissionAction.ALLOW),
+                        new PermissionRule(pattern, action))));
+        PermissionAction expected =
+            action == PermissionAction.ALLOW && !pattern.equals("git status")
+                ? PermissionAction.ASK
+                : action;
+        assertEquals(expected, shellAction("git status 2>&1", exact), pattern);
+      }
+    }
+  }
+
+  @Test
+  void retainsStrippedDenyCandidatesBeforeAnUnsupportedSegment() {
+    ToolSettings rules =
+        settings(
+            Map.of(
+                SHELL,
+                List.of(
+                    new PermissionRule("*", PermissionAction.ALLOW),
+                    new PermissionRule("git status", PermissionAction.DENY))));
+    assertEquals(PermissionAction.DENY, shellAction("git 2>&1 status; echo $(id)", rules));
+  }
+
+  private PermissionAction shellAction(String command, ToolSettings rules) {
+    return evaluate(
+        SHELL,
+        "{\"command\":\""
+            + command.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
+            + "\"}",
+        rules);
+  }
+
   @Test
   void evaluatesTheShellPermissionKey() {
     ToolSettings settings =

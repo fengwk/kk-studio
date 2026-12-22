@@ -48,8 +48,11 @@ public final class BashSurfaceAnalyzer {
 
   /** 切分顶层命令段，并标记无法静态确定执行面的语法。 */
   public Analysis analyze(String command) {
-    BashSegmentScanner.ScanResult scan =
-        BashSegmentScanner.scan(BashCommandText.normalize(command));
+    String text = BashCommandText.normalize(command);
+    if (text.indexOf('\r') >= 0) {
+      return Analysis.unsupported("carriage_return", List.of());
+    }
+    BashSegmentScanner.ScanResult scan = BashSegmentScanner.scan(text);
     if (scan.reason() != null) {
       return Analysis.unsupported(scan.reason(), scan.segments());
     }
@@ -60,6 +63,79 @@ public final class BashSurfaceAnalyzer {
       }
     }
     return Analysis.supported(scan.segments());
+  }
+
+  /** 额外执行面只能收紧权限，不得由命令通配符自动授权。 */
+  boolean requiresRawApproval(String command) {
+    return command.indexOf('\r') >= 0
+        || command.contains("\\\n")
+        || command
+            .chars()
+            .anyMatch(
+                ch ->
+                    (Character.isWhitespace(ch) || Character.isSpaceChar(ch))
+                        && ch != ' '
+                        && ch != '\t'
+                        && ch != '\n');
+  }
+
+  boolean requiresApproval(String command) {
+    if (requiresRawApproval(command)) {
+      return true;
+    }
+    command = BashSafeRedirections.strip(command);
+    if (command == null) {
+      return true;
+    }
+    for (String token : BashTokenizer.tokenize(command)) {
+      if (BashExecutableToken.hasRedirection(token)
+          || BashExecutableToken.hasDynamicSyntax(token)) {
+        return true;
+      }
+    }
+    List<String> tokens = BashTokenizer.tokenize(command);
+    int index = firstCommandIndex(tokens);
+    if (index < 0) {
+      return false;
+    }
+    String executable = BashExecutableToken.executableName(tokens.get(index));
+    if (BashExecutableToken.hasCommandBraceSyntax(tokens.get(index))) {
+      return true;
+    }
+    if (tokens.get(index).matches("^[A-Za-z_][A-Za-z0-9_]*\\[.*\\]\\+?=.*")) {
+      return true;
+    }
+    if (executable.equals("printf")) {
+      for (int i = index + 1; i < tokens.size(); i++) {
+        String option = BashExecutableToken.executableName(tokens.get(i));
+        if (option.equals("--") || !option.startsWith("-") || option.equals("-")) {
+          break;
+        }
+        if (option.startsWith("-v")) {
+          return true;
+        }
+      }
+    }
+    return Set.of(
+            "sudo",
+            "xargs",
+            "timeout",
+            "builtin",
+            "declare",
+            "fc",
+            "let",
+            "local",
+            "nocorrect",
+            "noglob",
+            "-",
+            "foreach",
+            "repeat",
+            "always",
+            "readonly",
+            "shopt",
+            "trap",
+            "typeset")
+        .contains(executable);
   }
 
   /** 为静态命令段生成权限匹配候选，包括去除赋值前缀后的可执行文件名。 */
@@ -93,6 +169,9 @@ public final class BashSurfaceAnalyzer {
     int index = firstCommandIndex(tokens);
     if (index < 0) {
       return null;
+    }
+    if (tokens.contains("{") || tokens.contains("}")) {
+      return "compound_shell_syntax";
     }
     String executableToken = tokens.get(index);
     if (executableToken.startsWith("[[") || executableToken.startsWith("((")) {

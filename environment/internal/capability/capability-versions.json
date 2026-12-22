@@ -130,9 +130,9 @@
     }
   },
   "process.exec": {
-    "version": 2,
+    "version": 3,
     "files": {
-      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/process.exec.schema.json": "f33dd31e8c5932722d534e3c37ee97c48eeb419d257c8817d88f42a6443bfb52",
+      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/process.exec.schema.json": "a65d52d6657823aa317b82832958e7b32213757edfba4e9396fe6bf967ee271c",
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"
     }
   }
