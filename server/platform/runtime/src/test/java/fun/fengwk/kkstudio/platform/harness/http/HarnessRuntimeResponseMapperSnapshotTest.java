@@ -23,7 +23,10 @@ import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.generation.FailureProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
@@ -32,7 +35,9 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryType;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
@@ -173,6 +178,45 @@ class HarnessRuntimeResponseMapperSnapshotTest {
     assertEquals(idText(80), dto.getEntryId());
     assertEquals("agent", dto.getPayload().path("sections").get(0).path("name").asText());
     assertFalse(dto.getPayload().toString().contains("private instructions"));
+  }
+
+  @Test
+  void turnStartExposesItsExecutionAndModelNamesWithoutTheFrozenIdentity() {
+    // 步骤脚注按实际执行的冻结身份查公开名称；模型组需要成员名称，私有参数不得随之公开。
+    String owner = idText(70);
+    String parameters =
+        """
+        {"model":{"ownerId":"%s","id":"%s","name":"Team","kind":"GROUP","members":[
+          {"ownerId":"%s","modelId":"%s","name":"Member","config":{"secret":"private"}}]}}
+        """
+            .formatted(owner, idText(71), owner, idText(72));
+    Entry root = HarnessRuntimeTestFixtures.rootEntry();
+    BranchSettings settings = ((RootPayload) root.payload()).settings();
+    var identity =
+        new TurnIdentity(
+            id(73),
+            id(70),
+            new TurnIdentity.AgentSnapshot(id(74), id(70), "1", "builtin", settings, parameters),
+            null,
+            "test",
+            root.id(),
+            1L);
+    Entry start =
+        new Entry(
+            id(75),
+            root.sessionId(),
+            root.id(),
+            new TurnStartPayload(
+                TurnStartReason.INPUT, settings, id(76), null, null, null, null, null, identity),
+            NOW);
+
+    var payload = HarnessRuntimeResponseMapper.toEntryDto(start, null).getPayload();
+
+    assertEquals(idText(73), payload.path("turnId").asString());
+    assertEquals("Team", payload.path("modelNames").path(owner + ":" + idText(71)).asString());
+    assertEquals("Member", payload.path("modelNames").path(owner + ":" + idText(72)).asString());
+    assertEquals(2, payload.path("modelNames").size());
+    assertFalse(payload.toString().contains("private"));
   }
 
   @Test

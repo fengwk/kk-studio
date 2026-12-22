@@ -20,7 +20,7 @@ function fixture() {
 it('keeps notices once per step, around content and errors, across executions', () => {
   const { messages, project } = fixture()
   for (const turnId of ['a', 'a', 'b']) {
-    project('TURN_START', { identity: { turnId }, settings: { agentName: 'pi', execution: { driver: 'local', settings: {} } } })
+    project('TURN_START', { turnId, settings: { agentName: 'pi', execution: { driver: 'local', settings: {} } } })
     project('MESSAGE', { message: { role: 'ASSISTANT', contents: [{ type: 'text', text: 'Result' }] }, assistantMetadata: { nativeStep: { gapBefore: true, truncated: true } } })
     project('ASSISTANT_ERROR', { error: { code: 'HISTORY_GAP', message: 'raw detail' } })
     project('TURN_END', {})

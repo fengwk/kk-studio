@@ -8,20 +8,6 @@ export function stepAgentLabel(start: unknown): string {
 }
 
 /** Resolve only facts frozen at this step, never the current branch settings. */
-function builtinModelName(turn: Record<string, unknown>, meta: Record<string, unknown>, selectedName: string): string {
-  const model = asRecord(meta.model)
-  const executed = getString(model.modelName)
-  if (!executed || !executed.includes(':')) return selectedName
-  const identity = asRecord(turn.identity)
-  const agent = asRecord(identity.agent)
-  const parameters = asRecord(JSON.parse(typeof agent.effectiveParameters === 'string' ? agent.effectiveParameters : '{}'))
-  const frozen = asRecord(parameters.model)
-  const [ownerId, modelId] = executed.split(':')
-  const members = Array.isArray(frozen.members) ? frozen.members.map(asRecord) : []
-  const member = members.find(item => getString(item.ownerId) === ownerId && getString(item.modelId) === modelId)
-  return getString(member?.name) || selectedName
-}
-
 export function stepModelLabel(start: unknown, metadata: unknown): string {
   const turn = asRecord(start)
   const meta = asRecord(metadata)
@@ -31,7 +17,7 @@ export function stepModelLabel(start: unknown, metadata: unknown): string {
   const settings = asRecord(selected.settings)
   const selectedName = getString(settings.modelName ?? settings.model)
   const chosen = getString(native.model) ? { name: native.model, effort: getString(native.effort) }
-    : selectedName ? { name: builtinModelName(turn, meta, selectedName), effort: getString(model.variant) || getString(settings.effort) || getString(settings.variant) }
+    : selectedName ? { name: getString(asRecord(turn.modelNames)[getString(model.modelName) ?? '']) || selectedName, effort: getString(model.variant) || getString(settings.effort) || getString(settings.variant) }
       : { name: '', effort: '' }
   const name = getString(chosen.name)
   return name ? [name, getString(chosen.effort)].filter(Boolean).join(' · ') : ''

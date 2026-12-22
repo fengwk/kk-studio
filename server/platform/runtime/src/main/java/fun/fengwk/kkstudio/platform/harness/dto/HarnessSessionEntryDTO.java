@@ -30,9 +30,6 @@ public class HarnessSessionEntryDTO {
   /** 面向用户的历史投影；SYSTEM 的 sections 仅含 name 与 UTF-8 bytes，正文需单独授权读取。 */
   private JsonNode payload;
 
-  /** Shared Local facts, separate from the raw MESSAGE fields. */
-  @JsonInclude(JsonInclude.Include.NON_NULL)
-
   /** Entry 创建时间（UTC Instant）。 */
   private Instant createdAt;
 

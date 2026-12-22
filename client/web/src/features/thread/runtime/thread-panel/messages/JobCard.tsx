@@ -17,17 +17,14 @@ import './job-card.css'
 function JobElapsed({ startedAt, endedAt, deadlineAt, active }: { startedAt: number | null; endedAt: number | null; deadlineAt: number | null; active: boolean }) {
   const now = useJobClock()
   if (startedAt == null || (!active && endedAt == null)) return null
-  return <span>{formatElapsedSeconds(Math.max(0, Math.floor(((endedAt ?? now) - startedAt) / 1000)))}{deadlineAt == null ? null : ` / ${formatDeadlineSeconds(Math.max(0, Math.round((deadlineAt - startedAt) / 1000)))}`}</span>
+  return <span>{formatSeconds(Math.max(0, Math.floor(((endedAt ?? now) - startedAt) / 1000)))}{deadlineAt == null ? null : ` / ${formatSeconds(Math.max(0, Math.round((deadlineAt - startedAt) / 1000)))}`}</span>
 }
 
-function formatElapsedSeconds(seconds: number): string {
-  return seconds >= 60 ? `${Math.floor(seconds / 60)}m${seconds % 60 ? ` ${seconds % 60}s` : ''}` : `${seconds}s`
-}
-
-function formatDeadlineSeconds(seconds: number): string {
-  if (seconds >= 3600) return `${Math.floor(seconds / 3600)}h${seconds % 3600 ? ` ${Math.floor((seconds % 3600) / 60)}m` : ''}`
-  if (seconds >= 60) return `${Math.floor(seconds / 60)}m${seconds % 60 ? ` ${seconds % 60}s` : ''}`
-  return `${seconds}s`
+/** 任务时长：整秒，最多两级单位。 */
+function formatSeconds(seconds: number): string {
+  const [hours, minutes, rest] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+  if (hours > 0) return `${hours}h${minutes ? ` ${minutes}m` : ''}`
+  return minutes > 0 ? `${minutes}m${rest ? ` ${rest}s` : ''}` : `${rest}s`
 }
 
 export function JobCard({ job, call, identity }: { job: JobCardView; call?: ToolDialogueMessage; identity: string }) {

@@ -156,7 +156,7 @@ function projectTurnBoundary(
     const footer = turnEndMeta(summary, entry)
     const model = stepModelLabel(context.stepStart, context.stepMetadata)
     const label = model ? [stepAgentLabel(context.stepStart), model].filter(Boolean).join(' · ') : ''
-    const execution = getString(asRecord(context.stepStart?.identity).turnId)
+    const execution = getString(context.stepStart?.turnId)
     footer.stepLabel = execution && execution === context.previousExecution && label === context.previousStepLabel ? '' : label
     context.previousStepLabel = label
     context.previousExecution = execution

@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.http;
 
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.harness.api.CancelledThreadInput;
@@ -16,6 +17,7 @@ import fun.fengwk.kkstudio.harness.api.execution.UnconfirmedExecution;
 import fun.fengwk.kkstudio.harness.api.generation.FailureProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
@@ -32,6 +34,7 @@ import fun.fengwk.kkstudio.harness.codec.ToolApprovalJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
 import fun.fengwk.kkstudio.harness.tool.codec.ToolResultJsonCodec;
 import fun.fengwk.kkstudio.platform.catalog.dto.HarnessExecutionSelectionDTO;
+import fun.fengwk.kkstudio.platform.catalog.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessActiveAssistantOutputDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessActiveToolDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessAgentMessageContentDTO;
@@ -167,10 +170,45 @@ public final class HarnessRuntimeResponseMapper {
     dto.setSessionId(entry.sessionId().toString());
     dto.setParentEntryId(entry.parentEntryId() == null ? null : entry.parentEntryId().toString());
     dto.setEntryType(entry.payload().type());
-    dto.setPayload(VisibleHistory.publicPayload(entry.payload()));
+    dto.setPayload(publicPayload(entry));
     dto.setCreatedAt(entry.createdAt());
     dto.setUsageCost(usageCost);
     return dto;
+  }
+
+  /**
+   * TURN_START 的冻结身份不公开，只附带页面需要的两项：{@code turnId} 标识步骤所属的执行；{@code modelNames}
+   * 把步骤元数据中的冻结模型身份对照到公开名称（含模型组成员）。
+   */
+  private static ObjectNode publicPayload(Entry entry) {
+    ObjectNode payload = VisibleHistory.publicPayload(entry.payload());
+    if (entry.payload() instanceof TurnStartPayload start && start.identity() != null) {
+      payload.put("turnId", start.identity().turnId().toString());
+      JsonNode model =
+          JSON.read(
+                  start.identity().agent().effectiveParameters(),
+                  JsonNode.class,
+                  "agent.effectiveParameters")
+              .path("model");
+      ObjectNode names = payload.objectNode();
+      putModelName(names, model.path("ownerId"), model.path("id"), model.path("name"));
+      for (JsonNode member : model.path("members")) {
+        putModelName(names, member.path("ownerId"), member.path("modelId"), member.path("name"));
+      }
+      if (!names.isEmpty()) {
+        payload.set("modelNames", names);
+      }
+    }
+    return payload;
+  }
+
+  private static void putModelName(ObjectNode names, JsonNode owner, JsonNode id, JsonNode name) {
+    if (owner.isString() && id.isString() && name.isString()) {
+      names.put(
+          new FrozenModelIdentity(UUID.fromString(owner.asString()), UUID.fromString(id.asString()))
+              .encode(),
+          name.asString());
+    }
   }
 
   static HarnessThreadCommandDTO toCommandDto(ThreadCommand command) {
