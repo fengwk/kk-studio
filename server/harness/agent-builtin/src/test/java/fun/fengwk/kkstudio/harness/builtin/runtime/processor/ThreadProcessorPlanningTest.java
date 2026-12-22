@@ -52,6 +52,9 @@ import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobKind;
+import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
@@ -661,9 +664,19 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
             baseline.threadId(),
             new NotificationCommandPayload(
                 UUID.randomUUID(),
-                NotificationKind.SUBAGENT_RESULT,
+                NotificationKind.JOB_RESULT,
                 UUID.randomUUID(),
                 userMessage("child done"),
+                new JobReceipt(
+                    "job",
+                    JobKind.SUBAGENT,
+                    JobStatus.COMPLETED,
+                    "agent",
+                    null,
+                    null,
+                    null,
+                    null,
+                    null),
                 dispatchIdentity));
     requestThreadWork(fixture.store, baseline.threadId());
     fixture.resolver.autoConsistent = true;
@@ -722,9 +735,19 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                           baseline.turnEndEntryId(),
                           new NotificationPayload(
                               UUID.randomUUID(),
-                              NotificationKind.SUBAGENT_RESULT,
+                              NotificationKind.JOB_RESULT,
                               UUID.randomUUID(),
-                              userMessage("inherited")),
+                              userMessage("inherited"),
+                              new JobReceipt(
+                                  "job",
+                                  JobKind.SUBAGENT,
+                                  JobStatus.COMPLETED,
+                                  "agent",
+                                  null,
+                                  null,
+                                  null,
+                                  null,
+                                  null)),
                           NOW));
               UUID forkedId = tx.nextId();
               tx.threads()

@@ -149,6 +149,7 @@ public final class CompactionHistory {
     if (resultEntry.payload() instanceof MessagePayload message
         && message.message().role() == AgentMessageRole.ASSISTANT
         && message.assistantMetadata() != null
+        && message.assistantMetadata().usage() != null
         && start.contextWindow() != null) {
       return ContextPressureDetector.detectResponse(
           message.assistantMetadata().stopReason(),

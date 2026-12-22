@@ -32,7 +32,8 @@ import java.util.UUID;
 
 /**
  * Read-time cost projection: current pricing is calculated from durable usage metadata and the
- * trusted owner/model identity frozen into the corresponding turn. It never writes historical data.
+ * trusted owner/model identity frozen into the corresponding turn. Local steps use their recorded
+ * native cost instead, marked estimated. It never writes historical data.
  */
 @Component
 public class UsageCostProjectionService {
@@ -69,8 +70,8 @@ public class UsageCostProjectionService {
   }
 
   /**
-   * Returns an immutable map of priced entries. Entries without a frozen turn identity and Local
-   * turns are neither priced nor validated; builtin metadata must name the actual model.
+   * Returns an immutable map of priced entries. Local steps without native cost and entries without
+   * a frozen turn identity remain unpriced; builtin metadata must name the actual model.
    */
   Map<UUID, HarnessUsageCostDTO> project(List<Entry> entries) {
     Objects.requireNonNull(entries, "entries");
@@ -88,12 +89,22 @@ public class UsageCostProjectionService {
         // mutable logical model name to a user-owned Catalog resource.
         continue;
       }
-      // The Local CLI owns its model and billing; there is no trusted Catalog selection.
-      if ("local".equals(turnSnapshot.driverId())) {
-        continue;
-      }
       AssistantMessageMetadata metadata = recordedMetadata(entry);
       if (metadata == null) {
+        continue;
+      }
+      if ("local".equals(turnSnapshot.driverId())) {
+        var nativeStep = metadata.nativeStep();
+        if (nativeStep != null && nativeStep.costAmount() != null) {
+          var dto = new HarnessUsageCostDTO();
+          dto.setAmount(nativeStep.costAmount().toPlainString());
+          dto.setCurrency(nativeStep.costCurrency());
+          dto.setEstimated(true);
+          costs.put(entry.id(), dto);
+        }
+        continue;
+      }
+      if (metadata.usage() == null) {
         continue;
       }
       if (metadata.model() == null) {
@@ -204,6 +215,7 @@ public class UsageCostProjectionService {
 
   private static HarnessUsageCostDTO usageCost(ModelCost cost) {
     HarnessUsageCostDTO dto = new HarnessUsageCostDTO();
+    dto.setEstimated(false);
     dto.setCurrency(cost.currency());
     dto.setAmount(cost.total().toPlainString());
     return dto;
