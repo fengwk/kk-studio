@@ -6,14 +6,12 @@ import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
-import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
-import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -136,7 +134,6 @@ final class StopControl {
     return store.transaction(
         tx -> {
           ThreadTreeLocks.lockForThread(tx, threadId);
-          var parent = tx.threads().find(threadId).orElseThrow();
           var join =
               tx.joins()
                   .find(jobId)
@@ -178,23 +175,10 @@ final class StopControl {
                 .requestCancel(tx, jobId, ShellJobCancelReason.MODEL);
             return "Cancellation requested.";
           }
-          boolean finished =
-              tx.commands().listQueued(threadId).stream()
-                  .anyMatch(
-                      command ->
-                          command.payload() instanceof NotificationCommandPayload notification
-                              && notification.job() != null
-                              && jobId.toString().equals(notification.job().jobId()));
-          if (!finished) {
-            finished =
-                tx.entries().loadPath(parent.headEntryId()).entries().stream()
-                    .anyMatch(
-                        entry ->
-                            entry.payload() instanceof NotificationPayload notification
-                                && notification.job() != null
-                                && jobId.toString().equals(notification.job().jobId()));
-          }
-          return finished ? "Already finished." : "Not found.";
+          // 子任务与后台 shell 的回执命令都以 Job ID 作为幂等键，任务行删除后仍可辨认。
+          return tx.commands().findByIdempotencyKey(threadId, jobId).isPresent()
+              ? "Already finished."
+              : "Not found.";
         });
   }
 
