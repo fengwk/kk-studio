@@ -27,4 +27,3 @@ export function OptionGroup({ group, children, as: Tag = 'div' }: {
     {children}
   </Tag>
 }
-
