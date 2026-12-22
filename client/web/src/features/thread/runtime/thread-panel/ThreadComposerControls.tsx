@@ -385,7 +385,7 @@ function localModelItems(
   const toItems = (model: typeof data.models[number], group: string) => ({
     id: model.id,
     label: model.displayName ?? model.id,
-    group,
+    group: { id: group, label: group },
     detail: model.disabledReason ?? undefined,
     badge: model.isDefault ? t('ai.runtime.composer.localRuntimeDefault') : undefined,
     disabled: model.disabledReason != null,

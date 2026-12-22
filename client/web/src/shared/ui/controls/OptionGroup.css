@@ -1,0 +1,17 @@
+.ui-option-group-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  color: var(--fg-muted);
+  font-size: var(--font-size-xs);
+  overflow-wrap: anywhere;
+}
+
+.ui-option-group-status {
+  color: var(--fg-muted);
+}
+
+.ui-option-group-status.is-online {
+  color: var(--success);
+}

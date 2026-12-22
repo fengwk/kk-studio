@@ -1,3 +1,4 @@
+import { formatAgentLabel } from '@/shared/lib/agent-label'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation } from 'react-router'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
@@ -224,8 +225,8 @@ function RootPane({
   const canStart = isExecutionConverged(thread?.status) && !activeTurnId && !stopInProgress
   const canPickAgent = canStart && !composerDisabled && settings.agentOptions.length > 0
   const noAgentsAvailable = settings.agentOptionsLoaded && settings.agentOptions.length === 0
-  const agentLabel = (activeTurnId ? thread?.branchSettings.agentName : draft?.agentName)
-    || t('ai.runtime.draft.selectAgent')
+  const agentName = (activeTurnId ? thread?.branchSettings.agentName : draft?.agentName)
+  const agentLabel = agentName ? formatAgentLabel(agentName, activeTurnId ? thread?.agentEnvironmentName : settings.selectedAgent?.environmentName) : t('ai.runtime.draft.selectAgent')
   const agentDisabledReasonKey: ThreadCommand['disabledReasonKey'] = !canStart ? 'ai.runtime.draft.agentWhenIdle'
     : noAgentsAvailable ? 'chatSpace.sessionNoAgent' : undefined
   const canOverride = canStart && settings.selectedAgent?.owned === true

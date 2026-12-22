@@ -29,6 +29,7 @@ function options(onParent = vi.fn(), active = true) {
 describe('child thread presentation', () => {
   it('uses the actual branch model variant as identity, independent of a loaded catalog', () => {
     expect(threadIdentity({ thread })).toBe('researcher · model (deep)')
+    expect(threadIdentity({ thread: { ...thread, agentEnvironmentName: 'archlinux' } })).toBe('researcher · archlinux · model (deep)')
     expect(threadIdentity({ thread: undefined })).toBeNull()
     expect(Reflect.apply(threadIdentity, undefined, [{ thread: null }])).toBeNull()
     expect(threadIdentity({
