@@ -16,4 +16,7 @@ public class HarnessUsageCostDTO {
 
   /** 精确十进制文本金额（不丢精度、不做展示舍入，展示格式由调用方决定）；求和绝不回落到浮点。 */
   private String amount;
+
+  /** 金额由本机程序估算时为 true；按目录价计算时为 false。 */
+  private boolean estimated;
 }

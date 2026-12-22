@@ -52,6 +52,9 @@ public class HarnessThreadSnapshotDTO {
   /** 活跃 Assistant 结果对应的工具兄弟列表（callIndex 为 0..N-1 连续前缀；不可变列表，默认空）。 */
   private List<ToolInvocationDTO> toolInvocations = List.of();
 
+  /** 当前执行中未结束的后台任务，按开始时间与 jobId 排序（不可变列表，默认空）。 */
+  private List<HarnessJobDTO> jobs = List.of();
+
   /** 该 Thread 自己的、包含可恢复人工输入的持久 Stop 回执（不可变列表，默认空）。 */
   private List<HarnessStoppedThreadReceiptDTO> stopReceipts = List.of();
 

@@ -12,8 +12,8 @@ import java.util.List;
 /**
  * 当前 open Turn 的公共 Assistant 实时输出投影。
  *
- * <p>它只是 Driver 当前状态的快照，不是新的输出表；{@code resultEntryId} 到达后由 durable Entry 原位接管。内容只包含已完成的
- * text/thinking 片段，前端不得解析 Provider 原始 JSON。
+ * <p>它只是 Driver 当前状态的快照，不是新的输出表；{@code resultEntryId} 到达后由 durable Entry 原位接管。内容包含已完成的
+ * text/thinking 片段与本机程序的工具调用，前端不得解析 Provider 原始 JSON。
  */
 @Data
 public class HarnessActiveAssistantOutputDTO {
@@ -36,7 +36,7 @@ public class HarnessActiveAssistantOutputDTO {
   /** 当前已完成输出覆盖到的非负 sequence；无输出时为 0。 */
   private Long sequence;
 
-  /** 有序的已完成 text/thinking 片段。 */
+  /** 有序的已完成片段与本机工具调用。 */
   private List<HarnessAgentMessageContentDTO> contents = List.of();
 
   /** 终止错误；无错误时为 null（required-nullable）。 */

@@ -1441,6 +1441,17 @@ export interface HarnessActiveAssistantOutputDTO {
   updatedAt: number
 }
 
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessActiveToolDTO */
+export interface HarnessActiveToolDTO {
+  toolCallId: string
+  toolName: string
+  rendererKey: string
+  argumentsJson: string
+  status: ToolResultStatus | null
+  resultText: string | null
+  detailsJson: string
+}
+
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessActorThreadDTO */
 export interface HarnessActorThreadDTO {
   threadId: string
@@ -1459,16 +1470,19 @@ export interface HarnessActorThreadDTO {
 export interface HarnessAgentMessageContentDTO {
   type: HarnessAgentMessageContentType
   text?: string | null
+  tool?: HarnessActiveToolDTO | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessAgentMessageContentDTO.Type */
 export type HarnessAgentMessageContentType =
   | 'text'
   | 'thinking'
+  | 'tool'
 
 export const HARNESS_AGENT_MESSAGE_CONTENT_TYPE_VALUES: readonly HarnessAgentMessageContentType[] = [
   'text',
   'thinking',
+  'tool',
 ]
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessAssistantErrorDTO */
@@ -1538,6 +1552,24 @@ export const HARNESS_IMAGE_INPUT_TIER_VALUES: readonly HarnessImageInputTier[] =
   '1080P',
   'ORIGINAL',
 ]
+
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessJobDTO */
+export interface HarnessJobDTO {
+  jobId: string
+  kind: JobKind
+  status: JobStatus
+  title: string
+  toolCallId: string | null
+  agent: string | null
+  model: string | null
+  activity: string | null
+  turns: number | null
+  toolCalls: number | null
+  childThreadId: string | null
+  startedAt: number
+  deadlineAt: number | null
+  stoppable: boolean
+}
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessLocalModelDTO */
 export interface HarnessLocalModelDTO {
@@ -1782,6 +1814,7 @@ export interface HarnessThreadSnapshotDTO {
   activeAssistantOutput: HarnessActiveAssistantOutputDTO | null
   generationFailures: HarnessGenerationFailureDTO[]
   toolInvocations: ToolInvocationDTO[]
+  jobs: HarnessJobDTO[]
   stopReceipts: HarnessStoppedThreadReceiptDTO[]
   unconfirmedExecutions: HarnessExecutionExitDTO[]
 }
@@ -1911,6 +1944,7 @@ export interface HarnessTurnSubmissionDTO {
 export interface HarnessUsageCostDTO {
   currency: string
   amount: string
+  estimated: boolean
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TextDTO */
@@ -2070,6 +2104,38 @@ export type InvocationRetryBackoffStrategy =
 export const INVOCATION_RETRY_BACKOFF_STRATEGY_VALUES: readonly InvocationRetryBackoffStrategy[] = [
   'FIXED',
   'EXPONENTIAL',
+]
+
+/** Java：fun.fengwk.kkstudio.harness.api.job.JobKind */
+export type JobKind =
+  | 'SUBAGENT'
+  | 'SHELL'
+  | 'OTHER'
+
+export const JOB_KIND_VALUES: readonly JobKind[] = [
+  'SUBAGENT',
+  'SHELL',
+  'OTHER',
+]
+
+/** Java：fun.fengwk.kkstudio.harness.api.job.JobStatus */
+export type JobStatus =
+  | 'RUNNING'
+  | 'STOPPING'
+  | 'COMPLETED'
+  | 'FAILED'
+  | 'TIMED_OUT'
+  | 'CANCELLED'
+  | 'UNKNOWN'
+
+export const JOB_STATUS_VALUES: readonly JobStatus[] = [
+  'RUNNING',
+  'STOPPING',
+  'COMPLETED',
+  'FAILED',
+  'TIMED_OUT',
+  'CANCELLED',
+  'UNKNOWN',
 ]
 
 /** Java：fun.fengwk.kkstudio.platform.harness.local.LocalAnswerReceiptDTO */
@@ -3166,6 +3232,20 @@ export type ToolProviderKind =
 export const TOOL_PROVIDER_KIND_VALUES: readonly ToolProviderKind[] = [
   'BUILTIN',
   'APP',
+]
+
+/** Java：fun.fengwk.kkstudio.harness.api.history.ToolResultStatus */
+export type ToolResultStatus =
+  | 'SUCCEEDED'
+  | 'FAILED'
+  | 'CANCELLED'
+  | 'UNKNOWN'
+
+export const TOOL_RESULT_STATUS_VALUES: readonly ToolResultStatus[] = [
+  'SUCCEEDED',
+  'FAILED',
+  'CANCELLED',
+  'UNKNOWN',
 ]
 
 /** Java：fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome */
