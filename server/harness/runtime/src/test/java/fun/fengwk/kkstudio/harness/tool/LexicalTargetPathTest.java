@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.platform.harness.tool.permission;
+package fun.fengwk.kkstudio.harness.tool;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -9,8 +9,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
-
-import fun.fengwk.kkstudio.platform.settings.permission.PermissionPathPattern;
 
 /**
  * filesystem-root 坐标契约：Unix 去掉 root 前缀、Windows drive/UNC 保留 root-qualified，折叠 {@code .}/{@code ..}
@@ -101,24 +99,5 @@ class LexicalTargetPathTest {
     assertThrows(IllegalArgumentException.class, () -> LexicalTargetPath.permissionCoordinate(""));
     assertThrows(
         IllegalArgumentException.class, () -> LexicalTargetPath.permissionCoordinate("C:a.txt"));
-  }
-
-  @Test
-  void matchesPatternsAgainstRootCoordinates() {
-    String unix = LexicalTargetPath.permissionCoordinate("/srv/proj/a.txt");
-    assertTrue(PermissionPathPattern.of("srv/proj/**").matches(unix, false));
-    assertTrue(PermissionPathPattern.of("/srv/proj/**").matches(unix, false));
-    assertTrue(PermissionPathPattern.of("**/a.txt").matches(unix, false));
-    assertTrue(PermissionPathPattern.of("a.txt").matches(unix, false));
-    // 带内部分隔符的 pattern 锚定 filesystem root，`proj/**` 不命中 `srv/proj/a.txt`。
-    assertFalse(PermissionPathPattern.of("proj/**").matches(unix, false));
-
-    String windows = LexicalTargetPath.permissionCoordinate("C:/repo/a.txt");
-    assertTrue(PermissionPathPattern.of("C:/repo/**").matches(windows, false));
-    assertTrue(PermissionPathPattern.of("**/a.txt").matches(windows, false));
-    assertFalse(PermissionPathPattern.of("repo/**").matches(windows, false));
-
-    String unc = LexicalTargetPath.permissionCoordinate("//server/share/repo/a.txt");
-    assertTrue(PermissionPathPattern.of("//server/share/**").matches(unc, false));
   }
 }

@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.platform.harness.tool.permission;
+package fun.fengwk.kkstudio.harness.tool;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -47,7 +47,7 @@ public final class LexicalTargetPath {
   }
 
   /** 该文本是否是受支持的绝对文件路径形态（Unix root、Windows drive 或 UNC）。 */
-  static boolean isAbsolute(String value) {
+  public static boolean isAbsolute(String value) {
     if (value == null || value.isBlank()) {
       return false;
     }
@@ -60,7 +60,7 @@ public final class LexicalTargetPath {
    *
    * @throws IllegalArgumentException 输入为空白或不是绝对路径
    */
-  static String permissionCoordinate(String value) {
+  public static String permissionCoordinate(String value) {
     if (value == null || value.isBlank()) {
       throw new IllegalArgumentException("path must not be blank");
     }
