@@ -1,5 +1,8 @@
 package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 
+import tools.jackson.databind.node.ObjectNode;
+
+import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.harness.contributor.api.BoundEnvironment;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolExecutionRequest;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -90,12 +93,18 @@ final class PlatformBoundEnvironment implements BoundEnvironment {
     Objects.requireNonNull(request, "request");
     Objects.requireNonNull(progress, "progress");
     // 每次实际远端调用拥有独立身份；参数构造校验必须先于登记，登记成功才允许发送。
+    String arguments = request.call().argumentsJson();
+    if (EnvironmentCapabilityIds.PROCESS_EXEC.equals(capability.id())) {
+      var process = (ObjectNode) JsonValues.readTree(arguments);
+      process.remove("background");
+      process.remove("title");
+      arguments = JsonValues.write(process);
+    }
     UUID remoteExecutionId = UUID.randomUUID();
     EnvironmentCapabilityExecutionRequest capabilityRequest =
         new EnvironmentCapabilityExecutionRequest(
             capability,
-            new EnvironmentCapabilityCall(
-                remoteExecutionId.toString(), request.call().argumentsJson()),
+            new EnvironmentCapabilityCall(remoteExecutionId.toString(), arguments),
             request.timeout(),
             expectedFile,
             turnId != null && EnvironmentCapabilityIds.PROCESS_EXEC.equals(capability.id())

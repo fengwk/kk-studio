@@ -183,17 +183,6 @@ class ToolArgumentCanonicalizerTest {
                         + "x".repeat(201)
                         + "\"}"),
                 shell));
-    for (int timeout : new int[] {0, -1, 86401}) {
-      assertThrows(
-          IllegalArgumentException.class,
-          () ->
-              ToolArgumentCanonicalizer.canonicalize(
-                  new ToolCall(
-                      "call",
-                      "shell",
-                      "{\"command\":\"true\",\"timeout_seconds\":" + timeout + "}"),
-                  shell));
-    }
     assertEquals(
         86400,
         JsonValues.readTree(

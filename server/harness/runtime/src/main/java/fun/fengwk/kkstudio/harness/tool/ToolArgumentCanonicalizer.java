@@ -112,10 +112,6 @@ public final class ToolArgumentCanonicalizer {
       if (!args.has("timeout_seconds")) {
         args.put("timeout_seconds", background ? 1800 : 120);
       }
-      long seconds = args.path("timeout_seconds").asLong();
-      if (seconds <= 0 || seconds > 86400) {
-        throw new IllegalArgumentException("timeout_seconds must be between 1 and 86400");
-      }
     }
     if (pathTool || shell) {
       String base = binding.workdir();
