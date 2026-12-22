@@ -115,4 +115,6 @@ block-beta
 
 ---
 
+后台 shell 与子任务、Driver 原生任务合并投影到线程快照，按开始时间和任务 ID 排序。shell 任务提供截止时间，不重复提供活动描述；已请求取消的任务显示 `STOPPING` 且不可重复停止。云端压缩提交时，同时保存尚未结束的 shell 清单，包括任务 ID、标题、`SHELL` 类型、命令首行和截止时间；压缩不终止任务，终态仍通过原有结果回执交付。
+
 上级：[Harness](README.md) · [Server](../README.md) · [系统设计](../../system-design.md)

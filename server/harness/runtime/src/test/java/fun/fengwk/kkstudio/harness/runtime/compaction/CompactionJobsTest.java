@@ -6,8 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.job.ShellJob;
+import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 
 import java.time.Instant;
@@ -18,7 +21,7 @@ class CompactionJobsTest {
   @Test
   void noJobsLeavesSummaryUnchanged() {
     var summary = new CompactionPayload("summary", null);
-    assertSame(summary, CompactionJobs.append(summary, List.of()));
+    assertSame(summary, CompactionJobs.append(summary, List.of(), List.of()));
   }
 
   @Test
@@ -43,7 +46,27 @@ class CompactionJobsTest {
             JoinDelivery.NOTIFY_PARENT,
             "Inspect \"files\"",
             "call");
-    var result = CompactionJobs.append(new CompactionPayload("summary", null), List.of(join));
+    var shell =
+        new ShellJob(
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            EnvironmentId.of(UUID.randomUUID()),
+            "call",
+            "Build",
+            "{\"command\":\"echo \\\"ok\\\"\\npwd\"}",
+            ShellJobStatus.RUNNING,
+            null,
+            null,
+            null,
+            Instant.EPOCH,
+            Instant.EPOCH,
+            Instant.EPOCH,
+            null,
+            Instant.EPOCH.plusSeconds(60));
+    var result =
+        CompactionJobs.append(
+            new CompactionPayload("summary", null), List.of(join), List.of(shell));
     int inventoryStart = result.summaryText().indexOf("[{");
     assertEquals("summary", result.summaryText().substring(0, 7));
     var entry = HarnessJson.STRICT.readTree(result.summaryText().substring(inventoryStart)).get(0);
@@ -52,5 +75,12 @@ class CompactionJobsTest {
     assertEquals("SUBAGENT", entry.path("kind").asString());
     assertEquals("coder", entry.path("agent").asString());
     assertEquals(join.title(), entry.path("title").asString());
+    var inventory = HarnessJson.STRICT.readTree(result.summaryText().substring(inventoryStart));
+    assertEquals(2, inventory.size());
+    var command = inventory.get(1);
+    assertEquals(shell.id().toString(), command.path("jobId").asString());
+    assertEquals("SHELL", command.path("kind").asString());
+    assertEquals("echo \"ok\"", command.path("command").asString());
+    assertEquals(shell.deadlineAt().toString(), command.path("deadlineAt").asString());
   }
 }

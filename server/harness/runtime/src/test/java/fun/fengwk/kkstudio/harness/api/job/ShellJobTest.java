@@ -78,6 +78,9 @@ class ShellJobTest {
         ShellJobStatus.CANCELLED, ready.finish(ShellJobStatus.CANCELLED, null, NOW).status());
     ShellJob running = ready().start(NOW).requestCancellation(ShellJobCancelReason.MODEL, NOW);
     assertEquals(JobStatus.STOPPING, running.toJobView().status());
+    assertFalse(running.toJobView().stoppable());
+    assertEquals(running.deadlineAt(), running.toJobView().deadlineAt());
+    assertNull(running.toJobView().activity());
     assertEquals(ShellJobStatus.CANCELLED, running.exited(0, false, "{}", NOW).status());
     ShellJob completed = ready().start(NOW).exited(0, false, "{}", NOW);
     assertSame(completed, completed.requestCancellation(ShellJobCancelReason.USER, NOW));

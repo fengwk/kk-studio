@@ -1,9 +1,11 @@
 package fun.fengwk.kkstudio.harness.runtime.compaction;
 
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.job.ShellJob;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -11,11 +13,13 @@ import java.util.Map;
 public final class CompactionJobs {
   private CompactionJobs() {}
 
-  public static CompactionPayload append(CompactionPayload summary, List<ThreadJoin> jobs) {
-    if (jobs.isEmpty()) {
+  public static CompactionPayload append(
+      CompactionPayload summary, List<ThreadJoin> jobs, List<ShellJob> shellJobs) {
+    if (jobs.isEmpty() && shellJobs.isEmpty()) {
       return summary;
     }
-    var inventory =
+    var inventory = new ArrayList<Map<String, String>>();
+    inventory.addAll(
         jobs.stream()
             .map(
                 job ->
@@ -30,7 +34,27 @@ public final class CompactionJobs {
                         job.agent(),
                         "thread_id",
                         job.childThreadId().toString()))
-            .toList();
+            .toList());
+    for (var job : shellJobs) {
+      inventory.add(
+          Map.of(
+              "jobId",
+              job.id().toString(),
+              "title",
+              job.title(),
+              "kind",
+              "SHELL",
+              "command",
+              HarnessJson.STRICT
+                  .readTree(job.request())
+                  .path("command")
+                  .asString()
+                  .lines()
+                  .findFirst()
+                  .orElse(""),
+              "deadlineAt",
+              job.deadlineAt().toString()));
+    }
     return new CompactionPayload(
         summary.summaryText()
             + "\n\nRunning background tasks at compaction commit (results will be delivered automatically):\n"

@@ -52,7 +52,11 @@ final class ThreadSnapshotReader {
     var stops = tx.stops().loadByThread(thread.id());
     var activity = ExecutionActivity.read(tx, thread, driverRegistry);
     var jobs =
-        Stream.concat(activity.jobs().stream(), SubagentJobs.read(tx, thread).stream())
+        Stream.of(
+                activity.jobs().stream(),
+                SubagentJobs.read(tx, thread).stream(),
+                tx.shellJobs().loadUnfinished(thread.id()).stream().map(job -> job.toJobView()))
+            .flatMap(stream -> stream)
             .filter(job -> !job.status().isTerminal())
             .sorted(Comparator.comparing(JobView::startedAt).thenComparing(JobView::jobId))
             .toList();

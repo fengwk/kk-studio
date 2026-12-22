@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.web.runtime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -140,6 +141,12 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
     UUID jobId = onlyJob();
     TurnIdentity identity = TurnControlCommands.identity(runtime, parentId);
     assertEquals(1, transport.launches());
+    var jobView = runtime.getThreadSnapshot(parentId).jobs().getFirst();
+    assertEquals(jobId.toString(), jobView.jobId());
+    assertEquals("SHELL", jobView.kind().name());
+    assertTrue(jobView.stoppable());
+    assertNotNull(jobView.deadlineAt());
+    assertNull(jobView.activity());
     int calls = echoGateway.calls();
     assertEquals("build --all", transport.arguments(jobId).path("command").asString());
     assertFalse(transport.arguments(jobId).has("background"));
