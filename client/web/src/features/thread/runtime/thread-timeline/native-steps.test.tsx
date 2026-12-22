@@ -36,6 +36,8 @@ it.each(['LOCAL_INPUT_UNANSWERED', 'LOCAL_INPUT_HANDLED', 'HISTORY_GAP', 'LOCAL_
   const failure = messages[0]
   if (failure.role !== 'model_attempt_failure') throw Error('Expected failure')
   render(<ModelAttemptFailureMessageBlock message={failure} />)
+  // 本地步骤不是模型请求，不得显示请求次数。
+  expect(screen.queryByText(/请求 #/)).not.toBeInTheDocument()
   expect(screen.getByText('raw English detail', { exact: false })).not.toBeVisible()
   fireEvent.click(screen.getByText('错误码'))
   expect(screen.getByText('raw English detail', { exact: false })).toBeVisible()

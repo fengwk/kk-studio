@@ -165,9 +165,15 @@ function projectTurnBoundary(
       id: `notice-${entry.entryId}-${suffix}`, role: 'entry', kind: 'process_notice',
       subjectEntryId: entry.entryId, createdAt: entry.createdAt, title, text: '',
     })
-    if (native.gapBefore === true) messages.splice(context.stepContentIndex ?? messages.length, 0,
-      notice('gap', translate('ai.runtime.message.historyGapBefore')))
-    if (native.truncated === true) messages.push(notice('truncated', translate('ai.runtime.message.stepTruncated')))
+    if (native.gapBefore === true) {
+      messages.splice(
+        context.stepContentIndex ?? messages.length, 0,
+        notice('gap', translate('ai.runtime.message.historyGapBefore')),
+      )
+    }
+    if (native.truncated === true) {
+      messages.push(notice('truncated', translate('ai.runtime.message.stepTruncated')))
+    }
     messages.push(footer)
     return
   }
@@ -241,10 +247,10 @@ function parseModelAttemptFailure(
     id: entry.entryId,
     subjectEntryId: entry.entryId,
     createdAt: entry.createdAt,
-    attempt: attempt?.attempt ?? 1,
-    sequence: attempt?.sequence ?? '0',
-    text: attempt?.text ?? '',
-    thinking: attempt?.thinking ?? '',
+    attempt: attempt.attempt,
+    sequence: attempt.sequence,
+    text: attempt.text,
+    thinking: attempt.thinking,
     errorCode: getString(error.code),
     errorMessage: getString(error.message) || translate('ai.runtime.message.assistantFailed'),
     failedAt: entry.createdAt,
@@ -291,7 +297,7 @@ function projectAssistantError(
         id: entry.entryId,
         subjectEntryId: entry.entryId,
         createdAt: entry.createdAt,
-        attempt: attempt?.attempt ?? 1,
+        attempt: attempt?.attempt ?? null,
         sequence: attempt?.sequence ?? '0',
         text: attempt?.text ?? '',
         thinking: attempt?.thinking ?? '',
