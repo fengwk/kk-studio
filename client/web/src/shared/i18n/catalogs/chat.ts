@@ -873,10 +873,6 @@ export const chatCatalog = {
     'en-US': 'The system proxy blocks a required direct connection. Add the host to backendNetwork.noProxyHosts.',
     'zh-CN': '系统代理阻止了请求所需的直连。请将目标主机添加到 backendNetwork.noProxyHosts。',
   },
-  'ai.runtime.message.noUsage': {
-    'en-US': 'No usage',
-    'zh-CN': '无用量',
-  },
   'ai.runtime.message.attemptNumber': {
     'en-US': 'Request #{{attempt}}',
     'zh-CN': '请求 #{{attempt}}',
@@ -956,30 +952,6 @@ export const chatCatalog = {
   'ai.runtime.status.noData': {
     'en-US': '—',
     'zh-CN': '—',
-  },
-  'ai.runtime.status.contextText': {
-    'en-US': 'ctx {{used}}/{{total}}',
-    'zh-CN': 'ctx {{used}}/{{total}}',
-  },
-  'ai.runtime.status.contextUsageTitleKnown': {
-    'en-US': 'Context occupancy, latest model call estimate: ~{{used}} / {{total}} tokens',
-    'zh-CN': '上下文占用，最近一次模型调用估算：约 {{used}} / {{total}} tokens',
-  },
-  'ai.runtime.status.contextUsageTitleUnknown': {
-    'en-US': 'Context occupancy: not yet measured, limit {{total}} tokens',
-    'zh-CN': '上下文占用：尚未测量，上限 {{total}} tokens',
-  },
-  'ai.runtime.status.usageTokensDetail': {
-    'en-US': 'Uncached input: {{input}} tokens; output: {{output}} tokens; reasoning: {{reasoning}} tokens',
-    'zh-CN': '未缓存输入：{{input}} tokens；输出：{{output}} tokens；推理：{{reasoning}} tokens',
-  },
-  'ai.runtime.status.usageCacheDetail': {
-    'en-US': 'Cache read: {{cacheRead}} tokens; write: {{cacheWrite}} tokens',
-    'zh-CN': '缓存读取：{{cacheRead}} tokens；缓存写入：{{cacheWrite}} tokens',
-  },
-  'ai.runtime.status.usageCostDetail': {
-    'en-US': 'Estimated cost: {{cost}}; cache hit rate: {{cache}}; generation speed: {{speed}}',
-    'zh-CN': '估算费用：{{cost}}；缓存命中率：{{cache}}；生成速度：{{speed}}',
   },
   'ai.runtime.notification.entry.JOB_RESULTTitle': {
     'en-US': 'Job result',

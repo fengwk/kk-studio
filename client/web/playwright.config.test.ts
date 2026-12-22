@@ -144,7 +144,7 @@ describe('browser test collection coverage and exclusivity', () => {
     for (const spec of specs) {
       expect(spec.tests, `${spec.file}: ${spec.title}`).toHaveLength(1)
     }
-    const layoutFiles = ['custom-message-queue.pw.ts', 'viz.pw.ts', 'ide-views-inventory.pw.ts']
+    const layoutFiles = ['custom-message-queue.pw.ts', 'viz.pw.ts', 'ide-views-inventory.pw.ts', 'footer-context.pw.ts']
     for (const file of allTestFiles) {
       const cases = report.suites.filter((suite) => suite.file === file).flatMap(collectSpecs)
       if (file === 'ide-pane.pw.ts') {

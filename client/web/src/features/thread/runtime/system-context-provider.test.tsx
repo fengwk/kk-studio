@@ -65,3 +65,23 @@ it('renders a delta with no changes quietly, including when no section renderer 
   toggle(document.querySelector('details')!, true)
   expect(read).not.toHaveBeenCalled()
 })
+
+it('formats summary separators, omits zero tool deltas and displays kilobytes', () => {
+  const baseline = message()
+  baseline.systemContext = {
+    sessionId: 'session', baseline: true,
+    sections: [{ name: '1-role', bytes: 2048 }], removedSections: [], addedTools: 2, removedTools: 0,
+  }
+  const client = new QueryClient()
+  const { rerender } = render(<QueryClientProvider client={client}><SystemContextProvider>
+    <SystemContextBlock message={baseline} />
+  </SystemContextProvider></QueryClientProvider>)
+  expect(screen.getByText('上下文 · 首次 · 角色 · 工具 +2')).toBeVisible()
+  toggle(document.querySelector('details')!, true)
+  expect(screen.getByText('角色 · 2.0 KB')).toBeVisible()
+  const delta = { ...baseline, systemContext: { ...baseline.systemContext!, baseline: false, sections: [], removedSections: ['1-role'], addedTools: 0, removedTools: 1 } }
+  rerender(<QueryClientProvider client={client}><SystemContextProvider>
+    <SystemContextBlock message={delta} />
+  </SystemContextProvider></QueryClientProvider>)
+  expect(screen.getByText('上下文 · −角色 · 工具 −1')).toBeVisible()
+})
