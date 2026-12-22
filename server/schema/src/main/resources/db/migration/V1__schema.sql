@@ -1332,7 +1332,7 @@ create table agent (
 );
 
 create unique index uk_agent_owner_name
-    on agent (owner_user_id, name_key) where deleted_at is null;
+    on agent (owner_user_id, environment_id, name_key) nulls not distinct where deleted_at is null;
 create index idx_agent_model_reference
     on agent (default_model_id) where default_model_id is not null;
 

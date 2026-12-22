@@ -1,11 +1,13 @@
 package fun.fengwk.kkstudio.platform.catalog.definition;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.postgresql.Driver;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
@@ -15,8 +17,13 @@ import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchem
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Types;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 /**
  * PostgreSQL checks for owner isolation, active references, archive filtering and safe projection.
@@ -130,6 +137,82 @@ class AgentRepositoryIntegrationTest {
     assertThat(repository.sharedProjections(keys))
         .containsExactly(foreignProjection, childProjection);
     assertThat(repository.sharedProjections(List.of())).isEmpty();
+  }
+
+  @Test
+  void namesAreUniqueWithinEnvironmentAndReleasedOnDeletion() {
+    UUID secondEnvironment = UUID.randomUUID();
+    jdbcClient
+        .sql(
+            "insert into environment(id,owner_user_id,name,config) values(:id,:owner,'second','{}'::jsonb)")
+        .param("id", secondEnvironment)
+        .param("owner", owner)
+        .update();
+    UUID first = insertNamedAgent(owner, "Pi");
+    assertThatThrownBy(() -> insertNamedAgent(owner, "PI"))
+        .isInstanceOf(DuplicateKeyException.class);
+    UUID second = insertNamedAgent(secondEnvironment, "pi");
+    insertNamedAgent(null, "pi");
+    assertThatThrownBy(() -> insertNamedAgent(null, "PI"))
+        .isInstanceOf(DuplicateKeyException.class);
+    assertThatThrownBy(
+            () ->
+                jdbcClient
+                    .sql("update agent set environment_id=:env where id=:id")
+                    .param("env", owner)
+                    .param("id", second)
+                    .update())
+        .isInstanceOf(DuplicateKeyException.class);
+    jdbcClient
+        .sql("update agent set deleted_at=current_timestamp where id=:id")
+        .param("id", first)
+        .update();
+    assertThat(insertNamedAgent(owner, "pi")).isNotNull();
+  }
+
+  @Test
+  void concurrentCreationAdmitsExactlyOneName() throws Exception {
+    CountDownLatch start = new CountDownLatch(1);
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      var attempts = new ArrayList<Future<Boolean>>();
+      for (int i = 0; i < 2; i++) {
+        attempts.add(
+            executor.submit(
+                () -> {
+                  start.await();
+                  try {
+                    insertNamedAgent(owner, "pi");
+                    return true;
+                  } catch (DuplicateKeyException expected) {
+                    return false;
+                  }
+                }));
+      }
+      start.countDown();
+      int successes = 0;
+      for (var attempt : attempts) {
+        if (attempt.get()) {
+          successes++;
+        }
+      }
+      assertThat(successes).isEqualTo(1);
+    }
+  }
+
+  private UUID insertNamedAgent(UUID environment, String name) {
+    UUID id = UUID.randomUUID();
+    jdbcClient
+        .sql(
+            "insert into agent(id,owner_user_id,name,driver,environment_id,default_model_id,config) values(:id,:owner,:name,:driver,:env,:model,cast(:config as jsonb))")
+        .param("id", id)
+        .param("owner", owner)
+        .param("name", name)
+        .param("driver", environment == null ? "builtin" : "local")
+        .param("env", environment, Types.OTHER)
+        .param("model", environment == null ? modelId : null, Types.OTHER)
+        .param("config", environment == null ? "{}" : "{\"runtime\":\"pi\"}")
+        .update();
+    return id;
   }
 
   private void insertUser(UUID id, String username) {
