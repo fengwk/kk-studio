@@ -20,7 +20,7 @@ export function BrowserNotifications() {
     let since = Infinity
     let seen = new Set<string>()
     let queue = Promise.resolve()
-    let executions = new Map<string, string | null>()
+    let executions = new Map<string, HarnessActorThreadDTO>()
     let executionQueue = Promise.resolve()
     let pendingThreads: Promise<HarnessActorThreadDTO[]> | null = null
     const threadsRead = () => {
@@ -39,7 +39,7 @@ export function BrowserNotifications() {
         const threads = await threadsRead()
         if (epoch !== generation) return
         const fresh = baseline ? [] : newExecutionNotifications(executions, threads)
-        executions = new Map(threads.map(thread => [thread.threadId, thread.lastExecution?.endEntryId ?? null]))
+        executions = new Map(threads.map(thread => [thread.threadId, thread]))
         for (const thread of fresh) {
           const last = thread.lastExecution!
           await showBrowserNotification(user.id, `execution:${last.endEntryId}`, thread.name,

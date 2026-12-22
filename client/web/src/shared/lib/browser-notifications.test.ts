@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { HarnessActorThreadDTO, InteractionDTO } from '@/shared/api/generated/contracts'
 import { newExecutionNotifications, newNotificationInteractions, notificationEnabled, notificationSupport, setNotificationEnabled, showBrowserNotification } from './browser-notifications'
 
-const thread = { threadId: 'root', currentActorId: 'me' } as HarnessActorThreadDTO
+const thread = { threadId: 'root', currentActorId: 'me', updatedAt: 0, lastExecution: null } as HarnessActorThreadDTO
 const item = { type: 'APPROVAL', threadId: 'root', rootThreadId: 'root', toolInvocationId: 'tool', createdAt: 20 } as InteractionDTO
 function browser(permission = 'granted') {
   const close = vi.fn()
@@ -71,13 +71,14 @@ describe('notification eligibility', () => {
 })
 
 it('selects new terminal entries, not steps, stops, cancellations, or initial rows', () => {
-  const previous = new Map<string, string | null>([['root', null]])
+  const previous = new Map([['root', thread]])
   const row = (outcome: 'COMPLETED' | 'FAILED' | 'STOPPED' | 'CANCELLED', endEntryId = 'end') => ({ ...thread, lastExecution: { turnId: 'turn', endEntryId, outcome, endedAt: 1 } })
   expect(newExecutionNotifications(previous, [row('COMPLETED'), row('FAILED')])).toHaveLength(2)
   expect(newExecutionNotifications(previous, [row('STOPPED'), row('CANCELLED'), { ...thread, lastExecution: null }])).toEqual([])
   expect(newExecutionNotifications(new Map(), [row('COMPLETED')])).toEqual([])
-  expect(newExecutionNotifications(new Map([['root', 'end']]), [row('COMPLETED')])).toEqual([])
-  expect(newExecutionNotifications(new Map([['root', 'end']]), [row('COMPLETED', 'resumed-end')])).toHaveLength(1)
+  expect(newExecutionNotifications(new Map([['root', { ...thread, updatedAt: 2 }]]), [row('COMPLETED')])).toEqual([])
+  expect(newExecutionNotifications(new Map([['root', row('COMPLETED')]]), [row('COMPLETED')])).toEqual([])
+  expect(newExecutionNotifications(new Map([['root', row('COMPLETED')]]), [row('COMPLETED', 'resumed-end')])).toHaveLength(1)
 })
 it('bounds claims to 200 and tolerates damaged records', async () => {
   const create = browser()

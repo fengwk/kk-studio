@@ -86,7 +86,7 @@ it('renders question status and resets after failed reads', async () => {
 })
 
 it('notifies changed execution ends, suppresses recovery, and shares simultaneous thread reads', async () => {
-  let rows = [{ threadId: 'root', chatSpaceId: 'space', name: 'Title', lastExecution: null as null | { turnId: string; endEntryId: string; outcome: string; endedAt: number } }]
+  let rows = [{ threadId: 'root', chatSpaceId: 'space', name: 'Title', updatedAt: 0, lastExecution: null as null | { turnId: string; endEntryId: string; outcome: string; endedAt: number } }]
   mocks.request.mockImplementation(async () => rows)
   render(<BrowserNotifications />)
   act(() => mocks.executions.onSubscribed())

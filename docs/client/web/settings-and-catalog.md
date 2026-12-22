@@ -24,7 +24,7 @@
 
 跨标签使用同源 Web Locks 串行化 localStorage 中的事件认领，每用户一个键，保存最近 200 个事件 ID；交互使用稳定交互 ID，执行使用 `execution:${endEntryId}`。内容损坏视为空，认领与裁剪均在同一把锁内进行，并复用该 ID 作为 Notification tag。必须先落盘再显示；存储失败时不发送，已认领但未显示的通知不重试。单独使用 localStorage 的先读后写不能排除两个标签同时发送，tag 也不能保证不重复提醒，因此不以它们代替锁。
 
-执行列表仍把 RUNNING、WAITING、EXIT_PENDING 投影为 RUNNING。新增 `lastExecution` 只在 IDLE 时提供当前用户在该线程最近一次关闭执行的 `turnId`、`endEntryId`、`outcome`、`endedAt`，其余状态为 null。首次读取、重连和重新同步仅建立基线；已知线程出现新的 endEntryId，且 outcome 为 COMPLETED 或 FAILED 时通知。STOPPED、CANCELLED 不通知；同一 turnId 续写后产生新的 endEntryId 可以再次通知。失败通知只写“执行失败”，不下发错误原文。
+执行列表仍把 RUNNING、WAITING、EXIT_PENDING 投影为 RUNNING。新增 `lastExecution` 只在 IDLE 时提供当前用户在该线程最近一次关闭执行的 `turnId`、`endEntryId`、`outcome`、`endedAt`，其余状态为 null。首次读取、重连和重新同步仅建立基线；已知线程出现新的 endEntryId、结束时间晚于上次观察到的线程 updatedAt，且 outcome 为 COMPLETED 或 FAILED 时通知（避免其他成员执行结束后重新显露旧的个人结束事实）。STOPPED、CANCELLED 不通知；同一 turnId 续写后产生新的 endEntryId 可以再次通知。失败通知只写“执行失败”，不下发错误原文。
 
 两类资源独立排队读取，共享并发中的执行列表请求，交互读取不会阻塞执行结束通知。交互缺少发起人字段，只能与当前执行列表交叉确认；列表之外、子线程及归属不明的交互均不通知。列表窗口之外或通知重建基线期间的事件允许漏报。
 

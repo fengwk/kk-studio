@@ -17,10 +17,12 @@ export function notificationSupport(): 'unsupported' | NotificationPermission {
 }
 
 /** A known root must acquire a new terminal entry after the baseline. */
-export function newExecutionNotifications(previous: ReadonlyMap<string, string | null>, threads: HarnessActorThreadDTO[]): HarnessActorThreadDTO[] {
+export function newExecutionNotifications(previous: ReadonlyMap<string, HarnessActorThreadDTO>, threads: HarnessActorThreadDTO[]): HarnessActorThreadDTO[] {
   return threads.filter(thread => {
     const last = thread.lastExecution
-    return previous.has(thread.threadId) && last != null && previous.get(thread.threadId) !== last.endEntryId
+    const before = previous.get(thread.threadId)
+    return before != null && last != null && before.lastExecution?.endEntryId !== last.endEntryId
+      && last.endedAt > before.updatedAt
       && (last.outcome === 'COMPLETED' || last.outcome === 'FAILED')
   })
 }
