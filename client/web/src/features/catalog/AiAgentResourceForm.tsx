@@ -36,6 +36,7 @@ import type {
 import { variantOptionsFromModel } from '@/shared/lib/model-variant-options'
 import './catalog-form-layout.css'
 import './capability-picker.css'
+import { AgentPermissionNote } from './AgentPermissionNote'
 
 function toggleValue(items: string[], value: string): string[] {
   return items.includes(value) ? items.filter((item) => item !== value) : [...items, value]
@@ -43,6 +44,7 @@ function toggleValue(items: string[], value: string): string[] {
 
 export function AgentForm({
   draft,
+  parentId,
   mode = 'create',
   models,
   toolCatalog = [],
@@ -53,6 +55,7 @@ export function AgentForm({
   onChange,
 }: {
   draft: AgentDraft
+  parentId?: string
   mode?: 'create' | 'edit'
   models: ModelDTO[]
   toolCatalog?: ToolCatalogEntryDTO[]
@@ -94,7 +97,7 @@ export function AgentForm({
     tools: toolCandidates,
     selectedTools: visibleSelectedTools,
     subagents: subagentCandidates,
-  } = agentCapabilityCandidates({ draft, mode, toolCatalog, agents })
+  } = agentCapabilityCandidates({ draft, mode, toolCatalog, agents, parentId })
   const skillCandidates = useAgentSkillCandidates(environments, isBuiltin ? undefined : draft.environmentId)
   const environmentDirectory = capabilityDirectories?.environments
   const environmentStatus = environmentDirectory?.status ?? 'ready'
@@ -446,6 +449,7 @@ export function AgentForm({
             {runtimeProbeReady && installedRuntimeChoices.length === 0 ? (
               <span className="inline-hint" role="status">{t('ai.catalog.form.noInstalledRuntimes')}</span>
             ) : null}
+            <AgentPermissionNote args={draft.launchArgs} probed={runtimeProbe.runtimes.find(item => item.runtime === draft.runtime)?.permissionMode} />
             {fieldErrors.runtime ? <FieldError id={runtimeErrorId}>{fieldErrors.runtime}</FieldError> : null}
           </div>
           <div className="form-group">
@@ -476,6 +480,7 @@ export function AgentForm({
           {skillsField}
         </CatalogEditorSection>
       )}
+
       <ConfirmActionModal modal={confirmation} pending={false} onClose={() => setConfirmation(null)} />
     </>
   )

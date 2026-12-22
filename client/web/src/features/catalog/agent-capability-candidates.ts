@@ -8,6 +8,8 @@ export interface CapabilityOption {
   name: string
   description: string | null
   offline?: boolean
+  groupReady?: boolean | null
+  issue?: string
   group?: string
   /** 已配置但不在当前候选中（仍展示，可取消勾选）。 */
   missing?: boolean

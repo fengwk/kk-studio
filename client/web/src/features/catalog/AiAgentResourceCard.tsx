@@ -7,6 +7,9 @@ import { ResourceCardLayout, type ResourceCardRow } from '@/features/catalog/AiR
 import { formatModelLabel } from '@/features/catalog/model-labels'
 import { translate, useI18n } from '@/shared/i18n'
 import type { AgentDTO, EnvironmentDTO, ModelDTO } from '@/shared/api/generated/contracts'
+import { AgentPermissionNote } from './AgentPermissionNote'
+import { agentPermissionMode } from './agent-permissions'
+import { useLocalRuntimeProbe } from './useLocalRuntimeProbe'
 
 function formatEffectiveModel(model: ModelDTO | undefined, modelId: string, variant: string | null): string {
   if (!modelId) return translate('ai.catalog.card.modelUnconfigured')
@@ -42,6 +45,8 @@ export function AgentResourceCard({
   const model = models.find((item) => item.id === agent.defaultModelId)
   const environmentId = agent.driver === 'local' ? agent.environmentId ?? null : null
   const environment = environmentId ? environments.find((item) => item.id === environmentId) : undefined
+  const probe = useLocalRuntimeProbe(environmentId ?? '', agent.driver === 'local' && (environment?.ready ?? agent.environmentReady) === true)
+  const permission = probe.runtimes.find(item => item.runtime === agent.runtime)?.permissionMode
   const label = formatAgentLabel(agent.name, environment?.name)
   const rows: ResourceCardRow[] = [
     [t('ai.catalog.form.agentDriver'), agent.driver],
@@ -50,6 +55,7 @@ export function AgentResourceCard({
       : formatEffectiveModel(model, agent.defaultModelId ?? '', agent.variant ?? null)],
     [t('ai.catalog.card.sharedSpaces'), String(agent.sharedSpaceCount)],
   ]
+  if (agent.driver === 'local' && agentPermissionMode(agent.launchArgs, permission)) rows.push([t('ai.catalog.permission.label'), <AgentPermissionNote args={agent.launchArgs} probed={permission} />])
   if (agent.runtime) rows.push([t('ai.catalog.form.agentRuntime'), agent.runtime])
   if (agent.driver === 'local' && agent.lastModel) rows.push([t('ai.catalog.card.lastModel'), agent.lastModel])
   if (agent.tools.length) rows.push({ label: t('ai.catalog.form.agentTools'), tags: agent.tools, limit: 2 })

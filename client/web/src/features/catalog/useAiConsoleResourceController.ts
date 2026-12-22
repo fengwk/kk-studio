@@ -106,7 +106,7 @@ export function useAiConsoleResourceController(
       return
     }
     const effectiveDrafts = { providerDraft: drafts.providerDraft, modelDraft, modelGroupDraft: drafts.modelGroupDraft, agentDraft }
-    const validation = validateResourceDraft(resourceModal, effectiveDrafts)
+    const validation = validateResourceDraft(resourceModal, effectiveDrafts, agents)
     if (!validation.ok) {
       errors.setFormError(validation.message)
       errors.setFieldErrors(validation.fields)
