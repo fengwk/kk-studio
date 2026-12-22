@@ -6,6 +6,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.Optional;
@@ -15,7 +16,8 @@ import java.util.UUID;
 public final class ActiveExecutionQuery {
   private ActiveExecutionQuery() {}
 
-  public static Optional<ActiveExecution> find(HarnessStore.Transaction tx, UUID executionId) {
+  public static Optional<ActiveExecution> find(
+      HarnessStore.Transaction tx, UUID executionId, DriverRegistry drivers) {
     var source = tx.exits().find(executionId).orElse(null);
     if (!live(source)) {
       return Optional.empty();
@@ -36,6 +38,27 @@ public final class ActiveExecutionQuery {
         || root.executionControl().isStopped()) {
       return Optional.empty();
     }
+    if (local) {
+      var state = tx.entries().loadCurrent(thread.headEntryId());
+      var driver = drivers.of(state.baseSettings());
+      return driver
+          .liveExecution(DriverCommits.storageOf(tx, driver.id()), thread)
+          .filter(execution -> execution.executionId().equals(executionId))
+          .flatMap(execution -> tx.entries().find(execution.turnStartEntryId()))
+          .filter(
+              entry ->
+                  entry.payload() instanceof TurnStartPayload start
+                      && start.ownerThreadId().equals(thread.id())
+                      && start.identity() != null)
+          .map(
+              entry ->
+                  new ActiveExecution(
+                      ((TurnStartPayload) entry.payload()).identity(),
+                      thread.sessionId(),
+                      root.id(),
+                      source.environmentId()));
+    }
+    // REMOTE + TOOL is a foreground shell; background jobs have their own source kind.
     return tx.entries()
         .loadCurrent(thread.headEntryId())
         .openTurnStart()

@@ -184,9 +184,23 @@ public final class HarnessRuntime {
     return store.readSnapshot(tx -> TurnAdmission.acceptedAppendAuthorization(tx, append));
   }
 
+  /** 整棵执行树无活动义务，且没有尚待归约的控制命令，才允许定时输入。 */
+  public boolean isTreeConverged(UUID rootThreadId) {
+    return store.transaction(
+        tx -> {
+          var target =
+              tx.threads().find(rootThreadId).orElseThrow(() -> DomainException.notFound("thread"));
+          return tx.threads().listByRoot(target.rootThreadId()).stream()
+              .allMatch(
+                  thread ->
+                      ExecutionActivity.read(tx, thread, driverRegistry).converged()
+                          && tx.commands().listQueued(thread.id()).isEmpty());
+        });
+  }
+
   /** Resolves one registered live host command source before product authorization. */
   public Optional<ActiveExecution> findActiveExecution(UUID executionId) {
-    return store.readSnapshot(tx -> ActiveExecutionQuery.find(tx, executionId));
+    return store.readSnapshot(tx -> ActiveExecutionQuery.find(tx, executionId, driverRegistry));
   }
 
   /**

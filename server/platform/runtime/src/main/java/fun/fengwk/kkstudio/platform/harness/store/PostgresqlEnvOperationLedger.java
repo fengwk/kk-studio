@@ -112,7 +112,7 @@ public final class PostgresqlEnvOperationLedger {
             return false;
           }
           ExecutionExitLedger.lockAncestorChain(tx, source.threadId());
-          if (ActiveExecutionQuery.find(tx, intent.source())
+          if (ActiveExecutionQuery.find(tx, intent.source(), drivers.get())
               .filter(active -> active.turn().turnId().equals(intent.turn()))
               .isEmpty()) {
             return false;
@@ -216,7 +216,7 @@ public final class PostgresqlEnvOperationLedger {
               || !registered.equals(operation)
               || operation.key().getKind() != Kind.COPY
               || !operation.host().equals(operation.sourceEnvironment())
-              || ActiveExecutionQuery.find(tx, source)
+              || ActiveExecutionQuery.find(tx, source, drivers.get())
                   .filter(
                       active ->
                           active.turn().turnId().toString().equals(operation.key().getTurnId())
@@ -290,7 +290,7 @@ public final class PostgresqlEnvOperationLedger {
             var source = UUID.fromString(key.getSourceExecutionId());
             var turn = UUID.fromString(key.getTurnId());
             if (!now.isBefore(fact.registeredAt().plus(deadline))
-                || ActiveExecutionQuery.find(tx, source)
+                || ActiveExecutionQuery.find(tx, source, drivers.get())
                     .filter(active -> active.turn().turnId().equals(turn))
                     .isEmpty()) {
               query.addSettleOperationIds(key.getOperationId());
