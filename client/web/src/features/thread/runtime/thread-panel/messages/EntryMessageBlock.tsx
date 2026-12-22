@@ -1,3 +1,4 @@
+import { SystemContextBlock } from './SystemContextBlock'
 import { CircleDot, FileWarning } from 'lucide-react'
 import { CompactionEntryBlock } from '@/features/thread/runtime/thread-panel/messages/CompactionEntryBlock'
 import { NotificationEntryBlock } from '@/features/thread/runtime/thread-panel/messages/NotificationEntryBlock'
@@ -9,6 +10,7 @@ import type { EntryEventDialogueMessage } from '@/features/thread/runtime/thread
  * 而不是 Harness DTO、controller 或 query state。
  */
 export function EntryMessageBlock({ message }: { message: EntryEventDialogueMessage }) {
+  if (message.kind === 'system') return <SystemContextBlock message={message} />
   if (message.kind === 'compaction_separator') {
     // 保留段分隔线：说明以上历史已被摘要，不伪装成回合或对话消息。
     return (

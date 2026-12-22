@@ -79,7 +79,18 @@ export function projectDurableEntry(
     messages.push(projectForkEntry(entry, payload))
     return
   }
-  if (entryType === 'SYSTEM' || entryType === 'NATIVE_COMPACTION') {
+  if (entryType === 'SYSTEM') {
+    messages.push({ id: `system-${entry.entryId}`, role: 'entry', kind: 'system', title: '', text: '', subjectEntryId: entry.entryId, createdAt: entry.createdAt,
+      systemContext: { sessionId: entry.sessionId, baseline: payload.baseline === true,
+        sections: getRecordList(payload.sections).filter(section => typeof section.name === 'string' && typeof section.bytes === 'number').map(section => ({ name: String(section.name), bytes: Number(section.bytes) })),
+        removedSections: Array.isArray(payload.removedSections) ? payload.removedSections.filter((name): name is string => typeof name === 'string') : [],
+        addedTools: Array.isArray(payload.addedTools) ? payload.addedTools.length : 0,
+        removedTools: Array.isArray(payload.removedTools) ? payload.removedTools.length : 0,
+      },
+    })
+    return
+  }
+  if (entryType === 'NATIVE_COMPACTION') {
     // 原生压缩只在 Event 审计视图展示，不改写当前对话 transcript。
     return
   }

@@ -1,3 +1,4 @@
+import { SystemContextProvider } from '../runtime/system-context-provider'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation } from 'react-router'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
@@ -51,7 +52,7 @@ import './thread-chat-space.css'
 type Props = PaneRendererProps<{ kind: 'thread'; threadId: string }>
 
 export function ThreadPaneRenderer(props: Props) {
-  return <LoadedPane key={`${props.space.id}:${props.target.threadId}`} {...props} />
+  return <SystemContextProvider><LoadedPane key={`${props.space.id}:${props.target.threadId}`} {...props} /></SystemContextProvider>
 }
 
 function LoadedPane(props: Props) {

@@ -16,6 +16,7 @@ export type ToolAttachmentType = 'image' | 'audio' | 'video' | 'file'
 type MetaMessageKind = 'turn_usage'
 /** Durable Entry 的非对话审计事件；未知值也必须留在时间线中。 */
 type EntryEventKind =
+  | 'system'
   | 'root'
   | 'settings_change'
   | 'invalid_settings'
@@ -262,6 +263,7 @@ interface EntryEventBase extends BaseDialogueMessage {
 
 /** 只陈述自身事实的审计 Entry（会话起点、设置变更、未知/不支持内容等）。 */
 export interface EntryAuditMessage extends EntryEventBase {
+  systemContext?: { sessionId: string; baseline: boolean; sections: { name: string; bytes: number }[]; removedSections: string[]; addedTools: number; removedTools: number }
 
   kind: Exclude<EntryEventKind, 'notification' | 'fork' | 'compaction'>
 }

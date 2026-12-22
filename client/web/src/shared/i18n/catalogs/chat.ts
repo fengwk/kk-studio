@@ -2,6 +2,18 @@ import type { LocaleCatalog } from '@/shared/i18n/types'
 
 /** 对话空间：Thread 运行时、编辑区、历史分支、人工交互与首次配置引导。 */
 export const chatCatalog = {
+  'ai.context.baseline': { 'en-US': 'Initial', 'zh-CN': '首次' },
+  'ai.context.tools': { 'en-US': 'Tools', 'zh-CN': '工具' },
+  'ai.context.role': { 'en-US': 'Role', 'zh-CN': '角色' },
+  'ai.context.collaboration': { 'en-US': 'Collaboration', 'zh-CN': '协作' },
+  'ai.context.cli': { 'en-US': 'kk-cli', 'zh-CN': 'kk-cli' },
+  'ai.context.skills': { 'en-US': 'Skills', 'zh-CN': '技能' },
+  'ai.context.subagents': { 'en-US': 'Subagents', 'zh-CN': '子 Agent' },
+  'ai.context.host': { 'en-US': 'Host rules', 'zh-CN': '宿主规则' },
+  'ai.context.platform': { 'en-US': 'Platform', 'zh-CN': '平台' },
+  'ai.context.loading': { 'en-US': 'Loading…', 'zh-CN': '加载中…' },
+  'ai.context.forbidden': { 'en-US': 'Not authorized', 'zh-CN': '无权查看' },
+  'ai.context.failed': { 'en-US': 'Unable to load context', 'zh-CN': '上下文加载失败' },
   'ai.footer.cache': { 'en-US': 'Cache', 'zh-CN': '缓存' },
   'ai.footer.context': { 'en-US': 'Context', 'zh-CN': '上下文' },
   'ai.footer.input': { 'en-US': 'Input tokens', 'zh-CN': '输入 token' },
