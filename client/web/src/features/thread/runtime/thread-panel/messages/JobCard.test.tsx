@@ -1,3 +1,4 @@
+import { JobClock } from './JobClock'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { JobCardView } from '../../thread-timeline/job-views'
@@ -54,7 +55,7 @@ describe('JobCard', () => {
     vi.setSystemTime(5000)
     let renders = 0
     function Parent() { renders++; return <JobCard job={job} call={call} identity="entry:0" /> }
-    const { container } = render(<Parent />)
+    const { container } = render(<JobClock active><Parent /></JobClock>)
     const before = container.textContent
     act(() => vi.advanceTimersByTime(2000))
     expect(renders).toBe(1)

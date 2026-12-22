@@ -1,3 +1,4 @@
+import { LiveJobs } from './messages/LiveJobs'
 import { JobViewsProvider } from './messages/JobViewsProvider'
 import type { JobRuntime } from './messages/JobViewsContext'
 import { type ReactNode, type Ref, type RefObject } from 'react'
@@ -155,6 +156,7 @@ export function ThreadPanel({ transcript, mainView, controls, activity, slots, h
           queuedMessages={transcript.queuedMessages}
           queuedCustomMessages={transcript.queuedCustomMessages}
         >
+          <LiveJobs />
           {activity.widgets}
         </ThreadWidgetStack> : null}
         {mainView?.debug == null && activity.actionError ? (
