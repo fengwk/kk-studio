@@ -16,7 +16,6 @@ import fun.fengwk.kkstudio.harness.api.execution.UnconfirmedExecution;
 import fun.fengwk.kkstudio.harness.api.generation.FailureProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
-import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
@@ -169,7 +168,6 @@ public final class HarnessRuntimeResponseMapper {
     dto.setParentEntryId(entry.parentEntryId() == null ? null : entry.parentEntryId().toString());
     dto.setEntryType(entry.payload().type());
     dto.setPayload(VisibleHistory.publicPayload(entry.payload()));
-    if (entry.payload() instanceof MessagePayload message) {}
     dto.setCreatedAt(entry.createdAt());
     dto.setUsageCost(usageCost);
     return dto;
