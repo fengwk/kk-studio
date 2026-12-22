@@ -587,7 +587,7 @@ class PostgresqlHarnessSchemaTest {
     // Stop 幂等键索引必须按 stop_request_id 聚合并只覆盖非 null 行。
     assertTrue(stopRequest.contains("(thread_id, stop_request_id, sequence)"));
     assertTrue(stopRequest.contains("WHERE (stop_request_id IS NOT NULL)"));
-    // Join 等待匹配索引（新模型按 terminal_entry_id 判定 matched；已 supersede 的 join 不参与）
+    // Join 未冻结结果查询使用 terminal_entry_id IS NULL 部分索引
     assertTrue(childPending.contains("(child_thread_id)"));
     assertTrue(childPending.contains("WHERE (terminal_entry_id IS NULL)"));
     assertTrue(parentPending.contains("(parent_thread_id)"));
