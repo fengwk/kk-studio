@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { control } from './controls.mjs';
+import { Steps } from './steps.mjs';
+import { Jobs } from './jobs.mjs';
+function setup(session, waiting = true) {
+  const frames = [];
+  const emit = (type, fields) => frames.push({ type, ...fields });
+  const jobs = new Jobs(emit, { stoppable: Boolean(session.stopTask) });
+  const steps = new Steps(emit, 'claude');
+  const convergence = { waiting, check() {} };
+  const ctx = { session, jobs, steps, convergence, finish: outcome => emit('ended', { outcome }), stopJobs: async status => {
+    for (const job of jobs.live) { if (session.stopTask) await session.stopTask(job.jobId); jobs.update(job.jobId, { status }, false); }
+  } };
+  return { ...ctx, frames };
+}
+test('idle steer uses deliver and input appears before the next step', async () => {
+  const calls = [];
+  const ctx = setup({ deliver: async (...args) => { calls.push(args); return { landed: 'prompted', result: { kind: 'accepted' } }; } });
+  assert.equal((await control({ type: 'steer', requestId: 'r', input: 'hello' }, ctx)).kind, 'accepted');
+  ctx.steps.text('text', 'reply'); ctx.steps.close(false);
+  assert.deepEqual(calls, [['hello', { when: 'now', inputId: 'r' }]]);
+  assert.equal(ctx.frames[0].type, 'input');
+  assert.equal(ctx.frames[0].requestId, 'r');
+});
+test('waiting abort stops native tasks individually before ending and never calls native abort', async () => {
+  const calls = [];
+  const ctx = setup({ stopTask: async id => { calls.push(id); return { kind: 'accepted' }; }, abort: async () => assert.fail('idle abort') });
+  ctx.jobs.update('a', {}); ctx.jobs.update('b', {});
+  assert.equal((await control({ type: 'abort' }, ctx)).kind, 'accepted');
+  assert.deepEqual(calls, ['a', 'b']);
+  assert.equal(ctx.frames.at(-1).outcome.kind, 'aborted');
+  assert.equal(ctx.jobs.live.length, 0);
+});
+test('unsupported single-job stop and unknown control receipts remain explicit', async () => {
+  const ctx = setup({ answerQuestion: async () => { throw new Error('lost receipt'); } });
+  assert.equal((await control({ type: 'stop_job', jobId: 'a' }, ctx)).code, 'unsupported');
+  assert.equal((await control({ type: 'answer', requestId: 'a', answer: {} }, ctx)).kind, 'unknown');
+  assert.equal((await control({ type: 'steer', input: 'x' }, ctx)).code, 'unsupported');
+});

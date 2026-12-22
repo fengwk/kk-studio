@@ -6,11 +6,14 @@ export class Steps {
     this.number = 0;
     this.meta = {};
     this.calls = new Map();
+    this.inputs = new Map();
   }
   open(messageId) {
     if (this.current && (this.nativeEnd || (messageId && this.messageId && messageId !== this.messageId) ||
       (this.calls.size && [...this.calls.values()].every(c => c.state === 'ended')))) this.close(true);
     if (!this.current) {
+      for (const requestId of this.inputs.values()) this.emit('input', { requestId });
+      this.inputs.clear();
       this.current = true;
       this.number++;
       this.bytes = 0;
