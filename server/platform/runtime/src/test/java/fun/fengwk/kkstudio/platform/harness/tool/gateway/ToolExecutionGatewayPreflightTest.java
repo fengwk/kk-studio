@@ -140,6 +140,7 @@ class ToolExecutionGatewayPreflightTest {
                         new ContributorBinding("test", "missing"),
                         EnvironmentSupport.NONE,
                         null,
+                        null,
                         null)),
                 SCOPE));
     assertEquals(ToolErrorClassifier.TOOL_NOT_FOUND_KIND, unknownDeny.error().kind());
@@ -161,6 +162,7 @@ class ToolExecutionGatewayPreflightTest {
                         hostDefinition(mismatched),
                         new ContributorBinding("test", "host-tool"),
                         EnvironmentSupport.NONE,
+                        null,
                         null,
                         null)),
                 SCOPE));
@@ -190,6 +192,7 @@ class ToolExecutionGatewayPreflightTest {
                 hostDefinition(PREFLIGHT_DESCRIPTOR),
                 new ContributorBinding("test", "host-tool"),
                 EnvironmentSupport.NONE,
+                null,
                 null,
                 null));
     ToolExecutionGateway gateway =
@@ -278,7 +281,8 @@ class ToolExecutionGatewayPreflightTest {
                 new ContributorBinding(edit.id().contributorId().value(), edit.id().localName()),
                 EnvironmentSupport.REQUIRED,
                 environmentId,
-                "test-env"));
+                "test-env",
+                (environmentId) == null ? null : "/workspace"));
     ToolGatewayTestSupport.FakeTransport transport = new ToolGatewayTestSupport.FakeTransport();
     transport.action = ToolGatewayTestSupport.FakeTransport.InvokeAction.SYNC_COMPLETE;
     transport.syncResult =
@@ -329,7 +333,8 @@ class ToolExecutionGatewayPreflightTest {
                 new ContributorBinding(write.id().contributorId().value(), write.id().localName()),
                 EnvironmentSupport.REQUIRED,
                 environmentId,
-                "test-env"));
+                "test-env",
+                (environmentId) == null ? null : "/workspace"));
     ToolGatewayTestSupport.FakeTransport transport = new ToolGatewayTestSupport.FakeTransport();
     transport.action = ToolGatewayTestSupport.FakeTransport.InvokeAction.SYNC_COMPLETE;
     transport.syncResult =
@@ -377,7 +382,8 @@ class ToolExecutionGatewayPreflightTest {
                 new ContributorBinding(write.id().contributorId().value(), write.id().localName()),
                 EnvironmentSupport.REQUIRED,
                 environmentId,
-                "test-env"));
+                "test-env",
+                (environmentId) == null ? null : "/workspace"));
     String sha = "a".repeat(64);
     ToolGatewayTestSupport.FakeTransport transport = new ToolGatewayTestSupport.FakeTransport();
     transport.action = ToolGatewayTestSupport.FakeTransport.InvokeAction.SYNC_COMPLETE;
@@ -457,7 +463,8 @@ class ToolExecutionGatewayPreflightTest {
                 contributor,
                 EnvironmentSupport.ROUTED,
                 environmentId,
-                "test-env"));
+                "test-env",
+                (environmentId) == null ? null : "/workspace"));
     return gateway.preflight(request, SCOPE);
   }
 
@@ -483,6 +490,7 @@ class ToolExecutionGatewayPreflightTest {
                 hostDefinition(PREFLIGHT_DESCRIPTOR),
                 new ContributorBinding("test", "host-tool"),
                 EnvironmentSupport.NONE,
+                null,
                 null,
                 null));
     return gateway.preflight(request, SCOPE);

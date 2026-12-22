@@ -105,6 +105,11 @@ describe('ai-resource-editor-open-plans', () => {
     expect(plan.modal).toMatchObject({ mode: 'edit', resourceKind: 'MODEL', name: 'MiniMax', expectedVersion: '1' })
   })
 
+  it('prefills the driver and environment when creating inside a group', () => {
+    expect(createAgentEditorPlan('archlinux').agentDraft).toMatchObject({ driver: 'local', environmentId: 'archlinux' })
+    expect(createAgentEditorPlan().agentDraft).toMatchObject({ driver: 'builtin', environmentId: '' })
+  })
+
   it('leaves the new agent plan unbound to a model', () => {
     const plan = createAgentEditorPlan()
     expect(plan.kind).toBe('agent')
@@ -114,7 +119,7 @@ describe('ai-resource-editor-open-plans', () => {
 
   it('builds edit plan when the agent exists', () => {
     const agents = [agent('a1', 'MiniMax')]
-    const plan = editAgentEditorPlan(agents, 'a1')
+    const plan = editAgentEditorPlan(agents, agents[0].id)
     expect(plan).not.toBeNull()
     if (!plan) return
     expect(plan.kind).toBe('agent')
@@ -123,7 +128,7 @@ describe('ai-resource-editor-open-plans', () => {
 
   it('keeps an Agent edit plan identity when its Model is deleted or off-page', () => {
     const agents = [agent('a1', 'Deleted-Model')]
-    const plan = editAgentEditorPlan(agents, 'a1')
+    const plan = editAgentEditorPlan(agents, agents[0].id)
 
     expect(plan).not.toBeNull()
     if (!plan) return

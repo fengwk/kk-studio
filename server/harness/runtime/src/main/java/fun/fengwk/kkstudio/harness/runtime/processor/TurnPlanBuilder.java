@@ -285,7 +285,8 @@ final class TurnPlanBuilder {
                       value.notificationId(),
                       value.kind(),
                       value.sourceThreadId(),
-                      value.message())));
+                      value.message(),
+                      value.job())));
           case SetExecutionCommandPayload ignored -> {}
         }
       }

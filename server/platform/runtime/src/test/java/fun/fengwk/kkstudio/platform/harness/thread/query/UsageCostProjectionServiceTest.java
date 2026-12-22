@@ -34,6 +34,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
+import fun.fengwk.kkstudio.harness.api.session.NativeStepMetadata;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
@@ -175,6 +176,7 @@ class UsageCostProjectionServiceTest {
                     new ModelUsage(1_000_000, 0, 0, 0, Map.of(), 0L, 1_000_000L))));
 
     assertEquals("1", costs.get(ASSISTANT_A_ID).getAmount());
+    assertFalse(costs.get(ASSISTANT_A_ID).isEstimated());
     verify(modelRepository).getById(OWNER_ID, modelId("member-a"));
     verifyNoMoreInteractions(modelRepository);
   }
@@ -205,6 +207,7 @@ class UsageCostProjectionServiceTest {
                     new ModelUsage(1_000_000, 0, 0, 0, Map.of(), 0L, 1_000_000L))));
 
     assertEquals("1", costs.get(ASSISTANT_A_ID).getAmount());
+    assertFalse(costs.get(ASSISTANT_A_ID).isEstimated());
     assertNull(costs.get(ASSISTANT_B_ID));
     assertEquals(1, costs.size());
   }
@@ -242,6 +245,7 @@ class UsageCostProjectionServiceTest {
                     new ModelUsage(1_000_000, 0, 0, 0, Map.of(), 0L, 1_000_000L))));
 
     assertEquals("1", costs.get(ASSISTANT_A_ID).getAmount());
+    assertFalse(costs.get(ASSISTANT_A_ID).isEstimated());
     assertNull(costs.get(ASSISTANT_B_ID));
     assertEquals(1, costs.size());
   }
@@ -269,6 +273,7 @@ class UsageCostProjectionServiceTest {
                     new ModelUsage(1_000_000, 0, 0, 0, Map.of(), 0L, 1_000_000L))));
 
     assertEquals("1", costs.get(ASSISTANT_A_ID).getAmount());
+    assertFalse(costs.get(ASSISTANT_A_ID).isEstimated());
     verify(modelRepository).getById(OWNER_ID, modelId("model-b"));
     verifyNoMoreInteractions(modelRepository);
   }
@@ -296,6 +301,7 @@ class UsageCostProjectionServiceTest {
                 compactionResult(ASSISTANT_B_ID, ASSISTANT_A_ID, MODEL_B, null)));
 
     assertEquals("1", costs.get(ASSISTANT_A_ID).getAmount());
+    assertFalse(costs.get(ASSISTANT_A_ID).isEstimated());
     assertNull(costs.get(ASSISTANT_B_ID));
     assertEquals(1, costs.size());
     verify(modelRepository).getById(OWNER_ID, modelId("model-b"));
@@ -411,6 +417,7 @@ class UsageCostProjectionServiceTest {
                     new ModelUsage(2_000_000, 0, 0, 0, Map.of(), 0L, 2_000_000L))));
 
     assertEquals("1", costs.get(ASSISTANT_A_ID).getAmount());
+    assertFalse(costs.get(ASSISTANT_A_ID).isEstimated());
     assertEquals("2", costs.get(ASSISTANT_B_ID).getAmount());
     verify(modelRepository, times(1)).getById(OWNER_ID, modelId("model-a"));
     verifyNoMoreInteractions(modelRepository);
@@ -498,6 +505,50 @@ class UsageCostProjectionServiceTest {
     EntryCurrentState state =
         new EntryCurrentState(assistant, assistant, localTurn, null, LOCAL_SETTINGS);
     assertTrue(service.project(new EntrySlice(USER_A_ID, List.of(assistant)), state).isEmpty());
+    Entry nativeResult =
+        new Entry(
+            ASSISTANT_A_ID,
+            SESSION_ID,
+            USER_A_ID,
+            new MessagePayload(
+                new AgentMessage(
+                    AgentMessageRole.ASSISTANT, List.of(new TextMessageContent("native"))),
+                new AssistantMessageMetadata(
+                    GenerationStopReason.COMPLETE,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    new NativeStepMetadata(
+                        "pi", null, null, null, null, new BigDecimal("0.0123456789"), "USD")),
+                null),
+            NOW);
+    var nativeCost = service.project(List.of(localTurn, user, nativeResult)).get(ASSISTANT_A_ID);
+    assertEquals("0.0123456789", nativeCost.getAmount());
+    assertEquals("USD", nativeCost.getCurrency());
+    assertTrue(nativeCost.isEstimated());
+    Entry unknownCost =
+        new Entry(
+            ASSISTANT_B_ID,
+            SESSION_ID,
+            USER_A_ID,
+            new MessagePayload(
+                new AgentMessage(
+                    AgentMessageRole.ASSISTANT, List.of(new TextMessageContent("unknown"))),
+                new AssistantMessageMetadata(
+                    GenerationStopReason.COMPLETE,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    new NativeStepMetadata("pi", null, null, null, null, null, null)),
+                null),
+            NOW);
+    assertTrue(service.project(List.of(localTurn, user, unknownCost)).isEmpty());
     verifyNoInteractions(modelRepository);
   }
 
@@ -649,7 +700,7 @@ class UsageCostProjectionServiceTest {
         new MessagePayload(
             new AgentMessage(AgentMessageRole.ASSISTANT, List.of(new TextMessageContent("hi"))),
             new AssistantMessageMetadata(
-                GenerationStopReason.COMPLETE, usage, null, MODEL_A, NOW, null, null),
+                GenerationStopReason.COMPLETE, usage, null, MODEL_A, NOW, null, null, null),
             null),
         NOW);
   }

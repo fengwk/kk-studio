@@ -64,10 +64,9 @@ import {
   ENTRY_TYPE_VALUES,
   EXECUTION_EXIT_KIND_VALUES,
   GENERATION_STATUS_VALUES,
-  HARNESS_AGENT_MESSAGE_CONTENT_TYPE_VALUES,
-  LOCAL_HISTORY_SUMMARY_PRESENCE_VALUES,
-  LOCAL_HISTORY_SUMMARY_STATUS_VALUES,
-  LOCAL_HISTORY_SUMMARY_TOOL_VALUES,
+  JOB_KIND_VALUES,
+  JOB_STATUS_VALUES,
+  TOOL_RESULT_STATUS_VALUES,
   THREAD_COMMAND_STATE_VALUES,
   THREAD_COMMAND_TYPE_VALUES,
   THREAD_EXECUTION_CONTROL_VALUES,
@@ -682,7 +681,7 @@ export function isThreadSnapshot(value: unknown, threadId: string): value is Har
   if (!isRecord(value) || !hasExactFields(value, [
     'version', 'thread', 'baseEntryId', 'entries', 'queuedCommands',
     'activeAssistantOutput', 'generationFailures', 'toolInvocations', 'stopReceipts',
-    'unconfirmedExecutions',
+    'unconfirmedExecutions', 'jobs',
     ...['activeTurnId', 'currentActorId', 'localRuntimeCapabilities'].filter((field) => Object.hasOwn(value, field)),
   ])) {
     return false
@@ -694,6 +693,7 @@ export function isThreadSnapshot(value: unknown, threadId: string): value is Har
     && (snapshot.currentActorId == null || isCanonicalUuid(snapshot.currentActorId))
     && (snapshot.localRuntimeCapabilities == null || isLocalRuntimeCapabilities(snapshot.localRuntimeCapabilities))
     && (snapshot.baseEntryId === null || isCanonicalUuid(snapshot.baseEntryId))
+    && Array.isArray(snapshot.jobs) && snapshot.jobs.every(isJob)
     && Array.isArray(snapshot.entries)
     && snapshot.entries.every(isThreadSnapshotEntry)
     && Array.isArray(snapshot.queuedCommands)
@@ -757,9 +757,6 @@ function isThreadSnapshotEntry(value: unknown): boolean {
     return false
   }
   const fields = ['entryId', 'sessionId', 'parentEntryId', 'entryType', 'payload', 'createdAt', 'usageCost']
-  if (Object.hasOwn(value, 'localHistory')) {
-    fields.push('localHistory')
-  }
   return hasExactFields(value, fields)
     && isCanonicalUuid(value.entryId)
     && isCanonicalUuid(value.sessionId)
@@ -767,41 +764,11 @@ function isThreadSnapshotEntry(value: unknown): boolean {
     && ENTRY_TYPE_VALUES.includes(value.entryType as (typeof ENTRY_TYPE_VALUES)[number])
     && finiteNumber(value.createdAt)
     && (value.usageCost === null
-      || (hasExactFields(value.usageCost, ['currency', 'amount'])
+      || (hasExactFields(value.usageCost, ['currency', 'amount', 'estimated'])
         && isRecord(value.usageCost)
         && typeof value.usageCost.currency === 'string'
-        && typeof value.usageCost.amount === 'string'))
-    && (!Object.hasOwn(value, 'localHistory') || value.localHistory === null || isLocalHistorySummary(value.localHistory))
-}
-
-function isLocalHistorySummary(value: unknown): boolean {
-  if (!isRecord(value) || !hasExactFields(value, ['sharedContextInjected', 'nativeToolCallCount', 'nativeTools'])
-    || typeof value.sharedContextInjected !== 'boolean'
-    || !Number.isSafeInteger(value.nativeToolCallCount)
-    || Number(value.nativeToolCallCount) < 0
-    || Number(value.nativeToolCallCount) > 2147483647
-    || !Array.isArray(value.nativeTools) || value.nativeTools.length > 16) {
-    return false
-  }
-  if (value.sharedContextInjected) {
-    if (value.nativeToolCallCount !== 0 || value.nativeTools.length !== 0) {
-      return false
-    }
-  } else if (Number(value.nativeToolCallCount) <= 0
-    || value.nativeTools.length !== Math.min(Number(value.nativeToolCallCount), 16)) {
-    return false
-  }
-  return value.nativeTools.every((tool: unknown) => isRecord(tool)
-    && hasExactFields(tool, ['toolName', 'inputSummary', 'outputSummary', 'status', 'exitCode', 'fileChangeCount'])
-    && LOCAL_HISTORY_SUMMARY_TOOL_VALUES.includes(tool.toolName as (typeof LOCAL_HISTORY_SUMMARY_TOOL_VALUES)[number])
-    && LOCAL_HISTORY_SUMMARY_PRESENCE_VALUES.includes(tool.inputSummary as (typeof LOCAL_HISTORY_SUMMARY_PRESENCE_VALUES)[number])
-    && LOCAL_HISTORY_SUMMARY_PRESENCE_VALUES.includes(tool.outputSummary as (typeof LOCAL_HISTORY_SUMMARY_PRESENCE_VALUES)[number])
-    && LOCAL_HISTORY_SUMMARY_STATUS_VALUES.includes(tool.status as (typeof LOCAL_HISTORY_SUMMARY_STATUS_VALUES)[number])
-    && (tool.exitCode === null || (Number.isSafeInteger(tool.exitCode)
-      && Number(tool.exitCode) >= -2147483648 && Number(tool.exitCode) <= 2147483647))
-    && Number.isSafeInteger(tool.fileChangeCount)
-    && Number(tool.fileChangeCount) >= 0
-    && Number(tool.fileChangeCount) <= 2147483647)
+        && typeof value.usageCost.amount === 'string'
+        && typeof value.usageCost.estimated === 'boolean'))
 }
 
 function isThreadCommand(value: unknown): boolean {
@@ -900,12 +867,28 @@ function isActiveAssistantOutput(value: unknown): boolean {
 }
 
 function isActiveContent(value: unknown): boolean {
-  if (!isRecord(value) || !hasOnlyFields(value, ['type', 'text']) || !('type' in value)) {
-    return false
+  if (!isRecord(value) || !hasOnlyFields(value, ['type', 'text', 'tool'])) return false
+  if (value.type === 'text' || value.type === 'thinking') {
+    return typeof value.text === 'string' && (value.tool == null)
   }
-  return HARNESS_AGENT_MESSAGE_CONTENT_TYPE_VALUES.includes(
-    value.type as (typeof HARNESS_AGENT_MESSAGE_CONTENT_TYPE_VALUES)[number],
-  ) && (value.text === undefined || value.text === null || typeof value.text === 'string')
+  if (value.type !== 'tool' || value.text != null || !isRecord(value.tool)) return false
+  const tool = value.tool
+  return hasExactFields(tool, ['toolCallId', 'toolName', 'rendererKey', 'argumentsJson', 'status', 'resultText', 'detailsJson'])
+    && ['toolCallId', 'toolName', 'rendererKey', 'argumentsJson', 'detailsJson'].every((key) => typeof tool[key] === 'string')
+    && (tool.status === null || TOOL_RESULT_STATUS_VALUES.includes(tool.status as typeof TOOL_RESULT_STATUS_VALUES[number]))
+    && nullableString(tool.resultText)
+}
+
+function isJob(value: unknown): boolean {
+  if (!isRecord(value) || !hasExactFields(value, ['jobId', 'kind', 'status', 'title', 'toolCallId',
+    'agent', 'model', 'activity', 'turns', 'toolCalls', 'childThreadId', 'startedAt', 'deadlineAt', 'stoppable'])) return false
+  return typeof value.jobId === 'string' && typeof value.title === 'string'
+    && JOB_KIND_VALUES.includes(value.kind as typeof JOB_KIND_VALUES[number])
+    && JOB_STATUS_VALUES.includes(value.status as typeof JOB_STATUS_VALUES[number])
+    && ['toolCallId', 'agent', 'model', 'activity'].every((key) => nullableString(value[key]))
+    && ['turns', 'toolCalls'].every((key) => value[key] === null || (Number.isSafeInteger(value[key]) && Number(value[key]) >= 0))
+    && nullableUuid(value.childThreadId) && finiteNumber(value.startedAt)
+    && (value.deadlineAt === null || finiteNumber(value.deadlineAt)) && typeof value.stoppable === 'boolean'
 }
 
 function finiteNumber(value: unknown): value is number {

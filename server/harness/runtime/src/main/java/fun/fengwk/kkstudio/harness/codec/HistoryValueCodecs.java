@@ -12,9 +12,11 @@ import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
+import fun.fengwk.kkstudio.harness.api.session.NativeStepMetadata;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -36,7 +38,13 @@ final class HistoryValueCodecs {
 
   /** 可选的 assistantMetadata 字段：缺失或 null 表示没有对应事实。 */
   private static final Set<String> METADATA_OPTIONAL_FIELDS =
-      orderedSet("decodeDurationMillis", "model", "requestedAt", "responseServiceTier", "effort");
+      orderedSet(
+          "nativeStep",
+          "decodeDurationMillis",
+          "model",
+          "requestedAt",
+          "responseServiceTier",
+          "effort");
 
   private static final Set<String> USAGE_FIELDS =
       orderedSet(
@@ -93,17 +101,24 @@ final class HistoryValueCodecs {
     ObjectNode node = NODES.objectNode();
     node.put("stopReason", metadata.stopReason().name());
     ModelUsage usage = metadata.usage();
-    ObjectNode usageNode = node.putObject("usage");
-    usageNode.put("inputTokens", usage.inputTokens());
-    usageNode.put("outputTokens", usage.outputTokens());
-    usageNode.put("cacheReadTokens", usage.cacheReadTokens());
-    usageNode.put("cacheWriteTokens", usage.cacheWriteTokens());
-    ObjectNode ttlNode = usageNode.putObject("cacheWriteByTtl");
-    for (var entry : usage.cacheWriteByTtl().entrySet()) {
-      ttlNode.put(entry.getKey().toString(), entry.getValue());
+    if (usage == null) {
+      node.putNull("usage");
+    } else {
+      ObjectNode usageNode = node.putObject("usage");
+      usageNode.put("inputTokens", usage.inputTokens());
+      usageNode.put("outputTokens", usage.outputTokens());
+      usageNode.put("cacheReadTokens", usage.cacheReadTokens());
+      usageNode.put("cacheWriteTokens", usage.cacheWriteTokens());
+      ObjectNode ttlNode = usageNode.putObject("cacheWriteByTtl");
+      for (var entry : usage.cacheWriteByTtl().entrySet()) {
+        ttlNode.put(entry.getKey().toString(), entry.getValue());
+      }
+      putNullableLong(usageNode, "reasoningTokens", usage.reasoningTokens());
+      putNullableLong(usageNode, "providerTotalTokens", usage.providerTotalTokens());
     }
-    putNullableLong(usageNode, "reasoningTokens", usage.reasoningTokens());
-    putNullableLong(usageNode, "providerTotalTokens", usage.providerTotalTokens());
+    if (metadata.nativeStep() != null) {
+      node.set("nativeStep", encodeNativeStep(metadata.nativeStep()));
+    }
     if (metadata.decodeDurationMillis() != null) {
       node.put("decodeDurationMillis", metadata.decodeDurationMillis());
     }
@@ -129,19 +144,23 @@ final class HistoryValueCodecs {
     GenerationStopReason stopReason =
         JsonCodecSupport.readEnum(
             GenerationStopReason.class, text(node, "stopReason"), "assistantMetadata.stopReason");
-    ObjectNode usageNode = object(node.get("usage"), "assistantMetadata.usage");
-    JsonCodecSupport.requireFields(usageNode, USAGE_FIELDS, "assistantMetadata.usage");
-    ModelUsage usage =
-        new ModelUsage(
-            requiredNonNegativeLong(usageNode, "inputTokens", "assistantMetadata.usage"),
-            requiredNonNegativeLong(usageNode, "outputTokens", "assistantMetadata.usage"),
-            requiredNonNegativeLong(usageNode, "cacheReadTokens", "assistantMetadata.usage"),
-            requiredNonNegativeLong(usageNode, "cacheWriteTokens", "assistantMetadata.usage"),
-            decodeTtlTokens(
-                object(usageNode.get("cacheWriteByTtl"), "assistantMetadata.usage.cacheWriteByTtl"),
-                "assistantMetadata.usage.cacheWriteByTtl"),
-            nullableNonNegativeLong(usageNode, "reasoningTokens", "assistantMetadata.usage"),
-            nullableNonNegativeLong(usageNode, "providerTotalTokens", "assistantMetadata.usage"));
+    ModelUsage usage = null;
+    if (node.hasNonNull("usage")) {
+      ObjectNode usageNode = object(node.get("usage"), "assistantMetadata.usage");
+      JsonCodecSupport.requireFields(usageNode, USAGE_FIELDS, "assistantMetadata.usage");
+      usage =
+          new ModelUsage(
+              requiredNonNegativeLong(usageNode, "inputTokens", "assistantMetadata.usage"),
+              requiredNonNegativeLong(usageNode, "outputTokens", "assistantMetadata.usage"),
+              requiredNonNegativeLong(usageNode, "cacheReadTokens", "assistantMetadata.usage"),
+              requiredNonNegativeLong(usageNode, "cacheWriteTokens", "assistantMetadata.usage"),
+              decodeTtlTokens(
+                  object(
+                      usageNode.get("cacheWriteByTtl"), "assistantMetadata.usage.cacheWriteByTtl"),
+                  "assistantMetadata.usage.cacheWriteByTtl"),
+              nullableNonNegativeLong(usageNode, "reasoningTokens", "assistantMetadata.usage"),
+              nullableNonNegativeLong(usageNode, "providerTotalTokens", "assistantMetadata.usage"));
+    }
     Long decodeDurationMillis =
         nullableNonNegativeLong(node, "decodeDurationMillis", "assistantMetadata");
     ModelSelection model =
@@ -153,7 +172,55 @@ final class HistoryValueCodecs {
     String responseServiceTier = nullableText(node, "responseServiceTier");
     String effort = nullableText(node, "effort");
     return new AssistantMessageMetadata(
-        stopReason, usage, decodeDurationMillis, model, requestedAt, responseServiceTier, effort);
+        stopReason,
+        usage,
+        decodeDurationMillis,
+        model,
+        requestedAt,
+        responseServiceTier,
+        effort,
+        node.hasNonNull("nativeStep") ? decodeNativeStep(node.get("nativeStep")) : null);
+  }
+
+  private static ObjectNode encodeNativeStep(NativeStepMetadata value) {
+    ObjectNode n = NODES.objectNode();
+    n.put("runtime", value.runtime());
+    if (value.model() != null) {
+      n.put("model", value.model());
+    }
+    if (value.effort() != null) {
+      n.put("effort", value.effort());
+    }
+    if (value.contextTokens() != null) {
+      n.put("contextTokens", value.contextTokens());
+    }
+    if (value.contextWindow() != null) {
+      n.put("contextWindow", value.contextWindow());
+    }
+    if (value.costAmount() != null) {
+      n.put("costAmount", value.costAmount().toPlainString());
+      n.put("costCurrency", value.costCurrency());
+    }
+    return n;
+  }
+
+  private static NativeStepMetadata decodeNativeStep(JsonNode value) {
+    ObjectNode n = object(value, "nativeStep");
+    JsonCodecSupport.requireFields(
+        n,
+        orderedSet("runtime"),
+        orderedSet(
+            "model", "effort", "contextTokens", "contextWindow", "costAmount", "costCurrency"),
+        "nativeStep");
+    String amount = nullableText(n, "costAmount");
+    return new NativeStepMetadata(
+        text(n, "runtime"),
+        nullableText(n, "model"),
+        nullableText(n, "effort"),
+        nullableNonNegativeLong(n, "contextTokens", "nativeStep"),
+        nullableNonNegativeLong(n, "contextWindow", "nativeStep"),
+        amount == null ? null : new BigDecimal(amount),
+        nullableText(n, "costCurrency"));
   }
 
   // ---------- 通用 JSON 工具方法 ----------

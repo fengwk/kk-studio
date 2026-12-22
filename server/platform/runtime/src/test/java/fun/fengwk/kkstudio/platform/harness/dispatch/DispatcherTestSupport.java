@@ -743,6 +743,7 @@ final class DispatcherTestSupport {
             new ContributorBinding("test", "bash"),
             EnvironmentSupport.REQUIRED,
             ENV_ID,
-            "test-env"));
+            "test-env",
+            (ENV_ID) == null ? null : "/workspace"));
   }
 }

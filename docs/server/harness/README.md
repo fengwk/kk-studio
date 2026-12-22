@@ -45,6 +45,8 @@ block-beta
 
 **Harness Runtime**（[`server/harness/runtime`](../../../server/harness/runtime/pom.xml) · [回合、分支与恢复](runtime.md)）：会话（Session）保存一棵历史树，对话分支（Thread）指向其中一个节点（Entry）。一次用户请求启动的回合（Turn）可能包含多次模型响应。从已结束的响应处另开分支，可以换一种改法继续讨论；分支只隔离对话历史，不会复制工作目录（cwd）。
 
+Runtime 统一解析内置工具的执行参数：工作目录随工具绑定从执行身份冻结并持久化，相对路径在 Server 端转换为绝对路径。权限、审批、同文件串行判断和 Daemon 下发使用同一执行副本，历史保留模型原始调用；Platform 不再为工具执行查询当前目录。
+
 例如 Builtin Agent 请求写文件时，Runtime 可以暂停该调用等待审批。要核对能改哪些路径、批准后如何发现文件已变，见[内置工具与异步委派](builtin-tools.md)。
 
 ### 外部协议接口层

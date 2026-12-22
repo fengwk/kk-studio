@@ -1,4 +1,5 @@
 import { useId, useState } from 'react'
+import { formatAgentLabel } from '@/shared/lib/agent-label'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { matchPath, parsePath, useLocation } from 'react-router'
 import { useAccount } from '@/features/account/account-context'
@@ -17,8 +18,8 @@ import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 
 /** Only personal Agent cards open this dialog; the destination must be a current membership. */
-export function AgentSpaceSharingDialog({ agent, onClose }: {
-  agent: Pick<AgentDTO, 'id' | 'name' | 'driver'>; onClose: () => void
+export function AgentSpaceSharingDialog({ agent, environmentName, onClose }: {
+  agent: Pick<AgentDTO, 'id' | 'name' | 'driver'>; environmentName?: string | null; onClose: () => void
 }) {
   const { t } = useI18n()
   const { user } = useAccount()
@@ -55,7 +56,7 @@ export function AgentSpaceSharingDialog({ agent, onClose }: {
   })
   const unavailable = !space || !spaces.isSuccess || !sharing.isSuccess || spaces.isFetching || sharing.isFetching
   const readError = spaces.isError ? spaces : space && sharing.isError ? sharing : undefined
-  return <Dialog role="alertdialog" title={t('chatSpace.agentSharingTitle', { name: agent.name })} ariaDescribedBy={promptId}
+  return <Dialog role="alertdialog" title={t('chatSpace.agentSharingTitle', { name: formatAgentLabel(agent.name, environmentName) })} ariaDescribedBy={promptId}
     initialFocusSelector="[data-autofocus]" pending={write.isPending} onClose={onClose}>
     <div className="modal-body">
       <div className="form-group">

@@ -8,7 +8,9 @@ import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncEntrySupport.val
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentNameReference;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentEditablePropertiesDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelConfigDTO;
@@ -140,7 +142,7 @@ final class ConfigSyncCatalogEntries {
   AgentSpec parseAgent(
       ConfigSyncEntry entry, List<ConfigSyncSkipped> skipped, List<String> declared) {
     String name = entry.reqName("name");
-    declared.add(name);
+
     String description = entry.optString("description");
     String driver = entry.reqString("driver");
     AgentEditablePropertiesDTO properties = new AgentEditablePropertiesDTO();
@@ -151,7 +153,7 @@ final class ConfigSyncCatalogEntries {
     String systemPrompt = entry.optString("systemPrompt");
     List<String> tools = optStringList(entry, "tools");
     List<String> skills = optStringList(entry, "skills");
-    List<String> subagents = optStringList(entry, "subagents");
+    List<String> subagents = portableSubagents(entry);
     properties.setSystemPrompt(systemPrompt);
     properties.setVariant(variant);
     properties.setTools(tools);
@@ -188,12 +190,36 @@ final class ConfigSyncCatalogEntries {
     } else {
       throw DomainException.validation(RESOURCE, entry.path() + ".driver must be builtin or local");
     }
+    declared.add(environmentName == null ? name : environmentName + "/" + name);
     final String resolvedEnvironmentName = environmentName;
     validateEntry(ConfigSyncKind.AGENTS, name, () -> agentService.validateImport(name, properties));
-    if (skipUnknown(entry, ConfigSyncKind.AGENTS, name, skipped)) {
+    if (skipUnknown(
+        entry,
+        ConfigSyncKind.AGENTS,
+        environmentName == null ? name : environmentName + "/" + name,
+        skipped)) {
       return null;
     }
     return new AgentSpec(name, modelSelection, properties, subagents, resolvedEnvironmentName);
+  }
+
+  private List<String> portableSubagents(ConfigSyncEntry entry) {
+    Object raw = entry.node("subagents");
+    if (raw == null) {
+      return List.of();
+    }
+    if (!(raw instanceof List<?> values)) {
+      throw DomainException.validation(RESOURCE, "subagents must be a list");
+    }
+    try {
+      return values.stream()
+          .map(
+              value ->
+                  AgentNameReference.parse(HarnessJson.STRICT_DECIMAL.valueToTree(value)).key())
+          .toList();
+    } catch (IllegalArgumentException error) {
+      throw DomainException.validation(RESOURCE, "invalid subagent reference");
+    }
   }
 
   private List<String> optStringList(ConfigSyncEntry entry, String key) {

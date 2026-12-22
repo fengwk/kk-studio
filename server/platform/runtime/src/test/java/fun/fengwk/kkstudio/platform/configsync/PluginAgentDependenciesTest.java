@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentNameReference;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
@@ -31,6 +32,44 @@ class PluginAgentDependenciesTest {
       "{\"promptAgentId\":\"" + AGENT_ID + "\",\"serviceTarget\":\"https://service.example\"}";
 
   @Test
+  void localPluginReferenceUsesEnvironmentAndSurvivesRenames() {
+    UUID environment = UUID.randomUUID();
+    AgentRepository agents = mock(AgentRepository.class);
+    Agent local =
+        Agent.builder()
+            .id(AGENT_ID)
+            .ownerUserId(OWNER_ID)
+            .name("pi")
+            .driver("local")
+            .environmentId(environment)
+            .build();
+    PluginRegistry registry =
+        ConfigSyncFixtures.registry(new ConfigSyncFixtures.AgentDependencyPlugin(PLUGIN_ID));
+    PluginAgentDependencies dependencies =
+        new PluginAgentDependencies(registry, mock(PluginConfigurationRepository.class), agents);
+    String portable =
+        dependencies.exportPortableValues(
+            PLUGIN_ID, 1L, LOCAL_VALUES, List.of(local), Map.of(environment, "archlinux"));
+    assertEquals(
+        Set.of("archlinux/pi"), dependencies.declaredPortableAgentNames(PLUGIN_ID, 1L, portable));
+    when(agents.getByReference(OWNER_ID, new AgentNameReference("pi", "archlinux")))
+        .thenReturn(local);
+    when(agents.getByIdForUpdate(OWNER_ID, AGENT_ID)).thenReturn(local);
+    assertEquals(
+        LOCAL_VALUES, dependencies.importPortableValues(OWNER_ID, PLUGIN_ID, 1L, portable));
+    String renamed =
+        dependencies.exportPortableValues(
+            PLUGIN_ID,
+            1L,
+            LOCAL_VALUES,
+            List.of(local.toBuilder().name("renamed-pi").build()),
+            Map.of(environment, "mi-ubuntu"));
+    assertEquals(
+        Set.of("mi-ubuntu/renamed-pi"),
+        dependencies.declaredPortableAgentNames(PLUGIN_ID, 1L, renamed));
+  }
+
+  @Test
   void exportAndImportRemapPortableNameThroughTheDeclaredUuidField() {
     // Export invokes outbound discovery on portable values, after UUID-to-Agent-name conversion.
     AgentRepository agents = mock(AgentRepository.class);
@@ -42,7 +81,9 @@ class PluginAgentDependenciesTest {
             .driver("builtin")
             .version(1L)
             .build();
-    when(agents.getByNameForUpdate(OWNER_ID, "render-agent")).thenReturn(agent);
+    when(agents.getByReference(OWNER_ID, new AgentNameReference("render-agent", null)))
+        .thenReturn(agent);
+    when(agents.getByIdForUpdate(OWNER_ID, AGENT_ID)).thenReturn(agent);
     ConfigSyncFixtures.AgentDependencyPlugin plugin =
         new ConfigSyncFixtures.AgentDependencyPlugin(PLUGIN_ID);
     PluginRegistry registry = ConfigSyncFixtures.registry(plugin);
@@ -51,7 +92,7 @@ class PluginAgentDependenciesTest {
 
     assertEquals(
         PORTABLE_VALUES,
-        dependencies.exportPortableValues(PLUGIN_ID, 1L, LOCAL_VALUES, List.of(agent)));
+        dependencies.exportPortableValues(PLUGIN_ID, 1L, LOCAL_VALUES, List.of(agent), Map.of()));
     assertEquals(
         "{\"promptAgentId\":\"" + AGENT_ID + "\",\"serviceTarget\":\"https://service.example\"}",
         dependencies.importPortableValues(OWNER_ID, PLUGIN_ID, 1L, PORTABLE_VALUES));

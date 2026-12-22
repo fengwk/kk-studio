@@ -22,7 +22,7 @@ Usage:
 - If any entry fails, nothing is written and the error lists every failing entry with hints, such as text that matches when whitespace is ignored or the lines of duplicate matches. Fix those entries and send the whole call again.
 - If all entries together leave the complete decoded text unchanged, the call reports no changes and does not write the file.
 - Separate `edit` and `write` calls on the same file run in order; each starts from the file left by the previous call, and a later failure does not undo an earlier success. Issue a change that depends on another call's result only after that call has returned.
-- `path` must be an absolute path on the target Environment's file system. A relative path is rejected; no call inherits a previous directory, session default, cwd, or home directory. On Windows targets use a drive-rooted or UNC path such as `C:/src/project`.
+- `path` may be absolute or relative to optional `workdir`; `workdir` itself may be relative to the frozen execution directory. URI paths are unchanged.
 
 Examples:
 - `edit({ path: "/srv/project/src/app.ts", edits: [{ old_string: "const port = 80", new_string: "const port = 8080" }] })`

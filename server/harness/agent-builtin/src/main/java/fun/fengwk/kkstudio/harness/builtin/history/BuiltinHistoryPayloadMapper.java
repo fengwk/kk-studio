@@ -111,7 +111,8 @@ public final class BuiltinHistoryPayloadMapper {
             model,
             requestedAt,
             response.serviceTier(),
-            effort),
+            effort,
+            null),
         null);
   }
 

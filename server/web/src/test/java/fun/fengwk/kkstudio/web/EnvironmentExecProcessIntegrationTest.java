@@ -1777,7 +1777,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
         StoreTestSupport.hostBinding().contributor(),
         EnvironmentSupport.REQUIRED,
         EnvironmentId.of(environment),
-        "source");
+        "source",
+        (EnvironmentId.of(environment)) == null ? null : "/workspace");
   }
 
   private boolean hasAcknowledgedRemote(Seed seed, EnvironmentId environment) {

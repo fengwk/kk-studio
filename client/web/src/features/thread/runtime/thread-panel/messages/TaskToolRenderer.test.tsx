@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest'
 import { TaskToolRenderer } from '@/features/thread/runtime/thread-panel/messages/TaskToolRenderer'
 import {
   parseTaskArguments,
-  parseTaskReceipt,
 } from '@/features/thread/runtime/state/task-tool-parser'
 import type { ToolRendererMessage } from '@/platform/extensions/types'
 
@@ -21,12 +20,16 @@ function message(overrides: Partial<ToolRendererMessage> = {}): ToolRendererMess
 }
 
 describe('parseTaskArguments', () => {
+  it('accepts a title with no subagent type for continuation', () => {
+    expect(parseTaskArguments('{"title":"Continue inspection","thread_id":"child"}')).toMatchObject({ title: 'Continue inspection', subagentType: null, threadId: 'child' })
+  })
   it('extracts canonical subagent_type, prompt, thread_id, max_turns', () => {
     expect(
       parseTaskArguments(
         '{"subagent_type":"coder","prompt":"fix it","thread_id":"00000000-0000-0000-0000-000000000007","max_turns":4}',
       ),
     ).toEqual({
+      title: null,
       subagentType: 'coder',
       prompt: 'fix it',
       threadId: '00000000-0000-0000-0000-000000000007',
@@ -34,6 +37,7 @@ describe('parseTaskArguments', () => {
     })
     // 可选字段缺省时为 null
     expect(parseTaskArguments('{"subagent_type":"coder","prompt":"fix it"}')).toEqual({
+      title: null,
       subagentType: 'coder',
       prompt: 'fix it',
       threadId: null,
@@ -47,6 +51,7 @@ describe('parseTaskArguments', () => {
         '{"subagent_type":"coder","prompt":"fix it","unknown_id":"val","maxTurns":4}',
       ),
     ).toEqual({
+      title: null,
       subagentType: 'coder',
       prompt: 'fix it',
       threadId: null,
@@ -56,92 +61,19 @@ describe('parseTaskArguments', () => {
     expect(parseTaskArguments('{"subagent_type":"coder","prompt":"p","max_turns":0}').maxTurns).toBeNull()
     expect(parseTaskArguments('{"subagent_type":"coder","prompt":"p","max_turns":-1}').maxTurns).toBeNull()
     expect(parseTaskArguments('not-json')).toEqual({
+      title: null,
       subagentType: null,
       prompt: null,
       threadId: null,
       maxTurns: null,
     })
     expect(parseTaskArguments('["array"]')).toEqual({
+      title: null,
       subagentType: null,
       prompt: null,
       threadId: null,
       maxTurns: null,
     })
-  })
-})
-
-describe('parseTaskReceipt', () => {
-  it('parses canonical task.result details object with canonical UUID thread_id', () => {
-    expect(
-      parseTaskReceipt({
-        kind: 'task.result',
-        status: 'completed',
-        thread_id: '00000000-0000-0000-0000-000000000004',
-      }),
-    ).toEqual({
-      status: 'completed',
-      threadId: '00000000-0000-0000-0000-000000000004',
-    })
-    // 允许两端有空白字符的 UUID，解析后 trim
-    expect(
-      parseTaskReceipt({
-        kind: 'task.result',
-        status: 'running',
-        thread_id: '  00000000-0000-0000-0000-000000000004  ',
-      }),
-    ).toEqual({
-      status: 'running',
-      threadId: '00000000-0000-0000-0000-000000000004',
-    })
-  })
-
-  it('strictly rejects strings and never parses receipt from body JSON text', () => {
-    // 严禁从正文 JSON 字符串反序列化收据，哪怕包含正确字段
-    expect(
-      parseTaskReceipt('{"kind":"task.result","status":"completed","thread_id":"00000000-0000-0000-0000-000000000004"}'),
-    ).toBeNull()
-    expect(
-      parseTaskReceipt('{"thread_id":"00000000-0000-0000-0000-000000000004","status":"completed"}'),
-    ).toBeNull()
-    expect(
-      parseTaskReceipt('<task thread_id="00000000-0000-0000-0000-000000000004" state="completed">subagent report</task>'),
-    ).toBeNull()
-    expect(parseTaskReceipt('plain text receipt')).toBeNull()
-  })
-
-  it('rejects receipt when thread_id is missing, blank, or not a canonical UUID', () => {
-    // 缺少 thread_id 或非 UUID shape 绝不能隐瞒为成功收据，必须返回 null
-    expect(parseTaskReceipt({ kind: 'task.result', status: 'completed' })).toBeNull()
-    expect(parseTaskReceipt({ kind: 'task.result', status: 'completed', thread_id: '   ' })).toBeNull()
-    expect(parseTaskReceipt({ kind: 'task.result', status: 'completed', thread_id: 'not-a-uuid' })).toBeNull()
-    expect(parseTaskReceipt({ kind: 'task.result', status: 'completed', thread_id: 123 })).toBeNull()
-  })
-
-  it('accepts only known task.result statuses', () => {
-    for (const status of ['running', 'completed', 'failed', 'cancelled'] as const) {
-      expect(
-        parseTaskReceipt({ kind: 'task.result', status, thread_id: '00000000-0000-0000-0000-000000000004' }),
-      ).toEqual({ status, threadId: '00000000-0000-0000-0000-000000000004' })
-    }
-    expect(
-      parseTaskReceipt({ kind: 'task.result', status: 'unexpected', thread_id: '00000000-0000-0000-0000-000000000004' }),
-    ).toBeNull()
-    expect(
-      parseTaskReceipt({ kind: 'task.completed', thread_id: '00000000-0000-0000-0000-000000000004' }),
-    ).toBeNull()
-    // 缺少 kind='task.result' 的 details 不是任务结果回执。
-    expect(
-      parseTaskReceipt({ status: 'completed', thread_id: '00000000-0000-0000-0000-000000000004' }),
-    ).toBeNull()
-  })
-
-  it('rejects null, undefined, arrays, and primitive inputs', () => {
-    expect(parseTaskReceipt(null)).toBeNull()
-    expect(parseTaskReceipt(undefined)).toBeNull()
-    expect(parseTaskReceipt(['task.result'])).toBeNull()
-    expect(parseTaskReceipt(123)).toBeNull()
-    expect(parseTaskReceipt(true)).toBeNull()
-    expect(parseTaskReceipt('')).toBeNull()
   })
 })
 
@@ -166,7 +98,7 @@ describe('TaskToolRenderer call phase', () => {
         />
       </MemoryRouter>,
     )
-    // 导航只能由结果中的规范 task.result details 提供，调用阶段不能提前生成链接。
+    // 导航只能由结果中的规范 job.started details 提供，调用阶段不能提前生成链接。
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
     expect(screen.getByText('inspect the workspace')).toBeInTheDocument()
     // subagent_type / max_turns 已在 Header 展示，正文不重复。
@@ -224,9 +156,9 @@ describe('TaskToolRenderer result phase', () => {
             phase: 'result',
             status: 'done',
             details: {
-              kind: 'task.result',
-              status: 'running',
-              thread_id: '00000000-0000-4000-8000-000000000004',
+              kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+
+              threadId: '00000000-0000-4000-8000-000000000004',
             },
             contents: [{ type: 'text', text: 'Subagent is running.' }],
           })}
@@ -263,7 +195,7 @@ describe('TaskToolRenderer result phase', () => {
     expect(container.querySelector('dt')).toBeNull()
   })
 
-  it('renders the synchronous terminal report', () => {
+  it('hides dispatch acknowledgment text', () => {
     render(
       <MemoryRouter>
         <TaskToolRenderer
@@ -271,16 +203,16 @@ describe('TaskToolRenderer result phase', () => {
             phase: 'result',
             status: 'done',
             details: {
-              kind: 'task.result',
-              status: 'completed',
-              thread_id: '00000000-0000-0000-0000-000000000202',
+              kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+
+              threadId: '00000000-0000-0000-0000-000000000202',
             },
             contents: [{ type: 'text', text: 'subagent report: work completed' }],
           })}
         />
       </MemoryRouter>,
     )
-    expect(screen.getByText('subagent report: work completed')).toBeInTheDocument()
+    expect(screen.queryByText('subagent report: work completed')).not.toBeInTheDocument()
   })
 
   it('falls back to the full contents when details is missing or invalid', () => {
@@ -302,7 +234,7 @@ describe('TaskToolRenderer result phase', () => {
         message={message({
           phase: 'result',
           status: 'done',
-          details: { kind: 'task.result', status: 'completed', thread_id: 'not-a-uuid' },
+          details: { kind: 'job.started', jobId: '', jobKind: 'SUBAGENT', title: 'Inspect', threadId: 'not-a-uuid' },
           contents: [{ type: 'text', text: 'raw result with malformed details' }],
         })}
       />,
@@ -371,9 +303,9 @@ describe('TaskToolRenderer result phase', () => {
           status: 'error',
           errorMessage: 'concurrency limit reached',
           details: {
-            kind: 'task.result',
-            status: 'failed',
-            thread_id: '00000000-0000-0000-0000-000000000999',
+            kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+
+            threadId: '00000000-0000-0000-0000-000000000999',
           },
           contents: [
             { type: 'text', text: 'subagent task rejected' },

@@ -1,15 +1,12 @@
 package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
-import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
@@ -21,7 +18,6 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 
 import java.time.Clock;
 import java.time.Duration;
-import java.util.Optional;
 import java.util.function.IntSupplier;
 
 /** {@link ToolExecutionGateway} 的并发准入与配置 bean 装配。 */
@@ -51,8 +47,7 @@ public class HarnessToolGatewayConfiguration {
       StorageUploadService storageUploadService,
       SystemSettingsSnapshot systemSettingsSnapshot,
       @Qualifier("toolExecutionAdmission") ConcurrencyAdmission admission,
-      Clock clock,
-      ObjectProvider<HarnessRuntime> runtimes) {
+      Clock clock) {
     IntSupplier outputLimitBytes =
         () -> Math.multiplyExact(systemSettingsSnapshot.get().tool().maxOutputMib(), 1_048_576);
     return new ToolExecutionGateway(
@@ -65,19 +60,6 @@ public class HarnessToolGatewayConfiguration {
         () ->
             Duration.ofMillis(systemSettingsSnapshot.get().tool().toolGatewayOverloadRetryMillis()),
         clock,
-        admission,
-        scope -> {
-          if (scope.turnId() == null) {
-            return Optional.empty();
-          }
-          HarnessRuntime runtime = runtimes.getIfAvailable();
-          if (runtime == null) {
-            return Optional.empty();
-          }
-          return runtime
-              .findActiveThreadTurn(scope.threadId())
-              .filter(turn -> turn.turnId().equals(scope.turnId()))
-              .map(TurnIdentity::placement);
-        });
+        admission);
   }
 }

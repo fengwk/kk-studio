@@ -37,6 +37,9 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobKind;
+import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
@@ -475,10 +478,21 @@ class HarnessRuntimeStopSubtreeTest {
         1L,
         new NotificationCommandPayload(
             notificationId,
-            NotificationKind.SUBAGENT_RESULT,
+            NotificationKind.JOB_RESULT,
             sourceThreadId,
             new AgentMessage(
-                AgentMessageRole.USER, List.of(new TextMessageContent("child-result")))),
+                AgentMessageRole.USER, List.of(new TextMessageContent("child-result"))),
+            new JobReceipt(
+                "job",
+                JobKind.SUBAGENT,
+                JobStatus.COMPLETED,
+                "agent",
+                null,
+                null,
+                null,
+                null,
+                null),
+            null),
         TestIds.id(30));
 
     // 手工种入的 QUEUED notification 也须预留序列，保持 nextCommandSequence 领先于已用 sequence。

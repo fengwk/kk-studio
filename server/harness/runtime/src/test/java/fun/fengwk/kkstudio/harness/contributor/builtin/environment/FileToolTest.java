@@ -25,6 +25,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityD
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.spi.ResourceReadGateway;
+import fun.fengwk.kkstudio.harness.tool.ToolArgumentCanonicalizer;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
@@ -59,7 +60,9 @@ class FileToolTest {
     assertEquals("read", descriptor.name());
     assertEquals("read", descriptor.rendererKey());
     assertEquals(ToolSideEffect.READ_ONLY, descriptor.sideEffect());
-    assertEquals(FS_READ.inputSchema(), descriptor.inputSchema());
+    assertEquals(
+        ToolArgumentCanonicalizer.modelSchema("read", FS_READ.inputSchema()),
+        descriptor.inputSchema());
     assertEquals(FS_READ.defaultTimeout(), descriptor.defaultTimeout());
     assertFalse(descriptor.description().isBlank());
 

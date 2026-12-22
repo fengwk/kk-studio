@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseTaskReceipt } from '@/features/thread/runtime/state/task-tool-parser'
+import { parseJobStarted } from '@/features/thread/runtime/thread-timeline/job-facts'
 import { buildToolMessageView } from '@/features/thread/runtime/thread-panel/messages/tool-message-view'
 import { buildThreadTimeline } from '@/features/thread/runtime/thread-timeline/thread-timeline'
 import type { ToolDialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
@@ -63,7 +63,7 @@ function toolInvocation(
 }
 
 describe('task canonical details projection', () => {
-  it('projects durable detailsJson into canonical details and matches parseTaskReceipt', () => {
+  it('projects durable detailsJson into canonical details and matches parseJobStarted', () => {
     const threadId = '00000000-0000-4000-8000-000000000001'
     const timeline = buildThreadTimeline(
       [
@@ -87,9 +87,9 @@ describe('task canonical details projection', () => {
             rendererKey: 'task',
             error: false,
             detailsJson: JSON.stringify({
-              kind: 'task.result',
-              status: 'completed',
-              thread_id: threadId,
+              kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+
+              threadId: threadId,
             }),
             contents: [
               { type: 'text', text: 'Subagent report.' },
@@ -106,17 +106,17 @@ describe('task canonical details projection', () => {
     )
     expect(resultMessage).toBeDefined()
     expect(resultMessage?.details).toEqual({
-      kind: 'task.result',
-      status: 'completed',
-      thread_id: threadId,
+      kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+
+      threadId: threadId,
     })
     expect(resultMessage?.contents).toEqual([
       { type: 'text', text: 'Subagent report.' },
     ])
 
-    const receipt = parseTaskReceipt(resultMessage?.details)
+    const receipt = parseJobStarted(resultMessage?.details)
     expect(receipt).toEqual({
-      status: 'completed',
+      kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
       threadId,
     })
   })
@@ -154,7 +154,7 @@ describe('task canonical details projection', () => {
     )
     expect(resultMessage).toBeDefined()
     expect(resultMessage?.details).toBeUndefined()
-    expect(parseTaskReceipt(resultMessage?.details)).toBeNull()
+    expect(parseJobStarted(resultMessage?.details)).toBeNull()
   })
 
   it('keeps child-thread identities isolated for parallel task invocations', () => {
@@ -196,9 +196,9 @@ describe('task canonical details projection', () => {
       status: 'SUCCEEDED',
       result: {
         details: {
-          kind: 'task.result',
-          status: 'running',
-          thread_id: threadId,
+          kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+
+          threadId: threadId,
         },
         contents: [{ type: 'text', text: 'Subagent is running.' }],
       },
@@ -231,12 +231,12 @@ describe('task canonical details projection', () => {
     )
     expect(transientResult).toBeDefined()
     expect(transientResult?.details).toEqual({
-      kind: 'task.result',
-      status: 'running',
-      thread_id: threadId,
+      kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
+
+      threadId: threadId,
     })
-    expect(parseTaskReceipt(transientResult?.details)).toEqual({
-      status: 'running',
+    expect(parseJobStarted(transientResult?.details)).toEqual({
+      kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
       threadId,
     })
   })

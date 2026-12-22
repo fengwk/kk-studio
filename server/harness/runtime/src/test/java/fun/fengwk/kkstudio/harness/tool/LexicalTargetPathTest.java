@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.platform.harness.tool.permission;
+package fun.fengwk.kkstudio.harness.tool;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -6,14 +6,53 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
-
-import fun.fengwk.kkstudio.platform.settings.permission.PermissionPathPattern;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * filesystem-root 坐标契约：Unix 去掉 root 前缀、Windows drive/UNC 保留 root-qualified，折叠 {@code .}/{@code ..}
  * 且不越出 root；坐标交给 path pattern 匹配器时，锚定 pattern 与 basename/directory pattern 的命中范围必须确定。
  */
 class LexicalTargetPathTest {
+
+  // pi-base docs/tools/read.zh-CN.md: relative paths resolve against workdir.
+  @ParameterizedTest
+  @CsvSource({
+    "/srv/repo,src/a.txt,/srv/repo/src/a.txt",
+    "/srv/repo,../secret,/srv/secret",
+    "/srv/repo,a/../../secret,/srv/secret",
+    "/srv/repo,../../../../secret,/secret",
+    "/srv/repo,/tmp/a/../b,/tmp/b",
+    "C:/repo,src\\a.txt,C:/repo/src/a.txt",
+    "C:/repo,C://repo/a/../secret,C:/repo/secret",
+    "c:\\repo,../secret,C:/secret",
+    "C:/repo,..\\..\\..\\secret,C:/secret",
+    "//host/share/repo,..\\secret,//host/share/secret",
+    "//host/share/repo,../../../secret,//host/share/secret",
+    "/srv/repo,resource://files/id,resource://files/id",
+    "/srv/repo,jdt://contents/id,jdt://contents/id",
+    "/srv/repo,file:///tmp/a.class,file:///tmp/a.class",
+    "/srv/repo,a\\b,/srv/repo/a\\b"
+  })
+  void resolvesAgainstFrozenDirectory(String base, String path, String expected) {
+    assertEquals(expected, LexicalTargetPath.resolve(base, path));
+    assertEquals(expected, LexicalTargetPath.resolve(base, expected));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"C:foo", "C:", "\\foo", ""})
+  void rejectsAmbiguousOrEmptyPaths(String path) {
+    assertThrows(IllegalArgumentException.class, () -> LexicalTargetPath.resolve("C:/repo", path));
+  }
+
+  @Test
+  void rejectsInvalidBasesAndNul() {
+    assertThrows(IllegalArgumentException.class, () -> LexicalTargetPath.resolve("repo", "a"));
+    assertThrows(IllegalArgumentException.class, () -> LexicalTargetPath.resolve(null, "a"));
+    assertThrows(IllegalArgumentException.class, () -> LexicalTargetPath.resolve("/repo", "a\0b"));
+    assertThrows(IllegalArgumentException.class, () -> LexicalTargetPath.resolve("/repo", null));
+  }
 
   @Test
   void detectsSupportedAbsoluteFormsOnly() {
@@ -62,24 +101,5 @@ class LexicalTargetPathTest {
     assertThrows(IllegalArgumentException.class, () -> LexicalTargetPath.permissionCoordinate(""));
     assertThrows(
         IllegalArgumentException.class, () -> LexicalTargetPath.permissionCoordinate("C:a.txt"));
-  }
-
-  @Test
-  void matchesPatternsAgainstRootCoordinates() {
-    String unix = LexicalTargetPath.permissionCoordinate("/srv/proj/a.txt");
-    assertTrue(PermissionPathPattern.of("srv/proj/**").matches(unix, false));
-    assertTrue(PermissionPathPattern.of("/srv/proj/**").matches(unix, false));
-    assertTrue(PermissionPathPattern.of("**/a.txt").matches(unix, false));
-    assertTrue(PermissionPathPattern.of("a.txt").matches(unix, false));
-    // 带内部分隔符的 pattern 锚定 filesystem root，`proj/**` 不命中 `srv/proj/a.txt`。
-    assertFalse(PermissionPathPattern.of("proj/**").matches(unix, false));
-
-    String windows = LexicalTargetPath.permissionCoordinate("C:/repo/a.txt");
-    assertTrue(PermissionPathPattern.of("C:/repo/**").matches(windows, false));
-    assertTrue(PermissionPathPattern.of("**/a.txt").matches(windows, false));
-    assertFalse(PermissionPathPattern.of("repo/**").matches(windows, false));
-
-    String unc = LexicalTargetPath.permissionCoordinate("//server/share/repo/a.txt");
-    assertTrue(PermissionPathPattern.of("//server/share/**").matches(unc, false));
   }
 }

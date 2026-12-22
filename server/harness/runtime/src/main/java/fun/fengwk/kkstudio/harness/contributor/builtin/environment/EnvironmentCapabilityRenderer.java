@@ -125,7 +125,7 @@ final class EnvironmentCapabilityRenderer implements ToolHistoryRenderer {
         : "edit " + path + " (" + changes + ")";
   }
 
-  /** workdir 只决定 {@code process.exec} 的实际执行目录，属于动作语义；文件工具不接受 workdir。 */
+  /** workdir 决定 {@code process.exec} 的实际执行目录；文件工具的 workdir 已解析进绝对路径。 */
   private String withWorkdir(String action, JsonNode args) {
     if (!capabilityId.equals(EnvironmentCapabilityIds.PROCESS_EXEC)) {
       return action;

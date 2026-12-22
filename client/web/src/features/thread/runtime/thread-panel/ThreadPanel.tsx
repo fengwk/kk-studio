@@ -1,3 +1,5 @@
+import { JobViewsProvider } from './messages/JobViewsProvider'
+import type { JobRuntime } from './messages/JobViewsContext'
 import { type ReactNode, type Ref, type RefObject } from 'react'
 import { ThreadConversationView } from '@/features/thread/runtime/thread-panel/ThreadConversationView'
 import { ThreadErrorPanel } from '@/features/thread/runtime/thread-panel/ThreadErrorPanel'
@@ -21,6 +23,7 @@ import './thread-conversation.css'
  * 由调用方提供已加载的数据；该面板不会访问 controller。
  */
 export interface ThreadPanelTranscriptInput {
+  jobRuntime?: JobRuntime
   messages: DialogueMessage[]
   queuedMessages: QueuedThreadMessage[]
   queuedCustomMessages?: QueuedCustomMessage[]
@@ -127,6 +130,7 @@ interface ThreadPanelProps {
  */
 export function ThreadPanel({ transcript, mainView, controls, activity, slots, heading }: ThreadPanelProps) {
   return (
+    <JobViewsProvider messages={transcript.messages} runtime={transcript.jobRuntime}>
     <section className="chat-shell thread-panel">
       {slots?.sidebar}
       <main className="chat-main thread-panel-main">
@@ -160,5 +164,6 @@ export function ThreadPanel({ transcript, mainView, controls, activity, slots, h
         {mainView?.debug == null ? slots?.footer : null}
       </main>
     </section>
+    </JobViewsProvider>
   )
 }

@@ -425,6 +425,13 @@ create table harness_entry (
     -- 语句末检查：同一集合删除中移除引用双方
     constraint fk_harness_entry_parent foreign key (session_id, parent_entry_id)
         references harness_entry (session_id, id) on delete no action,
+    constraint ck_harness_entry_notification_job check (
+        kind <> 'NOTIFICATION' or coalesce(
+            (payload ->> 'kind' = 'JOB_RESULT' and jsonb_typeof(payload -> 'job') = 'object')
+            or (payload ->> 'kind' = 'TASK_BUDGET' and (not (payload ? 'job') or payload -> 'job' = 'null'::jsonb)),
+            false
+        )
+    ),
     constraint ck_harness_entry_kind check (
         kind in (
             'ROOT',
@@ -485,7 +492,7 @@ comment on column harness_entry.id is 'Entry 的全局唯一 UUID';
 comment on column harness_entry.session_id is '所属 Session';
 comment on column harness_entry.parent_entry_id is '父 Entry；ROOT 为 null，其余必须非 null 且不能指向自身';
 comment on column harness_entry.kind is 'Entry 类型（ROOT/SYSTEM/TURN_START/MESSAGE/MODEL_ATTEMPT_FAILURE/NATIVE_COMPACTION/CUSTOM_MESSAGE/ASSISTANT_ERROR/ASSISTANT_ABORTED/COMPACTION/TURN_END/NOTIFICATION/SETTINGS/FORK）';
-comment on column harness_entry.payload is '按 kind 编码的不可变 JSON object；TURN_START 保存或引用冻结接受快照，MESSAGE 可携带 injectedContext 与 NativeToolCall';
+comment on column harness_entry.payload is 'NOTIFICATION 的 JOB_RESULT 必须含 job 对象，TASK_BUDGET 不含 job；按 kind 编码的不可变 JSON object；TURN_START 保存或引用冻结接受快照，MESSAGE 可携带 injectedContext 与 NativeToolCall';
 comment on column harness_entry.path_turn_count is '物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 INPUT 与 CONTINUATION 回合起始数，供有界成本读取';
 comment on column harness_entry.path_tool_call_count is '物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 ASSISTANT 消息工具调用数，供有界成本读取';
 comment on column harness_entry.sequence is '数据库分配的追加序号：同一 Session 内严格递增且父先于子，只用于创建序读取与 keyset 分页';
@@ -630,6 +637,13 @@ create table harness_thread_command (
     constraint fk_harness_thread_command_applied foreign key (applied_entry_id)
         references harness_entry (id) on delete restrict,
     constraint uk_harness_thread_command_idempotency unique (thread_id, idempotency_key),
+    constraint ck_harness_thread_command_notification_job check (
+        kind <> 'NOTIFICATION' or coalesce(
+            (payload ->> 'kind' = 'JOB_RESULT' and jsonb_typeof(payload -> 'job') = 'object')
+            or (payload ->> 'kind' = 'TASK_BUDGET' and (not (payload ? 'job') or payload -> 'job' = 'null'::jsonb)),
+            false
+        )
+    ),
     constraint ck_harness_thread_command_kind check (
         kind in (
             'USER_MESSAGE',
@@ -1383,7 +1397,7 @@ create table agent (
 );
 
 create unique index uk_agent_owner_name
-    on agent (owner_user_id, name_key) where deleted_at is null;
+    on agent (owner_user_id, environment_id, name_key) nulls not distinct where deleted_at is null;
 create index idx_agent_model_reference
     on agent (default_model_id) where default_model_id is not null;
 
@@ -1391,7 +1405,7 @@ comment on table agent is '用户拥有的 Agent 配置；无历史引用时直�
 comment on column agent.id is 'Agent 唯一标识';
 comment on column agent.owner_user_id is '所有者账号 ID';
 comment on column agent.name is '展示名称';
-comment on column agent.name_key is '同用户活跃 Agent 唯一校验键';
+comment on column agent.name_key is '同用户同环境内活跃 Agent 唯一校验键';
 comment on column agent.description is '简介与适用说明';
 comment on column agent.driver is '驱动类型：builtin 或 local';
 comment on column agent.environment_id is 'Local 绑定的执行环境；Builtin 为空，环境软删除后保留绑定直至所有者重新绑定';

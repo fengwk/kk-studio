@@ -5,6 +5,9 @@ import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
+import fun.fengwk.kkstudio.harness.api.job.JobKind;
+import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
@@ -21,7 +24,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Join 结果交付的共享实现：把已冻结的 Join 投影为固定回执，构造一条 {@link NotificationKind#SUBAGENT_RESULT} 系统通知命令交付给父
+ * Join 结果交付的共享实现：把已冻结的 Join 投影为固定回执，构造一条 {@link NotificationKind#JOB_RESULT} 系统通知命令交付给父
  * Thread，并给出待写入的 Join 交付事实。
  *
  * <p>执行终止边界、Join 结果冻结与父通知接受在同一事务提交；父为 STOPPED 时由调用方把通知直接固化到历史而不唤醒模型。通知内容与来源在冻结时 确定，重复交付不从子 Thread
@@ -59,11 +62,25 @@ public final class ThreadJoinCompletion {
     NotificationCommandPayload payload =
         new NotificationCommandPayload(
             notificationId(matched.invocationId()),
-            NotificationKind.SUBAGENT_RESULT,
+            NotificationKind.JOB_RESULT,
             matched.childThreadId(),
             new AgentMessage(
                 AgentMessageRole.USER,
                 List.of(new TextMessageContent(receipt.renderCompletionXml()))),
+            new JobReceipt(
+                matched.invocationId().toString(),
+                JobKind.SUBAGENT,
+                switch (receipt.outcome()) {
+                  case COMPLETED -> JobStatus.COMPLETED;
+                  case ERROR -> JobStatus.FAILED;
+                  case CANCELLED -> JobStatus.CANCELLED;
+                },
+                receipt.agent(),
+                null,
+                receipt.agent(),
+                receipt.childThreadId(),
+                bounded(receipt.report() != null ? receipt.report() : receipt.partialResult()),
+                bounded(receipt.error())),
             dispatchIdentity(tx, matched));
     ThreadCommand command =
         new ThreadCommand(
@@ -77,6 +94,19 @@ public final class ThreadJoinCompletion {
             null,
             now);
     return new Delivery(command, matched.delivered(sequence, now));
+  }
+
+  static String bounded(String text) {
+    if (text == null || text.getBytes(StandardCharsets.UTF_8).length <= 16384) {
+      return text;
+    }
+    String marker = "\n[truncated]";
+    byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+    int end = 16384 - marker.getBytes(StandardCharsets.UTF_8).length;
+    while (end > 0 && (bytes[end] & 0xc0) == 0x80) {
+      end--;
+    }
+    return new String(bytes, 0, end, StandardCharsets.UTF_8) + marker;
   }
 
   private static TurnIdentity dispatchIdentity(HarnessStore.Transaction tx, ThreadJoin matched) {

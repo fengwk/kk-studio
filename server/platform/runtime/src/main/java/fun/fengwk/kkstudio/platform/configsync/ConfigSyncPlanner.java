@@ -83,7 +83,7 @@ public final class ConfigSyncPlanner {
     ConfigSyncAgentPlanning.rejectUnknownModelVariants(document.agents(), models.available());
     List<ConfigSyncParser.EnvironmentSpec> environments = planEnvironments(document, imported);
     Set<String> availableEnvironmentNames = new LinkedHashSet<>();
-    for (Environment environment : snapshot.environments()) {
+    for (Environment environment : snapshot.availableEnvironments()) {
       availableEnvironmentNames.add(environment.getName());
     }
     for (ConfigSyncParser.EnvironmentSpec environment : environments) {
@@ -177,7 +177,7 @@ public final class ConfigSyncPlanner {
     for (String agent :
         pluginAgentDependencies.declaredPortableAgentNames(
             spec.pluginId(), version, spec.valuesJson())) {
-      if (!agentPool.contains(agent)) {
+      if (!agentPool.contains(ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, agent))) {
         return "missing agent: " + agent;
       }
     }

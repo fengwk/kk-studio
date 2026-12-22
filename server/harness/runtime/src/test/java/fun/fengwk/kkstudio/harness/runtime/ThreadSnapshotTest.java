@@ -54,6 +54,9 @@ import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobKind;
+import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadLiveState;
@@ -270,9 +273,20 @@ class ThreadSnapshotTest {
             2L,
             new NotificationCommandPayload(
                 TestIds.id(100),
-                NotificationKind.SUBAGENT_RESULT,
+                NotificationKind.JOB_RESULT,
                 TestIds.id(101),
-                AgentMessage.user("notification-input")),
+                AgentMessage.user("notification-input"),
+                new JobReceipt(
+                    "job",
+                    JobKind.SUBAGENT,
+                    JobStatus.COMPLETED,
+                    "agent",
+                    null,
+                    null,
+                    null,
+                    null,
+                    null),
+                null),
             TestIds.id(2),
             "0".repeat(64),
             null,
@@ -406,9 +420,20 @@ class ThreadSnapshotTest {
                     1L,
                     new NotificationCommandPayload(
                         TestIds.id(100),
-                        NotificationKind.SUBAGENT_RESULT,
+                        NotificationKind.JOB_RESULT,
                         TestIds.id(101),
-                        AgentMessage.user("child result")),
+                        AgentMessage.user("child result"),
+                        new JobReceipt(
+                            "job",
+                            JobKind.SUBAGENT,
+                            JobStatus.COMPLETED,
+                            "agent",
+                            null,
+                            null,
+                            null,
+                            null,
+                            null),
+                        null),
                     TestIds.id(102),
                     "0".repeat(64),
                     null,

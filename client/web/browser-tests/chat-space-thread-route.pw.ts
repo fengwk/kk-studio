@@ -110,6 +110,7 @@ function mockThreadSnapshot(
       payload: { reason: 'COMPLETED' }, createdAt: 3, usageCost: null },
   ] : []
   return {
+    jobs: [],
     version: threadVersion,
     activeTurnId: null,
     currentActorId: null,

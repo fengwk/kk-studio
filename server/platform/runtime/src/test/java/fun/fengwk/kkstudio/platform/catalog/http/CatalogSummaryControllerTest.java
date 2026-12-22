@@ -43,6 +43,7 @@ class CatalogSummaryControllerTest {
   void agentSummariesAreOwnerScopedActiveAndUseLogicalModelNames() throws Exception {
     UUID modelId = UUID.randomUUID();
     AgentDTO active = agent("assistant", modelId);
+    active.setId(UUID.randomUUID());
     when(agentService.listAgents(ownerUserId)).thenReturn(List.of(active));
     when(modelService.listModels(ownerUserId)).thenReturn(List.of(model(modelId, "logical/model")));
 

@@ -952,6 +952,7 @@ abstract class ModelProcessorTestSupport {
             new ContributorBinding("core", "bash"),
             EnvironmentSupport.NONE,
             null,
+            null,
             null);
     return modelRequest(List.of(binding));
   }

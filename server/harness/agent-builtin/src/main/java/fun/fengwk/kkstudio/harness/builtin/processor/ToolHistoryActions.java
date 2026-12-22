@@ -8,6 +8,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
 import fun.fengwk.kkstudio.harness.spi.ToolHistoryActionResolver;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessorExceptions;
+import fun.fengwk.kkstudio.harness.tool.ToolArgumentCanonicalizer;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 
 import java.util.ArrayList;
@@ -79,7 +80,7 @@ final class ToolHistoryActions {
   private static String resolve(
       ToolHistoryActionResolver resolver, ToolBinding binding, ToolCall rawCall) {
     try {
-      ToolCall normalized = rawCall.validateFor(binding.descriptor());
+      ToolCall normalized = ToolArgumentCanonicalizer.canonicalize(rawCall, binding);
       Optional<String> rendered = resolver.resolve(binding, normalized);
       if (rendered == null || rendered.isEmpty() || rendered.get().isBlank()) {
         return null;

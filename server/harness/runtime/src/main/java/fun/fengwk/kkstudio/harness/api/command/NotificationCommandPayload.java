@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.api.command;
 
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
+import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 
@@ -18,19 +19,18 @@ public record NotificationCommandPayload(
     NotificationKind kind,
     UUID sourceThreadId,
     AgentMessage message,
+    JobReceipt job,
     TurnIdentity dispatchIdentity)
     implements ThreadCommandPayload {
-
-  public NotificationCommandPayload(
-      UUID notificationId, NotificationKind kind, UUID sourceThreadId, AgentMessage message) {
-    this(notificationId, kind, sourceThreadId, message, null);
-  }
 
   public NotificationCommandPayload {
     notificationId = Objects.requireNonNull(notificationId, "notificationId");
     kind = Objects.requireNonNull(kind, "kind");
     sourceThreadId = Objects.requireNonNull(sourceThreadId, "sourceThreadId");
     message = Objects.requireNonNull(message, "message");
+    if ((kind == NotificationKind.JOB_RESULT) != (job != null)) {
+      throw new IllegalArgumentException("JOB_RESULT requires job; TASK_BUDGET forbids job");
+    }
     if (message.role() != AgentMessageRole.USER) {
       throw new IllegalArgumentException("NOTIFICATION requires a USER AgentMessage");
     }

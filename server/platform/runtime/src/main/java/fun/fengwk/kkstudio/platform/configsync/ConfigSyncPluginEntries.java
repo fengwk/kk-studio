@@ -3,12 +3,17 @@ package fun.fengwk.kkstudio.platform.configsync;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncEntrySupport.RESOURCE;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncEntrySupport.skipUnknown;
 
+import tools.jackson.databind.node.ObjectNode;
+
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.json.JsonValues;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentNameReference;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncParser.PluginSpec;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
+import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 
 import java.util.List;
 import java.util.Optional;
@@ -27,6 +32,32 @@ final class ConfigSyncPluginEntries {
     this.pluginRegistry = pluginRegistry;
   }
 
+  List<PluginSpec> resolveAgentReferences(
+      List<PluginSpec> plugins, List<ConfigSyncParser.AgentSpec> agents) {
+    if (agents.stream().noneMatch(agent -> agent.environmentName() != null)) {
+      return plugins;
+    }
+    return plugins.stream()
+        .map(
+            spec -> {
+              Plugin plugin = pluginRegistry.find(spec.pluginId()).orElseThrow();
+              ObjectNode values =
+                  PluginAgentDependencies.normalizePortableValues(plugin, 0L, spec.valuesJson());
+              for (String field :
+                  plugin.agentIdFields(
+                      PluginAgentDependencies.portableInspectionConfig(0L, spec.valuesJson()))) {
+                String key = AgentNameReference.parse(values.get(field)).key();
+                values.set(
+                    field,
+                    AgentNameReference.fromKey(
+                            ConfigSyncParser.resolveDocumentAgentReference(key, agents))
+                        .portable());
+              }
+              return new PluginSpec(spec.pluginId(), JsonValues.write(values));
+            })
+        .toList();
+  }
+
   PluginSpec parsePlugin(
       ConfigSyncEntry entry, List<ConfigSyncSkipped> skipped, List<String> declared) {
     String pluginId = entry.reqName("pluginId");
@@ -37,7 +68,9 @@ final class ConfigSyncPluginEntries {
     if (plugin.isPresent()) {
       // known 字段非法值（类型不符、未声明字段、超限）即使伴随未知字段也必须硬拒绝：与其它类别一样先用写入路径校验，再判定未知字段 skip。
       try {
-        resolvedValues = plugin.get().configurationSchema().resolveValues(valuesJson);
+        resolvedValues =
+            JsonValues.write(
+                PluginAgentDependencies.normalizePortableValues(plugin.get(), 0L, valuesJson));
       } catch (IllegalArgumentException error) {
         // 底层消息可能含用户值，统一替换为安全的类别与条目名；秘密字段名不得借插件条目夹带。
         throw DomainException.validation(RESOURCE, "plugins entry is invalid: " + pluginId);

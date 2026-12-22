@@ -37,7 +37,7 @@ function threadSnapshot(version = '43') {
     },
     activeTurnId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     baseEntryId: null, entries: [], queuedCommands: [], activeAssistantOutput: null,
-    generationFailures: [], toolInvocations: [], stopReceipts: [], unconfirmedExecutions: [],
+    jobs: [], generationFailures: [], toolInvocations: [], stopReceipts: [], unconfirmedExecutions: [],
   }
 }
 
@@ -70,66 +70,33 @@ it('decodes the Local runtime capability update and rejects a non-boolean capabi
   }))).toEqual(invalidPayload(threadResource, 'thread', 'snapshot'))
 })
 
-it('decodes HTTP/WS entry localHistory summaries and rejects malformed summaries', () => {
-  const localHistory = {
-    sharedContextInjected: false,
-    nativeToolCallCount: 1,
-    nativeTools: [{
-      toolName: 'SHELL', inputSummary: 'RECORDED', outputSummary: 'EMPTY',
-      status: 'FAILED', exitCode: 127, fileChangeCount: 0,
-    }],
-  }
-  const entry = {
-    entryId: HEAD_ID, sessionId: SESSION_ID, parentEntryId: null, entryType: 'MESSAGE',
-    payload: { role: 'assistant' }, localHistory, createdAt: 0, usageCost: null,
-  }
-  const frame = {
-    type: 'event', resource: threadResource, name: 'snapshot',
-    data: { ...threadSnapshot(), entries: [entry] },
-  }
-  expect(decodeServerMessage(JSON.stringify(frame))).toEqual(frame)
-  const contextFrame = {
-    ...frame,
-    data: { ...frame.data, entries: [{ ...entry, localHistory: {
-      sharedContextInjected: true, nativeToolCallCount: 0, nativeTools: [],
-    } }] },
-  }
-  expect(decodeServerMessage(JSON.stringify(contextFrame))).toEqual(contextFrame)
-  const cappedFrame = {
-    ...frame,
-    data: { ...frame.data, entries: [{ ...entry, localHistory: {
-      ...localHistory, nativeToolCallCount: 17,
-      nativeTools: Array.from({ length: 16 }, () => localHistory.nativeTools[0]),
-    } }] },
-  }
-  expect(decodeServerMessage(JSON.stringify(cappedFrame))).toEqual(cappedFrame)
-
-  for (const optionalValue of [undefined, null]) {
-    const optionalEntry: Record<string, unknown> = { ...entry }
-    if (optionalValue === null) {
-      optionalEntry.localHistory = null
-    } else {
-      delete optionalEntry.localHistory
+it('rejects obsolete entry summary fields, including null', () => {
+  for (const localHistory of [null, { sharedContextInjected: true, nativeToolCallCount: 0, nativeTools: [] }]) {
+    const frame = {
+      type: 'event', resource: threadResource, name: 'snapshot',
+      data: { ...threadSnapshot(), entries: [{
+        entryId: HEAD_ID, sessionId: SESSION_ID, parentEntryId: null, entryType: 'MESSAGE',
+        payload: {}, createdAt: 0, usageCost: null, localHistory,
+      }] },
     }
-    const optionalFrame = { ...frame, data: { ...frame.data, entries: [optionalEntry] } }
-    expect(decodeServerMessage(JSON.stringify(optionalFrame))).toEqual(optionalFrame)
+    expect(decodeServerMessage(JSON.stringify(frame)))
+      .toEqual(invalidPayload(threadResource, 'thread', 'snapshot'))
   }
+})
 
-  const invalidSummaries = [
-    { ...localHistory, nativeToolCallCount: 0 },
-    { ...localHistory, sharedContextInjected: true },
-    { ...localHistory, nativeTools: [{ ...localHistory.nativeTools[0], toolName: 'UNKNOWN' }] },
-    { ...localHistory, nativeTools: [{ ...localHistory.nativeTools[0], inputSummary: 'UNKNOWN' }] },
-    { ...localHistory, nativeTools: [{ ...localHistory.nativeTools[0], status: 'UNKNOWN_STATUS' }] },
-    { ...localHistory, nativeTools: [{ ...localHistory.nativeTools[0], exitCode: '127' }] },
-    { ...localHistory, nativeTools: [{ ...localHistory.nativeTools[0], fileChangeCount: -1 }] },
-    { ...localHistory, nativeTools: [{ ...localHistory.nativeTools[0], extra: true }] },
-  ]
-  for (const invalidSummary of invalidSummaries) {
-    const invalidFrame = { ...frame, data: { ...frame.data, entries: [{ ...entry, localHistory: invalidSummary }] } }
-    expect(decodeServerMessage(JSON.stringify(invalidFrame))).toEqual(
-      invalidPayload(threadResource, 'thread', 'snapshot'),
-    )
+it('validates native tool contents, jobs and estimated cost', () => {
+  const tool = { toolCallId: 'call', toolName: 'Read', rendererKey: 'native', argumentsJson: '{}', status: null, resultText: null, detailsJson: '{}' }
+  const job = { jobId: 'job', kind: 'SUBAGENT', status: 'RUNNING', title: 'test', toolCallId: null, agent: null, model: null, activity: null, turns: null, toolCalls: null, childThreadId: null, startedAt: 1, deadlineAt: null, stoppable: true }
+  const snapshot = { ...threadSnapshot(), jobs: [job], activeAssistantOutput: {
+    generationId: HEAD_ID, turnStartEntryId: HEAD_ID, requestHeadEntryId: HEAD_ID, status: 'RUNNING', attempt: 1, sequence: '0',
+    contents: [{ type: 'tool', tool }, { type: 'text', text: 'hello' }], error: null, resultEntryId: null, createdAt: 1, updatedAt: 1,
+  }, entries: [{ entryId: HEAD_ID, sessionId: SESSION_ID, parentEntryId: null, entryType: 'MESSAGE', payload: {}, createdAt: 1, usageCost: { currency: 'USD', amount: '1', estimated: true } }] }
+  const frame = { type: 'event', resource: threadResource, name: 'snapshot', data: snapshot }
+  expect(decodeServerMessage(JSON.stringify(frame))).toEqual(frame)
+  const badContents = [{ type: 'tool' }, { type: 'text' }, { type: 'thinking', text: null }, { type: 'tool', tool: { ...tool, status: 'BAD' } }, { type: 'tool', tool: { ...tool, resultText: 1 } }, { type: 'tool', tool: { ...tool, detailsJson: 1 } }]
+  for (const content of badContents) expect(decodeServerMessage(JSON.stringify({ ...frame, data: { ...snapshot, activeAssistantOutput: { ...snapshot.activeAssistantOutput, contents: [content] } } }))).toEqual(invalidPayload(threadResource, 'thread', 'snapshot'))
+  for (const invalid of [{ kind: 'BAD' }, { status: 'BAD' }, { turns: -1 }, { childThreadId: 'bad' }, { deadlineAt: 'bad' }, { stoppable: null }, { agent: 1 }]) {
+    expect(decodeServerMessage(JSON.stringify({ ...frame, data: { ...snapshot, jobs: [{ ...job, ...invalid }] } }))).toEqual(invalidPayload(threadResource, 'thread', 'snapshot'))
   }
 })
 

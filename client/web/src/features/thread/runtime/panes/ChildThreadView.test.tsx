@@ -29,6 +29,7 @@ vi.mock('@/shared/api/harness-service', () => ({
 
 function mockChildSnapshot(overrides: Partial<HarnessThreadSnapshotDTO> = {}): HarnessThreadSnapshotDTO {
   return {
+    jobs: [],
     version: '1',
     thread: {
       threadId: CHILD_THREAD_ID,
@@ -95,6 +96,7 @@ function mockChildSnapshot(overrides: Partial<HarnessThreadSnapshotDTO> = {}): H
 function createMockProjection(snapshot: HarnessThreadSnapshotDTO): ThreadProjection {
   const queuedCustomMessages = extractQueuedCustomMessages(snapshot.queuedCommands)
   return {
+    jobs: [],
     threadId: snapshot.thread.threadId,
     sessionId: snapshot.thread.sessionId,
     models: [],

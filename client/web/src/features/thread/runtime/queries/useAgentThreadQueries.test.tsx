@@ -22,6 +22,7 @@ function snapshot(
   overrides: Partial<ToolInvocationDTO> = {},
 ): HarnessThreadSnapshotDTO {
   return {
+    jobs: [],
     version: '1',
     thread: {
       threadId: id,

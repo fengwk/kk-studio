@@ -406,6 +406,9 @@ public final class HistoryEntryPayloadJsonCodec {
     node.put("kind", value.kind().name());
     node.put("sourceThreadId", value.sourceThreadId().toString());
     node.set("message", MESSAGE_CODEC.encodeNode(value.message()));
+    if (value.job() != null) {
+      node.set("job", JobReceiptJsonCodec.encode(value.job()));
+    }
     return node;
   }
 
@@ -744,13 +747,14 @@ public final class HistoryEntryPayloadJsonCodec {
 
   private static NotificationPayload decodeNotification(JsonNode value) {
     ObjectNode node = object(value, "NOTIFICATION");
-    JsonCodecSupport.requireFields(node, NOTIFICATION_FIELDS, "NOTIFICATION");
+    JsonCodecSupport.requireFields(node, NOTIFICATION_FIELDS, Set.of("job"), "NOTIFICATION");
     return new NotificationPayload(
         HistoryValueCodecs.requiredPositiveId(node, "notificationId", "NOTIFICATION"),
         readEnum(
             NotificationKind.class, HistoryValueCodecs.text(node, "kind"), "NOTIFICATION.kind"),
         HistoryValueCodecs.requiredPositiveId(node, "sourceThreadId", "NOTIFICATION"),
-        MESSAGE_CODEC.decodeNode(node.get("message")));
+        MESSAGE_CODEC.decodeNode(node.get("message")),
+        JobReceiptJsonCodec.decode(node.get("job")));
   }
 
   private static SettingsPayload decodeSettings(JsonNode value) {

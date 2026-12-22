@@ -64,6 +64,7 @@ function activeOutput(sequence: string): HarnessActiveAssistantOutputDTO {
 function makeSnapshot(overrides: Partial<HarnessThreadSnapshotDTO> = {}): HarnessThreadSnapshotDTO {
   const thread = overrides.thread ?? makeThread()
   return {
+    jobs: [],
     version: overrides.version ?? thread.version,
     thread,
     baseEntryId: overrides.baseEntryId !== undefined ? overrides.baseEntryId : null,

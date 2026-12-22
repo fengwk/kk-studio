@@ -498,7 +498,7 @@ public final class StoreTestSupport {
       String text) {
     NotificationCommandPayload payload =
         new NotificationCommandPayload(
-            notificationId, kind, sourceThreadId, AgentMessage.user(text));
+            notificationId, kind, sourceThreadId, AgentMessage.user(text), null, null);
     return new ThreadCommand(
         threadId,
         sequence,
@@ -525,7 +525,8 @@ public final class StoreTestSupport {
         id,
         sessionId,
         parentId,
-        new NotificationPayload(notificationId, kind, sourceThreadId, AgentMessage.user(text)),
+        new NotificationPayload(
+            notificationId, kind, sourceThreadId, AgentMessage.user(text), null),
         createdAt);
   }
 
@@ -607,7 +608,8 @@ public final class StoreTestSupport {
             invocation.binding().contributor(),
             invocation.binding().environmentSupport(),
             invocation.binding().environmentId(),
-            invocation.binding().environmentName());
+            invocation.binding().environmentName(),
+            (invocation.binding().environmentId()) == null ? null : "/workspace");
     return new ToolInvocation(
         invocation.id(),
         invocation.threadId(),
@@ -670,6 +672,7 @@ public final class StoreTestSupport {
         new ContributorBinding("builtin", "ask-user"),
         EnvironmentSupport.NONE,
         null,
+        null,
         null);
   }
 
@@ -678,6 +681,7 @@ public final class StoreTestSupport {
         new AgentToolDefinition(toolDescriptor("bash"), ToolVisibility.SELECTABLE),
         new ContributorBinding("core", "bash"),
         EnvironmentSupport.NONE,
+        null,
         null,
         null);
   }

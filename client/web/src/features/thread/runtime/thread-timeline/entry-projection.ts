@@ -44,6 +44,7 @@ export function projectDurableEntry(
 ): void {
   const payload = asRecord(entry.payload)
   const entryType = entry.entryType
+  if (entryType === 'TURN_START') context.turnStartEntryId = entry.entryId
   if (entryType === 'ROOT') {
     projectRootEntry(entry, payload, messages, context)
     return

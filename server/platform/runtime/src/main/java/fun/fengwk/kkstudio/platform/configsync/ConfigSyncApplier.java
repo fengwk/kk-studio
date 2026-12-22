@@ -7,6 +7,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentNameReference;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
@@ -20,6 +21,7 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelService;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderService;
+import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDTO;
@@ -93,7 +95,7 @@ public class ConfigSyncApplier {
     Set<String> importedNames = new HashSet<>();
     Set<String> referencedNames = new LinkedHashSet<>();
     for (var spec : plan.agents()) {
-      importedNames.add(spec.name());
+      importedNames.add(ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, spec.key()));
       referencedNames.addAll(spec.subagentNames());
     }
     for (var plugin : plan.plugins()) {
@@ -101,11 +103,13 @@ public class ConfigSyncApplier {
           pluginAgentDependencies.declaredPortableAgentNames(
               plugin.pluginId(), plugin.expectedVersion(), plugin.valuesJson()));
     }
-    referencedNames.removeAll(importedNames);
+    referencedNames.removeIf(
+        name -> importedNames.contains(ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, name)));
 
     Map<UUID, Agent> existingById = new HashMap<>();
     for (String name : referencedNames) {
-      Agent candidate = agentRepository.getByName(ownerUserId, name);
+      Agent candidate =
+          agentRepository.getByReference(ownerUserId, AgentNameReference.fromKey(name));
       if (candidate == null) {
         throw DomainException.validation("agent", "portable Agent reference is not active");
       }
@@ -180,7 +184,8 @@ public class ConfigSyncApplier {
       if (spec.subagentNames().isEmpty()) {
         continue;
       }
-      Agent current = agentRepository.getByName(ownerUserId, spec.name());
+      Agent current =
+          agentRepository.getByReference(ownerUserId, AgentNameReference.fromKey(spec.key()));
       AgentUpdateDTO update = new AgentUpdateDTO();
       copyAgent(ownerUserId, spec, update, environmentIds);
       update.setExpectedVersion(current.version());
@@ -188,7 +193,9 @@ public class ConfigSyncApplier {
           spec.subagentNames().stream()
               .map(
                   name -> {
-                    Agent subagent = agentRepository.getByName(ownerUserId, name);
+                    Agent subagent =
+                        agentRepository.getByReference(
+                            ownerUserId, AgentNameReference.fromKey(name));
                     if (subagent == null || subagent.deleted()) {
                       throw DomainException.validation(
                           "agent", "portable subagent reference is not active");
@@ -196,7 +203,7 @@ public class ConfigSyncApplier {
                     return subagent.id();
                   })
               .toList());
-      agentService.updateAgent(ownerUserId, spec.name(), update);
+      agentService.updateAgent(ownerUserId, current.id(), update);
     }
   }
 

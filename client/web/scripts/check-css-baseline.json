@@ -91,9 +91,6 @@
   "src/features/thread/runtime/thread-panel/messages/resource-attachments.css": {
     "spacing": 3
   },
-  "src/features/thread/runtime/thread-panel/messages/subagent-receipt.css": {
-    "spacing": 3
-  },
   "src/features/thread/runtime/thread-panel/messages/thinking-block.css": {
     "spacing": 2,
     "outline": 2

@@ -473,6 +473,7 @@ public final class HarnessRuntimeTestFixtures {
                 new ContributorBinding("test", "web-search"),
                 EnvironmentSupport.NONE,
                 null,
+                null,
                 null));
     return new ToolInvocation(
         id(100),
