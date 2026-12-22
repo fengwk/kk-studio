@@ -35,7 +35,7 @@ flowchart TD
 
 - **职责分离**：Server 负责决策（启用哪项能力、签发哪条授权、升级到哪个版本），Daemon 负责按本机单调时钟执行；Mux 只负责帧定界、流控与关闭，上层按流类型与授权裁决是否受理开流。
 - **四套互不耦合的版本边界**：
-  1. **控制协议版本**：当前固定 `9`，不匹配在注册阶段直接拒绝；
+  1. **控制协议版本**：当前固定 `10`，不匹配在注册阶段直接拒绝；
   2. **能力契约版本**：每项能力独立维护整数版本（见 [`capability-versions.json`](../server/platform/daemon-server/src/main/protocol/capability-versions.json)），仅同名同版本且满足附加条件（如 `ide` 核对 `codeServerVersion`）才启用；
   3. **Daemon 发行版本**：仅用于展示与选择升级目标，不参与协议裁决；
   4. **Studio 构建版本**：浏览器连 `/ws/client?build=<version>` 不符时以 `4000 STUDIO_VERSION_CHANGED` 关闭并提示刷新；多节点集群要求所有 Server 节点版本一致。
@@ -64,7 +64,7 @@ flowchart TD
 | 连接 | 传输与加密 | 准入条件 | 建连时机 | 空闲释放 |
 | --- | --- | --- | --- | --- |
 | Client ↔ Server | `/ws/client` WS（外部 TLS，明文 Mux） | 登录 Cookie + 精确 Origin + 版本一致 | 会话打开 | 常驻 |
-| Environment ↔ Server | `/ws/daemon` WS + Noise IK | `REGISTER(envId, instanceId, token, protocolVersion: 9)` | Daemon 启动 | 常驻 |
+| Environment ↔ Server | `/ws/daemon` WS + Noise IK | `REGISTER(envId, instanceId, token, protocolVersion: 10)` | Daemon 启动 | 常驻 |
 | Client ↔ Environment | 中继覆盖层或 WebRTC + Noise IK | 客户端公钥持有有效 connection grant | 首次按需 | 60 秒 |
 | Environment ↔ Environment | 中继覆盖层或 WebRTC + Noise IK | 发起方公钥持有有效 connection grant | 首次按需 | 60 秒 |
 | Server ↔ Server | `/ws/cluster` WS（强制内部 TLS，明文 Mux） | 集群 HMAC + 同版本 | 首次按需 | 60 秒 |
