@@ -1,4 +1,5 @@
 import { groupAgents } from './agent-groups'
+import './ai-console-panels.css'
 import { Button } from '@/shared/ui/controls/Button'
 import { Boxes, Cable } from 'lucide-react'
 import { CatalogEmptyState } from './CatalogEmptyState'
@@ -31,11 +32,11 @@ export function AgentsPanel({
   onDelete: (agent: AgentDTO) => void
 }) {
   const { t } = useI18n()
-  return <div style={{ display: 'grid', gap: '1.5rem' }}>
+  return <div className="agent-groups">
     {groupAgents(agents, environments, searching).map(group => <section key={group.id} aria-label={group.name || t(group.id === 'builtin' ? 'ai.catalog.group.builtin' : 'ai.catalog.form.environmentUnavailable')}>
-      <header style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
-        <h2 style={{ margin: 0, fontSize: '1rem', overflowWrap: 'anywhere' }}>{group.name || t(group.id === 'builtin' ? 'ai.catalog.group.builtin' : 'ai.catalog.form.environmentUnavailable')}</h2>
-        {group.ready !== null && <span role="img" aria-label={t(group.ready ? 'ai.catalog.group.online' : 'ai.catalog.form.environmentOffline')} style={{ color: group.ready ? 'var(--color-success, green)' : 'var(--color-text-muted, gray)' }}>●</span>}
+      <header className="agent-group-header">
+        <h2 className="agent-group-title">{group.name || t(group.id === 'builtin' ? 'ai.catalog.group.builtin' : 'ai.catalog.form.environmentUnavailable')}</h2>
+        {group.ready !== null && <span role="img" aria-label={t(group.ready ? 'ai.catalog.group.online' : 'ai.catalog.form.environmentOffline')} className={`agent-group-status${group.ready ? ' is-online' : ''}`}>●</span>}
         {group.id !== 'unavailable' && <Button variant="secondary" size="compact" onClick={() => onCreate(group.id === 'builtin' ? undefined : group.id)}>{t('ai.catalog.createAgent')}</Button>}
       </header>
       {group.id === 'unavailable' && <p>{t('ai.catalog.group.rebind')}</p>}
