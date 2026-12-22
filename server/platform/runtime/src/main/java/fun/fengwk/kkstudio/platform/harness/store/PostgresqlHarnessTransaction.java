@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.harness.spi.store.ExecutionExitStore;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.store.JoinStore;
 import fun.fengwk.kkstudio.harness.spi.store.SessionStore;
+import fun.fengwk.kkstudio.harness.spi.store.ShellJobStore;
 import fun.fengwk.kkstudio.harness.spi.store.StopReceiptStore;
 import fun.fengwk.kkstudio.harness.spi.store.ThreadStore;
 import fun.fengwk.kkstudio.harness.spi.store.ToolStore;
@@ -203,6 +204,12 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
       transactionNow = databaseNow();
     }
     return transactionNow;
+  }
+
+  @Override
+  public ShellJobStore shellJobs() {
+    checkOpen();
+    return new PostgresqlShellJobStore(this);
   }
 
   @Override
@@ -512,6 +519,7 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
     COMMAND,
     DRIVER,
     TOOL,
+    SHELL_JOB,
     WORK
   }
 
@@ -531,6 +539,10 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
 
     public static LockKey driver(UUID id) {
       return new LockKey(LockRank.DRIVER, "driver:" + id, null);
+    }
+
+    static LockKey shellJob(UUID id) {
+      return new LockKey(LockRank.SHELL_JOB, "shell-job:" + id, null);
     }
 
     static LockKey tool(UUID id) {

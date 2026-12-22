@@ -142,7 +142,8 @@ final class InMemoryExecutionExitStore implements ExecutionExitStore {
         .filter(
             fact ->
                 environmentId.equals(fact.environmentId())
-                    && fact.kind() == ExecutionExitKind.REMOTE
+                    && (fact.kind() == ExecutionExitKind.REMOTE
+                        || fact.kind() == ExecutionExitKind.JOB)
                     && fact.state() == ExecutionExitState.UNCONFIRMED)
         .sorted(
             Comparator.comparing(ExecutionExitFact::registeredAt)

@@ -40,7 +40,9 @@ public final class DriverCommits {
     List<WorkTargetType> declaredWorkTypes = List.copyOf(driver.workTypes());
     for (DriverWorkRequest request : requests) {
       WorkTargetType type = request.target().type();
-      if (type.equals(WorkTargetType.THREAD) || type.equals(WorkTargetType.TOOL)) {
+      if (type.equals(WorkTargetType.THREAD)
+          || type.equals(WorkTargetType.TOOL)
+          || type.equals(WorkTargetType.JOB)) {
         throw new IllegalStateException(
             "driver " + driver.id() + " requested kernel work type " + type);
       }

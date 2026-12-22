@@ -11,6 +11,7 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonRegistration;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessExecutionLookup;
 
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
@@ -48,20 +49,26 @@ final class EnvironmentExecTestHooks implements BeanPostProcessor {
     }
     if (bean instanceof ExecutionLookup real) {
       // Observe the result after the production lookup's transaction interceptor has returned.
-      return (ExecutionLookup)
-          executionId -> {
-            var result = real.find(executionId);
-            var observer = afterLookup.get();
-            if (observer != null) {
-              try {
-                observer.accept(result);
-              } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                throw new AssertionError(interrupted);
-              }
-            }
-            return result;
-          };
+      return mock(
+          HarnessExecutionLookup.class,
+          withSettings()
+              .defaultAnswer(
+                  call -> {
+                    if (!call.getMethod().getName().equals("find")) {
+                      return call.getMethod().invoke(real, call.getArguments());
+                    }
+                    var result = real.find(call.getArgument(0));
+                    var observer = afterLookup.get();
+                    if (observer != null) {
+                      try {
+                        observer.accept(result);
+                      } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        throw new AssertionError(interrupted);
+                      }
+                    }
+                    return result;
+                  }));
     }
     return bean;
   }

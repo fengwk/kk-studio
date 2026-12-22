@@ -306,6 +306,7 @@ final class InMemoryThreadStore implements ThreadStore {
     for (UUID threadId : copied) {
       state.threads.remove(threadId);
     }
+    state.shellJobs.values().removeIf(job -> copied.contains(job.threadId()));
     state.executions.values().removeIf(fact -> copied.contains(fact.threadId()));
     return copied.size();
   }

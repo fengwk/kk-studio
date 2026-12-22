@@ -912,6 +912,74 @@ comment on column harness_thread_stop_receipt.stopped_turn_end_entry_id is '本�
 comment on column harness_thread_stop_receipt.created_at is '回执创建时间（毫秒精度）';
 comment on index idx_harness_thread_stop_receipt_root_request is '按 Stop 目标 Thread 和请求 ID 查找回执，按所属 Thread 排序';
 
+create table harness_shell_job (
+    id                        uuid             primary key,
+    thread_id                 uuid             not null,
+    turn_start_entry_id       uuid             not null,
+    environment_id            uuid             not null,
+    tool_call_id              varchar(256),
+    title                     varchar(200)     not null,
+    request                   jsonb            not null,
+    status                    varchar(16)      not null,
+    cancel_reason             varchar(16),
+    result                    jsonb,
+    delivery_command_sequence bigint,
+    created_at                timestamptz(3)   not null default current_timestamp,
+    updated_at                timestamptz(3)   not null default current_timestamp,
+    started_at                timestamptz(3),
+    ended_at                  timestamptz(3),
+    deadline_at               timestamptz(3)   not null,
+    constraint fk_harness_shell_job_thread foreign key (thread_id)
+        references harness_thread (id) on delete cascade,
+    constraint fk_harness_shell_job_turn foreign key (turn_start_entry_id)
+        references harness_entry (id) on delete restrict,
+    constraint fk_harness_shell_job_environment foreign key (environment_id)
+        references environment (id) on delete restrict,
+    constraint ck_harness_shell_job_status check (status in ('READY', 'RUNNING', 'SUCCEEDED', 'FAILED', 'TIMED_OUT', 'CANCELLED', 'UNKNOWN')),
+    constraint ck_harness_shell_job_cancel_reason check (cancel_reason in ('USER', 'MODEL', 'OWNER_STOPPED', 'ACCESS_REVOKED')),
+    constraint ck_harness_shell_job_title check (length(trim(title)) > 0),
+    constraint ck_harness_shell_job_request check (jsonb_typeof(request) = 'object'),
+    constraint ck_harness_shell_job_result check (result is null or jsonb_typeof(result) = 'object'),
+    constraint ck_harness_shell_job_deadline check (deadline_at > created_at),
+    constraint ck_harness_shell_job_started check (
+        (status <> 'RUNNING' or started_at is not null)
+        and (status <> 'READY' or started_at is null)
+        and (status not in ('SUCCEEDED', 'FAILED', 'UNKNOWN') or started_at is not null)
+    ),
+    constraint ck_harness_shell_job_ended check ((status in ('READY', 'RUNNING')) = (ended_at is null)),
+    constraint ck_harness_shell_job_delivery check (delivery_command_sequence is null or (delivery_command_sequence > 0 and ended_at is not null))
+);
+create index idx_harness_shell_job_thread
+    on harness_shell_job (thread_id);
+create index idx_harness_shell_job_turn
+    on harness_shell_job (turn_start_entry_id);
+create index idx_harness_shell_job_environment
+    on harness_shell_job (environment_id);
+create index idx_harness_shell_job_deadline
+    on harness_shell_job (deadline_at, id) where status in ('READY', 'RUNNING');
+create index idx_harness_shell_job_live_thread
+    on harness_shell_job (thread_id, id) where status in ('READY', 'RUNNING');
+create index idx_harness_shell_job_live_environment
+    on harness_shell_job (environment_id) where status in ('READY', 'RUNNING');
+
+comment on table harness_shell_job is '后台 shell 权威任务记录';
+comment on column harness_shell_job.id is '任务身份；无外键：预分配的后台 shell 调用身份，也是退出记录身份';
+comment on column harness_shell_job.thread_id is '所属 Thread';
+comment on column harness_shell_job.turn_start_entry_id is '发起回合的 TURN_START Entry';
+comment on column harness_shell_job.environment_id is '冻结的执行环境';
+comment on column harness_shell_job.tool_call_id is '无外键：上游模型生成的工具调用身份';
+comment on column harness_shell_job.title is '后台 shell 标题';
+comment on column harness_shell_job.request is '冻结的执行请求';
+comment on column harness_shell_job.status is '任务状态：READY/RUNNING/SUCCEEDED/FAILED/TIMED_OUT/CANCELLED/UNKNOWN';
+comment on column harness_shell_job.cancel_reason is '首次取消原因：USER/MODEL/OWNER_STOPPED/ACCESS_REVOKED';
+comment on column harness_shell_job.result is '有界执行结果';
+comment on column harness_shell_job.delivery_command_sequence is '结果交付的命令序号';
+comment on column harness_shell_job.created_at is '登记时间';
+comment on column harness_shell_job.updated_at is '最近修改时间';
+comment on column harness_shell_job.started_at is '执行开始时间';
+comment on column harness_shell_job.ended_at is '首次终态时间';
+comment on column harness_shell_job.deadline_at is '登记时冻结的截止时间；包含等待启动与运行时间';
+
 create table harness_execution_exit (
     execution_id         uuid            primary key,
     thread_id            uuid            not null,
@@ -938,7 +1006,7 @@ create table harness_execution_exit (
     constraint fk_harness_execution_exit_parent foreign key (parent_execution_id)
         references harness_execution_exit (execution_id) on delete no action,
     constraint ck_harness_execution_exit_kind check (
-        kind in ('DRIVER', 'TOOL', 'LOCAL_TURN', 'REMOTE')
+        kind in ('DRIVER', 'TOOL', 'LOCAL_TURN', 'JOB', 'REMOTE')
     ),
     constraint ck_harness_execution_exit_status check (
         status in ('UNCONFIRMED', 'STUDIO_EXITED', 'OWNER_EXITED', 'REMOTE_ACKNOWLEDGED',
@@ -946,12 +1014,12 @@ create table harness_execution_exit (
     ),
     constraint ck_harness_execution_exit_scope check (
         (kind in ('DRIVER', 'TOOL') and parent_execution_id is null and environment_id is null)
-        or (kind = 'LOCAL_TURN' and parent_execution_id is null and environment_id is not null)
+        or (kind in ('LOCAL_TURN', 'JOB') and parent_execution_id is null and environment_id is not null)
         or (kind = 'REMOTE' and parent_execution_id is not null
             and parent_execution_id <> execution_id and environment_id is not null)
     ),
     constraint ck_harness_execution_exit_capability check (
-        capability is null or (kind = 'REMOTE' and capability ~ '^[a-z0-9]+([.-][a-z0-9]+)*$')
+        capability is null or (kind in ('REMOTE', 'JOB') and capability ~ '^[a-z0-9]+([.-][a-z0-9]+)*$')
     ),
     constraint ck_harness_execution_exit_evidence check (
         case status
@@ -960,7 +1028,7 @@ create table harness_execution_exit (
             else confirmed_at is not null
         end
         and (status not in ('STUDIO_EXITED', 'OWNER_EXITED') or kind in ('DRIVER', 'TOOL'))
-        and (status <> 'REMOTE_ACKNOWLEDGED' or kind in ('LOCAL_TURN', 'REMOTE'))
+        and (status <> 'REMOTE_ACKNOWLEDGED' or kind in ('LOCAL_TURN', 'JOB', 'REMOTE'))
     ),
     constraint ck_harness_execution_exit_reason check (
         (reason is null and access_revoked_at is null)
@@ -987,7 +1055,7 @@ create index idx_harness_execution_exit_invocation
     on harness_execution_exit (invocation_id, attempt);
 create index idx_harness_execution_exit_unconfirmed_remote
     on harness_execution_exit (environment_id)
-    where kind in ('LOCAL_TURN', 'REMOTE') and status = 'UNCONFIRMED';
+    where kind in ('LOCAL_TURN', 'JOB', 'REMOTE') and status = 'UNCONFIRMED';
 -- An abandoned remote generation may still be running and must lose its operation grant.
 create index idx_harness_exit_revocation_environment on harness_execution_exit (environment_id)
     where kind = 'REMOTE' and status in ('UNCONFIRMED','ABANDONED') and access_revoked_at is null;
@@ -999,10 +1067,10 @@ comment on column harness_execution_exit.turn_start_entry_id is '所属 TURN_STA
 comment on column harness_execution_exit.invocation_id is '无外键：关联多态的逻辑 Driver 或 Tool 调用';
 comment on column harness_execution_exit.attempt is '该 invocation 的具体执行代次，从 1 开始';
 comment on column harness_execution_exit.owner_lease_token is '登记时持有的 Work lease token UUID';
-comment on column harness_execution_exit.kind is 'DRIVER、TOOL、Local 回合受管范围 LOCAL_TURN 或跨环境 REMOTE';
+comment on column harness_execution_exit.kind is 'DRIVER、TOOL、Local 回合受管范围 LOCAL_TURN、后台 shell JOB 或跨环境 REMOTE';
 comment on column harness_execution_exit.parent_execution_id is 'REMOTE 的父执行代次；调用方验证父范围与来源';
 comment on column harness_execution_exit.environment_id is 'Daemon 受管执行所在 Environment UUID；Studio 本地执行为空';
-comment on column harness_execution_exit.capability is 'REMOTE 调用能力标识；非远端执行为空';
+comment on column harness_execution_exit.capability is 'REMOTE 或 JOB 调用能力标识；其他执行为空';
 comment on column harness_execution_exit.status is '退出证据：未确认、Studio 退出、本地所有者退出、远端 ACK、确定未启动，或用户显式放弃（ABANDONED 不代表物理退出）';
 comment on column harness_execution_exit.confirmed_at is '真实退出证据确认时间（毫秒精度）；未确认或放弃时为空';
 comment on column harness_execution_exit.abandoned_at is '用户显式放弃确认的时间（毫秒精度）；只有 ABANDONED 必填，后续真实确认保留';

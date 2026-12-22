@@ -201,7 +201,7 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
     return tx.queryList(
         """
         select * from harness_execution_exit
-         where environment_id = ? and kind = 'REMOTE' and status = 'UNCONFIRMED'
+         where environment_id = ? and kind in ('REMOTE', 'JOB') and status = 'UNCONFIRMED'
          order by created_at, execution_id
         """,
         PostgresqlHarnessRows.EXECUTION_EXIT,

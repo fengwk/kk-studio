@@ -251,6 +251,8 @@ final class PostgresqlWorkStore implements WorkStore {
               .orElseThrow(
                   () -> new IllegalArgumentException("work target does not exist: " + target));
       threadId = tool.threadId();
+    } else if (WorkTargetType.JOB.equals(target.type())) {
+      threadId = tx.shellJobs().find(target.id()).orElseThrow().threadId();
     } else {
       threadId =
           tx.driverWorkStorage(target.type())
@@ -270,6 +272,8 @@ final class PostgresqlWorkStore implements WorkStore {
       exists =
           tx.queryExists(
               "select exists (select 1 from harness_tool_invocation where id = ?)", target.id());
+    } else if (WorkTargetType.JOB.equals(target.type())) {
+      exists = tx.shellJobs().find(target.id()).isPresent();
     } else {
       exists = tx.driverWorkStorage(target.type()).workTargetExists(target.id());
     }

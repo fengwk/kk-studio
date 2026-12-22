@@ -44,6 +44,56 @@ class ExecutionExitFactTest {
   private static final Instant CONFIRMED_AT = REGISTERED_AT.plusSeconds(1);
 
   @Test
+  void jobExitPreservesExternalIdentityThroughRevocationAbandonmentAndConfirmation() {
+    ExecutionExitFact job = job(ENV, null);
+    ExecutionExitFact revoked = job.markAccessRevoked(CONFIRMED_AT);
+    ExecutionExitFact abandoned = revoked.abandon(CONFIRMED_AT);
+    ExecutionExitFact confirmed =
+        abandoned.confirm(ExecutionExitState.REMOTE_ACKNOWLEDGED, CONFIRMED_AT);
+    assertTrue(job.sameIdentity(confirmed));
+    assertEquals(CONFIRMED_AT, confirmed.accessRevokedAt());
+    assertEquals(CONFIRMED_AT, confirmed.abandonedAt());
+    assertEquals("process.exec", confirmed.capability());
+    ExecutionExitJournalRecord proof =
+        ExecutionExitJournalRecord.exitProof(
+            abandoned, ExecutionExitState.REMOTE_ACKNOWLEDGED, CONFIRMED_AT);
+    assertTrue(proof.matchesFactIdentity(job));
+    assertTrue(proof.expected(REGISTERED_AT).sameIdentity(job));
+    assertThrows(NullPointerException.class, () -> job(null, null));
+    assertThrows(IllegalArgumentException.class, () -> job(ENV, OTHER_PARENT_ID));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> job.confirm(ExecutionExitState.STUDIO_EXITED, CONFIRMED_AT));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> job.confirm(ExecutionExitState.OWNER_EXITED, CONFIRMED_AT));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            ExecutionExitJournalRecord.exitProof(
+                job, ExecutionExitState.OWNER_EXITED, CONFIRMED_AT));
+  }
+
+  private static ExecutionExitFact job(EnvironmentId environmentId, UUID parentId) {
+    return new ExecutionExitFact(
+        REMOTE_EXECUTION_ID,
+        THREAD_ID,
+        TURN_START_ID,
+        INVOCATION_ID,
+        1,
+        LEASE,
+        ExecutionExitKind.JOB,
+        parentId,
+        environmentId,
+        ExecutionExitState.UNCONFIRMED,
+        REGISTERED_AT,
+        null,
+        null,
+        null,
+        "process.exec");
+  }
+
+  @Test
   void buildsValidDriverToolAndRemoteFacts() {
     assertEquals(ExecutionExitKind.DRIVER, model().kind());
     assertEquals(ExecutionExitKind.TOOL, tool().kind());
