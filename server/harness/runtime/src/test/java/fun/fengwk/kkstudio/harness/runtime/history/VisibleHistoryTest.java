@@ -63,6 +63,20 @@ class VisibleHistoryTest {
       new BranchSettings("local", new ExecutionSelection("local", "{}"));
 
   @Test
+  void publicSystemContainsOnlyUtf8SizesAndPreservesDeltaFacts() {
+    var source =
+        new SystemPayload(
+            Map.of("1-role", "秘密"), List.of("4-skills"), List.of(), List.of("old-tool"), false);
+    var visible = VisibleHistory.publicPayload(source);
+    assertEquals("1-role", visible.path("sections").get(0).path("name").asText());
+    assertEquals(6, visible.path("sections").get(0).path("bytes").asInt());
+    assertEquals("4-skills", visible.path("removedSections").get(0).asText());
+    assertEquals("old-tool", visible.path("removedTools").get(0).asText());
+    assertFalse(visible.path("baseline").asBoolean());
+    assertFalse(visible.toString().contains("秘密"));
+  }
+
+  @Test
   void proxyConflictProjectionUsesLocalCopyInsteadOfStoredText() {
     // An actionable code selects fixed copy even if the stored text contains private details.
     var payload =

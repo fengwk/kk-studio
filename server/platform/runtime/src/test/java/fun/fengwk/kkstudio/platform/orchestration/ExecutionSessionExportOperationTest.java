@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NativeToolCall;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
@@ -44,11 +45,18 @@ class ExecutionSessionExportOperationTest {
     UUID threadId = UUID.randomUUID();
     Entry root =
         new Entry(UUID.randomUUID(), session, null, new RootPayload(settings()), Instant.EPOCH);
-    Entry user =
+    Entry system =
         new Entry(
             UUID.randomUUID(),
             session,
             root.id(),
+            new SystemPayload(Map.of("1-role", "private SYSTEM text"), List.of(), List.of(), true),
+            Instant.EPOCH);
+    Entry user =
+        new Entry(
+            UUID.randomUUID(),
+            session,
+            system.id(),
             new MessagePayload(
                 AgentMessage.user("visible text"),
                 null,
@@ -108,7 +116,8 @@ class ExecutionSessionExportOperationTest {
             "/work");
     var histories = mock(ExecutionSessionHistory.class);
     when(histories.fixedSessionHistories(execution, session))
-        .thenReturn(List.of(new FixedThreadHistory(thread, List.of(root, user, assistant))));
+        .thenReturn(
+            List.of(new FixedThreadHistory(thread, List.of(root, system, user, assistant))));
     String path = "/work/managed/history.md";
     var materializer =
         new HistoryTempMaterializer(
@@ -121,7 +130,11 @@ class ExecutionSessionExportOperationTest {
                       "visible text",
                       "reply",
                       "SHELL: COMPLETED; input RECORDED; output EMPTY; file changes: 1; exit code: 0")
-                  .doesNotContain("private injected context", "private input", "private path");
+                  .doesNotContain(
+                      "private injected context",
+                      "private input",
+                      "private path",
+                      "private SYSTEM text");
               assertThat(size).isGreaterThan(0);
               assertThat(sha256).hasSize(64);
               assertThat(mediaType).isEqualTo("application/octet-stream");

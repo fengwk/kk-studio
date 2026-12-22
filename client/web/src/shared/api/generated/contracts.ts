@@ -1779,6 +1779,11 @@ export interface HarnessStoppedThreadReceiptDTO {
   cancelledInputs: HarnessCancelledInputDTO[]
 }
 
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessSystemSectionDTO */
+export interface HarnessSystemSectionDTO {
+  text: string
+}
+
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadCommandDTO */
 export interface HarnessThreadCommandDTO {
   threadId: string
@@ -3429,6 +3434,10 @@ export interface ApiRoutes {
     path: { sessionId: string }
     query: { cursor?: string; limit?: number }
     response: HarnessSessionEntryPageDTO
+  }
+  'GET /api/harness/sessions/{sessionId}/entries/{entryId}/system/{section}': {
+    path: { entryId: string; section: string; sessionId: string }
+    response: HarnessSystemSectionDTO
   }
   'GET /api/harness/sessions/{sessionId}/resources/{resourceId}': {
     path: { resourceId: string; sessionId: string }

@@ -24,20 +24,22 @@ public final class AgentPromptComposer {
     Map<String, String> sections = new TreeMap<>();
 
     if (hasText(input.agentInstructions())) {
-      sections.put("1-role", render("1-role.md", Map.of("role", input.agentInstructions())));
+      sections.put(
+          SystemSection.ROLE.key(), render("1-role.md", Map.of("role", input.agentInstructions())));
     }
 
     Map<String, Object> collaboration = input.collaboration().values();
     if (collaboration.values().stream().anyMatch(value -> !Boolean.FALSE.equals(value))) {
-      sections.put("2-collaboration", render("2-collaboration.md", collaboration));
+      sections.put(SystemSection.COLLABORATION.key(), render("2-collaboration.md", collaboration));
     }
 
     if (tools.contains("shell")) {
-      sections.put("3-kk-cli", render("3-kk-cli.md", input.collaboration().cliValues()));
+      sections.put(
+          SystemSection.CLI.key(), render("3-kk-cli.md", input.collaboration().cliValues()));
     }
 
     if (tools.contains("read") && !input.hostContext().skills().isEmpty()) {
-      sections.put("4-skills", SkillsPrompt.builtin(input.hostContext().skills()));
+      sections.put(SystemSection.SKILLS.key(), SkillsPrompt.builtin(input.hostContext().skills()));
     }
 
     if (tools.contains("task") && !input.subagents().isEmpty()) {
@@ -47,7 +49,8 @@ public final class AgentPromptComposer {
                   subagent ->
                       Map.of("name", subagent.name(), "description", subagent.description()))
               .toList();
-      sections.put("5-subagents", render("5-subagents.md", Map.of("subagents", subagents)));
+      sections.put(
+          SystemSection.SUBAGENTS.key(), render("5-subagents.md", Map.of("subagents", subagents)));
     }
 
     if (!input.hostContext().rules().isEmpty()) {
@@ -55,7 +58,13 @@ public final class AgentPromptComposer {
           input.hostContext().rules().stream()
               .map(rule -> Map.of("path", rule.path(), "content", rule.content()))
               .toList();
-      sections.put("6-host-rules", render("6-host-rules.md", Map.of("rules", rules)));
+      sections.put(
+          SystemSection.HOST_RULES.key(), render("6-host-rules.md", Map.of("rules", rules)));
+    }
+    for (String name : sections.keySet()) {
+      if (SystemSection.find(name) == null) {
+        throw new IllegalStateException("System section must declare its source owner: " + name);
+      }
     }
     return Collections.unmodifiableMap(sections);
   }
