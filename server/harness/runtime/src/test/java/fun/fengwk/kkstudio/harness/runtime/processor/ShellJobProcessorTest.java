@@ -491,6 +491,25 @@ public class ShellJobProcessorTest {
     assertEquals(1, delivered.get());
   }
 
+  @Test
+  void exitReconcilerSkipsRunningJobButRecoversTerminalJob() {
+    processor.process(claim());
+    ExecutionExitJournal journal = mock(ExecutionExitJournal.class);
+    when(journal.write(any())).thenAnswer(inv -> inv.getArgument(0));
+    var confirmer = new ExecutionExitConfirmer(store, journal, Clock.systemUTC());
+    var reconciler = new RemoteExitReconciler(store, remote, confirmer, Runnable::run);
+    reconciler.onEnvironmentReady(ENV);
+    assertEquals(0, remote.attaches);
+    remote.result(0, "EXITED");
+    reconciler.onEnvironmentReady(ENV);
+    assertEquals(1, remote.attaches);
+    remote.listener.onExitConfirmed();
+    assertEquals(
+        ExecutionExitState.REMOTE_ACKNOWLEDGED,
+        store.transaction(tx -> tx.exits().find(jobId).orElseThrow().state()));
+    assertEquals(1, delivered.get());
+  }
+
   private static final class FakeHandle implements EnvironmentCapabilityExecutionHandle {
     boolean cancelled;
     boolean terminated;

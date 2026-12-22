@@ -26,6 +26,7 @@ import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryPolicy;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinAgentDriver;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.processor.ShellJobProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.spi.RealtimeEventSink;
@@ -123,6 +124,7 @@ class HarnessRuntimeConfigurationTest {
   @Autowired private ThreadProcessor threadProcessor;
   @Autowired private ModelProcessor modelProcessor;
   @Autowired private ToolProcessor toolProcessor;
+  @Autowired private ShellJobProcessor shellJobProcessor;
   @Autowired private HarnessRuntime harnessRuntime;
   @Autowired private ModelRequestDebugService modelRequestDebugService;
   @Autowired private HarnessWorkDispatcher harnessWorkDispatcher;
@@ -173,6 +175,7 @@ class HarnessRuntimeConfigurationTest {
     assertInstanceOf(BuiltinAgentDriver.class, agentDriver);
     assertNotNull(modelRequestDebugService);
     assertNotNull(harnessWorkDispatcher);
+    assertNotNull(shellJobProcessor);
     assertNotNull(harnessDispatcherProperties);
     assertInstanceOf(PluginRuntimeToolCatalogSource.class, runtimeToolCatalogSource);
     assertEquals(7, harnessDispatcherProperties.getMaxDispatchTasks());

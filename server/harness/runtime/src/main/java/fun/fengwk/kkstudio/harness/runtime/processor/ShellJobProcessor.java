@@ -147,9 +147,9 @@ public final class ShellJobProcessor implements AutoCloseable {
         if (!local.registered()) {
           local.provenExit(ExecutionExitState.NOT_STARTED);
           execution.abandon();
-          return execution.prepared == null
-              ? ProcessResult.LOST_OWNERSHIP
-              : ProcessResult.TERMINATED;
+          return execution.prepared != null && execution.prepared.job().status().terminal()
+              ? ProcessResult.TERMINATED
+              : ProcessResult.LOST_OWNERSHIP;
         }
         boolean entered = false;
         try {
@@ -229,6 +229,10 @@ public final class ShellJobProcessor implements AutoCloseable {
     job = recheck(tx, job);
     boolean launch = job.status() == ShellJobStatus.READY;
     if (launch && (job.cancelReason() != null || !job.deadlineAt().isAfter(tx.now()))) {
+      ExecutionExitFact unsent = tx.exits().find(job.id()).orElse(null);
+      if (unsent != null && !unsent.state().confirmed()) {
+        store.afterCommit(() -> confirmer.confirm(unsent, ExecutionExitState.NOT_STARTED));
+      }
       job =
           finish(
               tx,

@@ -11,11 +11,16 @@ import org.springframework.context.annotation.Import;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.harness.api.ActiveExecution;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinAgentDriver;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitConfirmer;
+import fun.fengwk.kkstudio.harness.runtime.processor.ShellJobProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.spi.RealtimeEventSink;
@@ -41,7 +46,9 @@ import fun.fengwk.kkstudio.platform.harness.local.LocalLaunchPreparation;
 import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnJournal;
 import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnStorage;
 import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotifications;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessAccountEligibility;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlDriverStorageFactory;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessExecutionLookup;
 import fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceGateway;
 import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
@@ -252,6 +259,43 @@ public class HarnessRuntimeConfiguration {
   }
 
   @Bean
+  public ShellJobProcessor shellJobProcessor(
+      HarnessStore store,
+      EnvironmentCapabilityTransport transport,
+      Supplier<ProcessorLeaseConfig> processorLeaseConfigProvider,
+      Clock clock,
+      @Qualifier("harnessProcessorScheduler") ScheduledExecutorService scheduler,
+      @Qualifier("harnessHeartbeatWorkerExecutor") Executor heartbeatWorker,
+      LocalExecutionLifecycle lifecycle,
+      ExecutionExitConfirmer confirmer,
+      HarnessExecutionLookup authorization,
+      HarnessAccountEligibility accounts) {
+    return new ShellJobProcessor(
+        store,
+        transport,
+        processorLeaseConfigProvider,
+        clock,
+        scheduler,
+        heartbeatWorker,
+        lifecycle,
+        confirmer,
+        (tx, identity) ->
+            !accounts.revoked(identity)
+                && authorization
+                    .authorize(
+                        new ActiveExecution(
+                            identity,
+                            tx.entries()
+                                .find(identity.acceptedHeadEntryId())
+                                .orElseThrow()
+                                .sessionId(),
+                            identity.turnId(),
+                            EnvironmentId.of(identity.placement().environmentId())))
+                    .isPresent(),
+        (tx, thread, job) -> {});
+  }
+
+  @Bean
   public HarnessWorkDispatcher harnessWorkDispatcher(
       @Qualifier("nodeInstanceId") UUID nodeInstanceId,
       HarnessStore store,
@@ -261,11 +305,13 @@ public class HarnessRuntimeConfiguration {
       @Qualifier("harnessDispatcherPollScheduler") ScheduledExecutorService pollScheduler,
       ThreadProcessor threadProcessor,
       ToolProcessor toolProcessor,
+      ShellJobProcessor shellJobProcessor,
       DriverRegistry driverRegistry,
       NotificationBus notifications) {
     Map<WorkTargetType, Consumer<ClaimedWork>> handlers = new HashMap<>();
     handlers.put(WorkTargetType.THREAD, threadProcessor::process);
     handlers.put(WorkTargetType.TOOL, toolProcessor::process);
+    handlers.put(WorkTargetType.JOB, shellJobProcessor::process);
     handlers.putAll(driverRegistry.workHandlers());
     var dispatcher =
         new HarnessWorkDispatcher(
@@ -283,6 +329,7 @@ public class HarnessRuntimeConfiguration {
       HarnessWorkDispatcher dispatcher,
       LocalExecutionLifecycle executionLifecycle,
       ToolProcessor toolProcessor,
+      ShellJobProcessor shellJobProcessor,
       Supplier<ProcessorLeaseConfig> processorLeaseConfigProvider,
       ObjectProvider<EnvironmentDaemonServer> daemonServerProvider) {
     return new HarnessRuntimeLifecycle(
@@ -290,6 +337,7 @@ public class HarnessRuntimeConfiguration {
         dispatcher,
         executionLifecycle,
         toolProcessor,
+        shellJobProcessor,
         daemonServerProvider,
         properties.getDrainTimeout(),
         () -> processorLeaseConfigProvider.get().leaseDuration());
