@@ -1,6 +1,5 @@
 import type { EditReview } from '@/features/thread/runtime/state/mutation-review'
 import type { ImageInputTier } from '@/shared/api/contracts/ai-runtime'
-import type { LocalHistorySummary } from '@/shared/api/generated/contracts'
 
 type DialogueRole =
   | 'user'
@@ -123,7 +122,6 @@ export interface TextDialogueMessage extends BaseDialogueMessage {
   aborted?: boolean
   metadata?: Record<string, unknown>
   /** Server-projected Local facts; never reconstructed from the private MESSAGE payload. */
-  localHistory?: LocalHistorySummary
 }
 
 /** Model attempt 失败审计：partial 与具体错误分离，避免把 partial 当成错误 raw text。 */

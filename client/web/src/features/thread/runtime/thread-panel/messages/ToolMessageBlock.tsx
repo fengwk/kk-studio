@@ -94,8 +94,6 @@ export function ToolMessageBlock({
     ? t('ai.runtime.tool.timedOut')
     : view.executionState === 'environment'
     ? t('ai.runtime.tool.environment', { environment: message.requiredEnvironmentName ?? '' })
-    : view.executionState === 'waiting-child'
-      ? t('ai.runtime.tool.waitingChild')
       : taskReceipt != null
       ? t(`ai.runtime.tool.task.${taskReceipt.status}`)
       : t(`ai.runtime.tool.${view.executionState}`)
@@ -250,7 +248,7 @@ export function ToolMessageBlock({
     )
     : undefined
 
-  const showState = shell?.timedOut || ['environment', 'waiting-child', 'approval', 'input', 'failed', 'cancelled', 'unknown']
+  const showState = shell?.timedOut || ['environment', 'approval', 'input', 'failed', 'cancelled', 'unknown']
     .includes(view.executionState)
   const timestampTooltipId = useId()
   const authoritativeTimestamp = resolveAuthoritativeToolTimestamp(message)
