@@ -123,8 +123,7 @@ class ThreadInputDemandTest {
         TestIds.id(9),
         AgentMessage.user("receipt"),
         new JobReceipt(
-            "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null, null),
-        null);
+            "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null, null));
   }
 
   private static ThreadCommand command(

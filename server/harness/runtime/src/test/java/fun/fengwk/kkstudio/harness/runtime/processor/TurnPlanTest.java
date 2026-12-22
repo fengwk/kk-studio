@@ -351,8 +351,7 @@ class TurnPlanTest {
                 null,
                 null,
                 null,
-                null),
-            dispatch);
+                null));
     return command(store, threadId, seedCommand(store, threadId, payload));
   }
 

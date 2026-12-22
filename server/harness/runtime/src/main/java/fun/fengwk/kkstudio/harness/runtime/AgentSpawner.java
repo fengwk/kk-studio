@@ -5,7 +5,6 @@ import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
-import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
@@ -104,37 +103,10 @@ public final class AgentSpawner {
       return spawnSameSessionBranch(
           tx, request, preflight, userRequestedCompaction, driverRegistry);
     }
-    var prepared = freezeNotificationDispatch(tx, request, preflight, driverRegistry);
-    return request.continuation() == null
-        ? spawnNew(tx, request, prepared)
-        : spawnOnExisting(tx, request, prepared, driverRegistry);
-  }
 
-  private static AcceptancePreflight freezeNotificationDispatch(
-      HarnessStore.Transaction tx,
-      SpawnRequest request,
-      AcceptancePreflight preflight,
-      DriverRegistry driverRegistry) {
-    if (request.delivery() != JoinDelivery.NOTIFY_PARENT) {
-      return preflight;
-    }
-    // Only a new acceptance calls preflight, after the locked parent head is validated.
-    return (session, commands, copiedEntries, settings) -> {
-      var parent = tx.threads().find(request.parentThreadId()).orElseThrow();
-      var dispatch = TurnAdmission.current(tx, parent, driverRegistry);
-      return preflight.prepare(session, commands, copiedEntries, settings).stream()
-          .map(
-              command ->
-                  command.payload() instanceof UserMessageCommandPayload message
-                      ? command.withPayload(
-                          new UserMessageCommandPayload(
-                              message.message(),
-                              message.identity(),
-                              message.appendToTurnId(),
-                              dispatch))
-                      : command)
-          .toList();
-    };
+    return request.continuation() == null
+        ? spawnNew(tx, request, preflight)
+        : spawnOnExisting(tx, request, preflight, driverRegistry);
   }
 
   private static AcceptedCommands spawnNew(

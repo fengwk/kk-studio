@@ -61,8 +61,7 @@ class StopReceiptsTest {
                     null,
                     null,
                     null,
-                    null),
-                null));
+                    null)));
     ThreadCommand setting =
         command(4L, new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")));
 

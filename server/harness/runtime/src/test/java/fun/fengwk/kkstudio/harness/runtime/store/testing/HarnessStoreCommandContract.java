@@ -1262,8 +1262,7 @@ public abstract class HarnessStoreCommandContract {
                 "agent",
                 baseline.threadId(),
                 null,
-                "cancelled"),
-            null);
+                "cancelled"));
     inTransaction(
         store,
         tx -> {

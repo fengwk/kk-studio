@@ -1050,8 +1050,6 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         () -> resultCommands(childThreadId).size() == 1,
         "child must receive the grandchild result exactly once");
     ThreadCommand childDelivery = resultCommands(childThreadId).getFirst();
-    assertEquals(
-        dispatch, ((NotificationCommandPayload) childDelivery.payload()).dispatchIdentity());
     assertSubagentDelivery(
         childDelivery, childThreadId, grandChildThreadId, grandChildInvocationId);
     assertTrue(

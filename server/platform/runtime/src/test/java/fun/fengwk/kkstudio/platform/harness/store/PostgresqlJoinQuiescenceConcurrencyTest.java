@@ -224,15 +224,13 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
           ThreadCommand bCommand =
               PostgresqlThreadProcessorTestSupport.withPayload(
                   command(threadB, 1L, tx.nextId()),
-                  new UserMessageCommandPayload(
-                      AgentMessage.user("message 1"), identity, null, identity));
+                  new UserMessageCommandPayload(AgentMessage.user("message 1"), identity, null));
           tx.commands().insert(List.of(bCommand));
           tx.commands().update(List.of(withConsumedTurnStart(bCommand, bStart)));
           ThreadCommand cCommand =
               PostgresqlThreadProcessorTestSupport.withPayload(
                   command(threadC, 1L, tx.nextId()),
-                  new UserMessageCommandPayload(
-                      AgentMessage.user("message 1"), identity, null, identity));
+                  new UserMessageCommandPayload(AgentMessage.user("message 1"), identity, null));
           tx.commands().insert(List.of(cCommand));
           tx.commands().update(List.of(withConsumedTurnStart(cCommand, cStart)));
 

@@ -681,8 +681,7 @@ class ThreadLifecycleCoordinatorJoinTest {
                       null,
                       null,
                       null,
-                      null),
-                  null);
+                      null));
           tx.commands()
               .insert(
                   List.of(
@@ -723,8 +722,7 @@ class ThreadLifecycleCoordinatorJoinTest {
                       null,
                       null,
                       null,
-                      null),
-                  null);
+                      null));
           ThreadCommand command =
               new ThreadCommand(
                   childId,

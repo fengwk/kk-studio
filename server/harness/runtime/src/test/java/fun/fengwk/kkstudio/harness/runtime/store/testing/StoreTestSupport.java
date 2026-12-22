@@ -505,8 +505,7 @@ public final class StoreTestSupport {
             kind,
             sourceThreadId,
             AgentMessage.user(text),
-            jobReceipt(kind, sourceThreadId),
-            null);
+            jobReceipt(kind, sourceThreadId));
     return new ThreadCommand(
         threadId,
         sequence,
