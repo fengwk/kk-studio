@@ -272,18 +272,19 @@ class PostgresqlLocalTurnStorageTest {
             () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
     var authorization = first.prepare(stale, route1).authorization();
     first.beforeStart(stale, route1);
-    first.commitEvent(
+    first.commitEvents(
         stale,
         route1,
-        event(
-            turnId,
-            epoch,
-            1,
-            EventKind.RECORD,
-            """
+        List.of(
+            event(
+                turnId,
+                epoch,
+                1,
+                EventKind.RECORD,
+                """
             {"type":"event","event":{"kind":"text_delta","agentPath":[],"text":"fixture result"}}
             """,
-            false));
+                false)));
     assertEquals(2, realtime.size());
     var delta = (RealtimeEvent.ModelDelta) realtime.getFirst();
     assertEquals(turnId, delta.modelInvocationId());
@@ -307,7 +308,7 @@ class PostgresqlLocalTurnStorageTest {
             {"type":"turn_ended","outcome":{"kind":"completed"}}
             """,
             false);
-    assertThrows(ClaimLostSignal.class, () -> first.commitEvent(stale, route1, terminal));
+    assertThrows(ClaimLostSignal.class, () -> first.commitEvents(stale, route1, List.of(terminal)));
     jdbc.update(
         "update durable_work set lease_until = statement_timestamp() - interval '1 second' where target_id = ?",
         turnId);
@@ -327,7 +328,8 @@ class PostgresqlLocalTurnStorageTest {
 
     // Run the mutation with a stale token on the valid route to exercise rollback at the final Work
     // fence.
-    assertThrows(ClaimLostSignal.class, () -> second.commitEvent(stale, route2, terminal));
+    assertThrows(
+        ClaimLostSignal.class, () -> second.commitEvents(stale, route2, List.of(terminal)));
     var staleDelta =
         event(
             turnId,
@@ -338,7 +340,8 @@ class PostgresqlLocalTurnStorageTest {
             {"type":"event","event":{"kind":"text_delta","agentPath":[],"text":"stale"}}
             """,
             false);
-    assertThrows(ClaimLostSignal.class, () -> second.commitEvent(stale, route2, staleDelta));
+    assertThrows(
+        ClaimLostSignal.class, () -> second.commitEvents(stale, route2, List.of(staleDelta)));
     assertEquals(2, realtime.size());
     var rolledBack = store.transaction(tx -> privateStore(tx).find(turnId).orElseThrow());
     assertEquals(1L, rolledBack.cursor());
@@ -348,7 +351,7 @@ class PostgresqlLocalTurnStorageTest {
         store.transaction(
             tx -> tx.threads().find(baseline.threadId()).orElseThrow().headEntryId()));
 
-    second.commitEvent(replacement, route2, terminal);
+    second.commitEvents(replacement, route2, List.of(terminal));
     store.transaction(
         tx -> {
           var turn = privateStore(tx).find(turnId).orElseThrow();
@@ -364,11 +367,13 @@ class PostgresqlLocalTurnStorageTest {
               ExecutionExitState.UNCONFIRMED, tx.exits().find(turnId).orElseThrow().state());
           return null;
         });
-    second.commitEvent(replacement, route2, event(turnId, epoch, 3, EventKind.EXIT, null, false));
+    second.commitEvents(
+        replacement, route2, List.of(event(turnId, epoch, 3, EventKind.EXIT, null, false)));
     assertEquals(
         ExecutionExitState.UNCONFIRMED,
         store.transaction(tx -> tx.exits().find(turnId).orElseThrow().state()));
-    second.commitEvent(replacement, route2, event(turnId, epoch, 4, EventKind.EXIT, null, true));
+    second.commitEvents(
+        replacement, route2, List.of(event(turnId, epoch, 4, EventKind.EXIT, null, true)));
     second.yield(replacement, true, true);
     assertEquals(
         ExecutionExitState.REMOTE_ACKNOWLEDGED,
@@ -426,11 +431,12 @@ class PostgresqlLocalTurnStorageTest {
     journal.beforeStart(first, route);
     String session = "{\"type\":\"session\",\"nativeSessionId\":\"saved\",\"capabilities\":{}}";
     String terminal = "{\"type\":\"turn_ended\",\"outcome\":{\"kind\":\"completed\"}}";
-    journal.commitEvent(
-        first, route, event(firstRunId, "first", 1, EventKind.RECORD, session, false));
-    journal.commitEvent(
-        first, route, event(firstRunId, "first", 2, EventKind.TERMINAL, terminal, false));
-    journal.commitEvent(first, route, event(firstRunId, "first", 3, EventKind.EXIT, null, true));
+    journal.commitEvents(
+        first, route, List.of(event(firstRunId, "first", 1, EventKind.RECORD, session, false)));
+    journal.commitEvents(
+        first, route, List.of(event(firstRunId, "first", 2, EventKind.TERMINAL, terminal, false)));
+    journal.commitEvents(
+        first, route, List.of(event(firstRunId, "first", 3, EventKind.EXIT, null, true)));
     journal.yield(first, true, true);
 
     var driver =
@@ -476,10 +482,14 @@ class PostgresqlLocalTurnStorageTest {
       assertEquals(nextReceipt, runtime.submitTurn(nextInput, AcceptancePreflight.IDENTITY));
       assertEquals(identity, runtime.findAcceptedAppendAuthorization(nextInput).orElseThrow());
     }
-    journal.commitEvent(
-        secondClaim, route, event(second.id(), "second", 1, EventKind.RECORD, session, false));
-    journal.commitEvent(
-        secondClaim, route, event(second.id(), "second", 2, EventKind.TERMINAL, terminal, false));
+    journal.commitEvents(
+        secondClaim,
+        route,
+        List.of(event(second.id(), "second", 1, EventKind.RECORD, session, false)));
+    journal.commitEvents(
+        secondClaim,
+        route,
+        List.of(event(second.id(), "second", 2, EventKind.TERMINAL, terminal, false)));
     var snapshot = runtime.getThreadSnapshot(seed.threadId());
     runtime.stopTurn(
         new TurnStopCommand(
@@ -488,8 +498,8 @@ class PostgresqlLocalTurnStorageTest {
             executionId,
             UUID.randomUUID(),
             snapshot.thread().version()));
-    journal.commitEvent(
-        secondClaim, route, event(second.id(), "second", 3, EventKind.EXIT, null, true));
+    journal.commitEvents(
+        secondClaim, route, List.of(event(second.id(), "second", 3, EventKind.EXIT, null, true)));
     journal.yield(secondClaim, true, true);
     store.readSnapshot(
         tx -> {
@@ -541,19 +551,21 @@ class PostgresqlLocalTurnStorageTest {
     var first = claim(store, new WorkTarget(LocalTurnWorker.TYPE, ordinary), node);
     journal.prepare(first, route);
     journal.beforeStart(first, route);
-    journal.commitEvent(
-        first, route, event(ordinary, firstEpoch, 1, EventKind.RECORD, session, false));
-    journal.commitEvent(
+    journal.commitEvents(
+        first, route, List.of(event(ordinary, firstEpoch, 1, EventKind.RECORD, session, false)));
+    journal.commitEvents(
         first,
         route,
-        event(
-            ordinary,
-            firstEpoch,
-            2,
-            EventKind.TERMINAL,
-            "{\"type\":\"turn_ended\",\"outcome\":{\"kind\":\"completed\"}}",
-            false));
-    journal.commitEvent(first, route, event(ordinary, firstEpoch, 3, EventKind.EXIT, null, true));
+        List.of(
+            event(
+                ordinary,
+                firstEpoch,
+                2,
+                EventKind.TERMINAL,
+                "{\"type\":\"turn_ended\",\"outcome\":{\"kind\":\"completed\"}}",
+                false)));
+    journal.commitEvents(
+        first, route, List.of(event(ordinary, firstEpoch, 3, EventKind.EXIT, null, true)));
     journal.yield(first, true, true);
 
     var identity =
@@ -580,17 +592,19 @@ class PostgresqlLocalTurnStorageTest {
     assertTrue(journal.prepare(claim, route).plan().plan().compact());
     journal.beforeStart(claim, route);
     String epoch = "compact-epoch";
-    journal.commitEvent(claim, route, event(compact, epoch, 1, EventKind.RECORD, session, false));
-    journal.commitEvent(
+    journal.commitEvents(
+        claim, route, List.of(event(compact, epoch, 1, EventKind.RECORD, session, false)));
+    journal.commitEvents(
         claim,
         route,
-        event(
-            compact,
-            epoch,
-            2,
-            EventKind.TERMINAL,
-            "{\"type\":\"compact_ended\",\"outcome\":{\"kind\":\"completed\"}}",
-            false));
+        List.of(
+            event(
+                compact,
+                epoch,
+                2,
+                EventKind.TERMINAL,
+                "{\"type\":\"compact_ended\",\"outcome\":{\"kind\":\"completed\"}}",
+                false)));
     var ended = privateTurn(store, compact);
     assertEquals("SUCCEEDED", ended.terminalStatus());
     store.readSnapshot(
@@ -600,7 +614,8 @@ class PostgresqlLocalTurnStorageTest {
           assertEquals(oldBinding, privateStore(tx).binding(baseline.threadId()).orElseThrow());
           return null;
         });
-    journal.commitEvent(claim, route, event(compact, epoch, 3, EventKind.EXIT, null, true));
+    journal.commitEvents(
+        claim, route, List.of(event(compact, epoch, 3, EventKind.EXIT, null, true)));
     store.readSnapshot(
         tx -> {
           assertEquals(
@@ -636,18 +651,19 @@ class PostgresqlLocalTurnStorageTest {
     var claim = claim(store, new WorkTarget(LocalTurnWorker.TYPE, turnId), node);
     journal.prepare(claim, route);
     journal.beforeStart(claim, route);
-    journal.commitEvent(
+    journal.commitEvents(
         claim,
         route,
-        event(
-            turnId,
-            UUID.randomUUID().toString(),
-            1,
-            EventKind.TERMINAL,
-            """
+        List.of(
+            event(
+                turnId,
+                UUID.randomUUID().toString(),
+                1,
+                EventKind.TERMINAL,
+                """
             {"type":"turn_ended","outcome":{"kind":"completed"}}
             """,
-            false));
+                false)));
     var before = runtime.getThreadSnapshot(fixture.threadId());
     UUID endEntryId = privateTurn(store, turnId).endEntryId();
 
@@ -698,16 +714,17 @@ class PostgresqlLocalTurnStorageTest {
     journal.prepare(claim, route);
     journal.beforeStart(claim, route);
     String epoch = UUID.randomUUID().toString();
-    journal.commitEvent(
+    journal.commitEvents(
         claim,
         route,
-        event(
-            turnId,
-            epoch,
-            1,
-            EventKind.RECORD,
-            "{\"type\":\"session\",\"nativeSessionId\":\"old\"}",
-            false));
+        List.of(
+            event(
+                turnId,
+                epoch,
+                1,
+                EventKind.RECORD,
+                "{\"type\":\"session\",\"nativeSessionId\":\"old\"}",
+                false)));
     var target = runtime.findExecutionAbandonmentTarget(threadId, turnId).orElseThrow();
     assertEquals(fixture.start(), target.turnStartEntryId());
     store.transaction(
@@ -740,7 +757,8 @@ class PostgresqlLocalTurnStorageTest {
     assertNull(abandoned.confirmedAt());
     assertTrue(journal.prepare(claim, route).abort());
     assertThrows(ClaimLostSignal.class, () -> journal.beforeStart(claim, route));
-    journal.commitEvent(claim, route, event(turnId, epoch, 2, EventKind.EXIT, null, true));
+    journal.commitEvents(
+        claim, route, List.of(event(turnId, epoch, 2, EventKind.EXIT, null, true)));
     assertTrue(store.readSnapshot(tx -> privateStore(tx).binding(threadId)).isEmpty());
     var confirmed = store.readSnapshot(tx -> tx.exits().find(turnId).orElseThrow());
     assertEquals(ExecutionExitState.REMOTE_ACKNOWLEDGED, confirmed.state());
@@ -1006,18 +1024,19 @@ class PostgresqlLocalTurnStorageTest {
     var route = new Route(env.value(), daemon, generation);
     var claim = claim(store, new WorkTarget(LocalTurnWorker.TYPE, turnId), node);
     journal.prepare(claim, route);
-    journal.commitEvent(
+    journal.commitEvents(
         claim,
         route,
-        event(
-            turnId,
-            UUID.randomUUID().toString(),
-            1,
-            EventKind.RECORD,
-            """
+        List.of(
+            event(
+                turnId,
+                UUID.randomUUID().toString(),
+                1,
+                EventKind.RECORD,
+                """
             {"type":"question","requestId":"q-1","question":{"questions":[{"id":"name","question":"Name?","allowOther":true}]}}
             """,
-            false));
+                false)));
     UUID zero = new UUID(0, 0);
     var question =
         pending.page(fixture.actor(), fixture.threadId(), Instant.EPOCH, zero, 1).getFirst();

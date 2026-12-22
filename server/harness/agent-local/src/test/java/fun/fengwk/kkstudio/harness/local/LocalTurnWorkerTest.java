@@ -415,27 +415,29 @@ class LocalTurnWorkerTest {
     }
 
     @Override
-    public void commitEvent(ClaimedWork claim, Route route, Event event) {
-      order.add("commit-attempt:" + event.cursor());
-      if (loseFenceOnCommit) {
-        throw new ClaimLostSignal();
+    public void commitEvents(ClaimedWork claim, Route route, List<Event> events) {
+      for (Event event : events) {
+        order.add("commit-attempt:" + event.cursor());
+        if (loseFenceOnCommit) {
+          throw new ClaimLostSignal();
+        }
+        if (event.kind() == EventKind.TERMINAL) {
+          logicalTerminalCommitted = true;
+        } else if (event.kind() == EventKind.EXIT && event.exited()) {
+          exitCommitted = true;
+        }
+        launch =
+            new LocalTurnWorker.Launch(
+                launch.authorization(),
+                launch.plan(),
+                true,
+                launch.offered(),
+                event.epoch(),
+                event.cursor(),
+                launch.abort(),
+                launch.answer());
+        order.set(order.size() - 1, "commit:" + event.cursor());
       }
-      if (event.kind() == EventKind.TERMINAL) {
-        logicalTerminalCommitted = true;
-      } else if (event.kind() == EventKind.EXIT && event.exited()) {
-        exitCommitted = true;
-      }
-      launch =
-          new LocalTurnWorker.Launch(
-              launch.authorization(),
-              launch.plan(),
-              true,
-              launch.offered(),
-              event.epoch(),
-              event.cursor(),
-              launch.abort(),
-              launch.answer());
-      order.set(order.size() - 1, "commit:" + event.cursor());
     }
 
     @Override

@@ -516,44 +516,47 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
   }
 
   @Override
-  public void commitEvent(ClaimedWork claim, Route route, Event event) {
+  public void commitEvents(ClaimedWork claim, Route route, List<Event> events) {
     commit(
         claim,
         route,
         work -> {
-          if (!work.turn.id().equals(event.turnId())) {
-            throw new IllegalArgumentException("Local turn event belongs to another execution");
-          }
-          String nativeId = null;
-          if (event.kind() == EventKind.RECORD) {
-            if (!work.stopped() && work.turn.endEntryId() == null) {
-              var frame = HarnessJson.STRICT_DECIMAL.readTree(event.json());
-              switch (frame.path("type").asString()) {
-                case "session" -> {
-                  nativeId = frame.required("nativeSessionId").asString();
-                  work.data.set("sessionCapabilities", frame.path("capabilities"));
-                  work.tx.threads().update(work.thread.touchVersion(work.tx.now()));
+          for (Event event : List.copyOf(events)) {
+            if (!work.turn.id().equals(event.turnId())) {
+              throw new IllegalArgumentException("Local turn event belongs to another execution");
+            }
+            String nativeId = null;
+            if (event.kind() == EventKind.RECORD) {
+              if (!work.stopped() && work.turn.endEntryId() == null) {
+                var frame = HarnessJson.STRICT_DECIMAL.readTree(event.json());
+                switch (frame.path("type").asString()) {
+                  case "session" -> {
+                    nativeId = frame.required("nativeSessionId").asString();
+                    work.data.set("sessionCapabilities", frame.path("capabilities"));
+                    work.tx.threads().update(work.thread.touchVersion(work.tx.now()));
+                  }
+                  case "question" -> {
+                    work.answers().closeQuestion();
+                    work.data.set("question", frame);
+                    work.data.put("questionInteractionId", work.tx.nextId().toString());
+                    work.data.put("questionCreatedAt", work.tx.now().toEpochMilli());
+                    work.tx.threads().update(work.thread.touchVersion(work.tx.now()));
+                  }
+                  case "event" -> projectEvent(work, frame, event.json());
+                  default -> {}
                 }
-                case "question" -> {
-                  work.answers().closeQuestion();
-                  work.data.set("question", frame);
-                  work.data.put("questionInteractionId", work.tx.nextId().toString());
-                  work.data.put("questionCreatedAt", work.tx.now().toEpochMilli());
-                  work.tx.threads().update(work.thread.touchVersion(work.tx.now()));
-                }
-                case "event" -> projectEvent(work, frame, event.json());
-                default -> {}
               }
+            } else if (event.kind() == EventKind.TERMINAL) {
+              work.terminal(event.json(), false);
+            } else if (event.kind() == EventKind.EXIT && event.exited()) {
+              if (work.turn.endEntryId() == null) {
+                work.terminal(GAP, true);
+              }
+              work.exit(ExecutionExitState.REMOTE_ACKNOWLEDGED);
             }
-          } else if (event.kind() == EventKind.TERMINAL) {
-            work.terminal(event.json(), false);
-          } else if (event.kind() == EventKind.EXIT && event.exited()) {
-            if (work.turn.endEntryId() == null) {
-              work.terminal(GAP, true);
-            }
-            work.exit(ExecutionExitState.REMOTE_ACKNOWLEDGED);
+            work.local.advance(work.turn.id(), event.epoch(), event.cursor(), nativeId);
+            work.thread = work.tx.threads().find(work.thread.id()).orElseThrow();
           }
-          work.local.advance(work.turn.id(), event.epoch(), event.cursor(), nativeId);
           work.save();
           return null;
         });
@@ -706,7 +709,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
     final HarnessStore.Transaction tx;
     final LocalTurnStore local;
     final Turn turn;
-    final ThreadState thread;
+    ThreadState thread;
     final ExecutionExitFact fact;
     final ObjectNode data;
     final List<ThreadCommand> queued;

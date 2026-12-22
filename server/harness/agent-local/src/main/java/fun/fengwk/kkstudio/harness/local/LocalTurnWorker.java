@@ -18,6 +18,9 @@ import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -189,6 +192,8 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork> {
         stream.acknowledge(launch.cursor());
       }
       long tail = Math.min(snapshot.lastCursor(), launch.cursor() + MAX_EVENTS_PER_CLAIM);
+      var events = new ArrayList<Event>();
+      int bytes = 0;
       for (long cursor = launch.cursor() + 1; cursor <= tail; cursor++) {
         Event event = stream.read();
         if (!turnId.equals(event.turnId())
@@ -196,9 +201,17 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork> {
             || event.cursor() != cursor) {
           throw new IOException("Local journal returned a different stream or cursor");
         }
-        journal.commitEvent(claim, connection.route(), event);
+        int size = event.json() == null ? 0 : event.json().getBytes(StandardCharsets.UTF_8).length;
+        if (!events.isEmpty() && bytes + size > 1024 * 1024) {
+          break;
+        }
+        events.add(event);
+        bytes += size;
+      }
+      if (!events.isEmpty()) {
+        journal.commitEvents(claim, connection.route(), List.copyOf(events));
         recheck.progressed = true;
-        stream.acknowledge(cursor);
+        stream.acknowledge(events.getLast().cursor());
       }
       stream.finish();
     }
@@ -243,7 +256,7 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork> {
 
     boolean recordSteer(ClaimedWork claim, Route route, Steer steer, Snapshot reply);
 
-    void commitEvent(ClaimedWork claim, Route route, Event event);
+    void commitEvents(ClaimedWork claim, Route route, List<Event> events);
 
     void yield(ClaimedWork claim, boolean progressed, boolean healthy);
   }
