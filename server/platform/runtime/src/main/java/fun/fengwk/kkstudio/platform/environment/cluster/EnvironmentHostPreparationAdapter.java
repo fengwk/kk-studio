@@ -216,14 +216,14 @@ final class EnvironmentHostPreparationAdapter {
     }
     LocalTurnControl request =
         LocalTurnControl.newBuilder()
-            .setTurnId(UUID.randomUUID().toString())
+            .setRunId(UUID.randomUUID().toString())
             .setRequestId(UUID.randomUUID().toString())
             .setProbe(LocalRuntimeProbe.newBuilder().addRuntimes(runtime))
             .build();
     try {
       var response = localTurn.exchange(request, Duration.ofSeconds(5)).get(5, TimeUnit.SECONDS);
       if (!response.getErrorCode().isEmpty()
-          || !request.getTurnId().equals(response.getTurnId())
+          || !request.getRunId().equals(response.getRunId())
           || !request.getRequestId().equals(response.getRequestId())
           || response.getCapabilitiesCount() > 1) {
         throw EnvironmentHostQueries.unavailable("Local runtime probe failed");
@@ -275,14 +275,14 @@ final class EnvironmentHostPreparationAdapter {
     try {
       LocalTurnControl request =
           LocalTurnControl.newBuilder()
-              .setTurnId(UUID.randomUUID().toString())
+              .setRunId(UUID.randomUUID().toString())
               .setRequestId(UUID.randomUUID().toString())
               .setProbe(LocalRuntimeProbe.newBuilder().addAllRuntimes(runtimes))
               .build();
       LocalTurnResult response =
           localTurn.exchange(request, Duration.ofSeconds(15)).get(15, TimeUnit.SECONDS);
       if (!response.getErrorCode().isEmpty()
-          || !request.getTurnId().equals(response.getTurnId())
+          || !request.getRunId().equals(response.getRunId())
           || !request.getRequestId().equals(response.getRequestId())
           || response.getCapabilitiesCount() != runtimes.size()
           || response.hasModels()
@@ -302,7 +302,8 @@ final class EnvironmentHostPreparationAdapter {
                 capability.getVersion(),
                 capability.getInstalled(),
                 capability.getSupported(),
-                capability.getNativeAgent()));
+                capability.getNativeAgent(),
+                capability.hasPermissionMode() ? capability.getPermissionMode() : null));
       }
       return List.copyOf(result);
     } catch (InterruptedException interrupted) {
@@ -333,7 +334,7 @@ final class EnvironmentHostPreparationAdapter {
     String requestId = UUID.randomUUID().toString();
     LocalTurnControl request =
         LocalTurnControl.newBuilder()
-            .setTurnId(turnId)
+            .setRunId(turnId)
             .setRequestId(requestId)
             .setSkills(LocalSkillsRequest.newBuilder().setRequestJson(requestJson))
             .build();
@@ -346,7 +347,7 @@ final class EnvironmentHostPreparationAdapter {
       if (!response.getErrorCode().isEmpty()) {
         throw skillsFailure(response.getErrorCode(), "Skills operation failed on the Environment");
       }
-      if (!turnId.equals(response.getTurnId())
+      if (!turnId.equals(response.getRunId())
           || !requestId.equals(response.getRequestId())
           || response.getCapabilitiesCount() != 0
           || response.hasModels()
@@ -428,7 +429,7 @@ final class EnvironmentHostPreparationAdapter {
       var response = localTurn.exchange(request, Duration.ofSeconds(15)).get(15, TimeUnit.SECONDS);
       if (!response.getErrorCode().isEmpty()
           || !request.getRequestId().equals(response.getRequestId())
-          || !response.getTurnId().isEmpty()
+          || !response.getRunId().isEmpty()
           || response.getCapabilitiesCount() != 0
           || !response.hasModels()) {
         throw EnvironmentHostQueries.unavailable("Local model listing failed");
@@ -471,7 +472,7 @@ final class EnvironmentHostPreparationAdapter {
       var response = localTurn.exchange(request, Duration.ofSeconds(15)).get(15, TimeUnit.SECONDS);
       if (!response.getErrorCode().isEmpty()
           || !request.getRequestId().equals(response.getRequestId())
-          || !response.getTurnId().isEmpty()
+          || !response.getRunId().isEmpty()
           || response.getCapabilitiesCount() != 0
           || !response.hasInventory()) {
         throw EnvironmentHostQueries.unavailable("Local inventory query failed");

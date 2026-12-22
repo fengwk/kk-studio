@@ -41,9 +41,9 @@ func TestJournalTurnLifecycle(t *testing.T) {
 	route := Route{uuid.New(), uuid.New()}
 	id, execution := uuid.New(), uuid.New()
 	auth := &p.LocalLaunchAuthorization{ExecutionId: execution, DaemonInstanceId: route.Instance, RouteGeneration: route.Generation, IssuedAtMillis: time.Now().UnixMilli()}
-	plan := &p.LocalTurnPlan{Runtime: "claude", Cwd: cwd, Input: "fixture", InjectedContext: "context"}
-	start := &p.LocalTurnControl{TurnId: id, RequestId: "start", Action: &p.LocalTurnControl_Start{Start: &p.LocalTurnStart{Plan: plan, Authorization: auth}}}
-	attach := &p.LocalTurnControl{TurnId: id, RequestId: "attach", Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: auth}}}
+	plan := &p.LocalTurnPlan{Runtime: "claude", Cwd: cwd, Input: "fixture", FreshSessionPrefix: "context"}
+	start := &p.LocalTurnControl{RunId: id, RequestId: "start", Action: &p.LocalTurnControl_Start{Start: &p.LocalTurnStart{Plan: plan, Authorization: auth}}}
+	attach := &p.LocalTurnControl{RunId: id, RequestId: "attach", Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: auth}}}
 	call := func(q *p.LocalTurnControl) *p.LocalTurnResult { return service.Control(ctx, route, q, true) }
 	if got := call(attach); got.State != notStarted {
 		t.Fatalf("fresh absence: %v", got)
@@ -57,7 +57,7 @@ func TestJournalTurnLifecycle(t *testing.T) {
 		t.Fatalf("first command: %v, %v", cmd, err)
 	}
 	var sent Plan
-	if err := json.Unmarshal(cmd.Plan, &sent); err != nil || sent.Input != "context\n\nfixture" {
+	if err := json.Unmarshal(cmd.Plan, &sent); err != nil || (sent.Input != "fixture" || sent.FreshSessionPrefix != "context") {
 		t.Fatalf("unexpected frozen input: %v", err)
 	}
 	epoch := cmd.StreamEpoch
@@ -70,13 +70,13 @@ func TestJournalTurnLifecycle(t *testing.T) {
 	if got := call(retry); got.ErrorCode != "PLAN_CONFLICT" {
 		t.Fatalf("conflict: %v", got)
 	}
-	retry.TurnId = uuid.New()
+	retry.RunId = uuid.New()
 	if got := call(retry); got.State != notStarted || got.ErrorCode != "CAPACITY" {
 		t.Fatalf("quota: %v", got)
 	}
 	writeFrame(t, bridge.toHost, Event{Type: "session", StreamEpoch: epoch, Seq: 1, NativeSessionID: "saved", Capabilities: Capabilities{Answer: true, Steer: true}})
 	writeFrame(t, bridge.toHost, Event{Type: "question", StreamEpoch: epoch, Seq: 2, RequestID: "question-1"})
-	open := &p.AgentTurnOpen{TurnId: id, ExecutionId: execution, StreamEpoch: epoch}
+	open := &p.AgentTurnOpen{RunId: id, ExecutionId: execution, StreamEpoch: epoch}
 	var stream *Subscription
 	for stream == nil {
 		stream, _ = service.Subscribe(open)
@@ -102,14 +102,14 @@ func TestJournalTurnLifecycle(t *testing.T) {
 	if _, err := service.Subscribe(stale); !errors.Is(err, ErrJournalGap) {
 		t.Fatalf("stale epoch: %v", err)
 	}
-	ack := &p.AgentTurnAck{TurnId: id, StreamEpoch: epoch, CommittedCursor: 2}
+	ack := &p.AgentTurnAck{RunId: id, StreamEpoch: epoch, CommittedCursor: 2}
 	if err := stream.Ack(ack, 1); !errors.Is(err, ErrJournalGap) {
 		t.Fatalf("unsent ACK: %v", err)
 	}
 	if err := stream.Ack(ack, 2); err != nil {
 		t.Fatal(err)
 	}
-	steer := &p.LocalTurnControl{TurnId: id, RequestId: "steer:2", Action: &p.LocalTurnControl_Steer{Steer: &p.LocalTurnSteer{ExecutionId: execution, Input: "one input"}}}
+	steer := &p.LocalTurnControl{RunId: id, RequestId: "steer:2", Action: &p.LocalTurnControl_Steer{Steer: &p.LocalTurnSteer{ExecutionId: execution, Input: "one input"}}}
 	query := proto.CloneOf(steer)
 	query.ReceiptOnly = true
 	if got := call(query); got.ErrorCode != "DELIVERY_UNKNOWN" {
@@ -158,7 +158,7 @@ func TestJournalTurnLifecycle(t *testing.T) {
 		t.Fatalf("restart: %v", got)
 	}
 	absent := proto.CloneOf(attach)
-	absent.TurnId = uuid.New()
+	absent.RunId = uuid.New()
 	if got := restarted.Control(ctx, otherRoute, absent, true); got.State != unknown {
 		t.Fatalf("different instance cannot prove absence: %v", got)
 	}
@@ -166,7 +166,7 @@ func TestJournalTurnLifecycle(t *testing.T) {
 	if got := restarted.Control(ctx, otherRoute, absent, true); got.History != expired {
 		t.Fatalf("expired: %v", got)
 	}
-	abort := &p.LocalTurnControl{TurnId: id, RequestId: "stop", Action: &p.LocalTurnControl_Abort{Abort: &p.LocalTurnAbort{ExecutionId: execution}}}
+	abort := &p.LocalTurnControl{RunId: id, RequestId: "stop", Action: &p.LocalTurnControl_Abort{Abort: &p.LocalTurnAbort{ExecutionId: execution}}}
 	result := make(chan *p.LocalTurnResult, 1)
 	go func() { result <- call(abort) }()
 	if err := reader.Decode(&cmd); err != nil || cmd.Type != "abort" {
@@ -179,7 +179,7 @@ func TestJournalTurnLifecycle(t *testing.T) {
 	if got := call(abort); got.ControlReceiptJson == "" {
 		t.Fatalf("abort must replay receipt: %v", got)
 	}
-	writeFrame(t, bridge.toHost, Event{Type: "turn_ended", StreamEpoch: epoch, Seq: 3})
+	writeFrame(t, bridge.toHost, Event{Type: "ended", StreamEpoch: epoch, Seq: 3})
 	readEvent := func(cursor uint64) *p.AgentTurnEvent {
 		t.Helper()
 		data, err := stream.Next(ctx, cursor)
@@ -229,7 +229,7 @@ func TestRuntimeFrameWaitsForSubscriptionAckBeforeTrim(t *testing.T) {
 	s.records[id] = r
 	s.append(id, r, &p.AgentTurnEvent{Body: &p.AgentTurnEvent_RuntimeEventJson{RuntimeEventJson: strings.Repeat("x", bodyBudget-2048)}})
 	s.mu.Unlock()
-	sub, err := s.Subscribe(&p.AgentTurnOpen{TurnId: id, ExecutionId: execution, StreamEpoch: epoch})
+	sub, err := s.Subscribe(&p.AgentTurnOpen{RunId: id, ExecutionId: execution, StreamEpoch: epoch})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,11 +238,33 @@ func TestRuntimeFrameWaitsForSubscriptionAckBeforeTrim(t *testing.T) {
 		s.observe(id, r, Event{Type: "message", StreamEpoch: epoch, Seq: 2, Message: strings.Repeat("y", 4096)})
 		close(finished)
 	}()
-	select {
-	case <-finished:
-		t.Fatal("runtime frame trimmed the unacknowledged body immediately")
-	case <-time.After(50 * time.Millisecond):
+	// Writes to a different record wake all subscribers, but are not ACK progress.
+	otherID := uuid.New()
+	other := &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{ExecutionId: uuid.New()}, State: running, Epoch: "other", Expires: s.now().Add(journalWindow), Requests: make(map[string]localjournal.Receipt)}
+	s.mu.Lock()
+	s.records[otherID] = other
+	s.mu.Unlock()
+	ticker := time.NewTicker(time.Millisecond)
+	defer ticker.Stop()
+	ackDelay := time.NewTimer(150 * time.Millisecond)
+	defer ackDelay.Stop()
+waitingForAck:
+	for {
+		select {
+		case <-finished:
+			t.Fatal("unrelated journal notifications trimmed an unacknowledged event before ACK")
+		case <-ticker.C:
+			s.mu.Lock()
+			saved := s.save(otherID, other)
+			s.mu.Unlock()
+			if !saved {
+				t.Fatal("unrelated record save failed")
+			}
+		case <-ackDelay.C:
+			break waitingForAck
+		}
 	}
+
 	s.mu.Lock()
 	floor, last := r.Floor, r.Last
 	s.mu.Unlock()
@@ -252,7 +274,7 @@ func TestRuntimeFrameWaitsForSubscriptionAckBeforeTrim(t *testing.T) {
 	if _, err := sub.Next(ctx, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := sub.Ack(&p.AgentTurnAck{TurnId: id, StreamEpoch: epoch, CommittedCursor: 1}, 1); err != nil {
+	if err := sub.Ack(&p.AgentTurnAck{RunId: id, StreamEpoch: epoch, CommittedCursor: 1}, 1); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -316,13 +338,13 @@ func TestJournalTrimKeepsReconciliation(t *testing.T) {
 	s.records[id] = r
 	s.append(id, r, &p.AgentTurnEvent{Body: &p.AgentTurnEvent_RuntimeEventJson{RuntimeEventJson: strings.Repeat("x", bodyBudget)}})
 	s.mu.Unlock()
-	s.observe(id, r, Event{Type: "turn_ended", StreamEpoch: r.Epoch})
-	attach := &p.LocalTurnControl{TurnId: id, RequestId: "attach", Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: auth, StreamEpoch: r.Epoch}}}
+	s.observe(id, r, Event{Type: "ended", StreamEpoch: r.Epoch})
+	attach := &p.LocalTurnControl{RunId: id, RequestId: "attach", Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: auth, StreamEpoch: r.Epoch}}}
 	out := s.Control(ctx, route, attach, false)
 	if out.History != trimmed || out.AckedCursor != 0 || out.LastCursor != 2 || out.State != logicalEnd || out.Terminal == nil || out.Exit != nil {
 		t.Fatalf("trimmed output: %v", out)
 	}
-	if _, err := s.Subscribe(&p.AgentTurnOpen{TurnId: id, ExecutionId: auth.ExecutionId, StreamEpoch: r.Epoch}); !errors.Is(err, ErrJournalGap) {
+	if _, err := s.Subscribe(&p.AgentTurnOpen{RunId: id, ExecutionId: auth.ExecutionId, StreamEpoch: r.Epoch}); !errors.Is(err, ErrJournalGap) {
 		t.Fatalf("a consumer must not skip a missing event: %v", err)
 	}
 }

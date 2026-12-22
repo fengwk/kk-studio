@@ -223,7 +223,7 @@ class EnvironmentHostPreparationAdapterTest {
             invocation -> {
               LocalTurnControl request = invocation.getArgument(0);
               assertEquals(Duration.ofSeconds(15), invocation.getArgument(1));
-              assertTrue(request.getTurnId().isEmpty());
+              assertTrue(request.getRunId().isEmpty());
               assertTrue(request.hasListModels());
               assertEquals("claude", request.getListModels().getRuntime());
               assertEquals(CWD, request.getListModels().getCwd());
@@ -252,11 +252,11 @@ class EnvironmentHostPreparationAdapterTest {
               assertEquals(Duration.ofSeconds(30), invocation.getArgument(1));
               assertTrue(request.hasSkills());
               assertEquals("{\"action\":\"list\"}", request.getSkills().getRequestJson());
-              assertFalse(request.getTurnId().isEmpty());
+              assertFalse(request.getRunId().isEmpty());
               assertFalse(request.getRequestId().isEmpty());
               return CompletableFuture.completedFuture(
                   LocalTurnResult.newBuilder()
-                      .setTurnId(request.getTurnId())
+                      .setRunId(request.getRunId())
                       .setRequestId(request.getRequestId())
                       .setSkills(LocalSkillsResult.newBuilder().setResultJson("{\"items\":[]}"))
                       .build());
@@ -282,7 +282,7 @@ class EnvironmentHostPreparationAdapterTest {
               assertEquals(Duration.ofSeconds(120), invocation.getArgument(1));
               return CompletableFuture.completedFuture(
                   LocalTurnResult.newBuilder()
-                      .setTurnId(request.getTurnId())
+                      .setRunId(request.getRunId())
                       .setRequestId(request.getRequestId())
                       .setSkills(LocalSkillsResult.newBuilder().setResultJson("{\"items\":[]}"))
                       .build());
@@ -307,7 +307,7 @@ class EnvironmentHostPreparationAdapterTest {
               LocalTurnControl request = invocation.getArgument(0);
               return CompletableFuture.completedFuture(
                   LocalTurnResult.newBuilder()
-                      .setTurnId(request.getTurnId())
+                      .setRunId(request.getRunId())
                       .setRequestId(request.getRequestId())
                       .setSkills(
                           LocalSkillsResult.newBuilder()
@@ -329,7 +329,7 @@ class EnvironmentHostPreparationAdapterTest {
               LocalTurnControl request = invocation.getArgument(0);
               return CompletableFuture.completedFuture(
                   LocalTurnResult.newBuilder()
-                      .setTurnId(request.getTurnId())
+                      .setRunId(request.getRunId())
                       .setRequestId(request.getRequestId())
                       .setErrorCode("INVALID_REQUEST")
                       .build());
@@ -379,7 +379,7 @@ class EnvironmentHostPreparationAdapterTest {
               assertEquals(LocalRuntimeIds.ALL, runtimes);
               var response =
                   LocalTurnResult.newBuilder()
-                      .setTurnId(request.getTurnId())
+                      .setRunId(request.getRunId())
                       .setRequestId(request.getRequestId());
               for (String runtime : runtimes) {
                 boolean installed = runtime.equals("claude");
@@ -399,9 +399,10 @@ class EnvironmentHostPreparationAdapterTest {
     verify(client).exchange(any(), eq(Duration.ofSeconds(15)));
     assertEquals(LocalRuntimeIds.ALL.size(), result.size());
     assertEquals(
-        new EnvironmentLocalRuntimeDTO("claude", "2.1.0", true, true, true), result.getFirst());
+        new EnvironmentLocalRuntimeDTO("claude", "2.1.0", true, true, true, null),
+        result.getFirst());
     assertEquals(
-        new EnvironmentLocalRuntimeDTO("qoder", "", false, false, false), result.getLast());
+        new EnvironmentLocalRuntimeDTO("qoder", "", false, false, false, null), result.getLast());
   }
 
   private void assertDirectoryFailure(String reason) {

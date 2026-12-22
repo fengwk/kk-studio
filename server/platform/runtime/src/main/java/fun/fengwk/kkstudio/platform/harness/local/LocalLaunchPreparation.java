@@ -60,8 +60,7 @@ public final class LocalLaunchPreparation implements PostgresqlLocalTurnJournal.
         return null;
       }
       return new Prepared<>(
-          new PreparedPlan(
-              context(plan, plan.injectedContext(), ""), user.value(), null, List.of()),
+          new PreparedPlan(context(plan, plan.freshSessionPrefix()), user.value(), null, List.of()),
           user.sources());
     }
     var attachments = input(execution, history);
@@ -70,10 +69,7 @@ public final class LocalLaunchPreparation implements PostgresqlLocalTurnJournal.
     sources.addAll(attachments.sources());
     return new Prepared<>(
         new PreparedPlan(
-            context(
-                plan,
-                reuse ? plan.injectedContext() : append(plan.injectedContext(), handoff),
-                reuse ? append(plan.freshSessionContext(), handoff) : ""),
+            context(plan, append(plan.freshSessionPrefix(), handoff)),
             user.value(),
             path,
             attachments.value().entries()),
@@ -95,7 +91,7 @@ public final class LocalLaunchPreparation implements PostgresqlLocalTurnJournal.
     return inputs.ownsResources(execution, parts);
   }
 
-  private static LocalTurnPlan context(LocalTurnPlan plan, String injected, String fresh) {
+  private static LocalTurnPlan context(LocalTurnPlan plan, String prefix) {
     return new LocalTurnPlan(
         plan.runtime(),
         plan.model(),
@@ -104,8 +100,7 @@ public final class LocalLaunchPreparation implements PostgresqlLocalTurnJournal.
         plan.launchArgs(),
         plan.cwd(),
         plan.nativeSessionId(),
-        injected,
-        fresh,
+        prefix,
         plan.appendSystemPrompt(),
         plan.inputs(),
         plan.compact());

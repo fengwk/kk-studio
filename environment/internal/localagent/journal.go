@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -56,9 +57,53 @@ func (s *Service) load() error {
 		}
 		r, err := localjournal.DecodeRecord(body)
 		if err != nil {
-			return fmt.Errorf("local turn journal %s: %w", f, err)
+			legacy := new(localjournal.Record)
+			if json.Unmarshal(body, legacy) != nil || legacy.Format != 0 || legacy.Authorization == nil || legacy.Expires.IsZero() || legacy.Requests == nil {
+				return fmt.Errorf("local turn journal %s: %w", f, err)
+			}
+			r = legacy
+		}
+		if r.Format != 2 {
+			if !r.Unconfirmed() {
+				if err := os.Remove(f); err != nil {
+					return err
+				}
+				continue
+			}
+			r.State = unknown
+			r.Events = nil
+			r.BodyBytes = 0
+			r.Floor = r.Last
+			r.Persisted = r.Last
+			r.Format = 2
+			s.records[id] = r
+			if !s.save(id, r) {
+				return s.failed
+			}
+		} else if err := r.LoadEvents(s.dir, id); err != nil {
+			return err
 		}
 		s.records[id] = r
+	}
+	for _, entry := range entries {
+		parts := strings.Split(entry.Name(), ".events.")
+		if len(parts) != 2 || !canonicalID(parts[0]) {
+			continue
+		}
+		segment, parseErr := strconv.ParseUint(parts[1], 10, 64)
+		if parseErr != nil {
+			return errors.New("invalid event segment name")
+		}
+		record := s.records[parts[0]]
+		if record == nil || segment < record.Floor/localjournal.EventSegmentFrames || record.Last == 0 || segment > (record.Last-1)/localjournal.EventSegmentFrames {
+			path := filepath.Join(s.dir, entry.Name())
+			if err := native.VerifyPrivateFile(path); err != nil {
+				return err
+			}
+			if err := os.Remove(path); err != nil {
+				return err
+			}
+		}
 	}
 	s.prune(s.admissionNow())
 	if s.failed != nil {
@@ -73,12 +118,27 @@ func (s *Service) save(id string, r *localjournal.Record) bool {
 	if s.failed != nil {
 		return false
 	}
-	body, err := json.Marshal(r)
+	r.AfterWrite = s.journalCheckpoint
+	err := r.AppendEvents(s.dir, id)
+	r.Format = 2
+	metadata := *r
+	metadata.Events = nil
+	body, marshalErr := json.Marshal(&metadata)
+	err = errors.Join(err, marshalErr)
 	if err == nil && len(body) > localjournal.RecordBudget {
 		err = errors.New("local turn journal record exceeds budget")
 	}
 	if err == nil {
 		err = native.WritePrivateFile(s.file(id), body)
+	}
+	if err == nil && s.journalCheckpoint != nil {
+		err = s.journalCheckpoint("metadata-published")
+	}
+	if err == nil {
+		err = r.RemoveObsolete(s.dir, id)
+	}
+	if err == nil && s.journalCheckpoint != nil {
+		err = s.journalCheckpoint("segments-removed")
 	}
 	if err != nil {
 		s.failed = fmt.Errorf("save local turn journal %s: %w", s.file(id), err)
@@ -100,6 +160,22 @@ func (s *Service) prune(now time.Time) {
 			continue
 		}
 		if err := os.Remove(s.file(id)); err != nil {
+			s.failed = err
+			s.notify()
+			return
+		}
+		events, err := filepath.Glob(filepath.Join(s.dir, id+".events.*"))
+		if err == nil {
+			for _, path := range events {
+				if err = native.VerifyPrivateFile(path); err != nil {
+					break
+				}
+				if err = os.Remove(path); err != nil {
+					break
+				}
+			}
+		}
+		if err != nil {
 			s.failed = err
 			s.notify()
 			return

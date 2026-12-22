@@ -52,12 +52,14 @@ public interface LocalTurnGateway {
     }
   }
 
-  sealed interface Control permits Attach, Start, Abort, Answer, Steer {}
+  sealed interface Control permits Attach, Start, Abort, Answer, Steer, StopJob {}
 
   record Attach(Authorization authorization, String epoch, long cursor, boolean seal)
       implements Control {}
 
   record Start(Authorization authorization, PreparedPlan plan) implements Control {}
+
+  record StopJob(String jobId, boolean receiptOnly) implements Control {}
 
   record Abort() implements Control {}
 

@@ -154,7 +154,7 @@ class EnvironmentHostPreparationRoutingServiceTest {
   void routesLocalRuntimeProbingThroughTheRemoteOwnerRpc() throws IOException {
     var remote = ClusterOwnerRoute.remote(OWNER, URI.create("https://unused.invalid"));
     List<EnvironmentLocalRuntimeDTO> runtimes =
-        List.of(new EnvironmentLocalRuntimeDTO("claude", "2.1.0", true, true, true));
+        List.of(new EnvironmentLocalRuntimeDTO("claude", "2.1.0", true, true, true, null));
     when(routes.route(STAMP)).thenReturn(remote);
     when(rpc.call(
             eq(OWNER),

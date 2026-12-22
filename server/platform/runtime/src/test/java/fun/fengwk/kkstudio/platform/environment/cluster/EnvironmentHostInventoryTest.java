@@ -75,7 +75,7 @@ class EnvironmentHostInventoryTest {
             invocation -> {
               LocalTurnControl request = invocation.getArgument(0);
               assertEquals(Duration.ofSeconds(15), invocation.getArgument(1));
-              assertTrue(request.getTurnId().isEmpty());
+              assertTrue(request.getRunId().isEmpty());
               assertTrue(request.hasInventory());
               assertEquals("claude", request.getInventory().getRuntime());
               assertEquals(CWD, request.getInventory().getCwd());

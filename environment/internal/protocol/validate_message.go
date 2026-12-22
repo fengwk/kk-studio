@@ -112,7 +112,7 @@ func validateMessage(e *Envelope) error {
 		return validateCapabilityConfigResult(x.CapabilityConfigResult)
 	case *Envelope_LocalTurnControl:
 		v := x.LocalTurnControl
-		if v.Action == nil || v.RequestId == "" || len(v.RequestId) > 256 || len(v.TurnId) > 256 || (v.TurnId == "" && v.GetProbe() == nil && v.GetListModels() == nil && v.GetInventory() == nil) {
+		if v.Action == nil || v.RequestId == "" || len(v.RequestId) > 256 || len(v.RunId) > 256 || (v.RunId == "" && v.GetProbe() == nil && v.GetListModels() == nil && v.GetInventory() == nil) {
 			return invalid("local turn control requires action and request identity")
 		}
 		if action, ok := v.Action.(*LocalTurnControl_ListModels); ok && action.ListModels == nil {
@@ -141,7 +141,7 @@ func validateMessage(e *Envelope) error {
 			}
 		}
 		if query := v.GetListModels(); query != nil {
-			if v.GetTurnId() != "" {
+			if v.GetRunId() != "" {
 				return invalid("local model query must not declare a turn ID")
 			}
 			if query.GetRuntime() == "" || len(query.GetRuntime()) > 256 {
@@ -152,7 +152,7 @@ func validateMessage(e *Envelope) error {
 			}
 		}
 		if query := v.GetInventory(); query != nil {
-			if v.GetTurnId() != "" {
+			if v.GetRunId() != "" {
 				return invalid("local inventory query must not declare a turn ID")
 			}
 			if err := validateLocalInventoryQuery(query); err != nil {
@@ -164,7 +164,7 @@ func validateMessage(e *Envelope) error {
 		}
 	case *Envelope_LocalTurnResult:
 		v := x.LocalTurnResult
-		if v.RequestId == "" || len(v.RequestId) > 256 || len(v.TurnId) > 256 || v.State < 0 || v.State > LocalTurnState_LOCAL_TURN_EXITED || v.History < 0 || v.History > LocalTurnHistory_LOCAL_HISTORY_EPOCH_MISMATCH || v.AckedCursor > v.LastCursor || v.NoStartEvidence < 0 || v.NoStartEvidence > LocalNoStartEvidence_LOCAL_NO_START_PRE_PROCESS_FAILURE {
+		if v.RequestId == "" || len(v.RequestId) > 256 || len(v.RunId) > 256 || v.State < 0 || v.State > LocalTurnState_LOCAL_TURN_EXITED || v.History < 0 || v.History > LocalTurnHistory_LOCAL_HISTORY_EPOCH_MISMATCH || v.AckedCursor > v.LastCursor || v.NoStartEvidence < 0 || v.NoStartEvidence > LocalNoStartEvidence_LOCAL_NO_START_PRE_PROCESS_FAILURE {
 			return invalid("invalid local turn result")
 		}
 		switch v.NoStartEvidence {

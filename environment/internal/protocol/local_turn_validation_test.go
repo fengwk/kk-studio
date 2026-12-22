@@ -7,11 +7,11 @@ import (
 )
 
 func TestLocalTurnReceiptOnlyShape(t *testing.T) {
-	answer := &LocalTurnControl{TurnId: "turn", RequestId: "request", ReceiptOnly: true, Action: &LocalTurnControl_Answer{Answer: &LocalTurnAnswer{}}}
+	answer := &LocalTurnControl{RunId: "turn", RequestId: "request", ReceiptOnly: true, Action: &LocalTurnControl_Answer{Answer: &LocalTurnAnswer{}}}
 	if err := validateMessage(&Envelope{Payload: &Envelope_LocalTurnControl{LocalTurnControl: answer}}); err != nil {
 		t.Fatalf("receipt-only answer rejected: %v", err)
 	}
-	start := &LocalTurnControl{TurnId: "turn", RequestId: "request", ReceiptOnly: true, Action: &LocalTurnControl_Start{Start: &LocalTurnStart{}}}
+	start := &LocalTurnControl{RunId: "turn", RequestId: "request", ReceiptOnly: true, Action: &LocalTurnControl_Start{Start: &LocalTurnStart{}}}
 	if err := validateMessage(&Envelope{Payload: &Envelope_LocalTurnControl{LocalTurnControl: start}}); err == nil {
 		t.Fatal("receipt-only START accepted")
 	}
@@ -22,11 +22,11 @@ func TestLocalModelListWithoutTurnID(t *testing.T) {
 	if err := validateMessage(&Envelope{Payload: &Envelope_LocalTurnControl{LocalTurnControl: query}}); err != nil {
 		t.Fatalf("model list without turn ID rejected: %v", err)
 	}
-	query.TurnId = "turn"
+	query.RunId = "turn"
 	if err := validateMessage(&Envelope{Payload: &Envelope_LocalTurnControl{LocalTurnControl: query}}); err == nil {
 		t.Fatal("model list accepted a turn ID")
 	}
-	query.TurnId = ""
+	query.RunId = ""
 	query.Action = &LocalTurnControl_ListModels{ListModels: &LocalModelQuery{Runtime: "claude", Cwd: "relative"}}
 	if err := validateMessage(&Envelope{Payload: &Envelope_LocalTurnControl{LocalTurnControl: query}}); err == nil {
 		t.Fatal("model list accepted a relative cwd")
@@ -38,7 +38,7 @@ func TestLocalRuntimeProbeValidationLimits(t *testing.T) {
 	for index := range names {
 		names[index] = "runtime-" + string(rune('a'+index))
 	}
-	control := &LocalTurnControl{TurnId: "turn", RequestId: "request", Action: &LocalTurnControl_Probe{Probe: &LocalRuntimeProbe{Runtimes: names}}}
+	control := &LocalTurnControl{RunId: "turn", RequestId: "request", Action: &LocalTurnControl_Probe{Probe: &LocalRuntimeProbe{Runtimes: names}}}
 	if err := validateMessage(&Envelope{Payload: &Envelope_LocalTurnControl{LocalTurnControl: control}}); err != nil {
 		t.Fatalf("full runtime probe rejected: %v", err)
 	}
@@ -53,7 +53,7 @@ func TestLocalRuntimeProbeValidationLimits(t *testing.T) {
 }
 
 func TestLocalSkillsControlAndResultValidation(t *testing.T) {
-	control := &LocalTurnControl{TurnId: "turn", RequestId: "request", Action: &LocalTurnControl_Skills{Skills: &LocalSkillsRequest{RequestJson: `{"action":"list"}`}}}
+	control := &LocalTurnControl{RunId: "turn", RequestId: "request", Action: &LocalTurnControl_Skills{Skills: &LocalSkillsRequest{RequestJson: `{"action":"list"}`}}}
 	if err := validateMessage(&Envelope{Payload: &Envelope_LocalTurnControl{LocalTurnControl: control}}); err != nil {
 		t.Fatalf("valid skills control rejected: %v", err)
 	}
@@ -79,7 +79,7 @@ func TestLocalSkillsControlAndResultValidation(t *testing.T) {
 		t.Fatal("skills control accepted a missing request")
 	}
 
-	result := &LocalTurnResult{TurnId: "turn", RequestId: "request", Skills: &LocalSkillsResult{ResultJson: `{"items":[]}`}}
+	result := &LocalTurnResult{RunId: "turn", RequestId: "request", Skills: &LocalSkillsResult{ResultJson: `{"items":[]}`}}
 	if err := validateMessage(&Envelope{Payload: &Envelope_LocalTurnResult{LocalTurnResult: result}}); err != nil {
 		t.Fatalf("valid skills result rejected: %v", err)
 	}
@@ -115,7 +115,7 @@ func TestLocalSkillsControlAndResultValidation(t *testing.T) {
 }
 
 func TestLocalTurnNoStartProofConsistency(t *testing.T) {
-	result := &LocalTurnResult{TurnId: "turn", RequestId: "request", State: LocalTurnState_LOCAL_TURN_NOT_STARTED, NoStartEvidence: LocalNoStartEvidence_LOCAL_NO_START_SEALED}
+	result := &LocalTurnResult{RunId: "turn", RequestId: "request", State: LocalTurnState_LOCAL_TURN_NOT_STARTED, NoStartEvidence: LocalNoStartEvidence_LOCAL_NO_START_SEALED}
 	if err := validateMessage(&Envelope{Payload: &Envelope_LocalTurnResult{LocalTurnResult: result}}); err != nil {
 		t.Fatalf("sealed no-start proof rejected: %v", err)
 	}

@@ -76,7 +76,7 @@ func (*startTestHost) Abort(context.Context, string) (ControlResult, error) {
 func (*startTestHost) Answer(context.Context, string, string, QuestionAnswer) (ControlResult, error) {
 	return ControlResult{}, ErrNotActive
 }
-func (*startTestHost) Steer(context.Context, string, string) (ControlResult, error) {
+func (*startTestHost) Steer(context.Context, string, string, string) (ControlResult, error) {
 	return ControlResult{Kind: "accepted"}, nil
 }
 
@@ -98,7 +98,7 @@ func startRequest(turn, cwd string, route Route, issued time.Time, nativeAgent b
 	if nativeAgent {
 		plan.NativeAgent = "agent"
 	}
-	return &p.LocalTurnControl{TurnId: turn, RequestId: uuid.New(), Action: &p.LocalTurnControl_Start{Start: &p.LocalTurnStart{Plan: plan, Authorization: &p.LocalLaunchAuthorization{ExecutionId: uuid.New(), DaemonInstanceId: route.Instance, RouteGeneration: route.Generation, IssuedAtMillis: issued.UnixMilli()}}}}
+	return &p.LocalTurnControl{RunId: turn, RequestId: uuid.New(), Action: &p.LocalTurnControl_Start{Start: &p.LocalTurnStart{Plan: plan, Authorization: &p.LocalLaunchAuthorization{ExecutionId: uuid.New(), DaemonInstanceId: route.Instance, RouteGeneration: route.Generation, IssuedAtMillis: issued.UnixMilli()}}}}
 }
 
 func awaitStartProbe(t *testing.T, host *startTestHost, result <-chan *p.LocalTurnResult) {
@@ -116,7 +116,7 @@ func awaitNoStartEvidence(t *testing.T, s *Service, route Route, q *p.LocalTurnC
 	t.Helper()
 	deadline := time.After(3 * time.Second)
 	for {
-		got := s.Control(t.Context(), route, &p.LocalTurnControl{TurnId: q.TurnId, RequestId: uuid.New(), Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: q.GetStart().GetAuthorization()}}}, false)
+		got := s.Control(t.Context(), route, &p.LocalTurnControl{RunId: q.RunId, RequestId: uuid.New(), Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: q.GetStart().GetAuthorization()}}}, false)
 		if got.NoStartEvidence == evidence {
 			return got
 		}
@@ -164,7 +164,7 @@ func TestListModelsWithoutTurnID(t *testing.T) {
 	service := startTestService(t, host, 1)
 	request := &p.LocalTurnControl{RequestId: "models-request", Action: &p.LocalTurnControl_ListModels{ListModels: &p.LocalModelQuery{Runtime: "claude", Cwd: t.TempDir()}}}
 	result := service.Control(t.Context(), Route{Instance: uuid.New(), Generation: uuid.New()}, request, false)
-	if result.TurnId != "" || result.RequestId != request.RequestId || result.GetModels().GetKind() != p.LocalModelList_OK || len(result.GetModels().GetModels()) != 1 || result.GetModels().GetModels()[0].GetId() != "test-model" {
+	if result.RunId != "" || result.RequestId != request.RequestId || result.GetModels().GetKind() != p.LocalModelList_OK || len(result.GetModels().GetModels()) != 1 || result.GetModels().GetModels()[0].GetId() != "test-model" {
 		t.Fatalf("unexpected model list result: %v", result)
 	}
 }
@@ -180,7 +180,7 @@ func TestSealWinsRaceWithBlockedStartProbe(t *testing.T) {
 	go func() { result <- s.Control(t.Context(), route, q, true) }()
 	awaitStartProbe(t, host, result)
 
-	attach := &p.LocalTurnControl{TurnId: q.TurnId, RequestId: uuid.New(), Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: q.GetStart().GetAuthorization(), SealIfUnstarted: true}}}
+	attach := &p.LocalTurnControl{RunId: q.RunId, RequestId: uuid.New(), Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: q.GetStart().GetAuthorization(), SealIfUnstarted: true}}}
 	if got := s.Control(t.Context(), route, attach, true); got.NoStartEvidence != p.LocalNoStartEvidence_LOCAL_NO_START_SEALED || got.State != notStarted {
 		t.Fatalf("seal result: %v", got)
 	}
@@ -252,7 +252,7 @@ func TestStartWithinLaunchClockSkew(t *testing.T) {
 	s.mu.Unlock()
 	route := Route{uuid.New(), uuid.New()}
 	q := startRequest(uuid.New(), t.TempDir(), route, now.Add(5*time.Second), false)
-	a := &p.LocalTurnControl{TurnId: q.TurnId, RequestId: uuid.New(), Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: q.GetStart().GetAuthorization()}}}
+	a := &p.LocalTurnControl{RunId: q.RunId, RequestId: uuid.New(), Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: q.GetStart().GetAuthorization()}}}
 	if got := s.Control(t.Context(), route, a, false); got.GetState() != notStarted || got.GetErrorCode() != "" || got.GetNoStartEvidence() != p.LocalNoStartEvidence_LOCAL_NO_START_UNSPECIFIED {
 		t.Errorf("ATTACH within clock skew: %v", got)
 	}
@@ -281,7 +281,7 @@ func TestStartBeyondLaunchClockSkew(t *testing.T) {
 	if got := s.Control(t.Context(), route, q, true); got.GetErrorCode() != "AUTHORIZATION_EXPIRED" || got.GetState() != notStarted || got.GetNoStartEvidence() != proof {
 		t.Errorf("START beyond clock skew: %v", got)
 	}
-	a := &p.LocalTurnControl{TurnId: q.TurnId, RequestId: uuid.New(), Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: q.GetStart().GetAuthorization()}}}
+	a := &p.LocalTurnControl{RunId: q.RunId, RequestId: uuid.New(), Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: q.GetStart().GetAuthorization()}}}
 	if got := s.Control(t.Context(), route, a, false); got.GetState() != notStarted || got.GetNoStartEvidence() != proof {
 		t.Errorf("ATTACH after definitive rejection: %v", got)
 	}
@@ -304,8 +304,8 @@ func TestSealLaunchClockSkew(t *testing.T) {
 	cwd := t.TempDir()
 	attach := func(offset time.Duration) (*p.LocalTurnResult, string) {
 		q := startRequest(uuid.New(), cwd, route, now.Add(offset), false)
-		a := &p.LocalTurnControl{TurnId: q.TurnId, RequestId: uuid.New(), Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: q.GetStart().GetAuthorization(), SealIfUnstarted: true}}}
-		return s.Control(t.Context(), route, a, false), s.file(q.TurnId)
+		a := &p.LocalTurnControl{RunId: q.RunId, RequestId: uuid.New(), Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: q.GetStart().GetAuthorization(), SealIfUnstarted: true}}}
+		return s.Control(t.Context(), route, a, false), s.file(q.RunId)
 	}
 	got, file := attach(5 * time.Second)
 	proof := p.LocalNoStartEvidence_LOCAL_NO_START_SEALED
@@ -359,7 +359,7 @@ func TestSealExpiredOfferWithFullJournalRejectsLateStartAfterClockRollback(t *te
 	}
 	route := Route{uuid.New(), uuid.New()}
 	q := startRequest(uuid.New(), t.TempDir(), route, issued, true)
-	a := &p.LocalTurnControl{TurnId: q.TurnId, RequestId: uuid.New(), Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: q.GetStart().GetAuthorization(), SealIfUnstarted: true}}}
+	a := &p.LocalTurnControl{RunId: q.RunId, RequestId: uuid.New(), Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: q.GetStart().GetAuthorization(), SealIfUnstarted: true}}}
 	if got := s.Control(t.Context(), route, a, false); got.GetErrorCode() != "CAPACITY" || got.GetNoStartEvidence() != p.LocalNoStartEvidence_LOCAL_NO_START_UNSPECIFIED {
 		t.Fatalf("in-window full journal did not require a tombstone: %v", got)
 	}
@@ -375,7 +375,7 @@ func TestSealExpiredOfferWithFullJournalRejectsLateStartAfterClockRollback(t *te
 	if got := s.Control(t.Context(), route, a, false); got.GetState() != notStarted || got.GetNoStartEvidence() != p.LocalNoStartEvidence_LOCAL_NO_START_SEALED || got.GetErrorCode() != "" {
 		t.Fatalf("expired launch within retention did not seal at capacity: %v", got)
 	}
-	if _, err := os.Stat(s.file(q.TurnId)); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(s.file(q.RunId)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("age-based seal persisted an extra record: %v", err)
 	}
 
@@ -403,7 +403,7 @@ func TestSealDoesNotInferAbsenceAfterRetentionOrWithFailedJournal(t *testing.T) 
 	s.mu.Unlock()
 	attach := func(issued time.Time) *p.LocalTurnResult {
 		q := startRequest(uuid.New(), cwd, route, issued, false)
-		a := &p.LocalTurnControl{TurnId: q.TurnId, RequestId: uuid.New(), Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: q.GetStart().GetAuthorization(), SealIfUnstarted: true}}}
+		a := &p.LocalTurnControl{RunId: q.RunId, RequestId: uuid.New(), Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: q.GetStart().GetAuthorization(), SealIfUnstarted: true}}}
 		return s.Control(t.Context(), route, a, false)
 	}
 	if got := attach(now.Add(-journalWindow)); got.GetHistory() != expired || got.GetNoStartEvidence() != p.LocalNoStartEvidence_LOCAL_NO_START_UNSPECIFIED {
@@ -429,8 +429,12 @@ func TestStartRejectionProofIsRouteScoped(t *testing.T) {
 	}
 	other := Route{uuid.New(), uuid.New()}
 	moved := startRequest(uuid.New(), cwd, route, time.Now().Add(-launchWindow-time.Second), false)
-	moved.TurnId = uuid.New()
+	moved.RunId = uuid.New()
 	if got := s.Control(t.Context(), other, moved, true); got.NoStartEvidence != p.LocalNoStartEvidence_LOCAL_NO_START_UNSPECIFIED {
 		t.Fatalf("different route produced no-start evidence: %v", got)
 	}
+}
+
+func (*startTestHost) StopJob(context.Context, string, string) (ControlResult, error) {
+	return ControlResult{}, ErrUnsupported
 }

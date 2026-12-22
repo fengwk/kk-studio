@@ -5,7 +5,7 @@
 ## 接入握手与流复用
 
 - **接入路径与认证**：Web 入口为 `/ws/daemon?environmentId=<UUID>`，不走浏览器登录 Cookie；注册协议使用绑定阶段下发的独立环境注册令牌。
-- **加密握手与路由代次**：WebSocket 升级后由入口为端到端 Noise IK 握手计时，再由 Daemon Server 协议会话在 Mux `AUTH` 帧中核验 `REGISTER(environmentId, daemonInstanceId, token, protocolVersion: 9)`。校验通过后返回新的路由代次 `AUTH_ACK(routeGeneration)`（用于区分同环境的新旧连接）；L2 受管环境域登记本节点持有该环境的在线路由租约。
+- **加密握手与路由代次**：WebSocket 升级后由入口为端到端 Noise IK 握手计时，再由 Daemon Server 协议会话在 Mux `AUTH` 帧中核验 `REGISTER(environmentId, daemonInstanceId, token, protocolVersion: 10)`。校验通过后返回新的路由代次 `AUTH_ACK(routeGeneration)`（用于区分同环境的新旧连接）；L2 受管环境域登记本节点持有该环境的在线路由租约。
 - **单连接多流复用**：在同一条加密复用连接上长期维持 `control`（心跳与基础配置）与 `capabilities`（工具调用、能力协商与事件）两类流，并按需复用传输托管 IDE 动态页面的 `ide-http` 流；Web 负责 WebSocket 流接入，具体环境处理由 Platform Runtime 承担。
 
 ## 单跳零解密中继
