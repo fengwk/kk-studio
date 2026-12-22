@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.dto;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -159,7 +160,6 @@ class HarnessHttpDtoContractTest {
 
   @Test
   void nullableToolSnapshotFieldsStayExplicitlyPresent() throws Exception {
-    assertEquals(String.class, ToolInvocationDTO.class.getDeclaredField("childThreadId").getType());
     assertEquals(
         String.class,
         ToolInvocationDTO.class.getDeclaredField("requiredEnvironmentName").getType());
@@ -169,8 +169,7 @@ class HarnessHttpDtoContractTest {
 
     var json =
         NON_NULL_MAPPER.readTree(NON_NULL_MAPPER.writeValueAsString(new ToolInvocationDTO()));
-    assertTrue(json.has("childThreadId"));
-    assertTrue(json.get("childThreadId").isNull());
+    assertFalse(json.has("childThreadId"));
     assertTrue(json.has("requiredEnvironmentName"));
     assertTrue(json.get("requiredEnvironmentName").isNull());
     assertTrue(json.has("environmentWaitFreshnessAt"));

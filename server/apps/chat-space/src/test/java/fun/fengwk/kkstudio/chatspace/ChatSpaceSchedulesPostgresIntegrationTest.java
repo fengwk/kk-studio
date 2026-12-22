@@ -289,7 +289,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   }
 
   @Test
-  void waitingForChildMakesScheduledConversationBusy() {
+  void liveChildJobMakesScheduledConversationBusy() {
     harnessStore.transaction(
         tx -> {
           var parent = tx.threads().lock(thread).orElseThrow();
@@ -354,7 +354,6 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                       tx.now(),
                       tx.now(),
                       JoinDelivery.NOTIFY_PARENT,
-                      null,
                       "Agent task",
                       null));
           return null;

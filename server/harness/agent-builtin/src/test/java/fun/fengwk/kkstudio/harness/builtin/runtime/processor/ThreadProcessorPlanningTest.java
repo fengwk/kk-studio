@@ -17,7 +17,6 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProces
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.thread;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.threadState;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.transitionModel;
-import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.turnIdentity;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.work;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.SessionFirstThreadLockStore.wrap;
@@ -29,7 +28,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
@@ -664,13 +666,97 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     assertEquals(NOW.plus(RESOLVE_FAILURE_DELAY), threadWork.availableAt());
   }
 
+  @ParameterizedTest
+  @EnumSource(NotificationKind.class)
+  void notificationInputInheritsLatestOwnedIdentity(NotificationKind kind) {
+    Fixture fixture = fixture();
+    var baseline = seedClosedTurn(fixture.store, false);
+    var previous =
+        ThreadProcessorTestSupport.turnIdentity(fixture.store, baseline.turnStartEntryId());
+    assertNotNull(previous);
+    seedCommand(
+        fixture.store,
+        baseline.threadId(),
+        new NotificationCommandPayload(
+            UUID.randomUUID(),
+            kind,
+            UUID.randomUUID(),
+            userMessage("notification"),
+            kind == NotificationKind.JOB_RESULT
+                ? new JobReceipt(
+                    "job",
+                    JobKind.SUBAGENT,
+                    JobStatus.COMPLETED,
+                    "task",
+                    null,
+                    null,
+                    null,
+                    null,
+                    null)
+                : null));
+    requestThreadWork(fixture.store, baseline.threadId());
+    fixture.resolver.autoConsistent = true;
+    fixture.nextClaim(baseline.threadId());
+    assertEquals(
+        previous,
+        ((TurnStartPayload)
+                path(fixture.store, baseline.threadId()).openTurnStart().orElseThrow().payload())
+            .identity());
+  }
+
+  @Test
+  void cancelledReceiptWithNewUserInputUsesUserIdentity() {
+    Fixture fixture = fixture();
+    var baseline = seedClosedTurn(fixture.store, false);
+    var previous =
+        ThreadProcessorTestSupport.turnIdentity(fixture.store, baseline.turnStartEntryId());
+    var next =
+        new TurnIdentity(
+            UUID.randomUUID(),
+            previous.actorId(),
+            previous.agent(),
+            previous.placement(),
+            previous.authorizationSource(),
+            thread(fixture.store, baseline.threadId()).headEntryId(),
+            previous.authorizationEpoch());
+    seedCommand(
+        fixture.store,
+        baseline.threadId(),
+        new NotificationCommandPayload(
+            UUID.randomUUID(),
+            NotificationKind.JOB_RESULT,
+            UUID.randomUUID(),
+            userMessage("cancelled"),
+            new JobReceipt(
+                "job",
+                JobKind.SUBAGENT,
+                JobStatus.CANCELLED,
+                "task",
+                null,
+                null,
+                null,
+                null,
+                null)));
+    seedCommand(
+        fixture.store,
+        baseline.threadId(),
+        new UserMessageCommandPayload(userMessage("new input"), next, null));
+    requestThreadWork(fixture.store, baseline.threadId());
+    fixture.resolver.autoConsistent = true;
+    fixture.nextClaim(baseline.threadId());
+    assertEquals(
+        next,
+        ((TurnStartPayload)
+                path(fixture.store, baseline.threadId()).openTurnStart().orElseThrow().payload())
+            .identity());
+  }
+
   /** N1：自有邮箱中的 NOTIFICATION 命令可独立规划 INPUT——从 READY 起步跑到 terminal；输入水位只由 INPUT 推进。 */
   @Test
   void notificationOnlyInputRunsFromReadyToTerminalAndAdvancesWatermarkOnInputOnly() {
     Fixture fixture = fixture();
     var baseline = seedClosedTurn(fixture.store, false);
     long priorWatermark = thread(fixture.store, baseline.threadId()).inputThroughSequence();
-    var dispatchIdentity = turnIdentity(fixture.store, baseline.turnStartEntryId());
     UUID notification =
         seedCommand(
             fixture.store,
@@ -689,8 +775,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                     null,
                     null,
                     null,
-                    null),
-                dispatchIdentity));
+                    null)));
     requestThreadWork(fixture.store, baseline.threadId());
     fixture.resolver.autoConsistent = true;
 

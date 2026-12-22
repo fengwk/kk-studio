@@ -1212,7 +1212,6 @@ describe('ToolMessageBlock per-tool bodies', () => {
       rendererKey: 'task',
       arguments: resumeArguments,
       invocationStatus: 'SUCCEEDED',
-      childThreadId: '00000000-0000-4000-8000-000000000004',
     })
     const resultWithCanonicalDetails = message({
       phase: 'result',
@@ -1249,7 +1248,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
     // 终态报告随正文收起，不重复展示在 Header 或 preview。
     expect(screen.queryByText('Subagent report.')).not.toBeInTheDocument()
 
-    // 展开后完整参数仍保留原始 thread_id，同步报告作为正文展示。
+    // 展开后完整参数仍保留原始 thread_id，正文仍保留在详情中。
     await user.click(expandButton()!)
     expect(container.querySelector('.thread-tool-summary-detail'))
       .toHaveTextContent('coder [thread_id=00000000-0000-0000-0000-000000000001]')
@@ -1257,7 +1256,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
     expect(screen.queryByText('Subagent report.')).not.toBeInTheDocument()
     unmount()
 
-    // 有结果但缺少 details 时使用调用的子线程 ID，展开后保留原始正文。
+    // 有结果但缺少 details 时不显示子线程链接，展开后保留原始正文。
     const resultWithoutDetails = message({
       phase: 'result',
       toolName: 'task',
@@ -1274,13 +1273,13 @@ describe('ToolMessageBlock per-tool bodies', () => {
         />
       </ThreadNavigationContext.Provider>,
     )
-    expect(screen.getByRole('button', { name: '查看子 Agent 执行' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '查看子 Agent 执行' })).not.toBeInTheDocument()
     expect(screen.queryByText('Raw output without details receipt.')).not.toBeInTheDocument()
     await user.click(expandButton()!)
     expect(screen.getByText('Raw output without details receipt.')).toBeInTheDocument()
     unmount2()
 
-    // 派发详情非法时不读取参数中的线程，使用调用的子线程 ID。
+    // 派发详情非法时不读取参数中的线程，不显示子线程链接。
     const { unmount: unmount3 } = render(
       <ThreadNavigationContext.Provider value={vi.fn()}>
         <ToolMessageBlock
@@ -1291,13 +1290,13 @@ describe('ToolMessageBlock per-tool bodies', () => {
         />
       </ThreadNavigationContext.Provider>,
     )
-    expect(screen.getByRole('button', { name: '查看子 Agent 执行' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '查看子 Agent 执行' })).not.toBeInTheDocument()
     expect(screen.queryByText('Invalid receipt output')).not.toBeInTheDocument()
     await user.click(expandButton()!)
     expect(screen.getByText('Invalid receipt output')).toBeInTheDocument()
     unmount3()
 
-    // 失败终态仍以 job.started 为导航依据：子 Thread 链接与错误原文同时保留。
+    // 派发失败不产生 Job 导航，错误原文保留。
     const failedResult = message({
       phase: 'result',
       status: 'error',
@@ -1321,8 +1320,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
         />
       </ThreadNavigationContext.Provider>,
     )
-    expect(screen.getByRole('button', { name: '查看子 Agent 执行' }))
-      .toHaveAttribute('type', 'button')
+    expect(screen.queryByRole('button', { name: '查看子 Agent 执行' })).not.toBeInTheDocument()
     expect(failed.container.querySelector('.thread-tool-error')).toHaveTextContent(
       'Subagent dispatch rejected: budget exceeded',
     )
@@ -1330,7 +1328,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
     expect(screen.getByText('Failure explanation detail')).toBeInTheDocument()
     failed.unmount()
 
-    // 通用错误 details 没有派发事实时仍可打开调用的子线程，错误原文保留。
+    // 通用错误 details 没有派发事实时不显示子线程链接，错误原文保留。
     const genericError = render(
       <ThreadNavigationContext.Provider value={vi.fn()}>
         <ToolMessageBlock
@@ -1340,55 +1338,10 @@ describe('ToolMessageBlock per-tool bodies', () => {
         />
       </ThreadNavigationContext.Provider>,
     )
-    expect(screen.getByRole('button', { name: '查看子 Agent 执行' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '查看子 Agent 执行' })).not.toBeInTheDocument()
     expect(genericError.container.querySelector('.thread-tool-error')).toHaveTextContent(
       'Subagent dispatch rejected: budget exceeded',
     )
-  })
-
-  it('links to the durable child before a result and prefers the completed receipt', async () => {
-    const user = userEvent.setup()
-    const call = message({
-      phase: 'call', toolName: 'task', rendererKey: 'task', invocationStatus: 'RUNNING',
-      childThreadId: '00000000-0000-0000-0000-000000000001',
-      arguments: JSON.stringify({
-        subagent_type: 'coder', prompt: 'resume pending',
-        thread_id: '00000000-0000-0000-0000-000000000099',
-      }),
-    })
-    const { rerender } = render(
-      <ThreadNavigationContext.Provider value={vi.fn()}><ToolMessageBlock message={call} renderer={TaskToolRenderer} /></ThreadNavigationContext.Provider>,
-    )
-    expect(screen.getByRole('button', { name: '查看子 Agent 执行' }))
-      .toHaveAttribute('type', 'button')
-    rerender(
-      <ThreadNavigationContext.Provider value={vi.fn()}>
-        <ToolMessageBlock
-          message={{ ...call, invocationStatus: 'CANCELLED' }}
-          renderer={TaskToolRenderer}
-        />
-      </ThreadNavigationContext.Provider>,
-    )
-    expect(screen.getByRole('button', { name: '查看子 Agent 执行' }))
-      .toHaveAttribute('type', 'button')
-    expect(screen.queryByText('resume pending')).not.toBeInTheDocument()
-    await user.click(expandButton()!)
-    expect(screen.getByText('resume pending')).toBeInTheDocument()
-    rerender(
-      <ThreadNavigationContext.Provider value={vi.fn()}>
-        <ToolMessageBlock message={call} renderer={TaskToolRenderer} result={message({
-          phase: 'result', toolName: 'task', rendererKey: 'task',
-          details: {
-            kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
-            threadId: '00000000-0000-0000-0000-000000000002',
-          },
-          contents: [text('subagent report')],
-        })} />
-      </ThreadNavigationContext.Provider>,
-    )
-    expect(screen.getByRole('button', { name: '查看子 Agent 执行' }))
-      .toHaveAttribute('type', 'button')
-    expect(screen.queryByText('00000000-0000-0000-0000-000000000002')).not.toBeInTheDocument()
   })
 
   it('does not create an empty task result body', () => {

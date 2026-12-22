@@ -31,7 +31,7 @@ class JobReceiptJsonCodecTest {
         new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("unchanged")));
     var payload =
         new NotificationCommandPayload(
-            UUID.randomUUID(), NotificationKind.JOB_RESULT, UUID.randomUUID(), message, job, null);
+            UUID.randomUUID(), NotificationKind.JOB_RESULT, UUID.randomUUID(), message, job);
     assertEquals(
         ThreadCommandPayloadJsonCodec.requestHash(payload),
         ThreadCommandPayloadJsonCodec.requestHash(payload));
@@ -49,22 +49,12 @@ class JobReceiptJsonCodecTest {
         IllegalArgumentException.class,
         () ->
             new NotificationCommandPayload(
-                UUID.randomUUID(),
-                NotificationKind.JOB_RESULT,
-                UUID.randomUUID(),
-                message,
-                null,
-                null));
+                UUID.randomUUID(), NotificationKind.JOB_RESULT, UUID.randomUUID(), message, null));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new NotificationCommandPayload(
-                UUID.randomUUID(),
-                NotificationKind.TASK_BUDGET,
-                UUID.randomUUID(),
-                message,
-                job,
-                null));
+                UUID.randomUUID(), NotificationKind.TASK_BUDGET, UUID.randomUUID(), message, job));
     var node = (ObjectNode) JobReceiptJsonCodec.encode(job);
     node.put("extra", true);
     assertThrows(IllegalArgumentException.class, () -> JobReceiptJsonCodec.decode(node));

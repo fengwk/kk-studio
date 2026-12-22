@@ -318,7 +318,6 @@ public class SubagentTaskRunner implements SubagentRunner {
           parent.headEntryId(),
           null,
           false,
-          true,
           budget,
           requestHash,
           request.title(),
@@ -346,7 +345,6 @@ public class SubagentTaskRunner implements SubagentRunner {
         new SpawnRequest.Continuation(
             child.thread().headEntryId(), child.thread().nextCommandSequence()),
         false,
-        true,
         budget,
         requestHash,
         request.title(),

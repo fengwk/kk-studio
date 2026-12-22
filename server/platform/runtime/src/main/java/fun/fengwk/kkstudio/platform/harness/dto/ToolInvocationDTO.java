@@ -26,10 +26,6 @@ public class ToolInvocationDTO {
   /** 所属 Thread 主键：canonical UUID string。 */
   private String threadId;
 
-  /** task 对应 durable Join 的子 Thread 主键；尚无 Join 时显式为 null。 */
-  @JsonInclude(JsonInclude.Include.ALWAYS)
-  private @Nullable String childThreadId;
-
   /** 所属 TurnStart Entry 主键：canonical UUID string。 */
   private String turnStartEntryId;
 
@@ -40,8 +36,8 @@ public class ToolInvocationDTO {
   private Integer callIndex;
 
   /**
-   * 状态，取 {@code ToolInvocationStatus} 枚举名：WAITING_APPROVAL / WAITING_INPUT / WAITING_CHILD / READY
-   * / RUNNING / SUCCEEDED / FAILED / CANCELLED / UNKNOWN。
+   * 状态，取 {@code ToolInvocationStatus} 枚举名：WAITING_APPROVAL / WAITING_INPUT / READY / RUNNING /
+   * SUCCEEDED / FAILED / CANCELLED / UNKNOWN。
    */
   private ToolInvocationStatus status;
 

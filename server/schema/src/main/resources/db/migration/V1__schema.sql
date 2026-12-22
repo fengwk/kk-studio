@@ -726,7 +726,6 @@ create table harness_tool_invocation (
         status in (
             'WAITING_APPROVAL',
             'WAITING_INPUT',
-            'WAITING_CHILD',
             'READY',
             'RUNNING',
             'SUCCEEDED',
@@ -745,12 +744,12 @@ create table harness_tool_invocation (
 
 create index idx_harness_tool_invocation_thread_nonterminal
     on harness_tool_invocation (thread_id)
-    where status in ('WAITING_APPROVAL', 'WAITING_INPUT', 'WAITING_CHILD', 'READY', 'RUNNING');
+    where status in ('WAITING_APPROVAL', 'WAITING_INPUT', 'READY', 'RUNNING');
 create index idx_harness_tool_invocation_pending
     on harness_tool_invocation (created_at, id)
     where status in ('WAITING_APPROVAL', 'WAITING_INPUT');
 
-comment on table harness_tool_invocation is 'ToolInvocation：一次 tool 调用的 durable 生命周期记录，按 (thread_id, turn_start_entry_id, assistant_entry_id, call_index) 对齐；WAITING_INPUT 等待人输入，WAITING_CHILD 等待已接受 task 的 Join，batch apply 后行被物理删除';
+comment on table harness_tool_invocation is 'ToolInvocation：一次 tool 调用的 durable 生命周期记录，按 (thread_id, turn_start_entry_id, assistant_entry_id, call_index) 对齐；WAITING_INPUT 等待人输入，batch apply 后行被物理删除';
 comment on column harness_tool_invocation.id is 'ToolInvocation 的全局唯一 UUID';
 comment on column harness_tool_invocation.thread_id is '公共归属 ThreadId；工具能力从该 Thread 的 turn_start_entry_id 冻结快照读取，不依赖 ModelInvocation';
 comment on column harness_tool_invocation.turn_start_entry_id is '公共归属 TurnStart；必须属于 thread_id 且是 assistant_entry_id 所在分支的 open turn';
@@ -758,7 +757,7 @@ comment on column harness_tool_invocation.assistant_entry_id is '携带对应 To
 comment on column harness_tool_invocation.call_index is 'assistant 消息内 tool call 的下标（从 0 递增）';
 comment on column harness_tool_invocation.call is '冻结的 ToolCall（JSON object）';
 comment on column harness_tool_invocation.binding is '冻结的 tool binding（JSON object，仅在 immediate FAILED attempt=0 槽位可空）';
-comment on column harness_tool_invocation.status is '生命周期状态（含 WAITING_APPROVAL、WAITING_INPUT 与 WAITING_CHILD）';
+comment on column harness_tool_invocation.status is '生命周期状态（含 WAITING_APPROVAL 与 WAITING_INPUT）';
 comment on column harness_tool_invocation.attempt is '已确认的 start 尝试次数（从 0 递增）';
 comment on column harness_tool_invocation.approval is '审批记录（JSON object，可空）';
 comment on column harness_tool_invocation.result is 'terminal 成功结果（JSON object，与 error 互斥）';
@@ -817,7 +816,6 @@ create table harness_thread_join (
     title                        varchar(200)    not null check (btrim(title) <> ''),
     tool_call_id                 varchar(256),
     delivery                     varchar(32)     not null,
-    superseded_by_invocation_id  uuid,
     max_turns                    integer,
     reminder_turn                bigint          not null default 0,
     terminal_entry_id            uuid,
@@ -837,11 +835,8 @@ create table harness_thread_join (
         references harness_entry (id) on delete restrict,
     constraint fk_harness_thread_join_delivery_command foreign key (parent_thread_id, delivery_command_sequence)
         references harness_thread_command (thread_id, sequence) on delete restrict,
-    -- 语句末检查：同一集合删除中移除引用双方
-    constraint fk_harness_thread_join_superseded_by foreign key (superseded_by_invocation_id)
-        references harness_thread_join (invocation_id) on delete no action,
     constraint ck_harness_thread_join_delivery_kind check (
-        delivery in ('NOTIFY_PARENT', 'SETTLE_OWNER_TURN', 'SETTLE_TOOL_RESULT', 'RECEIPT_ONLY')
+        delivery in ('NOTIFY_PARENT', 'SETTLE_OWNER_TURN', 'RECEIPT_ONLY')
     ),
     constraint ck_harness_thread_join_request_hash check (
         request_hash ~ '^[0-9a-f]{64}$'
@@ -862,10 +857,10 @@ create table harness_thread_join (
 
 create index idx_harness_thread_join_child_pending
     on harness_thread_join (child_thread_id)
-    where terminal_entry_id is null and superseded_by_invocation_id is null;
+    where terminal_entry_id is null;
 create index idx_harness_thread_join_parent_pending
     on harness_thread_join (parent_thread_id)
-    where terminal_entry_id is null and superseded_by_invocation_id is null;
+    where terminal_entry_id is null;
 
 comment on table harness_thread_join is 'Thread Join 契约记录：以 invocation_id 为主键记录原子源 prompt 接受与 join 契约、子 Thread 终止边界、匹配的 terminal/final_answer Entry、以及交付给父 Thread 的命令序列；无独立状态枚举，无 prompt/report 冗余复制';
 comment on column harness_thread_join.invocation_id is '无外键：Tool 或 Ticket 多态调用身份；Join 的全局唯一 UUID（主键，与发起调用的 Tool/Ticket invocation 对齐）';
@@ -876,8 +871,7 @@ comment on column harness_thread_join.source_command_sequence is '子 Thread 接
 comment on column harness_thread_join.agent_name is '本次执行的 Agent 名';
 comment on column harness_thread_join.title is '任务标题：规范化空白后非空，至多 200 字符';
 comment on column harness_thread_join.tool_call_id is '无外键：模型生成的外部工具调用 ID，非工具发起时为空';
-comment on column harness_thread_join.delivery is '结算后的交付方式：NOTIFY_PARENT 投递父通知；SETTLE_OWNER_TURN 冻结结果并唤醒父 Thread 的开放 Turn owner；SETTLE_TOOL_RESULT 冻结结果并结算父 Thread 中等待它的同步 task 调用；RECEIPT_ONLY 只冻结结果（无父 Thread）';
-comment on column harness_thread_join.superseded_by_invocation_id is '接管本未完成 join 的后续 invocation UUID；被取代的 join 保留源命令与身份，不再占配额或交付';
+comment on column harness_thread_join.delivery is '结算后的交付方式：NOTIFY_PARENT 投递父通知；SETTLE_OWNER_TURN 冻结结果并唤醒父 Thread 的开放 Turn owner；RECEIPT_ONLY 只冻结结果（无父 Thread）';
 comment on column harness_thread_join.max_turns is '软预算最大 turn 数（可空）';
 comment on column harness_thread_join.reminder_turn is '已发出的 max_turns 软提醒轮次计数';
 comment on column harness_thread_join.terminal_entry_id is '冻结的 terminal Entry UUID（可空，非空表示 matched）';

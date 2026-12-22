@@ -231,16 +231,12 @@ public interface ToolGateway {
     void close();
   }
 
-  /** 一次执行的唯一决议：交付终态结果，或释放本地执行后等待持久子任务结果。 */
+  /** 一次执行的唯一决议：交付终态结果。 */
   sealed interface Completion
       permits ToolGateway.Succeeded,
-          ToolGateway.WaitingForChild,
           ToolGateway.Failed,
           ToolGateway.Cancelled,
           ToolGateway.Unknown {}
-
-  /** task 已持久接受对应 Join；ToolProcessor 必须释放当前执行租约并持久化 WAITING_CHILD。 */
-  record WaitingForChild() implements Completion {}
 
   /** 已确认成功：模型可见结果与同一次 durable terminal success 的 branch effects。 */
   record Succeeded(ToolSuccess success) implements Completion {

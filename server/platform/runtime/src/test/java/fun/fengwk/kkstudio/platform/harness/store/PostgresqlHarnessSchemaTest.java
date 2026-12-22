@@ -391,7 +391,6 @@ class PostgresqlHarnessSchemaTest {
             "title",
             "tool_call_id",
             "delivery",
-            "superseded_by_invocation_id",
             "max_turns",
             "reminder_turn",
             "terminal_entry_id",
@@ -588,15 +587,11 @@ class PostgresqlHarnessSchemaTest {
     // Stop 幂等键索引必须按 stop_request_id 聚合并只覆盖非 null 行。
     assertTrue(stopRequest.contains("(thread_id, stop_request_id, sequence)"));
     assertTrue(stopRequest.contains("WHERE (stop_request_id IS NOT NULL)"));
-    // Join 等待匹配索引（新模型按 terminal_entry_id 判定 matched；已 supersede 的 join 不参与）
+    // Join 未冻结结果查询使用 terminal_entry_id IS NULL 部分索引
     assertTrue(childPending.contains("(child_thread_id)"));
-    assertTrue(
-        childPending.contains(
-            "WHERE ((terminal_entry_id IS NULL) AND (superseded_by_invocation_id IS NULL))"));
+    assertTrue(childPending.contains("WHERE (terminal_entry_id IS NULL)"));
     assertTrue(parentPending.contains("(parent_thread_id)"));
-    assertTrue(
-        parentPending.contains(
-            "WHERE ((terminal_entry_id IS NULL) AND (superseded_by_invocation_id IS NULL))"));
+    assertTrue(parentPending.contains("WHERE (terminal_entry_id IS NULL)"));
     assertTrue(
         indexDefinition("idx_local_turn_execution_thread_open")
             .contains(
@@ -615,7 +610,7 @@ class PostgresqlHarnessSchemaTest {
     // 未收尾 ToolInvocation 的公共查找路径必须只覆盖全部非终态（含人工输入等待），且按 thread_id 建键。
     assertTrue(toolNonterminal.contains("(thread_id)"));
     assertEquals(
-        Set.of("WAITING_APPROVAL", "WAITING_INPUT", "WAITING_CHILD", "READY", "RUNNING"),
+        Set.of("WAITING_APPROVAL", "WAITING_INPUT", "READY", "RUNNING"),
         Pattern.compile("'([^']+)'")
             .matcher(toolNonterminal)
             .results()
@@ -1257,7 +1252,7 @@ class PostgresqlHarnessSchemaTest {
 
   @Test
   void harnessThreadJoinDeliveryEnumAndSupersededForeignKey() {
-    // 测试意图：delivery 枚举与 superseded_by 自引用外键；被取代 join 的 matched 状态由应用维护。
+    // 测试意图：delivery 枚举必须拒绝未知值。
     UUID sessionId = UUID.fromString("00000000-0000-0000-0000-000000000070");
     UUID rootEntryId = UUID.fromString("00000000-0000-0000-0000-000000000071");
     UUID parentThreadId = UUID.fromString("00000000-0000-0000-0000-000000000072");
@@ -1322,13 +1317,13 @@ class PostgresqlHarnessSchemaTest {
     UUID synchronousInvocation = UUID.randomUUID();
     jdbc.update(
         "insert into harness_thread_join (title, invocation_id, request_hash, parent_thread_id, child_thread_id, source_command_sequence, agent_name, max_turns, reminder_turn, created_at, updated_at, delivery)"
-            + " values ('Agent task', ?, ?, ?, ?, 1, 'subagent', 10, 0, statement_timestamp(), statement_timestamp(), 'SETTLE_TOOL_RESULT')",
+            + " values ('Agent task', ?, ?, ?, ?, 1, 'subagent', 10, 0, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
         synchronousInvocation,
         hash,
         parentThreadId,
         childThreadId);
     assertEquals(
-        "SETTLE_TOOL_RESULT",
+        "NOTIFY_PARENT",
         jdbc.queryForObject(
             "select delivery from harness_thread_join where invocation_id = ?",
             String.class,
@@ -1348,37 +1343,5 @@ class PostgresqlHarnessSchemaTest {
                     childThreadId),
             "unknown delivery must be rejected");
     assertTrue(exDelivery.getMessage().contains("ck_harness_thread_join_delivery_kind"));
-
-    // 4. superseded_by 指向不存在的 invocation → fk_harness_thread_join_superseded_by
-    DataIntegrityViolationException exFk =
-        assertThrows(
-            DataIntegrityViolationException.class,
-            () ->
-                jdbc.update(
-                    "insert into harness_thread_join (title, invocation_id, request_hash, parent_thread_id, child_thread_id, source_command_sequence, agent_name, max_turns, reminder_turn, superseded_by_invocation_id, created_at, updated_at, delivery)"
-                        + " values ('Agent task', ?, ?, ?, ?, 1, 'subagent', 10, 0, ?, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
-                    UUID.randomUUID(),
-                    hash,
-                    parentThreadId,
-                    childThreadId,
-                    UUID.fromString("00000000-0000-0000-0000-000000000099")),
-            "superseded_by must reference a real join");
-    assertTrue(exFk.getMessage().contains("fk_harness_thread_join_superseded_by"));
-
-    // 5. 正向验证：新 join 取代旧未完成 join（superseded_by 指向真实存在的 later invocation）
-    UUID continuationInvocation = UUID.randomUUID();
-    jdbc.update(
-        "insert into harness_thread_join (title, invocation_id, request_hash, parent_thread_id, child_thread_id, source_command_sequence, agent_name, max_turns, reminder_turn, created_at, updated_at, delivery)"
-            + " values ('Agent task', ?, ?, ?, ?, 1, 'subagent', 10, 0, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
-        continuationInvocation,
-        hash,
-        parentThreadId,
-        childThreadId);
-    assertDoesNotThrow(
-        () ->
-            jdbc.update(
-                "update harness_thread_join set superseded_by_invocation_id = ? where invocation_id = ?",
-                continuationInvocation,
-                pendingInvocation));
   }
 }

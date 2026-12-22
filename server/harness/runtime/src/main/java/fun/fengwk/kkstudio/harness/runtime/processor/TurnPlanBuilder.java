@@ -146,7 +146,6 @@ final class TurnPlanBuilder {
         TurnIdentity nextIdentity =
             switch (command.payload()) {
               case UserMessageCommandPayload message -> message.identity();
-              case NotificationCommandPayload notification -> notification.dispatchIdentity();
               default -> null;
             };
         if (nextIdentity != null) {
@@ -185,20 +184,17 @@ final class TurnPlanBuilder {
           return message.identity();
         }
       }
-      for (ThreadCommand command : inputs) {
-        if (command.payload() instanceof NotificationCommandPayload notification
-            && notification.dispatchIdentity() != null) {
-          return sourcePath.entries().reversed().stream()
-              .map(Entry::payload)
-              .filter(TurnStartPayload.class::isInstance)
-              .map(TurnStartPayload.class::cast)
-              .filter(start -> threadId.equals(start.ownerThreadId()))
-              .map(TurnStartPayload::identity)
-              .filter(Objects::nonNull)
-              .findFirst()
-              .orElseThrow(
-                  () -> new IllegalStateException("notification has no execution identity"));
-        }
+      if (inputs.stream()
+          .anyMatch(command -> command.payload() instanceof NotificationCommandPayload)) {
+        return sourcePath.entries().reversed().stream()
+            .map(Entry::payload)
+            .filter(TurnStartPayload.class::isInstance)
+            .map(TurnStartPayload.class::cast)
+            .filter(start -> threadId.equals(start.ownerThreadId()))
+            .map(TurnStartPayload::identity)
+            .filter(Objects::nonNull)
+            .findFirst()
+            .orElse(null);
       }
     } else if (reason == TurnStartReason.CONTINUATION
         || reason == TurnStartReason.COMPACTION_BRANCH_CONTINUATION) {

@@ -25,7 +25,7 @@ public interface JoinStore {
   /** 按源命令序号升序读取子线程的全部 Join。 */
   List<ThreadJoin> loadByChild(UUID childThreadId);
 
-  /** 读取子 Thread 上尚未冻结结果且未被 supersede 的 Join。 */
+  /** 读取子 Thread 上尚未冻结结果 的 Join。 */
   List<ThreadJoin> loadIncomplete(UUID childThreadId);
 
   /** 统计父 Thread 下未完成的异步通知或同步工具结果子 Join 数量。 */
@@ -37,7 +37,7 @@ public interface JoinStore {
   /** 全局统计未完成的执行子 Join 数量。 */
   int countIncompleteSubagent();
 
-  /** 更新 Join；只允许首次冻结、单调提醒、首次交付与首次 supersede。 */
+  /** 更新 Join；只允许首次冻结、单调提醒与首次交付。 */
   void update(ThreadJoin join);
 
   /** 整体删除一批 Thread 涉及的 Join 并返回行数。 */
