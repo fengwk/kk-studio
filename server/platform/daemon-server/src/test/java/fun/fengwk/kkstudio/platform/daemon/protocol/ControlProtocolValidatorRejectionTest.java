@@ -130,7 +130,7 @@ class ControlProtocolValidatorRejectionTest {
   }
 
   @Test
-  void listModelsAllowsNoTurnIdButRequiresAnAbsoluteCwd() {
+  void listModelsAllowsNoRunIdButRequiresAnAbsoluteCwd() {
     LocalTurnControl valid =
         LocalTurnControl.newBuilder()
             .setRequestId("request-a")
@@ -139,7 +139,7 @@ class ControlProtocolValidatorRejectionTest {
     assertDoesNotThrow(() -> ControlProtocolValidator.validate(localTurnControl(valid)));
 
     assertRejected(
-        "localTurnControl.listModels must not declare turnId",
+        "localTurnControl.listModels must not declare runId",
         localTurnControl(valid.toBuilder().setRunId("turn-a").build()));
     assertRejected(
         "localTurnControl.listModels.cwd must be an absolute path",
@@ -150,7 +150,7 @@ class ControlProtocolValidatorRejectionTest {
   }
 
   @Test
-  void listModelsResultMayBeTurnlessAndMustNotCarryATurnId() {
+  void listModelsResultMayOmitRunIdAndMustNotCarryOne() {
     LocalTurnResult valid =
         LocalTurnResult.newBuilder()
             .setRequestId("request-a")
@@ -163,7 +163,7 @@ class ControlProtocolValidatorRejectionTest {
 
     LocalTurnResult withTurnId = valid.toBuilder().setRunId("turn-a").build();
     assertRejected(
-        "localTurnResult must not declare turnId for query result",
+        "localTurnResult must not declare runId for query result",
         envelope(MessageType.LOCAL_TURN_RESULT).setLocalTurnResult(withTurnId).build());
     assertRejected(
         "localTurnResult.models.kind must be recognized",

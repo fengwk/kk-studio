@@ -173,7 +173,7 @@ class BuiltinHarnessContributorTest {
         "environment.shell",
         EnvironmentCapabilityIds.PROCESS_EXEC,
         ToolSideEffect.NON_IDEMPOTENT,
-        Duration.ofMinutes(5));
+        Duration.ofSeconds(120));
     assertEnvironmentTool(
         catalog,
         "lsp_goto_definition",
@@ -429,7 +429,7 @@ class BuiltinHarnessContributorTest {
         catalog.findTool("shell").orElseThrow().definition().descriptor().description();
 
     assertFalse(description.contains("${"), "环境工具提示词不得残留占位符：" + description);
-    assertTrue(description.contains("bash -lc <command>"), description);
+    assertTrue(description.contains("`bash -lc`"), description);
     assertTrue(description.contains("configured shell"), description);
   }
 
