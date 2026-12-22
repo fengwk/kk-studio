@@ -1,8 +1,10 @@
+import { formatAgentLabel } from '@/shared/lib/agent-label'
 import { asRecord } from './payload-json'
 import { getString } from '@/shared/lib/value'
 
 export function stepAgentLabel(start: unknown): string {
-  return getString(asRecord(asRecord(start).settings).agentName)
+  const settings = asRecord(asRecord(start).settings)
+  return formatAgentLabel(getString(settings.agentName), getString(settings.agentEnvironmentName))
 }
 
 /** Resolve only facts frozen at this step, never the current branch settings. */

@@ -108,7 +108,7 @@ function projectAssistantMessage(
   }
   const text = contents.filter((content) => getString(content.type) === 'text').map(contentText).join('')
   const thinking = contents.filter((content) => getString(content.type) === 'thinking').map(contentText).join('')
-  if (text || thinking) {
+  if (text.trim() || thinking.trim()) {
     messages.push({
       id: entry.entryId,
       role: 'assistant',
@@ -122,9 +122,6 @@ function projectAssistantMessage(
   toolCalls.forEach((content, index) => {
     messages.push(projectToolCall(entry, content, index, context))
   })
-  if (!text && !thinking && toolCalls.length === 0) {
-    messages.push(projectEmptyMessageEntry(entry, 'ASSISTANT'))
-  }
   // 价格是读取投影（entry.usageCost），不属于历史 payload；usage 的 token 事实仍来自
   // assistantMetadata。保留原始形态，空对象和非法值不能先压成“无模型调用”。
   context.stepMetadata = payload.assistantMetadata

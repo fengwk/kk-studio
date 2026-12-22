@@ -1,3 +1,4 @@
+import { formatAgentLabel } from '@/shared/lib/agent-label'
 import { parseJobReceipt } from './job-facts'
 import type {
   EntryAuditMessage,
@@ -37,6 +38,7 @@ export function parseSettingsSnapshot(value: unknown): SettingsSnapshot | null {
   }
   return {
     agentName: settings.agentName,
+    agentEnvironmentName: typeof settings.agentEnvironmentName === 'string' ? settings.agentEnvironmentName : null,
     execution: {
       driver: exec.driver,
       settings: execSettings,
@@ -52,7 +54,7 @@ export function projectRootSettings(
     entry,
     'root',
     translate('ai.runtime.entry.rootSettings', {
-      agent: settings.agentName,
+      agent: formatAgentLabel(settings.agentName, settings.agentEnvironmentName),
       model: formatExecutionModelLabel(settings.execution, translate('ai.runtime.composer.agentDefault')),
     }),
     '',
@@ -69,9 +71,9 @@ export function projectSettingsChanges(
   after: SettingsSnapshot,
 ): EntryAuditMessage[] {
   const changes: EntryAuditMessage[] = []
-  if (before.agentName !== after.agentName) {
+  if (before.agentName !== after.agentName || (before.agentEnvironmentName ?? null) !== (after.agentEnvironmentName ?? null)) {
     changes.push({ ...auditEvent(entry, 'settings_change', translate('ai.runtime.entry.agentChanged', {
-      agent: after.agentName,
+      agent: formatAgentLabel(after.agentName, after.agentEnvironmentName),
     }), ''), id: `entry:${entry.entryId}:agent` })
   }
   if (!isSameExecution(before.execution, after.execution)) {
