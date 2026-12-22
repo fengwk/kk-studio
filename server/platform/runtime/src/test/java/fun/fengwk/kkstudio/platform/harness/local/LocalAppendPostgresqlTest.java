@@ -1,0 +1,410 @@
+package fun.fengwk.kkstudio.platform.harness.local;
+
+import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
+import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
+import fun.fengwk.kkstudio.harness.api.history.*;
+import fun.fengwk.kkstudio.harness.api.session.*;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.local.*;
+import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.*;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
+import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.spi.work.*;
+import fun.fengwk.kkstudio.platform.account.StudioUserLock;
+import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessAccountEligibility;
+import fun.fengwk.kkstudio.platform.harness.task.HarnessAccountEligibilitySweep;
+
+import java.time.Duration;
+import java.util.*;
+
+class LocalAppendPostgresqlTest {
+  private final HarnessStore store = resetStore();
+  private final EnvironmentId environment = EnvironmentId.of(UUID.randomUUID());
+  private final UUID run = UUID.randomUUID();
+  private final UUID node = UUID.randomUUID();
+  private final Route route = new Route(environment.value(), UUID.randomUUID(), UUID.randomUUID());
+  private final Seed seed;
+  private final PostgresqlLocalTurnJournal journal;
+  private final ClaimedWork claim;
+  private int sequence;
+
+  LocalAppendPostgresqlTest() {
+    seedEnvironment(environment.value());
+    seed =
+        seedLocalTurn(
+            store,
+            environment,
+            run,
+            "{\"localRuntimeVersion\":\"test\",\"localRuntimeCapabilities\":{\"steer\":\"supported\"}}");
+    connectEnvironment(environment, node, route.instance(), route.generation());
+    var preparation = mock(PostgresqlLocalTurnJournal.Preparation.class);
+    when(preparation.prepare(any(), any(), any(), any(), any()))
+        .thenAnswer(
+            call ->
+                new PostgresqlLocalTurnJournal.Prepared<>(
+                    new PreparedPlan(
+                        call.getArgument(1), new Input("fixture", List.of()), null, List.of()),
+                    List.of()));
+    when(preparation.authorizedReferences(any(), any())).thenReturn(true);
+    when(preparation.input(any(), any()))
+        .thenAnswer(
+            call -> {
+              List<LocalTurnPlan.Input> parts = call.getArgument(1);
+              return new PostgresqlLocalTurnJournal.Prepared<>(
+                  new Input(parts.getFirst().value(), List.of()), List.of());
+            });
+    journal =
+        new PostgresqlLocalTurnJournal(
+            store,
+            node,
+            ignored -> {},
+            preparation,
+            () -> new DriverRegistry(new FakeAgentDriver("local")));
+    claim =
+        store.transaction(
+            tx ->
+                tx.work()
+                    .claimNext(LocalTurnWorker.TYPE, UUID.randomUUID(), Duration.ofMinutes(2), node)
+                    .orElseThrow());
+    journal.prepare(claim, route);
+    store.transaction(
+        tx -> {
+          tx.threads().lock(seed.threadId()).orElseThrow();
+          privateStore(tx).lock(run).orElseThrow();
+          privateStore(tx).authorize(run, route.instance(), route.generation());
+          return null;
+        });
+    frames(
+        "\"type\":\"session\",\"nativeSessionId\":\"native-append\",\"capabilities\":{\"steer\":true,\"answer\":false,\"compact\":false,\"stopJob\":false}");
+  }
+
+  private void frames(String... bodies) {
+    List<Event> events = new ArrayList<>();
+    for (String body : bodies) {
+      sequence++;
+      String json = "{\"streamEpoch\":\"append\",\"seq\":" + sequence + "," + body + "}";
+      events.add(
+          new Event(
+              run,
+              "append",
+              sequence,
+              body.contains("\"ended\"") ? EventKind.TERMINAL : EventKind.RECORD,
+              json,
+              false));
+    }
+    journal.commitEvents(claim, route, events);
+  }
+
+  private void append(int number) {
+    store.transaction(
+        tx -> {
+          var thread = tx.threads().lock(seed.threadId()).orElseThrow();
+          TurnIdentity identity =
+              ((TurnStartPayload) tx.entries().find(seed.start()).orElseThrow().payload())
+                  .identity();
+          tx.commands()
+              .insert(
+                  List.of(
+                      new ThreadCommand(
+                          thread.id(),
+                          number,
+                          new UserMessageCommandPayload(
+                              new AgentMessage(
+                                  AgentMessageRole.USER,
+                                  List.of(new TextMessageContent("append-" + number))),
+                              identity,
+                              identity.turnId()),
+                          UUID.randomUUID(),
+                          "0".repeat(64),
+                          null,
+                          null,
+                          null,
+                          tx.now())));
+          return null;
+        });
+  }
+
+  private Snapshot snapshot(String receipt) {
+    return new Snapshot(
+        State.RUNNING,
+        History.COMPLETE,
+        "append",
+        0,
+        sequence,
+        "",
+        receipt,
+        "",
+        null,
+        false,
+        NoStart.UNSPECIFIED);
+  }
+
+  private LocalTurnWorker.Steer deliver(int number) {
+    var steer = journal.reserveSteer(claim, route, snapshot(""));
+    assertNotNull(steer);
+    assertEquals("steer:" + number, steer.requestId());
+    assertEquals("append-" + number, steer.input().text());
+    assertTrue(journal.recordSteer(claim, route, steer, snapshot("{\"kind\":\"accepted\"}")));
+    return steer;
+  }
+
+  private List<Entry> history() {
+    return store.readSnapshot(
+        tx ->
+            tx.entries()
+                .loadPath(tx.threads().find(seed.threadId()).orElseThrow().headEntryId())
+                .entries());
+  }
+
+  private void applied(int command, int step) {
+    store.readSnapshot(
+        tx -> {
+          var starts =
+              historyStarts(
+                  tx.entries()
+                      .loadPath(tx.threads().find(seed.threadId()).orElseThrow().headEntryId())
+                      .entries());
+          assertEquals(
+              starts.get(step - 1),
+              tx.commands().find(seed.threadId(), command).orElseThrow().appliedEntryId());
+          return null;
+        });
+    assertEquals(
+        1,
+        history().stream()
+            .filter(
+                e ->
+                    e.payload() instanceof MessagePayload m
+                        && m.message()
+                            .contents()
+                            .contains(new TextMessageContent("append-" + command)))
+            .count());
+  }
+
+  private List<UUID> historyStarts(List<Entry> entries) {
+    return entries.stream()
+        .filter(e -> e.payload() instanceof TurnStartPayload)
+        .map(Entry::id)
+        .toList();
+  }
+
+  @Test
+  void twoAppendsAreSentInOrderAndAppliedToTheirOwnSteps() {
+    frames("\"type\":\"text\",\"step\":1,\"text\":\"first\"");
+    append(1);
+    append(2);
+    deliver(1);
+    deliver(2);
+    assertNull(journal.reserveSteer(claim, route, snapshot("")));
+    frames(
+        "\"type\":\"step\",\"step\":1,\"continues\":true",
+        "\"type\":\"input\",\"requestId\":\"steer:1\"",
+        "\"type\":\"text\",\"step\":2,\"text\":\"second\"",
+        "\"type\":\"step\",\"step\":2,\"continues\":true",
+        "\"type\":\"input\",\"requestId\":\"steer:2\"",
+        "\"type\":\"text\",\"step\":3,\"text\":\"third\"",
+        "\"type\":\"step\",\"step\":3,\"continues\":false",
+        "\"type\":\"ended\",\"outcome\":{\"kind\":\"completed\"}");
+    applied(1, 2);
+    applied(2, 3);
+  }
+
+  @Test
+  void waitingAppendOpensNextStepWithTheMessage() {
+    frames(
+        "\"type\":\"text\",\"step\":1,\"text\":\"before wait\"",
+        "\"type\":\"step\",\"step\":1,\"continues\":false",
+        "\"type\":\"waiting\",\"jobs\":0");
+    append(1);
+    deliver(1);
+    frames(
+        "\"type\":\"input\",\"requestId\":\"steer:1\"",
+        "\"type\":\"resumed\"",
+        "\"type\":\"text\",\"step\":2,\"text\":\"after wait\"",
+        "\"type\":\"step\",\"step\":2,\"continues\":false",
+        "\"type\":\"ended\",\"outcome\":{\"kind\":\"completed\"}");
+    applied(1, 2);
+  }
+
+  @Test
+  void uncertainDeliveryIsMaterializedOnceAtEndAndNeverResent() {
+    frames("\"type\":\"text\",\"step\":1,\"text\":\"before\"");
+    append(1);
+    var steer = journal.reserveSteer(claim, route, snapshot(""));
+    assertNotNull(steer);
+    assertFalse(journal.recordSteer(claim, route, steer, snapshot("")));
+    assertNull(journal.reserveSteer(claim, route, snapshot("")));
+    frames(
+        "\"type\":\"step\",\"step\":1,\"continues\":false",
+        "\"type\":\"ended\",\"outcome\":{\"kind\":\"completed\"}");
+    applied(1, 2);
+    assertEquals(
+        1,
+        history().stream()
+            .filter(
+                e ->
+                    e.payload() instanceof AssistantErrorPayload error
+                        && error.error().code().equals("LOCAL_INPUT_UNCERTAIN"))
+            .count());
+    assertNull(journal.reserveSteer(claim, route, snapshot("")));
+  }
+
+  @Test
+  void stoppingDeliveredAppendPreservesContentAndLateFramesOnlyAdvanceExit() {
+    frames(
+        "\"type\":\"text\",\"step\":1,\"text\":\"generated before stop\"",
+        "\"type\":\"tool\",\"step\":1,\"callId\":\"tool-1\",\"tool\":\"shell\",\"state\":\"started\",\"action\":{\"kind\":\"other\"}");
+    append(1);
+    deliver(1);
+    var runtime =
+        new HarnessRuntime(
+            store,
+            new DriverRegistry(new LocalAgentDriver(mock(LocalTurnWorker.class))),
+            () -> new CompactionConfig(1024));
+    var identity =
+        store.readSnapshot(
+            tx ->
+                ((TurnStartPayload) tx.entries().find(seed.start()).orElseThrow().payload())
+                    .identity());
+    var version =
+        store.readSnapshot(tx -> tx.threads().find(seed.threadId()).orElseThrow().version());
+    runtime.stopTurn(
+        new TurnStopCommand(
+            seed.threadId(), seed.actor(), identity.turnId(), UUID.randomUUID(), version));
+    var stopped = history();
+    assertTrue(
+        stopped.stream()
+            .anyMatch(
+                e ->
+                    e.payload() instanceof MessagePayload m
+                        && m.message()
+                            .contents()
+                            .contains(new TextMessageContent("generated before stop"))));
+    assertTrue(
+        stopped.stream()
+            .anyMatch(
+                e ->
+                    e.payload() instanceof MessagePayload m
+                        && m.message().contents().contains(new TextMessageContent("append-1"))));
+    assertTrue(
+        stopped.stream()
+            .anyMatch(
+                e ->
+                    e.payload() instanceof TurnEndPayload end
+                        && end.outcome() == TurnEndOutcome.STOPPED));
+    assertEquals(
+        ThreadRuntimeStatus.EXIT_PENDING,
+        runtime.getThreadSnapshot(seed.threadId()).runtimeStatus());
+    String checkpoint =
+        store.readSnapshot(
+            tx ->
+                HarnessJson.STRICT_DECIMAL
+                    .readTree(privateStore(tx).find(run).orElseThrow().journal())
+                    .path("checkpoint")
+                    .asString());
+    frames(
+        "\"type\":\"text\",\"step\":1,\"text\":\"must not appear\"",
+        "\"type\":\"ended\",\"outcome\":{\"kind\":\"aborted\"}");
+    sequence++;
+    journal.commitEvents(
+        claim, route, List.of(new Event(run, "append", sequence, EventKind.EXIT, null, true)));
+    assertEquals(stopped, history());
+    assertEquals(
+        checkpoint,
+        store.readSnapshot(
+            tx ->
+                HarnessJson.STRICT_DECIMAL
+                    .readTree(privateStore(tx).find(run).orElseThrow().journal())
+                    .path("checkpoint")
+                    .asString()));
+    assertEquals(
+        (long) sequence,
+        store.<Long>readSnapshot(tx -> privateStore(tx).find(run).orElseThrow().cursor()));
+    assertEquals(
+        ThreadRuntimeStatus.IDLE, runtime.getThreadSnapshot(seed.threadId()).runtimeStatus());
+  }
+
+  @Test
+  void accountSweepStopsWaitingNativeExecutionThroughProductionStopEntry() {
+    frames(
+        "\"type\":\"text\",\"step\":1,\"text\":\"waiting output\"",
+        "\"type\":\"step\",\"step\":1,\"continues\":false",
+        "\"type\":\"waiting\",\"jobs\":0");
+    var runtime =
+        new HarnessRuntime(
+            store,
+            new DriverRegistry(new LocalAgentDriver(mock(LocalTurnWorker.class))),
+            () -> new CompactionConfig(1024));
+    assertEquals(
+        ThreadRuntimeStatus.WAITING, runtime.getThreadSnapshot(seed.threadId()).runtimeStatus());
+    var client = JdbcClient.create(jdbc());
+    var accounts =
+        new HarnessAccountEligibility(
+            client,
+            new StudioUserLock(client),
+            new BuiltinActiveRoots(client),
+            new LocalActiveRoots(client));
+    jdbc()
+        .update(
+            "update studio_user set disabled_at = current_timestamp where id = ?", seed.actor());
+    new HarnessAccountEligibilitySweep(runtime, accounts).sweep();
+    assertEquals(
+        "CANCELLED",
+        store.readSnapshot(tx -> privateStore(tx).find(run).orElseThrow().terminalStatus()));
+    assertTrue(
+        store.<Boolean>readSnapshot(
+            tx -> tx.threads().find(seed.threadId()).orElseThrow().executionControl().isStopped()));
+    assertEquals(
+        ThreadRuntimeStatus.EXIT_PENDING,
+        runtime.getThreadSnapshot(seed.threadId()).runtimeStatus());
+    sequence++;
+    journal.commitEvents(
+        claim, route, List.of(new Event(run, "append", sequence, EventKind.EXIT, null, true)));
+    assertEquals(
+        ThreadRuntimeStatus.IDLE, runtime.getThreadSnapshot(seed.threadId()).runtimeStatus());
+  }
+
+  @Test
+  void inputBeforeReceiptAndTerminalInSameBatchNeverDuplicatesHistory() {
+    frames("\"type\":\"text\",\"step\":1,\"text\":\"first\"");
+    append(1);
+    var steer = journal.reserveSteer(claim, route, snapshot(""));
+    assertNotNull(steer);
+    frames(
+        "\"type\":\"step\",\"step\":1,\"continues\":true",
+        "\"type\":\"input\",\"requestId\":\"steer:1\"",
+        "\"type\":\"text\",\"step\":2,\"text\":\"last\"",
+        "\"type\":\"step\",\"step\":2,\"continues\":false",
+        "\"type\":\"ended\",\"outcome\":{\"kind\":\"completed\"}");
+    var before = history();
+    assertTrue(journal.recordSteer(claim, route, steer, snapshot("{\"kind\":\"accepted\"}")));
+    assertEquals(before, history());
+    applied(1, 2);
+    assertEquals(
+        "DELIVERED",
+        store.readSnapshot(
+            tx ->
+                HarnessJson.STRICT_DECIMAL
+                    .readTree(privateStore(tx).find(run).orElseThrow().journal())
+                    .path("steerReceipts")
+                    .path("steer:1")
+                    .asString()));
+  }
+}
