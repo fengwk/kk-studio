@@ -285,6 +285,7 @@ public final class ExecutionExitLedger {
       return;
     }
     tx.threads().update(thread.touchVersion(tx.now()));
+    deleteDeliveredJob(tx, confirmation.fact());
   }
 
   /**
@@ -307,6 +308,7 @@ public final class ExecutionExitLedger {
     }
     ThreadState observed = thread.touchVersion(tx.now());
     tx.threads().update(observed);
+    deleteDeliveredJob(tx, confirmation.fact());
     if (thread.executionControl() == ThreadExecutionControl.RUNNABLE) {
       if (settleClosedTurn(tx, observed, drivers)) {
         return;
@@ -318,6 +320,16 @@ public final class ExecutionExitLedger {
       return;
     }
     settleStoppedAncestors(tx, threadId, drivers);
+  }
+
+  /** 回执已投递的后台 shell 只为退出围栏保留任务行；围栏解除后删除。 */
+  private static void deleteDeliveredJob(HarnessStore.Transaction tx, ExecutionExitFact fact) {
+    if (fact.kind() == ExecutionExitKind.JOB) {
+      tx.shellJobs()
+          .lockForUpdate(fact.executionId())
+          .filter(job -> job.deliveryCommandSequence() != null)
+          .ifPresent(job -> tx.shellJobs().delete(job.id()));
+    }
   }
 
   private static boolean releasesLocalOperationBarrier(

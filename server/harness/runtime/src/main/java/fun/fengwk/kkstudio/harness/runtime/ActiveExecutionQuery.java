@@ -23,7 +23,9 @@ public final class ActiveExecutionQuery {
       return Optional.empty();
     }
     boolean local = source.kind() == ExecutionExitKind.LOCAL_TURN;
-    UUID startId = local ? source.turnStartEntryId() : shellStart(tx, source);
+    boolean job = source.kind() == ExecutionExitKind.JOB;
+    UUID startId =
+        local ? source.turnStartEntryId() : job ? jobStart(tx, source) : shellStart(tx, source);
     if (startId == null) {
       return Optional.empty();
     }
@@ -58,6 +60,22 @@ public final class ActiveExecutionQuery {
                       root.id(),
                       source.environmentId()));
     }
+    if (job) {
+      return tx.entries()
+          .find(startId)
+          .filter(
+              entry ->
+                  entry.payload() instanceof TurnStartPayload start
+                      && start.ownerThreadId().equals(thread.id())
+                      && start.identity() != null)
+          .map(
+              entry ->
+                  new ActiveExecution(
+                      ((TurnStartPayload) entry.payload()).identity(),
+                      thread.sessionId(),
+                      root.id(),
+                      source.environmentId()));
+    }
     // REMOTE + TOOL is a foreground shell; background jobs have their own source kind.
     return tx.entries()
         .loadCurrent(thread.headEntryId())
@@ -74,6 +92,19 @@ public final class ActiveExecutionQuery {
               }
               return Optional.empty();
             });
+  }
+
+  private static UUID jobStart(HarnessStore.Transaction tx, ExecutionExitFact source) {
+    return tx.shellJobs()
+        .find(source.executionId())
+        .filter(
+            job ->
+                !job.status().terminal()
+                    && job.cancelReason() == null
+                    && job.threadId().equals(source.threadId())
+                    && job.environmentId().equals(source.environmentId()))
+        .map(job -> job.turnStartEntryId())
+        .orElse(null);
   }
 
   private static UUID shellStart(HarnessStore.Transaction tx, ExecutionExitFact source) {

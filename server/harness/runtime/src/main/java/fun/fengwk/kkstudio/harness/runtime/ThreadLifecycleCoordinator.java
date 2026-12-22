@@ -179,7 +179,6 @@ public final class ThreadLifecycleCoordinator {
       HarnessStore.Transaction tx, List<ThreadJoin> matched, Instant now) {
     Map<UUID, ThreadState> parents = new HashMap<>();
     Map<UUID, Long> nextSequence = new HashMap<>();
-    Map<UUID, Integer> deliveryCounts = new HashMap<>();
     Map<UUID, List<ThreadJoinCompletion.Delivery>> deliveriesByParent = new HashMap<>();
     for (ThreadJoin join : matched) {
       UUID parentId = join.parentThreadId();
@@ -200,7 +199,6 @@ public final class ThreadLifecycleCoordinator {
           ThreadJoinCompletion.buildDelivery(tx, join, parent, sequence, now);
       deliveriesByParent.computeIfAbsent(parentId, ignored -> new ArrayList<>()).add(delivery);
       nextSequence.put(parentId, sequence + 1);
-      deliveryCounts.merge(parentId, 1, Integer::sum);
     }
     if (deliveriesByParent.isEmpty()) {
       return;
@@ -219,31 +217,32 @@ public final class ThreadLifecycleCoordinator {
     }
     for (Map.Entry<UUID, List<ThreadJoinCompletion.Delivery>> entry :
         deliveriesByParent.entrySet()) {
-      ThreadState parent = parents.get(entry.getKey());
-      int count = deliveryCounts.get(entry.getKey());
-      List<ThreadJoinCompletion.Delivery> deliveries = entry.getValue();
-      if (parent.executionControl().isStopped()) {
-        materializeNotifications(tx, parent, deliveries, count, now);
-      } else {
-        ThreadState advanced = parent.reserveCommandSequences(count, now);
-        tx.threads().update(advanced);
-        tx.work().request(new WorkTarget(WorkTargetType.THREAD, parent.id()));
-      }
+      settleNotifications(
+          tx,
+          parents.get(entry.getKey()),
+          entry.getValue().stream().map(ThreadJoinCompletion.Delivery::command).toList(),
+          now);
+    }
+  }
+
+  /** 已插入的回执命令：RUNNABLE 线程预留序号并请求 THREAD Work；STOPPED 线程直接固化历史，不启动模型。 */
+  static void settleNotifications(
+      HarnessStore.Transaction tx, ThreadState thread, List<ThreadCommand> commands, Instant now) {
+    if (thread.executionControl().isStopped()) {
+      materializeNotifications(tx, thread, commands, now);
+    } else {
+      tx.threads().update(thread.reserveCommandSequences(commands.size(), now));
+      tx.work().request(new WorkTarget(WorkTargetType.THREAD, thread.id()));
     }
   }
 
   /** 已停止父 Thread：把交付通知按序列顺序直接追加为历史 NOTIFICATION Entry 并标记命令已应用（不唤醒模型）。 */
   private static void materializeNotifications(
-      HarnessStore.Transaction tx,
-      ThreadState parent,
-      List<ThreadJoinCompletion.Delivery> deliveries,
-      int count,
-      Instant now) {
-    List<ThreadCommand> applied = new ArrayList<>(deliveries.size());
+      HarnessStore.Transaction tx, ThreadState parent, List<ThreadCommand> commands, Instant now) {
+    List<ThreadCommand> applied = new ArrayList<>(commands.size());
     UUID head = parent.headEntryId();
-    for (ThreadJoinCompletion.Delivery delivery : deliveries) {
-      NotificationCommandPayload payload =
-          (NotificationCommandPayload) delivery.command().payload();
+    for (ThreadCommand command : commands) {
+      NotificationCommandPayload payload = (NotificationCommandPayload) command.payload();
       UUID entryId = tx.nextId();
       tx.entries()
           .insert(
@@ -258,13 +257,13 @@ public final class ThreadLifecycleCoordinator {
                       payload.message(),
                       payload.job()),
                   now));
-      applied.add(delivery.command().markApplied(entryId));
+      applied.add(command.markApplied(entryId));
       head = entryId;
     }
     tx.commands().update(applied);
-    long watermark = parent.nextCommandSequence() + count - 1L;
+    long watermark = parent.nextCommandSequence() + commands.size() - 1L;
     ThreadState advanced =
-        parent.reserveCommandSequencesAdvanceHeadAndInput(count, head, watermark, now);
+        parent.reserveCommandSequencesAdvanceHeadAndInput(commands.size(), head, watermark, now);
     tx.threads().update(advanced);
   }
 

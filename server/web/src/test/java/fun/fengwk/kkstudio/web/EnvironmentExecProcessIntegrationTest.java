@@ -38,6 +38,8 @@ import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.job.ShellJob;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
@@ -195,21 +197,16 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       awaitReady(environment.id());
       Seed seed = seedRunningShell(environment.id().value(), space, workdir.toString());
       UUID success = startShellJob(seed, environment.id(), "printf shell-job-output", 30);
-      awaitJob(success, ShellJobStatus.SUCCEEDED);
-      String result = shellJob(success).result();
-      assertTrue(result.contains("shell-job-output"), result);
-      assertEquals(
-          0,
-          mapper.readTree(result).path("details").path("process").path("exitCode").asInt(-1),
-          result);
-      UUID failed = startShellJob(seed, environment.id(), "exit 7", 30);
-      awaitJob(failed, ShellJobStatus.FAILED);
+      JobReceipt succeeded = awaitReceipt(success, JobStatus.COMPLETED);
+      assertTrue(succeeded.report().contains("shell-job-output"), succeeded.toString());
+      assertNull(succeeded.error());
+      UUID failed = startShellJob(seed, environment.id(), "echo before-failure; exit 7", 30);
+      JobReceipt failure = awaitReceipt(failed, JobStatus.FAILED);
       // Daemon maps code=FAILED results to FAILED frames, preserving text rather than details.
-      assertTrue(
-          shellJob(failed).result().contains("[Command exited with code 7.]"),
-          shellJob(failed).result());
+      assertTrue(failure.error().contains("before-failure"), failure.toString());
+      assertTrue(failure.error().contains("[Command exited with code 7.]"), failure.toString());
       UUID timeout = startShellJob(seed, environment.id(), "sleep 30", 1);
-      awaitJob(timeout, ShellJobStatus.TIMED_OUT);
+      awaitReceipt(timeout, JobStatus.TIMED_OUT);
       Path childFile = workdir.resolve("child.pid");
       UUID cancelled =
           startShellJob(seed, environment.id(), "sleep 45 & echo $! > child.pid; wait", 30);
@@ -223,7 +220,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
               return null;
             });
         shellJobProcessor.cancel(cancelled);
-        awaitJob(cancelled, ShellJobStatus.CANCELLED);
+        awaitReceipt(cancelled, JobStatus.CANCELLED);
         assertEventually(
             () -> ProcessHandle.of(child).map(p -> !p.isAlive()).orElse(true),
             "child process survived cancellation");
@@ -248,8 +245,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                   .isPresent(),
           "daemon did not reconnect");
       awaitReady(environment.id());
-      awaitJob(reconnect, ShellJobStatus.SUCCEEDED);
-      assertTrue(shellJob(reconnect).result().contains("reattached-output"));
+      assertTrue(
+          awaitReceipt(reconnect, JobStatus.COMPLETED).report().contains("reattached-output"));
       assertEquals("x", Files.readString(workdir.resolve("reconnect-starts")));
       var handles = new ArrayList<EnvironmentCapabilityExecutionHandle>();
       var terminals = new CountDownLatch(64);
@@ -285,10 +282,10 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           awaitMarker(workdir.resolve("slot-" + i));
         }
         UUID busy = startShellJob(seed, environment.id(), "printf must-not-run", 20);
-        awaitJob(busy, ShellJobStatus.FAILED);
+        JobReceipt refused = awaitReceipt(busy, JobStatus.FAILED);
         assertTrue(
-            shellJob(busy).result().contains("too many concurrent capability invocations"),
-            shellJob(busy).result());
+            refused.error().contains("too many concurrent capability invocations"),
+            refused.toString());
       } finally {
         handles.forEach(EnvironmentCapabilityExecutionHandle::cancel);
         assertTrue(
@@ -309,7 +306,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                       seed.sessionId());
               UUID jobId = tx.nextId();
               var now = tx.now();
-              ShellJobs.register(
+              StoreTestSupport.registerShellJob(
                   tx,
                   new ShellJob(
                       jobId,
@@ -343,13 +340,23 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                 .orElseThrow());
   }
 
-  private ShellJob shellJob(UUID id) {
-    return store.transaction(tx -> tx.shellJobs().find(id).orElseThrow());
+  /** 任务行在回执投递且退出确认后删除，因此终态只从所属线程的回执读取。 */
+  private JobReceipt awaitReceipt(UUID id, JobStatus status) throws Exception {
+    assertEventually(() -> receipt(id).isPresent(), "shell job did not deliver its result");
+    JobReceipt receipt = receipt(id).orElseThrow();
+    assertEquals(status, receipt.status(), receipt.toString());
+    return receipt;
   }
 
-  private void awaitJob(UUID id, ShellJobStatus status) throws Exception {
-    assertEventually(() -> shellJob(id).status().terminal(), "shell job did not finish");
-    assertEquals(status, shellJob(id).status(), shellJob(id).result());
+  private Optional<JobReceipt> receipt(UUID id) {
+    return jdbc
+        .queryForList(
+            "select payload ->> 'job' from harness_thread_command where idempotency_key = ? and kind = 'NOTIFICATION'",
+            String.class,
+            id)
+        .stream()
+        .findFirst()
+        .map(json -> mapper.readValue(json, JobReceipt.class));
   }
 
   @Test

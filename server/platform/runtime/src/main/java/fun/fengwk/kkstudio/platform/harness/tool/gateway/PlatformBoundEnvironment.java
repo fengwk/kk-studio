@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityT
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
 import fun.fengwk.kkstudio.harness.environment.capability.ExpectedFile;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
+import fun.fengwk.kkstudio.harness.tool.ToolArgumentCanonicalizer;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 
 import java.time.Duration;
@@ -90,12 +91,15 @@ final class PlatformBoundEnvironment implements BoundEnvironment {
     Objects.requireNonNull(request, "request");
     Objects.requireNonNull(progress, "progress");
     // 每次实际远端调用拥有独立身份；参数构造校验必须先于登记，登记成功才允许发送。
+    String arguments = request.call().argumentsJson();
+    if (EnvironmentCapabilityIds.PROCESS_EXEC.equals(capability.id())) {
+      arguments = ToolArgumentCanonicalizer.processArguments(arguments);
+    }
     UUID remoteExecutionId = UUID.randomUUID();
     EnvironmentCapabilityExecutionRequest capabilityRequest =
         new EnvironmentCapabilityExecutionRequest(
             capability,
-            new EnvironmentCapabilityCall(
-                remoteExecutionId.toString(), request.call().argumentsJson()),
+            new EnvironmentCapabilityCall(remoteExecutionId.toString(), arguments),
             request.timeout(),
             expectedFile,
             turnId != null && EnvironmentCapabilityIds.PROCESS_EXEC.equals(capability.id())

@@ -1,0 +1,584 @@
+package fun.fengwk.kkstudio.web.runtime;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
+
+import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceSessionCreation;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.common.result.TextResultContent;
+import fun.fengwk.kkstudio.harness.api.ActiveExecution;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
+import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobStatus;
+import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
+import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
+import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
+import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionHandle;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilitySendUncertainException;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTerminationCause;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.processor.ShellJobProcessor;
+import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
+import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
+import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
+import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.AgentDTO;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
+import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
+import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
+import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
+import fun.fengwk.kkstudio.platform.orchestration.AgentSnapshotResolver;
+import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
+import java.util.stream.IntStream;
+
+/** 后台 shell：真实 PostgreSQL、Runtime 与全部 Processor，受控模型和环境传输。 */
+@Import({
+  ThreadJoinDelegationPostgresIntegrationTest.EchoModelGatewayConfiguration.class,
+  BackgroundShellPostgresIntegrationTest.TransportConfiguration.class
+})
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
+class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
+  private static final long AWAIT_SECONDS = 60;
+  @Autowired private EchoModelGateway echoGateway;
+  @Autowired private FakeTransport transport;
+  @Autowired private ChatSpaceSessionCreation sessionCreation;
+  @Autowired private EnvironmentHostQueries hostQueries;
+  @Autowired private HarnessRuntime runtime;
+  @Autowired private HarnessStore store;
+  @Autowired private ThreadProcessor threadProcessor;
+  @Autowired private ModelProcessor modelProcessor;
+  @Autowired private ToolProcessor toolProcessor;
+  @Autowired private ShellJobProcessor shellJobProcessor;
+  @Autowired private JdbcTemplate jdbc;
+  @Autowired private AgentSnapshotResolver agentSnapshots;
+  @Autowired private AgentService agents;
+  @Autowired private ChatSpaceService chatSpaces;
+  @Autowired private PlatformTransactionManager transactionManager;
+
+  @Autowired
+  @Qualifier("nodeInstanceId")
+  private UUID nodeInstanceId;
+
+  private TurnIdentity.AgentSnapshot frozenAgent;
+  private UUID parentId;
+  private AgentDTO worker;
+  private final List<HarnessWorkDispatcher> testDispatchers = new ArrayList<>();
+  private final List<ExecutorService> testExecutors = new ArrayList<>();
+
+  @BeforeEach
+  void freezeFixtureAgent() {
+    UUID agentId =
+        jdbc.queryForObject("select md5('kkstudio:agent:default-assistant')::uuid", UUID.class);
+    frozenAgent = resolveAgent(agentId);
+  }
+
+  @Test
+  void completionResumesTheSameExecutionAfterAnImmediateDispatch() {
+    start("BG_SHELL|build --all", true);
+    awaitWaiting();
+    UUID jobId = onlyJob();
+    TurnIdentity identity = TurnControlCommands.identity(runtime, parentId);
+    assertEquals(1, transport.launches());
+    int calls = echoGateway.calls();
+    assertEquals("build --all", transport.arguments(jobId).path("command").asString());
+    assertFalse(transport.arguments(jobId).has("background"));
+    assertFalse(transport.arguments(jobId).has("title"));
+    assertEquals(1800, transport.arguments(jobId).path("timeout_seconds").asInt());
+    assertEquals(identity, activeIdentity(jobId).orElseThrow());
+    var started =
+        runtime.getThreadHistory(parentId).path().entries().stream()
+            .map(Entry::payload)
+            .filter(MessagePayload.class::isInstance)
+            .map(MessagePayload.class::cast)
+            .filter(message -> message.toolResultMetadata() != null)
+            .map(message -> message.message().contents().getFirst())
+            .map(ToolResultMessageContent.class::cast)
+            .findFirst()
+            .orElseThrow();
+    var details = HarnessJson.STRICT.readTree(started.detailsJson());
+    assertEquals("job.started", details.path("kind").asString());
+    assertEquals("SHELL", details.path("jobKind").asString());
+    assertEquals(jobId.toString(), details.path("jobId").asString());
+    assertEquals("build --all", details.path("title").asString());
+
+    transport.exit(jobId, 0, "BUILD OK");
+    awaitIdleWith(1);
+    JobReceipt receipt = receipts().getFirst();
+    assertEquals(JobStatus.COMPLETED, receipt.status());
+    assertEquals("BUILD OK", receipt.report());
+    assertNull(receipt.error());
+    assertEquals("bg-0", receipt.toolCallId());
+    assertEquals(calls + 1, echoGateway.calls());
+    assertEquals(1, transport.launches());
+    assertEquals(identity, latestStepIdentity());
+    assertTrue(activeIdentity(jobId).isEmpty());
+    awaitTrue(() -> jobRows() == 0, "delivered and exited job row is removed");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"EXIT", "TIMEOUT", "UNKNOWN"})
+  void unsuccessfulEndingsAlsoResumeWithTheirStatus(String mode) {
+    start("BG_SHELL|verify", true);
+    awaitWaiting();
+    UUID jobId = onlyJob();
+    int calls = echoGateway.calls();
+    switch (mode) {
+      case "EXIT" -> transport.exit(jobId, 7, "x".repeat(20_000) + "\n[last line]");
+      case "TIMEOUT" -> transport.timeout(jobId, "partial output");
+      default -> transport.lost(jobId);
+    }
+    awaitIdleWith(1);
+    JobReceipt receipt = receipts().getFirst();
+    assertEquals(calls + 1, echoGateway.calls());
+    switch (mode) {
+      case "EXIT" -> {
+        assertEquals(JobStatus.FAILED, receipt.status());
+        assertEquals("The command exited with code 7.", receipt.error());
+        assertTrue(receipt.report().endsWith("[last line]"), "the tail explains the ending");
+        assertTrue(receipt.report().getBytes(StandardCharsets.UTF_8).length <= 16 * 1024);
+      }
+      case "TIMEOUT" -> {
+        assertEquals(JobStatus.TIMED_OUT, receipt.status());
+        assertEquals("partial output", receipt.report());
+      }
+      default -> {
+        assertEquals(JobStatus.UNKNOWN, receipt.status());
+        assertNull(receipt.report());
+      }
+    }
+  }
+
+  @Test
+  void separateEndingsWakeTheConversationSeparately() {
+    start("BG_SHELL|first|second", true);
+    awaitWaiting();
+    awaitTrue(() -> transport.launches() == 2, "both commands start");
+    int calls = echoGateway.calls();
+    transport.exit(job("first"), 0, "one");
+    awaitTrue(() -> receipts().size() == 1 && echoGateway.calls() == calls + 1, "first result");
+    awaitWaiting();
+    transport.exit(job("second"), 0, "two");
+    awaitIdleWith(2);
+    assertEquals(calls + 2, echoGateway.calls());
+  }
+
+  @Test
+  void aCommandAndASubagentBothKeepTheConversationWaiting() {
+    echoGateway.hold("inspect");
+    start("BG_SHELL|serve|task:%s:inspect", true);
+    awaitWaiting();
+    awaitTrue(() -> echoGateway.started("inspect"), "subagent starts");
+    transport.exit(job("serve"), 0, "served");
+    awaitTrue(() -> receipts().size() == 1, "shell result is delivered");
+    awaitWaiting();
+    echoGateway.release("inspect");
+    awaitIdleWith(2);
+  }
+
+  @Test
+  void approvalPrecedesRegistration() {
+    start("BG_SHELL|deploy", false);
+    awaitTrue(
+        () ->
+            runtime.getThreadSnapshot(parentId).toolSiblings().stream()
+                .anyMatch(tool -> tool.status() == ToolInvocationStatus.WAITING_APPROVAL),
+        "background command waits for approval");
+    assertEquals(0, jobRows());
+    assertEquals(0, transport.launches());
+  }
+
+  @Test
+  void reachingTheConversationLimitFailsTheCallWithoutRegistering() {
+    start(
+        "BG_SHELL|"
+            + String.join("|", IntStream.rangeClosed(1, 17).mapToObj(i -> "c" + i).toList()),
+        true);
+    awaitWaiting();
+    assertEquals(16, jobRows());
+    var failures =
+        runtime.getThreadHistory(parentId).path().entries().stream()
+            .map(Entry::payload)
+            .filter(MessagePayload.class::isInstance)
+            .map(MessagePayload.class::cast)
+            .filter(
+                message ->
+                    message.toolResultMetadata() != null
+                        && message.toolResultMetadata().status() == ToolResultStatus.FAILED)
+            .toList();
+    assertEquals(1, failures.size());
+    assertTrue(failures.getFirst().toString().contains("Background command not started"));
+  }
+
+  private void start(String prompt, boolean yolo) {
+    UUID owner = frozenAgent.ownerId();
+    worker = agents.createAgent(owner, builtinAgent("bg-worker", List.of()));
+    AgentCreateDTO config = builtinAgent("bg-parent", List.of(worker.getId()));
+    config.setTools(List.of("shell", "task"));
+    AgentDTO coordinator = agents.createAgent(owner, config);
+    frozenAgent = resolveAgent(coordinator.getId());
+    when(hostQueries.ready(any()))
+        .thenAnswer(
+            invocation -> Optional.of(new HostStamp(invocation.getArgument(0), new UUID(0, 1))));
+    when(hostQueries.directory(any(), any(), any())).thenReturn(true);
+    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false)))
+        .thenReturn(HostAgentContext.EMPTY);
+    var space = chatSpaces.create(owner, "background shell");
+    UUID environmentId = UUID.randomUUID();
+    jdbc.update(
+        "insert into environment (id, owner_user_id, name, registration_token_hash, config) values (?, ?, ?, repeat('a',64), '{}'::jsonb)",
+        environmentId,
+        owner,
+        "background-environment");
+    jdbc.update(
+        "insert into environment_connection(environment_id,cluster_node_id,lease_token,daemon_instance_id,route_generation,daemon_public_key,status,ready_metadata,last_seen_at,lease_until) values (?, ?, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), decode(repeat('01',32),'hex'), 'READY', '{\"daemonVersion\":\"fixture\",\"hostInfo\":{\"operatingSystem\":\"linux\",\"timeZone\":\"UTC\",\"userName\":\"fixture\",\"homeDirectory\":\"/home/fixture\",\"tempDirectory\":\"/tmp\",\"architecture\":\"amd64\"}}'::jsonb, statement_timestamp(), statement_timestamp() + interval '1 hour')",
+        environmentId,
+        nodeInstanceId);
+    parentId =
+        sessionCreation
+            .create(
+                owner,
+                space.id(),
+                UUID.randomUUID(),
+                new ChatSpaceSessionCreateDTO(
+                    "Background shell",
+                    null,
+                    environmentId,
+                    "/workspace",
+                    coordinator.getId(),
+                    List.of(
+                        new HarnessUserMessageContentDTO.TextDTO(
+                            prompt.replace("%s", worker.getName())))))
+            .threadId();
+    if (yolo) {
+      jdbc.update(
+          "update harness_thread set yolo_enabled_by_user_id = ? where id = ?", owner, parentId);
+    }
+    startTestDispatcher();
+  }
+
+  private void awaitWaiting() {
+    try {
+      awaitTrue(
+          () -> runtime.getThreadSnapshot(parentId).runtimeStatus() == ThreadRuntimeStatus.WAITING,
+          "conversation only waits for background work");
+    } catch (AssertionError stuck) {
+      var snapshot = runtime.getThreadSnapshot(parentId);
+      throw new AssertionError(
+          snapshot.runtimeStatus()
+              + " tools="
+              + snapshot.toolSiblings()
+              + " work="
+              + jdbc.queryForList("select * from durable_work")
+              + " jobs="
+              + jdbc.queryForList("select id, status, result from harness_shell_job")
+              + " tail="
+              + runtime.getThreadHistory(parentId).path().entries().getLast(),
+          stuck);
+    }
+  }
+
+  private void awaitIdleWith(int results) {
+    awaitTrue(
+        () ->
+            receipts().size() == results
+                && runtime.getThreadSnapshot(parentId).runtimeStatus() == ThreadRuntimeStatus.IDLE,
+        "conversation converges after " + results + " results");
+  }
+
+  private UUID onlyJob() {
+    awaitTrue(() -> transport.launches() == 1, "command starts");
+    return transport.jobs().getFirst();
+  }
+
+  private UUID job(String command) {
+    return transport.jobs().stream()
+        .filter(id -> transport.arguments(id).path("command").asString().equals(command))
+        .findFirst()
+        .orElseThrow();
+  }
+
+  private int jobRows() {
+    return jdbc.queryForObject("select count(*) from harness_shell_job", Integer.class);
+  }
+
+  private Optional<TurnIdentity> activeIdentity(UUID jobId) {
+    return runtime.findActiveExecution(jobId).map(ActiveExecution::turn);
+  }
+
+  private TurnIdentity latestStepIdentity() {
+    return runtime.getThreadHistory(parentId).path().entries().reversed().stream()
+        .map(Entry::payload)
+        .filter(TurnStartPayload.class::isInstance)
+        .map(payload -> ((TurnStartPayload) payload).identity())
+        .findFirst()
+        .orElseThrow();
+  }
+
+  private List<JobReceipt> receipts() {
+    return runtime.getThreadHistory(parentId).path().entries().stream()
+        .map(Entry::payload)
+        .filter(NotificationPayload.class::isInstance)
+        .map(payload -> ((NotificationPayload) payload).job())
+        .filter(Objects::nonNull)
+        .toList();
+  }
+
+  @TestConfiguration(proxyBeanMethods = false)
+  static class TransportConfiguration {
+    @Bean
+    @Primary
+    FakeTransport fakeTransport() {
+      return new FakeTransport();
+    }
+  }
+
+  /** 每次启动只记录；由测试决定何时以及如何结束。 */
+  static final class FakeTransport implements EnvironmentCapabilityTransport {
+    private record Call(JsonNode arguments, EnvironmentCapabilityExecutionListener listener) {}
+
+    private final Map<UUID, Call> calls = Collections.synchronizedMap(new LinkedHashMap<>());
+
+    int launches() {
+      return calls.size();
+    }
+
+    List<UUID> jobs() {
+      synchronized (calls) {
+        return List.copyOf(calls.keySet());
+      }
+    }
+
+    JsonNode arguments(UUID job) {
+      return calls.get(job).arguments();
+    }
+
+    void exit(UUID job, int code, String output) {
+      complete(job, output, code != 0, "{\"outcome\":\"EXITED\",\"exitCode\":" + code + "}");
+    }
+
+    void timeout(UUID job, String output) {
+      complete(job, output, true, "{\"outcome\":\"TIMED_OUT\"}");
+    }
+
+    void lost(UUID job) {
+      var listener = calls.get(job).listener();
+      listener.onError(new EnvironmentCapabilitySendUncertainException("result is unavailable"));
+      listener.onExitConfirmed();
+    }
+
+    private void complete(UUID job, String output, boolean error, String process) {
+      var listener = calls.get(job).listener();
+      listener.onComplete(
+          new EnvironmentCapabilityResult(
+              job.toString(),
+              List.of(new TextResultContent(output)),
+              error,
+              "{\"process\":" + process + "}"));
+      listener.onExitConfirmed();
+    }
+
+    @Override
+    public EnvironmentCapabilityExecutionHandle invoke(
+        EnvironmentId environmentId,
+        EnvironmentCapabilityExecutionRequest request,
+        EnvironmentCapabilityExecutionListener listener) {
+      UUID job = UUID.fromString(request.call().id());
+      var previous =
+          calls.putIfAbsent(
+              job, new Call(HarnessJson.STRICT.readTree(request.call().argumentsJson()), listener));
+      assertNull(previous, "a background command starts at most once");
+      return new Handle();
+    }
+
+    @Override
+    public EnvironmentCapabilityExecutionHandle attach(
+        EnvironmentId environmentId,
+        UUID invocationId,
+        String capability,
+        EnvironmentCapabilityExecutionListener listener) {
+      throw new AssertionError("no job changes nodes in this test");
+    }
+  }
+
+  private static final class Handle implements EnvironmentCapabilityExecutionHandle {
+    @Override
+    public void cancel() {}
+
+    @Override
+    public boolean isCancelled() {
+      return false;
+    }
+
+    @Override
+    public void terminate(EnvironmentCapabilityTerminationCause cause) {}
+
+    @Override
+    public Duration terminalDeliveryGrace() {
+      return Duration.ZERO;
+    }
+  }
+
+  private AgentCreateDTO builtinAgent(String name, List<UUID> subagentIds) {
+    AgentCreateDTO dto = new AgentCreateDTO();
+    dto.setName(name + "-" + UUID.randomUUID());
+    dto.setDriver("builtin");
+    dto.setDefaultModelId(
+        jdbc.queryForObject(
+            "select id from model where name = 'acceptance-stub' and owner_user_id = ?",
+            UUID.class,
+            frozenAgent.ownerId()));
+    dto.setVariant("default");
+    dto.setSubagentIds(subagentIds);
+    return dto;
+  }
+
+  private TurnIdentity.AgentSnapshot resolveAgent(UUID agentId) {
+    return new TransactionTemplate(transactionManager)
+        .execute(status -> agentSnapshots.resolve(agentId, null));
+  }
+
+  private HarnessWorkDispatcher startTestDispatcher() {
+    Duration lease = Duration.ofSeconds(30);
+    HarnessWorkDispatcherConfig config =
+        new HarnessWorkDispatcherConfig(lease, Duration.ofMillis(20), Duration.ofMillis(20), 64);
+    ExecutorService drainExecutor =
+        Executors.newSingleThreadExecutor(daemonThreads("thread-join-test-drain-"));
+    ExecutorService workerExecutor =
+        new ThreadPoolExecutor(
+            4,
+            4,
+            60L,
+            TimeUnit.SECONDS,
+            new LinkedBlockingQueue<>(64),
+            daemonThreads("thread-join-test-worker-"),
+            new ThreadPoolExecutor.AbortPolicy());
+    ScheduledExecutorService pollScheduler =
+        Executors.newSingleThreadScheduledExecutor(daemonThreads("thread-join-test-poll-"));
+    testExecutors.add(drainExecutor);
+    testExecutors.add(workerExecutor);
+    testExecutors.add(pollScheduler);
+    HarnessWorkDispatcher dispatcher =
+        new HarnessWorkDispatcher(
+            nodeInstanceId,
+            store,
+            config,
+            drainExecutor,
+            workerExecutor,
+            pollScheduler,
+            Map.of(
+                WorkTargetType.THREAD,
+                threadProcessor::process,
+                BuiltinWorkType.MODEL,
+                modelProcessor::process,
+                WorkTargetType.TOOL,
+                toolProcessor::process,
+                WorkTargetType.JOB,
+                shellJobProcessor::process));
+    testDispatchers.add(dispatcher);
+    dispatcher.start();
+    return dispatcher;
+  }
+
+  private static ThreadFactory daemonThreads(String prefix) {
+    AtomicInteger counter = new AtomicInteger();
+    return runnable -> {
+      Thread thread = new Thread(runnable, prefix + counter.incrementAndGet());
+      thread.setDaemon(true);
+      return thread;
+    };
+  }
+
+  private static void awaitTrue(BooleanSupplier condition, String message) {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(AWAIT_SECONDS);
+    while (System.nanoTime() < deadline) {
+      if (condition.getAsBoolean()) {
+        return;
+      }
+      try {
+        Thread.sleep(20);
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+        throw new IllegalStateException("interrupted while waiting for: " + message, interrupted);
+      }
+    }
+    throw new AssertionError("timed out waiting for: " + message);
+  }
+
+  @AfterEach
+  void stopTestDispatchers() throws InterruptedException {
+    for (HarnessWorkDispatcher dispatcher : testDispatchers) {
+      dispatcher.stop();
+    }
+    testDispatchers.clear();
+    for (ExecutorService executor : testExecutors) {
+      executor.shutdownNow();
+    }
+    for (ExecutorService executor : testExecutors) {
+      if (!executor.awaitTermination(30, TimeUnit.SECONDS)) {
+        throw new IllegalStateException("test executor did not terminate: " + executor);
+      }
+    }
+    testExecutors.clear();
+  }
+}

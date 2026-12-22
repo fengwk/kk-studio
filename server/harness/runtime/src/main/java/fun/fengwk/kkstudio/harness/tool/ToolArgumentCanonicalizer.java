@@ -3,10 +3,12 @@ package fun.fengwk.kkstudio.harness.tool;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.json.JsonValues;
+import fun.fengwk.kkstudio.common.schema.BooleanSchema;
 import fun.fengwk.kkstudio.common.schema.InputNormalizer;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.InputValidator;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
+import fun.fengwk.kkstudio.harness.api.job.JobTitles;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 
 import java.util.LinkedHashMap;
@@ -48,6 +50,13 @@ public final class ToolArgumentCanonicalizer {
           new StringSchema(
               "A jdt:// URI or output line containing one, a file:// URI, or an absolute or workdir-relative .class path."));
     }
+    if ("shell".equals(name)) {
+      properties.put(
+          "background",
+          new BooleanSchema("Start a managed background command; defaults to false."));
+      properties.put(
+          "title", new StringSchema("Optional background job title, at most 200 characters."));
+    }
     var required = new LinkedHashSet<>(schema.required());
     required.remove("workdir");
     if ("grep".equals(name) || "find".equals(name)) {
@@ -74,9 +83,36 @@ public final class ToolArgumentCanonicalizer {
         args.set("path", args.remove(alias));
       }
     }
+    if (shell) {
+      schema = modelSchema(raw.toolName(), schema);
+    }
     String normalized = InputNormalizer.normalize(JsonValues.write(args), schema);
     InputValidator.validate(normalized, schema);
     args = (ObjectNode) JsonValues.readTree(normalized);
+    if (shell) {
+      boolean background = args.path("background").asBoolean(false);
+      args.put("background", background);
+      if (background) {
+        String title =
+            args.has("title")
+                ? args.path("title").asText()
+                : args.path("command")
+                    .asText()
+                    .lines()
+                    .filter(line -> !line.isBlank())
+                    .findFirst()
+                    .orElse("Shell command");
+        if (!args.has("title") && title.length() > 200) {
+          title = title.substring(0, 200);
+        }
+        args.put("title", JobTitles.normalize(title));
+      } else {
+        args.remove("title");
+      }
+      if (!args.has("timeout_seconds")) {
+        args.put("timeout_seconds", background ? 1800 : 120);
+      }
+    }
     if (pathTool || shell) {
       String base = binding.workdir();
       String cwd = base;
@@ -102,6 +138,14 @@ public final class ToolArgumentCanonicalizer {
       }
     }
     return new ToolCall(raw.id(), raw.toolName(), JsonValues.write(args));
+  }
+
+  /** 归一化 shell 参数中只供 Server 编排使用的字段不下发给 {@code process.exec}。 */
+  public static String processArguments(String canonicalShellArguments) {
+    ObjectNode process = (ObjectNode) JsonValues.readTree(canonicalShellArguments);
+    process.remove("background");
+    process.remove("title");
+    return JsonValues.write(process);
   }
 
   private static String resolve(String base, String path) {

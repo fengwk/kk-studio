@@ -363,13 +363,20 @@ public final class ToolProcessor implements AutoCloseable {
   }
 
   /**
-   * 执行段：新建 execution 并启动 heartbeat，随后准入并执行。任何未达 STARTED 的异常与放弃路径统一在 finally 中 abandon 本地
+   * 后台 shell 在此登记为持久任务，不经过 ToolGateway。
+   *
+   * <p>执行段：新建 execution 并启动 heartbeat，随后准入并执行。任何未达 STARTED 的异常与放弃路径统一在 finally 中 abandon 本地
    * execution。Admitted 之后持久化 RUNNING 并启动执行线程，由 {@link ToolExecution} 接管 run 的关闭。
    */
   private ProcessResult launch(
       ClaimedWork claim,
       ToolPrepare.Step.Dispatched dispatched,
       ClaimAdmissionGuard.Ticket<ToolExecution> ticket) {
+    if (BackgroundShell.matches(dispatched.request())) {
+      return decision(
+          workWrites.registerBackgroundShell(
+              claim, dispatched.scope().threadId(), dispatched.attempt(), dispatched.request()));
+    }
     ToolExecution execution =
         newExecution(
             claim,

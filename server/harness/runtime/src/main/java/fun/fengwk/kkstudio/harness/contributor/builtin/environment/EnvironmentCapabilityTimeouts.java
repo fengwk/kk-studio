@@ -36,7 +36,10 @@ final class EnvironmentCapabilityTimeouts {
     Objects.requireNonNull(call, "call");
     JsonNode explicit = JsonValues.readTree(call.argumentsJson()).get(TIMEOUT_SECONDS_ARGUMENT);
     if (explicit == null || explicit.isNull()) {
-      return capability.defaultTimeout();
+      return capability.id().equals(EnvironmentCapabilityIds.PROCESS_EXEC)
+              && JsonValues.readTree(call.argumentsJson()).path("background").asBoolean(false)
+          ? Duration.ofSeconds(1800)
+          : capability.defaultTimeout();
     }
     long seconds = explicit.longValue();
     if (seconds <= 0) {

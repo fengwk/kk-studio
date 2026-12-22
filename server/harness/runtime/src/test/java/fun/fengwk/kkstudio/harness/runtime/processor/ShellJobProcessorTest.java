@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.harness.runtime.ShellJobs;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.*;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.*;
 
@@ -117,7 +118,7 @@ public class ShellJobProcessorTest {
           Instant now = tx.now();
           assertEquals(
               ShellJobLimits.Admission.ACCEPTED,
-              ShellJobs.register(
+              StoreTestSupport.registerShellJob(
                   tx,
                   new ShellJob(
                       jobId,
@@ -386,7 +387,7 @@ public class ShellJobProcessorTest {
           tx.threads().lock(threadId).orElseThrow();
           jobId = tx.nextId();
           Instant now = tx.now();
-          ShellJobs.register(
+          StoreTestSupport.registerShellJob(
               tx,
               new ShellJob(
                   jobId,
