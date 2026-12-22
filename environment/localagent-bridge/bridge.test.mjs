@@ -377,6 +377,30 @@ test('stdout pauses until drain, flushes FIFO, and closes on buffer overflow', {
   assert.deepEqual(writes, [...frames, 'a'.repeat(16)]);
 });
 
+test('stdout preserves 100000 fragments and 2000 tool frames below the byte budget', { timeout: 10000 }, async () => {
+  const received = [];
+  let releaseFirst;
+  const stdout = new Writable({ highWaterMark: 1, write(chunk, _, release) {
+    received.push(chunk.toString());
+    if (received.length === 1) releaseFirst = release;
+    else release();
+  } });
+  const failures = [];
+  const output = frameWriter(stdout, error => failures.push(error.message));
+  const expected = [];
+  for (let index = 0; index < 100000; index++) {
+    expected.push(`text:${index}\n`);
+    if (index % 50 === 0) expected.push(`tool:${index / 50}\n`);
+  }
+  for (const frame of expected) output.write(frame);
+  const flushing = output.flush();
+  releaseFirst();
+  await flushing;
+  assert.deepEqual(failures, []);
+  assert.deepEqual(received, expected);
+  stdout.destroy();
+});
+
 test('a burst beyond the buffer limit exits even if the real stdout pipe is unread', { timeout: 10000 }, async t => {
   const child = spawn(process.execPath, [fixture], { stdio: ['pipe', 'pipe', 'pipe'] });
   t.after(() => { child.kill(); child.stdout.destroy(); });
@@ -438,7 +462,7 @@ test('the probe CLI covers all fifteen default runtimes without failing on missi
     if (id === 'bottega') {
       assert.equal(result.installed, true);
       assert.equal(result.supported, true);
-      assert.equal(result.version, 'bundled-oar-0.155.4');
+      assert.equal(result.version, 'bundled-oar-0.157.0');
       assert.equal(result.capabilities.steer, 'supported');
       assert.equal(result.capabilities.compact, false);
     } else {
@@ -451,7 +475,7 @@ test('probe reports the bundled OAR identity for bundled bottega', async () => {
   const calls = [];
   const registry = stubRegistry('bottega', { kind: 'available', via: 'bundled' }, calls);
   assert.deepEqual(await probe('bottega', registry), {
-    runtime: 'bottega', installed: true, version: 'bundled-oar-0.155.4', supported: true,
+    runtime: 'bottega', installed: true, version: 'bundled-oar-0.157.0', supported: true,
     capabilities: { answer: false, steer: 'supported', compact: false, nativeAgent: false, piExtensions: false },
   });
 });

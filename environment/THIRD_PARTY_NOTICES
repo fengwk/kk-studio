@@ -25,7 +25,7 @@ source repositories. Direct modules include:
   The Node.js license and bundled-component notices are in `runtime/localagent/LICENSE.node`;
   `runtime-manifest.json` records the Node version and the pinned code-server source.
 
-The LocalAgent bridge bundle includes `@botiverse/oar` 0.155.4 (Open Agent Runtime,
+The LocalAgent bridge bundle includes `@botiverse/oar` 0.157.0 (Open Agent Runtime,
 Copyright 2026 Botiverse, Apache-2.0) and JavaScript dependencies locked in
 `localagent-bridge/package-lock.json`. It also carries the
 `@botiverse/bottega` command line (Apache-2.0) and `@earendil-works/pi-*`

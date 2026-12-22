@@ -18,7 +18,7 @@ import { qoderRuntime } from '@botiverse/oar/runtimes/qoder';
 import { qwenRuntime } from '@botiverse/oar/runtimes/qwen';
 import { atLeast, parseVersion } from './version.mjs';
 
-const bundledOarVersion = 'bundled-oar-0.155.4';
+const bundledOarVersion = 'bundled-oar-0.157.0';
 const bottegaCli = fileURLToPath(new URL('./bottega.cjs', import.meta.url));
 const bottega = existsSync(bottegaCli)
   ? createBottegaRuntime({ carried: () => ({ command: process.execPath, args: [bottegaCli] }) })
