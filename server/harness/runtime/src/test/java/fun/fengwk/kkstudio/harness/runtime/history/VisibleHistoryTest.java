@@ -276,7 +276,7 @@ class VisibleHistoryTest {
         ((MessagePayload) VisibleHistory.sharedPayload(message)).message().contents());
     var empty =
         new MessagePayload(
-            new AgentMessage(AgentMessageRole.ASSISTANT, List.of(new TextMessageContent(""))),
+            new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(""))),
             null,
             null);
     assertEquals(

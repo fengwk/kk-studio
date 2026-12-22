@@ -323,8 +323,8 @@ public final class VisibleHistory {
     boolean removed = false;
     for (AgentMessageContent content : source) {
       switch (content) {
-        case AttachmentMessageContent
-        ignored -> removed = true; // Only retained Resource references are portable.
+        case AttachmentMessageContent ignored -> removed =
+            true; // Only retained Resource references are portable.
         case NativeAssistantBlockContent ignored -> removed = true;
         case RedactedThinkingMessageContent ignored -> removed = true;
         case ThinkingMessageContent ignored -> removed = true;
@@ -351,7 +351,8 @@ public final class VisibleHistory {
         && (contents.isEmpty()
             || contents.stream()
                 .allMatch(
-                    content -> content instanceof TextMessageContent text && text.text().isEmpty()))) {
+                    content ->
+                        content instanceof TextMessageContent text && text.text().isEmpty()))) {
       contents.add(new TextMessageContent("[No shared output]"));
     }
     return contents;
