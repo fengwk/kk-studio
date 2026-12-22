@@ -32,10 +32,9 @@ class LocalStepProtocolTest {
 
   @Test
   void validatesOnlyTheCommonEnvelopeWithoutCoercion() {
-    String json = "{\"streamEpoch\":\"epoch\",\"seq\":2,\"type\":\"text\"}";
-    assertEquals(2, LocalStepProtocol.parseEnvelope(json).path("seq").asLong());
-    assertDoesNotThrow(
-        () -> LocalStepProtocol.parseEnvelope(json.replace("2", "9223372036854775807")));
+    String json = "{\"streamEpoch\":\"epoch\",\"seq\":2,\"type\":\"resumed\"}";
+    assertEquals(2, LocalStepProtocol.decode(json).seq());
+    assertDoesNotThrow(() -> LocalStepProtocol.decode(json.replace("2", "9223372036854775807")));
     for (String invalid :
         new String[] {
           "[]",
@@ -49,16 +48,15 @@ class LocalStepProtocolTest {
           json.replace("2", "9223372036854775808"),
           json.replace("\"epoch\"", "null"),
           json.replace("\"epoch\"", "true"),
-          json.replace("\"text\"", "\" \"")
+          json.replace("\"resumed\"", "\" \"")
         }) {
       assertThrows(
-          LocalStepProtocol.ProtocolException.class,
-          () -> LocalStepProtocol.parseEnvelope(invalid));
+          LocalStepProtocol.ProtocolException.class, () -> LocalStepProtocol.decode(invalid));
     }
     var error =
         assertThrows(
             LocalStepProtocol.ProtocolException.class,
-            () -> LocalStepProtocol.parseEnvelope("private invalid payload"));
+            () -> LocalStepProtocol.decode("private invalid payload"));
     assertFalse(error.getMessage().contains("private"));
   }
 }

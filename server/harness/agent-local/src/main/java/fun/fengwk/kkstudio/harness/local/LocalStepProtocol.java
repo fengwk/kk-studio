@@ -2,10 +2,18 @@ package fun.fengwk.kkstudio.harness.local;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.RecordComponent;
+import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 
 /** Bridge v5 envelope validation and deterministic tool invocation identity. */
@@ -28,7 +36,7 @@ public final class LocalStepProtocol {
    * Parses only the common envelope, not a type-specific frame payload. Payload validation must
    * precede any projection state change. Error messages deliberately omit untrusted payload values.
    */
-  public static JsonNode parseEnvelope(String json) {
+  private static JsonNode parseEnvelope(String json) {
     final JsonNode frame;
     try {
       frame = HarnessJson.STRICT_DECIMAL.readTree(json);
@@ -45,6 +53,243 @@ public final class LocalStepProtocol {
       throw new ProtocolException("Expected positive integral seq");
     }
     return frame;
+  }
+
+  /** Decodes a complete strictly typed v5 fact, rejecting unknown fields recursively. */
+  public static LocalStepFrame decode(String json) {
+    JsonNode frame = parseEnvelope(json);
+    String type = frame.path("type").asString();
+    Class<? extends LocalStepFrame> target =
+        switch (type) {
+          case "session" -> LocalStepFrame.Session.class;
+          case "text" -> LocalStepFrame.Text.class;
+          case "thinking" -> LocalStepFrame.Thinking.class;
+          case "tool" -> LocalStepFrame.Tool.class;
+          case "step" -> LocalStepFrame.Step.class;
+          case "job" -> LocalStepFrame.Job.class;
+          case "input" -> LocalStepFrame.Input.class;
+          case "waiting" -> LocalStepFrame.Waiting.class;
+          case "resumed" -> LocalStepFrame.Resumed.class;
+          case "compaction" -> LocalStepFrame.Compaction.class;
+          case "question" -> LocalStepFrame.Question.class;
+          case "ended" -> LocalStepFrame.Ended.class;
+          default -> throw new ProtocolException("Unknown frame type");
+        };
+    ObjectNode payload = ((ObjectNode) frame).deepCopy();
+    payload.remove("type");
+    if (target == LocalStepFrame.Question.class) {
+      if (payload.has("questionJson")) {
+        throw new ProtocolException("Unknown field: questionJson");
+      }
+      validateQuestion(payload.get("question"));
+      payload.put("questionJson", payload.remove("question").toString());
+    }
+    validateRecord(payload, target);
+    if (target == LocalStepFrame.Session.class && frame.path("seq").asLong() != 1) {
+      throw new ProtocolException("session requires seq 1");
+    }
+    return HarnessJson.STRICT_DECIMAL.treeToValue(payload, target);
+  }
+
+  private static final Set<String> REQUIRED =
+      Set.of(
+          "streamEpoch",
+          "type",
+          "nativeSessionId",
+          "capabilities",
+          "text",
+          "callId",
+          "state",
+          "tool",
+          "action",
+          "job",
+          "jobId",
+          "kind",
+          "status",
+          "title",
+          "startedAt",
+          "requestId",
+          "trigger",
+          "outcome",
+          "amount",
+          "currency",
+          "path",
+          "questionJson");
+
+  private static void validateRecord(JsonNode node, Class<?> type) {
+    if (node == null || !node.isObject()) {
+      throw new ProtocolException("Expected object: " + type.getSimpleName());
+    }
+    Set<String> allowed = new HashSet<>();
+    for (RecordComponent field : type.getRecordComponents()) {
+      String key = field.getName();
+      allowed.add(key);
+      JsonNode value = node.get(key);
+      // callId is optional on a job snapshot, required on a tool frame.
+      boolean required = field.getType().isPrimitive() || REQUIRED.contains(key);
+      if (type == LocalStepFrame.JobData.class && key.equals("callId")) {
+        required = false;
+      }
+      if (value == null) {
+        if (required) {
+          throw new ProtocolException("Missing field: " + key);
+        }
+        continue;
+      }
+      validateValue(value, field.getGenericType(), key, type);
+    }
+    for (String key : node.propertyNames()) {
+      if (!allowed.contains(key)) {
+        throw new ProtocolException("Unknown field: " + key);
+      }
+    }
+  }
+
+  private static void validateValue(JsonNode value, Type declared, String key, Class<?> owner) {
+    if (declared instanceof ParameterizedType parameterized) {
+      if (!value.isArray() || (key.equals("fileChanges") && value.size() > 32)) {
+        throw new ProtocolException("Invalid array: " + key);
+      }
+      for (JsonNode item : value) {
+        validateValue(item, parameterized.getActualTypeArguments()[0], key, owner);
+      }
+      return;
+    }
+    Class<?> type = (Class<?>) declared;
+    if (type.isRecord()) {
+      validateRecord(value, type);
+      return;
+    }
+    if (type == boolean.class || type == Boolean.class) {
+      if (!value.isBoolean()) {
+        throw new ProtocolException("Invalid boolean: " + key);
+      }
+      return;
+    }
+    if (type == long.class || type == Long.class || type == int.class || type == Integer.class) {
+      if (!value.isIntegralNumber()
+          || !value.canConvertToLong()
+          || ((type == int.class || type == Integer.class) && !value.canConvertToInt())
+          || (!key.equals("exitCode")
+              && value.asLong() < (Set.of("seq", "step").contains(key) ? 1 : 0))) {
+        throw new ProtocolException("Invalid integer: " + key);
+      }
+      return;
+    }
+    if (!value.isString()) {
+      throw new ProtocolException("Invalid string: " + key);
+    }
+    String text = value.asString();
+    int limit =
+        switch (key) {
+          case "text", "report", "error" -> 16 << 10;
+          case "input" -> 32 << 10;
+          case "callId", "jobId" -> 256;
+          default -> Integer.MAX_VALUE;
+        };
+    if (text.getBytes(StandardCharsets.UTF_8).length > limit
+        || (Set.of("title", "activity").contains(key)
+            && text.codePointCount(0, text.length()) > 200)
+        || (Set.of(
+                    "callId",
+                    "jobId",
+                    "title",
+                    "tool",
+                    "nativeSessionId",
+                    "requestId",
+                    "currency",
+                    "streamEpoch")
+                .contains(key)
+            && text.isBlank())) {
+      throw new ProtocolException("Invalid string length: " + key);
+    }
+    Set<String> values = null;
+    if (key.equals("state")) {
+      values = Set.of("started", "ended");
+    }
+    if (key.equals("result")) {
+      values = Set.of("ok", "failed", "cancelled", "unknown");
+    }
+    if (key.equals("status") && owner == LocalStepFrame.JobData.class) {
+      values =
+          Set.of("RUNNING", "STOPPING", "COMPLETED", "FAILED", "TIMED_OUT", "CANCELLED", "UNKNOWN");
+    }
+    if (key.equals("kind")) {
+      if (owner == LocalStepFrame.Action.class) {
+        values =
+            Set.of(
+                "run_command",
+                "read_file",
+                "edit_file",
+                "search",
+                "web",
+                "fetch",
+                "subagent",
+                "mcp",
+                "wait",
+                "other");
+      }
+      if (owner == LocalStepFrame.JobData.class) {
+        values = Set.of("SUBAGENT", "SHELL", "OTHER");
+      }
+      if (owner == LocalStepFrame.Outcome.class) {
+        values = Set.of("completed", "aborted", "failed", "handled");
+      }
+    }
+    if (values != null && !values.contains(text)) {
+      throw new ProtocolException("Invalid enum: " + key);
+    }
+    if (key.equals("amount") && !text.matches("[0-9]+(?:\\.[0-9]+)?")) {
+      throw new ProtocolException("Invalid amount");
+    }
+    if (key.equals("startedAt") || key.equals("endedAt")) {
+      try {
+        Instant.parse(text);
+      } catch (DateTimeParseException e) {
+        throw new ProtocolException("Invalid timestamp: " + key);
+      }
+    }
+  }
+
+  private static void validateQuestion(JsonNode node) {
+    if (node == null || !node.isObject() || node.size() != 1 || !node.path("questions").isArray()) {
+      throw new ProtocolException("Invalid question prompt");
+    }
+    for (JsonNode item : node.path("questions")) {
+      if (!item.isObject()) {
+        throw new ProtocolException("Invalid question item");
+      }
+      for (String key : item.propertyNames()) {
+        if (!Set.of("id", "question", "header", "options", "multiSelect", "allowOther", "secret")
+            .contains(key)) {
+          throw new ProtocolException("Unknown question field");
+        }
+      }
+      for (String key : Set.of("id", "question")) {
+        requiredString(item, key);
+      }
+      if (item.has("header") && !item.get("header").isString()) {
+        throw new ProtocolException("Invalid header");
+      }
+      for (String key : Set.of("multiSelect", "allowOther", "secret")) {
+        if (!item.path(key).isBoolean()) {
+          throw new ProtocolException("Missing question flag");
+        }
+      }
+      if (item.has("options")) {
+        if (!item.get("options").isArray()) {
+          throw new ProtocolException("Invalid options");
+        }
+        for (JsonNode option : item.get("options")) {
+          requiredString(option, "label");
+          for (String key : option.propertyNames()) {
+            if (!Set.of("label", "description").contains(key) || !option.get(key).isString()) {
+              throw new ProtocolException("Invalid option field");
+            }
+          }
+        }
+      }
+    }
   }
 
   private static void requiredString(JsonNode frame, String key) {
