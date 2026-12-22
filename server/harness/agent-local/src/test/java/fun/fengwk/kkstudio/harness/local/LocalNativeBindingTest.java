@@ -210,9 +210,9 @@ class LocalNativeBindingTest {
             "v1",
             "local",
             new BranchSettings("local", execution),
-            "{\"localRuntimeVersion\":\"1\",\"localAppendSystemPrompt\":\""
+            "{\"localRuntimeVersion\":\"1\",\"localSkillsPrompt\":\""
                 + appendPrompt
-                + "\",\"localSystemReminder\":\""
+                + "\",\"localPlatformPrompt\":\""
                 + reminder
                 + "\"}");
     var identity =

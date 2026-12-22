@@ -42,9 +42,9 @@ import java.util.UUID;
 @Component
 public class TurnPreparation {
   private static final String BUILTIN_HOST = "builtinPromptHost";
-  private static final String LOCAL_APPEND_PROMPT = "localAppendSystemPrompt";
+  private static final String LOCAL_SKILLS_PROMPT = "localSkillsPrompt";
   private static final String REMINDER =
-      "fun/fengwk/kkstudio/harness/prompts/local/system-reminder.md";
+      "fun/fengwk/kkstudio/harness/prompts/local/platform.md";
 
   private static final String LOCAL_DRIVER = "local";
 
@@ -107,7 +107,7 @@ public class TurnPreparation {
       @Nullable HostAgentContext host,
       @Nullable Available runtime,
       @Nullable HostStamp hostStamp,
-      @Nullable String localAppendSystemPrompt) {}
+      @Nullable String localSkillsPrompt) {}
 
   private record EnvironmentFacts(
       long version,
@@ -305,7 +305,7 @@ public class TurnPreparation {
   }
 
   private static String frozenAppendPrompt(JsonNode parameters, List<String> skillNames) {
-    JsonNode value = parameters.get(LOCAL_APPEND_PROMPT);
+    JsonNode value = parameters.get(LOCAL_SKILLS_PROMPT);
     if (value != null && value.isString()) {
       return value.asString();
     }
@@ -368,9 +368,9 @@ public class TurnPreparation {
     } else {
       var values = prepared.collaboration().localValues();
       parameters.put(
-          "localSystemReminder", PromptRenderer.render(REMINDER, values).stripTrailing());
+          "localPlatformPrompt", PromptRenderer.render(REMINDER, values).stripTrailing());
       parameters.put(
-          LOCAL_APPEND_PROMPT, Objects.requireNonNull(prepared.localAppendSystemPrompt()));
+          LOCAL_SKILLS_PROMPT, Objects.requireNonNull(prepared.localSkillsPrompt()));
       var evidence = Objects.requireNonNull(prepared.runtime());
       parameters.put("localRuntimeVersion", evidence.version());
       parameters

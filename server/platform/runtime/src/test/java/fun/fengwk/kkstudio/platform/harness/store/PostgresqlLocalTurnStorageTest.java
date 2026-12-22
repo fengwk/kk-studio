@@ -441,7 +441,7 @@ class PostgresqlLocalTurnStorageTest {
             firstRunId,
             """
         {"agent":{"environmentId":"%s"},"localRuntimeVersion":"fixture",
-         "localSystemReminder":"reminder","localAppendSystemPrompt":""}
+         "localPlatformPrompt":"reminder","localSkillsPrompt":""}
         """
                 .formatted(env.value()),
             executionId);

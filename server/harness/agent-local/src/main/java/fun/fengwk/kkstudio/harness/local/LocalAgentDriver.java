@@ -336,7 +336,7 @@ public final class LocalAgentDriver implements AgentDriver {
   }
 
   private static String reminder(TurnIdentity identity) {
-    var text = JSON.readTree(identity.agent().effectiveParameters()).path("localSystemReminder");
+    var text = JSON.readTree(identity.agent().effectiveParameters()).path("localPlatformPrompt");
     return text.isString() ? text.asString() : "";
   }
 
@@ -345,12 +345,12 @@ public final class LocalAgentDriver implements AgentDriver {
   }
 
   private static String appendSystemPrompt(JsonNode parameters) {
-    var text = parameters.path("localAppendSystemPrompt");
+    var text = parameters.path("localSkillsPrompt");
     return text.isString() ? text.asString() : "";
   }
 
   private static boolean hasFrozenAppendPrompt(JsonNode parameters) {
-    return parameters.path("localAppendSystemPrompt").isString();
+    return parameters.path("localSkillsPrompt").isString();
   }
 
   private static TurnResolution.Rejected rejected(String message) {

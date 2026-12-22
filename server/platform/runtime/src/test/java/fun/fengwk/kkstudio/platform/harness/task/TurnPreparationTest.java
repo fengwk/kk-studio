@@ -275,7 +275,7 @@ class TurnPreparationTest {
     assertTrue(parameters.contains("22.1.0"));
     assertTrue(parameters.contains("\"answer\":true"));
     String reminder =
-        HarnessJson.STRICT_DECIMAL.readTree(parameters).required("localSystemReminder").asString();
+        HarnessJson.STRICT_DECIMAL.readTree(parameters).required("localPlatformPrompt").asString();
     assertEquals(
         PromptRenderer.read("fun/fengwk/kkstudio/platform/harness/task/local-reminder.snapshot.md")
             .formatted(SESSION, THREAD, ENVIRONMENT)
@@ -286,7 +286,7 @@ class TurnPreparationTest {
         appendPrompt,
         HarnessJson.STRICT_DECIMAL
             .readTree(parameters)
-            .required("localAppendSystemPrompt")
+            .required("localSkillsPrompt")
             .asString());
 
     var compactionSelection =
@@ -301,7 +301,7 @@ class TurnPreparationTest {
             selection.spaceTitle(),
             selection.environment());
     TurnPreparation.Prepared compactionPrepared = preparation.prepare(compactionSelection);
-    assertEquals(appendPrompt, compactionPrepared.localAppendSystemPrompt());
+    assertEquals(appendPrompt, compactionPrepared.localSkillsPrompt());
     verify(hostQueries).agentContext(stamp, "/work/&<project>", List.of("review"), List.of(), true);
     plugins.close();
   }
