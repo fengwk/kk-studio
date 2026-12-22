@@ -1,6 +1,7 @@
 import { act, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { JobClock, useJobClock } from './JobClock'
+import { JobClock } from './JobClock'
+import { useJobClock } from './job-clock-context'
 function Clock() { return <span>{useJobClock()}</span> }
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 it('shares one timer, pauses hidden pages, and releases it when no jobs remain', () => {

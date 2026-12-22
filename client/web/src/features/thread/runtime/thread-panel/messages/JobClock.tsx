@@ -1,6 +1,6 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { JobClockContext } from './job-clock-context'
 
-const JobClockContext = createContext<number | null>(null)
 
 /** One visible-page clock per thread panel, only while snapshot jobs are alive. */
 export function JobClock({ active, children }: { active: boolean; children: ReactNode }) {
@@ -21,5 +21,3 @@ export function JobClock({ active, children }: { active: boolean; children: Reac
   }, [active])
   return <JobClockContext.Provider value={now}>{children}</JobClockContext.Provider>
 }
-
-export function useJobClock() { return useContext(JobClockContext) ?? Date.now() }

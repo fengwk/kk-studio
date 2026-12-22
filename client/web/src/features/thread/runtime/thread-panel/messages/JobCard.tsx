@@ -1,4 +1,4 @@
-import { useJobClock } from './JobClock'
+import { useJobClock } from './job-clock-context'
 import { formatDurationMillis } from '@/shared/lib/duration-format'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { CircleCheck, CircleSlash, CircleX, LoaderCircle } from 'lucide-react'
