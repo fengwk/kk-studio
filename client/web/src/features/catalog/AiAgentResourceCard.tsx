@@ -48,16 +48,6 @@ export function AgentResourceCard({
     [t('ai.catalog.card.effectiveModel'), formatEffectiveModel(model, agent.defaultModelId ?? '', agent.variant ?? null)],
     [t('ai.catalog.card.sharedSpaces'), String(agent.sharedSpaceCount)],
   ]
-  if (environmentId) {
-    rows.push([
-      t('ai.catalog.form.agentEnvironment'),
-      environment
-        ? environment.ready
-          ? environment.name
-          : `${environment.name} · ${t('ai.catalog.form.environmentOffline')}`
-        : `${t('ai.catalog.form.environmentUnavailable')} · ${environmentId}`,
-    ])
-  }
   if (agent.runtime) rows.push([t('ai.catalog.form.agentRuntime'), agent.runtime])
   if (agent.model) rows.push([t('ai.catalog.form.agentModel'), agent.model])
   if (agent.tools.length) rows.push({ label: t('ai.catalog.form.agentTools'), tags: agent.tools, limit: 2 })
@@ -67,7 +57,7 @@ export function AgentResourceCard({
   return <>
     <ResourceCardLayout
       icon="agent"
-      title={label}
+      title={agent.name}
       subtitle={agent.description || agent.systemPrompt || label}
       rows={rows}
       extraAction={<Button variant="secondary" size="compact"

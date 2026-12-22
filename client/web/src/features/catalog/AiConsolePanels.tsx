@@ -1,4 +1,6 @@
-import { Bot, Boxes, Cable } from 'lucide-react'
+import { groupAgents } from './agent-groups'
+import { Button } from '@/shared/ui/controls/Button'
+import { Boxes, Cable } from 'lucide-react'
 import { CatalogEmptyState } from './CatalogEmptyState'
 import { AgentResourceCard } from '@/features/catalog/AiAgentResourceCard'
 import { ModelResourceCard } from '@/features/catalog/AiModelResourceCard'
@@ -9,6 +11,7 @@ import type { AgentDTO, EnvironmentDTO, ModelDTO, ProviderDTO } from '@/shared/a
 
 export function AgentsPanel({
   agents,
+  searching = false,
   agentNames,
   models = [],
   environments = [],
@@ -17,34 +20,28 @@ export function AgentsPanel({
   onEdit,
   onDelete,
 }: {
+  searching?: boolean
   agents: AgentDTO[]
   agentNames?: ReadonlyMap<string, string>
   models?: ModelDTO[]
   environments?: EnvironmentDTO[]
   deletePending: boolean
-  onCreate: () => void
+  onCreate: (environmentId?: string) => void
   onEdit: (agent: AgentDTO) => void
   onDelete: (agent: AgentDTO) => void
 }) {
   const { t } = useI18n()
-  if (agents.length === 0) return <CatalogEmptyState icon={Bot} title={t('ai.catalog.emptyAgent')}
-    description={t('ai.catalog.emptyAgentHint')} action={t('ai.catalog.createAgent')} onCreate={onCreate} />
-  return (
-    <ResourceGrid>
-      {agents.map((agent) => (
-        <AgentResourceCard
-          key={agent.id}
-          agent={agent}
-          agentNames={agentNames}
-          models={models}
-          environments={environments}
-          onEdit={() => onEdit(agent)}
-          onDelete={() => onDelete(agent)}
-          deletePending={deletePending}
-        />
-      ))}
-    </ResourceGrid>
-  )
+  return <div style={{ display: 'grid', gap: '1.5rem' }}>
+    {groupAgents(agents, environments, searching).map(group => <section key={group.id} aria-label={group.name || t(group.id === 'builtin' ? 'ai.catalog.group.builtin' : 'ai.catalog.form.environmentUnavailable')}>
+      <header style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
+        <h2 style={{ margin: 0, fontSize: '1rem', overflowWrap: 'anywhere' }}>{group.name || t(group.id === 'builtin' ? 'ai.catalog.group.builtin' : 'ai.catalog.form.environmentUnavailable')}</h2>
+        {group.ready !== null && <span role="img" aria-label={t(group.ready ? 'ai.catalog.group.online' : 'ai.catalog.form.environmentOffline')} style={{ color: group.ready ? 'var(--color-success, green)' : 'var(--color-text-muted, gray)' }}>●</span>}
+        {group.id !== 'unavailable' && <Button variant="secondary" size="compact" onClick={() => onCreate(group.id === 'builtin' ? undefined : group.id)}>{t('ai.catalog.createAgent')}</Button>}
+      </header>
+      {group.id === 'unavailable' && <p>{t('ai.catalog.group.rebind')}</p>}
+      <ResourceGrid>{group.agents.map(agent => <AgentResourceCard key={agent.id} agent={agent} agentNames={agentNames} models={models} environments={environments} onEdit={() => onEdit(agent)} onDelete={() => onDelete(agent)} deletePending={deletePending} />)}</ResourceGrid>
+    </section>)}
+  </div>
 }
 
 export function ModelsPanel({
