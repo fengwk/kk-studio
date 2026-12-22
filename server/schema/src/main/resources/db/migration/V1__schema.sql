@@ -955,6 +955,8 @@ create index idx_harness_shell_job_turn
     on harness_shell_job (turn_start_entry_id);
 create index idx_harness_shell_job_environment
     on harness_shell_job (environment_id);
+create index idx_harness_shell_job_deadline
+    on harness_shell_job (deadline_at, id) where status in ('READY', 'RUNNING');
 create index idx_harness_shell_job_live_thread
     on harness_shell_job (thread_id, id) where status in ('READY', 'RUNNING');
 create index idx_harness_shell_job_live_environment

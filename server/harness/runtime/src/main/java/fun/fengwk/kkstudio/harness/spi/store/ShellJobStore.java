@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.spi.store;
 import fun.fengwk.kkstudio.harness.api.job.ShellJob;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobLimits.Admission;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -18,6 +19,9 @@ public interface ShellJobStore {
   Optional<ShellJob> lockForUpdate(UUID id);
 
   List<ShellJob> loadUnfinished(UUID threadId);
+
+  /** 环境无关的超期候选，排除有效 Work 租约；调用方须锁后复核。 */
+  List<ShellJob> loadOverdue(Instant cutoff, int limit);
 
   /** 行已锁定，身份和状态转换均须校验。 */
   void update(ShellJob job);

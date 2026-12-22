@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityS
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTerminationCause;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
+import fun.fengwk.kkstudio.harness.runtime.ShellJobs;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionIdentity;
@@ -38,14 +39,12 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import fun.fengwk.kkstudio.harness.tool.codec.ToolResultJsonCodec;
 
-import java.time.Clock;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.BiPredicate;
 import java.util.function.Supplier;
 
 /** Durable background process.exec worker. Remote execution identity survives every claim. */
@@ -54,12 +53,6 @@ public final class ShellJobProcessor implements AutoCloseable {
   private static final Duration RETRY_DELAY = Duration.ofSeconds(5);
   private static final int MAX_RESULT_BYTES = 1024 * 1024;
 
-  /** 唯一回执接入点：在终态与 Work 完成的同一事务内执行。 */
-  @FunctionalInterface
-  public interface TerminalListener {
-    void onTerminal(HarnessStore.Transaction tx, ThreadState thread, ShellJob job);
-  }
-
   private final LocalExecutionLifecycle lifecycle;
   private final HarnessStore store;
   private final EnvironmentCapabilityTransport transport;
@@ -67,31 +60,35 @@ public final class ShellJobProcessor implements AutoCloseable {
   private final ScheduledExecutorService scheduler;
   private final Executor heartbeatWorker;
   private final ExecutionExitConfirmer confirmer;
-  private final BiPredicate<HarnessStore.Transaction, TurnIdentity> eligible;
-  private final TerminalListener terminal;
+
+  @FunctionalInterface
+  public interface Eligibility {
+    boolean test(HarnessStore.Transaction tx, ThreadState thread, TurnIdentity identity);
+  }
+
+  private final Eligibility eligible;
+  private final ShellJobs jobs;
   private final ClaimedExecutionSupport<Execution> executions;
 
   public ShellJobProcessor(
       HarnessStore store,
       EnvironmentCapabilityTransport transport,
       Supplier<ProcessorLeaseConfig> leases,
-      Clock clock,
       ScheduledExecutorService scheduler,
       Executor heartbeatWorker,
       LocalExecutionLifecycle lifecycle,
       ExecutionExitConfirmer confirmer,
-      BiPredicate<HarnessStore.Transaction, TurnIdentity> eligible,
-      TerminalListener terminal) {
+      Eligibility eligible,
+      ShellJobs jobs) {
     this.store = Objects.requireNonNull(store);
     this.transport = Objects.requireNonNull(transport);
     this.leases = Objects.requireNonNull(leases);
-    Objects.requireNonNull(clock);
     this.lifecycle = Objects.requireNonNull(lifecycle);
     this.scheduler = Objects.requireNonNull(scheduler);
     this.heartbeatWorker = Objects.requireNonNull(heartbeatWorker);
     this.confirmer = Objects.requireNonNull(confirmer);
     this.eligible = Objects.requireNonNull(eligible);
-    this.terminal = Objects.requireNonNull(terminal);
+    this.jobs = Objects.requireNonNull(jobs);
     executions = new ClaimedExecutionSupport<>(store, WorkTargetType.JOB);
   }
 
@@ -202,7 +199,7 @@ public final class ShellJobProcessor implements AutoCloseable {
         && (identity == null
             || identity.placement() == null
             || !identity.placement().environmentId().equals(job.environmentId().value())
-            || !eligible.test(tx, identity))) {
+            || !eligible.test(tx, thread, identity))) {
       job = job.requestCancellation(ShellJobCancelReason.ACCESS_REVOKED, tx.now());
       tx.shellJobs().update(job);
       ExecutionExitFact fact = tx.exits().find(job.id()).orElse(null);
@@ -229,10 +226,6 @@ public final class ShellJobProcessor implements AutoCloseable {
     job = recheck(tx, job);
     boolean launch = job.status() == ShellJobStatus.READY;
     if (launch && (job.cancelReason() != null || !job.deadlineAt().isAfter(tx.now()))) {
-      ExecutionExitFact unsent = tx.exits().find(job.id()).orElse(null);
-      if (unsent != null && !unsent.state().confirmed()) {
-        store.afterCommit(() -> confirmer.confirm(unsent, ExecutionExitState.NOT_STARTED));
-      }
       job =
           finish(
               tx,
@@ -284,11 +277,7 @@ public final class ShellJobProcessor implements AutoCloseable {
       ShellJob job,
       ShellJobStatus status,
       String result) {
-    ShellJob finished = job.finish(status, result, tx.now());
-    tx.shellJobs().update(finished);
-    terminal.onTerminal(tx, tx.threads().find(job.threadId()).orElseThrow(), finished);
-    tx.work().complete(claim);
-    return finished;
+    return jobs.finish(tx, job, status, result);
   }
 
   public boolean cancel(UUID jobId) {

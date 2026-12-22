@@ -18,7 +18,9 @@ import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.*;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.*;
+import fun.fengwk.kkstudio.harness.runtime.ShellJobSweep;
 import fun.fengwk.kkstudio.harness.runtime.ShellJobs;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.*;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -48,6 +50,7 @@ public class ShellJobProcessorTest {
   private volatile boolean authorized = true;
   private UUID threadId;
   private UUID jobId;
+  private final ShellJobs jobs = new ShellJobs((tx, thread, job) -> delivered.incrementAndGet());
 
   protected HarnessStore createStore() {
     return new InMemoryHarnessStore((node, env, now) -> true);
@@ -141,20 +144,21 @@ public class ShellJobProcessorTest {
     ExecutionExitJournal journal = mock(ExecutionExitJournal.class);
     when(journal.write(any())).thenAnswer(inv -> inv.getArgument(0));
     when(journal.loadAll()).thenReturn(new ExecutionExitJournalSnapshot(List.of(), List.of()));
-    var confirmer = new ExecutionExitConfirmer(store, journal, Clock.systemUTC());
+    var confirmer =
+        new ExecutionExitConfirmer(
+            store, journal, Clock.systemUTC(), () -> mock(DriverRegistry.class));
     var lifecycle = new ExecutionLifecycle(store, journal, confirmer);
     lifecycle.start();
     return new ShellJobProcessor(
         store,
         remote,
         () -> new ProcessorLeaseConfig(Duration.ofMinutes(5), Duration.ofMinutes(1)),
-        Clock.systemUTC(),
         scheduler,
         Runnable::run,
         lifecycle,
         confirmer,
-        (tx, identity) -> authorized,
-        (tx, thread, job) -> delivered.incrementAndGet());
+        (tx, thread, identity) -> authorized,
+        jobs);
   }
 
   @AfterEach
@@ -171,7 +175,7 @@ public class ShellJobProcessorTest {
     store.transaction(
         tx -> {
           tx.threads().lock(threadId).orElseThrow();
-          ShellJobs.requestCancel(tx, jobId, ShellJobCancelReason.USER);
+          jobs.requestCancel(tx, jobId, ShellJobCancelReason.USER);
           return null;
         });
     processor.cancel(jobId);
@@ -210,7 +214,10 @@ public class ShellJobProcessorTest {
   @Test
   void cancellationBeforeStartNeverInvokes() {
     cancelJob();
-    assertEquals(ProcessResult.TERMINATED, processor.process(claim()));
+    assertTrue(
+        store.<Boolean>transaction(
+            tx -> tx.work().find(new WorkTarget(WorkTargetType.JOB, jobId)).isEmpty()));
+    assertEquals(1, delivered.get());
     assertEquals(ShellJobStatus.CANCELLED, job().status());
     assertEquals(0, remote.invokes);
   }
@@ -373,7 +380,6 @@ public class ShellJobProcessorTest {
   @Test
   void readyDeadlineHasAlreadyExpiredNeverInvokes() {
     cancelJob();
-    processor.process(claim());
     ShellJob previous = job();
     store.transaction(
         tx -> {
@@ -412,7 +418,7 @@ public class ShellJobProcessorTest {
     store.transaction(
         tx -> {
           tx.threads().lock(threadId).orElseThrow();
-          ShellJobs.requestCancel(tx, jobId, ShellJobCancelReason.MODEL);
+          jobs.requestCancel(tx, jobId, ShellJobCancelReason.MODEL);
           return null;
         });
     assertFalse(remote.handle.cancelled);
@@ -496,7 +502,9 @@ public class ShellJobProcessorTest {
     processor.process(claim());
     ExecutionExitJournal journal = mock(ExecutionExitJournal.class);
     when(journal.write(any())).thenAnswer(inv -> inv.getArgument(0));
-    var confirmer = new ExecutionExitConfirmer(store, journal, Clock.systemUTC());
+    var confirmer =
+        new ExecutionExitConfirmer(
+            store, journal, Clock.systemUTC(), () -> mock(DriverRegistry.class));
     var reconciler = new RemoteExitReconciler(store, remote, confirmer, Runnable::run);
     reconciler.onEnvironmentReady(ENV);
     assertEquals(0, remote.attaches);
@@ -508,6 +516,54 @@ public class ShellJobProcessorTest {
         ExecutionExitState.REMOTE_ACKNOWLEDGED,
         store.transaction(tx -> tx.exits().find(jobId).orElseThrow().state()));
     assertEquals(1, delivered.get());
+  }
+
+  @Test
+  void offlineReadySweepExpiresWithoutClaim() {
+    Assumptions.assumeTrue(store instanceof InMemoryHarnessStore);
+    ((InMemoryHarnessStore) store).setNow(job().deadlineAt().plusSeconds(120));
+    var sweep = new ShellJobSweep(store, jobs);
+    sweep.sweep();
+    sweep.sweep();
+    assertEquals(ShellJobStatus.TIMED_OUT, job().status());
+    assertEquals(1, delivered.get());
+    assertTrue(
+        store.<Boolean>transaction(
+            tx -> tx.work().find(new WorkTarget(WorkTargetType.JOB, jobId)).isEmpty()));
+  }
+
+  @Test
+  void runningSweepSkipsLeaseThenExpiresWithoutRemoteExitProof() {
+    Assumptions.assumeTrue(store instanceof InMemoryHarnessStore);
+    processor.process(claim());
+    var sweep = new ShellJobSweep(store, jobs);
+    ((InMemoryHarnessStore) store).setNow(job().deadlineAt().plusSeconds(120));
+    sweep.sweep();
+    assertEquals(ShellJobStatus.RUNNING, job().status());
+    processor.drain(Duration.ZERO);
+    sweep.sweep();
+    remote.result(0, "EXITED");
+    assertEquals(ShellJobStatus.UNKNOWN, job().status());
+    assertEquals(1, delivered.get());
+    assertEquals(
+        ExecutionExitState.UNCONFIRMED,
+        store.transaction(tx -> tx.exits().find(jobId).orElseThrow().state()));
+  }
+
+  @Test
+  void definitelyUnsentReadyCancellationConfirmsNotStartedAndDeletesWork() {
+    remote.startFailure = new EnvironmentCapabilityUnavailableException("offline");
+    processor.process(claim());
+    assertEquals(ShellJobStatus.READY, job().status());
+    cancelJob();
+    assertEquals(ShellJobStatus.CANCELLED, job().status());
+    assertEquals(1, delivered.get());
+    assertEquals(
+        ExecutionExitState.NOT_STARTED,
+        store.transaction(tx -> tx.exits().find(jobId).orElseThrow().state()));
+    assertTrue(
+        store.<Boolean>transaction(
+            tx -> tx.work().find(new WorkTarget(WorkTargetType.JOB, jobId)).isEmpty()));
   }
 
   private static final class FakeHandle implements EnvironmentCapabilityExecutionHandle {

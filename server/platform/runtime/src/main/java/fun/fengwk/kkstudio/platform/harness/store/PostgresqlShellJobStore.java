@@ -134,6 +134,23 @@ final class PostgresqlShellJobStore implements ShellJobStore {
   }
 
   @Override
+  public List<ShellJob> loadOverdue(Instant cutoff, int limit) {
+    tx.checkOpen();
+    return tx.queryList(
+        """
+        select j.* from harness_shell_job j
+        where j.status in ('READY','RUNNING') and j.deadline_at <= ?
+          and not exists (select 1 from durable_work w where w.target_kind = 'JOB'
+            and w.target_id = j.id and w.lease_until > ?)
+        order by j.deadline_at, j.id limit ?
+        """,
+        ROW,
+        Timestamp.from(cutoff),
+        Timestamp.from(tx.now()),
+        limit);
+  }
+
+  @Override
   public void update(ShellJob job) {
     tx.checkOpen();
     tx.requireLocked(LockKey.thread(job.threadId()));

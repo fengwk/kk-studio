@@ -521,6 +521,7 @@ class PostgresqlHarnessSchemaTest {
             "idx_harness_execution_exit_thread_unconfirmed",
             "idx_harness_execution_exit_unconfirmed_remote",
             "idx_harness_exit_revocation_environment",
+            "idx_harness_shell_job_deadline",
             "idx_harness_shell_job_environment",
             "idx_harness_shell_job_live_environment",
             "idx_harness_shell_job_live_thread",

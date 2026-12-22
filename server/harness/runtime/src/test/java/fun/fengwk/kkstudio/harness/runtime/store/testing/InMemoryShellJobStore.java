@@ -8,7 +8,11 @@ import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessLocks.LockKey;
 import fun.fengwk.kkstudio.harness.spi.store.ShellJobStore;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
+import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -74,6 +78,23 @@ final class InMemoryShellJobStore implements ShellJobStore {
     return tx.state().shellJobs.values().stream()
         .filter(j -> j.threadId().equals(threadId) && !j.status().terminal())
         .sorted((a, b) -> UuidOrder.COMPARATOR.compare(a.id(), b.id()))
+        .toList();
+  }
+
+  public List<ShellJob> loadOverdue(Instant cutoff, int limit) {
+    tx.checkOpen();
+    return tx.state().shellJobs.values().stream()
+        .filter(j -> !j.status().terminal() && !j.deadlineAt().isAfter(cutoff))
+        .filter(
+            j ->
+                tx.work()
+                    .find(new WorkTarget(WorkTargetType.JOB, j.id()))
+                    .map(w -> w.leaseUntil() == null || !w.leaseUntil().isAfter(tx.now()))
+                    .orElse(true))
+        .sorted(
+            Comparator.comparing(ShellJob::deadlineAt)
+                .thenComparing(ShellJob::id, UuidOrder.COMPARATOR))
+        .limit(limit)
         .toList();
   }
 

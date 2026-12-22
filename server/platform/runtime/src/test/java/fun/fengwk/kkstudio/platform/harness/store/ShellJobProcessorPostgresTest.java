@@ -1,12 +1,101 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
+import static org.junit.jupiter.api.Assertions.*;
+
+import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import fun.fengwk.kkstudio.harness.api.job.ShellJob;
+import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
+import fun.fengwk.kkstudio.harness.runtime.ShellJobSweep;
+import fun.fengwk.kkstudio.harness.runtime.ShellJobs;
 import fun.fengwk.kkstudio.harness.runtime.processor.ShellJobProcessorTest;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
 /** Real PostgreSQL execution, cancellation fencing and claim handover scenarios. */
 class ShellJobProcessorPostgresTest extends ShellJobProcessorTest {
+  @Test
+  void offlineExpiryIsConcurrentAndSkipsLiveLease() throws Exception {
+    var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
+    UUID initial = jdbc.queryForObject("select id from harness_shell_job", UUID.class);
+    UUID expired =
+        store.transaction(
+            tx -> {
+              var template = tx.shellJobs().find(initial).orElseThrow();
+              tx.threads().lock(template.threadId()).orElseThrow();
+              var now = tx.now();
+              UUID id = tx.nextId();
+              ShellJobs.register(
+                  tx,
+                  new ShellJob(
+                      id,
+                      template.threadId(),
+                      template.turnStartEntryId(),
+                      ENV,
+                      "expired",
+                      "Expired",
+                      template.request(),
+                      ShellJobStatus.READY,
+                      null,
+                      null,
+                      null,
+                      now.minusSeconds(600),
+                      now.minusSeconds(600),
+                      null,
+                      null,
+                      now.minusSeconds(300)));
+              return id;
+            });
+    var delivered = new AtomicInteger();
+    var jobs = new ShellJobs((tx, thread, job) -> delivered.incrementAndGet());
+    jdbc.update(
+        "update durable_work set lease_token = gen_random_uuid(), lease_until = now() + interval '1 minute' where target_kind = 'JOB' and target_id = ?",
+        expired);
+    new ShellJobSweep(store, jobs).sweep();
+    assertEquals(
+        ShellJobStatus.READY,
+        store.transaction(tx -> tx.shellJobs().find(expired).orElseThrow().status()));
+    jdbc.update(
+        "update durable_work set lease_token = null, lease_until = null where target_kind = 'JOB' and target_id = ?",
+        expired);
+    var start = new CountDownLatch(1);
+    try (var workers = Executors.newFixedThreadPool(2)) {
+      var first =
+          workers.submit(
+              () -> {
+                start.await();
+                new ShellJobSweep(store, jobs).sweep();
+                return null;
+              });
+      var second =
+          workers.submit(
+              () -> {
+                start.await();
+                new ShellJobSweep(store, jobs).sweep();
+                return null;
+              });
+      start.countDown();
+      first.get(10, TimeUnit.SECONDS);
+      second.get(10, TimeUnit.SECONDS);
+    }
+    assertEquals(
+        ShellJobStatus.TIMED_OUT,
+        store.transaction(tx -> tx.shellJobs().find(expired).orElseThrow().status()));
+    assertEquals(1, delivered.get());
+    assertEquals(
+        0,
+        jdbc.queryForObject(
+            "select count(*) from durable_work where target_kind = 'JOB' and target_id = ?",
+            Integer.class,
+            expired));
+  }
+
   @Override
   protected HarnessStore createStore() {
     HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();

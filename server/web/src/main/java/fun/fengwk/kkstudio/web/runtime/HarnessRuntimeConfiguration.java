@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.ShellJobs;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.processor.ShellJobProcessor;
@@ -49,8 +50,8 @@ import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnStorage;
 import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotifications;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessAccountEligibility;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlDriverStorageFactory;
-import fun.fengwk.kkstudio.platform.orchestration.HarnessExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessExecutionLookup;
 import fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceGateway;
 import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
@@ -263,40 +264,46 @@ public class HarnessRuntimeConfiguration {
   }
 
   @Bean
+  public ShellJobs shellJobs() {
+    return new ShellJobs((tx, thread, job) -> {});
+  }
+
+  @Bean
   public ShellJobProcessor shellJobProcessor(
       HarnessStore store,
       EnvironmentCapabilityTransport transport,
       Supplier<ProcessorLeaseConfig> processorLeaseConfigProvider,
-      Clock clock,
       @Qualifier("harnessProcessorScheduler") ScheduledExecutorService scheduler,
       @Qualifier("harnessHeartbeatWorkerExecutor") Executor heartbeatWorker,
       LocalExecutionLifecycle lifecycle,
       ExecutionExitConfirmer confirmer,
       HarnessExecutionLookup authorization,
-      HarnessAccountEligibility accounts) {
+      HarnessAccountEligibility accounts,
+      ShellJobs jobs) {
     return new ShellJobProcessor(
         store,
         transport,
         processorLeaseConfigProvider,
-        clock,
         scheduler,
         heartbeatWorker,
         lifecycle,
         confirmer,
-        (tx, identity) ->
-            !accounts.revoked(identity)
-                && authorization
-                    .authorize(
-                        new ActiveExecution(
-                            identity,
-                            tx.entries()
-                                .find(identity.acceptedHeadEntryId())
-                                .orElseThrow()
-                                .sessionId(),
-                            identity.turnId(),
-                            EnvironmentId.of(identity.placement().environmentId())))
-                    .isPresent(),
-        (tx, thread, job) -> {});
+        shellJobEligibility(authorization, accounts),
+        jobs);
+  }
+
+  static ShellJobProcessor.Eligibility shellJobEligibility(
+      HarnessExecutionLookup authorization, HarnessAccountEligibility accounts) {
+    return (tx, thread, identity) ->
+        !accounts.revoked(identity)
+            && authorization
+                .authorize(
+                    new ActiveExecution(
+                        identity,
+                        thread.sessionId(),
+                        thread.rootThreadId(),
+                        EnvironmentId.of(identity.placement().environmentId())))
+                .isPresent();
   }
 
   @Bean

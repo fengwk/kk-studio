@@ -30,8 +30,6 @@ import java.util.function.Consumer;
 @Slf4j
 public final class WorkHeartbeat {
 
-  private final Consumer<HarnessStore.Transaction> beforeRenew;
-  private final Runnable afterRenew;
   private final HarnessStore store;
   private final ScheduledExecutorService scheduler;
   private final Executor heartbeatWorker;
@@ -45,6 +43,8 @@ public final class WorkHeartbeat {
   private final AtomicBoolean lostNotified = new AtomicBoolean();
   private ScheduledFuture<?> future;
   private boolean started;
+  private final Consumer<HarnessStore.Transaction> beforeRenew;
+  private final Runnable afterRenew;
 
   public WorkHeartbeat(
       HarnessStore store,
@@ -64,13 +64,13 @@ public final class WorkHeartbeat {
       Runnable onLostOwnership,
       Consumer<HarnessStore.Transaction> beforeRenew,
       Runnable afterRenew) {
-    this.beforeRenew = Objects.requireNonNull(beforeRenew);
-    this.afterRenew = Objects.requireNonNull(afterRenew);
     this.store = Objects.requireNonNull(store, "store");
     this.scheduler = Objects.requireNonNull(scheduler, "scheduler");
     this.heartbeatWorker = Objects.requireNonNull(heartbeatWorker, "heartbeatWorker");
     this.config = Objects.requireNonNull(config, "config");
     this.onLostOwnership = Objects.requireNonNull(onLostOwnership, "onLostOwnership");
+    this.beforeRenew = Objects.requireNonNull(beforeRenew, "beforeRenew");
+    this.afterRenew = Objects.requireNonNull(afterRenew, "afterRenew");
   }
 
   /** 启动固定频率 renew；已 stop / 已 start / scheduler 拒绝时返回 false。 */
