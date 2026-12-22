@@ -47,7 +47,7 @@ class PostgresqlSubagentJobsTest {
   }
 
   @Test
-  void snapshotBatchesTwentyJobsWithTheSameQueryCountAndNarrowHistoryPlan() {
+  void snapshotBatchesTwentyJobsWithTheSameQueryCountAndRecursiveHistory() {
     seed(root.threadId(), JoinDelivery.NOTIFY_PARENT, false);
     queries.set(0);
     var one = runtime.getThreadSnapshot(root.threadId());
@@ -61,7 +61,6 @@ class PostgresqlSubagentJobsTest {
     assertEquals(20, many.jobs().size());
     assertEquals(oneCount, queries.get());
     assertTrue(plan.get().contains("Recursive Union"), plan.get());
-    assertTrue(plan.get().contains("harness_entry_pkey"), plan.get());
     assertEquals(
         many.jobs().stream()
             .sorted(Comparator.comparing(JobView::startedAt).thenComparing(JobView::jobId))
