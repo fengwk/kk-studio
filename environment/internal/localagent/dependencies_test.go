@@ -410,7 +410,7 @@ func TestSymlinkWorkspaceForStartSteerAndHandoff(t *testing.T) {
 	for _, base := range []string{logical, actual} {
 		tr := runtime.run(logical, []*p.LocalTempReference{entry}, filepath.Join(base, historyReceipt.RelativePath), true)
 		attachment := strconv.Quote(filepath.Join(actual, entryReceipt.RelativePath))
-		if !strings.Contains(tr.plan.Input, attachment) || !strings.Contains(tr.plan.Input, strconv.Quote(filepath.Join(actual, historyReceipt.RelativePath))) || tr.plan.Cwd != logical {
+		if !strings.Contains(tr.plan.Input, attachment) || !strings.Contains(tr.plan.FreshSessionPrefix, strconv.Quote(filepath.Join(actual, historyReceipt.RelativePath))) || tr.plan.Cwd != logical {
 			t.Fatalf("START attachment paths or native session directory incorrect: %+v", tr.plan)
 		}
 		if got, cmd := tr.receipt("steer", tr.steer(entry), "accepted"); got.ErrorCode != "" || !strings.Contains(cmd.Input, attachment) {
@@ -434,7 +434,7 @@ func TestUnavailableHandoffRejectsDirectButNotResume(t *testing.T) {
 	plan := proto.CloneOf(q.GetStart().Plan)
 	plan.NativeSessionId, plan.FreshSessionPrefix = "old-session", "fallback"
 	resume, held, err := runtime.service.resolvePlanInputs(plan)
-	if err != nil || len(held) != 0 || resume.FreshSessionInput != "" || resume.Input != plan.Input {
+	if err != nil || len(held) != 0 || resume.FreshSessionPrefix != "" || resume.Input != plan.Input {
 		t.Fatalf("missing optional handoff should disable fallback only: %+v / %v", resume, err)
 	}
 }

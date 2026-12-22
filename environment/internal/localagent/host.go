@@ -49,7 +49,7 @@ type Plan struct {
 	Cwd                string   `json:"cwd"`
 	Input              string   `json:"input,omitempty"`
 	NativeSessionID    string   `json:"nativeSessionId,omitempty"`
-	FreshSessionInput  string   `json:"freshSessionInput,omitempty"`
+	FreshSessionPrefix string   `json:"freshSessionPrefix,omitempty"`
 	Model              string   `json:"model,omitempty"`
 	Effort             string   `json:"effort,omitempty"`
 	NativeAgent        string   `json:"nativeAgent,omitempty"`

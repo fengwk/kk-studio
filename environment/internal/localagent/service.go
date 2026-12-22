@@ -378,7 +378,7 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 		s.mu.Unlock()
 		return result
 	}
-	if plan == nil || !runtimeName(plan.Runtime) || !filepath.IsAbs(plan.Cwd) || proto.Size(plan) > 256<<10 || (compact && (plan.NativeSessionId == "" || plan.Input != "" || plan.FreshSessionPrefix != "")) || (!compact && plan.Input == "") || (plan.FreshSessionPrefix != "" && (compact || plan.NativeSessionId == "")) || (plan.NativeAgent != "" && plan.Runtime != "claude") || launchArgsUnsupported(plan.Runtime, plan.LaunchArgs) || appendSystemPromptUnsupported(plan.Runtime, plan.GetAppendSystemPrompt()) {
+	if plan == nil || !runtimeName(plan.Runtime) || !filepath.IsAbs(plan.Cwd) || proto.Size(plan) > 256<<10 || (compact && (plan.NativeSessionId == "" || plan.Input != "" || plan.FreshSessionPrefix != "")) || (!compact && plan.Input == "") || (plan.FreshSessionPrefix != "" && compact) || (plan.NativeAgent != "" && plan.Runtime != "claude") || launchArgsUnsupported(plan.Runtime, plan.LaunchArgs) || appendSystemPromptUnsupported(plan.Runtime, plan.GetAppendSystemPrompt()) {
 		result := reject("INVALID_PLAN")
 		s.mu.Unlock()
 		return result
