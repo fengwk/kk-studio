@@ -3,10 +3,12 @@ package fun.fengwk.kkstudio.harness.tool;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.json.JsonValues;
+import fun.fengwk.kkstudio.common.schema.BooleanSchema;
 import fun.fengwk.kkstudio.common.schema.InputNormalizer;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.InputValidator;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
+import fun.fengwk.kkstudio.harness.api.job.JobTitles;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 
 import java.util.LinkedHashMap;
@@ -48,6 +50,13 @@ public final class ToolArgumentCanonicalizer {
           new StringSchema(
               "A jdt:// URI or output line containing one, a file:// URI, or an absolute or workdir-relative .class path."));
     }
+    if ("shell".equals(name)) {
+      properties.put(
+          "background",
+          new BooleanSchema("Start a managed background command; defaults to false."));
+      properties.put(
+          "title", new StringSchema("Optional background job title, at most 200 characters."));
+    }
     var required = new LinkedHashSet<>(schema.required());
     required.remove("workdir");
     if ("grep".equals(name) || "find".equals(name)) {
@@ -74,9 +83,40 @@ public final class ToolArgumentCanonicalizer {
         args.set("path", args.remove(alias));
       }
     }
+    if (shell) {
+      schema = modelSchema(raw.toolName(), schema);
+    }
     String normalized = InputNormalizer.normalize(JsonValues.write(args), schema);
     InputValidator.validate(normalized, schema);
     args = (ObjectNode) JsonValues.readTree(normalized);
+    if (shell) {
+      boolean background = args.path("background").asBoolean(false);
+      args.put("background", background);
+      if (background) {
+        String title =
+            args.has("title")
+                ? args.path("title").asText()
+                : args.path("command")
+                    .asText()
+                    .lines()
+                    .filter(line -> !line.isBlank())
+                    .findFirst()
+                    .orElse("Shell command");
+        if (!args.has("title") && title.length() > 200) {
+          title = title.substring(0, 200);
+        }
+        args.put("title", JobTitles.normalize(title));
+      } else {
+        args.remove("title");
+      }
+      if (!args.has("timeout_seconds")) {
+        args.put("timeout_seconds", background ? 1800 : 120);
+      }
+      long seconds = args.path("timeout_seconds").asLong();
+      if (seconds <= 0 || seconds > 86400) {
+        throw new IllegalArgumentException("timeout_seconds must be between 1 and 86400");
+      }
+    }
     if (pathTool || shell) {
       String base = binding.workdir();
       String cwd = base;

@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.spi.driver.ToolDeclarationPlanner;
 
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -35,7 +36,9 @@ class ToolArgumentCanonicalizerTest {
                 "workdir",
                 new StringSchema("workdir"),
                 "limit",
-                new IntegerSchema("limit")),
+                new IntegerSchema("limit"),
+                "timeout_seconds",
+                new IntegerSchema("timeout")),
             Set.of(),
             false);
     return new ToolBinding(
@@ -135,6 +138,80 @@ class ToolArgumentCanonicalizerTest {
     ToolCall shell = canonicalize("shell", "{\"workdir\":\"..\"}");
     assertEquals("/repo", JsonValues.readTree(shell.argumentsJson()).path("workdir").asText());
     assertEquals(shell, ToolArgumentCanonicalizer.canonicalize(shell, binding("shell", "builtin")));
+  }
+
+  @Test
+  void normalizesBackgroundShellDefaultsTitleAndTimeout() {
+    var properties =
+        new LinkedHashMap<>(binding("shell", "builtin").descriptor().inputSchema().properties());
+    properties.put("command", new StringSchema("command"));
+    properties.put("timeout_seconds", new IntegerSchema("timeout"));
+    var base = binding("shell", "builtin");
+    var shell =
+        new ToolBinding(
+            new AgentToolDefinition(
+                new ToolDescriptor(
+                    "shell",
+                    "shell",
+                    "shell",
+                    new InputSchema("shell", properties, Set.of("command"), false),
+                    ToolSideEffect.READ_ONLY,
+                    Duration.ofSeconds(120)),
+                ToolVisibility.SELECTABLE),
+            base.contributor(),
+            base.environmentSupport(),
+            base.environmentId(),
+            base.environmentName(),
+            base.workdir());
+    var result =
+        ToolArgumentCanonicalizer.canonicalize(
+            new ToolCall(
+                "call", "shell", "{\"command\":\"\\n  echo hello\\ntrue\",\"background\":true}"),
+            shell);
+    var args = JsonValues.readTree(result.argumentsJson());
+    assertEquals(1800, args.path("timeout_seconds").asInt());
+    assertEquals("echo hello", args.path("title").asText());
+    assertEquals(result, ToolArgumentCanonicalizer.canonicalize(result, shell));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            ToolArgumentCanonicalizer.canonicalize(
+                new ToolCall(
+                    "call",
+                    "shell",
+                    "{\"command\":\"true\",\"background\":true,\"title\":\""
+                        + "x".repeat(201)
+                        + "\"}"),
+                shell));
+    for (int timeout : new int[] {0, -1, 86401}) {
+      assertThrows(
+          IllegalArgumentException.class,
+          () ->
+              ToolArgumentCanonicalizer.canonicalize(
+                  new ToolCall(
+                      "call",
+                      "shell",
+                      "{\"command\":\"true\",\"timeout_seconds\":" + timeout + "}"),
+                  shell));
+    }
+    assertEquals(
+        86400,
+        JsonValues.readTree(
+                ToolArgumentCanonicalizer.canonicalize(
+                        new ToolCall(
+                            "call", "shell", "{\"command\":\"true\",\"timeout_seconds\":86400}"),
+                        shell)
+                    .argumentsJson())
+            .path("timeout_seconds")
+            .asInt());
+    var foreground =
+        JsonValues.readTree(
+            ToolArgumentCanonicalizer.canonicalize(
+                    new ToolCall("call", "shell", "{\"command\":\"true\",\"title\":\"ignored\"}"),
+                    shell)
+                .argumentsJson());
+    assertFalse(foreground.has("title"));
+    assertEquals(120, foreground.path("timeout_seconds").asInt());
   }
 
   @Test
