@@ -51,10 +51,9 @@ class ToolGatewayTest {
   }
 
   @Test
-  void completionIsSealedWithFourTerminalOutcomesAndDurableChildWait() {
+  void completionIsSealedWithFourTerminalOutcomes() {
     List<Class<?>> permitted = List.of(ToolGateway.Completion.class.getPermittedSubclasses());
-    assertEquals(5, permitted.size());
-    assertTrue(permitted.contains(ToolGateway.WaitingForChild.class));
+    assertEquals(4, permitted.size());
     assertTrue(permitted.contains(ToolGateway.Succeeded.class));
     assertTrue(permitted.contains(ToolGateway.Failed.class));
     assertTrue(permitted.contains(ToolGateway.Cancelled.class));

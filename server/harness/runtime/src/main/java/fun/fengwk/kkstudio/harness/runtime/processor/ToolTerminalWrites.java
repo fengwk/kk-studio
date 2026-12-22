@@ -7,8 +7,6 @@ import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.ResultContent;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
-import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
-import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
@@ -146,67 +144,6 @@ final class ToolTerminalWrites {
               tx.work().reschedule(claim, delay);
               return true;
             }));
-  }
-
-  /** RUNNING -&gt; WAITING_CHILD：已接受的 task Join 成为唯一等待事实，并立即释放 TOOL claim。 */
-  boolean waitingForChild(ClaimedWork claim, UUID threadId, UUID invocationId, int attempt) {
-    try {
-      return Boolean.TRUE.equals(
-          store.transaction(
-              tx -> {
-                Instant now = tx.now();
-                ThreadState thread = tx.threads().lock(threadId).orElse(null);
-                if (thread == null) {
-                  return false;
-                }
-                ToolInvocation tool = tx.tools().lock(invocationId).orElse(null);
-                if (tool == null
-                    || tool.status() != ToolInvocationStatus.RUNNING
-                    || tool.attempt() != attempt) {
-                  return false;
-                }
-                ThreadJoin join =
-                    tx.joins()
-                        .find(invocationId)
-                        .orElseThrow(
-                            () ->
-                                new IllegalStateException(
-                                    "accepted task has no durable Join " + invocationId));
-                SubagentTaskRequest.requireMatchingJoin(tool, join);
-                if (join.supersededByInvocationId() != null) {
-                  tx.work().request(new WorkTarget(WorkTargetType.THREAD, threadId));
-                }
-                if (tx.work().lockClaimed(claim).isEmpty()) {
-                  throw new ClaimLostSignal();
-                }
-                if (thread.executionControl().isStopped()) {
-                  tx.tools()
-                      .update(
-                          List.of(
-                              tool.cancel(
-                                  new ToolInvocationError(
-                                      "PARENT_STOPPED",
-                                      "parent thread stopped while task was accepted"),
-                                  now)));
-                } else if (join.supersededByInvocationId() != null) {
-                  tx.tools()
-                      .update(
-                          List.of(
-                              tool.fail(
-                                  new ToolInvocationError(
-                                      "TASK_SUPERSEDED",
-                                      "task Join was superseded by a later delegation"),
-                                  now)));
-                } else {
-                  tx.tools().update(List.of(tool.waitForChild(now)));
-                }
-                tx.threads().update(thread.touchVersion(now));
-                tx.work().complete(claim);
-                return true;
-              }));
-    } catch (ClaimLostSignal ignored) {
-      return false;
-    }
   }
 
   /**

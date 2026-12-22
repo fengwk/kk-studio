@@ -154,7 +154,6 @@ class TaskToolTest {
             running::set);
 
     assertEquals(null, running.get());
-    assertFalse(outcome.waitingForChild());
     assertFalse(outcome.result().error());
     var details = JsonMapper.builder().build().readTree(outcome.result().detailsJson());
     assertEquals("job.started", details.get("kind").stringValue());
@@ -237,9 +236,7 @@ class TaskToolTest {
                 tool, "{\"title\":\"Review task\",\"subagent_type\":\"coder\",\"prompt\":\"b\"}"),
             ignored -> {});
 
-    assertFalse(first.waitingForChild());
     assertFalse(first.result().error());
-    assertFalse(second.waitingForChild());
     assertFalse(second.result().error());
   }
 
