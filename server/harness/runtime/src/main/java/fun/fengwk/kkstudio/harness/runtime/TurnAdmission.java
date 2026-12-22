@@ -97,15 +97,7 @@ final class TurnAdmission {
             HarnessConflictReason.TURN_TARGET_INACTIVE, "turn is not active for this actor");
       }
       appendTo = active.turnId();
-      identity =
-          new TurnIdentity(
-              tx.nextId(),
-              active.actorId(),
-              active.agent(),
-              active.placement(),
-              active.authorizationSource(),
-              root.headEntryId(),
-              active.authorizationEpoch());
+      identity = active;
     }
     return accept(
         tx, root, command, preflight, input, digest, identity, appendTo, clearYolo, tx.now());

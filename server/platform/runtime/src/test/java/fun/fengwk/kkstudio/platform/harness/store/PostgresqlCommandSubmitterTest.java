@@ -178,9 +178,9 @@ class PostgresqlCommandSubmitterTest {
     }
   }
 
-  /** Appending before the first worker runs never merges the message into the opening turn. */
+  /** Consecutive appends share the frozen execution identity and replay the accepted receipt. */
   @Test
-  void persistsFrozenIdentityAndDefersAppendToNextTurn() {
+  void persistsFrozenIdentityAcrossConsecutiveAppends() {
     var root = seedThreadBaseline(store);
     var start = start(root.threadId(), root.rootEntryId(), ACTOR, KEY, "opening");
     var opened = runtime.submitTurn(start, AcceptancePreflight.IDENTITY);
@@ -232,8 +232,22 @@ class PostgresqlCommandSubmitterTest {
             0L),
         initial.identity());
 
+    assertEquals(
+        initial.identity(),
+        assertInstanceOf(
+                UserMessageCommandPayload.class, queued(root.threadId()).getLast().payload())
+            .identity());
+    var secondAppend =
+        new TurnCommand.Append(
+            root.threadId(), ACTOR, new UUID(2, 4), opened.turnId(), message("again"));
+    var secondReceipt = runtime.submitTurn(secondAppend, AcceptancePreflight.IDENTITY);
+    assertEquals(opened.turnId(), secondReceipt.turnId());
+    assertEquals(
+        initial.identity(), runtime.findAcceptedAppendAuthorization(secondAppend).orElseThrow());
+    assertEquals(secondReceipt, runtime.submitTurn(secondAppend, AcceptancePreflight.IDENTITY));
+    assertEquals(ACTOR, runtime.findActiveTurn(root.threadId()).orElseThrow().actorId());
     processOneTurn();
-    assertEquals(1, queued(root.threadId()).size());
+    assertEquals(0, queued(root.threadId()).size());
     var path =
         store.transaction(
             tx ->
@@ -247,7 +261,6 @@ class PostgresqlCommandSubmitterTest {
             .findFirst()
             .orElseThrow();
     assertEquals(initial.identity(), persisted.identity());
-    assertEquals(ACTOR, runtime.findActiveTurn(root.threadId()).orElseThrow().actorId());
     var appendAuthorization = runtime.findAcceptedAppendAuthorization(append).orElseThrow();
     assertEquals(start.authorizationSource(), appendAuthorization.authorizationSource());
     assertEquals(initial.identity().authorizationEpoch(), appendAuthorization.authorizationEpoch());
@@ -267,7 +280,6 @@ class PostgresqlCommandSubmitterTest {
                         AcceptancePreflight.IDENTITY))
             .reason());
 
-    processOneTurn();
     assertTrue(queued(root.threadId()).isEmpty());
     assertEquals(
         "TURN_TARGET_INACTIVE",

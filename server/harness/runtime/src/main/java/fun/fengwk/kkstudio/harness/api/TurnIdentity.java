@@ -13,7 +13,12 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Immutable execution facts supplied by the platform before the Harness lock is entered. */
+/**
+ * Execution facts frozen when an execution starts and reused unchanged by all its steps.
+ *
+ * <p>{@code acceptedHeadEntryId} is the history head at execution admission, not the head at an
+ * appended input or subsequent step.
+ */
 public record TurnIdentity(
     UUID turnId,
     UUID actorId,
