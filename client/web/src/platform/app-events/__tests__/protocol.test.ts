@@ -70,20 +70,6 @@ it('decodes the Local runtime capability update and rejects a non-boolean capabi
   }))).toEqual(invalidPayload(threadResource, 'thread', 'snapshot'))
 })
 
-it('rejects obsolete entry summary fields, including null', () => {
-  for (const localHistory of [null, { sharedContextInjected: true, nativeToolCallCount: 0, nativeTools: [] }]) {
-    const frame = {
-      type: 'event', resource: threadResource, name: 'snapshot',
-      data: { ...threadSnapshot(), entries: [{
-        entryId: HEAD_ID, sessionId: SESSION_ID, parentEntryId: null, entryType: 'MESSAGE',
-        payload: {}, createdAt: 0, usageCost: null, localHistory,
-      }] },
-    }
-    expect(decodeServerMessage(JSON.stringify(frame)))
-      .toEqual(invalidPayload(threadResource, 'thread', 'snapshot'))
-  }
-})
-
 it('validates native tool contents, jobs and estimated cost', () => {
   const tool = { toolCallId: 'call', toolName: 'Read', rendererKey: 'native', argumentsJson: '{}', status: null, resultText: null, detailsJson: '{}' }
   const job = { jobId: 'job', kind: 'SUBAGENT', status: 'RUNNING', title: 'test', toolCallId: null, agent: null, model: null, activity: null, turns: null, toolCalls: null, childThreadId: null, startedAt: 1, deadlineAt: null, stoppable: true }

@@ -20,7 +20,7 @@ export const AssistantMessageBlock = memo(function AssistantMessageBlock({
   const thinking = message.thinking ?? ''
   const text = message.text
   const streaming = message.status === 'streaming'
-  const hasText = text.length > 0
+  const hasText = text.trim().length > 0
   const hasThinking = normalizeThinkingText(thinking).length > 0
   const aborted = message.aborted === true
 
