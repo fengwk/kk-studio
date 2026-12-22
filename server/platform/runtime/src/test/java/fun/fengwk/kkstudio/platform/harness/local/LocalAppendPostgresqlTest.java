@@ -47,7 +47,7 @@ class LocalAppendPostgresqlTest {
   private final Route route = new Route(environment.value(), UUID.randomUUID(), UUID.randomUUID());
   private final Seed seed;
   private final PostgresqlLocalTurnJournal journal;
-  private final ClaimedWork claim;
+  private ClaimedWork claim;
   private int sequence;
 
   LocalAppendPostgresqlTest() {
@@ -213,12 +213,43 @@ class LocalAppendPostgresqlTest {
   }
 
   @Test
-  void twoAppendsAreSentInOrderAndAppliedToTheirOwnSteps() {
+  void twoAppendsAreSentInOrderAndAppliedToTheirOwnSteps() throws Exception {
     frames("\"type\":\"text\",\"step\":1,\"text\":\"first\"");
     append(1);
     append(2);
-    deliver(1);
-    deliver(2);
+    var connection = mock(Connection.class);
+    when(connection.route()).thenReturn(route);
+    when(connection.subscribe(any(), any(), any(), anyLong()))
+        .thenReturn(mock(LocalTurnGateway.Stream.class));
+    var sent = new ArrayList<String>();
+    when(connection.exchange(any(), any(), any(), any()))
+        .thenAnswer(
+            call -> {
+              if (call.getArgument(3) instanceof Steer steer) {
+                sent.add(call.getArgument(1));
+                assertEquals("append-" + sent.size(), steer.input().text());
+                return snapshot("{\"kind\":\"accepted\"}");
+              }
+              return snapshot("");
+            });
+    var worker = new LocalTurnWorker(ignored -> Optional.of(connection), journal);
+    for (int index = 0; index < 2; index++) {
+      worker.accept(claim);
+      store.transaction(
+          tx -> {
+            tx.threads().lock(seed.threadId()).orElseThrow();
+            tx.work().request(new WorkTarget(LocalTurnWorker.TYPE, run), environment);
+            return null;
+          });
+      claim =
+          store.transaction(
+              tx ->
+                  tx.work()
+                      .claimNext(
+                          LocalTurnWorker.TYPE, UUID.randomUUID(), Duration.ofMinutes(2), node)
+                      .orElseThrow());
+    }
+    assertEquals(List.of("steer:1", "steer:2"), sent);
     assertNull(journal.reserveSteer(claim, route, snapshot("")));
     frames(
         "\"type\":\"step\",\"step\":1,\"continues\":true",
