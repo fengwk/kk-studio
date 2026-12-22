@@ -1,0 +1,33 @@
+export class Convergence {
+  constructor({ emit, steps, jobs, finish, stopJobs, graceMillis = 5000, idleMillis = 2 * 60 * 60 * 1000, setTimer = setTimeout, clearTimer = clearTimeout }) {
+    Object.assign(this, { emit, steps, jobs, finish, stopJobs, graceMillis, idleMillis, setTimer, clearTimer });
+    this.running = true;
+    this.receipts = new Set();
+  }
+  touch() {
+    this.clearTimer(this.idle);
+    this.idle = this.setTimer(async () => { await this.stopJobs('TIMED_OUT'); this.steps.close(false); this.finish({ kind: 'completed', code: 'idle_timeout' }); }, this.idleMillis);
+  }
+  start() {
+    this.clearTimer(this.grace);
+    this.receipts.clear();
+    if (this.waiting) { this.steps.close(false); this.emit('resumed', {}); this.waiting = false; }
+    this.running = true;
+  }
+  end(outcome) { this.running = false; this.outcome = outcome; this.check(); }
+  check() {
+    if (this.running || !this.outcome) return;
+    this.steps.close(false);
+    if (this.jobs.live.length) {
+      if (!this.waiting) this.emit('waiting', { jobs: this.jobs.live.length });
+      this.waiting = true;
+      return;
+    }
+    if (this.receipts.size) {
+      if (!this.grace) this.grace = this.setTimer(() => { this.grace = undefined; this.receipts.clear(); this.check(); }, this.graceMillis);
+      return;
+    }
+    this.finish(this.outcome);
+  }
+  dispose() { this.clearTimer(this.idle); this.clearTimer(this.grace); }
+}
