@@ -422,15 +422,19 @@ public final class LocalAgentDriver implements AgentDriver {
 
   private static LockedDriverState state(
       DriverStorage storage, ThreadState thread, EntryCurrentState state, boolean lock) {
+    var turns = storage.privateStorage(LocalTurnStore.class);
+    var runs = turns.openTurns(thread.id());
+    if (lock) {
+      // WAITING has no open history step, but Stop still mutates the live native run.
+      runs.forEach(candidate -> turns.lock(candidate.id()).orElseThrow());
+    }
     Entry anchor = state.openTurnStartEntry();
     if (anchor == null
         || !(anchor.payload() instanceof TurnStartPayload start)
         || !thread.id().equals(start.ownerThreadId())) {
       return new State(null);
     }
-    var turns = storage.privateStorage(LocalTurnStore.class);
-    for (var candidate : turns.openTurns(thread.id())) {
-      var run = lock ? turns.lock(candidate.id()).orElseThrow() : candidate;
+    for (var run : runs) {
       var journal = JSON.readTree(run.journal());
       var checkpoint = checkpoint(journal);
       if (checkpoint.ended() || checkpoint.openStep() == null || journal.path("stop").asBoolean()) {
