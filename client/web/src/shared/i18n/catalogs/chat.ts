@@ -2,6 +2,9 @@ import type { LocaleCatalog } from '@/shared/i18n/types'
 
 /** 对话空间：Thread 运行时、编辑区、历史分支、人工交互与首次配置引导。 */
 export const chatCatalog = {
+  'ai.runtime.job.stop': { 'en-US': 'Stop', 'zh-CN': '停止' },
+  'ai.runtime.job.turns': { 'en-US': '{{count}} turns', 'zh-CN': '{{count}} 轮' },
+  'ai.runtime.job.tools': { 'en-US': '{{count}} tools', 'zh-CN': '{{count}} 次工具' },
   'ai.runtime.job.command': { 'en-US': 'Command', 'zh-CN': '命令' },
   'ai.runtime.job.task': { 'en-US': 'Task', 'zh-CN': '任务' },
   'ai.runtime.job.status.RUNNING': { 'en-US': 'Running', 'zh-CN': '运行中' },

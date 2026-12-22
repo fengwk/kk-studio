@@ -115,6 +115,7 @@ export function useThreadProjection(threadId: string) {
     activeAssistantOutput,
     toolInvocations,
     generationFailures,
+    jobs: snapshotQuery.data?.jobs ?? [],
     snapshotQuery,
   }
 }

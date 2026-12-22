@@ -1,3 +1,6 @@
+import { JobCard } from './JobCard'
+import { JobViewsContext } from './JobViewsContext'
+import { jobCallKey } from '../../thread-timeline/job-views'
 import { ToolWorkdirContext } from './ToolWorkdirContext'
 import { ArrowUpRight, CircleX } from 'lucide-react'
 import type { ComponentType, ReactNode } from 'react'
@@ -53,7 +56,14 @@ function resolveAuthoritativeToolTimestamp(message: ToolDialogueMessage): number
  * shell/write/edit 的短窗口不随详情展开或执行阶段改变；完整记录单独展示。
  * shell 的错误只与最终可见的尾部窗口去重。
  */
-export function ToolMessageBlock({
+export function ToolMessageBlock(props: { message: ToolDialogueMessage; result?: ToolDialogueMessage; renderer?: ComponentType<ToolRendererProps> }) {
+  const views = useContext(JobViewsContext)
+  const identity = jobCallKey(props.message)
+  const job = views.byToolCall.get(identity)
+  return job ? <JobCard job={job} call={props.message} identity={identity} /> : <ToolMessageBlockBody {...props} />
+}
+
+function ToolMessageBlockBody({
   message,
   result,
   renderer: Renderer,

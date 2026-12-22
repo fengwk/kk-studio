@@ -113,6 +113,7 @@ export function CustomMessageQueueHarness() {
   const queuedCustomMessages = extractQueuedCustomMessages(queuedCommands)
 
   const projection: ThreadProjection = {
+    jobs: [],
     threadId: HARNESS_CHILD_THREAD_ID,
     sessionId: 'session-child-1',
     models: [],

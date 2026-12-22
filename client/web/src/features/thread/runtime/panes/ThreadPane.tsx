@@ -1,3 +1,4 @@
+import { cancelJob } from '@/shared/api/job-service'
 import { ToolWorkdirContext } from '../thread-panel/messages/ToolWorkdirContext'
 import { useCallback, type ReactNode } from 'react'
 import {
@@ -126,6 +127,14 @@ export function ThreadPane({
 
   const transcript: ThreadPanelTranscriptInput = {
     messages: projection.timeline.messages,
+    jobRuntime: {
+      jobs: projection.jobs,
+      threadId: projection.threadId,
+      turnId: projection.snapshotQuery.data?.activeTurnId,
+      onCancelJob: projection.snapshotQuery.data?.activeTurnId
+        ? (jobId) => cancelJob(projection.threadId, jobId, projection.snapshotQuery.data!.activeTurnId!)
+        : undefined,
+    },
     queuedMessages: projection.timeline.queuedMessages,
     queuedCustomMessages: projection.queuedCustomMessages,
     loading: projection.messagesLoading,

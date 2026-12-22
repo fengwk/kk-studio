@@ -1,9 +1,9 @@
+import { formatDurationMillis } from '@/shared/lib/duration-format'
 import { act } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { setLocale } from '@/shared/i18n'
 import {
   formatCompactList,
-  formatDurationMillis,
 } from '@/features/catalog/ai-resource-card-format'
 
 describe('ai-resource-card-format', () => {

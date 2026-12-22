@@ -1,5 +1,6 @@
+import { JobViewsContext, jobAnchorId } from './JobViewsContext'
 import { ArrowUpRight, CircleCheck, CircleSlash, CircleX } from 'lucide-react'
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import type { JobReceipt } from '../../thread-timeline/job-facts'
 import { ThreadInspectionButton } from '../../panes/ThreadInspectionButton'
 import { ThreadDisclosure } from './ThreadDisclosure'
@@ -8,15 +9,24 @@ import { discloseText, ERROR_COLLAPSED_LINES } from './disclosure-policy'
 import { useI18n } from '@/shared/i18n'
 import './job-receipt.css'
 
-export function JobReceiptCard({ job }: { job: JobReceipt }) {
+export function JobReceiptCard({ job, messageId }: { job: JobReceipt; messageId?: string }) {
   const { t } = useI18n()
   const [expanded, setExpanded] = useState(false)
+  const views = useContext(JobViewsContext)
   const failed = ['FAILED', 'TIMED_OUT', 'UNKNOWN'].includes(job.status)
   const cancelled = job.status === 'CANCELLED'
   const Icon = failed ? CircleX : cancelled ? CircleSlash : CircleCheck
   const agent = job.agent || t(job.kind === 'SHELL' ? 'ai.runtime.job.command' : 'ai.runtime.job.task')
   const state = t(`ai.runtime.job.status.${job.status}`)
   const error = failed && job.error ? discloseText(job.error, expanded ? -1 : ERROR_COLLAPSED_LINES).text : null
+  if (messageId && views.anchoredReceipts.has(messageId)) {
+    return <button type="button" className="thread-job-receipt-link" onClick={() => {
+      const key = views.receiptTargets.get(messageId)
+      const element = key ? document.getElementById(jobAnchorId(key)) : null
+      element?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+      element?.focus({ preventScroll: true })
+    }}><Icon size={14} aria-hidden="true" />{agent} · {job.title} · {state}</button>
+  }
   return <ThreadDisclosure
     className={`thread-notification thread-job-receipt${cancelled ? ' thread-job-receipt-cancelled' : ''}`}
     data-entry-kind="notification" data-notification-kind="JOB_RESULT"
