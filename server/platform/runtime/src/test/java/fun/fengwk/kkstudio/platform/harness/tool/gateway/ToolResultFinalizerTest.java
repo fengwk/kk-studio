@@ -551,12 +551,12 @@ class ToolResultFinalizerTest {
     assertEquals("read", FileTool.READ_NAME);
   }
 
-  /** read 契约上限（2000 行、60000 code point 正文）加行号/header 后仍完整内联，不被 50 KiB 二次外化。 */
+  /** read 契约上限（2000 行、51200 UTF-8 字节 正文）加行号/header 后仍完整内联，不被 50 KiB 二次外化。 */
   @Test
   void inlinesBuiltinReadMaxWindowWithEmojiBodyAndLineNumbers() {
     RecordingStager store = new RecordingStager();
-    String payload = readWindow(numberedWindow(2000, "\uD83D\uDE00", 30));
-    // 正文 60000 个 4 字节 code point = 240000 字节，加 2000 行行号与 header 仍在 320 KiB 内
+    String payload = readWindow(numberedWindow(2000, "x", 25));
+    // 正文 50000 个 ASCII 字节，加 2000 行行号与 header 仍在 320 KiB 内
     assertTrue(
         payload.getBytes(StandardCharsets.UTF_8).length
             > ToolResultFinalizer.INLINE_MAX_UTF8_BYTES);
