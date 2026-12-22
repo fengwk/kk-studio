@@ -843,12 +843,12 @@ export const settingsCatalog = {
     'zh-CN': '权限规则',
   },
   'settings.section.tool.permission.description': {
-    'en-US': 'Per-tool ordered rules; the first matching rule wins. Changes apply to the next invocation.',
-    'zh-CN': '按工具的保序规则，首个匹配项生效；修改对下一次调用立即生效。',
+    'en-US': 'Global rules precede tool rules; the last matching rule wins. Changes apply to the next invocation.',
+    'zh-CN': '先匹配全局规则，再匹配工具规则，最后命中项生效；修改对下一次调用生效。',
   },
   'settings.field.tool.permission.hint': {
-    'en-US': 'Access control rules for tool execution. Rules are evaluated top-to-bottom in order; the first matching rule determines whether to allow, ask, or deny.',
-    'zh-CN': '工具执行的访问控制规则列表。按顺序自上而下匹配，首条匹配的规则决定该工具是直接允许、弹出审批还是直接拒绝。',
+    'en-US': 'Shell allow matches complete command segments, excluding static descriptor copies and literal /dev/null redirections; use wildcards for extra arguments. Ask/deny also match original text. Other redirections require approval. Compound commands combine deny > ask > allow.',
+    'zh-CN': 'Shell 的 allow 匹配去掉静态描述符复制及字面 /dev/null 重定向后的完整命令段；附加参数须用通配符。ask/deny 也匹配原文。其他重定向须审批。复合命令按 deny > ask > allow 合并。',
   },
   'settings.section.tool.gateway.title': {
     'en-US': 'Tool gateway & skill loading',

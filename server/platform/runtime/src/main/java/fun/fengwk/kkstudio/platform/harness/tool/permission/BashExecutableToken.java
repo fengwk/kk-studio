@@ -21,6 +21,70 @@ final class BashExecutableToken {
     return detects(token, '<', true) || detects(token, '>', true);
   }
 
+  static boolean hasCommandBraceSyntax(String token) {
+    return detects(token, '{', true) || detects(token, '}', true);
+  }
+
+  static boolean hasDynamicSyntax(String token) {
+    if (token.equals("{") || token.equals("}") || token.startsWith("[[")) {
+      return true;
+    }
+    Quote quote = null;
+    for (int i = 0; i < token.length(); i++) {
+      char ch = token.charAt(i);
+      if (quote == Quote.SINGLE) {
+        if (ch == '\'') {
+          quote = null;
+        }
+        continue;
+      }
+      if (ch == '\\'
+          && i + 1 < token.length()
+          && (quote == null || isDoubleQuoteEscape(token.charAt(i + 1)))) {
+        i++;
+        continue;
+      }
+      if (ch == '"') {
+        quote = quote == Quote.DOUBLE ? null : Quote.DOUBLE;
+        continue;
+      }
+      if (ch == '\'' && quote == null) {
+        quote = Quote.SINGLE;
+        continue;
+      }
+      if (ch == '$') {
+        int cursor = i + 1;
+        boolean braced = cursor < token.length() && token.charAt(cursor) == '{';
+        if (braced) {
+          cursor++;
+        }
+        if (cursor >= token.length() || !nameStart(token.charAt(cursor))) {
+          return true;
+        }
+        cursor++;
+        while (cursor < token.length()
+            && (nameStart(token.charAt(cursor))
+                || token.charAt(cursor) >= '0' && token.charAt(cursor) <= '9')) {
+          cursor++;
+        }
+        if (braced) {
+          if (cursor >= token.length() || token.charAt(cursor) != '}') {
+            return true;
+          }
+          cursor++;
+        }
+        i = cursor - 1;
+      } else if (ch == '`' || quote == null && "()&|;".indexOf(ch) >= 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static boolean nameStart(char ch) {
+    return ch == '_' || ch >= 'A' && ch <= 'Z' || ch >= 'a' && ch <= 'z';
+  }
+
   /**
    * 判断 token 是否在指定引号状态下出现 {@code target}。
    *

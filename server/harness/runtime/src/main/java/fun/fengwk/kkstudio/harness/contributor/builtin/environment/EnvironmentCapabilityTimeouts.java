@@ -4,6 +4,7 @@ import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityDescriptor;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 
 import java.time.Duration;
@@ -40,6 +41,9 @@ final class EnvironmentCapabilityTimeouts {
     long seconds = explicit.longValue();
     if (seconds <= 0) {
       throw new IllegalArgumentException("timeout_seconds must be positive: " + seconds);
+    }
+    if (capability.id().equals(EnvironmentCapabilityIds.PROCESS_EXEC) && seconds > 86400) {
+      throw new IllegalArgumentException("timeout_seconds must not exceed 86400");
     }
     return Duration.ofSeconds(seconds);
   }

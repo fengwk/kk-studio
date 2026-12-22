@@ -6,6 +6,7 @@ import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionAction;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionRule;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.regex.Pattern;
@@ -80,22 +81,64 @@ public final class PermissionEvaluator {
 
   private PermissionAction evaluateBash(String command, ToolSettings settings, String toolName) {
     BashSurfaceAnalyzer.Analysis analysis = bashAnalyzer.analyze(command);
-    if (!analysis.supported()) {
-      PermissionAction staticAction = evaluateWildcardRules(List.of(command), settings, toolName);
-      return staticAction == PermissionAction.DENY ? PermissionAction.DENY : PermissionAction.ASK;
+    if (!analysis.supported() || bashAnalyzer.requiresRawApproval(command)) {
+      List<String> candidates = new ArrayList<>(bashAnalyzer.buildCandidates(command));
+      for (String segment : analysis.segments()) {
+        candidates.addAll(bashAnalyzer.buildCandidates(segment));
+        String canonical = BashSafeRedirections.strip(segment);
+        if (canonical != null) {
+          candidates.addAll(bashAnalyzer.buildCandidates(canonical));
+        }
+      }
+      for (List<PermissionRule> rules :
+          List.of(settings.globalRules(), settings.rulesFor(toolName))) {
+        for (PermissionRule rule : rules) {
+          if (rule.action() == PermissionAction.DENY
+              && candidates.stream()
+                  .anyMatch(candidate -> wildcardMatches(rule.pattern(), candidate))) {
+            return PermissionAction.DENY;
+          }
+        }
+      }
+      return PermissionAction.ASK;
     }
     if (analysis.segments().isEmpty()) {
       return evaluateWildcardRules(List.of(command), settings, toolName);
     }
     PermissionAction action = PermissionAction.ALLOW;
     for (String segment : analysis.segments()) {
-      PermissionAction next =
-          evaluateWildcardRules(bashAnalyzer.buildCandidates(segment), settings, toolName);
+      PermissionAction next = evaluateCommandRules(segment, settings, toolName);
+      if (next == PermissionAction.ALLOW && bashAnalyzer.requiresApproval(segment)) {
+        next = PermissionAction.ASK;
+      }
       if (next == PermissionAction.DENY) {
         return PermissionAction.DENY;
       }
       if (next == PermissionAction.ASK) {
         action = PermissionAction.ASK;
+      }
+    }
+    return action;
+  }
+
+  private PermissionAction evaluateCommandRules(
+      String segment, ToolSettings settings, String toolName) {
+    List<String> restrictiveCandidates = new ArrayList<>(bashAnalyzer.buildCandidates(segment));
+    String canonical = BashSafeRedirections.strip(segment);
+    if (canonical != null) {
+      restrictiveCandidates.addAll(bashAnalyzer.buildCandidates(canonical));
+    }
+    PermissionAction action = PermissionAction.ALLOW;
+    for (List<PermissionRule> rules :
+        List.of(settings.globalRules(), settings.rulesFor(toolName))) {
+      for (PermissionRule rule : rules) {
+        List<String> candidates =
+            rule.action() == PermissionAction.ALLOW
+                ? (canonical == null ? List.of() : List.of(canonical))
+                : restrictiveCandidates;
+        if (candidates.stream().anyMatch(candidate -> wildcardMatches(rule.pattern(), candidate))) {
+          action = rule.action();
+        }
       }
     }
     return action;
@@ -125,8 +168,8 @@ public final class PermissionEvaluator {
   }
 
   private boolean wildcardMatches(String pattern, String candidate) {
-    String normalizedPattern = display(pattern.trim());
-    String normalizedCandidate = display(candidate.trim());
+    String normalizedPattern = pattern.trim();
+    String normalizedCandidate = candidate.trim();
     StringBuilder regex = new StringBuilder("^");
     for (int i = 0; i < normalizedPattern.length(); i++) {
       char ch = normalizedPattern.charAt(i);
@@ -139,11 +182,7 @@ public final class PermissionEvaluator {
       }
     }
     regex.append('$');
-    return Pattern.compile(regex.toString()).matcher(normalizedCandidate).matches();
-  }
-
-  private static String display(String value) {
-    return value.replace('\\', '/');
+    return Pattern.compile(regex.toString(), Pattern.DOTALL).matcher(normalizedCandidate).matches();
   }
 
   /** 单次调用绝对 {@code path} 的 filesystem-root 匹配坐标与 raw path 末尾分隔符表达的 directory hint。 */
