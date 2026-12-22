@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityC
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityDescriptor;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityId;
 import fun.fengwk.kkstudio.harness.spi.ResourceReadGateway;
+import fun.fengwk.kkstudio.harness.tool.ToolArgumentCanonicalizer;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolErrorGuidance;
@@ -73,7 +74,7 @@ public final class FileTool implements Tool {
             name,
             EnvironmentPrompts.load(promptResource),
             name,
-            capability.inputSchema(),
+            ToolArgumentCanonicalizer.modelSchema(name, capability.inputSchema()),
             sideEffect,
             capability.defaultTimeout());
   }

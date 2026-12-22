@@ -30,6 +30,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityD
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.spi.ResourceReadGateway;
+import fun.fengwk.kkstudio.harness.tool.ToolArgumentCanonicalizer;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
@@ -301,7 +302,9 @@ class BuiltinHarnessContributorTest {
     assertEquals(sideEffect, descriptor.sideEffect());
 
     EnvironmentCapabilityDescriptor capability = EnvironmentCapabilityCatalog.require(capabilityId);
-    assertEquals(capability.inputSchema(), descriptor.inputSchema());
+    assertEquals(
+        ToolArgumentCanonicalizer.modelSchema(toolName, capability.inputSchema()),
+        descriptor.inputSchema());
     assertEquals(defaultTimeout, descriptor.defaultTimeout());
     assertFalse(descriptor.description().isBlank());
     assertFalse(descriptor.description().contains("workdir"));
@@ -349,7 +352,9 @@ class BuiltinHarnessContributorTest {
     }
 
     if (!"shell".equals(toolName)) {
-      assertEquals(capability.inputSchema(), descriptor.inputSchema());
+      assertEquals(
+          ToolArgumentCanonicalizer.modelSchema(toolName, capability.inputSchema()),
+          descriptor.inputSchema());
     }
     assertEquals(capability.defaultTimeout(), descriptor.defaultTimeout());
     assertEquals(capability, envCapabilityTool.capability());

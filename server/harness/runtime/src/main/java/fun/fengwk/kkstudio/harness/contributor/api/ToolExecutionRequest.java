@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.contributor.api;
 
+import fun.fengwk.kkstudio.common.schema.InputValidator;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 
@@ -28,7 +29,7 @@ public record ToolExecutionRequest(
   public ToolExecutionRequest {
     descriptor = Objects.requireNonNull(descriptor, "descriptor");
     call = Objects.requireNonNull(call, "call");
-    call = call.validateFor(descriptor);
+    InputValidator.validate(call.argumentsJson(), descriptor.inputSchema());
     timeout = Objects.requireNonNull(timeout, "timeout");
     if (timeout.isNegative()) {
       throw new IllegalArgumentException("timeout must not be negative");

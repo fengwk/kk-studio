@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
+import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.harness.api.ToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -87,6 +88,14 @@ class ToolDispatchTest {
     Dispatch dispatch = dispatch(store, batch);
 
     assertTrue(dispatch.dispatched());
+    assertEquals(List.of(0), dispatch.callIndexes());
+  }
+
+  @Test
+  void relativeAndAbsoluteMutationsShareOneDispatchSlot() {
+    InMemoryHarnessStore store = new InMemoryHarnessStore();
+    Batch batch = seed(store, ToolSpec.edit("/workspace/a.txt"), ToolSpec.write("sub/../a.txt"));
+    Dispatch dispatch = dispatch(store, batch);
     assertEquals(List.of(0), dispatch.callIndexes());
   }
 
@@ -445,12 +454,12 @@ class ToolDispatchTest {
             spec.toolName(),
             "description of " + spec.toolName(),
             spec.toolName(),
-            new InputSchema("arguments", Map.of(), Set.of(), false),
+            new InputSchema("arguments", Map.of("path", new StringSchema("path")), Set.of(), false),
             ToolSideEffect.NON_IDEMPOTENT,
             Duration.ofSeconds(30));
     AgentToolDefinition definition = new AgentToolDefinition(descriptor, ToolVisibility.SELECTABLE);
     ContributorBinding contributor =
-        new ContributorBinding("core", spec.toolName().replace('_', '-'));
+        new ContributorBinding("builtin", spec.toolName().replace('_', '-'));
     return new ToolBinding(
         definition,
         contributor,

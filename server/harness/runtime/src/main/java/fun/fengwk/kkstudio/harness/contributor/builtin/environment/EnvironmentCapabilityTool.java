@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.harness.contributor.builtin.environment;
 
 import fun.fengwk.kkstudio.common.result.TextResultContent;
-import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.harness.contributor.api.BoundEnvironment;
 import fun.fengwk.kkstudio.harness.contributor.api.Tool;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolExecutionContext;
@@ -10,7 +9,7 @@ import fun.fengwk.kkstudio.harness.contributor.api.ToolHistoryRenderer;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolOutcome;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolRequirements;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityDescriptor;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
+import fun.fengwk.kkstudio.harness.tool.ToolArgumentCanonicalizer;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolErrorGuidance;
@@ -18,7 +17,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolErrorGuidance.ExecutionFact;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 
 import java.time.Duration;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -35,7 +33,9 @@ public final class EnvironmentCapabilityTool implements Tool {
     this.descriptor = Objects.requireNonNull(descriptor, "descriptor");
     this.capability = Objects.requireNonNull(capability, "capability");
     if (!Objects.equals(descriptor.inputSchema(), capability.inputSchema())
-        && !isShellModelSchema(descriptor, capability)) {
+        && !Objects.equals(
+            descriptor.inputSchema(),
+            ToolArgumentCanonicalizer.modelSchema(descriptor.name(), capability.inputSchema()))) {
       throw new IllegalArgumentException(
           "descriptor inputSchema does not match capability inputSchema");
     }
@@ -43,31 +43,6 @@ public final class EnvironmentCapabilityTool implements Tool {
       throw new IllegalArgumentException(
           "descriptor defaultTimeout does not match capability defaultTimeout");
     }
-  }
-
-  private static boolean isShellModelSchema(
-      ToolDescriptor descriptor, EnvironmentCapabilityDescriptor capability) {
-    var modelSchema = descriptor.inputSchema();
-    var capabilitySchema = capability.inputSchema();
-    if (!"shell".equals(descriptor.name())
-        || !EnvironmentCapabilityIds.PROCESS_EXEC.equals(capability.id())
-        || !capabilitySchema.required().contains("workdir")
-        || modelSchema.required().contains("workdir")
-        || !modelSchema.properties().keySet().equals(capabilitySchema.properties().keySet())
-        || !modelSchema.properties().entrySet().stream()
-            .filter(entry -> !entry.getKey().equals("workdir"))
-            .allMatch(
-                entry ->
-                    Objects.equals(
-                        capabilitySchema.properties().get(entry.getKey()), entry.getValue()))
-        || !(modelSchema.properties().get("workdir") instanceof StringSchema)
-        || !(capabilitySchema.properties().get("workdir") instanceof StringSchema)
-        || modelSchema.additionalProperties() != capabilitySchema.additionalProperties()) {
-      return false;
-    }
-    var required = new LinkedHashSet<>(capabilitySchema.required());
-    required.remove("workdir");
-    return required.equals(modelSchema.required());
   }
 
   @Override

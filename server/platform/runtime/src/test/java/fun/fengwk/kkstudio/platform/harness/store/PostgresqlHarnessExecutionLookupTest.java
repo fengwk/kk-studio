@@ -16,7 +16,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -195,8 +194,6 @@ class PostgresqlHarnessExecutionLookupTest {
                       sent.call().id(), List.of(new TextResultContent("ok")), false, "{}"));
               return handle;
             });
-    ObjectProvider<HarnessRuntime> runtimes = mock(ObjectProvider.class);
-    when(runtimes.getIfAvailable()).thenReturn(runtime);
     ToolSettings settings =
         new ToolSettings(Map.of("*", List.of(new PermissionRule("*", PermissionAction.ALLOW))));
     var gateway =
@@ -209,8 +206,7 @@ class PostgresqlHarnessExecutionLookupTest {
                 mock(StorageUploadService.class),
                 new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT),
                 new ConcurrencyAdmission(1),
-                Clock.systemUTC(),
-                runtimes);
+                Clock.systemUTC());
     ToolGateway.Run run =
         ((ToolGateway.Admitted)
                 gateway.admit(

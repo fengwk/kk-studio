@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
-import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApproval;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApprovalDecision;
@@ -44,7 +43,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -199,14 +197,7 @@ class ToolExecutionGatewayAdmitTest {
         ToolGatewayTestSupport.gateway(
             ToolGatewayTestSupport.defaultCatalog(),
             transport,
-            new ToolGatewayTestSupport.FakeResourceStager(),
-            scope -> {
-              assertEquals(ToolGatewayTestSupport.TURN_ID, scope.turnId());
-              assertEquals(ToolGatewayTestSupport.ROOT_THREAD_ID, scope.rootThreadId());
-              return Optional.of(
-                  new TurnIdentity.Placement(
-                      ToolGatewayTestSupport.ENV_A.value(), "/worktree/project"));
-            });
+            new ToolGatewayTestSupport.FakeResourceStager());
     ToolInvocationRequest request =
         ToolGatewayTestSupport.environmentRequest(
             "call-shell", ToolGatewayTestSupport.ENV_A, "{\"command\":\"pwd\"}");
@@ -216,30 +207,7 @@ class ToolExecutionGatewayAdmitTest {
     run.close();
 
     var sent = transport.invocations.getFirst().request().call();
-    assertEquals(
-        "/worktree/project", JsonValues.readTree(sent.argumentsJson()).path("workdir").asText());
-  }
-
-  /** An unavailable trusted placement rejects a shell call before it can be sent remotely. */
-  @Test
-  void shellWithoutTrustedPlacementFailsBeforeTransport() {
-    ToolGatewayTestSupport.FakeTransport transport = new ToolGatewayTestSupport.FakeTransport();
-    ToolExecutionGateway gateway =
-        ToolGatewayTestSupport.gateway(
-            ToolGatewayTestSupport.defaultCatalog(),
-            transport,
-            new ToolGatewayTestSupport.FakeResourceStager(),
-            scope -> Optional.empty());
-    ToolInvocationRequest request =
-        ToolGatewayTestSupport.environmentRequest(
-            "call-shell", ToolGatewayTestSupport.ENV_A, "{\"command\":\"pwd\"}");
-
-    ToolGateway.Rejected rejected =
-        assertInstanceOf(
-            ToolGateway.Rejected.class, gateway.admit(ToolGatewayTestSupport.execution(request)));
-
-    assertEquals(ToolErrorClassifier.INVALID_REQUEST_KIND, rejected.error().kind());
-    assertTrue(transport.invocations.isEmpty());
+    assertEquals("/workspace", JsonValues.readTree(sent.argumentsJson()).path("workdir").asText());
   }
 
   /** 容量已满：Busy（肯定未执行），携带 live 的 retryAfter，且不触达工具；释放 Run 后容量恢复。 */

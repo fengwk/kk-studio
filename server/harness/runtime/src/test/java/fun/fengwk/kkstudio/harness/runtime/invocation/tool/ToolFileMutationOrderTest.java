@@ -69,8 +69,12 @@ class ToolFileMutationOrderTest {
 
   @Test
   void malformedOrNonEnvironmentFileCallsHaveNoKey() {
-    assertTrue(
-        ToolFileMutationOrder.key(invocation("edit", ENVIRONMENT, "relative/file")).isEmpty());
+    assertEquals(
+        ToolFileMutationOrder.key(invocation("edit", ENVIRONMENT, "/workspace/relative/file")),
+        ToolFileMutationOrder.key(invocation("edit", ENVIRONMENT, "relative/file")));
+    assertEquals(
+        ToolFileMutationOrder.key(invocation("write", ENVIRONMENT, "/secret")),
+        ToolFileMutationOrder.key(invocation("write", ENVIRONMENT, "a/../../secret")));
     assertTrue(ToolFileMutationOrder.key(invocation("bash", ENVIRONMENT, "/a/b")).isEmpty());
     assertTrue(ToolFileMutationOrder.key(invocation("edit", null, "/a/b")).isEmpty());
     assertFalse(ToolFileMutationOrder.key(invocation("edit", ENVIRONMENT, "/a/b")).isEmpty());

@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.api.tool;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.tool.LexicalTargetPath;
+import fun.fengwk.kkstudio.harness.tool.ToolArgumentCanonicalizer;
 
 import java.util.Locale;
 import java.util.Objects;
@@ -29,7 +30,10 @@ public final class ToolFileMutationOrder {
       return Optional.empty();
     }
     try {
-      var arguments = JsonValues.readTree(invocation.call().argumentsJson());
+      var arguments =
+          JsonValues.readTree(
+              ToolArgumentCanonicalizer.canonicalize(invocation.call(), invocation.binding())
+                  .argumentsJson());
       if (!arguments.isObject() || !arguments.path("path").isTextual()) {
         return Optional.empty();
       }
