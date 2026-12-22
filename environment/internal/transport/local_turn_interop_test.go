@@ -142,7 +142,7 @@ func TestLocalTurnMuxInteropPeer(t *testing.T) {
 	ticker := time.NewTicker(25 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		result := service.Control(ctx, localagent.Route{Instance: c.instanceID, Generation: c.generation}, &p.LocalTurnControl{TurnId: start.TurnId, RequestId: "check-fixture-ack", Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: start.GetStart().GetAuthorization()}}}, false)
+		result := service.Control(ctx, localagent.Route{Instance: c.instanceID, Generation: c.generation}, &p.LocalTurnControl{RunId: start.RunId, RequestId: "check-fixture-ack", Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: start.GetStart().GetAuthorization()}}}, false)
 		if result.State == p.LocalTurnState_LOCAL_TURN_EXITED && result.LastCursor > 0 && result.AckedCursor == result.LastCursor {
 			return
 		}

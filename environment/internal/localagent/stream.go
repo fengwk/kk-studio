@@ -22,11 +22,11 @@ type Subscription struct {
 func (s *Service) Subscribe(open *p.AgentTurnOpen) (*Subscription, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r := s.records[open.TurnId]
+	r := s.records[open.RunId]
 	if s.failed != nil || r == nil || r.Authorization.ExecutionId != open.ExecutionId || r.Epoch == "" || r.Epoch != open.StreamEpoch || open.CommittedCursor < r.Floor || open.CommittedCursor > r.Last {
 		return nil, ErrJournalGap
 	}
-	return &Subscription{s, open.TurnId, r}, nil
+	return &Subscription{s, open.RunId, r}, nil
 }
 
 func (sub *Subscription) Next(ctx context.Context, cursor uint64) ([]byte, error) {
@@ -59,7 +59,7 @@ func (sub *Subscription) Ack(ack *p.AgentTurnAck, sent uint64) error {
 	s, r := sub.service, sub.record
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.failed != nil || s.records[sub.id] != r || ack.TurnId != sub.id || ack.StreamEpoch != r.Epoch || ack.CommittedCursor > sent || ack.CommittedCursor > r.Last {
+	if s.failed != nil || s.records[sub.id] != r || ack.RunId != sub.id || ack.StreamEpoch != r.Epoch || ack.CommittedCursor > sent || ack.CommittedCursor > r.Last {
 		return ErrJournalGap
 	}
 	if ack.CommittedCursor <= r.Ack {

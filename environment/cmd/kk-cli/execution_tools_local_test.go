@@ -188,7 +188,7 @@ printf '{"type":"turn_ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"comp
 	generation := "723e4567-e89b-42d3-a456-426614174000"
 	turnID := "823e4567-e89b-42d3-a456-426614174000"
 	authorization := &protocol.LocalLaunchAuthorization{ExecutionId: executionID, DaemonInstanceId: instanceID, RouteGeneration: generation, IssuedAtMillis: time.Now().UnixMilli()}
-	start := &protocol.LocalTurnControl{TurnId: turnID, RequestId: "start-local-cwd", Action: &protocol.LocalTurnControl_Start{Start: &protocol.LocalTurnStart{
+	start := &protocol.LocalTurnControl{RunId: turnID, RequestId: "start-local-cwd", Action: &protocol.LocalTurnControl_Start{Start: &protocol.LocalTurnStart{
 		Plan: &protocol.LocalTurnPlan{Runtime: "claude", Cwd: frozenCWD, Input: "execute the local fixture", AllowedOperations: []string{string(executionipc.MCPCall)}}, Authorization: authorization,
 	}}}
 	started := localTurns.Control(ctx, localagent.Route{Instance: instanceID, Generation: generation}, start, true)
@@ -203,7 +203,7 @@ printf '{"type":"turn_ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"comp
 		t.Fatal("MCP call did not reach the local server")
 	}
 	active := localTurns.Control(ctx, localagent.Route{Instance: instanceID, Generation: generation}, &protocol.LocalTurnControl{
-		TurnId: turnID, RequestId: "attach-during-mcp-call",
+		RunId: turnID, RequestId: "attach-during-mcp-call",
 		Action: &protocol.LocalTurnControl_Attach{Attach: &protocol.LocalTurnAttach{Authorization: authorization}},
 	}, false)
 	if active.ErrorCode != "" || active.State != protocol.LocalTurnState_LOCAL_TURN_RUNNING {
@@ -236,7 +236,7 @@ printf '{"type":"turn_ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"comp
 	}
 	waitForLocalCwd(t, ctx, func() bool {
 		return localTurns.Control(ctx, localagent.Route{Instance: instanceID, Generation: generation}, &protocol.LocalTurnControl{
-			TurnId: turnID, RequestId: "attach-after-completion",
+			RunId: turnID, RequestId: "attach-after-completion",
 			Action: &protocol.LocalTurnControl_Attach{Attach: &protocol.LocalTurnAttach{Authorization: authorization}},
 		}, false).State == protocol.LocalTurnState_LOCAL_TURN_EXITED
 	})

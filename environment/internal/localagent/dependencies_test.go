@@ -116,7 +116,7 @@ func (r *dependencyRuntime) run(cwd string, refs []*p.LocalTempReference, handof
 	}
 	writeFrame(r.t, bridge.toHost, Event{Type: "session", StreamEpoch: cmd.StreamEpoch, Seq: 1, NativeSessionID: "saved", Capabilities: Capabilities{Answer: true, Steer: steer}})
 	// The event has reached the service journal only when its stream is readable.
-	open := &p.AgentTurnOpen{TurnId: start.TurnId, ExecutionId: start.GetStart().Authorization.ExecutionId, StreamEpoch: cmd.StreamEpoch}
+	open := &p.AgentTurnOpen{RunId: start.RunId, ExecutionId: start.GetStart().Authorization.ExecutionId, StreamEpoch: cmd.StreamEpoch}
 	var stream *Subscription
 	for stream == nil {
 		stream, _ = r.service.Subscribe(open)
@@ -157,7 +157,7 @@ func (tr *dependencyTurn) receipt(action string, q *p.LocalTurnControl, kind str
 }
 
 func (tr *dependencyTurn) steer(refs ...*p.LocalTempReference) *p.LocalTurnControl {
-	return &p.LocalTurnControl{TurnId: tr.start.TurnId, RequestId: "steer", Action: &p.LocalTurnControl_Steer{Steer: &p.LocalTurnSteer{ExecutionId: tr.start.GetStart().Authorization.ExecutionId, Input: "continue", TempEntries: refs}}}
+	return &p.LocalTurnControl{RunId: tr.start.RunId, RequestId: "steer", Action: &p.LocalTurnControl_Steer{Steer: &p.LocalTurnSteer{ExecutionId: tr.start.GetStart().Authorization.ExecutionId, Input: "continue", TempEntries: refs}}}
 }
 
 func readTestRecord(t *testing.T, filename string) *localjournal.Record {
@@ -227,7 +227,7 @@ func TestTempRecoveryUsesManifestIdentity(t *testing.T) {
 			first := runtime.run(cwd, []*p.LocalTempReference{entry}, "", true)
 			second := runtime.run(otherCwd, []*p.LocalTempReference{valid}, "", true)
 			journal := runtime.checkpoint() // durable image before either scope exits
-			before := readTestRecord(t, filepath.Join(journal, first.start.TurnId+".json"))
+			before := readTestRecord(t, filepath.Join(journal, first.start.RunId+".json"))
 			if len(before.HeldTempEntries) != 1 || before.HeldTempEntries[0].EntryID != entry.EntryId {
 				t.Fatalf("missing START hold in durable image: %+v", before.HeldTempEntries)
 			}
@@ -256,7 +256,7 @@ func TestTempRecoveryUsesManifestIdentity(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			keys := readTestRecord(t, recovered.file(first.start.TurnId)).HeldTempEntries
+			keys := readTestRecord(t, recovered.file(first.start.RunId)).HeldTempEntries
 			if loss == "missing-manifest" {
 				if len(keys) != 0 || !strings.Contains(warnings.String(), entry.EntryId) {
 					t.Fatalf("missing manifest key persisted or not logged: %+v %s", keys, warnings.String())
@@ -264,7 +264,7 @@ func TestTempRecoveryUsesManifestIdentity(t *testing.T) {
 			} else if len(keys) != 1 || warnings.Len() != 0 {
 				t.Fatalf("host path loss changed manifest-based pins: %+v %s", keys, warnings.String())
 			}
-			if got := readTestRecord(t, recovered.file(second.start.TurnId)).HeldTempEntries; len(got) != 1 || got[0].EntryID != valid.EntryId {
+			if got := readTestRecord(t, recovered.file(second.start.RunId)).HeldTempEntries; len(got) != 1 || got[0].EntryID != valid.EntryId {
 				t.Fatalf("other execution hold lost: %+v", got)
 			}
 			checkQuota(t, manager, otherCwd, true)
@@ -307,7 +307,7 @@ func TestSteerJournalsOnlyRetainedTempHolds(t *testing.T) {
 			if got.ErrorCode != tc.code || got.Exit != nil || got.Terminal != nil {
 				t.Fatalf("STEER result = %v, want %q with an active turn", got, tc.code)
 			}
-			req := readTestRecord(t, tr.service.file(q.TurnId)).Requests[q.RequestId]
+			req := readTestRecord(t, tr.service.file(q.RunId)).Requests[q.RequestId]
 			if tc.kept && (len(req.HeldTempEntries) != 1 || req.HeldTempEntries[0].EntryID != entry.EntryId) || !tc.kept && len(req.HeldTempEntries) != 0 {
 				t.Fatalf("unexpected durable STEER holds: %+v", req.HeldTempEntries)
 			}
@@ -323,7 +323,7 @@ func TestSteerJournalsOnlyRetainedTempHolds(t *testing.T) {
 						break
 					}
 				}
-				final := readTestRecord(t, tr.service.file(q.TurnId))
+				final := readTestRecord(t, tr.service.file(q.RunId))
 				if !final.Exit.GetConfirmed() || final.HasHolds() {
 					t.Fatalf("confirmed exit left durable holds: %+v", final)
 				}
@@ -428,11 +428,11 @@ func TestUnavailableHandoffRejectsDirectButNotResume(t *testing.T) {
 	if got.State != notStarted || got.NoStartEvidence != p.LocalNoStartEvidence_LOCAL_NO_START_DEFINITIVE_REJECTION || got.ErrorCode != "HANDOFF_UNAVAILABLE" || got.Exit != nil {
 		t.Fatalf("missing required handoff: %v", got)
 	}
-	if r := readTestRecord(t, runtime.service.file(q.TurnId)); r.HasHolds() || r.NoStartEvidence != got.NoStartEvidence {
+	if r := readTestRecord(t, runtime.service.file(q.RunId)); r.HasHolds() || r.NoStartEvidence != got.NoStartEvidence {
 		t.Fatalf("unexpected durable rejection: %+v", r)
 	}
 	plan := proto.CloneOf(q.GetStart().Plan)
-	plan.NativeSessionId, plan.FreshSessionContext = "old-session", "fallback"
+	plan.NativeSessionId, plan.FreshSessionPrefix = "old-session", "fallback"
 	resume, held, err := runtime.service.resolvePlanInputs(plan)
 	if err != nil || len(held) != 0 || resume.FreshSessionInput != "" || resume.Input != plan.Input {
 		t.Fatalf("missing optional handoff should disable fallback only: %+v / %v", resume, err)
@@ -448,7 +448,7 @@ func TestUnknownAnswerAndAbortRetainUncertainty(t *testing.T) {
 			if _, err := tr.stream.Next(tr.ctx, 1); err != nil {
 				t.Fatal(err)
 			}
-			answer := &p.LocalTurnControl{TurnId: tr.start.TurnId, RequestId: "answer", Action: &p.LocalTurnControl_Answer{Answer: &p.LocalTurnAnswer{ExecutionId: tr.start.GetStart().Authorization.ExecutionId, QuestionId: "question-1", AnswerJson: `{"kind":"answered"}`}}}
+			answer := &p.LocalTurnControl{RunId: tr.start.RunId, RequestId: "answer", Action: &p.LocalTurnControl_Answer{Answer: &p.LocalTurnAnswer{ExecutionId: tr.start.GetStart().Authorization.ExecutionId, QuestionId: "question-1", AnswerJson: `{"kind":"answered"}`}}}
 			if got, _ := tr.receipt("answer", answer, "rejected"); got.ErrorCode != "" {
 				t.Fatalf("first answer should be definitively rejected: %v", got)
 			}
@@ -463,7 +463,7 @@ func TestUnknownAnswerAndAbortRetainUncertainty(t *testing.T) {
 			if got := runtime.service.Control(tr.ctx, tr.route, answer, true); got.ErrorCode != "ANSWER_ALREADY_SUBMITTED" {
 				t.Fatalf("unknown answer released the question: %v", got)
 			}
-			abort := &p.LocalTurnControl{TurnId: tr.start.TurnId, RequestId: "abort", Action: &p.LocalTurnControl_Abort{Abort: &p.LocalTurnAbort{ExecutionId: tr.start.GetStart().Authorization.ExecutionId}}}
+			abort := &p.LocalTurnControl{RunId: tr.start.RunId, RequestId: "abort", Action: &p.LocalTurnControl_Abort{Abort: &p.LocalTurnAbort{ExecutionId: tr.start.GetStart().Authorization.ExecutionId}}}
 			if got, _ := tr.receipt("abort", abort, kind); got.ErrorCode != "DELIVERY_UNKNOWN" || got.ControlReceiptJson != "" {
 				t.Fatalf("unknown abort: %v", got)
 			}
@@ -478,7 +478,7 @@ func TestLocalJournalRejectsObsoleteFields(t *testing.T) {
 	runtime := newDependencyRuntime(t, nil)
 	tr := runtime.run(t.TempDir(), nil, "", true)
 	dir := runtime.checkpoint()
-	file := filepath.Join(dir, tr.start.TurnId+".json")
+	file := filepath.Join(dir, tr.start.RunId+".json")
 	body, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)

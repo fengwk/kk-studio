@@ -90,9 +90,9 @@ var errHandoffUnavailable = errors.New("required handoff history unavailable")
 func (s *Service) resolvePlanInputs(plan *p.LocalTurnPlan) (Plan, inputs, error) {
 	launch := Plan{Runtime: plan.Runtime, Cwd: plan.Cwd, Input: plan.Input, NativeSessionID: plan.NativeSessionId, Model: plan.Model, Effort: plan.Effort, NativeAgent: plan.NativeAgent, LaunchArgs: slices.Clone(plan.LaunchArgs), AppendSystemPrompt: plan.GetAppendSystemPrompt()}
 	direct := plan.NativeSessionId == "" && plan.HandoffFile != ""
-	fresh := plan.FreshSessionContext
+	fresh := plan.FreshSessionPrefix
 	if direct {
-		fresh = plan.InjectedContext
+		fresh = plan.FreshSessionPrefix
 	}
 	held := make(inputs)
 	var history temp.ExecutionInput
@@ -128,8 +128,8 @@ func (s *Service) resolvePlanInputs(plan *p.LocalTurnPlan) (Plan, inputs, error)
 	if direct {
 		launch.Input = fresh + "\n\n" + launch.Input
 	} else {
-		if plan.InjectedContext != "" {
-			launch.Input = plan.InjectedContext + "\n\n" + launch.Input
+		if plan.FreshSessionPrefix != "" {
+			launch.Input = plan.FreshSessionPrefix + "\n\n" + launch.Input
 		}
 		if fresh != "" {
 			launch.FreshSessionInput = fresh + "\n\n" + launch.Input

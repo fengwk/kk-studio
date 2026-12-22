@@ -140,7 +140,7 @@ func TestInventoryWithoutTurnID(t *testing.T) {
 	service := startTestService(t, &startTestHost{}, 1)
 	request := &p.LocalTurnControl{RequestId: "inventory-request", Action: &p.LocalTurnControl_Inventory{Inventory: &p.LocalInventoryQuery{Runtime: "claude", Cwd: t.TempDir(), Kind: "skills"}}}
 	result := service.Control(t.Context(), Route{Instance: "instance", Generation: "generation"}, request, false)
-	if result.TurnId != "" || result.RequestId != request.RequestId || result.GetInventory().GetKind() != p.LocalInventoryResult_OK || !result.GetInventory().GetPartial() || len(result.GetInventory().GetItems()) != 1 || result.GetInventory().GetItems()[0].GetName() != "review" {
+	if result.RunId != "" || result.RequestId != request.RequestId || result.GetInventory().GetKind() != p.LocalInventoryResult_OK || !result.GetInventory().GetPartial() || len(result.GetInventory().GetItems()) != 1 || result.GetInventory().GetItems()[0].GetName() != "review" {
 		t.Fatalf("unexpected inventory result: %v", result)
 	}
 }
