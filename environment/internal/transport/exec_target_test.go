@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -67,6 +68,20 @@ func TestExecManagedOutput(t *testing.T) {
 				t.Fatalf("stdout %q, stderr %q", stdout.String(), stderr.String())
 			}
 		})
+	}
+}
+
+// pi-base docs/tools/shell.zh-CN.md: large output must remain available, not silently truncated.
+func TestExecLargeOutputIsLossless(t *testing.T) {
+	ctx, target, grant := execFixture(t)
+	var output bytes.Buffer
+	start := &protocol.ExecStart{Workdir: grant.workdir, Argv: []string{"sh", "-c", "printf '%65536s' ''"}}
+	result, err := StartExec(ctx, execTestSession(t, ctx, target, grant), grant.operationID, start, &output, io.Discard)
+	if err != nil || result.GetState() != protocol.ExecOutcome_EXITED || result.GetExitCode() != 0 {
+		t.Fatalf("exec result = %v, %v", result, err)
+	}
+	if output.Len() != 65536 || strings.Trim(output.String(), " ") != "" {
+		t.Fatalf("output not preserved: %d bytes", output.Len())
 	}
 }
 
