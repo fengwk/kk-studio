@@ -62,6 +62,38 @@ public final class BashSurfaceAnalyzer {
     return Analysis.supported(scan.segments());
   }
 
+  /** 额外执行面只能收紧权限，不得由命令通配符自动授权。 */
+  boolean requiresApproval(String command) {
+    if (command.indexOf('\r') >= 0 || command.contains("\\\n")) {
+      return true;
+    }
+    for (String token : BashTokenizer.tokenize(command)) {
+      if (BashExecutableToken.hasRedirection(token)) {
+        return true;
+      }
+    }
+    List<String> tokens = BashTokenizer.tokenize(command);
+    int index = firstCommandIndex(tokens);
+    if (index < 0) {
+      return false;
+    }
+    return Set.of(
+            "sudo",
+            "xargs",
+            "timeout",
+            "builtin",
+            "declare",
+            "fc",
+            "let",
+            "local",
+            "readonly",
+            "shopt",
+            "trap",
+            "typeset",
+            "printf")
+        .contains(BashExecutableToken.executableName(tokens.get(index)));
+  }
+
   /** 为静态命令段生成权限匹配候选，包括去除赋值前缀后的可执行文件名。 */
   public List<String> buildCandidates(String segment) {
     String trimmed = segment.trim();

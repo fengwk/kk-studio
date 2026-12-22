@@ -80,9 +80,18 @@ public final class PermissionEvaluator {
 
   private PermissionAction evaluateBash(String command, ToolSettings settings, String toolName) {
     BashSurfaceAnalyzer.Analysis analysis = bashAnalyzer.analyze(command);
-    if (!analysis.supported()) {
-      PermissionAction staticAction = evaluateWildcardRules(List.of(command), settings, toolName);
-      return staticAction == PermissionAction.DENY ? PermissionAction.DENY : PermissionAction.ASK;
+    if (!analysis.supported() || bashAnalyzer.requiresApproval(command)) {
+      for (List<PermissionRule> rules :
+          List.of(settings.globalRules(), settings.rulesFor(toolName))) {
+        for (PermissionRule rule : rules) {
+          if (rule.action() == PermissionAction.DENY
+              && bashAnalyzer.buildCandidates(command).stream()
+                  .anyMatch(candidate -> wildcardMatches(rule.pattern(), candidate))) {
+            return PermissionAction.DENY;
+          }
+        }
+      }
+      return PermissionAction.ASK;
     }
     if (analysis.segments().isEmpty()) {
       return evaluateWildcardRules(List.of(command), settings, toolName);
@@ -90,6 +99,9 @@ public final class PermissionEvaluator {
     PermissionAction action = PermissionAction.ALLOW;
     for (String segment : analysis.segments()) {
       PermissionAction next = evaluateCommandRules(segment, settings, toolName);
+      if (next == PermissionAction.ALLOW && bashAnalyzer.requiresApproval(segment)) {
+        next = PermissionAction.ASK;
+      }
       if (next == PermissionAction.DENY) {
         return PermissionAction.DENY;
       }

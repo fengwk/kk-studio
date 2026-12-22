@@ -88,6 +88,40 @@ class PermissionEvaluatorTest {
         PermissionAction.ASK, evaluate(SHELL, "{\"command\":\"git status --short\"}", exact));
   }
 
+  /** pi-base docs/tools/shell.zh-CN.md Permission: dynamic surfaces never auto-grant. */
+  @Test
+  void dynamicSurfacesCannotGrantAndStillHonorDeny() {
+    for (String command :
+        List.of(
+            "git status > ~/.bashrc",
+            "git status $(id)",
+            "git status `id`",
+            "git status <(id)",
+            "sudo git status",
+            "env git status",
+            "xargs git status",
+            "timeout 1 git status",
+            "nohup git status",
+            "bash -c 'git status'",
+            "eval 'git status'",
+            "$CMD status",
+            "if true; then git status; fi",
+            "git status <<EOF\ndata\nEOF")) {
+      ToolSettings allow =
+          settings(Map.of(SHELL, List.of(new PermissionRule("*", PermissionAction.ALLOW))));
+      assertEquals(
+          PermissionAction.ASK,
+          evaluate(SHELL, "{\"command\":\"" + command.replace("\n", "\\n") + "\"}", allow),
+          command);
+      ToolSettings deny =
+          settings(Map.of(SHELL, List.of(new PermissionRule("*", PermissionAction.DENY))));
+      assertEquals(
+          PermissionAction.DENY,
+          evaluate(SHELL, "{\"command\":\"" + command.replace("\n", "\\n") + "\"}", deny),
+          command);
+    }
+  }
+
   @Test
   void evaluatesTheShellPermissionKey() {
     ToolSettings settings =
