@@ -1410,12 +1410,14 @@ export type ExecutionExitKind =
   | 'TOOL'
   | 'REMOTE'
   | 'LOCAL_TURN'
+  | 'JOB'
 
 export const EXECUTION_EXIT_KIND_VALUES: readonly ExecutionExitKind[] = [
   'DRIVER',
   'TOOL',
   'REMOTE',
   'LOCAL_TURN',
+  'JOB',
 ]
 
 /** Java：fun.fengwk.kkstudio.harness.api.generation.GenerationStatus */
