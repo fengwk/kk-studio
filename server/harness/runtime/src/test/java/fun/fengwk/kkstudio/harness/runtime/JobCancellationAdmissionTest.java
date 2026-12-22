@@ -1,0 +1,119 @@
+package fun.fengwk.kkstudio.harness.runtime;
+
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
+import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Function;
+
+class JobCancellationAdmissionTest {
+  private final HarnessStore store = mock(HarnessStore.class);
+  private final HarnessStore.Transaction tx =
+      mock(HarnessStore.Transaction.class, RETURNS_DEEP_STUBS);
+  private final ThreadJoin join = mock(ThreadJoin.class);
+  private final ThreadState child = mock(ThreadState.class);
+  private final UUID parent = UUID.randomUUID(),
+      job = UUID.randomUUID(),
+      childId = UUID.randomUUID(),
+      actor = UUID.randomUUID();
+  private final StopControl control = new StopControl(store, mock(DriverRegistry.class));
+
+  @BeforeEach
+  void setup() {
+    when(store.transaction(any()))
+        .thenAnswer(
+            call -> call.<Function<HarnessStore.Transaction, Object>>getArgument(0).apply(tx));
+    when(tx.joins().find(job)).thenReturn(Optional.of(join));
+    when(join.parentThreadId()).thenReturn(parent);
+    when(join.childThreadId()).thenReturn(childId);
+    when(join.delivery()).thenReturn(JoinDelivery.NOTIFY_PARENT);
+    when(join.sourceCommandSequence()).thenReturn(1L);
+    var identity = mock(TurnIdentity.class);
+    when(identity.actorId()).thenReturn(actor);
+    var command = mock(ThreadCommand.class);
+    when(command.payload())
+        .thenReturn(new UserMessageCommandPayload(AgentMessage.user("task"), identity, null));
+    when(tx.commands().find(childId, 1L)).thenReturn(Optional.of(command));
+    when(tx.threads().find(childId)).thenReturn(Optional.of(child));
+    when(child.executionControl()).thenReturn(ThreadExecutionControl.RUNNABLE);
+  }
+
+  @Test
+  void frozenJoinAcceptsAnyTurnForItsActorWithoutWritesOrCallbacks() {
+    when(join.matched()).thenReturn(true);
+    control.cancelJob(
+        parent,
+        job,
+        actor,
+        UUID.randomUUID(),
+        ignored -> {
+          throw new AssertionError("no callback");
+        });
+    verify(tx, never()).nextId();
+    verify(store, never()).afterCommit(any());
+    assertThrows(
+        DomainException.class,
+        () -> control.cancelJob(parent, job, UUID.randomUUID(), UUID.randomUUID(), ignored -> {}));
+  }
+
+  @Test
+  void stoppedChildIsAnAuthorizedNoOpEvenBeforeJoinFreezes() {
+    when(child.executionControl()).thenReturn(ThreadExecutionControl.STOPPED);
+    control.cancelJob(
+        parent,
+        job,
+        actor,
+        UUID.randomUUID(),
+        ignored -> {
+          throw new AssertionError("no callback");
+        });
+    verify(tx, never()).nextId();
+  }
+
+  @Test
+  void rejectsCompactionForeignAndMissingJobsBeforeReadingSourceCommands() {
+    when(join.delivery()).thenReturn(JoinDelivery.SETTLE_OWNER_TURN);
+    assertThrows(
+        DomainException.class,
+        () -> control.cancelJob(parent, job, actor, UUID.randomUUID(), ignored -> {}));
+    when(join.delivery()).thenReturn(JoinDelivery.NOTIFY_PARENT);
+    when(join.parentThreadId()).thenReturn(UUID.randomUUID());
+    assertThrows(
+        DomainException.class,
+        () -> control.cancelJob(parent, job, actor, UUID.randomUUID(), ignored -> {}));
+    when(tx.joins().find(job)).thenReturn(Optional.empty());
+    assertThrows(
+        DomainException.class,
+        () -> control.cancelJob(parent, job, actor, UUID.randomUUID(), ignored -> {}));
+  }
+
+  @Test
+  void identitylessSourceCannotBeCancelledEvenWhenFrozen() {
+    when(join.matched()).thenReturn(true);
+    var command = mock(ThreadCommand.class);
+    when(command.payload())
+        .thenReturn(new UserMessageCommandPayload(AgentMessage.user("internal")));
+    when(tx.commands().find(childId, 1L)).thenReturn(Optional.of(command));
+    assertThrows(
+        DomainException.class,
+        () -> control.cancelJob(parent, job, actor, UUID.randomUUID(), ignored -> {}));
+    verify(tx, never()).nextId();
+  }
+}

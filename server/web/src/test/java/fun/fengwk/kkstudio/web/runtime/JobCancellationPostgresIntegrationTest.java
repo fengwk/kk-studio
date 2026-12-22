@@ -13,6 +13,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
@@ -23,6 +24,7 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceSessionCreation;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
@@ -31,6 +33,7 @@ import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -40,6 +43,7 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
+import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
@@ -53,8 +57,14 @@ import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 import fun.fengwk.kkstudio.platform.orchestration.AgentSnapshotResolver;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
+import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsUpdateDTO;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -62,6 +72,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -69,6 +80,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -78,6 +90,8 @@ import java.util.function.Consumer;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
   private static final long AWAIT_SECONDS = 60;
+  @LocalServerPort private int port;
+  @Autowired private SystemSettingsService systemSettings;
   @Autowired private EchoModelGateway echoGateway;
   @Autowired private ChatSpaceSessionCreation sessionCreation;
   @Autowired private EnvironmentHostQueries hostQueries;
@@ -106,10 +120,31 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"SINGLE", "PAIR", "RUNNING", "COMPLETED"})
-  void cancelsOnlyTheSelectedJobAndReplaysWithoutChangingHistory(String mode) {
+  @ValueSource(strings = {"SINGLE", "PAIR", "RUNNING", "COMPLETED", "NESTED", "RESUME", "TOOL"})
+  void cancelsOnlyTheSelectedJobAndReplaysWithoutChangingHistory(String mode) throws Exception {
+    boolean nested = mode.equals("NESTED") || mode.equals("TOOL");
     UUID owner = frozenAgent.ownerId();
-    AgentCreateDTO workerConfig = builtinAgent("async-worker", List.of());
+    if (nested) {
+      var current = systemSettings.get();
+      SystemSettingsUpdateDTO update = new SystemSettingsUpdateDTO();
+      update.setExpectedVersion(current.getVersion());
+      update.setTool(current.getTool());
+      update.setAiRuntime(current.getAiRuntime());
+      update.setEnvironment(current.getEnvironment());
+      update.setBackendNetwork(current.getBackendNetwork());
+      update.setStorageMedia(current.getStorageMedia());
+      update.setMux(current.getMux());
+      update.setAdvanced(current.getAdvanced());
+      update.getAiRuntime().setSubagentMaxDepth(3);
+      systemSettings.update(update);
+    }
+    AgentDTO leaf =
+        nested ? agents.createAgent(owner, builtinAgent("async-leaf", List.of())) : null;
+    AgentCreateDTO workerConfig =
+        builtinAgent("async-worker", nested ? List.of(leaf.getId()) : List.of());
+    if (nested) {
+      workerConfig.setTools(List.of("task"));
+    }
     AgentDTO worker = agents.createAgent(owner, workerConfig);
     AgentCreateDTO parentConfig = builtinAgent("async-parent", List.of(worker.getId()));
     parentConfig.setTools(List.of("task"));
@@ -117,7 +152,7 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
     frozenAgent = resolveAgent(coordinator.getId());
     boolean pair = mode.equals("PAIR");
     String heldPrompt = "controlled background report";
-    String childPrompt = heldPrompt;
+    String childPrompt = nested ? "ASYNC_TASK|" + leaf.getName() + "|" + heldPrompt : heldPrompt;
     echoGateway.hold(heldPrompt);
     String secondPrompt = "second background report";
     if (pair) {
@@ -134,8 +169,27 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
         .thenAnswer(
             invocation -> Optional.of(new HostStamp(invocation.getArgument(0), new UUID(0, 1))));
     when(hostQueries.directory(any(), any(), any())).thenReturn(true);
+    CountDownLatch toolEntered = new CountDownLatch(1);
+    CountDownLatch toolGate = new CountDownLatch(1);
+    AtomicBoolean interruptedTool = new AtomicBoolean();
+    AtomicBoolean gated = new AtomicBoolean();
     when(hostQueries.agentContext(any(), any(), any(), any(), eq(false)))
-        .thenReturn(HostAgentContext.EMPTY);
+        .thenAnswer(
+            invocation -> {
+              if (mode.equals("TOOL")
+                  && echoGateway.started(childPrompt)
+                  && gated.compareAndSet(false, true)) {
+                toolEntered.countDown();
+                try {
+                  assertTrue(toolGate.await(AWAIT_SECONDS, TimeUnit.SECONDS));
+                } catch (InterruptedException cancelled) {
+                  interruptedTool.set(true);
+                  Thread.currentThread().interrupt();
+                  throw cancelled;
+                }
+              }
+              return HostAgentContext.EMPTY;
+            });
     var space = chatSpaces.create(owner, "async production task");
     UUID environmentId = UUID.randomUUID();
     jdbc.update(
@@ -159,7 +213,11 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
             .threadId();
     try {
       startTestDispatcher();
-      awaitTrue(() -> echoGateway.started(heldPrompt), "child generation starts");
+      if (mode.equals("TOOL")) {
+        assertTrue(toolEntered.await(AWAIT_SECONDS, TimeUnit.SECONDS));
+      } else {
+        awaitTrue(() -> echoGateway.started(heldPrompt), "child generation starts");
+      }
       awaitTrue(
           () ->
               mode.equals("RUNNING")
@@ -173,6 +231,13 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
               UUID.class,
               parentId);
       var job = joinOf(jobId);
+      if (mode.equals("NESTED")) {
+        awaitTrue(
+            () ->
+                runtime.getThreadSnapshot(job.childThreadId()).runtimeStatus()
+                    == ThreadRuntimeStatus.WAITING,
+            "middle task only waits for its own child");
+      }
       var identity = TurnControlCommands.identity(runtime, parentId);
       assertThrows(
           DomainException.class,
@@ -188,7 +253,15 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
         awaitTrue(() -> joinOf(jobId).matched(), "completion wins");
       }
       int calls = echoGateway.calls();
-      runtime.cancelJob(parentId, jobId, owner, identity.turnId());
+      if (mode.equals("SINGLE")) {
+        cancelHttp(
+            parentId, "native-not-a-uuid", "{\"turnId\":\"" + identity.turnId() + "\"}", 404);
+        cancelHttp(parentId, jobId.toString(), "{}", 400);
+        cancelHttp(parentId, jobId.toString(), "{\"turnId\":\"invalid\"}", 400);
+        cancelHttp(parentId, jobId.toString(), "{\"turnId\":\"" + identity.turnId() + "\"}", 204);
+      } else {
+        runtime.cancelJob(parentId, jobId, owner, identity.turnId());
+      }
       if (!mode.equals("COMPLETED")) {
         assertTrue(threadState(job.childThreadId()).executionControl().isStopped());
         awaitTrue(() -> joinOf(jobId).matched(), "physical cancellation freezes the receipt");
@@ -228,10 +301,61 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
       if (!pair && !mode.equals("COMPLETED")) {
         assertEquals(calls, echoGateway.calls());
       }
+      awaitTrue(
+          () -> {
+            var parentState = threadState(parentId);
+            return parentState.inputThroughSequence() == parentState.nextCommandSequence() - 1;
+          },
+          "the receipt is recorded before replay is compared");
       var parentBefore = threadState(parentId);
       runtime.cancelJob(parentId, jobId, owner, UUID.randomUUID());
       assertEquals(parentBefore, threadState(parentId));
+      if (mode.equals("NESTED")) {
+        UUID leafId =
+            jdbc.queryForObject(
+                "select child_thread_id from harness_thread_join where parent_thread_id = ?",
+                UUID.class,
+                job.childThreadId());
+        assertTrue(threadState(leafId).executionControl().isStopped());
+      }
+      if (mode.equals("TOOL")) {
+        awaitTrue(interruptedTool::get, "running tool receives cancellation after commit");
+      }
+      if (mode.equals("RESUME") || mode.equals("TOOL")) {
+        runtime.submitTurn(
+            new TurnCommand.Start(
+                parentId,
+                owner,
+                UUID.randomUUID(),
+                headEntryId(parentId),
+                coordinator.getId(),
+                null,
+                AgentMessage.user(
+                    "ASYNC_RESUME|"
+                        + worker.getName()
+                        + "|"
+                        + job.childThreadId()
+                        + "|continued report"),
+                identity.agent(),
+                identity.placement(),
+                identity.authorizationSource()),
+            AcceptancePreflight.IDENTITY);
+        awaitTrue(
+            () ->
+                resultCommands(parentId).size() == 2
+                    && runtime.getThreadSnapshot(parentId).runtimeStatus()
+                        == ThreadRuntimeStatus.IDLE,
+            "stopped child resumes as a new Job");
+        assertEquals(
+            2,
+            jdbc.queryForObject(
+                "select count(*) from harness_thread_join where child_thread_id = ?",
+                Integer.class,
+                job.childThreadId()));
+      }
+
     } finally {
+      toolGate.countDown();
       echoGateway.release(heldPrompt);
       if (pair) {
         echoGateway.release(secondPrompt);
@@ -240,6 +364,27 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
         echoGateway.release("reply:" + rootPrompt);
       }
     }
+  }
+
+  private void cancelHttp(UUID parent, String job, String body, int status) throws Exception {
+    var uri =
+        URI.create(
+            "http://localhost:"
+                + port
+                + "/api/harness/threads/"
+                + parent
+                + "/jobs/"
+                + job
+                + "/cancel");
+    var response =
+        HttpClient.newHttpClient()
+            .send(
+                adminRequest(uri)
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(body))
+                    .build(),
+                HttpResponse.BodyHandlers.ofString());
+    assertEquals(status, response.statusCode(), response.body());
   }
 
   private AgentCreateDTO builtinAgent(String name, List<UUID> subagentIds) {
