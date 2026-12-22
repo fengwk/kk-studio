@@ -146,21 +146,24 @@ public record ExecutionExitFact(
       if (parentExecutionId != null) {
         throw new IllegalArgumentException("only a remote execution has a parent execution");
       }
-      if (kind == ExecutionExitKind.LOCAL_TURN) {
+      if (kind == ExecutionExitKind.LOCAL_TURN || kind == ExecutionExitKind.JOB) {
         environmentId = Objects.requireNonNull(environmentId, "environmentId");
       } else if (environmentId != null) {
         throw new IllegalArgumentException("a Studio execution cannot have an environment id");
       }
     }
     if (capability != null) {
-      if (kind != ExecutionExitKind.REMOTE) {
+      if (kind != ExecutionExitKind.REMOTE && kind != ExecutionExitKind.JOB) {
         throw new IllegalArgumentException(
-            "only a remote execution can have an invocation capability");
+            "only a remote or job execution can have an invocation capability");
       }
       new EnvironmentCapabilityId(capability);
     }
     state = Objects.requireNonNull(state, "state");
-    boolean external = kind == ExecutionExitKind.REMOTE || kind == ExecutionExitKind.LOCAL_TURN;
+    boolean external =
+        kind == ExecutionExitKind.REMOTE
+            || kind == ExecutionExitKind.LOCAL_TURN
+            || kind == ExecutionExitKind.JOB;
     if (state == ExecutionExitState.REMOTE_ACKNOWLEDGED && !external) {
       throw new IllegalArgumentException("only a remote execution can be remote-acknowledged");
     }

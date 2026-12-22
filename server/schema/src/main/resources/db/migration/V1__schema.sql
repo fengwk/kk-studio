@@ -1004,7 +1004,7 @@ create table harness_execution_exit (
     constraint fk_harness_execution_exit_parent foreign key (parent_execution_id)
         references harness_execution_exit (execution_id) on delete no action,
     constraint ck_harness_execution_exit_kind check (
-        kind in ('DRIVER', 'TOOL', 'LOCAL_TURN', 'REMOTE')
+        kind in ('DRIVER', 'TOOL', 'LOCAL_TURN', 'JOB', 'REMOTE')
     ),
     constraint ck_harness_execution_exit_status check (
         status in ('UNCONFIRMED', 'STUDIO_EXITED', 'OWNER_EXITED', 'REMOTE_ACKNOWLEDGED',
@@ -1012,12 +1012,12 @@ create table harness_execution_exit (
     ),
     constraint ck_harness_execution_exit_scope check (
         (kind in ('DRIVER', 'TOOL') and parent_execution_id is null and environment_id is null)
-        or (kind = 'LOCAL_TURN' and parent_execution_id is null and environment_id is not null)
+        or (kind in ('LOCAL_TURN', 'JOB') and parent_execution_id is null and environment_id is not null)
         or (kind = 'REMOTE' and parent_execution_id is not null
             and parent_execution_id <> execution_id and environment_id is not null)
     ),
     constraint ck_harness_execution_exit_capability check (
-        capability is null or (kind = 'REMOTE' and capability ~ '^[a-z0-9]+([.-][a-z0-9]+)*$')
+        capability is null or (kind in ('REMOTE', 'JOB') and capability ~ '^[a-z0-9]+([.-][a-z0-9]+)*$')
     ),
     constraint ck_harness_execution_exit_evidence check (
         case status
@@ -1026,7 +1026,7 @@ create table harness_execution_exit (
             else confirmed_at is not null
         end
         and (status not in ('STUDIO_EXITED', 'OWNER_EXITED') or kind in ('DRIVER', 'TOOL'))
-        and (status <> 'REMOTE_ACKNOWLEDGED' or kind in ('LOCAL_TURN', 'REMOTE'))
+        and (status <> 'REMOTE_ACKNOWLEDGED' or kind in ('LOCAL_TURN', 'JOB', 'REMOTE'))
     ),
     constraint ck_harness_execution_exit_reason check (
         (reason is null and access_revoked_at is null)
@@ -1053,7 +1053,7 @@ create index idx_harness_execution_exit_invocation
     on harness_execution_exit (invocation_id, attempt);
 create index idx_harness_execution_exit_unconfirmed_remote
     on harness_execution_exit (environment_id)
-    where kind in ('LOCAL_TURN', 'REMOTE') and status = 'UNCONFIRMED';
+    where kind in ('LOCAL_TURN', 'JOB', 'REMOTE') and status = 'UNCONFIRMED';
 -- An abandoned remote generation may still be running and must lose its operation grant.
 create index idx_harness_exit_revocation_environment on harness_execution_exit (environment_id)
     where kind = 'REMOTE' and status in ('UNCONFIRMED','ABANDONED') and access_revoked_at is null;
@@ -1065,10 +1065,10 @@ comment on column harness_execution_exit.turn_start_entry_id is '所属 TURN_STA
 comment on column harness_execution_exit.invocation_id is '无外键：关联多态的逻辑 Driver 或 Tool 调用';
 comment on column harness_execution_exit.attempt is '该 invocation 的具体执行代次，从 1 开始';
 comment on column harness_execution_exit.owner_lease_token is '登记时持有的 Work lease token UUID';
-comment on column harness_execution_exit.kind is 'DRIVER、TOOL、Local 回合受管范围 LOCAL_TURN 或跨环境 REMOTE';
+comment on column harness_execution_exit.kind is 'DRIVER、TOOL、Local 回合受管范围 LOCAL_TURN、后台 shell JOB 或跨环境 REMOTE';
 comment on column harness_execution_exit.parent_execution_id is 'REMOTE 的父执行代次；调用方验证父范围与来源';
 comment on column harness_execution_exit.environment_id is 'Daemon 受管执行所在 Environment UUID；Studio 本地执行为空';
-comment on column harness_execution_exit.capability is 'REMOTE 调用能力标识；非远端执行为空';
+comment on column harness_execution_exit.capability is 'REMOTE 或 JOB 调用能力标识；其他执行为空';
 comment on column harness_execution_exit.status is '退出证据：未确认、Studio 退出、本地所有者退出、远端 ACK、确定未启动，或用户显式放弃（ABANDONED 不代表物理退出）';
 comment on column harness_execution_exit.confirmed_at is '真实退出证据确认时间（毫秒精度）；未确认或放弃时为空';
 comment on column harness_execution_exit.abandoned_at is '用户显式放弃确认的时间（毫秒精度）；只有 ABANDONED 必填，后续真实确认保留';

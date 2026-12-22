@@ -47,7 +47,7 @@ select pg_temp.assert_true('exact V1 public table inventory',
         'chat_space_item', 'chat_space_member', 'chat_space_schedule',
         'chat_space_schedule_run', 'cluster_node', 'durable_work', 'environment',
         'environment_connection', 'harness_entry', 'harness_env_operation_exit', 'harness_execution_exit',
-        'harness_session', 'harness_thread', 'harness_thread_command',
+        'harness_session', 'harness_shell_job', 'harness_thread', 'harness_thread_command',
         'harness_thread_join', 'harness_thread_stop_receipt', 'harness_tool_invocation',
         'local_thread_binding', 'local_turn_execution', 'login_session', 'model',
         'model_group_cooldown', 'model_group_member', 'plugin_auth_attempt',
@@ -115,7 +115,7 @@ from (values
         '(((kind)::text = ''REMOTE''::text) AND ((status)::text = ANY ((ARRAY[''UNCONFIRMED''::character varying, ''ABANDONED''::character varying])::text[])) AND (access_revoked_at IS NULL))',
         array['environment_id']),
     ('idx_harness_execution_exit_unconfirmed_remote', 'harness_execution_exit'::regclass,
-        '(((kind)::text = ANY ((ARRAY[''LOCAL_TURN''::character varying, ''REMOTE''::character varying])::text[])) AND ((status)::text = ''UNCONFIRMED''::text))',
+        '(((kind)::text = ANY ((ARRAY[''LOCAL_TURN''::character varying, ''JOB''::character varying, ''REMOTE''::character varying])::text[])) AND ((status)::text = ''UNCONFIRMED''::text))',
         array['environment_id']),
     ('idx_harness_env_operation_exit_due', 'harness_env_operation_exit'::regclass,
         '(outcome IS NULL)',
@@ -574,6 +574,29 @@ insert into harness_execution_exit(execution_id,thread_id,turn_start_entry_id,in
         'LOCAL_TURN',null,pg_temp.uid(40),'UNCONFIRMED',now()),
           (pg_temp.uid(112),pg_temp.uid(81),pg_temp.uid(82),pg_temp.uid(84),1,pg_temp.uid(109),
         'REMOTE',pg_temp.uid(110),pg_temp.uid(41),'UNCONFIRMED',now());
+insert into harness_execution_exit(execution_id,thread_id,turn_start_entry_id,invocation_id,
+    attempt,owner_lease_token,kind,parent_execution_id,environment_id,capability,status,created_at)
+    values(pg_temp.uid(113),pg_temp.uid(81),pg_temp.uid(82),pg_temp.uid(113),1,pg_temp.uid(109),
+        'JOB',null,pg_temp.uid(40),'process.exec','UNCONFIRMED',now());
+select pg_temp.rejects('job must not have a parent',
+    $$update harness_execution_exit set parent_execution_id=pg_temp.uid(110)
+      where execution_id=pg_temp.uid(113)$$,
+    '23514', 'ck_harness_execution_exit_scope');
+select pg_temp.rejects('job must have an environment',
+    $$update harness_execution_exit set environment_id=null where execution_id=pg_temp.uid(113)$$,
+    '23514', 'ck_harness_execution_exit_scope');
+select pg_temp.rejects('job cannot claim a Studio exit',
+    $$update harness_execution_exit set status='OWNER_EXITED',confirmed_at=now()
+      where execution_id=pg_temp.uid(113)$$,
+    '23514', 'ck_harness_execution_exit_evidence');
+update harness_execution_exit set reason='ACCESS_REVOKED',access_revoked_at=now(),
+    status='ABANDONED',abandoned_at=now() where execution_id=pg_temp.uid(113);
+update harness_execution_exit set status='REMOTE_ACKNOWLEDGED',confirmed_at=now()
+    where execution_id=pg_temp.uid(113);
+select pg_temp.assert_true('job confirmation preserves abandonment and revocation',
+    (select abandoned_at is not null and access_revoked_at is not null
+        from harness_execution_exit where execution_id=pg_temp.uid(113)));
+delete from harness_execution_exit where execution_id=pg_temp.uid(113);
 select pg_temp.rejects('execution turn association must reference an entry',
     $$update harness_execution_exit set turn_start_entry_id=pg_temp.uid(999)
       where execution_id=pg_temp.uid(110)$$,

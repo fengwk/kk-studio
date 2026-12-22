@@ -60,6 +60,8 @@ block-beta
 
 `harness_shell_job.deadline_at` 在登记时按创建时间加时限冻结，非空且不可修改；等待启动与运行共用这一期限。
 
+`harness_execution_exit.kind = JOB` 表示后台 shell 的 Daemon 退出事实：必须绑定环境且没有父执行，允许保存 `process.exec` 能力标识以便重新挂接。它与 `LOCAL_TURN` 一样不能用 Studio 或本地所有者退出代替远端退出证据；放弃等待与撤权标记均保留在后续真实确认的记录上。
+
 ## 建表约定
 
 全库表结构遵守以下约定。[`check.mjs`](../../scripts/dev/verify/repository/check.mjs) 检查外键方向、无外键说明、`on delete` 声明、时间列及其维护、注释和字段文档；命名与冗余由评审保证。

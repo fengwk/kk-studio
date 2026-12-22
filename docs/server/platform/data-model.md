@@ -554,10 +554,10 @@ block-beta
 | `invocation_id` | `uuid` | `NOT NULL` | 无外键：关联多态的逻辑 Driver 或 Tool 调用 |
 | `attempt` | `integer` | `NOT NULL` | 该 invocation 的具体执行代次，从 1 开始 |
 | `owner_lease_token` | `uuid` | `NOT NULL` | 登记时持有的 Work lease token UUID |
-| `kind` | `varchar(16)` | `NOT NULL` | DRIVER、TOOL、Local 回合受管范围 LOCAL_TURN 或跨环境 REMOTE |
+| `kind` | `varchar(16)` | `NOT NULL` | DRIVER、TOOL、Local 回合受管范围 LOCAL_TURN、后台 shell JOB 或跨环境 REMOTE |
 | `parent_execution_id` | `uuid` | 可空 | REMOTE 的父执行代次；调用方验证父范围与来源 |
 | `environment_id` | `uuid` | 可空 | Daemon 受管执行所在 Environment UUID；Studio 本地执行为空 |
-| `capability` | `varchar(128)` | 可空 | REMOTE 调用能力标识；非远端执行为空 |
+| `capability` | `varchar(128)` | 可空 | REMOTE 或 JOB 调用能力标识；其他执行为空 |
 | `status` | `varchar(32)` | `NOT NULL` | 退出证据：未确认、Studio 退出、本地所有者退出、远端 ACK、确定未启动，或用户显式放弃（ABANDONED 不代表物理退出） |
 | `confirmed_at` | `timestamptz(3)` | 可空 | 真实退出证据确认时间（毫秒精度）；未确认或放弃时为空 |
 | `abandoned_at` | `timestamptz(3)` | 可空 | 用户显式放弃确认的时间（毫秒精度）；只有 ABANDONED 必填，后续真实确认保留 |
