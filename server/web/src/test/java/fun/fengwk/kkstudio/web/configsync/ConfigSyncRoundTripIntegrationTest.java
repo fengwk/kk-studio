@@ -29,6 +29,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.StreamSupport;
 
 /** PostgreSQL HTTP coverage for portable Local Agents and owner-local catalog references. */
 class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
@@ -45,10 +46,10 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
     String sourceYaml = localAgentYaml(name);
 
     JsonNode created = importYaml(source.cookie(), sourceYaml, false);
-    assertTrue(named(created.path("imported"), name));
+    assertTrue(named(created.path("imported"), "portable-env/" + name));
     assertEquals("local", agent(source.cookie(), name).path("driver").asText());
 
-    String portable = exportYaml(source.cookie(), "agents", name);
+    String portable = exportYaml(source.cookie(), "agents", "portable-env/" + name);
     Map<String, Object> document = ConfigSyncTestSupport.parseYaml(portable);
     assertEquals("kk-studio-user-config-v1", document.get("format"));
     assertEquals(List.of("format", "agents", "environments"), List.copyOf(document.keySet()));
@@ -77,7 +78,7 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
     assertEquals(List.of("Git Helper"), agent.get("skills"));
 
     JsonNode copied = importYaml(destination.cookie(), portable, false);
-    assertTrue(named(copied.path("imported"), name));
+    assertTrue(named(copied.path("imported"), "portable-env/" + name));
     JsonNode sourceAgent = agent(source.cookie(), name);
     JsonNode destinationAgent = agent(destination.cookie(), name);
     assertEquals("local", destinationAgent.path("driver").asText());
@@ -300,6 +301,131 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
         List.of(agent(target.cookie(), "portable-child").path("id").asText()),
         textList(parent.path("subagentIds")));
     assertNotEquals(agent(null, "portable-root").path("id").asText(), parent.path("id").asText());
+  }
+
+  @Test
+  void sameNamedLocalAgentsRoundTripWithStableRenamedReferences() throws Exception {
+    User source = createUser("naming-source");
+    User target = createUser("naming-target");
+    ConfigSyncYaml yaml = new ConfigSyncYaml();
+    Map<String, Object> document =
+        Map.of(
+            "format", "kk-studio-user-config-v1",
+            "providers", List.of(Map.of("name", "p", "providerType", "openai")),
+            "models",
+                List.of(
+                    Map.of(
+                        "kind",
+                        "MODEL",
+                        "name",
+                        "m",
+                        "providerName",
+                        "p",
+                        "modelId",
+                        "test",
+                        "config",
+                        yaml.toMap(modelConfig("{}", "1.25"), "model.config"))),
+            "environments",
+                List.of(
+                    Map.of("name", "archlinux", "daemonConfig", Map.of()),
+                    Map.of("name", "mi-ubuntu", "daemonConfig", Map.of())),
+            "agents",
+                List.of(
+                    Map.of(
+                        "name",
+                        "pi",
+                        "driver",
+                        "local",
+                        "environmentName",
+                        "archlinux",
+                        "runtime",
+                        "pi"),
+                    Map.of(
+                        "name",
+                        "pi",
+                        "driver",
+                        "local",
+                        "environmentName",
+                        "mi-ubuntu",
+                        "runtime",
+                        "pi"),
+                    Map.of(
+                        "name",
+                        "root-a",
+                        "driver",
+                        "builtin",
+                        "defaultModelName",
+                        "m",
+                        "subagents",
+                        List.of(Map.of("name", "pi", "environment", "archlinux"))),
+                    Map.of(
+                        "name",
+                        "root-b",
+                        "driver",
+                        "builtin",
+                        "defaultModelName",
+                        "m",
+                        "subagents",
+                        List.of(Map.of("name", "pi", "environment", "mi-ubuntu")))));
+    JsonNode imported = importYaml(source.cookie(), yaml.dump(document), false);
+    assertEquals(8, imported.path("imported").size());
+    String childA = textList(agent(source.cookie(), "root-a").path("subagentIds")).getFirst();
+    String childB = textList(agent(source.cookie(), "root-b").path("subagentIds")).getFirst();
+    assertNotEquals(childA, childB);
+    User twinsTarget = createUser("naming-twins-target");
+    importYaml(twinsTarget.cookie(), exportRootPair(source), false);
+    JsonNode twins = getDataWithCookie("/api/platform/agents", twinsTarget.cookie());
+    long twinsCount =
+        StreamSupport.stream(twins.spliterator(), false)
+            .filter(a -> "pi".equals(a.path("name").asText()))
+            .count();
+    assertEquals(2, twinsCount);
+    jdbc.update("update agent set name='renamed-pi' where id=?", UUID.fromString(childA));
+    jdbc.update(
+        "update environment set name='renamed-arch' where owner_user_id=? and name='archlinux'",
+        source.id());
+    assertEquals(List.of(childA), textList(agent(source.cookie(), "root-a").path("subagentIds")));
+    String portable = exportRootPair(source);
+    importYaml(target.cookie(), portable, false);
+    JsonNode first = agent(target.cookie(), "root-a");
+    JsonNode second = agent(target.cookie(), "root-b");
+    String firstId = textList(first.path("subagentIds")).getFirst();
+    String secondId = textList(second.path("subagentIds")).getFirst();
+    assertNotEquals(firstId, secondId);
+    assertEquals(
+        "renamed-pi",
+        getDataWithCookie("/api/platform/agents/" + firstId, target.cookie())
+            .path("name")
+            .asText());
+    assertEquals(
+        "renamed-arch",
+        getDataWithCookie("/api/platform/agents/" + firstId, target.cookie())
+            .path("environmentName")
+            .asText());
+    assertEquals(
+        "mi-ubuntu",
+        getDataWithCookie("/api/platform/agents/" + secondId, target.cookie())
+            .path("environmentName")
+            .asText());
+  }
+
+  private String exportRootPair(User source) throws Exception {
+    return data(mockMvc
+            .perform(
+                post("/api/me/config-sync/export")
+                    .cookie(source.cookie())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        objectMapper.writeValueAsString(
+                            Map.of(
+                                "items",
+                                List.of(
+                                    Map.of("kind", "agents", "name", "root-a"),
+                                    Map.of("kind", "agents", "name", "root-b"))))))
+            .andExpect(status().isOk())
+            .andReturn())
+        .path("yaml")
+        .asText();
   }
 
   private User createUser(String username) {

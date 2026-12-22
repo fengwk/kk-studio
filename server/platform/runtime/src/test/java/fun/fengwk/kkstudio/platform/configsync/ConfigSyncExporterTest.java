@@ -111,7 +111,7 @@ class ConfigSyncExporterTest {
             snapshot,
             List.of(
                 ref(ConfigSyncKind.AGENTS, "builtin-agent"),
-                ref(ConfigSyncKind.AGENTS, "local-agent")));
+                ref(ConfigSyncKind.AGENTS, "dev-env/local-agent")));
     Map<String, Object> document = yaml.parse(exported);
     @SuppressWarnings("unchecked")
     List<Map<String, Object>> agents = (List<Map<String, Object>>) document.get("agents");

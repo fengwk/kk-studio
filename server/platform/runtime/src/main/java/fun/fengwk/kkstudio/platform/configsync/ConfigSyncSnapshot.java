@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.configsync;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
@@ -22,6 +23,23 @@ public record ConfigSyncSnapshot(
     List<Agent> agents,
     List<Environment> environments,
     List<PluginConfigurationRow> plugins) {
+
+  public String agentKey(Agent agent) {
+    if (agent.environmentId() == null) {
+      return agent.name();
+    }
+    String environment =
+        environments.stream()
+            .filter(e -> e.getId().equals(agent.environmentId()))
+            .findFirst()
+            .orElseThrow(
+                () ->
+                    DomainException.conflict(
+                        "AGENT_ENVIRONMENT_UNAVAILABLE",
+                        "Agent must be rebound to an available Environment before export"))
+            .getName();
+    return environment + "/" + agent.name();
+  }
 
   public ConfigSyncSnapshot {
     providers = List.copyOf(Objects.requireNonNull(providers, "providers"));

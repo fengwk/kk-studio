@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentNameReference;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
@@ -88,7 +89,7 @@ class ConfigSyncAgentLockPostgresIntegrationTest extends PostgresSpringTestSuppo
 
   @Test
   void importerWaitsForExistingSubagentBeforeLockingItsSelectedModel() throws Exception {
-    Agent subagent = agentRepository.getByName(owner, SUBAGENT);
+    Agent subagent = agentRepository.getByReference(owner, new AgentNameReference(SUBAGENT, null));
     CountDownLatch writerLockedAgent = new CountDownLatch(1);
     CountDownLatch importerPidReady = new CountDownLatch(1);
     CountDownLatch allowWriterUpdate = new CountDownLatch(1);
@@ -138,7 +139,9 @@ class ConfigSyncAgentLockPostgresIntegrationTest extends PostgresSpringTestSuppo
       executor.shutdownNow();
     }
 
-    Agent imported = agentRepository.getByName(owner, "sync-lock-imported-root");
+    Agent imported =
+        agentRepository.getByReference(
+            owner, new AgentNameReference("sync-lock-imported-root", null));
     assertNotNull(imported);
     assertEquals(List.of(subagent.id()), imported.subagentIds());
   }
