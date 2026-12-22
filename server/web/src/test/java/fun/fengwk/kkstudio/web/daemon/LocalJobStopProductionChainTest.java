@@ -140,6 +140,15 @@ class LocalJobStopProductionChainTest extends WebPostgresTestSupport {
               },
               "native session finishes other job");
       request(
+          thread + "/jobs/job-1/cancel",
+          json.writeValueAsString(Map.of("turnId", turn)),
+          null,
+          404);
+      var history =
+          request("/api/harness/sessions/" + root.session() + "/entries", null, null, 200);
+      assertEquals(1, receipts(history, "job-1", "CANCELLED"));
+      assertEquals(1, receipts(history, "job-2", "COMPLETED"));
+      request(
           thread + "/turns",
           json.writeValueAsString(
               Map.of(
@@ -162,6 +171,17 @@ class LocalJobStopProductionChainTest extends WebPostgresTestSupport {
       workers.stop();
       stopDaemon(daemon);
     }
+  }
+
+  private static int receipts(JsonNode node, String jobId, String status) {
+    int count =
+        jobId.equals(node.path("jobId").asString()) && status.equals(node.path("status").asString())
+            ? 1
+            : 0;
+    for (JsonNode child : node) {
+      count += receipts(child, jobId, status);
+    }
+    return count;
   }
 
   private LocalFixture registerLocalFixture(String name) throws Exception {
