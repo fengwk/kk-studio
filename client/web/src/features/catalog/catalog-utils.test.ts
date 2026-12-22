@@ -372,7 +372,7 @@ describe('catalog utils', () => {
     expect(resourceTitle({ kind: 'model', mode: 'edit', resourceKind: 'MODEL', name: 'MiniMax-M2.7', expectedVersion: '1' })).toBe('编辑模型：MiniMax-M2.7')
     expect(resourceTitle({ kind: 'model', mode: 'edit', resourceKind: 'GROUP', name: 'coding', expectedVersion: '1' })).toBe('编辑模型组：coding')
     expect(resourceTitle({ kind: 'agent', mode: 'create' })).toBe('创建 Agent')
-    expect(resourceTitle({ kind: 'agent', mode: 'edit', name: 'assistant', expectedVersion: '1' })).toBe('编辑 Agent：assistant')
+    expect(resourceTitle({ kind: 'agent', mode: 'edit', id: '00000000-0000-4000-8000-000000000001', name: 'assistant', expectedVersion: '1' })).toBe('编辑 Agent：assistant')
   })
 
   /** 可为空的 optional 资源字段映射为完整的可编辑草稿。 */

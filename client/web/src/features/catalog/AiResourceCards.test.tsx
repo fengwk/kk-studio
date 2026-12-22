@@ -6,6 +6,10 @@ import { ModelResourceCard } from '@/features/catalog/AiModelResourceCard'
 import { ProviderResourceCard } from '@/features/catalog/AiProviderResourceCard'
 import type { AgentDTO, ProviderDTO, SingleModelDTO } from '@/shared/api/generated/contracts'
 
+vi.mock('@/features/catalog/AgentSpaceSharingDialog', () => ({
+  AgentSpaceSharingDialog: ({ onClose }: { onClose: () => void }) => <button onClick={onClose}>Close sharing</button>,
+}))
+
 function model(overrides: Partial<SingleModelDTO> = {}): SingleModelDTO {
   return {
     id: '00000000-0000-4000-8000-000000000020',
@@ -82,6 +86,26 @@ function provider(overrides: Partial<ProviderDTO> = {}): ProviderDTO {
 }
 
 describe('AI resource cards', () => {
+  it('opens and closes sharing from the agent card', async () => {
+    const user = userEvent.setup()
+    render(<AgentResourceCard agent={agent()} onEdit={vi.fn()} onDelete={vi.fn()} deletePending={false} />)
+    await user.click(screen.getByRole('button', { name: /管理.*共享/ }))
+    await user.click(screen.getByRole('button', { name: 'Close sharing' }))
+    expect(screen.queryByRole('button', { name: 'Close sharing' })).not.toBeInTheDocument()
+  })
+  it('shows runtime default and only reports a last model when present for local agents', () => {
+    const props = { onEdit: vi.fn(), onDelete: vi.fn(), deletePending: false }
+    const { rerender } = render(<AgentResourceCard {...props} agent={agent({ driver: 'local', model: null, lastModel: null })} />)
+    expect(screen.getByText('运行时默认')).toBeInTheDocument()
+    expect(screen.queryByText('最近模型')).not.toBeInTheDocument()
+    rerender(<AgentResourceCard {...props} agent={agent({ driver: 'local', model: null, lastModel: 'observed-model' })} />)
+    expect(screen.getByText('运行时默认')).toBeInTheDocument()
+    expect(screen.getByText('observed-model')).toBeInTheDocument()
+    rerender(<AgentResourceCard {...props} agent={agent({ driver: 'local', model: 'configured-model', lastModel: null })} />)
+    expect(screen.getByText('configured-model')).toBeInTheDocument()
+    expect(screen.queryByText('运行时默认')).not.toBeInTheDocument()
+    expect(screen.queryByText('最近模型')).not.toBeInTheDocument()
+  })
   it('shows the flat driver and reports an unconfigured default Model', () => {
     render(<AgentResourceCard agent={agent({ driver: 'future', defaultModelId: null })}
       models={[]} onEdit={vi.fn()} onDelete={vi.fn()} deletePending={false} />)
