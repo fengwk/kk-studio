@@ -33,7 +33,7 @@ public abstract class HarnessStoreShellJobContract {
         T1,
         null,
         null,
-        null);
+        T3);
   }
 
   private ShellJobLimits.Admission insert(HarnessStore store, TurnBaseline b) {
@@ -104,9 +104,9 @@ public abstract class HarnessStoreShellJobContract {
                   T1,
                   null,
                   null,
-                  null);
+                  T3);
           assertEquals(ShellJobLimits.Admission.ACCEPTED, tx.shellJobs().insert(job));
-          tx.shellJobs().update(job.start(T2, T3));
+          tx.shellJobs().update(job.start(T2));
           assertEquals(
               ShellJobStatus.RUNNING, tx.shellJobs().find(job.id()).orElseThrow().status());
           return null;
@@ -130,7 +130,7 @@ public abstract class HarnessStoreShellJobContract {
         () ->
             store.transaction(
                 tx -> {
-                  tx.shellJobs().update(tx.shellJobs().find(id).orElseThrow().start(T2, T3));
+                  tx.shellJobs().update(tx.shellJobs().find(id).orElseThrow().start(T2));
                   return null;
                 }));
     assertThrows(
@@ -140,7 +140,7 @@ public abstract class HarnessStoreShellJobContract {
                 tx -> {
                   tx.threads().lock(b.threadId()).orElseThrow();
                   ShellJob old = tx.shellJobs().lockForUpdate(id).orElseThrow();
-                  tx.shellJobs().update(old.start(T2, T3));
+                  tx.shellJobs().update(old.start(T2));
                   throw new IllegalArgumentException("rollback");
                 }));
     store.transaction(
@@ -148,7 +148,7 @@ public abstract class HarnessStoreShellJobContract {
           tx.threads().lock(b.threadId()).orElseThrow();
           ShellJob old = tx.shellJobs().lockForUpdate(id).orElseThrow();
           assertEquals(ShellJobStatus.READY, old.status());
-          ShellJob running = old.start(T2, T3);
+          ShellJob running = old.start(T2);
           tx.shellJobs().update(running);
           ShellJob finished = running.exited(1, false, "{}", T3);
           tx.shellJobs().update(finished);

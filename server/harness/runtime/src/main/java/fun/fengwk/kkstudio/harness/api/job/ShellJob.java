@@ -53,10 +53,16 @@ public record ShellJob(
     if (status.terminal() != (endedAt != null)) {
       throw new IllegalArgumentException("endedAt is present iff terminal");
     }
-    if ((startedAt == null) != (deadlineAt == null)
-        || status == ShellJobStatus.RUNNING && startedAt == null
+    Objects.requireNonNull(deadlineAt, "deadlineAt");
+    if (!deadlineAt.isAfter(createdAt)) {
+      throw new IllegalArgumentException("deadline must follow registration");
+    }
+    if (status == ShellJobStatus.RUNNING && startedAt == null
         || status == ShellJobStatus.READY && startedAt != null
-        || status.terminal() && status != ShellJobStatus.CANCELLED && startedAt == null) {
+        || status.terminal()
+            && status != ShellJobStatus.CANCELLED
+            && status != ShellJobStatus.TIMED_OUT
+            && startedAt == null) {
       throw new IllegalArgumentException("invalid shell job execution timestamps");
     }
     if (deliveryCommandSequence != null && (!status.terminal() || deliveryCommandSequence <= 0)) {
@@ -76,14 +82,14 @@ public record ShellJob(
     return copy(status, reason, result, startedAt, endedAt, deadlineAt, now);
   }
 
-  public ShellJob start(Instant now, Instant deadline) {
+  public ShellJob start(Instant now) {
     if (status != ShellJobStatus.READY || cancelReason != null) {
       throw new IllegalStateException("only an uncancelled READY shell job may start");
     }
-    if (!deadline.isAfter(now)) {
+    if (!deadlineAt.isAfter(now)) {
       throw new IllegalArgumentException("deadline must follow start");
     }
-    return copy(ShellJobStatus.RUNNING, null, null, now, null, deadline, now);
+    return copy(ShellJobStatus.RUNNING, null, null, now, null, deadlineAt, now);
   }
 
   public ShellJob finish(ShellJobStatus terminal, String result, Instant now) {
@@ -115,6 +121,7 @@ public record ShellJob(
         || !title.equals(previous.title)
         || !JsonValues.readTree(request).equals(JsonValues.readTree(previous.request))
         || !createdAt.equals(previous.createdAt)
+        || !deadlineAt.equals(previous.deadlineAt)
         || !previous.status.canTransitionTo(status)
         || previous.status == ShellJobStatus.READY
             && status == ShellJobStatus.RUNNING

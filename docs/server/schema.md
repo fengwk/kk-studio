@@ -58,6 +58,8 @@ block-beta
 | **集群节点租约（1）** | `cluster_node`（Platform L1 集群租约） |
 | **持久任务调度（1）** | `durable_work`（Work 模块独占写入） |
 
+`harness_shell_job.deadline_at` 在登记时按创建时间加时限冻结，非空且不可修改；等待启动与运行共用这一期限。
+
 ## 建表约定
 
 全库表结构遵守以下约定。[`check.mjs`](../../scripts/dev/verify/repository/check.mjs) 检查外键方向、无外键说明、`on delete` 声明、时间列及其维护、注释和字段文档；命名与冗余由评审保证。

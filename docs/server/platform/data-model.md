@@ -542,7 +542,7 @@ block-beta
 | `updated_at` | `timestamptz(3)` | `NOT NULL` | 最近修改时间 |
 | `started_at` | `timestamptz(3)` | 可空 | 执行开始时间 |
 | `ended_at` | `timestamptz(3)` | 可空 | 首次终态时间 |
-| `deadline_at` | `timestamptz(3)` | 可空 | 冻结的执行截止时间 |
+| `deadline_at` | `timestamptz(3)` | `NOT NULL` | 登记时冻结的截止时间；包含等待启动与运行时间 |
 
 #### `harness_execution_exit`
 

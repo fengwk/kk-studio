@@ -49,6 +49,7 @@ final class PostgresqlShellJobStore implements ShellJobStore {
     this.tx = tx;
   }
 
+  @Override
   public Admission insert(ShellJob job) {
     tx.checkOpen();
     Objects.requireNonNull(job, "job");
@@ -83,8 +84,8 @@ final class PostgresqlShellJobStore implements ShellJobStore {
     tx.updateJdbc(
         """
         insert into harness_shell_job (id, thread_id, turn_start_entry_id, environment_id,
-          tool_call_id, title, request, status, created_at, updated_at)
-        values (?, ?, ?, ?, ?, ?, ?::jsonb, 'READY', ?, ?)
+          tool_call_id, title, request, status, created_at, updated_at, deadline_at)
+        values (?, ?, ?, ?, ?, ?, ?::jsonb, 'READY', ?, ?, ?)
         """,
         job.id(),
         job.threadId(),
@@ -94,17 +95,20 @@ final class PostgresqlShellJobStore implements ShellJobStore {
         job.title(),
         job.request(),
         PostgresqlHarnessRows.timestamp(job.createdAt()),
-        PostgresqlHarnessRows.timestamp(job.updatedAt()));
+        PostgresqlHarnessRows.timestamp(job.updatedAt()),
+        PostgresqlHarnessRows.timestamp(job.deadlineAt()));
     tx.lockResource(LockKey.shellJob(job.id()));
     return Admission.ACCEPTED;
   }
 
+  @Override
   public Optional<ShellJob> find(UUID id) {
     tx.checkOpen();
     return tx.queryOne(
         "select * from harness_shell_job where id = ?", ROW, Objects.requireNonNull(id, "id"));
   }
 
+  @Override
   public Optional<ShellJob> lockForUpdate(UUID id) {
     Optional<ShellJob> found = find(id);
     if (found.isEmpty()) {
@@ -120,6 +124,7 @@ final class PostgresqlShellJobStore implements ShellJobStore {
     return locked;
   }
 
+  @Override
   public List<ShellJob> loadUnfinished(UUID threadId) {
     tx.checkOpen();
     return tx.queryList(
@@ -128,6 +133,7 @@ final class PostgresqlShellJobStore implements ShellJobStore {
         Objects.requireNonNull(threadId, "threadId"));
   }
 
+  @Override
   public void update(ShellJob job) {
     tx.checkOpen();
     tx.requireLocked(LockKey.thread(job.threadId()));
@@ -136,9 +142,9 @@ final class PostgresqlShellJobStore implements ShellJobStore {
     PostgresqlHarnessTransaction.requireSingleUpdate(
         tx.updateJdbc(
             """
-        update harness_shell_job set status = ?, cancel_reason = ?, result = ?::jsonb,
-          delivery_command_sequence = ?, updated_at = ?, started_at = ?, ended_at = ?, deadline_at = ? where id = ?
-        """,
+            update harness_shell_job set status = ?, cancel_reason = ?, result = ?::jsonb,
+              delivery_command_sequence = ?, updated_at = ?, started_at = ?, ended_at = ? where id = ?
+            """,
             job.status().name(),
             job.cancelReason() == null ? null : job.cancelReason().name(),
             job.result(),
@@ -146,17 +152,18 @@ final class PostgresqlShellJobStore implements ShellJobStore {
             PostgresqlHarnessRows.timestamp(job.updatedAt()),
             PostgresqlHarnessRows.timestamp(job.startedAt()),
             PostgresqlHarnessRows.timestamp(job.endedAt()),
-            PostgresqlHarnessRows.timestamp(job.deadlineAt()),
             job.id()),
         "shell job",
         job.id());
   }
 
+  @Override
   public void delete(UUID id) {
     ShellJob job = find(id).orElseThrow();
     tx.requireLocked(LockKey.thread(job.threadId()));
     tx.requireLocked(LockKey.shellJob(id));
-    tx.updateJdbc("delete from harness_shell_job where id = ?", id);
+    PostgresqlHarnessTransaction.requireSingleUpdate(
+        tx.updateJdbc("delete from harness_shell_job where id = ?", id), "shell job", id);
   }
 
   private static Instant time(ResultSet rs, String name) throws SQLException {

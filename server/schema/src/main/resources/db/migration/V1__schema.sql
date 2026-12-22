@@ -913,38 +913,53 @@ comment on column harness_thread_stop_receipt.created_at is '回执创建时间�
 comment on index idx_harness_thread_stop_receipt_root_request is '按 Stop 目标 Thread 和请求 ID 查找回执，按所属 Thread 排序';
 
 create table harness_shell_job (
-    id uuid primary key,
-    thread_id uuid not null,
-    turn_start_entry_id uuid not null,
-    environment_id uuid not null,
-    tool_call_id varchar(256) ,
-    title varchar(200) not null,
-    request jsonb not null,
-    status varchar(16) not null,
-    cancel_reason varchar(16) ,
-    result jsonb ,
-    delivery_command_sequence bigint ,
-    created_at timestamptz(3) not null default current_timestamp,
-    updated_at timestamptz(3) not null default current_timestamp,
-    started_at timestamptz(3) ,
-    ended_at timestamptz(3) ,
-    deadline_at timestamptz(3) ,
-    constraint fk_harness_shell_job_thread foreign key (thread_id) references harness_thread (id) on delete cascade,
-    constraint fk_harness_shell_job_turn foreign key (turn_start_entry_id) references harness_entry (id) on delete restrict,
-    constraint fk_harness_shell_job_environment foreign key (environment_id) references environment (id) on delete restrict,
-    constraint ck_harness_shell_job_status check (status in ('READY','RUNNING','SUCCEEDED','FAILED','TIMED_OUT','CANCELLED','UNKNOWN')),
-    constraint ck_harness_shell_job_cancel_reason check (cancel_reason in ('USER','MODEL','OWNER_STOPPED','ACCESS_REVOKED')),
+    id                        uuid             primary key,
+    thread_id                 uuid             not null,
+    turn_start_entry_id       uuid             not null,
+    environment_id            uuid             not null,
+    tool_call_id              varchar(256),
+    title                     varchar(200)     not null,
+    request                   jsonb            not null,
+    status                    varchar(16)      not null,
+    cancel_reason             varchar(16),
+    result                    jsonb,
+    delivery_command_sequence bigint,
+    created_at                timestamptz(3)   not null default current_timestamp,
+    updated_at                timestamptz(3)   not null default current_timestamp,
+    started_at                timestamptz(3),
+    ended_at                  timestamptz(3),
+    deadline_at               timestamptz(3)   not null,
+    constraint fk_harness_shell_job_thread foreign key (thread_id)
+        references harness_thread (id) on delete cascade,
+    constraint fk_harness_shell_job_turn foreign key (turn_start_entry_id)
+        references harness_entry (id) on delete restrict,
+    constraint fk_harness_shell_job_environment foreign key (environment_id)
+        references environment (id) on delete restrict,
+    constraint ck_harness_shell_job_status check (status in ('READY', 'RUNNING', 'SUCCEEDED', 'FAILED', 'TIMED_OUT', 'CANCELLED', 'UNKNOWN')),
+    constraint ck_harness_shell_job_cancel_reason check (cancel_reason in ('USER', 'MODEL', 'OWNER_STOPPED', 'ACCESS_REVOKED')),
     constraint ck_harness_shell_job_title check (length(trim(title)) > 0),
     constraint ck_harness_shell_job_request check (jsonb_typeof(request) = 'object'),
     constraint ck_harness_shell_job_result check (result is null or jsonb_typeof(result) = 'object'),
-    constraint ck_harness_shell_job_ended check ((status in ('READY','RUNNING')) = (ended_at is null)),
+    constraint ck_harness_shell_job_deadline check (deadline_at > created_at),
+    constraint ck_harness_shell_job_started check (
+        (status <> 'RUNNING' or started_at is not null)
+        and (status <> 'READY' or started_at is null)
+        and (status not in ('SUCCEEDED', 'FAILED', 'UNKNOWN') or started_at is not null)
+    ),
+    constraint ck_harness_shell_job_ended check ((status in ('READY', 'RUNNING')) = (ended_at is null)),
     constraint ck_harness_shell_job_delivery check (delivery_command_sequence is null or (delivery_command_sequence > 0 and ended_at is not null))
 );
-create index idx_harness_shell_job_thread on harness_shell_job (thread_id);
-create index idx_harness_shell_job_turn on harness_shell_job (turn_start_entry_id);
-create index idx_harness_shell_job_environment on harness_shell_job (environment_id);
-create index idx_harness_shell_job_live_thread on harness_shell_job (thread_id, id) where status in ('READY','RUNNING');
-create index idx_harness_shell_job_live_environment on harness_shell_job (environment_id) where status in ('READY','RUNNING');
+create index idx_harness_shell_job_thread
+    on harness_shell_job (thread_id);
+create index idx_harness_shell_job_turn
+    on harness_shell_job (turn_start_entry_id);
+create index idx_harness_shell_job_environment
+    on harness_shell_job (environment_id);
+create index idx_harness_shell_job_live_thread
+    on harness_shell_job (thread_id, id) where status in ('READY', 'RUNNING');
+create index idx_harness_shell_job_live_environment
+    on harness_shell_job (environment_id) where status in ('READY', 'RUNNING');
+
 comment on table harness_shell_job is '后台 shell 权威任务记录';
 comment on column harness_shell_job.id is '任务身份；无外键：预分配的后台 shell 调用身份，也是退出记录身份';
 comment on column harness_shell_job.thread_id is '所属 Thread';
@@ -961,7 +976,7 @@ comment on column harness_shell_job.created_at is '登记时间';
 comment on column harness_shell_job.updated_at is '最近修改时间';
 comment on column harness_shell_job.started_at is '执行开始时间';
 comment on column harness_shell_job.ended_at is '首次终态时间';
-comment on column harness_shell_job.deadline_at is '冻结的执行截止时间';
+comment on column harness_shell_job.deadline_at is '登记时冻结的截止时间；包含等待启动与运行时间';
 
 create table harness_execution_exit (
     execution_id         uuid            primary key,

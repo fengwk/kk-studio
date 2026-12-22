@@ -29,13 +29,13 @@ class ShellJobTest {
         NOW,
         null,
         null,
-        null);
+        NOW.plusSeconds(1800));
   }
 
   @Test
   void freezesStartDeadlineAndTerminalResult() {
     ShellJob ready = ready();
-    ShellJob running = ready.start(NOW, NOW.plusSeconds(1800));
+    ShellJob running = ready.start(NOW);
     running.validateUpdateFrom(ready);
     assertEquals(JobStatus.RUNNING, running.toJobView().status());
     ShellJob success = running.exited(0, false, "{}", NOW.plusSeconds(1));
@@ -49,8 +49,20 @@ class ShellJobTest {
   }
 
   @Test
+  void expiresReadyWithoutStartingAndFreezesRegistrationDeadline() {
+    ShellJob ready = ready();
+    ShellJob expired = ready.finish(ShellJobStatus.TIMED_OUT, "{}", ready.deadlineAt());
+    expired.validateUpdateFrom(ready);
+    assertNull(expired.startedAt());
+    assertEquals(ShellJobStatus.TIMED_OUT, expired.status());
+    ShellJob delayed = ready.start(NOW.plusSeconds(900));
+    assertEquals(ready.deadlineAt(), delayed.deadlineAt());
+    assertThrows(IllegalArgumentException.class, () -> ready.start(ready.deadlineAt()));
+  }
+
+  @Test
   void distinguishesNonzeroTimeoutAndUnknown() {
-    ShellJob running = ready().start(NOW, NOW.plusSeconds(5));
+    ShellJob running = ready().start(NOW);
     assertEquals(ShellJobStatus.FAILED, running.exited(7, false, "{}", NOW).status());
     assertEquals(ShellJobStatus.TIMED_OUT, running.exited(7, true, "{}", NOW).status());
     assertEquals(
@@ -61,14 +73,13 @@ class ShellJobTest {
   void cancellationIsFirstWriterAndProjectsStopping() {
     ShellJob ready = ready().requestCancellation(ShellJobCancelReason.USER, NOW);
     assertSame(ready, ready.requestCancellation(ShellJobCancelReason.MODEL, NOW));
-    assertThrows(IllegalStateException.class, () -> ready.start(NOW, NOW.plusSeconds(5)));
+    assertThrows(IllegalStateException.class, () -> ready.start(NOW));
     assertEquals(
         ShellJobStatus.CANCELLED, ready.finish(ShellJobStatus.CANCELLED, null, NOW).status());
-    ShellJob running =
-        ready().start(NOW, NOW.plusSeconds(5)).requestCancellation(ShellJobCancelReason.MODEL, NOW);
+    ShellJob running = ready().start(NOW).requestCancellation(ShellJobCancelReason.MODEL, NOW);
     assertEquals(JobStatus.STOPPING, running.toJobView().status());
     assertEquals(ShellJobStatus.CANCELLED, running.exited(0, false, "{}", NOW).status());
-    ShellJob completed = ready().start(NOW, NOW.plusSeconds(5)).exited(0, false, "{}", NOW);
+    ShellJob completed = ready().start(NOW).exited(0, false, "{}", NOW);
     assertSame(completed, completed.requestCancellation(ShellJobCancelReason.USER, NOW));
   }
 
@@ -77,7 +88,7 @@ class ShellJobTest {
     ShellJob ready = ready();
     assertThrows(
         IllegalStateException.class, () -> ready.finish(ShellJobStatus.SUCCEEDED, "{}", NOW));
-    assertThrows(IllegalArgumentException.class, () -> ready.start(NOW, NOW));
+    assertThrows(IllegalArgumentException.class, () -> ready.start(NOW.plusSeconds(1800)));
     assertThrows(IllegalArgumentException.class, () -> ready.validateUpdateFrom(ready()));
     assertEquals(16, ShellJobLimits.PER_THREAD);
     assertEquals(32, ShellJobLimits.PER_ENVIRONMENT);
