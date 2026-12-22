@@ -108,8 +108,8 @@ import java.util.UUID;
  * HarnessRuntime 压缩入口与运行时结算：显式压缩的可用性/提交事务与自动压缩后的重试。显式用例沿用合成历史与 fake resolver，不证明生产压缩链。
  *
  * <p>用户显式触发的压缩冻结 {@link CompactionTrigger#USER_REQUEST}：{@link CompactionTrigger#MANUAL} 只保留给内置
- * {@code compact} 工具与既有历史。已持久 STOPPED 的 Thread 不再一概拒绝，而是只允许这类显式压缩；是否放行由复用 {@code resumeConverged}
- * 的退出/子 Join 围栏决定，压缩本身既不恢复执行控制，也不安排父 Thread 的 THREAD Work。
+ * {@code compact} 工具与既有历史。已持久 STOPPED 的 Thread 不再一概拒绝，而是只允许这类显式压缩；是否放行由复用 {@code
+ * ExecutionActivity.converged} 的退出/子 Join 围栏决定，压缩本身既不恢复执行控制，也不安排父 Thread 的 THREAD Work。
  */
 class HarnessRuntimeManualCompactionTest {
 
@@ -846,8 +846,8 @@ class HarnessRuntimeManualCompactionTest {
   }
 
   /**
-   * STOPPED 上的显式压缩复用 {@code resumeConverged} 的真实退出围栏：退出证据未确认前必须在 resolve 与任何写入之前拒绝，证据落账后同一 Thread
-   * 立即可压缩且仍保持 STOPPED。
+   * STOPPED 上的显式压缩复用 {@code ExecutionActivity.converged} 的真实退出围栏：退出证据未确认前必须在 resolve
+   * 与任何写入之前拒绝，证据落账后同一 Thread 立即可压缩且仍保持 STOPPED。
    */
   @Test
   void stoppedThreadFenceRejectsManualCompactionUntilExitIsConfirmed() {

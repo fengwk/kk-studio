@@ -25,7 +25,6 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
-import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
@@ -248,7 +247,7 @@ class HarnessActorThreadServicePostgresTest {
       UUID currentActor) {
     var full = runtime.getThreadSnapshot(thread);
     assertEquals(runtimeStatus, full.runtimeStatus());
-    var fullIdentity = TurnIdentity.active(full.thread(), full.entryState(), full.queuedCommands());
+    var fullIdentity = full.activeIdentity();
     assertEquals(currentActor, fullIdentity == null ? null : fullIdentity.actorId());
     var light = runtime.getThreadStatuses(List.of(thread)).getFirst();
     assertEquals(full.thread(), light.thread());
