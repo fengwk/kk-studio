@@ -1,5 +1,5 @@
-import { isAcceptingExecutionInput, isExecutionConverged } from '@/shared/lib/thread-execution-status'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { isAcceptingExecutionInput, isExecutionConverged } from '@/shared/lib/thread-execution-status'
 import { Link, useLocation } from 'react-router'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useAccount } from '@/features/account/account-context'

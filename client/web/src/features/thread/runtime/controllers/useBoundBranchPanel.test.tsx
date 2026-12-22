@@ -1087,13 +1087,14 @@ describe('useBoundBranchPanel', () => {
     expect(result.current.selectedAgent?.owned).toBe(false)
   })
 
-  it.each([null, 'turn-1'])('sends an owned Local override only on turn start (active turn: %s)', async (turnId) => {
+  it.each([null, 'RUNNING', 'WAITING'] as const)('sends an owned Local override only on turn start (status: %s)', async (status) => {
+    const turnId = status ? 'turn-1' : null
     const recordedExecution = { driver: 'local', settings: { model: 'sonnet', effort: 'high' } }
     vi.mocked(agentService.listAgents).mockResolvedValue([{
       ...agents[0]!, id: 'agent-local', name: 'local', driver: 'local', model: 'sonnet', effort: 'high',
     }])
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshotOf(threadFixture(THREAD_ID, {
-      status: turnId ? 'RUNNING' : 'IDLE',
+      status: status ?? 'IDLE',
       branchSettings: branchSettings({ agentName: 'local', execution: recordedExecution }),
     }), { activeTurnId: turnId }))
     const client = createClient()

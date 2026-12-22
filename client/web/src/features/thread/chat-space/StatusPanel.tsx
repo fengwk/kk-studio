@@ -1,4 +1,3 @@
-import { isAcceptingExecutionInput } from '@/shared/lib/thread-execution-status'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { request } from '@/shared/api/client'
 import type { ChatSpaceDTO, HarnessActorThreadDTO, InteractionDTO } from '@/shared/api/generated/contracts'
@@ -17,6 +16,8 @@ import './status-panel.css'
 type OpenThread = (spaceId: string, threadId: string) => void
 
 const actorThreadsKey = ['chatSpace', 'actor-threads'] as const
+
+import { isAcceptingExecutionInput } from '@/shared/lib/thread-execution-status'
 
 /** The workspace's account-scoped query client owns the snapshot; the shared socket invalidates it. */
 export function StatusPanel({ spaces, onOpenThread }: { spaces: ChatSpaceDTO[]; onOpenThread: OpenThread }) {

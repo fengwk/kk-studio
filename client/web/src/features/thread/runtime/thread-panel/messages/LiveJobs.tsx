@@ -8,10 +8,11 @@ export function LiveJobs() {
   const { t } = useI18n()
   const runtime = useContext(JobViewsContext)
   const anchored = new Set([...runtime.byToolCall.values()].map(job => job.jobId))
-  if (!runtime.jobs.some(job => !anchored.has(job.jobId))) return null
-  return <details>
-    <summary>{t('ai.runtime.job.liveTasks', { count: runtime.jobs.length })}</summary>
-    {runtime.jobs.map(job => <JobCard key={job.jobId} identity={`live:${job.jobId}`}
+  const missing = runtime.jobs.filter(job => !anchored.has(job.jobId))
+  if (missing.length === 0) return null
+  return <details className="thread-live-jobs">
+    <summary>{t('ai.runtime.job.liveTasks', { count: missing.length })}</summary>
+    {missing.map(job => <JobCard key={job.jobId} identity={`live:${job.jobId}`}
       job={{ ...job, endedAt: null, report: null, error: null }} />)}
   </details>
 }
