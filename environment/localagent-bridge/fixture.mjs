@@ -5,6 +5,14 @@ import { serve } from './protocol.mjs';
 
 const runtime = scriptedRuntime({
   turn: async ({ input, options, say, think, tool, signal, exit }) => {
+    if (input === 'stress') {
+      for (let call = 0; call < 2000; call++) {
+        for (let fragment = 0; fragment < 50; fragment++) say('x');
+        await tool('read', '{}', () => [{ type: 'text', text: 'ok' }]);
+      }
+      say('DONE');
+      return;
+    }
     if (input === 'projection') {
       say('A🙂漢'.repeat(7000));
       think('R'.repeat(40 * 1024));
@@ -17,7 +25,7 @@ const runtime = scriptedRuntime({
     }
     if (input === 'burst') {
       const text = 'x'.repeat(64 * 1024);
-      for (let i = 0; i < 160; i++) say(text);
+      for (let i = 0; i < 160; i++) { say(text); await tool('read', '{}', () => []); }
       return;
     }
     say(`fixture:${input}:${options.resume ?? 'new'}`);
@@ -36,9 +44,9 @@ serve(async plan => {
     if (plan.input !== 'lost-steer-receipt') return session;
     return {
       ...session,
-      async steer(input) {
-        const outcome = await session.steer(input);
-        if (outcome.kind === 'accepted') throw new Error('fixture lost the steer receipt after acceptance');
+      async deliver(input, options) {
+        const outcome = await session.deliver(input, options);
+        if (outcome.result?.kind === 'accepted') throw new Error('fixture lost the steer receipt after acceptance');
         return outcome;
       },
     };
