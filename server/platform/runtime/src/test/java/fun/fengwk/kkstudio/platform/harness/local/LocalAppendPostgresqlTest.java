@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.history.*;
+import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.*;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -23,6 +24,8 @@ import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.*;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
+import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.*;
@@ -52,7 +55,9 @@ class LocalAppendPostgresqlTest {
             store,
             environment,
             run,
-            "{\"localRuntimeVersion\":\"test\",\"localRuntimeCapabilities\":{\"steer\":\"supported\"}}");
+            "{\"agent\":{\"environmentId\":\""
+                + environment.value()
+                + "\"},\"localSystemReminder\":\"fixture reminder\",\"localRuntimeVersion\":\"test\",\"localRuntimeCapabilities\":{\"steer\":\"supported\"}}");
     connectEnvironment(environment, node, route.instance(), route.generation());
     var preparation = mock(PostgresqlLocalTurnJournal.Preparation.class);
     when(preparation.prepare(any(), any(), any(), any(), any()))
@@ -354,6 +359,50 @@ class LocalAppendPostgresqlTest {
             () -> new CompactionConfig(1024));
     assertEquals(
         ThreadRuntimeStatus.WAITING, runtime.getThreadSnapshot(seed.threadId()).runtimeStatus());
+    frames(
+        "\"type\":\"job\",\"job\":{\"jobId\":\"waiting-job\",\"kind\":\"SHELL\",\"status\":\"RUNNING\",\"title\":\"live\",\"startedAt\":\"2026-01-01T00:00:00Z\",\"stoppable\":true}");
+    append(1);
+    deliver(1);
+    UUID childRun = UUID.randomUUID();
+    var child = seedLocalTurn(store, environment, childRun);
+    jdbc()
+        .update(
+            "update harness_thread set kind = 'SUBAGENT', parent_thread_id = ?, root_thread_id = ? where id = ?",
+            seed.threadId(),
+            seed.threadId(),
+            child.threadId());
+    var childClaim =
+        store.transaction(
+            tx ->
+                tx.work()
+                    .claimNext(LocalTurnWorker.TYPE, UUID.randomUUID(), Duration.ofMinutes(2), node)
+                    .orElseThrow());
+    journal.prepare(childClaim, route);
+    store.transaction(
+        tx -> {
+          tx.threads().lock(child.threadId()).orElseThrow();
+          privateStore(tx).lock(childRun).orElseThrow();
+          privateStore(tx).authorize(childRun, route.instance(), route.generation());
+          return null;
+        });
+    journal.commitEvents(
+        childClaim,
+        route,
+        List.of(
+            new Event(
+                childRun,
+                "child",
+                1,
+                EventKind.RECORD,
+                "{\"type\":\"session\",\"streamEpoch\":\"child\",\"seq\":1,\"nativeSessionId\":\"child-native\",\"capabilities\":{\"answer\":false,\"steer\":false,\"compact\":false,\"stopJob\":false}}",
+                false),
+            new Event(
+                childRun,
+                "child",
+                2,
+                EventKind.RECORD,
+                "{\"type\":\"text\",\"streamEpoch\":\"child\",\"seq\":2,\"step\":1,\"text\":\"child running\"}",
+                false)));
     var client = JdbcClient.create(jdbc());
     var accounts =
         new HarnessAccountEligibility(
@@ -374,11 +423,122 @@ class LocalAppendPostgresqlTest {
     assertEquals(
         ThreadRuntimeStatus.EXIT_PENDING,
         runtime.getThreadSnapshot(seed.threadId()).runtimeStatus());
+    assertEquals(
+        "CANCELLED",
+        store.readSnapshot(tx -> privateStore(tx).find(childRun).orElseThrow().terminalStatus()));
+    assertTrue(
+        history().stream()
+            .anyMatch(
+                e ->
+                    e.payload() instanceof TurnEndPayload end
+                        && end.reason() == TurnEndReason.ACCESS_REVOKED));
+    assertTrue(
+        history().stream()
+            .anyMatch(
+                e ->
+                    e.payload() instanceof NotificationPayload notification
+                        && notification.job() != null
+                        && notification.job().status() == JobStatus.CANCELLED));
+    var childEnd =
+        store.readSnapshot(
+            tx ->
+                tx.entries()
+                    .find(privateStore(tx).find(childRun).orElseThrow().endEntryId())
+                    .orElseThrow()
+                    .payload());
+    assertEquals(TurnEndReason.ACCESS_REVOKED, ((TurnEndPayload) childEnd).reason());
+    journal.commitEvents(
+        childClaim, route, List.of(new Event(childRun, "child", 3, EventKind.EXIT, null, true)));
+    assertEquals(
+        ThreadRuntimeStatus.IDLE, runtime.getThreadSnapshot(child.threadId()).runtimeStatus());
     sequence++;
     journal.commitEvents(
         claim, route, List.of(new Event(run, "append", sequence, EventKind.EXIT, null, true)));
     assertEquals(
         ThreadRuntimeStatus.IDLE, runtime.getThreadSnapshot(seed.threadId()).runtimeStatus());
+  }
+
+  private void exit() {
+    sequence++;
+    journal.commitEvents(
+        claim, route, List.of(new Event(run, "append", sequence, EventKind.EXIT, null, true)));
+  }
+
+  private LocalTurnStore.Turn advanceThread() {
+    var driver = new LocalAgentDriver(mock(LocalTurnWorker.class));
+    var registry = new DriverRegistry(driver);
+    var nextClaim =
+        store.transaction(
+            tx ->
+                tx.work()
+                    .claimNext(
+                        WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofMinutes(2), node)
+                    .orElseThrow());
+    new ThreadProcessor(
+            store,
+            registry,
+            new ThreadProcessorConfig(() -> Duration.ofMillis(1), () -> new CompactionConfig(1024)))
+        .process(nextClaim);
+    return store.readSnapshot(tx -> privateStore(tx).openTurns(seed.threadId()).getFirst());
+  }
+
+  @Test
+  void rejectedAppendStaysQueuedUntilExitThenStartsNewRunWithSameTurnIdentity() {
+    frames("\"type\":\"text\",\"step\":1,\"text\":\"first\"");
+    append(1);
+    var steer = journal.reserveSteer(claim, route, snapshot(""));
+    assertNotNull(steer);
+    assertTrue(
+        journal.recordSteer(
+            claim, route, steer, snapshot("{\"kind\":\"rejected\",\"code\":\"not_active\"}")));
+    frames(
+        "\"type\":\"step\",\"step\":1,\"continues\":false",
+        "\"type\":\"ended\",\"outcome\":{\"kind\":\"completed\"}");
+    assertNull(
+        store.readSnapshot(
+            tx -> tx.commands().find(seed.threadId(), 1).orElseThrow().appliedEntryId()));
+    exit();
+    var next = advanceThread();
+    assertNotEquals(run, next.id());
+    store.readSnapshot(
+        tx -> {
+          var original = (TurnStartPayload) tx.entries().find(seed.start()).orElseThrow().payload();
+          var restarted =
+              (TurnStartPayload) tx.entries().find(next.startEntryId()).orElseThrow().payload();
+          assertEquals(original.identity().turnId(), restarted.identity().turnId());
+          assertEquals(
+              next.startEntryId(),
+              tx.commands().find(seed.threadId(), 1).orElseThrow().appliedEntryId());
+          return null;
+        });
+    assertTrue(
+        LocalAgentDriver.decodePlan(next.plan())
+            .inputs()
+            .contains(new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, "append-1")));
+  }
+
+  @Test
+  void finalJobReceiptDoesNotInvalidateNativeSessionBindingForNextRun() {
+    frames(
+        "\"type\":\"text\",\"step\":1,\"text\":\"first\"",
+        "\"type\":\"step\",\"step\":1,\"continues\":false",
+        "\"type\":\"job\",\"job\":{\"jobId\":\"native-job\",\"kind\":\"SHELL\",\"status\":\"COMPLETED\",\"title\":\"done\",\"startedAt\":\"2026-01-01T00:00:00Z\",\"stoppable\":false}",
+        "\"type\":\"ended\",\"outcome\":{\"kind\":\"completed\"}");
+    assertTrue(history().stream().anyMatch(e -> e.payload() instanceof NotificationPayload));
+    exit();
+    var binding = store.readSnapshot(tx -> privateStore(tx).binding(seed.threadId()).orElseThrow());
+    assertEquals("native-append", binding.nativeSessionId());
+    assertEquals(
+        store.readSnapshot(
+            tx ->
+                tx.entries()
+                    .loadPath(tx.threads().find(seed.threadId()).orElseThrow().headEntryId())
+                    .headIgnoringTrailingControlEntries()
+                    .id()),
+        binding.head());
+    append(1);
+    var next = advanceThread();
+    assertEquals("native-append", LocalAgentDriver.decodePlan(next.plan()).nativeSessionId());
   }
 
   @Test
