@@ -46,13 +46,16 @@ public record SubagentTaskRequest(
   private static final String CHILD_THREAD_NAMESPACE = "kk-studio/harness/subagent/thread/";
 
   public SubagentTaskRequest {
-    title = JobTitles.normalize(title);
+    if (resumeThreadId == null || title != null) {
+      title = JobTitles.normalize(title);
+    }
     Objects.requireNonNull(invocationId, "invocationId");
     Objects.requireNonNull(parentThreadId, "parentThreadId");
     if (prompt == null || prompt.isBlank()) {
       throw new IllegalArgumentException("prompt must not be blank");
     }
-    if (subagentType == null || subagentType.isBlank()) {
+    if ((resumeThreadId == null && subagentType == null)
+        || (subagentType != null && subagentType.isBlank())) {
       throw new IllegalArgumentException("subagentType must not be blank");
     }
     if (maxTurns != null && maxTurns <= 0) {
@@ -74,7 +77,11 @@ public record SubagentTaskRequest(
     if (!(value instanceof ObjectNode node)) {
       throw new IllegalArgumentException("task arguments must be a JSON object");
     }
-    String subagentType = requiredText(node, "subagent_type");
+    UUID threadId = optionalUuid(node, "thread_id");
+    String subagentType =
+        threadId == null
+            ? requiredText(node, "subagent_type")
+            : optionalText(node, "subagent_type");
     String prompt = requiredText(node, "prompt");
     Integer maxTurns = null;
     JsonNode maxTurnsNode = node.get("max_turns");
@@ -87,7 +94,6 @@ public record SubagentTaskRequest(
         throw new IllegalArgumentException("max_turns must be a positive integer");
       }
     }
-    UUID threadId = optionalUuid(node, "thread_id");
     return new SubagentTaskRequest(
         invocationId,
         parentThreadId,
@@ -95,7 +101,7 @@ public record SubagentTaskRequest(
         subagentType,
         maxTurns,
         threadId,
-        requiredText(node, "title"),
+        threadId == null ? requiredText(node, "title") : optionalText(node, "title"),
         call.id());
   }
 
@@ -118,8 +124,8 @@ public record SubagentTaskRequest(
     List<String> parts =
         List.of(
             parentThreadId.toString(),
-            title,
-            subagentType,
+            title == null ? "default-title" : "title:" + title,
+            subagentType == null ? "original-agent" : "agent:" + subagentType,
             prompt,
             maxTurns == null ? "default" : "explicit:" + maxTurns,
             resumeThreadId == null ? "new" : "resume:" + resumeThreadId);
@@ -228,6 +234,10 @@ public record SubagentTaskRequest(
     } catch (IllegalArgumentException error) {
       throw new IllegalArgumentException(field + " must be a canonical UUID string", error);
     }
+  }
+
+  private static String optionalText(ObjectNode node, String field) {
+    return node.has(field) && !node.get(field).isNull() ? requiredText(node, field) : null;
   }
 
   private static String requiredText(ObjectNode node, String field) {

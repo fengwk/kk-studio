@@ -98,12 +98,26 @@ public final class TaskTool implements Tool {
     }
     try {
       SubagentTaskAcceptance acceptance = runner.accept(taskRequest);
+      if (acceptance.appended()) {
+        ObjectNode appended = objectMapper.createObjectNode();
+        appended.put("kind", "job.appended");
+        appended.put("jobId", acceptance.jobId().toString());
+        appended.put("threadId", acceptance.childThreadId().toString());
+        return new ToolOutcome(
+            new ToolResult(
+                callId,
+                List.of(
+                    new TextResultContent(
+                        "Message added to the running task. Results will still be delivered by the original Job. Do not poll.")),
+                false,
+                appended.toString()));
+      }
       ObjectNode details = objectMapper.createObjectNode();
       details.put("kind", "job.started");
       details.put("jobId", taskRequest.invocationId().toString());
       details.put("jobKind", "SUBAGENT");
-      details.put("title", taskRequest.title());
-      details.put("agent", taskRequest.subagentType());
+      details.put("title", acceptance.title());
+      details.put("agent", acceptance.agent());
       details.put("threadId", acceptance.childThreadId().toString());
       String text =
           "Task started. Job ID: "

@@ -2,7 +2,7 @@ Delegate a self-contained task to a subagent. The call returns immediately after
 
 Usage:
 - Use `task` only when the system prompt includes an `<available_subagents>` section and one of the listed subagent types fits the work.
-- Provide a short `title` (at most 200 characters).
+- For a new task, provide `title` (at most 200 characters), `subagent_type`, and `prompt`.
 - Set `subagent_type` to one of the names in `<available_subagents>`. If none fits, handle the work directly.
 - A new `task` starts in a fresh session without access to the current conversation. Its `prompt` must be self-contained, specific, and actionable.
 - Include the objective, necessary context, relevant scope and boundaries, important constraints, completion criteria, expected deliverable, required output format, and verification instructions when applicable.
@@ -13,8 +13,9 @@ Result:
 - If the subagent concurrency limit is reached, the task is not started and returns `not started: the subagent concurrency limit is reached; retry in a later batch`.
 
 Continuing an existing child:
-- Pass `thread_id` from an earlier result to continue that child thread on its existing history. Keep the same `subagent_type`; switching roles is not supported.
-- A running child rejects continuation because its result will be delivered automatically. A completed child starts a new Job on the same history.
+- Pass `thread_id` and `prompt` to continue your directly dispatched child. Omit `subagent_type`; if supplied it must match the original role. Switching roles is not supported. `title` is optional and defaults to the latest Job title.
+- A running child receives an appended message on its current execution. The result has `kind=job.appended`, the original `jobId`, and `threadId`; no second Job or receipt is created. Do not supply `max_turns` for an append.
+- A completed child starts a new Job on the same history. A stopped child whose execution has not yet converged rejects appends explicitly; wait for convergence before continuing.
 
 Budget and stopping:
 - `max_turns` is an optional interaction-turn soft budget for this invocation; when omitted, the default shown in the system prompt applies. An unfinished child is reminded to return a phase report when the budget is reached.

@@ -4,7 +4,7 @@
   "properties": {
     "subagent_type": {
       "type": "string",
-      "description": "Subagent type to run. Must be one of the names listed in the current system prompt's `<available_subagents>` section."
+      "description": "Required for a new task. Omit when continuing thread_id; if supplied it must match the original role. Roles cannot be changed."
     },
     "prompt": {
       "type": "string",
@@ -12,21 +12,19 @@
     },
     "max_turns": {
       "type": "integer",
-      "description": "Positive integer interaction-turn soft budget for this invocation. Defaults to the current subagent policy when omitted. An unfinished child is reminded to return a phase report when the budget is reached."
+      "description": "Positive soft turn budget for a new Job. Not allowed when appending to a running task."
     },
     "thread_id": {
       "type": "string",
-      "description": "Continue a completed subagent thread on its existing history. Running tasks cannot be continued; results arrive automatically."
+      "description": "Continue your directly dispatched child. Running tasks receive an appended message on their current execution; converged tasks start a new Job on the same history."
     },
     "title": {
       "type": "string",
-      "description": "Short task title, at most 200 characters; whitespace is normalized."
+      "description": "Required for a new task, 1 to 200 characters after whitespace normalization. Optional with thread_id; defaults to the latest Job title."
     }
   },
   "required": [
-    "subagent_type",
-    "prompt",
-    "title"
+    "prompt"
   ],
   "additionalProperties": false
 }

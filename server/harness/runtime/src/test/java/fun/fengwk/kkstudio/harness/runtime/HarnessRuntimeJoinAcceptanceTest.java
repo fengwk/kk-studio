@@ -835,12 +835,9 @@ class HarnessRuntimeJoinAcceptanceTest {
     assertEquals(HarnessConflictReason.THREAD_ID_REUSED.name(), reuseError.reason());
   }
 
-  /**
-   * 续接同一子线程：新 invocation 原子上位 supersede 既有未完成 join，只保留一份有效 join，旧 join 保留 invocation identity 与排队源
-   * prompt，且不占额外配额；同 invocation 重放幂等且不重复 supersede。
-   */
+  /** 原始 spawn 不替换正在运行的任务；task 追加通过独立接受路径处理。 */
   @Test
-  void continuationSupersedesUnfinishedJoinKeepingIdentityAndQueuedPrompt() {
+  void rawSpawnCannotReplaceAnUnfinishedJoin() {
     AcceptedCommands parent = root(runtime, 900, 901);
     UUID parentId = parent.thread().id();
     UUID parentHead = parent.thread().headEntryId();
@@ -861,36 +858,13 @@ class HarnessRuntimeJoinAcceptanceTest {
                 childId, childState.headEntryId(), childState.nextCommandSequence()),
             List.of(userMessageCommand(TestIds.id(906), "more work")));
 
-    AcceptedCommands continued =
-        acceptAndJoin(runtime, continuation, second, AcceptancePreflight.IDENTITY);
-    assertTrue(continued.joinReplaced());
-
-    ThreadJoin oldJoin = runtime.findJoin(first.invocationId()).orElseThrow();
-    assertFalse(oldJoin.matched());
-    assertEquals(secondInvocation, oldJoin.supersededByInvocationId());
-    // 旧 join 保留其 invocation identity 与排队源 prompt（source command 仍在，未被删除）。
-    assertTrue(
-        store.<Boolean>transaction(
-            tx -> tx.commands().find(childId, oldJoin.sourceCommandSequence()).isPresent()));
-    ThreadJoin newJoin = runtime.findJoin(secondInvocation).orElseThrow();
-    assertNull(newJoin.supersededByInvocationId());
-    // 同一父/子对至多一个有效未完成 join：计数仍为 1，且只有新 join 属有效集合。
+    assertThrows(
+        DomainException.class,
+        () -> acceptAndJoin(runtime, continuation, second, AcceptancePreflight.IDENTITY));
+    ThreadJoin original = runtime.findJoin(first.invocationId()).orElseThrow();
+    assertNull(original.supersededByInvocationId());
+    assertTrue(runtime.findJoin(secondInvocation).isEmpty());
     assertEquals(1, store.<Integer>transaction(tx -> tx.joins().countIncompleteChildren(parentId)));
-    assertEquals(
-        List.of(secondInvocation),
-        store.<List<UUID>>transaction(
-            tx ->
-                tx.joins().loadIncomplete(childId).stream()
-                    .map(ThreadJoin::invocationId)
-                    .toList()));
-
-    // 同 invocation 重放幂等：不重复 supersede，也不改写既有 join。
-    AcceptedCommands replay =
-        acceptAndJoin(runtime, continuation, second, AcceptancePreflight.IDENTITY);
-    assertTrue(replay.replayed());
-    assertFalse(replay.joinReplaced());
-    assertEquals(oldJoin, runtime.findJoin(first.invocationId()).orElseThrow());
-    assertEquals(newJoin, runtime.findJoin(secondInvocation).orElseThrow());
   }
 
   /** 不计额度的票据（如压缩的 SETTLE_OWNER_TURN）不占父子/全局配额，也不计入未完成执行子 Join 计数。 */
@@ -991,12 +965,14 @@ class HarnessRuntimeJoinAcceptanceTest {
             resumedCommand.requestHash(),
             "Agent execution",
             null);
-    AcceptedCommands resumed = runtime.spawn(resumedRequest, AcceptancePreflight.IDENTITY);
-
-    assertEquals(ThreadKind.SUBAGENT, resumed.thread().kind());
-    assertEquals(new ThreadConstraints(1_000, false), resumed.thread().constraints());
-    ThreadJoin resumedJoin = runtime.findJoin(TestIds.id(4009)).orElseThrow();
-    assertEquals(JoinDelivery.NOTIFY_PARENT, resumedJoin.delivery());
+    assertThrows(
+        DomainException.class, () -> runtime.spawn(resumedRequest, AcceptancePreflight.IDENTITY));
+    assertEquals(
+        ThreadKind.SUBAGENT, runtime.getThreadSnapshot(child.thread().id()).thread().kind());
+    assertEquals(
+        new ThreadConstraints(1_000, false),
+        runtime.getThreadSnapshot(child.thread().id()).thread().constraints());
+    assertTrue(runtime.findJoin(TestIds.id(4009)).isEmpty());
   }
 
   @Test

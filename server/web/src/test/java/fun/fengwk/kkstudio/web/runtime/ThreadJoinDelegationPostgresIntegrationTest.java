@@ -39,6 +39,7 @@ import org.xml.sax.InputSource;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceSessionCreation;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
@@ -920,12 +921,9 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     assertEquals(1, resultCommands(parentThreadId).size());
   }
 
-  /**
-   * 忙子 resume：向仍在执行（已有未消费命令）的子追加源 prompt 立即被接受，不要求子静止；续接在同一父/子对上 supersede 旧的未完成 join，旧 join 保留
-   * invocation identity 与源命令但不再交付，只在真正下一次 Idle 交付最新一次的一份汇总结果。
-   */
+  /** 正在运行的 Job 不得经原始 spawn 被替换。 */
   @Test
-  void busyChildResumeSupersedesUnfinishedJoinAndDeliversLatestAtNextIdle() {
+  void rawSpawnRejectsReplacingAnUnfinishedJob() {
     UUID parentThreadId = UUID.randomUUID();
     acceptRootSession(UUID.randomUUID(), parentThreadId, "root work");
 
@@ -946,51 +944,24 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     UUID parentHead = headEntryId(parentThreadId);
     long childSequence = threadState(childThreadId).nextCommandSequence();
     NewThreadCommand resumeSource = promptCommand(UUID.randomUUID(), "more child work");
-    AcceptedCommands resumed =
-        runtime.spawn(
-            resumeTask(
-                childThreadId,
-                parentThreadId,
-                new SpawnRequest.Continuation(headEntryId(childThreadId), childSequence),
-                resumeSource,
-                resumeInvocationId,
-                parentHead,
-                "more child work"),
-            AcceptancePreflight.IDENTITY);
-    assertFalse(resumed.replayed());
-    assertTrue(resumed.joinReplaced(), "busy resume supersedes the previous unfinished join");
-    assertEquals(2, commandsOf(childThreadId).size());
-
-    startTestDispatcher();
-
-    awaitTrue(
-        () -> runtime.projectJoinReceipt(resumeInvocationId).isPresent(),
-        "resumed join must settle at the next idle");
-    ThreadJoin firstJoin = joinOf(firstInvocationId);
-    ThreadJoin resumedJoin = joinOf(resumeInvocationId);
-    assertFalse(firstJoin.matched(), "superseded join no longer settles independently");
-    assertEquals(resumeInvocationId, firstJoin.supersededByInvocationId());
-    assertTrue(runtime.projectJoinReceipt(firstInvocationId).isEmpty());
-    assertTrue(resumedJoin.matched());
-    assertNull(resumedJoin.supersededByInvocationId());
-    assertNotNull(resumedJoin.terminalEntryId(), "resumed join freezes its own terminal entry");
-    assertEquals(ThreadJoinOutcome.COMPLETED, receiptOf(resumeInvocationId).outcome());
-    assertEquals(
-        ThreadRuntimeStatus.IDLE, runtime.getThreadSnapshot(childThreadId).runtimeStatus());
-
-    assertTrue(
-        commandsOf(childThreadId).stream().allMatch(command -> command.state().isTerminal()),
-        "resumed child must settle every accepted source command");
-
-    List<ThreadCommand> delivered = resultCommands(parentThreadId);
-    assertEquals(1, delivered.size(), "busy follow-up delivers exactly one consolidated result");
-    assertEquals(resumeInvocationId, delivered.getFirst().idempotencyKey());
+    assertThrows(
+        DomainException.class,
+        () ->
+            runtime.spawn(
+                resumeTask(
+                    childThreadId,
+                    parentThreadId,
+                    new SpawnRequest.Continuation(headEntryId(childThreadId), childSequence),
+                    resumeSource,
+                    resumeInvocationId,
+                    parentHead,
+                    "more child work"),
+                AcceptancePreflight.IDENTITY));
+    assertNull(joinOf(firstInvocationId).supersededByInvocationId());
+    assertTrue(runtime.findJoin(resumeInvocationId).isEmpty());
+    assertEquals(1, commandsOf(childThreadId).size());
   }
 
-  /**
-   * 三层执行树：结果沿不可变 parent 链逐级传递——孙执行的报告先交付给子执行，子执行只有在消费该报告之后的终态才向父结算自己的上游 Join， 因此父收到的是包含孙报告的新
-   * final，而不是子执行仍在等孙时产生的过早 final；执行关系由 parent 链表达，父级状态只由自身 durable 执行控制表达。
-   */
   @Test
   void threeLevelTreePropagatesResultsUpTheParentChain() {
     UUID rootThreadId = UUID.randomUUID();
@@ -1342,6 +1313,12 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         "CANCELLED",
         "STOPPED",
         "APPEND",
+        "TASK_APPEND",
+        "TASK_APPEND_TWO",
+        "TASK_APPEND_STOP",
+        "RACE_APPEND_FIRST",
+        "RACE_COMPLETE_FIRST",
+        "NESTED_TASK_APPEND",
         "RESTART",
         "REPLAY",
         "RESUME",
@@ -1463,6 +1440,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
               }
               threadProcessor.process(claim);
             });
+    SubagentTaskRequest appendedRequest = null;
     try {
       awaitTrue(
           () -> {
@@ -1615,6 +1593,253 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         firstNode.stop();
         startTestDispatcher();
       }
+      if (mode.startsWith("RACE_")) {
+        String direction =
+            "ASYNC_RESUME|" + worker.getName() + "|" + job.childThreadId() + "|racing direction";
+        echoGateway.hold(direction);
+        try {
+          runtime.submitTurn(
+              new TurnCommand.Append(
+                  parentId,
+                  owner,
+                  UUID.randomUUID(),
+                  identity.turnId(),
+                  AgentMessage.user(direction)),
+              AcceptancePreflight.IDENTITY);
+          awaitTrue(
+              () -> echoGateway.started(direction),
+              "parent must be generating the competing continuation call");
+          if (mode.equals("RACE_COMPLETE_FIRST")) {
+            echoGateway.release(heldPrompt);
+            awaitTrue(
+                () -> joinOf(jobId).matched(),
+                "child convergence must win before the continuation is accepted");
+          }
+          echoGateway.release(direction);
+          String expectedKind = mode.equals("RACE_APPEND_FIRST") ? "job.appended" : "job.started";
+          awaitTrue(
+              () ->
+                  runtime.getThreadHistory(parentId).path().entries().stream()
+                      .anyMatch(
+                          entry ->
+                              entry.payload() instanceof MessagePayload message
+                                  && message.toolResultMetadata() != null
+                                  && !message.toolResultMetadata().invocationId().equals(jobId)
+                                  && message.toString().contains(expectedKind)),
+              "continuation result must reflect the winning tree-lock boundary");
+          echoGateway.release(heldPrompt);
+          int jobs = mode.equals("RACE_APPEND_FIRST") ? 1 : 2;
+          awaitTrue(
+              () ->
+                  resultCommands(parentId).size() == jobs
+                      && runtime.getThreadSnapshot(parentId).runtimeStatus()
+                          == ThreadRuntimeStatus.IDLE,
+              "every accepted message must belong to a Job and settle");
+          assertEquals(
+              jobs,
+              jdbc.queryForObject(
+                  "select count(*) from harness_thread_join where child_thread_id = ?",
+                  Integer.class,
+                  job.childThreadId()));
+          assertTrue(
+              runtime.getThreadHistory(job.childThreadId()).path().entries().stream()
+                  .anyMatch(
+                      entry ->
+                          entry.payload() instanceof MessagePayload message
+                              && message.toString().contains("ACK:racing direction")));
+          return;
+        } finally {
+          echoGateway.release(direction);
+        }
+      }
+      if (mode.startsWith("TASK_APPEND") || mode.equals("NESTED_TASK_APPEND")) {
+        if (mode.equals("NESTED_TASK_APPEND")) {
+          awaitTrue(
+              () ->
+                  runtime.getThreadSnapshot(job.childThreadId()).runtimeStatus()
+                      == ThreadRuntimeStatus.WAITING,
+              "middle child must be waiting for its grandchild");
+        }
+        awaitTrue(() -> echoGateway.started(heldPrompt), "child must be generating before append");
+        runtime.submitTurn(
+            new TurnCommand.Append(
+                parentId,
+                owner,
+                UUID.randomUUID(),
+                identity.turnId(),
+                AgentMessage.user(
+                    "ASYNC_RESUME|"
+                        + worker.getName()
+                        + "|"
+                        + job.childThreadId()
+                        + "|added direction")),
+            AcceptancePreflight.IDENTITY);
+        awaitTrue(
+            () ->
+                runtime.getThreadHistory(parentId).path().entries().stream()
+                    .anyMatch(
+                        entry ->
+                            entry.payload() instanceof MessagePayload message
+                                && message.toString().contains("job.appended")),
+            "task must acknowledge the append immediately");
+        var appendResult =
+            runtime.getThreadHistory(parentId).path().entries().stream()
+                .filter(
+                    entry ->
+                        entry.payload() instanceof MessagePayload message
+                            && message.toString().contains("job.appended"))
+                .map(entry -> (MessagePayload) entry.payload())
+                .findFirst()
+                .orElseThrow();
+        appendedRequest =
+            new SubagentTaskRequest(
+                appendResult.toolResultMetadata().invocationId(),
+                parentId,
+                "added direction",
+                null,
+                null,
+                job.childThreadId(),
+                null,
+                "async-task-call");
+        var replay = productionRunner.accept(appendedRequest);
+        assertTrue(replay.appended());
+        assertTrue(replay.replayed());
+        assertEquals(jobId, replay.jobId());
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                runtime.appendSubagentTask(
+                    new SubagentTaskRequest(
+                        UUID.randomUUID(),
+                        parentId,
+                        "bad role",
+                        "another-role",
+                        null,
+                        job.childThreadId(),
+                        null,
+                        "bad")));
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                runtime.appendSubagentTask(
+                    new SubagentTaskRequest(
+                        UUID.randomUUID(),
+                        parentId,
+                        "bad budget",
+                        null,
+                        1,
+                        job.childThreadId(),
+                        null,
+                        "bad")));
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                runtime.appendSubagentTask(
+                    new SubagentTaskRequest(
+                        UUID.randomUUID(),
+                        UUID.randomUUID(),
+                        "not mine",
+                        null,
+                        null,
+                        job.childThreadId(),
+                        null,
+                        "bad")));
+        assertEquals(
+            1,
+            jdbc.queryForObject(
+                "select count(*) from harness_thread_join where child_thread_id = ?",
+                Integer.class,
+                job.childThreadId()));
+        if (mode.equals("NESTED_TASK_APPEND")) {
+          awaitTrue(
+              () ->
+                  assistantTexts(runtime.getThreadHistory(job.childThreadId()).path().entries())
+                      .stream()
+                      .anyMatch(text -> text.contains("added direction")),
+              "waiting child must respond before the grandchild completes");
+          assertFalse(joinOf(jobId).matched());
+        }
+        var queued = commandsOf(job.childThreadId());
+        assertTrue(
+            queued.stream()
+                .anyMatch(
+                    command ->
+                        command.payload() instanceof UserMessageCommandPayload message
+                            && message.appendToTurnId() != null
+                            && message.appendToTurnId().equals(message.identity().turnId())
+                            && message.message().toString().contains("added direction")));
+      }
+      if (mode.equals("TASK_APPEND_TWO")) {
+        awaitTrue(
+            () ->
+                runtime.getThreadSnapshot(parentId).runtimeStatus() == ThreadRuntimeStatus.WAITING,
+            "parent must finish acknowledging first append");
+        runtime.submitTurn(
+            new TurnCommand.Append(
+                parentId,
+                owner,
+                UUID.randomUUID(),
+                identity.turnId(),
+                AgentMessage.user(
+                    "ASYNC_RESUME|"
+                        + worker.getName()
+                        + "|"
+                        + job.childThreadId()
+                        + "|second added direction")),
+            AcceptancePreflight.IDENTITY);
+        awaitTrue(
+            () ->
+                commandsOf(job.childThreadId()).stream()
+                        .filter(
+                            command ->
+                                command.payload() instanceof UserMessageCommandPayload message
+                                    && message.appendToTurnId() != null)
+                        .count()
+                    == 2,
+            "both appends must be queued");
+        var messages =
+            commandsOf(job.childThreadId()).stream()
+                .filter(
+                    command ->
+                        command.payload() instanceof UserMessageCommandPayload message
+                            && message.appendToTurnId() != null)
+                .map(
+                    command -> ((UserMessageCommandPayload) command.payload()).message().toString())
+                .toList();
+        assertTrue(messages.get(0).contains("added direction"));
+        assertFalse(messages.get(0).contains("second added direction"));
+        assertTrue(messages.get(1).contains("second added direction"));
+      }
+      if (mode.equals("TASK_APPEND_STOP")) {
+        awaitTrue(
+            () ->
+                runtime.getThreadSnapshot(parentId).runtimeStatus() == ThreadRuntimeStatus.WAITING,
+            "parent must finish the append tool batch before stopping");
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime,
+                new StopCommand(parentId, UUID.randomUUID(), threadState(parentId).version())));
+        echoGateway.release(heldPrompt);
+        awaitTrue(
+            () ->
+                joinOf(jobId).matched()
+                    && runtime.getThreadSnapshot(parentId).runtimeStatus()
+                        == ThreadRuntimeStatus.IDLE,
+            "stop must converge the appended child without executing queued messages");
+        var appends =
+            commandsOf(job.childThreadId()).stream()
+                .filter(
+                    command ->
+                        command.payload() instanceof UserMessageCommandPayload message
+                            && message.appendToTurnId() != null)
+                .toList();
+        assertEquals(1, appends.size());
+        assertEquals(ThreadCommandState.CANCELLED, appends.getFirst().state());
+        assertEquals(
+            ThreadExecutionControl.STOPPED, threadState(job.childThreadId()).executionControl());
+        assertEquals(ThreadJoinOutcome.CANCELLED, receiptOf(jobId).outcome());
+        return;
+      }
       if (mode.equals("APPEND")) {
         runtime.submitTurn(
             new TurnCommand.Append(
@@ -1714,7 +1939,25 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                   ? ThreadJoinOutcome.CANCELLED
                   : ThreadJoinOutcome.COMPLETED,
           receiptOf(jobId).outcome());
-      if (!mode.equals("SIMULTANEOUS")
+      if (appendedRequest != null) {
+        var replayAfterCompletion = productionRunner.accept(appendedRequest);
+        assertTrue(replayAfterCompletion.appended());
+        assertTrue(replayAfterCompletion.replayed());
+        assertEquals(jobId, replayAfterCompletion.jobId());
+        assertEquals(
+            1,
+            jdbc.queryForObject(
+                "select count(*) from harness_thread_join where child_thread_id = ?",
+                Integer.class,
+                job.childThreadId()));
+      }
+      if (mode.startsWith("TASK_APPEND")) {
+        assertTrue(receiptOf(jobId).report().contains("added direction"));
+        assertEquals(1, resultCommands(parentId).size());
+      }
+      if (!mode.equals("NESTED_TASK_APPEND")
+          && !mode.startsWith("TASK_APPEND")
+          && !mode.equals("SIMULTANEOUS")
           && !mode.equals("NESTED_CANCEL")
           && !mode.equals("DEFAULT_DEPTH")) {
         assertTrue(
@@ -1764,7 +2007,13 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                           && turn.reason() != TurnStartReason.STOP)
               .count();
       assertEquals(
-          beforeSteps + (mode.equals("SEQUENTIAL") || mode.equals("APPEND") ? 2 : 1), afterSteps);
+          beforeSteps
+              + (mode.equals("TASK_APPEND_TWO")
+                  ? 5
+                  : (mode.equals("TASK_APPEND") || mode.equals("NESTED_TASK_APPEND"))
+                      ? 3
+                      : mode.equals("SEQUENTIAL") || mode.equals("APPEND") ? 2 : 1),
+          afterSteps);
       if (mode.equals("NESTED")) {
         assertEquals(
             2,
@@ -1827,7 +2076,10 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                     () ->
                         echoGateway.inputs().toString()
                             + runtime.getThreadHistory(parentId).path().entries().stream()
-                                .filter(entry -> entry.payload() instanceof AssistantErrorPayload)
+                                .filter(
+                                    entry ->
+                                        (entry.payload() instanceof AssistantErrorPayload
+                                            || entry.payload() instanceof MessagePayload))
                                 .map(entry -> entry.payload().toString())
                                 .toList());
               }

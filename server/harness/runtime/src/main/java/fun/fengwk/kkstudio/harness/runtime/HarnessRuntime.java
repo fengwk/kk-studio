@@ -32,6 +32,8 @@ import fun.fengwk.kkstudio.harness.api.history.SessionEntryPage;
 import fun.fengwk.kkstudio.harness.api.interaction.EnvironmentToolWait;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWaitPage;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingInteractionPage;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
+import fun.fengwk.kkstudio.harness.api.join.TaskAppendReceipt;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
 import fun.fengwk.kkstudio.harness.api.session.Session;
@@ -201,6 +203,22 @@ public final class HarnessRuntime {
   /** Resolves one registered live host command source before product authorization. */
   public Optional<ActiveExecution> findActiveExecution(UUID executionId) {
     return store.readSnapshot(tx -> ActiveExecutionQuery.find(tx, executionId, driverRegistry));
+  }
+
+  /** Replay an accepted task append without requiring its execution to remain active. */
+  public Optional<TaskAppendReceipt> findSubagentTaskAppend(SubagentTaskRequest request) {
+    return store.transaction(tx -> TaskAppends.accept(tx, request, driverRegistry, true));
+  }
+
+  /** Append under the execution tree lock, or return empty when a new Job is required. */
+  public Optional<TaskAppendReceipt> appendSubagentTask(SubagentTaskRequest request) {
+    return store.transaction(tx -> TaskAppends.accept(tx, request, driverRegistry, false));
+  }
+
+  /** Latest child Job metadata; liveness decisions must still be made under the tree lock. */
+  public Optional<ThreadJoin> findLatestChildJoin(UUID threadId) {
+    return store.readSnapshot(
+        tx -> tx.joins().loadByChild(threadId).stream().reduce((left, right) -> right));
   }
 
   /**

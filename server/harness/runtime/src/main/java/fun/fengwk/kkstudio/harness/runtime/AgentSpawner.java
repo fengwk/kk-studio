@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.runtime;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
+import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
@@ -250,6 +251,14 @@ public final class AgentSpawner {
                         "thread", "thread " + request.threadId() + " does not exist"));
     if (!Objects.equals(request.parentThreadId(), thread.parentThreadId())) {
       throw new IllegalArgumentException("join parent differs from immutable child parent");
+    }
+    if (request.toolCallId() != null
+        && tx.commands()
+            .findByIdempotencyKey(thread.id(), TaskAppends.key(request.ticketId()))
+            .isPresent()) {
+      throw DomainException.conflict(
+          HarnessConflictReason.STALE_COMMAND_CURSOR.name(),
+          "this invocation already appended to its original Job; replay that result");
     }
     return AcceptCommandsControl.acceptOnLockedThread(
         tx,

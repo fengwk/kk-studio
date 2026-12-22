@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
+import fun.fengwk.kkstudio.harness.api.join.TaskAppendReceipt;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
@@ -81,14 +82,42 @@ public class SubagentTaskRunner implements SubagentRunner {
     HarnessRuntime runtime = requireRuntime();
     UUID childThreadId = request.childThreadId();
     String requestHash = request.requestHash();
-    // 已接受的回放不依赖父调用是否仍在执行，因此先于父快照校验完成。
-    SubagentTaskAcceptance replayed = replay(runtime, request, childThreadId, requestHash);
-    if (replayed != null) {
-      return replayed;
+    SubagentTaskRequest original = request;
+    SubagentTaskAcceptance existingJob = replay(runtime, request, childThreadId, requestHash);
+    if (existingJob != null) {
+      return existingJob;
+    }
+    if (request.resumeThreadId() != null) {
+      var append = runtime.findSubagentTaskAppend(request);
+      if (append.isPresent()) {
+        return appended(append.get());
+      }
+      ThreadJoin latest =
+          runtime
+              .findLatestChildJoin(childThreadId)
+              .filter(join -> requestParent(original, join))
+              .orElseThrow(() -> reject(INVALID_RESUME_THREAD_MESSAGE));
+      if (request.subagentType() != null && !request.subagentType().equals(latest.agent())) {
+        throw reject("cannot change the role of an existing subagent thread");
+      }
+      request =
+          new SubagentTaskRequest(
+              request.invocationId(),
+              request.parentThreadId(),
+              request.prompt(),
+              latest.agent(),
+              request.maxTurns(),
+              request.resumeThreadId(),
+              request.title(),
+              request.toolCallId());
     }
     ParentInvocation parent = parentInvocation(runtime, request);
     if (request.resumeThreadId() != null) {
       requireResumeOwnership(runtime, request, parent.subagentAgentId());
+      var append = runtime.appendSubagentTask(original);
+      if (append.isPresent()) {
+        return appended(append.get());
+      }
     }
     var prepared =
         admission.prepare(
@@ -103,7 +132,23 @@ public class SubagentTaskRunner implements SubagentRunner {
         request.maxTurns() != null
             ? request.maxTurns()
             : configProvider.subagentConfig().maxTurns();
-    return submit(runtime, request, parent, prepared, childThreadId, requestHash, maxTurns);
+    return submit(
+        runtime, request, original, parent, prepared, childThreadId, requestHash, maxTurns);
+  }
+
+  private static boolean requestParent(SubagentTaskRequest request, ThreadJoin join) {
+    return request.parentThreadId().equals(join.parentThreadId());
+  }
+
+  private static SubagentTaskAcceptance appended(TaskAppendReceipt receipt) {
+    return new SubagentTaskAcceptance(
+        receipt.sessionId(),
+        receipt.threadId(),
+        receipt.replayed(),
+        receipt.jobId(),
+        null,
+        null,
+        true);
   }
 
   /**
@@ -115,6 +160,7 @@ public class SubagentTaskRunner implements SubagentRunner {
   private SubagentTaskAcceptance submit(
       HarnessRuntime runtime,
       SubagentTaskRequest request,
+      SubagentTaskRequest original,
       ParentInvocation parent,
       SubagentTurnAdmission.Prepared prepared,
       UUID childThreadId,
@@ -127,6 +173,12 @@ public class SubagentTaskRunner implements SubagentRunner {
         return replayed;
       }
       try {
+        if (original.resumeThreadId() != null) {
+          var append = runtime.appendSubagentTask(original);
+          if (append.isPresent()) {
+            return appended(append.get());
+          }
+        }
         ThreadSnapshot child =
             request.resumeThreadId() == null ? null : requireChild(runtime, parent, childThreadId);
         AcceptedCommands accepted =
@@ -151,7 +203,12 @@ public class SubagentTaskRunner implements SubagentRunner {
             accepted.session().id(),
             accepted.thread().id(),
             accepted.replayed(),
-            accepted.joinReplaced());
+            request.invocationId(),
+            request.title() != null
+                ? request.title()
+                : runtime.findJoin(request.invocationId()).orElseThrow().title(),
+            request.subagentType(),
+            false);
       } catch (RuntimeException failure) {
         if (failure instanceof DomainException domain) {
           if (isMissingThread(domain)) {
@@ -204,14 +261,20 @@ public class SubagentTaskRunner implements SubagentRunner {
         || existing.delivery() != expectedDelivery
         || !existing.childThreadId().equals(childThreadId)
         || !existing.requestHash().equals(requestHash)
-        || !existing.agent().equals(request.subagentType())
-        || !existing.title().equals(request.title())
+        || (request.subagentType() != null && !existing.agent().equals(request.subagentType()))
+        || (request.title() != null && !existing.title().equals(request.title()))
         || !Objects.equals(existing.toolCallId(), request.toolCallId())
         || (request.maxTurns() != null && !request.maxTurns().equals(existing.maxTurns()))) {
       throw reject("subagent task invocation was already accepted for a different delegation");
     }
     return new SubagentTaskAcceptance(
-        sessionIdOf(runtime, childThreadId), childThreadId, true, false);
+        sessionIdOf(runtime, childThreadId),
+        childThreadId,
+        true,
+        existing.invocationId(),
+        existing.title(),
+        existing.agent(),
+        false);
   }
 
   /**

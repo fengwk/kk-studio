@@ -87,7 +87,7 @@ block-beta
 
 - **立即返回**：`task(title, subagent_type, prompt, max_turns?, thread_id?)` 登记子线程和 `NOTIFY_PARENT` Join 后，以普通成功工具结果返回。`title` 必填，规范化空白后为 1～200 字符；Join 同时记录模型工具调用 ID。Job ID 是该工具调用的持久 UUID。
 - **结果交付**：工具文本告知 Job ID、`thread_id`、结果自动送达且不要轮询。详情为 `kind=job.started`，携带 `jobId`、`jobKind=SUBAGENT`、`title`、`agent`、`threadId`。子线程及其后台任务全部收敛后，Join 冻结且只产生一条回执；完成和失败唤醒父执行，沿用其冻结身份，同一输入边界的回执合并处理。
-- **续接与防重**：传入 `thread_id` 沿用已完成子线程的历史，创建新 Job，不允许换 Agent。运行中的子任务明确拒绝续接，结果仍会自动送达。同一工具调用重试或节点切换后回放同一个 Job，不重复创建子线程。
+- **续接与防重**：传入 `thread_id` 沿用已完成子线程的历史，创建新 Job，不允许换 Agent。运行中的子任务在树锁内向当前冻结执行追加用户消息，返回 `kind=job.appended`、原 `jobId` 和 `threadId`，不新建 Join 或第二条回执。`max_turns` 不适用于追加，传入会被拒绝。续接只需 `thread_id` 和 `prompt`；省略 `title` 沿用最近 Job 标题，省略 `subagent_type` 沿用原角色，显式换角色被拒绝。停止但未收敛的子执行明确拒绝追加，待其收敛后才能建立新 Job。同一工具调用重试或节点切换后回放首次结果；追加命令即使在原 Job 已收敛后重放，也不会创建新 Job。追加与新 Job 的写入都在树锁内复核，避免收敛竞态丢失消息。
 - **预算与停止**：`max_turns` 为阶段汇报软预算。父执行停止会停止全部后代。取消回执与其他回执一样排队，但不构成模型输入需求。进行中的模型请求和工具批次保持 head 不变；到步骤边界，有正常输入时一起收取，否则只把取消回执写在步骤之间，不开启模型步骤。没有其他任务或输入时，父执行收敛为 `IDLE`；中间层通过无模型结算把自身已完成的结果交给上级。
 - **非 task 标题**：插件 Prompt 任务及经该入口提交的画布或定时委派使用 `Run plugin prompt`；压缩子执行使用 `Compact conversation`。这些内部任务没有发起它的模型工具调用 ID。
 
