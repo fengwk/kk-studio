@@ -9,12 +9,17 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
@@ -32,6 +37,8 @@ import org.w3c.dom.NodeList;
 import org.xml.sax.InputSource;
 
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceSessionCreation;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
@@ -39,6 +46,7 @@ import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.StoppedThreadReceipt;
+import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
@@ -48,6 +56,7 @@ import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
@@ -55,7 +64,9 @@ import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
@@ -63,6 +74,7 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
@@ -72,6 +84,8 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
+import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentRunner;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.join.ThreadJoinCompletion;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
@@ -79,18 +93,26 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
+import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
+import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapper;
 import fun.fengwk.kkstudio.platform.orchestration.AgentSnapshotResolver;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
+import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsUpdateDTO;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -103,6 +125,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -115,8 +138,10 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 /**
@@ -163,6 +188,11 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
   /** 有界等待上界：链路本身只需数秒，超时说明状态机没有收敛。 */
   private static final long AWAIT_SECONDS = 60;
 
+  @Autowired private SystemSettingsService systemSettings;
+  @Autowired private SubagentRunner productionRunner;
+  @Autowired private EchoModelGateway echoGateway;
+  @Autowired private ChatSpaceSessionCreation sessionCreation;
+  @Autowired private EnvironmentHostQueries hostQueries;
   @Autowired private HarnessRuntime runtime;
   @Autowired private HarnessStore store;
   @Autowired private ThreadProcessor threadProcessor;
@@ -203,6 +233,11 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
 
   /** 用回显模型替代真实 Provider：见 {@link EchoModelGateway}。 */
   static class EchoModelGatewayConfiguration {
+    @Bean
+    @Primary
+    EnvironmentHostQueries controlledHostQueries() {
+      return mock(EnvironmentHostQueries.class);
+    }
 
     @Bean
     @Primary
@@ -320,7 +355,9 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             taskBudget(MAX_DEPTH),
             invocationId,
             ThreadCommandPayloadJsonCodec.requestHash(
-                new UserMessageCommandPayload(AgentMessage.user("delegated work")))),
+                new UserMessageCommandPayload(AgentMessage.user("delegated work"))),
+            "Agent execution",
+            null),
         AcceptancePreflight.IDENTITY);
     UUID grandchildThreadId = UUID.randomUUID();
     UUID grandchildPromptId = UUID.randomUUID();
@@ -354,7 +391,9 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             taskBudget(MAX_DEPTH),
             UUID.randomUUID(),
             ThreadCommandPayloadJsonCodec.requestHash(
-                new UserMessageCommandPayload(AgentMessage.user("derived descendant work")))),
+                new UserMessageCommandPayload(AgentMessage.user("derived descendant work"))),
+            "Agent execution",
+            null),
         AcceptancePreflight.IDENTITY);
     assertEquals(ThreadExecutionControl.RUNNABLE, threadState(parentThreadId).executionControl());
     assertEquals(ThreadExecutionControl.RUNNABLE, threadState(childThreadId).executionControl());
@@ -1295,6 +1334,532 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     assertEquals("ACK:child work", receiptOf(invocationId).report());
   }
 
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "COMPLETED",
+        "FAILED",
+        "CANCELLED",
+        "STOPPED",
+        "APPEND",
+        "RESTART",
+        "REPLAY",
+        "RESUME",
+        "NESTED",
+        "SEQUENTIAL",
+        "SIMULTANEOUS"
+      })
+  void productionTaskReturnsBeforeChildCompletesAndAutomaticallyResumesParent(String mode) {
+    runProductionScenario(mode);
+  }
+
+  @Test
+  void cancellingLeafSettlesIntermediateJoinWithoutAnotherModelStep() {
+    runProductionScenario("NESTED_CANCEL");
+  }
+
+  @Test
+  void cancellingChildDuringParentGenerationPreservesTheRequestHead() {
+    runProductionScenario("CANCEL_DURING_REPLY");
+  }
+
+  @Test
+  void cancellingOneOfTwoJobsKeepsParentWaitingUntilTheOtherCompletes() {
+    runProductionScenario("CANCEL_ONE");
+  }
+
+  @Test
+  void defaultDepthRejectsThirdLevelWithoutChangingSystemDefaults() {
+    runProductionScenario("DEFAULT_DEPTH");
+  }
+
+  private void runProductionScenario(String mode) {
+    boolean nested = mode.startsWith("NESTED") || mode.equals("DEFAULT_DEPTH");
+    UUID owner = frozenAgent.ownerId();
+    if (mode.startsWith("NESTED")) {
+      var current = systemSettings.get();
+      assertEquals(2, current.getAiRuntime().getSubagentMaxDepth());
+      SystemSettingsUpdateDTO update = new SystemSettingsUpdateDTO();
+      update.setExpectedVersion(current.getVersion());
+      update.setTool(current.getTool());
+      update.setAiRuntime(current.getAiRuntime());
+      update.setEnvironment(current.getEnvironment());
+      update.setBackendNetwork(current.getBackendNetwork());
+      update.setStorageMedia(current.getStorageMedia());
+      update.setMux(current.getMux());
+      update.setAdvanced(current.getAdvanced());
+      update.getAiRuntime().setSubagentMaxDepth(3);
+      systemSettings.update(update);
+    }
+    AgentDTO leaf = agents.createAgent(owner, builtinAgent("async-leaf", List.of()));
+    AgentCreateDTO workerConfig =
+        builtinAgent("async-worker", nested ? List.of(leaf.getId()) : List.of());
+    if (nested) {
+      workerConfig.setTools(List.of("task"));
+    }
+    AgentDTO worker = agents.createAgent(owner, workerConfig);
+    AgentCreateDTO parentConfig = builtinAgent("async-parent", List.of(worker.getId()));
+    parentConfig.setTools(List.of("task"));
+    AgentDTO coordinator = agents.createAgent(owner, parentConfig);
+    frozenAgent = resolveAgent(coordinator.getId());
+    boolean pair =
+        mode.equals("SEQUENTIAL") || mode.equals("SIMULTANEOUS") || mode.equals("CANCEL_ONE");
+    String heldPrompt = "controlled background report";
+    String childPrompt = nested ? "ASYNC_TASK|" + leaf.getName() + "|" + heldPrompt : heldPrompt;
+    echoGateway.hold(heldPrompt);
+    String secondPrompt = "second background report";
+    if (pair) {
+      echoGateway.hold(secondPrompt);
+    }
+    String rootPrompt =
+        pair
+            ? "ASYNC_PAIR|" + worker.getName() + "|" + heldPrompt + "|" + secondPrompt
+            : "ASYNC_TASK|" + worker.getName() + "|" + childPrompt;
+    if (mode.equals("CANCEL_DURING_REPLY")) {
+      echoGateway.hold("reply:" + rootPrompt);
+    }
+    if (mode.equals("DEFAULT_DEPTH")) {
+      echoGateway.hold("reply:" + childPrompt);
+    }
+    when(hostQueries.ready(any()))
+        .thenAnswer(
+            invocation -> Optional.of(new HostStamp(invocation.getArgument(0), new UUID(0, 1))));
+    when(hostQueries.directory(any(), any(), any())).thenReturn(true);
+    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false)))
+        .thenReturn(HostAgentContext.EMPTY);
+    var space = chatSpaces.create(owner, "async production task");
+    UUID environmentId = UUID.randomUUID();
+    jdbc.update(
+        "insert into environment (id, owner_user_id, name, registration_token_hash, config) values (?, ?, ?, repeat('a',64), '{}'::jsonb)",
+        environmentId,
+        owner,
+        "async-environment");
+    UUID parentId =
+        sessionCreation
+            .create(
+                owner,
+                space.id(),
+                UUID.randomUUID(),
+                new ChatSpaceSessionCreateDTO(
+                    "Async task",
+                    null,
+                    environmentId,
+                    "/workspace",
+                    coordinator.getId(),
+                    List.of(new HarnessUserMessageContentDTO.TextDTO(rootPrompt))))
+            .threadId();
+    AtomicBoolean pauseParent = new AtomicBoolean();
+    CountDownLatch releaseParent = new CountDownLatch(1);
+    HarnessWorkDispatcher firstNode =
+        startTestDispatcher(
+            claim -> {
+              if (claim.target().id().equals(parentId) && pauseParent.get()) {
+                try {
+                  assertTrue(releaseParent.await(AWAIT_SECONDS, TimeUnit.SECONDS));
+                } catch (InterruptedException interrupted) {
+                  Thread.currentThread().interrupt();
+                  throw new IllegalStateException(interrupted);
+                }
+              }
+              threadProcessor.process(claim);
+            });
+    try {
+      awaitTrue(
+          () -> {
+            var status = runtime.getThreadSnapshot(parentId).runtimeStatus();
+            assertNotEquals(
+                ThreadRuntimeStatus.IDLE,
+                status,
+                () ->
+                    runtime.getThreadHistory(parentId).path().entries().stream()
+                        .filter(
+                            entry ->
+                                entry.payload() instanceof MessagePayload message
+                                    && message.message().role() == AgentMessageRole.TOOL)
+                        .map(entry -> entry.payload().toString())
+                        .toList()
+                        .toString());
+            return mode.equals("CANCEL_DURING_REPLY")
+                ? echoGateway.started("reply:" + rootPrompt)
+                : status == ThreadRuntimeStatus.WAITING;
+          },
+          "task must return and parent must answer before the child completes");
+      List<UUID> initialJobs =
+          jdbc.queryForList(
+              "select invocation_id from harness_thread_join where parent_thread_id = ? order by tool_call_id",
+              UUID.class,
+              parentId);
+      assertEquals(pair ? 2 : 1, initialJobs.size());
+      UUID jobId = initialJobs.getFirst();
+      ThreadJoin job = joinOf(jobId);
+      assertEquals(JoinDelivery.NOTIFY_PARENT, job.delivery());
+      assertEquals("Review task", job.title());
+      assertEquals(pair ? "async-task-0" : "async-task-call", job.toolCallId());
+      assertFalse(job.matched());
+      var before = runtime.getThreadHistory(parentId).path().entries();
+      assertFalse(assistantTexts(before).isEmpty());
+      TurnIdentity identity = TurnControlCommands.identity(runtime, parentId);
+      int callsBeforeCompletion = -1;
+      if (mode.equals("CANCEL_DURING_REPLY")) {
+        UUID requestHead = headEntryId(parentId);
+        int calls = echoGateway.calls();
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime,
+                new StopCommand(
+                    job.childThreadId(),
+                    UUID.randomUUID(),
+                    threadState(job.childThreadId()).version())));
+        echoGateway.release(heldPrompt);
+        awaitTrue(() -> resultCommands(parentId).size() == 1, "cancel receipt must be queued");
+        assertEquals(requestHead, headEntryId(parentId));
+        assertEquals(ThreadCommandState.QUEUED, resultCommands(parentId).getFirst().state());
+        echoGateway.release("reply:" + rootPrompt);
+        awaitTrue(
+            () ->
+                resultCommands(parentId).getFirst().state() == ThreadCommandState.APPLIED
+                    && runtime.getThreadSnapshot(parentId).runtimeStatus()
+                        == ThreadRuntimeStatus.IDLE,
+            "parent generation must commit before recording the cancellation");
+        assertEquals(calls, echoGateway.calls());
+        var history = runtime.getThreadHistory(parentId).path().entries();
+        assertInstanceOf(NotificationPayload.class, history.getLast().payload());
+        assertInstanceOf(TurnEndPayload.class, history.get(history.size() - 2).payload());
+        assertEquals(ThreadJoinOutcome.CANCELLED, receiptOf(jobId).outcome());
+        assertTrue(assistantTexts(history).getLast().contains(rootPrompt));
+        return;
+      }
+      if (mode.equals("DEFAULT_DEPTH")) {
+        awaitTrue(
+            () -> echoGateway.started("reply:" + childPrompt),
+            "depth rejection must reach the middle Agent");
+        assertEquals(2, systemSettings.get().getAiRuntime().getSubagentMaxDepth());
+        assertTrue(
+            runtime.getThreadHistory(job.childThreadId()).path().entries().stream()
+                .anyMatch(
+                    entry ->
+                        entry.payload() instanceof MessagePayload message
+                            && message.message().role() == AgentMessageRole.TOOL
+                            && message.toString().contains("join depth quota exceeded")));
+        assertEquals(
+            0,
+            jdbc.queryForObject(
+                "select count(*) from harness_thread_join where parent_thread_id = ?",
+                Integer.class,
+                job.childThreadId()));
+        echoGateway.release("reply:" + childPrompt);
+      }
+      long middleSteps = -1;
+      if (mode.equals("NESTED_CANCEL")) {
+        awaitTrue(
+            () ->
+                echoGateway.started(heldPrompt)
+                    && runtime.getThreadSnapshot(job.childThreadId()).runtimeStatus()
+                        == ThreadRuntimeStatus.WAITING,
+            "middle Agent must have answered and be waiting only for the leaf");
+        middleSteps =
+            runtime.getThreadHistory(job.childThreadId()).path().entries().stream()
+                .filter(entry -> entry.payload() instanceof TurnStartPayload)
+                .count();
+        UUID leafJobId =
+            jdbc.queryForObject(
+                "select invocation_id from harness_thread_join where parent_thread_id = ?",
+                UUID.class,
+                job.childThreadId());
+        UUID leafId = joinOf(leafJobId).childThreadId();
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime,
+                new StopCommand(leafId, UUID.randomUUID(), threadState(leafId).version())));
+        echoGateway.release(heldPrompt);
+        awaitTrue(() -> joinOf(leafJobId).matched(), "leaf cancellation must freeze its receipt");
+        assertEquals(ThreadJoinOutcome.CANCELLED, receiptOf(leafJobId).outcome());
+      }
+      if (mode.equals("CANCEL_ONE")) {
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime,
+                new StopCommand(
+                    job.childThreadId(),
+                    UUID.randomUUID(),
+                    threadState(job.childThreadId()).version())));
+        echoGateway.release(heldPrompt);
+        awaitTrue(
+            () ->
+                resultCommands(parentId).size() == 1
+                    && resultCommands(parentId).getFirst().state() == ThreadCommandState.APPLIED,
+            "the cancellation must be recorded without starting a parent step");
+        assertEquals(
+            ThreadRuntimeStatus.WAITING, runtime.getThreadSnapshot(parentId).runtimeStatus());
+        assertFalse(joinOf(initialJobs.get(1)).matched());
+        echoGateway.release(secondPrompt);
+      }
+      if (mode.equals("REPLAY")) {
+        var original =
+            before.stream()
+                .filter(entry -> entry.payload() instanceof MessagePayload)
+                .flatMap(entry -> ((MessagePayload) entry.payload()).message().contents().stream())
+                .filter(ToolCallMessageContent.class::isInstance)
+                .map(ToolCallMessageContent.class::cast)
+                .findFirst()
+                .orElseThrow();
+        ToolCall call =
+            new ToolCall(original.toolCallId(), original.toolName(), original.argumentsJson());
+        var replayed =
+            productionRunner.accept(
+                SubagentTaskRequest.parseArguments(HarnessJson.STRICT, jobId, parentId, call));
+        assertTrue(replayed.replayed());
+        assertEquals(job.childThreadId(), replayed.childThreadId());
+      }
+      if (mode.equals("RESTART")) {
+        firstNode.stop();
+        startTestDispatcher();
+      }
+      if (mode.equals("APPEND")) {
+        runtime.submitTurn(
+            new TurnCommand.Append(
+                parentId,
+                owner,
+                UUID.randomUUID(),
+                identity.turnId(),
+                AgentMessage.user("additional direction while waiting")),
+            AcceptancePreflight.IDENTITY);
+        awaitTrue(
+            () ->
+                assistantTexts(runtime.getThreadHistory(parentId).path().entries()).stream()
+                    .anyMatch(text -> text.contains("ACK:additional direction while waiting")),
+            "waiting execution must answer appended input before the child completes");
+        assertFalse(joinOf(jobId).matched());
+      }
+      if (mode.equals("FAILED")) {
+        echoGateway.fail(childPrompt);
+      }
+      if (mode.equals("CANCELLED") || mode.equals("STOPPED")) {
+        UUID stopped = mode.equals("STOPPED") ? parentId : job.childThreadId();
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime,
+                new StopCommand(stopped, UUID.randomUUID(), threadState(stopped).version())));
+        echoGateway.release(heldPrompt);
+        awaitTrue(
+            () ->
+                joinOf(jobId).matched()
+                    && runtime.getThreadSnapshot(parentId).runtimeStatus()
+                        == ThreadRuntimeStatus.IDLE,
+            "cancellation must settle without a new parent step");
+        awaitTrue(
+            () ->
+                resultCommands(parentId).size() == 1
+                    && resultCommands(parentId).getFirst().state() == ThreadCommandState.APPLIED,
+            "non-waking cancellation must be recorded at the closed-step boundary");
+        assertEquals(ThreadJoinOutcome.CANCELLED, receiptOf(jobId).outcome());
+        assertEquals(
+            before.stream()
+                .filter(
+                    entry ->
+                        entry.payload() instanceof TurnStartPayload turn
+                            && turn.reason() != TurnStartReason.STOP)
+                .count(),
+            runtime.getThreadHistory(parentId).path().entries().stream()
+                .filter(
+                    entry ->
+                        entry.payload() instanceof TurnStartPayload turn
+                            && turn.reason() != TurnStartReason.STOP)
+                .count());
+        assertEquals(1, resultCommands(parentId).size());
+        assertEquals(ThreadCommandState.APPLIED, resultCommands(parentId).getFirst().state());
+        assertEquals(
+            mode.equals("STOPPED")
+                ? ThreadExecutionControl.STOPPED
+                : ThreadExecutionControl.RUNNABLE,
+            threadState(parentId).executionControl());
+        return;
+      }
+      if (mode.equals("SIMULTANEOUS")) {
+        awaitTrue(
+            () -> echoGateway.started(heldPrompt) && echoGateway.started(secondPrompt),
+            "both child model requests must be admitted");
+        callsBeforeCompletion = echoGateway.calls();
+        pauseParent.set(true);
+        echoGateway.release(heldPrompt);
+        echoGateway.release(secondPrompt);
+        awaitTrue(
+            () -> resultCommands(parentId).size() == 2,
+            "both results must queue before the parent INPUT boundary");
+        releaseParent.countDown();
+      } else if (mode.equals("SEQUENTIAL")) {
+        echoGateway.release(heldPrompt);
+        awaitTrue(
+            () ->
+                resultCommands(parentId).size() == 1
+                    && runtime.getThreadSnapshot(parentId).runtimeStatus()
+                        == ThreadRuntimeStatus.WAITING,
+            "the first result must wake once while the second task stays live");
+        assertFalse(joinOf(initialJobs.get(1)).matched());
+        echoGateway.release(secondPrompt);
+      }
+      echoGateway.release(heldPrompt);
+      awaitTrue(
+          () ->
+              joinOf(jobId).matched()
+                  && runtime.getThreadSnapshot(parentId).runtimeStatus()
+                      == ThreadRuntimeStatus.IDLE,
+          "child completion must wake the parent and converge");
+      var after = runtime.getThreadHistory(parentId).path().entries();
+      assertEquals(pair ? 2 : 1, resultCommands(parentId).size());
+      assertEquals(
+          mode.equals("FAILED")
+              ? ThreadJoinOutcome.ERROR
+              : mode.equals("CANCEL_ONE")
+                  ? ThreadJoinOutcome.CANCELLED
+                  : ThreadJoinOutcome.COMPLETED,
+          receiptOf(jobId).outcome());
+      if (!mode.equals("SIMULTANEOUS")
+          && !mode.equals("NESTED_CANCEL")
+          && !mode.equals("DEFAULT_DEPTH")) {
+        assertTrue(
+            assistantTexts(after)
+                .getLast()
+                .contains(
+                    mode.equals("FAILED")
+                        ? "controlled failure"
+                        : "ACK:" + (pair ? secondPrompt : heldPrompt)),
+            () -> assistantTexts(after).getLast());
+      } else if (mode.equals("SIMULTANEOUS")) {
+        assertEquals(callsBeforeCompletion + 1, echoGateway.calls());
+        var notifications =
+            after.stream().filter(entry -> entry.payload() instanceof NotificationPayload).toList();
+        assertEquals(2, notifications.size());
+        Map<UUID, Entry> byId = after.stream().collect(Collectors.toMap(Entry::id, entry -> entry));
+        List<Entry> starts = new ArrayList<>();
+        for (Entry notification : notifications) {
+          Entry current = notification;
+          while (!(current.payload() instanceof TurnStartPayload)) {
+            current = byId.get(current.parentEntryId());
+          }
+          assertEquals(TurnStartReason.INPUT, ((TurnStartPayload) current.payload()).reason());
+          starts.add(current);
+        }
+        assertEquals(starts.getFirst().id(), starts.getLast().id());
+      }
+      assertEquals(identity, TurnControlCommands.identity(runtime, parentId));
+      assertEquals(
+          pair ? 2 : 1,
+          jdbc.queryForObject(
+              "select count(*) from harness_thread_join where parent_thread_id = ?",
+              Integer.class,
+              parentId));
+      long beforeSteps =
+          before.stream()
+              .filter(
+                  entry ->
+                      entry.payload() instanceof TurnStartPayload turn
+                          && turn.reason() != TurnStartReason.STOP)
+              .count();
+      long afterSteps =
+          after.stream()
+              .filter(
+                  entry ->
+                      entry.payload() instanceof TurnStartPayload turn
+                          && turn.reason() != TurnStartReason.STOP)
+              .count();
+      assertEquals(
+          beforeSteps + (mode.equals("SEQUENTIAL") || mode.equals("APPEND") ? 2 : 1), afterSteps);
+      if (mode.equals("NESTED")) {
+        assertEquals(
+            2,
+            jdbc.queryForObject(
+                "select count(*) from harness_thread_join where parent_thread_id in (?, ?)",
+                Integer.class,
+                parentId,
+                job.childThreadId()));
+        assertEquals(
+            ThreadRuntimeStatus.IDLE,
+            runtime.getThreadSnapshot(job.childThreadId()).runtimeStatus());
+      }
+      if (mode.equals("NESTED_CANCEL")) {
+        assertEquals(
+            middleSteps,
+            runtime.getThreadHistory(job.childThreadId()).path().entries().stream()
+                .filter(entry -> entry.payload() instanceof TurnStartPayload)
+                .count());
+        assertEquals(
+            ThreadRuntimeStatus.IDLE,
+            runtime.getThreadSnapshot(job.childThreadId()).runtimeStatus());
+        assertEquals(ThreadJoinOutcome.COMPLETED, receiptOf(jobId).outcome());
+        assertEquals(1, resultCommands(job.childThreadId()).size());
+      }
+      if (mode.equals("CANCEL_ONE")) {
+        var statuses =
+            after.stream()
+                .filter(entry -> entry.payload() instanceof NotificationPayload)
+                .map(entry -> ((NotificationPayload) entry.payload()).job().status())
+                .toList();
+        assertEquals(List.of(JobStatus.CANCELLED, JobStatus.COMPLETED), statuses);
+      }
+      if (mode.equals("RESUME")) {
+        UUID oldTerminal = joinOf(jobId).terminalEntryId();
+        runtime.submitTurn(
+            new TurnCommand.Start(
+                parentId,
+                owner,
+                UUID.randomUUID(),
+                headEntryId(parentId),
+                coordinator.getId(),
+                null,
+                AgentMessage.user(
+                    "ASYNC_RESUME|"
+                        + worker.getName()
+                        + "|"
+                        + job.childThreadId()
+                        + "|continued report"),
+                identity.agent(),
+                identity.placement(),
+                identity.authorizationSource()),
+            AcceptancePreflight.IDENTITY);
+        awaitTrue(
+            () -> {
+              var status = runtime.getThreadSnapshot(parentId).runtimeStatus();
+              if (status == ThreadRuntimeStatus.IDLE) {
+                assertEquals(
+                    2,
+                    resultCommands(parentId).size(),
+                    () ->
+                        echoGateway.inputs().toString()
+                            + runtime.getThreadHistory(parentId).path().entries().stream()
+                                .filter(entry -> entry.payload() instanceof AssistantErrorPayload)
+                                .map(entry -> entry.payload().toString())
+                                .toList());
+              }
+              return resultCommands(parentId).size() == 2 && status == ThreadRuntimeStatus.IDLE;
+            },
+            "completed child history must be reused by a new Job");
+        var jobs =
+            jdbc.queryForList(
+                "select invocation_id from harness_thread_join where parent_thread_id = ?",
+                UUID.class,
+                parentId);
+        assertEquals(2, jobs.size());
+        UUID second = jobs.stream().filter(id -> !id.equals(jobId)).findFirst().orElseThrow();
+        assertEquals(job.childThreadId(), joinOf(second).childThreadId());
+        assertEquals(oldTerminal, joinOf(jobId).terminalEntryId());
+        assertTrue(receiptOf(second).report().contains("continued report"));
+      }
+    } finally {
+      if (mode.equals("CANCEL_DURING_REPLY")) {
+        echoGateway.release("reply:" + rootPrompt);
+      }
+      if (mode.equals("DEFAULT_DEPTH")) {
+        echoGateway.release("reply:" + childPrompt);
+      }
+      releaseParent.countDown();
+      if (pair) {
+        echoGateway.release(secondPrompt);
+      }
+      echoGateway.release(heldPrompt);
+    }
+  }
+
   // ------------------------------------------------------------------ fixture
 
   private AgentCreateDTO builtinAgent(String name, List<UUID> subagentIds) {
@@ -1510,7 +2075,9 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         taskBudget(maxDepth),
         invocationId,
         ThreadCommandPayloadJsonCodec.requestHash(
-            new UserMessageCommandPayload(AgentMessage.user(prompt))));
+            new UserMessageCommandPayload(AgentMessage.user(prompt))),
+        "Agent execution",
+        null);
   }
 
   /** 续接既有子 Thread：追加输入并以新票据取代未完成票据。 */
@@ -1537,7 +2104,9 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         taskBudget(MAX_DEPTH),
         invocationId,
         ThreadCommandPayloadJsonCodec.requestHash(
-            new UserMessageCommandPayload(AgentMessage.user(prompt))));
+            new UserMessageCommandPayload(AgentMessage.user(prompt))),
+        "Agent execution",
+        null);
   }
 
   private static SpawnRequest.Budget taskBudget(int maxDepth) {
@@ -1570,6 +2139,10 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
    * 存在就会收敛；用例结束由 {@link #stopTestDispatchers()} 停止，调度状态绝不跨用例共享。
    */
   private HarnessWorkDispatcher startTestDispatcher() {
+    return startTestDispatcher(threadProcessor::process);
+  }
+
+  private HarnessWorkDispatcher startTestDispatcher(Consumer<ClaimedWork> threadHandler) {
     Duration lease = Duration.ofSeconds(30);
     HarnessWorkDispatcherConfig config =
         new HarnessWorkDispatcherConfig(lease, Duration.ofMillis(20), Duration.ofMillis(20), 64);
@@ -1599,7 +2172,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             pollScheduler,
             Map.of(
                 WorkTargetType.THREAD,
-                threadProcessor::process,
+                threadHandler,
                 BuiltinWorkType.MODEL,
                 modelProcessor::process,
                 WorkTargetType.TOOL,
