@@ -10,7 +10,7 @@ import type {
   ModelDTO,
   ToolCatalogEntryDTO,
 } from '@/shared/api/generated/contracts'
-import { subagentSelectionIssue, SUBAGENT_ISSUE_KEYS } from './subagent-selection'
+import { subagentSelectionIssue, SUBAGENT_ISSUE_KEYS } from '@/features/catalog/subagent-selection'
 import { groupAgents } from '@/shared/lib/agent-groups'
 import { translate } from '@/shared/i18n'
 

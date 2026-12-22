@@ -1,3 +1,5 @@
+import { subagentSelectionIssue, SUBAGENT_ISSUE_KEYS } from '@/features/catalog/subagent-selection'
+import type { AgentDTO } from '@/shared/api/generated/contracts'
 import { toUserFacingErrorMessage } from '@/shared/lib/user-facing-error'
 import type {
   AgentDraft,
@@ -15,8 +17,6 @@ import {
   toEditableProviderUpdate,
 } from '@/features/catalog/ai-resource-draft-codecs'
 import { translate } from '@/shared/i18n'
-import { subagentSelectionIssue, SUBAGENT_ISSUE_KEYS } from './subagent-selection'
-import type { AgentDTO } from '@/shared/api/generated/contracts'
 
 export type ResourceFieldKey =
   | 'name'

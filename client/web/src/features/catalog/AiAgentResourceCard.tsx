@@ -1,4 +1,7 @@
 import { useState } from 'react'
+import { AgentPermissionNote } from '@/features/catalog/AgentPermissionNote'
+import { agentPermissionMode } from '@/features/catalog/agent-permissions'
+import { useLocalRuntimeProbe } from '@/features/catalog/useLocalRuntimeProbe'
 import { formatAgentLabel } from '@/shared/lib/agent-label'
 import { Share2 } from 'lucide-react'
 import { AgentSpaceSharingDialog } from './AgentSpaceSharingDialog'
@@ -7,9 +10,6 @@ import { ResourceCardLayout, type ResourceCardRow } from '@/features/catalog/AiR
 import { formatModelLabel } from '@/features/catalog/model-labels'
 import { translate, useI18n } from '@/shared/i18n'
 import type { AgentDTO, EnvironmentDTO, ModelDTO } from '@/shared/api/generated/contracts'
-import { AgentPermissionNote } from './AgentPermissionNote'
-import { agentPermissionMode } from './agent-permissions'
-import { useLocalRuntimeProbe } from './useLocalRuntimeProbe'
 
 function formatEffectiveModel(model: ModelDTO | undefined, modelId: string, variant: string | null): string {
   if (!modelId) return translate('ai.catalog.card.modelUnconfigured')

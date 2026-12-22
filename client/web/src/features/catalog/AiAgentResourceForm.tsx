@@ -1,4 +1,5 @@
 import { useId, useState } from 'react'
+import { AgentPermissionNote } from '@/features/catalog/AgentPermissionNote'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import { TextArea } from '@/shared/ui/controls/TextArea'
 import { FieldLabel } from '@/shared/ui/controls/FieldLabel'
@@ -36,7 +37,6 @@ import type {
 import { variantOptionsFromModel } from '@/shared/lib/model-variant-options'
 import './catalog-form-layout.css'
 import './capability-picker.css'
-import { AgentPermissionNote } from './AgentPermissionNote'
 
 function toggleValue(items: string[], value: string): string[] {
   return items.includes(value) ? items.filter((item) => item !== value) : [...items, value]
