@@ -367,7 +367,7 @@ class HarnessRuntimeJoinAcceptanceTest {
     UUID parentId = parent.thread().id();
     UUID parentHead = parent.thread().headEntryId();
 
-    // SETTLE_TOOL_RESULT 子任务同样占用 parent 的唯一子任务额度（maxConcurrentChildren = 1）。
+    // NOTIFY_PARENT 子任务占用 parent 的唯一子任务额度（maxConcurrentChildren = 1）。
     Ticket join1 =
         new Ticket(
             TestIds.id(72),

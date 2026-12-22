@@ -221,7 +221,7 @@ class TurnPlanTest {
   }
 
   @Test
-  void notificationOnlyTurnUsesOriginalDispatchAndDefersOtherDispatches() {
+  void notificationOnlyTurnInheritsHistoryAndConsumesAllNotifications() {
     var store = new InMemoryHarnessStore();
     var baseline = seedBaseline(store);
     var source = path(store, baseline.threadId());
@@ -282,9 +282,9 @@ class TurnPlanTest {
                 null,
                 false);
 
-    assertEquals(List.of(first, sibling), plan.consumedCommands());
-    assertEquals(sibling.sequence(), plan.cutoffSequence());
-    assertTrue(plan.hasDeferredUserMessages());
+    assertEquals(List.of(first, sibling, later), plan.consumedCommands());
+    assertEquals(later.sequence(), plan.cutoffSequence());
+    assertFalse(plan.hasDeferredUserMessages());
     var start = (TurnStartPayload) plan.candidateEntries().getFirst().payload();
     assertEquals(original, start.identity());
   }

@@ -289,7 +289,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   }
 
   @Test
-  void waitingForChildMakesScheduledConversationBusy() {
+  void liveChildJobMakesScheduledConversationBusy() {
     harnessStore.transaction(
         tx -> {
           var parent = tx.threads().lock(thread).orElseThrow();

@@ -2107,19 +2107,15 @@ public abstract class HarnessStoreJoinContract {
 
   @Test
   void hasIncompleteOwnerChildJoinMatchesOnlyUnmatchedOwnerSettlementJoins() {
-    // 测试意图：owner 结算义务只识别直接 parent 下未冻结、未被 supersede 的 SETTLE_OWNER_TURN Join；
+    // 测试意图：owner 结算义务只识别直接 parent 下未冻结的 SETTLE_OWNER_TURN Join；
     // NOTIFY_PARENT、已匹配及其他父 Thread 的 Join 都不计入。
     UUID rootId = baseline.threadId();
     UUID notifyChildId = createChildThread(rootId, baseline.sessionId(), baseline.rootEntryId());
     UUID settleChildId = createChildThread(rootId, baseline.sessionId(), baseline.rootEntryId());
-    UUID supersededChildId =
-        createChildThread(rootId, baseline.sessionId(), baseline.rootEntryId());
     UUID nonExistentParentId = store.transaction(HarnessStore.Transaction::nextId);
 
     insertCommand(notifyChildId, 1L, TestIds.id(1));
     insertCommand(settleChildId, 1L, TestIds.id(2));
-    insertCommand(supersededChildId, 1L, TestIds.id(3));
-    insertCommand(supersededChildId, 2L, TestIds.id(4));
 
     store.transaction(
         tx -> {
@@ -2130,7 +2126,6 @@ public abstract class HarnessStoreJoinContract {
 
     UUID notifyJoinId = TestIds.id(811);
     UUID settleJoinId = TestIds.id(812);
-    UUID supersededJoinId = TestIds.id(813);
     inTransaction(
         store,
         tx -> {
