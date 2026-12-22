@@ -825,9 +825,11 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
                   .setStreamEpoch(turn.epoch())
                   .setCursor(1)
                   .setRuntimeEventJson(
-                      "{\"type\":\"session\",\"nativeSessionId\":\""
+                      "{\"type\":\"session\",\"streamEpoch\":\""
+                          + turn.epoch()
+                          + "\",\"seq\":1,\"nativeSessionId\":\""
                           + NATIVE_SESSION_ID
-                          + "\",\"capabilities\":{\"answer\":true,\"compact\":true,\"nativeAgent\":true,\"steer\":\"steer\"}}")
+                          + "\",\"capabilities\":{\"answer\":true,\"steer\":true,\"compact\":true,\"stopJob\":true}}")
                   .build(),
               AgentTurnEvent.newBuilder()
                   .setRunId(open.getRunId())
@@ -836,7 +838,9 @@ class LocalTurnPreparationPostgresIntegrationTest extends WebPostgresTestSupport
                   .setTerminal(
                       LocalTurnTerminal.newBuilder()
                           .setEventJson(
-                              "{\"type\":\"turn_ended\",\"outcome\":{\"kind\":\"completed\"}}"))
+                              "{\"type\":\"ended\",\"streamEpoch\":\""
+                                  + turn.epoch()
+                                  + "\",\"seq\":2,\"outcome\":{\"kind\":\"completed\"}}"))
                   .build(),
               AgentTurnEvent.newBuilder()
                   .setRunId(open.getRunId())

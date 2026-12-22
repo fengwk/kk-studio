@@ -81,7 +81,9 @@ class ToolProcessorRecoveryTest {
             "do the work",
             "alpha",
             null,
-            child.threadId());
+            child.threadId(),
+            "Review task",
+            "call-1");
     fixture.store.transaction(
         tx -> {
           ThreadState childThread = tx.threads().lock(child.threadId()).orElseThrow();
@@ -116,6 +118,8 @@ class ToolProcessorRecoveryTest {
                   ToolProcessorTestSupport.NOW,
                   ToolProcessorTestSupport.NOW,
                   JoinDelivery.SETTLE_TOOL_RESULT,
+                  null,
+                  "Agent task",
                   null);
           tx.joins().insert(join);
           if (matched) {

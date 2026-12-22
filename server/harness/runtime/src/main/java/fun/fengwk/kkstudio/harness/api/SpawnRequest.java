@@ -44,7 +44,9 @@ public record SpawnRequest(
     Budget budget,
     UUID ticketId,
     String requestHash,
-    SameSessionBranch sameSessionBranch) {
+    SameSessionBranch sameSessionBranch,
+    String title,
+    String toolCallId) {
 
   public SpawnRequest(
       UUID threadId,
@@ -60,7 +62,9 @@ public record SpawnRequest(
       JoinDelivery delivery,
       Budget budget,
       UUID ticketId,
-      String requestHash) {
+      String requestHash,
+      String title,
+      String toolCallId) {
     this(
         threadId,
         sessionId,
@@ -76,7 +80,9 @@ public record SpawnRequest(
         budget,
         ticketId,
         requestHash,
-        null);
+        null,
+        title,
+        toolCallId);
   }
 
   public SpawnRequest {

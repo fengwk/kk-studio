@@ -20,11 +20,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
+import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobKind;
+import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
@@ -1237,6 +1242,73 @@ public abstract class HarnessStoreCommandContract {
     assertFalse(
         store.<Boolean>transaction(
             tx -> tx.commands().hasAppliedNotificationAfter(TestIds.id(99), 0)));
+  }
+
+  @Test
+  void appliedCancellationDoesNotDemandInputOrConsumeEarlierQueuedInput() {
+    UUID notificationId = TestIds.id(801);
+    var payload =
+        new NotificationCommandPayload(
+            notificationId,
+            NotificationKind.JOB_RESULT,
+            baseline.threadId(),
+            AgentMessage.user("cancelled"),
+            new JobReceipt(
+                "cancelled-job",
+                JobKind.SUBAGENT,
+                JobStatus.CANCELLED,
+                "Review task",
+                "call-1",
+                "agent",
+                baseline.threadId(),
+                null,
+                "cancelled"),
+            null);
+    inTransaction(
+        store,
+        tx -> {
+          var thread = tx.threads().lock(baseline.threadId()).orElseThrow();
+          ThreadCommand cancellation =
+              new ThreadCommand(
+                  thread.id(),
+                  2,
+                  payload,
+                  TestIds.id(802),
+                  ThreadCommandPayloadJsonCodec.requestHash(payload),
+                  null,
+                  null,
+                  null,
+                  T0);
+          tx.commands().insert(List.of(command(thread.id(), 1, TestIds.id(803)), cancellation));
+          UUID entryId = tx.nextId();
+          tx.entries()
+              .insert(
+                  new Entry(
+                      entryId,
+                      baseline.sessionId(),
+                      baseline.rootEntryId(),
+                      new NotificationPayload(
+                          notificationId,
+                          payload.kind(),
+                          payload.sourceThreadId(),
+                          payload.message(),
+                          payload.job()),
+                      T1));
+          tx.commands().update(List.of(cancellation.markApplied(entryId)));
+          tx.threads()
+              .update(
+                  thread.reserveCommandSequencesAdvanceHeadAndInput(
+                      2, entryId, thread.inputThroughSequence(), T1));
+        });
+    assertFalse(
+        store.<Boolean>transaction(
+            tx -> tx.commands().hasAppliedNotificationAfter(baseline.threadId(), 0)));
+    assertEquals(
+        1, store.<Integer>transaction(tx -> tx.commands().listQueued(baseline.threadId()).size()));
+    assertEquals(
+        0L,
+        store.<Long>transaction(
+            tx -> tx.threads().find(baseline.threadId()).orElseThrow().inputThroughSequence()));
   }
 
   /** 断言命令更新被拒绝且异常信息包含给定片段。 */

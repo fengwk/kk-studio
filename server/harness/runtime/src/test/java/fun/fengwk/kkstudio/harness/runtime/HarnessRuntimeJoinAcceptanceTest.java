@@ -541,7 +541,17 @@ class HarnessRuntimeJoinAcceptanceTest {
     assertEquals(1, activeSubagentJoinCount());
 
     // 额度释放后，A 下的新子任务再次被接受。
-    Ticket a3 = Ticket.task(TestIds.id(2208), parentA, headA, HASH, "assistant", 3, 3, 5, 2);
+    Ticket a3 =
+        Ticket.task(
+            TestIds.id(2208),
+            parentA,
+            runtime.getThreadSnapshot(parentA).thread().headEntryId(),
+            HASH,
+            "assistant",
+            3,
+            3,
+            5,
+            2);
     AcceptedCommands childA3 =
         acceptAndJoin(runtime, child(2209, 2220, parentA), a3, AcceptancePreflight.IDENTITY);
     assertFalse(childA3.replayed());
@@ -929,7 +939,9 @@ class HarnessRuntimeJoinAcceptanceTest {
             JoinDelivery.RECEIPT_ONLY,
             SpawnRequest.Budget.unlimited(),
             TestIds.id(4003),
-            rootCommand.requestHash());
+            rootCommand.requestHash(),
+            "Agent execution",
+            null);
     AcceptedCommands root = runtime.spawn(rootRequest, AcceptancePreflight.IDENTITY);
     assertEquals(new ThreadConstraints(1_000, false), root.thread().constraints());
     assertEquals(ThreadKind.PLUGIN_TASK, root.thread().kind());
@@ -950,7 +962,9 @@ class HarnessRuntimeJoinAcceptanceTest {
             JoinDelivery.NOTIFY_PARENT,
             SpawnRequest.Budget.unlimited(),
             TestIds.id(4007),
-            childCommand.requestHash());
+            childCommand.requestHash(),
+            "Agent execution",
+            null);
     AcceptedCommands child = runtime.spawn(childRequest, AcceptancePreflight.IDENTITY);
     assertEquals(new ThreadConstraints(1_000, false), child.thread().constraints());
     assertEquals(ThreadKind.SUBAGENT, child.thread().kind());
@@ -974,7 +988,9 @@ class HarnessRuntimeJoinAcceptanceTest {
             JoinDelivery.NOTIFY_PARENT,
             SpawnRequest.Budget.unlimited(),
             TestIds.id(4009),
-            resumedCommand.requestHash());
+            resumedCommand.requestHash(),
+            "Agent execution",
+            null);
     AcceptedCommands resumed = runtime.spawn(resumedRequest, AcceptancePreflight.IDENTITY);
 
     assertEquals(ThreadKind.SUBAGENT, resumed.thread().kind());
@@ -1032,7 +1048,9 @@ class HarnessRuntimeJoinAcceptanceTest {
             JoinDelivery.RECEIPT_ONLY,
             SpawnRequest.Budget.unlimited(),
             ticket,
-            command.requestHash());
+            command.requestHash(),
+            "Agent execution",
+            null);
     DomainException error =
         assertThrows(
             DomainException.class, () -> runtime.spawn(request, AcceptancePreflight.IDENTITY));
@@ -1086,7 +1104,9 @@ class HarnessRuntimeJoinAcceptanceTest {
             JoinDelivery.RECEIPT_ONLY,
             SpawnRequest.Budget.unlimited(),
             ticketId,
-            commands.getFirst().requestHash());
+            commands.getFirst().requestHash(),
+            "Agent execution",
+            null);
 
     assertEquals(
         DomainErrorCode.VALIDATION,

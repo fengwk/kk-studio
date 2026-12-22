@@ -814,6 +814,8 @@ create table harness_thread_join (
     child_thread_id              uuid            not null,
     source_command_sequence      bigint          not null check (source_command_sequence > 0),
     agent_name                   varchar(256)    not null,
+    title                        varchar(200)    not null check (btrim(title) <> ''),
+    tool_call_id                 varchar(256),
     delivery                     varchar(32)     not null,
     superseded_by_invocation_id  uuid,
     max_turns                    integer,
@@ -872,6 +874,8 @@ comment on column harness_thread_join.parent_thread_id is '父 Thread UUID（可
 comment on column harness_thread_join.child_thread_id is '目标子 Thread UUID';
 comment on column harness_thread_join.source_command_sequence is '子 Thread 接受源 prompt 的 command sequence';
 comment on column harness_thread_join.agent_name is '本次执行的 Agent 名';
+comment on column harness_thread_join.title is '任务标题：规范化空白后非空，至多 200 字符';
+comment on column harness_thread_join.tool_call_id is '无外键：模型生成的外部工具调用 ID，非工具发起时为空';
 comment on column harness_thread_join.delivery is '结算后的交付方式：NOTIFY_PARENT 投递父通知；SETTLE_OWNER_TURN 冻结结果并唤醒父 Thread 的开放 Turn owner；SETTLE_TOOL_RESULT 冻结结果并结算父 Thread 中等待它的同步 task 调用；RECEIPT_ONLY 只冻结结果（无父 Thread）';
 comment on column harness_thread_join.superseded_by_invocation_id is '接管本未完成 join 的后续 invocation UUID；被取代的 join 保留源命令与身份，不再占配额或交付';
 comment on column harness_thread_join.max_turns is '软预算最大 turn 数（可空）';

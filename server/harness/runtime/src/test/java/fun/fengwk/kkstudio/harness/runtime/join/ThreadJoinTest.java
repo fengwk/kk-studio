@@ -44,6 +44,8 @@ class ThreadJoinTest {
         T0,
         T0,
         JoinDelivery.NOTIFY_PARENT,
+        null,
+        "Agent task",
         null);
   }
 
@@ -92,6 +94,8 @@ class ThreadJoinTest {
             T0,
             T1,
             JoinDelivery.RECEIPT_ONLY,
+            null,
+            "Agent task",
             null);
 
     assertEquals(invocationId, rootJoin.invocationId());
@@ -127,6 +131,8 @@ class ThreadJoinTest {
             T0,
             T2,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
 
     assertTrue(delivered.matched());
@@ -155,6 +161,8 @@ class ThreadJoinTest {
             T0,
             T0,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
     assertEquals("a", join1.agent());
 
@@ -175,6 +183,8 @@ class ThreadJoinTest {
             T0,
             T0,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
     assertEquals(maxLenAgent, join2.agent());
   }
@@ -199,6 +209,8 @@ class ThreadJoinTest {
                 T0,
                 T0,
                 JoinDelivery.NOTIFY_PARENT,
+                null,
+                "Agent task",
                 null));
 
     assertDoesNotThrow(
@@ -218,6 +230,8 @@ class ThreadJoinTest {
                 T0,
                 T1,
                 JoinDelivery.NOTIFY_PARENT,
+                null,
+                "Agent task",
                 null));
   }
 
@@ -242,6 +256,8 @@ class ThreadJoinTest {
                 T0,
                 T0,
                 JoinDelivery.NOTIFY_PARENT,
+                null,
+                "Agent task",
                 null));
 
     assertThrows(
@@ -262,26 +278,8 @@ class ThreadJoinTest {
                 T0,
                 T0,
                 JoinDelivery.NOTIFY_PARENT,
-                null));
-
-    assertThrows(
-        NullPointerException.class,
-        () ->
-            new ThreadJoin(
-                id(1),
-                VALID_HASH,
-                id(2),
-                id(3),
-                1L,
-                "agent",
-                10,
-                0L,
                 null,
-                null,
-                null,
-                null,
-                T0,
-                JoinDelivery.NOTIFY_PARENT,
+                "Agent task",
                 null));
 
     assertThrows(
@@ -299,9 +297,33 @@ class ThreadJoinTest {
                 null,
                 null,
                 null,
+                null,
+                T0,
+                JoinDelivery.NOTIFY_PARENT,
+                null,
+                "Agent task",
+                null));
+
+    assertThrows(
+        NullPointerException.class,
+        () ->
+            new ThreadJoin(
+                id(1),
+                VALID_HASH,
+                id(2),
+                id(3),
+                1L,
+                "agent",
+                10,
+                0L,
+                null,
+                null,
+                null,
                 T0,
                 null,
                 JoinDelivery.NOTIFY_PARENT,
+                null,
+                "Agent task",
                 null));
   }
 
@@ -326,6 +348,8 @@ class ThreadJoinTest {
                 T0,
                 T0,
                 JoinDelivery.NOTIFY_PARENT,
+                null,
+                "Agent task",
                 null));
 
     assertThrows(
@@ -346,6 +370,8 @@ class ThreadJoinTest {
                 T0,
                 T0,
                 JoinDelivery.NOTIFY_PARENT,
+                null,
+                "Agent task",
                 null));
 
     assertThrows(
@@ -366,6 +392,8 @@ class ThreadJoinTest {
                 T0,
                 T0,
                 JoinDelivery.NOTIFY_PARENT,
+                null,
+                "Agent task",
                 null));
 
     assertThrows(
@@ -386,6 +414,8 @@ class ThreadJoinTest {
                 T0,
                 T0,
                 JoinDelivery.NOTIFY_PARENT,
+                null,
+                "Agent task",
                 null));
   }
 
@@ -412,6 +442,8 @@ class ThreadJoinTest {
                     T0,
                     T0,
                     JoinDelivery.NOTIFY_PARENT,
+                    null,
+                    "Agent task",
                     null));
     assertEquals("join parent and child must differ", ex.getMessage());
   }
@@ -438,6 +470,8 @@ class ThreadJoinTest {
                 T0,
                 T0,
                 JoinDelivery.NOTIFY_PARENT,
+                null,
+                "Agent task",
                 null));
 
     // sourceCommandSequence = -1
@@ -459,6 +493,8 @@ class ThreadJoinTest {
                 T0,
                 T0,
                 JoinDelivery.NOTIFY_PARENT,
+                null,
+                "Agent task",
                 null));
 
     // reminderTurn = -1
@@ -480,6 +516,8 @@ class ThreadJoinTest {
                 T0,
                 T0,
                 JoinDelivery.NOTIFY_PARENT,
+                null,
+                "Agent task",
                 null));
   }
 
@@ -504,6 +542,8 @@ class ThreadJoinTest {
                 T0,
                 T0,
                 JoinDelivery.NOTIFY_PARENT,
+                null,
+                "Agent task",
                 null));
 
     assertThrows(
@@ -524,6 +564,8 @@ class ThreadJoinTest {
                 T0,
                 T0,
                 JoinDelivery.NOTIFY_PARENT,
+                null,
+                "Agent task",
                 null));
 
     assertThrows(
@@ -544,6 +586,8 @@ class ThreadJoinTest {
                 T0,
                 T0,
                 JoinDelivery.NOTIFY_PARENT,
+                null,
+                "Agent task",
                 null));
 
     assertThrows(
@@ -564,6 +608,8 @@ class ThreadJoinTest {
                 T0,
                 T0,
                 JoinDelivery.NOTIFY_PARENT,
+                null,
+                "Agent task",
                 null));
   }
 
@@ -588,6 +634,8 @@ class ThreadJoinTest {
                 T0,
                 T0,
                 JoinDelivery.NOTIFY_PARENT,
+                null,
+                "Agent task",
                 null));
 
     assertThrows(
@@ -608,6 +656,8 @@ class ThreadJoinTest {
                 T0,
                 T0,
                 JoinDelivery.NOTIFY_PARENT,
+                null,
+                "Agent task",
                 null));
   }
 
@@ -633,6 +683,8 @@ class ThreadJoinTest {
                 T0,
                 T0,
                 JoinDelivery.NOTIFY_PARENT,
+                null,
+                "Agent task",
                 null));
   }
 
@@ -658,6 +710,8 @@ class ThreadJoinTest {
                 T0,
                 T0,
                 JoinDelivery.RECEIPT_ONLY,
+                null,
+                "Agent task",
                 null));
 
     // deliveryCommandSequence 非空但尚未匹配（terminalEntryId 为空）
@@ -679,6 +733,8 @@ class ThreadJoinTest {
                 T0,
                 T0,
                 JoinDelivery.NOTIFY_PARENT,
+                null,
+                "Agent task",
                 null));
 
     // deliveryCommandSequence 为 0
@@ -700,6 +756,8 @@ class ThreadJoinTest {
                 T0,
                 T0,
                 JoinDelivery.NOTIFY_PARENT,
+                null,
+                "Agent task",
                 null));
 
     // deliveryCommandSequence 为 -1
@@ -721,6 +779,8 @@ class ThreadJoinTest {
                 T0,
                 T0,
                 JoinDelivery.NOTIFY_PARENT,
+                null,
+                "Agent task",
                 null));
   }
 
@@ -844,6 +904,8 @@ class ThreadJoinTest {
             delivered.createdAt(),
             T3.plusSeconds(1),
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
     assertDoesNotThrow(() -> ThreadJoin.validateTransition(delivered, deliveredAdvanceTime));
 
@@ -864,6 +926,8 @@ class ThreadJoinTest {
             initial.createdAt(),
             T2,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
     assertDoesNotThrow(() -> ThreadJoin.validateTransition(initial, initialAdvanceTime));
 
@@ -884,6 +948,8 @@ class ThreadJoinTest {
             T0,
             T0,
             JoinDelivery.RECEIPT_ONLY,
+            null,
+            "Agent task",
             null);
     ThreadJoin rootReminded = rootInitial.remind(1L, T1);
     assertDoesNotThrow(() -> ThreadJoin.validateTransition(rootInitial, rootReminded));
@@ -922,6 +988,8 @@ class ThreadJoinTest {
             old.createdAt(),
             T1,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
     assertThrows(
         IllegalArgumentException.class, () -> ThreadJoin.validateTransition(old, mutateInvocation));
@@ -943,6 +1011,8 @@ class ThreadJoinTest {
             old.createdAt(),
             T1,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
     assertThrows(
         IllegalArgumentException.class, () -> ThreadJoin.validateTransition(old, mutateHash));
@@ -964,6 +1034,8 @@ class ThreadJoinTest {
             old.createdAt(),
             T1,
             JoinDelivery.RECEIPT_ONLY,
+            null,
+            "Agent task",
             null);
     assertThrows(
         IllegalArgumentException.class,
@@ -986,6 +1058,8 @@ class ThreadJoinTest {
             T0,
             T0,
             JoinDelivery.RECEIPT_ONLY,
+            null,
+            "Agent task",
             null);
     ThreadJoin mutateParentFromNull =
         new ThreadJoin(
@@ -1003,6 +1077,8 @@ class ThreadJoinTest {
             rootOld.createdAt(),
             T1,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
     assertThrows(
         IllegalArgumentException.class,
@@ -1025,6 +1101,8 @@ class ThreadJoinTest {
             old.createdAt(),
             T1,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
     assertThrows(
         IllegalArgumentException.class, () -> ThreadJoin.validateTransition(old, mutateParentDiff));
@@ -1046,6 +1124,8 @@ class ThreadJoinTest {
             old.createdAt(),
             T1,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
     assertThrows(
         IllegalArgumentException.class, () -> ThreadJoin.validateTransition(old, mutateChild));
@@ -1067,6 +1147,8 @@ class ThreadJoinTest {
             old.createdAt(),
             T1,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
     assertThrows(
         IllegalArgumentException.class, () -> ThreadJoin.validateTransition(old, mutateSeq));
@@ -1088,6 +1170,8 @@ class ThreadJoinTest {
             old.createdAt(),
             T1,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
     assertThrows(
         IllegalArgumentException.class, () -> ThreadJoin.validateTransition(old, mutateAgent));
@@ -1109,6 +1193,8 @@ class ThreadJoinTest {
             old.createdAt(),
             T1,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
     assertThrows(
         IllegalArgumentException.class,
@@ -1131,6 +1217,8 @@ class ThreadJoinTest {
             rootOld.createdAt(),
             T1,
             JoinDelivery.RECEIPT_ONLY,
+            null,
+            "Agent task",
             null);
     assertThrows(
         IllegalArgumentException.class,
@@ -1153,6 +1241,8 @@ class ThreadJoinTest {
             old.createdAt(),
             T1,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
     assertThrows(
         IllegalArgumentException.class,
@@ -1175,6 +1265,8 @@ class ThreadJoinTest {
             T1,
             T1,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
     assertThrows(
         IllegalArgumentException.class, () -> ThreadJoin.validateTransition(old, mutateCreatedAt));
@@ -1200,6 +1292,8 @@ class ThreadJoinTest {
             T0,
             T2,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
 
     // updatedAt 回退（T1 早于 oldAdvancedTime 的 updatedAt T2）
@@ -1219,6 +1313,8 @@ class ThreadJoinTest {
             T0,
             T1,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
 
     // reminderTurn 倒退（从 5 变 4）
@@ -1239,6 +1335,8 @@ class ThreadJoinTest {
             old.createdAt(),
             T2,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
     assertThrows(
         IllegalArgumentException.class,
@@ -1271,6 +1369,8 @@ class ThreadJoinTest {
             matched.createdAt(),
             T2,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
     assertEquals(
         "join durable identity or receipt cannot change",
@@ -1296,6 +1396,8 @@ class ThreadJoinTest {
             matched.createdAt(),
             T2,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
     assertEquals(
         "join durable identity or receipt cannot change",
@@ -1321,6 +1423,8 @@ class ThreadJoinTest {
             matched.createdAt(),
             T2,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
     assertEquals(
         "join durable identity or receipt cannot change",
@@ -1347,6 +1451,8 @@ class ThreadJoinTest {
             delivered.createdAt(),
             T3,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
     assertEquals(
         "join durable identity or receipt cannot change",
@@ -1372,6 +1478,8 @@ class ThreadJoinTest {
             delivered.createdAt(),
             T3,
             JoinDelivery.NOTIFY_PARENT,
+            null,
+            "Agent task",
             null);
     assertEquals(
         "join durable identity or receipt cannot change",
@@ -1444,7 +1552,9 @@ class ThreadJoinTest {
                 T0,
                 T1,
                 JoinDelivery.NOTIFY_PARENT,
-                id(1)));
+                id(1),
+                "Agent task",
+                null));
   }
 
   @Test
@@ -1468,6 +1578,8 @@ class ThreadJoinTest {
                 T0,
                 T0,
                 null,
+                null,
+                "Agent task",
                 null));
 
     ThreadJoin old = initialJoin(id(1), id(2), id(3));
@@ -1487,6 +1599,8 @@ class ThreadJoinTest {
             old.createdAt(),
             T1,
             JoinDelivery.SETTLE_OWNER_TURN,
+            null,
+            "Agent task",
             null);
     assertThrows(
         IllegalArgumentException.class, () -> ThreadJoin.validateTransition(old, changedDelivery));
@@ -1508,7 +1622,9 @@ class ThreadJoinTest {
             once.createdAt(),
             T2,
             JoinDelivery.NOTIFY_PARENT,
-            id(10));
+            id(10),
+            "Agent task",
+            null);
     assertThrows(
         IllegalArgumentException.class,
         () -> ThreadJoin.validateTransition(once, changedSuperseded));
@@ -1544,6 +1660,8 @@ class ThreadJoinTest {
         T0,
         T0,
         delivery,
+        null,
+        "Agent task",
         null);
   }
 }

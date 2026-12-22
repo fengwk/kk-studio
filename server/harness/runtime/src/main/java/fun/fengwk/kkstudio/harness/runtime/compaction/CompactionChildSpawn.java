@@ -76,7 +76,9 @@ public final class CompactionChildSpawn {
             SpawnRequest.Budget.unlimited(),
             ticketId,
             requestHash,
-            new SpawnRequest.SameSessionBranch(preparation.cutEntryId())),
+            new SpawnRequest.SameSessionBranch(preparation.cutEntryId()),
+            "Compact conversation",
+            null),
         driverRegistry,
         preparation.trigger());
 

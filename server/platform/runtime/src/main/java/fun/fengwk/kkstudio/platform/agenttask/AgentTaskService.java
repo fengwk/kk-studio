@@ -61,7 +61,9 @@ public class AgentTaskService {
                     : JoinDelivery.RECEIPT_ONLY,
                 request.budget(),
                 request.ticketId(),
-                request.requestHash()),
+                request.requestHash(),
+                request.title(),
+                request.toolCallId()),
             request.preflight());
     return new AgentTaskHandle(accepted.thread().id(), request.ticketId(), accepted);
   }

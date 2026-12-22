@@ -144,7 +144,8 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
   @Test
   void waitingChildStatusAndToolWorkRowsSurviveStoreRecreation() {
     PostgresqlThreadProcessorTestSupport.AdmittedRoot turn = seedAdmittedRoot();
-    String argumentsJson = "{\"subagent_type\":\"alpha\",\"prompt\":\"work\"}";
+    String argumentsJson =
+        "{\"title\":\"Review task\",\"subagent_type\":\"alpha\",\"prompt\":\"work\"}";
     ToolDescriptor descriptor =
         new ToolDescriptor(
             "task",
@@ -787,7 +788,8 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
   private AcceptedTask acceptWaitingTask() {
     PostgresqlThreadProcessorTestSupport.AdmittedRoot turn = seedAdmittedRoot();
     String prompt = "work";
-    String argumentsJson = "{\"subagent_type\":\"alpha\",\"prompt\":\"work\"}";
+    String argumentsJson =
+        "{\"title\":\"Review task\",\"subagent_type\":\"alpha\",\"prompt\":\"work\"}";
     ToolBinding binding = taskBinding();
     ToolCall call = new ToolCall("call-task", "task", argumentsJson);
     UUID toolId = UUID.randomUUID();
@@ -847,7 +849,8 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
             });
 
     SubagentTaskRequest request =
-        new SubagentTaskRequest(toolId, turn.threadId(), prompt, "alpha", null, null);
+        new SubagentTaskRequest(
+            toolId, turn.threadId(), prompt, "alpha", null, null, "Review task", "call-1");
     UUID childSessionId = UUID.randomUUID();
     UUID childThreadId = request.childThreadId();
     SpawnTestSupport.Child source =

@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.api.join;
 
 import fun.fengwk.kkstudio.common.hash.Sha256;
+import fun.fengwk.kkstudio.harness.api.job.JobTitles;
 
 import java.time.Instant;
 import java.util.Objects;
@@ -32,9 +33,15 @@ public record ThreadJoin(
     Instant createdAt,
     Instant updatedAt,
     JoinDelivery delivery,
-    UUID supersededByInvocationId) {
+    UUID supersededByInvocationId,
+    String title,
+    String toolCallId) {
 
   public ThreadJoin {
+    title = JobTitles.normalize(title);
+    if (toolCallId != null && (toolCallId.isBlank() || toolCallId.length() > 256)) {
+      throw new IllegalArgumentException("toolCallId must contain 1 to 256 characters");
+    }
     Objects.requireNonNull(invocationId, "invocationId");
     Objects.requireNonNull(childThreadId, "childThreadId");
     Objects.requireNonNull(createdAt, "createdAt");
@@ -100,7 +107,9 @@ public record ThreadJoin(
         createdAt,
         now,
         delivery,
-        null);
+        null,
+        title,
+        toolCallId);
   }
 
   public ThreadJoin delivered(long sequence, Instant now) {
@@ -122,7 +131,9 @@ public record ThreadJoin(
         createdAt,
         now,
         delivery,
-        supersededByInvocationId);
+        supersededByInvocationId,
+        title,
+        toolCallId);
   }
 
   public ThreadJoin remind(long turn, Instant now) {
@@ -144,7 +155,9 @@ public record ThreadJoin(
         createdAt,
         now,
         delivery,
-        supersededByInvocationId);
+        supersededByInvocationId,
+        title,
+        toolCallId);
   }
 
   /**
@@ -177,7 +190,9 @@ public record ThreadJoin(
         createdAt,
         now,
         delivery,
-        successorInvocationId);
+        successorInvocationId,
+        title,
+        toolCallId);
   }
 
   public static void validateTransition(ThreadJoin old, ThreadJoin next) {
@@ -189,6 +204,8 @@ public record ThreadJoin(
         || !old.childThreadId.equals(next.childThreadId)
         || old.sourceCommandSequence != next.sourceCommandSequence
         || !old.agent.equals(next.agent)
+        || !old.title.equals(next.title)
+        || !Objects.equals(old.toolCallId, next.toolCallId)
         || !Objects.equals(old.maxTurns, next.maxTurns)
         || !old.createdAt.equals(next.createdAt)
         || next.reminderTurn < old.reminderTurn

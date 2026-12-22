@@ -35,6 +35,13 @@ final class SpawnTickets {
     UUID childId = ticket.threadId();
     UUID parentId = ticket.parentThreadId();
     requireNoOwnerSettlement(tx, childId);
+    if (ticket.delivery() == JoinDelivery.NOTIFY_PARENT
+        && ticket.toolCallId() != null
+        && tx.joins().loadIncomplete(childId).stream()
+            .anyMatch(join -> Objects.equals(parentId, join.parentThreadId()))) {
+      throw new IllegalArgumentException(
+          "This subagent task is still running; results will be delivered automatically.");
+    }
     if (parentId != null) {
       ThreadState parent =
           tx.threads()
@@ -131,6 +138,8 @@ final class SpawnTickets {
           || !Objects.equals(existing.parentThreadId(), ticket.parentThreadId())
           || !existing.requestHash().equals(ticket.requestHash())
           || !existing.agent().equals(ticket.agent())
+          || !existing.title().equals(ticket.title())
+          || !Objects.equals(existing.toolCallId(), ticket.toolCallId())
           || !Objects.equals(existing.maxTurns(), ticket.budget().maxTurns())
           || existing.delivery() != ticket.delivery()
           || accepted.acceptedCommands().stream()
@@ -161,7 +170,9 @@ final class SpawnTickets {
                 now,
                 now,
                 ticket.delivery(),
-                null));
+                null,
+                ticket.title(),
+                ticket.toolCallId()));
     // 新票据落库后才 supersede 既有未完成票据，保证 superseded_by FK 指向已存在的新行；
     // 旧票据只记录接管身份并保留其 invocation identity 与排队源命令，随后不再占用配额、不再产生重复交付。
     boolean replaced = false;

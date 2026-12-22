@@ -43,7 +43,7 @@ block-beta
 | `find` / `grep` | 宿主机路径（绝对或相对；`find` 限目录，`grep` 支持目录或文件） | Daemon Go 原生实现（不依赖宿主机 `rg`），遵循 `.gitignore` |
 | `shell` | 默认执行冻结的 `cwd`，可用绝对或相对 `workdir` 覆盖 | 非交互登录 Shell（`bash -lc`），默认 **120 秒**超时，自动注入 `kk-cli` IPC |
 | `lsp_goto_definition` / `lsp_workspace_symbols` / `lsp_java_decompile` | 宿主机路径（绝对或相对，自动探测项目根） | Daemon 共享 LSP 池，默认 **180 秒**超时，闲置 **5 分钟**自动回收 |
-| `task` | 无需路径，继承当前 Environment 与独立子历史 | 非阻塞持久 Join 委派（`WAITING_CHILD`），对模型保持同步返回语义 |
+| `task` | 无需路径，继承当前 Environment 与独立子历史 | 登记持久 Join 后立即返回；结果自动投递给父执行 |
 | `ask_user` | 无需环境（可选配） | 派发前拦截进入 `WAITING_INPUT` 并冻结问卷，等待用户作答或拒答 |
 | `compact` | 无需环境（仅内部，不开放选配） | 工具批结束后排队触发上下文压缩 |
 
@@ -83,10 +83,13 @@ block-beta
 - **共享池复用**：按 `(项目根, server ID, 配置指纹)` 复用并去重并发初始化，查询前按需同步已打开与目标文件。
 - **超时与回收**：单次调用超时 **180 秒**，闲置 **5 分钟**按 `shutdown 1s → exit → 强制终止` 回收。
 
-## 子代理同步委派（`task`）
+## 子代理后台委派（`task`）
 
-- **同步接口、非阻塞等待**：模型调用 `task(subagent_type, prompt, max_turns?, thread_id?)` 表面像同步函数调用，底层则先持久化子线程与 Join 契约，随后把父工具置为 `WAITING_CHILD` 并**立刻释放 Worker 与租约**；待子任务彻底结算，系统自动唤醒父工具并把结果报告作为 `tool_result` 返回给父模型。
-- **续接、防重与取消传播**：传入 `thread_id` 可在原历史续接（校验不可变父子关系，支持换 Agent）。同一父子对至多一个未完成 Join，忙时新续接原子替代旧等待。`max_turns` 为阶段汇报软预算，到达后注入 `TASK_BUDGET` 提醒。只有子线程所有输入已应用、本地流程结束、无未完成子 Join、无待办输入且无未确认退出时 Join 才冻结。父线程停止自动向所有后代传播并将等待中的 `task` 标为 `CANCELLED`。
+- **立即返回**：`task(title, subagent_type, prompt, max_turns?, thread_id?)` 登记子线程和 `NOTIFY_PARENT` Join 后，以普通成功工具结果返回。`title` 必填，规范化空白后为 1～200 字符；Join 同时记录模型工具调用 ID。Job ID 是该工具调用的持久 UUID。
+- **结果交付**：工具文本告知 Job ID、`thread_id`、结果自动送达且不要轮询。详情为 `kind=job.started`，携带 `jobId`、`jobKind=SUBAGENT`、`title`、`agent`、`threadId`。子线程及其后台任务全部收敛后，Join 冻结且只产生一条回执；完成和失败唤醒父执行，沿用其冻结身份，同一输入边界的回执合并处理。
+- **续接与防重**：传入 `thread_id` 沿用已完成子线程的历史，创建新 Job，不允许换 Agent。运行中的子任务明确拒绝续接，结果仍会自动送达。同一工具调用重试或节点切换后回放同一个 Job，不重复创建子线程。
+- **预算与停止**：`max_turns` 为阶段汇报软预算。父执行停止会停止全部后代。取消回执与其他回执一样排队，但不构成模型输入需求。进行中的模型请求和工具批次保持 head 不变；到步骤边界，有正常输入时一起收取，否则只把取消回执写在步骤之间，不开启模型步骤。没有其他任务或输入时，父执行收敛为 `IDLE`；中间层通过无模型结算把自身已完成的结果交给上级。
+- **非 task 标题**：插件 Prompt 任务及经该入口提交的画布或定时委派使用 `Run plugin prompt`；压缩子执行使用 `Compact conversation`。这些内部任务没有发起它的模型工具调用 ID。
 
 ## 失败三段式与超时恢复边界
 

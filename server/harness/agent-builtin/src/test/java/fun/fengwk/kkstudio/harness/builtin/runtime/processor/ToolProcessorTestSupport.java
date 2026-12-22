@@ -472,7 +472,7 @@ public final class ToolProcessorTestSupport {
 
   static Fixture taskFixture(UUID childThreadId) {
     String argumentsJson =
-        "{\"subagent_type\":\"alpha\",\"prompt\":\"do the work\",\"thread_id\":\""
+        "{\"title\":\"Review task\",\"subagent_type\":\"alpha\",\"prompt\":\"do the work\",\"thread_id\":\""
             + childThreadId
             + "\"}";
     ToolDescriptor descriptor =
@@ -483,10 +483,11 @@ public final class ToolProcessorTestSupport {
             new InputSchema(
                 "task arguments",
                 Map.of(
+                    "title", new StringSchema("task title"),
                     "subagent_type", new StringSchema("subagent type"),
                     "prompt", new StringSchema("task prompt"),
                     "thread_id", new StringSchema("existing child thread")),
-                Set.of("subagent_type", "prompt"),
+                Set.of("title", "subagent_type", "prompt"),
                 false),
             ToolSideEffect.NON_IDEMPOTENT,
             Duration.ZERO);

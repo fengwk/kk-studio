@@ -75,8 +75,8 @@ public final class ThreadJoinCompletion {
                   case ERROR -> JobStatus.FAILED;
                   case CANCELLED -> JobStatus.CANCELLED;
                 },
-                receipt.agent(),
-                null,
+                matched.title(),
+                matched.toolCallId(),
                 receipt.agent(),
                 receipt.childThreadId(),
                 bounded(receipt.report() != null ? receipt.report() : receipt.partialResult()),

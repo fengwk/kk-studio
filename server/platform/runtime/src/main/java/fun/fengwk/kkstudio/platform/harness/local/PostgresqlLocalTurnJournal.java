@@ -650,7 +650,16 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
         new RealtimeEvent.ModelCheckpoint(
             work.thread.id(), work.turn.id(), 1, sequence, work.tx.now()));
     work.data.put("outputSequence", sequence);
-    store.afterCommit(() -> realtime.appendAll(List.copyOf(events)));
+    var runId = work.turn.id();
+    // 实时推送只加速显示，失败不影响已提交的事件与 ACK。
+    store.afterCommit(
+        () -> {
+          try {
+            realtime.appendAll(List.copyOf(events));
+          } catch (RuntimeException failure) {
+            log.warn("Failed to publish Local turn output for {}", runId, failure);
+          }
+        });
   }
 
   @Override

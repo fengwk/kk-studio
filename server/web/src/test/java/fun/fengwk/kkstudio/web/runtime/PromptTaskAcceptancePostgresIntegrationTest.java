@@ -813,7 +813,9 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
         JoinDelivery.RECEIPT_ONLY,
         new SpawnRequest.Budget(null, 1, 1, Integer.MAX_VALUE),
         PluginPromptTaskService.invocationId(taskId),
-        command.requestHash());
+        command.requestHash(),
+        "Run plugin prompt",
+        null);
   }
 
   private UUID readSessionId(UUID taskId) {

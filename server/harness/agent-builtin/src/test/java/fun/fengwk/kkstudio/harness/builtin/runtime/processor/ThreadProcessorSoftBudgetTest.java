@@ -127,6 +127,8 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
                       NOW,
                       NOW,
                       JoinDelivery.NOTIFY_PARENT,
+                      null,
+                      "Agent task",
                       null));
           return null;
         });
@@ -278,6 +280,8 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
                       NOW,
                       NOW,
                       JoinDelivery.NOTIFY_PARENT,
+                      null,
+                      "Agent task",
                       null));
           return null;
         });
@@ -344,6 +348,8 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
                       NOW,
                       NOW,
                       JoinDelivery.NOTIFY_PARENT,
+                      null,
+                      "Agent task",
                       null));
           return null;
         });
@@ -428,6 +434,8 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
                       NOW,
                       NOW,
                       JoinDelivery.NOTIFY_PARENT,
+                      null,
+                      "Agent task",
                       null));
           return null;
         });
@@ -548,6 +556,8 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
                       NOW,
                       NOW,
                       JoinDelivery.NOTIFY_PARENT,
+                      null,
+                      "Agent task",
                       null));
           return null;
         });
@@ -752,6 +762,8 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
             NOW,
             NOW,
             JoinDelivery.RECEIPT_ONLY,
+            null,
+            "Agent task",
             null);
 
     fixture.store.transaction(
@@ -802,6 +814,8 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
                       NOW,
                       NOW,
                       JoinDelivery.NOTIFY_PARENT,
+                      null,
+                      "Agent task",
                       null));
           return null;
         });
@@ -1049,6 +1063,8 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
                       NOW,
                       NOW,
                       JoinDelivery.NOTIFY_PARENT,
+                      null,
+                      "Agent task",
                       null));
           return null;
         });

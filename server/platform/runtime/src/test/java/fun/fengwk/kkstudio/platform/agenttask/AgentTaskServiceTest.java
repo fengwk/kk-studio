@@ -183,7 +183,9 @@ class AgentTaskServiceTest {
         false,
         parentId != null,
         new SpawnRequest.Budget(5, 3, 2, 10),
-        HASH);
+        HASH,
+        "Agent execution",
+        null);
   }
 
   private static AcceptedCommands accepted(UUID threadId) {
