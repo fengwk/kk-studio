@@ -921,6 +921,11 @@ public abstract class HarnessStoreJoinContract {
           tx.joins().insert(joinOtherChild);
         });
 
+    assertEquals(
+        List.of(join2, joinOtherChild, join1, join3, join4),
+        store.transaction(tx -> tx.joins().loadIncompleteChildren(baseline.threadId())));
+    assertTrue(store.transaction(tx -> tx.joins().loadIncompleteChildren(childId1)).isEmpty());
+
     // joinOtherChild 属于不同 child，不参与 childId1 的 incomplete 集合
     assertEquals(
         List.of(join2, join1, join3, join4),
@@ -938,6 +943,9 @@ public abstract class HarnessStoreJoinContract {
 
     assertEquals(
         List.of(join2, join3, join4), store.transaction(tx -> tx.joins().loadIncomplete(childId1)));
+    assertEquals(
+        List.of(join2, joinOtherChild, join3, join4),
+        store.transaction(tx -> tx.joins().loadIncompleteChildren(baseline.threadId())));
   }
 
   @Test
