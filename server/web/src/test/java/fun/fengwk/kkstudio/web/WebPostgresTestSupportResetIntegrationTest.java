@@ -36,8 +36,8 @@ import java.util.List;
  * 共享 Schema 重建与后台数据库生命周期协调的契约测试。
  *
  * <p>通知总线的调用由委托包装器记录，监听线程仍由原始总线实例管理，确保真实 resync barrier 可以完成。凭据刷新和存储维护使用 {@link MockitoSpyBean}。
- * 测试确认自动 {@code @BeforeEach} 后全部处于运行状态，再手动执行基座的 reset：验证所有 stop 排在 start 前、只有重置前运行的 bean 恢复运行，以及重建后的
- * Schema 包含 fixture seed。另固定「类结束关闭 Context」的基座约定。
+ * 测试确认自动 {@code @BeforeEach} 后全部处于运行状态，再手动执行基座的 reset：验证所有 stop 排在 start 前、只有重置前运行的 bean
+ * 恢复运行，以及重建后的 Schema 包含 fixture seed。另固定「类结束关闭 Context」的基座约定。
  */
 @Import(WebPostgresTestSupportResetIntegrationTest.BusRecordingConfiguration.class)
 class WebPostgresTestSupportResetIntegrationTest extends WebPostgresTestSupport {
