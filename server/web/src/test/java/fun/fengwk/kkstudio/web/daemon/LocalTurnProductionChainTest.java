@@ -526,7 +526,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       assertNull(overrideQuestion.path("answerRequestId").asString(null));
       Files.createFile(overrideCwd.resolve("fixture-reject-next-native-answer"));
       AnswerSubmission rejectedAnswer = answerSubmission(overrideQuestion);
-      String answerRoute = compactThread + "/local-turns/" + overrideTurn + "/question";
+      String answerRoute = compactThread + "/local-turns/" + localRunId(overrideTurn) + "/question";
       JsonNode rejectedAdmission = request(answerRoute, answerRequest(rejectedAnswer), null, 200);
       assertEquals("PENDING", rejectedAdmission.required("status").asString());
       JsonNode rejectionReceipt =
@@ -1788,7 +1788,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     var submission = answerSubmission(question);
     JsonNode admitted =
         request(
-            thread + "/local-turns/" + turn + "/question",
+            thread + "/local-turns/" + localRunId(turn) + "/question",
             answerRequest(submission),
             null,
             200,
@@ -1813,7 +1813,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
 
   private void assertSuccessfulAnswerReplay(String thread, String turn, AnswerSubmission accepted)
       throws Exception {
-    String route = thread + "/local-turns/" + turn + "/question";
+    String route = thread + "/local-turns/" + localRunId(turn) + "/question";
     // Replay reads the terminal outcome instead of redelivering through the worker.
     JsonNode receipt = request(route, answerRequest(accepted), null, 200);
     assertEquals(accepted.requestId(), receipt.required("requestId").asString());

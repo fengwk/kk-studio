@@ -14,7 +14,7 @@ import java.time.Instant;
  *   <li>{@code INPUT}：等待人工输入的 {@code WAITING_INPUT} ToolInvocation；{@code toolInvocationId}
  *       是原始调用主键， 可经 {@code POST
  *       /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/input} 提交问卷；
- *   <li>{@code LOCAL_QUESTION}：原 Actor 待回答的 Local 原生问题，使用原 turnId 和 questionId 提交；
+ *   <li>{@code LOCAL_QUESTION}：原 Actor 待回答的 Local 原生问题，使用 runId 和 questionId 提交；
  *   <li>{@code APPROVAL}：等待审批的 {@code WAITING_APPROVAL} ToolInvocation；{@code toolInvocationId}
  *       是原始调用主键，携带 durable {@code approval}；
  *   <li>{@code ENVIRONMENT_WAIT}：按 {@code (真实执行根, 所需环境)} 聚合的一组待领取 TOOL 调用的只读投影。它没有可操作的调用
