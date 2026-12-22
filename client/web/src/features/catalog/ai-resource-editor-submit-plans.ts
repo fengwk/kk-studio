@@ -67,7 +67,7 @@ export function buildResourceSubmitPlan(
     return {
       kind: 'agent',
       mode: 'edit',
-      name: modal.id,
+      id: modal.id,
       data: {
         ...toEditableAgentUpdate(drafts.agentDraft),
         expectedVersion: modal.expectedVersion,

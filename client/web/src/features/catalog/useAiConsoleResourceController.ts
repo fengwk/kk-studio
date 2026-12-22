@@ -93,7 +93,7 @@ export function useAiConsoleResourceController(
       return
     }
     if (plan.mode === 'edit') {
-      mutations.updateAgent(plan.name, plan.data)
+      mutations.updateAgent(plan.id, plan.data)
     } else {
       mutations.createAgent(plan.data)
     }
