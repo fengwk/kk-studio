@@ -210,7 +210,9 @@ public final class LocalAgentDriver implements AgentDriver {
               placement.cwd(),
               previous.nativeSessionId(),
               "",
-              appendSystemPrompt,
+              LocalRuntimeIds.NO_SKILLS.contains(settings.runtime())
+                  ? ""
+                  : mergePrompt(reminder(identity), appendSystemPrompt),
               List.of(),
               true);
       return new Accepted(thread.sessionId(), placement.environmentId(), plan, null);
