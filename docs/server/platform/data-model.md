@@ -639,7 +639,6 @@ block-beta
 | `config_hash` | `char(64)` | `NOT NULL` | 复用指纹：Agent 配置、运行时版本与追加技能清单摘要 |
 | `last_head_entry_id` | `uuid` | `NOT NULL` | 上一轮结束时的历史头节点 ID |
 | `native_session_id` | `text` | `NOT NULL` | 无外键：原生运行时或路由身份不存储于数据库；宿主机原生 CLI 会话 ID（仅作复用指纹，不授权限） |
-| `last_context_hash` | `char(64)` | `NOT NULL` | 复用指纹：最近上下文哈希 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近更新时间 |
 

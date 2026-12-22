@@ -333,7 +333,7 @@ public final class LocalAgentDriver implements AgentDriver {
                 .add(agent.version())
                 .add(execution.settingsJson())
                 .add(runtimeVersion(identity))
-                .add(Sha256.hex(appendSystemPrompt))
+                .add(Sha256.hex(mergePrompt(reminder(identity), appendSystemPrompt)))
                 .toString());
     return new Binding(
         thread.id(),
@@ -345,8 +345,7 @@ public final class LocalAgentDriver implements AgentDriver {
         settings(execution.settingsJson()).runtime(),
         fingerprint,
         head,
-        nativeId,
-        Sha256.hex(reminder(identity)));
+        nativeId);
   }
 
   private static String mergePrompt(String platform, String skills) {

@@ -62,3 +62,5 @@ Local 协议封闭定义了 5 条控制指令（`Attach`、`Start`、`Abort`、`
 ---
 
 上级：[Harness](README.md) · [Server](../README.md) · [系统设计](../../system-design.md)
+
+平台说明与技能清单合并后的内容哈希参与原生会话配置指纹。新建原生会话时在 TURN_START 前写 baseline SYSTEM（platform 与非空的 4-skills），复用和压缩运行不写；用户消息保留原文。支持追加系统提示词的运行时通过 appendSystemPrompt 接收平台段落，其余运行时通过带 system-reminder 标签的 freshSessionPrefix 接收；历史交接追加在该前缀之后。

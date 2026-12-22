@@ -145,12 +145,11 @@ class LocalNativeBindingTest {
   }
 
   @Test
-  void reminderChangeDoesNotPreventNativeSessionReuse() {
+  void platformChangePreventsNativeSessionReuse() {
     Binding previous = binding("append prompt", "reminder");
     Binding next = binding("append prompt", "changed reminder");
 
-    assertTrue(LocalAgentDriver.matches(previous, next));
-    assertFalse(previous.contextHash().equals(next.contextHash()));
+    assertFalse(LocalAgentDriver.matches(previous, next));
   }
 
   @Test
@@ -250,18 +249,16 @@ class LocalNativeBindingTest {
   }
 
   @Test
-  void sessionReuseRequiresEveryBindingDimensionButIgnoresContextHash() {
-    Binding previous = binding(-1, "context-a");
+  void sessionReuseRequiresEveryBindingDimension() {
+    Binding previous = binding(-1);
 
-    assertTrue(LocalAgentDriver.matches(previous, binding(-1, "context-a")));
-    // Context changes require reinjection, not a new native session.
-    assertTrue(LocalAgentDriver.matches(previous, binding(-1, "context-b")));
+    assertTrue(LocalAgentDriver.matches(previous, binding(-1)));
     for (int dimension = 0; dimension < 9; dimension++) {
-      assertFalse(LocalAgentDriver.matches(previous, binding(dimension, "context-a")));
+      assertFalse(LocalAgentDriver.matches(previous, binding(dimension)));
     }
   }
 
-  private static Binding binding(int changedDimension, String contextHash) {
+  private static Binding binding(int changedDimension) {
     return new Binding(
         id(changedDimension == 0 ? 2 : 1),
         id(changedDimension == 8 ? 11 : 10),
@@ -272,8 +269,7 @@ class LocalNativeBindingTest {
         changedDimension == 5 ? "other-runtime" : "runtime",
         changedDimension == 6 ? "other-fingerprint" : "fingerprint",
         id(changedDimension == 7 ? 2 : 1),
-        "native-session",
-        contextHash);
+        "native-session");
   }
 
   private static UUID id(long value) {

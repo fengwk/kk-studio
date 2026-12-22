@@ -1678,7 +1678,6 @@ create table local_thread_binding (
     config_hash         char(64)        not null check (config_hash ~ '^[0-9a-f]{64}$'),
     last_head_entry_id  uuid            not null,
     native_session_id   text            not null check (btrim(native_session_id) <> ''),
-    last_context_hash   char(64)        not null check (last_context_hash ~ '^[0-9a-f]{64}$'),
     created_at          timestamptz(3)  not null default current_timestamp,
     updated_at          timestamptz(3)  not null default current_timestamp,
     constraint fk_local_thread_binding_actor foreign key (actor_user_id)
@@ -1704,7 +1703,6 @@ comment on column local_thread_binding.runtime is '原生 Runtime 类型，取�
 comment on column local_thread_binding.config_hash is '复用指纹：Agent 配置、运行时版本与追加技能清单摘要';
 comment on column local_thread_binding.last_head_entry_id is '上一轮结束时的历史头节点 ID';
 comment on column local_thread_binding.native_session_id is '无外键：原生运行时或路由身份不存储于数据库；宿主机原生 CLI 会话 ID（仅作复用指纹，不授权限）';
-comment on column local_thread_binding.last_context_hash is '复用指纹：最近上下文哈希';
 comment on column local_thread_binding.created_at is '创建时间';
 comment on column local_thread_binding.updated_at is '最近更新时间';
 

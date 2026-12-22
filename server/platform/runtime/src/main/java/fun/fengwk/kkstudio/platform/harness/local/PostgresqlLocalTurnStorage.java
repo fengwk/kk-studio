@@ -355,8 +355,7 @@ public final class PostgresqlLocalTurnStorage
                 rs.getString("runtime"),
                 rs.getString("config_hash"),
                 rs.getObject("last_head_entry_id", UUID.class),
-                rs.getString("native_session_id"),
-                rs.getString("last_context_hash")),
+                rs.getString("native_session_id")),
         threadId);
   }
 
@@ -368,12 +367,12 @@ public final class PostgresqlLocalTurnStorage
         """
         insert into local_thread_binding (thread_id, session_id, actor_user_id, agent_id,
             environment_id, cwd, runtime, config_hash, last_head_entry_id,
-            native_session_id, last_context_hash) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            native_session_id) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         on conflict (thread_id) do update set actor_user_id = excluded.actor_user_id,
             agent_id = excluded.agent_id, environment_id = excluded.environment_id, cwd = excluded.cwd,
             runtime = excluded.runtime, config_hash = excluded.config_hash,
             last_head_entry_id = excluded.last_head_entry_id, native_session_id = excluded.native_session_id,
-            last_context_hash = excluded.last_context_hash, updated_at = current_timestamp
+            updated_at = current_timestamp
         """,
         b.threadId(),
         b.sessionId(),
@@ -384,8 +383,7 @@ public final class PostgresqlLocalTurnStorage
         b.runtime(),
         b.fingerprint(),
         b.head(),
-        b.nativeSessionId(),
-        b.contextHash());
+        b.nativeSessionId());
   }
 
   @Override
