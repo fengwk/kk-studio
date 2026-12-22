@@ -241,7 +241,8 @@ class PostgresqlIdleExecutionIntegrationTest {
   @Test
   void openTurnRejectsBothDeletionEntrypointsBeforeCleanup() {
     HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
-    HarnessRuntime runtime = new HarnessRuntime(store, new DriverRegistry(), () -> null);
+    HarnessRuntime runtime =
+        new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
     var source = seedTurnBaseline(store);
     assertThrows(
         DomainException.class,
@@ -269,7 +270,8 @@ class PostgresqlIdleExecutionIntegrationTest {
   @Test
   void unconfirmedExitBlocksAnOtherwiseIdleRootUntilConfirmed() {
     HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
-    HarnessRuntime runtime = new HarnessRuntime(store, new DriverRegistry(), () -> null);
+    HarnessRuntime runtime =
+        new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
     var root = seedThreadBaseline(store);
     var exit =
         store.transaction(
@@ -306,7 +308,8 @@ class PostgresqlIdleExecutionIntegrationTest {
   @Test
   void abandonedExitAllowsRecoveryButBlocksDeepDeletionUntilConfirmed() {
     HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
-    HarnessRuntime runtime = new HarnessRuntime(store, new DriverRegistry(), () -> null);
+    HarnessRuntime runtime =
+        new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
     var root = seedThreadBaseline(store);
     var exit =
         store.transaction(

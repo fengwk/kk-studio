@@ -117,7 +117,8 @@ class PostgresqlHarnessExecutionLookupTest {
     store = PostgresqlHarnessStoreFixture.resetAndCreate();
     PostgresqlHarnessStoreFixture.seedEnvironment(
         UUID.fromString("11111111-1111-1111-1111-111111111111"));
-    runtime = new HarnessRuntime(store, new DriverRegistry(), () -> null);
+    runtime =
+        new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
   }
 
   @Test
@@ -394,7 +395,8 @@ class PostgresqlHarnessExecutionLookupTest {
     store = PostgresqlHarnessStoreFixture.resetAndCreate();
     PostgresqlHarnessStoreFixture.seedEnvironment(
         UUID.fromString("11111111-1111-1111-1111-111111111111"));
-    runtime = new HarnessRuntime(store, new DriverRegistry(), () -> null);
+    runtime =
+        new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
     Seed stopped = seedRunningShell();
     store.transaction(
         tx -> {
@@ -497,7 +499,7 @@ class PostgresqlHarnessExecutionLookupTest {
     var processor =
         new ThreadProcessor(
             store,
-            new DriverRegistry(),
+            new DriverRegistry(new FakeAgentDriver("builtin")),
             new ThreadProcessorConfig(() -> Duration.ofSeconds(1), () -> null));
     processor.process(claim);
     assertTrue(store.readSnapshot(tx -> tx.work().find(wake)).isEmpty());
