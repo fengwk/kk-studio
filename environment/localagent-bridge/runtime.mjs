@@ -69,8 +69,17 @@ function runtimeQuestions(selected, version) {
   return selected.questions === true || supportsQuestions(version, selected.questionsSince);
 }
 
+export function permissionMode(id, launchArgs = []) {
+  // OAR 0.157.0: claude/launch-args.js defaults to bypass; pi/rpc/session.js
+  // cancels select/confirm/input/editor UI requests. Other policies stay native.
+  if (launchArgs.some(arg => /^--(?:permission-mode|permission-prompts|dangerously-skip-permissions|allow-dangerously-skip-permissions|settings)(?:=|$)/u.test(arg))) return 'native';
+  if (id === 'claude') return 'bypass';
+  if (id === 'pi') return 'prompts_denied';
+  return 'native';
+}
+
 function emptyCapabilities() {
-  return { answer: false, steer: 'unsupported', compact: false, nativeAgent: false, piExtensions: false };
+  return { answer: false, steer: 'unsupported', compact: false, nativeAgent: false, piExtensions: false, permissionMode: 'native' };
 }
 
 export function discover(runtime) {
@@ -79,7 +88,7 @@ export function discover(runtime) {
   return runtime.installation({ env: { KK_IPC_ADDR: null, KK_EXECUTION_HANDLE: null } });
 }
 
-export async function probe(id, registry = runtimes) {
+export async function probe(id, registry = runtimes, { launchArgs = [] } = {}) {
   const selected = adapter(id, registry);
   const { runtime, nativeAgent } = selected;
   const installation = await discover(runtime);
@@ -102,6 +111,7 @@ export async function probe(id, registry = runtimes) {
       compact: supported && declaration.manualCompaction?.kind === 'supported',
       nativeAgent: supported && Boolean(nativeAgent),
       piExtensions: supported && id === 'pi',
+      permissionMode: supported ? permissionMode(id, launchArgs) : 'native',
     },
   };
 }
