@@ -66,7 +66,12 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse --is-shallow-repository)" = false
           git fetch --quiet origin '+refs/tags/*:refs/tags/*'
-          previous=$(git describe --tags --abbrev=0 --match 'v*' 'HEAD^')
+          # The first release has no earlier tag; its baseline is the last commit whose history was reviewed.
+          if [ -n "$(git tag --list 'v*' --merged 'HEAD^')" ]; then
+            previous=$(git describe --tags --abbrev=0 --match 'v*' 'HEAD^')
+          else
+            previous=9a1e81204523b5c25b87eeefd61caed89894f09d
+          fi
           node scripts/dev/verify/repository/check-sensitive-history.mjs \
             --remote-pr --fail-on-high --baseline "${previous}" --json "${RUNNER_TEMP}/sensitive-history.json"
 

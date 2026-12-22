@@ -116,6 +116,8 @@ test('release history scanning checks complete history and remote refs against t
   assert.ok(history.includes('test "$(git rev-parse --is-shallow-repository)" = false'))
   assert.ok(history.includes("git fetch --quiet origin '+refs/tags/*:refs/tags/*'"))
   assert.ok(history.includes("previous=$(git describe --tags --abbrev=0 --match 'v*' 'HEAD^')"))
+  // Without an earlier tag the scan still runs, against a pinned reviewed commit.
+  assert.match(history, /else\n\s+previous=[0-9a-f]{40}\n\s+fi/u)
   assert.match(history, /--remote-pr --fail-on-high --baseline "\$\{previous\}"/)
 })
 
