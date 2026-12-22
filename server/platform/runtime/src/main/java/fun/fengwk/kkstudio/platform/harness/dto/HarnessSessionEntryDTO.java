@@ -28,7 +28,7 @@ public class HarnessSessionEntryDTO {
   /** Entry 语义类型。 */
   private EntryType entryType;
 
-  /** canonical JSON（HistoryEntryPayloadJsonCodec 编码），内容形态随 entryType 变化。 */
+  /** 面向用户的历史投影；SYSTEM 的 sections 仅含 name 与 UTF-8 bytes，正文需单独授权读取。 */
   private JsonNode payload;
 
   /** Shared Local facts, separate from the raw MESSAGE fields. */

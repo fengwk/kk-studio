@@ -765,19 +765,26 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     UUID endId = UUID.randomUUID();
     UUID followupStart = UUID.randomUUID();
     UUID followupMessage = UUID.randomUUID();
+    UUID deletedAgent = UUID.randomUUID();
+    jdbc.sql(
+            "insert into agent(id, owner_user_id, name, driver, environment_id, config, deleted_at) values (:id, :owner, 'deleted-history-agent', 'local', :environment, '{}'::jsonb, current_timestamp)")
+        .param("id", deletedAgent)
+        .param("owner", actor)
+        .param("environment", environment)
+        .update();
     var historical =
         new TurnIdentity(
             UUID.randomUUID(),
-            UUID.randomUUID(),
+            actor,
             new TurnIdentity.AgentSnapshot(
-                UUID.randomUUID(),
-                UUID.randomUUID(),
+                deletedAgent,
+                actor,
                 "v1",
                 "local",
                 settings,
                 "{\"marker\":\"private frozen snapshot\"}"),
             null,
-            "test",
+            "{\"environment\":{\"ownerId\":\"" + actor + "\"}}",
             systemId,
             0);
     var current =
@@ -796,7 +803,18 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
                 systemId,
                 rootId,
                 new SystemPayload(
-                    Map.of("agent", "private system instruction"), List.of(), List.of(), true)),
+                    Map.of(
+                        "1-role",
+                        "private system instruction",
+                        "platform",
+                        "private platform text",
+                        "4-skills",
+                        "private saved skills",
+                        "unowned",
+                        "unowned text"),
+                    List.of(),
+                    List.of(),
+                    true)),
             new TestHistoryEntry(
                 turnId,
                 systemId,
@@ -936,6 +954,44 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         """),
         assistantSummary.path("nativeTools").get(0));
     assertFalse(serialized.contains("private system instruction"));
+    assertFalse(serialized.contains("private platform text"));
+    assertEquals(
+        "1-role", entriesView.get(0).path("payload").path("sections").get(0).path("name").asText());
+    String sectionUrl = "/api/harness/sessions/" + sessionId + "/entries/" + systemId + "/system/";
+    var sectionText =
+        http.send(
+            adminRequest(uri(sectionUrl + "platform")).GET().build(),
+            HttpResponse.BodyHandlers.ofString());
+    assertEquals(200, sectionText.statusCode(), sectionText.body());
+    assertEquals(
+        "private platform text", MAPPER.readTree(sectionText.body()).path("text").asText());
+    var deniedSection =
+        http.send(
+            adminRequest(uri(sectionUrl + "unowned")).GET().build(),
+            HttpResponse.BodyHandlers.ofString());
+    assertEquals(403, deniedSection.statusCode(), deniedSection.body());
+    var absentSection =
+        http.send(
+            adminRequest(uri(sectionUrl + "absent")).GET().build(),
+            HttpResponse.BodyHandlers.ofString());
+    assertEquals(404, absentSection.statusCode(), absentSection.body());
+    jdbc.sql("update environment set deleted_at = current_timestamp where id = :id")
+        .param("id", environment)
+        .update();
+    var savedSkills =
+        http.send(
+            adminRequest(uri(sectionUrl + "4-skills")).GET().build(),
+            HttpResponse.BodyHandlers.ofString());
+    assertEquals(200, savedSkills.statusCode(), savedSkills.body());
+    assertEquals("private saved skills", MAPPER.readTree(savedSkills.body()).path("text").asText());
+    var savedRole =
+        http.send(
+            adminRequest(uri(sectionUrl + "1-role")).GET().build(),
+            HttpResponse.BodyHandlers.ofString());
+    assertEquals(200, savedRole.statusCode(), savedRole.body());
+    assertEquals(
+        "private system instruction", MAPPER.readTree(savedRole.body()).path("text").asText());
+
     assertFalse(serialized.contains("private injected context"));
     assertFalse(serialized.contains("private native input"));
     assertFalse(serialized.contains("private native output"));

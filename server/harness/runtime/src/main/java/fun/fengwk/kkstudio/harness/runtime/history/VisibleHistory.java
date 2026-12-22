@@ -45,6 +45,7 @@ import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.provider.OutboundProxyConflictException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -188,6 +189,19 @@ public final class VisibleHistory {
 
   /** Public wire projection preserves entry coordinates, even for private control nodes. */
   public static ObjectNode publicPayload(EntryPayload source) {
+    if (source instanceof SystemPayload system) {
+      ObjectNode result = CODEC.encodeNode(system);
+      var sections = result.putArray("sections");
+      system
+          .sections()
+          .forEach(
+              (name, text) ->
+                  sections
+                      .addObject()
+                      .put("name", name)
+                      .put("bytes", text.getBytes(StandardCharsets.UTF_8).length));
+      return result;
+    }
     EntryPayload shared = sharedPayload(source);
     if (shared == null) {
       return JsonNodeFactory.instance.objectNode();
