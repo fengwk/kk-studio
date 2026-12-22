@@ -1,3 +1,5 @@
+import { listChatSpaceEnvironments } from '@/features/chat-space/chat-space-api'
+import { agentSelectOptions } from '@/shared/lib/agent-groups'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAccount } from '@/features/account/account-context'
@@ -101,6 +103,7 @@ export function useBoundBranchPanel({
     queryFn: ({ signal }) => request('GET /api/chat-spaces/{spaceId}/agents', { path: { spaceId } }, { signal }),
     enabled: user != null,
   })
+  const environments = useQuery({ queryKey: [...chatSpaceKeys.space(spaceId), 'environments'], queryFn: ({ signal }) => listChatSpaceEnvironments(spaceId, signal), enabled: user != null })
   const agents = useMemo(() => {
     const own = agentIdentities.data ?? []
     const ownIds = new Set(own.map(({ id }) => id))
@@ -481,20 +484,18 @@ export function useBoundBranchPanel({
     },
     selectedAgent,
     agentOptionsLoaded: agentIdentities.isSuccess && (spaceId == null || spaceAgents.isSuccess),
-    agentOptions: agents
+    agentOptions: agentSelectOptions(agents
       .filter((agent) => {
         if (agent.driver !== 'local' || !environmentId) return true
         const bound = agent.environmentId ?? null
         if (!bound || bound === environmentId) return true
         return agent.id === selectedAgentId
       })
-      .map((agent) => {
-        const bound = agent.driver === 'local' ? agent.environmentId ?? null : null
-        return {
-          value: agent.id,
-          label: `${agent.name} · ${agent.driver === 'local' ? ['Local', agent.runtime].filter(Boolean).join(' / ') : 'Builtin'} · ${t(agent.owned ? 'ai.runtime.draft.ownAgent' : 'ai.runtime.draft.sharedAgent')}`,
-          disabled: agent.driver === 'local' && Boolean(environmentId) && Boolean(bound) && bound !== environmentId,
-        }
+      , environments.data ?? [], { builtin: t('ai.catalog.group.builtin'), unavailable: t('ai.catalog.form.environmentUnavailable'), ownership: agent => t(agent.owned ? 'ai.runtime.draft.ownAgent' : 'ai.runtime.draft.sharedAgent') })
+      .map(option => {
+        const agent = agents.find(agent => agent.id === option.value)!
+        const bound = agent.driver === 'local' ? agent.environmentId : null
+        return { ...option, disabled: agent.driver === 'local' && Boolean(environmentId) && Boolean(bound) && bound !== environmentId }
       }),
     resetDraftFromThread,
     buildBatch,

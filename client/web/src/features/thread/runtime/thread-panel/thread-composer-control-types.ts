@@ -34,7 +34,7 @@ export interface ThreadComposerSettingsInput {
   agent?: {
     label: string
     value: string
-    options: { value: string; label: string }[]
+    options: import('@/shared/ui/controls/Select').SelectOption[]
     disabled: boolean
     onChange: (id: string) => void
   }

@@ -35,7 +35,7 @@ export function CreateBranchDialog({
   sourceThreadId: string
   cut: BranchCut
   title: string
-  agentOptions: { value: string; label: string }[]
+  agentOptions: import('@/shared/ui/controls/Select').SelectOption[]
   agentId?: string
   onCreated(threadId: string): void
   onClose(): void
