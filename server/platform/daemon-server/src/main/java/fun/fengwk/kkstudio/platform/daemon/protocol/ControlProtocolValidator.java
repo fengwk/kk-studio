@@ -531,6 +531,10 @@ public final class ControlProtocolValidator {
             64 * 1024);
       }
       case STOP_JOB -> {
+        if (control.getStopJob().getJobId().getBytes(StandardCharsets.UTF_8).length > 256) {
+          throw new ControlProtocolException(
+              "localTurnControl.stopJob.jobId exceeds its byte limit");
+        }
         requireText(
             true,
             control.getStopJob().getExecutionId(),

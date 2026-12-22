@@ -98,4 +98,22 @@ class ControlProtocolLocalTurnTest {
             ControlProtocolCodec.encodeBinary(
                 result(LocalTurnResult.newBuilder().setRunId("turn-a").build())));
   }
+
+  @Test
+  void validatesStopJobByteLimit() {
+    var builder =
+        LocalTurnControl.newBuilder()
+            .setRunId("run")
+            .setRequestId("stop")
+            .setStopJob(LocalTurnStopJob.newBuilder().setExecutionId("execution").setJobId("job"));
+    assertDoesNotThrow(() -> ControlProtocolCodec.encodeBinary(control(builder.build())));
+    builder.setStopJob(builder.getStopJob().toBuilder().setJobId(""));
+    assertThrows(
+        ControlProtocolException.class,
+        () -> ControlProtocolCodec.encodeBinary(control(builder.build())));
+    builder.setStopJob(builder.getStopJob().toBuilder().setJobId("界".repeat(86)));
+    assertThrows(
+        ControlProtocolException.class,
+        () -> ControlProtocolCodec.encodeBinary(control(builder.build())));
+  }
 }

@@ -73,3 +73,15 @@ Daemon 的启动等待为 60 秒，只持续到首个 `session`；启动请求�
 运行中没有输出空闲超时，也没有总执行时限；等待两小时以上不会触发 Daemon 自动停止。只有收到唯一终止帧 `ended` 后，Daemon 才开始 20 秒退出等待；进程监管使用 15 秒终止范围，终止宽限为 1 秒。bridge 负责其自身的业务等待策略。
 
 日志保留窗口为 24 小时，存活运行不参与过期清理；按已有授权对账时，已持久化的记录优先于授权年龄判断。事件体的短时背压只影响记录交付，不是进程空闲时限。
+
+### Local Agent v5 帧与控制
+
+控制协议版本为 10，`local-agent` 能力版本为 5。协议中的 `run_id` 标识一次本地进程运行，不是 relay 执行身份中的 `turn_id`。
+
+bridge 输出帧支持 `session`、`text`、`thinking`、`tool`、`step`、`job`、`input`、`waiting`、`resumed`、`compaction`、`question` 和 `ended`。`session` 必须是第一帧且不能重复；同一流的 epoch 固定，序号从 1 连续递增。未知类型被拒绝。Daemon 验证帧封装后将完整 JSON 写入日志并交付订阅者，不重建业务字段。
+
+`ended` 是唯一终止帧。Daemon 自身的启动或监管失败也用 `ended` 和 `outcome{kind: "failed", code, message}` 表示。终止事实与退出证据分别保留。
+
+追加输入的 `steer` 将控制请求的 `request_id` 原样传为 bridge 的 `requestId`。停止单个后台任务使用 `stop_job{jobId}`，任务 ID 非空且不超过 256 字节；只有原生会话报告 `stopJob` 能力时才发送，否则返回 `UNSUPPORTED_CAPABILITY`。两者沿用持久化控制请求日志的幂等与回执规则。
+
+启动计划的用户输入不再拼接平台提醒或历史交接。平台提醒及交接文件引用单独放在 `freshSessionPrefix`，由 bridge 仅在新建原生会话时拼接；恢复成功的会话不消费此前缀。运行时探测的 `permissionMode` 可以为空，不把未知权限方式推断成任何默认模式。

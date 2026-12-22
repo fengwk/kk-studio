@@ -1,6 +1,7 @@
 package localagent
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
@@ -141,4 +142,40 @@ func TestV5LiveRunSurvivesClockAdvance(t *testing.T) {
 	delete(s.live, id)
 	delete(s.records, id)
 	s.mu.Unlock()
+}
+
+func TestV5SteerRequestAndStopJobCommands(t *testing.T) {
+	for _, kind := range []string{"steer", "stop_job"} {
+		t.Run(kind, func(t *testing.T) {
+			turn := newTurn([32]byte{}, [32]byte{})
+			turn.state.Capabilities = Capabilities{Steer: true, StopJob: true}
+			close(turn.ready)
+			h := &host{turns: map[string]*Turn{"run": turn}}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				if kind == "steer" {
+					_, _ = h.Steer(ctx, "run", "request-identity", "original input")
+				} else {
+					_, _ = h.StopJob(ctx, "run", "job-identity")
+				}
+			}()
+			var cmd command
+			select {
+			case raw := <-turn.outbound:
+				if err := json.Unmarshal(raw, &cmd); err != nil {
+					t.Fatal(err)
+				}
+			case <-t.Context().Done():
+				t.Fatal(t.Context().Err())
+			}
+			if cmd.Type != kind || (kind == "steer" && (cmd.RequestID != "request-identity" || cmd.Input != "original input")) || (kind == "stop_job" && cmd.JobID != "job-identity") {
+				t.Fatalf("invalid command: %+v", cmd)
+			}
+			cancel()
+			<-done
+		})
+	}
 }
