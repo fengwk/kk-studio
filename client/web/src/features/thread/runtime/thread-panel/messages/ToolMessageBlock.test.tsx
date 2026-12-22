@@ -72,7 +72,7 @@ describe('ToolMessageBlock shell', () => {
       queuedBehindToolCallId: 'earlier-call', queuedBehindToolCallUnfinished: true,
     })} />)
     expect(container.querySelector('.thread-tool-summary'))
-      .toHaveTextContent('edit · 等待前一个对此文件的修改')
+      .toHaveTextContent('编辑 · 等待前一个对此文件的修改')
 
     setLocale('en-US')
     rerender(<ToolMessageBlock message={message({
@@ -80,7 +80,7 @@ describe('ToolMessageBlock shell', () => {
       queuedBehindToolCallId: 'earlier-call', queuedBehindToolCallUnfinished: true,
     })} />)
     expect(container.querySelector('.thread-tool-summary'))
-      .toHaveTextContent('edit · Waiting for the earlier change to this file')
+      .toHaveTextContent('Edit · Waiting for the earlier change to this file')
 
     rerender(<ToolMessageBlock message={message({
       phase: 'call', toolName: 'edit', invocationStatus: 'READY',
@@ -114,7 +114,7 @@ describe('ToolMessageBlock shell', () => {
       <ToolMessageBlock message={message({ phase: 'call', invocationStatus: status })} />,
     )
     expect(container.querySelector('.thread-block-tool')).toHaveAttribute('data-invocation-state', state)
-    expect(container.querySelector('.thread-block-tool')).toHaveAttribute('title', `read: ${label}`)
+    expect(container.querySelector('.thread-block-tool')).toHaveAttribute('title', `读取: ${label}`)
     // 只有需要用户注意的状态把标签保留在 Header；排队、执行中和成功不加文字噪音。
     if (labeled) {
       expect(container.querySelector('.thread-tool-state-label')).toHaveTextContent(label)
@@ -131,12 +131,12 @@ describe('ToolMessageBlock shell', () => {
       requiredEnvironmentId: 'environment-frozen', requiredEnvironmentName: 'archlinux',
       waitingForEnvironment: true, arguments: '{"command":"pwd"}',
     })} />)
-    expect(container.querySelector('.thread-tool-summary')).toHaveTextContent('shell · 等待环境 archlinux 上线')
+    expect(container.querySelector('.thread-tool-summary')).toHaveTextContent('$ · 等待环境 archlinux 上线')
     expect(container.querySelector('.animate-spin')).toBeNull()
     rerender(<ToolMessageBlock message={message({
       phase: 'call', toolName: 'task', invocationStatus: 'SUCCEEDED',
     })} />)
-    expect(container.querySelector('.thread-block-tool')).toHaveAttribute('title', 'task: 成功')
+    expect(container.querySelector('.thread-block-tool')).toHaveAttribute('title', '派发: 成功')
     expect(screen.queryByText('· 成功')).not.toBeInTheDocument()
   })
 
@@ -190,7 +190,7 @@ describe('ToolMessageBlock shell', () => {
     />)
     expect(container.querySelector('.thread-block-tool')).toHaveAttribute('data-invocation-state', 'failed')
     expect(screen.getByText('permission failure')).toBeInTheDocument()
-    expect(container.querySelector('.thread-block-tool')).toHaveAttribute('title', 'read: 失败')
+    expect(container.querySelector('.thread-block-tool')).toHaveAttribute('title', '读取: 失败')
   })
 
   it('announces reading intent when the user toggles a card (streaming growth must not steal it)', async () => {
@@ -1469,7 +1469,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
       </ThreadNavigationContext.Provider>,
     )
 
-    expect(container.querySelector('.thread-block-tool')).toHaveAttribute('title', 'task: 已完成')
+    expect(container.querySelector('.thread-block-tool')).toHaveAttribute('title', '派发: 已完成')
     expect(screen.getByRole('button', { name: '查看子 Agent 执行' }))
       .toHaveAttribute('type', 'button')
     await user.click(expandButton()!)
@@ -1486,7 +1486,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
     const { container, rerender } = render(<ToolMessageBlock message={call} renderer={TaskToolRenderer} />)
     const header = container.querySelector('.thread-tool-summary')!
     // 未闭合参数默认收起；已解析的短参数仍留在标题。
-    expect(header).toHaveTextContent('task [max_turns=15]')
+    expect(header).toHaveTextContent('派发 [max_turns=15]')
     expect(header.textContent).not.toContain('Objective')
     expect(container.querySelector('.thread-tool-output')).toBeNull()
 
@@ -1505,7 +1505,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
       arguments: JSON.stringify({ max_turns: 15, prompt: 'Objective\ncompleted prompt', subagent_type: 'Searcher' }),
     }
     rerender(<ToolMessageBlock message={complete} renderer={TaskToolRenderer} />)
-    expect(header).toHaveTextContent('task Searcher [max_turns=15]')
+    expect(header).toHaveTextContent('派发 Searcher [max_turns=15]')
     expect(header.textContent).not.toContain('Objective')
     expect(expandButton()).toHaveAttribute('aria-expanded', 'false')
     expect(container.querySelector('.thread-tool-output')).toBeNull()
@@ -1894,7 +1894,7 @@ describe('ToolMessageBlock integrated disclosure boundaries', () => {
       details: { process: { outcome: 'TIMED_OUT' }, textOutput: { totalBytes: 512, path } },
     })} />)
 
-    expect(card()).toHaveAccessibleName('shell: 执行超时')
+    expect(card()).toHaveAccessibleName('$: 执行超时')
     expect(container.querySelector('.thread-disclosure-error-text')).toHaveTextContent(note)
     const preview = container.querySelector('.thread-disclosure-preview')!
     expect(preview.querySelector('pre')?.textContent).toBe(lines.slice(-10).join('\n'))

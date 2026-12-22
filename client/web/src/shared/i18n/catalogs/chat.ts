@@ -2,6 +2,25 @@ import type { LocaleCatalog } from '@/shared/i18n/types'
 
 /** 对话空间：Thread 运行时、编辑区、历史分支、人工交互与首次配置引导。 */
 export const chatCatalog = {
+  'ai.runtime.tool.nativeExit': { 'en-US': 'Command exited with code {{code}}', 'zh-CN': '命令退出码 {{code}}' },
+  'ai.runtime.tool.verb.read': { 'en-US': 'Read', 'zh-CN': '读取' },
+  'ai.runtime.tool.verb.write': { 'en-US': 'Write', 'zh-CN': '写入' },
+  'ai.runtime.tool.verb.edit': { 'en-US': 'Edit', 'zh-CN': '编辑' },
+  'ai.runtime.tool.verb.grep': { 'en-US': 'Search', 'zh-CN': '搜索' },
+  'ai.runtime.tool.verb.find': { 'en-US': 'Find', 'zh-CN': '查找' },
+  'ai.runtime.tool.verb.lsp_goto_definition': { 'en-US': 'Go to definition', 'zh-CN': '跳转定义' },
+  'ai.runtime.tool.verb.lsp_workspace_symbols': { 'en-US': 'Find symbol', 'zh-CN': '查找符号' },
+  'ai.runtime.tool.verb.lsp_java_decompile': { 'en-US': 'Decompile', 'zh-CN': '反编译' },
+  'ai.runtime.tool.verb.task': { 'en-US': 'Delegate', 'zh-CN': '派发' },
+  'ai.runtime.tool.verb.job_list': { 'en-US': 'List jobs', 'zh-CN': '查看后台任务' },
+  'ai.runtime.tool.verb.job_cancel': { 'en-US': 'Cancel jobs', 'zh-CN': '停止后台任务' },
+  'ai.runtime.tool.verb.ask_user': { 'en-US': 'Ask', 'zh-CN': '提问' },
+  'ai.runtime.tool.verb.compact': { 'en-US': 'Compact context', 'zh-CN': '压缩上下文' },
+  'ai.runtime.tool.verb.web': { 'en-US': 'Web search', 'zh-CN': '搜索网页' },
+  'ai.runtime.tool.verb.fetch': { 'en-US': 'Open', 'zh-CN': '打开' },
+  'ai.runtime.tool.verb.subagent': { 'en-US': 'Delegate', 'zh-CN': '派发' },
+  'ai.runtime.tool.verb.wait': { 'en-US': 'Wait', 'zh-CN': '等待' },
+
   'ai.runtime.shell.background': { 'en-US': 'Background execution', 'zh-CN': '后台运行' },
   'ai.runtime.shell.timeout': { 'en-US': 'Time limit (seconds)', 'zh-CN': '时限（秒）' },
   'ai.runtime.action.approvalFailed': {

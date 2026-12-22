@@ -1,3 +1,4 @@
+import { ToolWorkdirContext } from './ToolWorkdirContext'
 import { ArrowUpRight, CircleX } from 'lucide-react'
 import type { ComponentType, ReactNode } from 'react'
 import { useContext, useId, useState } from 'react'
@@ -61,7 +62,7 @@ export function ToolMessageBlock({
   result?: ToolDialogueMessage
   renderer?: ComponentType<ToolRendererProps>
 }) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const view = buildToolMessageView({
     message,
     result,
@@ -71,7 +72,9 @@ export function ToolMessageBlock({
   const [expanded, setExpanded] = useState(false)
   // 同一调用是否已有一张可见审批卡；只有该调用自己的卡片影响去重。
   const approvalCardVisible = useApprovalReviewVisibleElsewhere(message.invocationId)
-  const summary = formatToolCallSummary(view.toolName, view.arguments, { expanded })
+  const cwd = useContext(ToolWorkdirContext)
+  const summary = formatToolCallSummary(view.toolName, view.arguments, { expanded, locale, cwd })
+  const native = result?.native ?? message.native
   const capabilityEnvironments = useContext(ToolCapabilityUpgradeContext)
   const capabilityEnvironment = message.environmentId == null
     ? undefined
@@ -98,7 +101,9 @@ export function ToolMessageBlock({
       ? t(`ai.runtime.tool.task.${taskReceipt.status}`)
       : t(`ai.runtime.tool.${view.executionState}`)
 
-  const errorText = shell?.note ?? (view.errorText?.trim() ? view.errorText : undefined)
+  const errorText = shell?.note ?? (native?.exitCode != null && native.exitCode !== 0
+    ? t('ai.runtime.tool.nativeExit', { code: native.exitCode })
+    : view.errorText?.trim() ? view.errorText : undefined)
   const errorTrimmed = errorText?.trim() ?? ''
   const errorIsOutput = errorTrimmed !== ''
     && joinTextContents(view.contents.filter((content) => content.type === 'text')).trim() === errorTrimmed
@@ -206,7 +211,7 @@ export function ToolMessageBlock({
   const shellBody = isShell ? (shellDetails
     ? shell?.note ? [{ type: 'text' as const, text }, ...split.resources] : contents
     : split.resources) : []
-  const hasBody = shellBody.length > 0 || shell?.storedPath != null || mutationDetails || errorHidden
+  const hasBody = (native?.fileChanges?.length ?? 0) > 0 || shellBody.length > 0 || shell?.storedPath != null || mutationDetails || errorHidden
     || bodyContents.length > 0 || hasRendererBody || taskPromptAvailable || askRecordAvailable
   const body = expanded && hasBody ? (
     <div
@@ -217,6 +222,7 @@ export function ToolMessageBlock({
     >
       {errorHidden && !(shellDetails && errorIsOutput)
         ? <ToolOutputViewport bounded={false}>{errorText}</ToolOutputViewport> : null}
+      {native?.fileChanges?.map((file, index) => <div key={index}>{file.status} {file.path}</div>)}
       {shellBody.length > 0 ? <ToolContentView contents={shellBody} /> : null}
       {shell?.storedPath ? (
         <ToolOutputViewport bounded={false}>
@@ -276,7 +282,7 @@ export function ToolMessageBlock({
         body={reviewShownInApprovalCard ? undefined : body}
         label={`${summary.name}: ${stateLabel}`}
         header={(
-          <span className="thread-tool-summary">
+          <span className="thread-tool-summary" title={summary.title ?? summary.text}>
             <span className="thread-tool-name">{summary.name}</span>
             {showState ? <span className="thread-tool-state-label"> · {stateLabel}</span> : null}
             {message.invocationStatus === 'READY' && message.queuedBehindToolCallUnfinished

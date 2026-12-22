@@ -1490,7 +1490,7 @@ describe('待审批 mutation 的冻结审查材料只出现一次', () => {
 
     const card = container.querySelector('.thread-block-tool') as HTMLElement
     expect(card).toHaveAttribute('data-invocation-state', 'approval')
-    expect(card.querySelector('.thread-tool-name')).toHaveTextContent('edit')
+    expect(card.querySelector('.thread-tool-name')).toHaveTextContent('编辑')
     expect(card.querySelector('.thread-tool-summary-detail')).toHaveTextContent('/src/Dedup.tsx')
     expect(card.querySelector('.thread-tool-state-label')).toHaveTextContent('等待审批')
     // 等待审批期间不再展开同一 diff，也没有详情入口。

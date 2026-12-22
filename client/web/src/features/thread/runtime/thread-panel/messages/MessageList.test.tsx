@@ -70,7 +70,7 @@ describe('MessageList tool renderer dispatch', () => {
       toolCallId: 'portable-call',
     }
     render(<MessageList messages={[call, result]} />)
-    expect(screen.getAllByText('read')).toHaveLength(1)
+    expect(screen.getAllByText('读取')).toHaveLength(1)
     expect(screen.queryByText('fallback pair ok')).not.toBeInTheDocument()
     await user.click(expandButton()!)
     expect(screen.getByText('fallback pair ok')).toBeInTheDocument()
@@ -182,7 +182,7 @@ describe('MessageList tool renderer dispatch', () => {
       contents: [{ type: 'text', text: 'ok' }],
     }
     render(<MessageList messages={[call, result]} />)
-    expect(screen.getAllByText('read')).toHaveLength(1)
+    expect(screen.getAllByText('读取')).toHaveLength(1)
     expect(screen.queryByText('ok')).not.toBeInTheDocument()
     await user.click(expandButton()!)
     expect(screen.getByText('ok')).toBeInTheDocument()

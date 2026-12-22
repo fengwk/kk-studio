@@ -1,3 +1,4 @@
+import { ToolWorkdirContext } from '../thread-panel/messages/ToolWorkdirContext'
 import { useCallback, type ReactNode } from 'react'
 import {
   ThreadPanel,
@@ -22,6 +23,7 @@ import { ToolCapabilityUpgradeContext, type ToolCapabilityEnvironment } from '@/
 
 /** 会话已放置时保留身份；环境不在当前空间列表时不视为就绪。 */
 export type ThreadPaneEnvironment = (EnvironmentStatusIdentity & {
+  cwd?: string
   online: boolean
   /** Upgrade guidance for the Environments visible in this space. */
   capabilityEnvironments?: ToolCapabilityEnvironment[]
@@ -162,6 +164,7 @@ export function ThreadPane({
   return (
     <ResourceSessionContext.Provider value={sessionId}>
       <ResourceBlobUrlContext.Provider value={resolveBlobUrls}>
+        <ToolWorkdirContext.Provider value={environment?.cwd}>
         <ToolCapabilityUpgradeContext.Provider value={environment?.capabilityEnvironments ?? []}>
         <ThreadPanel
           heading={heading}
@@ -184,6 +187,7 @@ export function ThreadPane({
           }}
         />
         </ToolCapabilityUpgradeContext.Provider>
+        </ToolWorkdirContext.Provider>
       </ResourceBlobUrlContext.Provider>
     </ResourceSessionContext.Provider>
   )
