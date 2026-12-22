@@ -130,15 +130,25 @@ func TestGrepBinaryOnlyIsNotAnEmptySearch(t *testing.T) {
 	}
 }
 
-// pi-base docs/tools/find.md: a full result window needs an explicit truncation notice.
-func TestFindExactLimitCompleteText(t *testing.T) {
+// find knows every matching file, so only a genuinely cut result carries the limit notice.
+func TestFindLimitNoticeOnlyWhenResultsAreCut(t *testing.T) {
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "a.txt"), nil, 0600); err != nil {
-		t.Fatal(err)
+	call := func() string {
+		result := invokeCoding(t, Provider{}, "fs.find-files", map[string]any{"path": root, "pattern": "*.txt", "limit": 1}, nil)
+		return result.Contents[0].Text
 	}
-	result := invokeCoding(t, Provider{}, "fs.find-files", map[string]any{"path": root, "pattern": "*.txt", "limit": 1}, nil)
-	want := "a.txt\n\n[1 results limit reached; results truncated. Narrow path or refine the pattern, or raise limit.]"
-	if result.Error || result.Contents[0].Text != want {
-		t.Fatalf("got %#v want %q", result, want)
+	writeFixture := func(name string) {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFixture("a.txt")
+	if got := call(); got != "a.txt" {
+		t.Fatalf("exact limit: got %q", got)
+	}
+	writeFixture("b.txt")
+	want := "a.txt\n\n[1 results limit reached; more may exist. Narrow path or refine the pattern, or raise limit.]"
+	if got := call(); got != want {
+		t.Fatalf("over limit: got %q want %q", got, want)
 	}
 }

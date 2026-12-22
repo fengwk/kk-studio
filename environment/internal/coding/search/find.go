@@ -293,7 +293,7 @@ func (w *walkState) finish(limit int) findResult {
 		return true
 	})
 	sort.Slice(files, func(i, j int) bool { return pathLess(files[i], files[j]) })
-	limitReached := limit > 0 && len(files) >= limit
+	limitReached := limit > 0 && len(files) > limit
 	if limitReached {
 		files = files[:limit]
 	}

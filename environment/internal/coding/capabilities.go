@@ -394,7 +394,7 @@ func searchResultText(call runtime.CapabilityCall, outcome search.SearchOutcome,
 		text = emptyText
 	}
 	if outcome.LimitReached {
-		text = appendNotice(text, "\n\n", fmt.Sprintf("[%d %s limit reached; results truncated. Narrow path or refine the pattern, or raise limit.]", limit, limitUnit))
+		text = appendNotice(text, "\n\n", fmt.Sprintf("[%d %s limit reached; more may exist. Narrow path or refine the pattern, or raise limit.]", limit, limitUnit))
 	}
 	if outcome.StopReason == "TIMED_OUT" {
 		seconds := strconv.FormatFloat(float64(call.TimeoutMillis)/1000, 'f', -1, 64)

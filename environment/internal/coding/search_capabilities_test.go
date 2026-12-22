@@ -95,8 +95,8 @@ func TestSearchLimitNoticeContainsOnlyFirstNResults(t *testing.T) {
 		args     map[string]any
 		want     string
 	}{
-		{name: "find", executor: Provider{}.findCapability, args: map[string]any{"path": root, "pattern": "*.txt", "limit": 1}, want: "[1 results limit reached; results truncated. Narrow path or refine the pattern, or raise limit.]"},
-		{name: "grep", executor: Provider{}.grepCapability, args: map[string]any{"path": root, "pattern": "x", "literal": true, "limit": 2}, want: "[2 matches limit reached; results truncated. Narrow path or refine the pattern, or raise limit.]"},
+		{name: "find", executor: Provider{}.findCapability, args: map[string]any{"path": root, "pattern": "*.txt", "limit": 1}, want: "[1 results limit reached; more may exist. Narrow path or refine the pattern, or raise limit.]"},
+		{name: "grep", executor: Provider{}.grepCapability, args: map[string]any{"path": root, "pattern": "x", "literal": true, "limit": 2}, want: "[2 matches limit reached; more may exist. Narrow path or refine the pattern, or raise limit.]"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			arguments, err := json.Marshal(test.args)
@@ -124,7 +124,7 @@ func TestGrepExactLimitNoticeText(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := invokeCoding(t, Provider{}, "fs.grep", map[string]any{"path": root, "pattern": "x", "literal": true, "limit": 1}, nil)
-	want := "a.txt:1:x\n\n[1 matches limit reached; results truncated. Narrow path or refine the pattern, or raise limit.]"
+	want := "a.txt:1:x\n\n[1 matches limit reached; more may exist. Narrow path or refine the pattern, or raise limit.]"
 	if result.Error || result.Contents[0].Text != want {
 		t.Fatalf("result=%#v want text %q", result, want)
 	}
