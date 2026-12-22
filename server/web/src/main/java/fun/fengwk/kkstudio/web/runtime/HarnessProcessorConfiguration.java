@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.web.runtime;
 
 import io.micrometer.context.ContextExecutorService;
 import io.micrometer.context.ContextSnapshotFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -204,8 +205,8 @@ public class HarnessProcessorConfiguration {
       HarnessStore store,
       ExecutionExitJournal executionExitJournal,
       Clock clock,
-      DriverRegistry drivers) {
-    return new ExecutionExitConfirmer(store, executionExitJournal, clock, () -> drivers);
+      ObjectProvider<DriverRegistry> drivers) {
+    return new ExecutionExitConfirmer(store, executionExitJournal, clock, drivers::getObject);
   }
 
   /** 本地物理执行生命周期：首个 dispatcher 启动前完成 journal 恢复，Model/Tool Processor 共用同一物理集合。 */

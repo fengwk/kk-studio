@@ -6,6 +6,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinAgentDriver;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
@@ -21,6 +22,7 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
 import fun.fengwk.kkstudio.platform.harness.builtin.query.ModelRequestDebugService;
 import fun.fengwk.kkstudio.platform.harness.builtin.query.ProviderRequestPreviewService;
 import fun.fengwk.kkstudio.platform.harness.builtin.realtime.HarnessStreamCatchupService;
+import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 
 /**
  * Platform 测试宿主的能力目录与 Harness 装配基座。
@@ -33,6 +35,11 @@ import fun.fengwk.kkstudio.platform.harness.builtin.realtime.HarnessStreamCatchu
  */
 @Configuration(proxyBeanMethods = false)
 public class PlatformHarnessTestConfiguration {
+  @Bean
+  public PostgresqlEnvOperationLedger envOperationLedger(
+      HarnessStore store, JdbcClient jdbc, ObjectProvider<DriverRegistry> drivers) {
+    return new PostgresqlEnvOperationLedger(store, jdbc, drivers::getObject);
+  }
 
   /** 目录测试使用真实 Builtin Driver 校验；测试宿主不执行其 turn 与存储端口。 */
   @Bean
