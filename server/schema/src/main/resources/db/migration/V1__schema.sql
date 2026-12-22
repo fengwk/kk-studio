@@ -1693,6 +1693,7 @@ comment on column local_turn_execution.session_id is '所属会话 ID';
 comment on column local_turn_execution.thread_id is '所属线程 ID';
 comment on column local_turn_execution.turn_start_entry_id is '所属回合起点节点 ID';
 comment on column local_turn_execution.turn_end_entry_id is '结算落盘的 TURN_END 节点 ID';
+comment on column local_turn_execution.last_step_entry_id is '最近一个已关闭步骤的 TURN_END 条目 ID';
 comment on column local_turn_execution.environment_id is '目标环境 ID';
 comment on column local_turn_execution.plan is '不可变启动计划快照；协议计划序列化后不超过 256 KiB，由 Server 发送前校验';
 comment on column local_turn_execution.journal is '可变执行日志，包含输出投影与交互回执';
@@ -2235,5 +2236,3 @@ comment on column chat_space_schedule_run.outcome is '提交结局：`SUBMITTED`
 comment on column chat_space_schedule_run.reason is '跳过或未提交的稳定原因码';
 comment on column chat_space_schedule_run.output_thread_id is '成功提交后可选的产出 Thread；删除产出时清空链接';
 comment on column chat_space_schedule_run.created_at is '创建时间';
-
-comment on column local_turn_execution.last_step_entry_id is '最近一个已关闭步骤的 TURN_END 条目 ID';

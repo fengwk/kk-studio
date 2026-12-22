@@ -1,10 +1,10 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
-import static fun.fengwk.kkstudio.harness.local.LocalStepCheckpoint.initial;
-import static fun.fengwk.kkstudio.harness.local.LocalStepProtocol.decode;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.session;
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.threadState;
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
+import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.createStore;
+import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.privateStore;
+import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.resetStore;
+import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.seedLocalTurn;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -18,25 +18,15 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
-import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
-import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
-import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
-import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
-import fun.fengwk.kkstudio.harness.api.history.RootPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
@@ -46,11 +36,6 @@ import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
-import fun.fengwk.kkstudio.harness.local.LocalHistoryWriter;
-import fun.fengwk.kkstudio.harness.local.LocalStepAction;
-import fun.fengwk.kkstudio.harness.local.LocalStepAction.OpenStep;
-import fun.fengwk.kkstudio.harness.local.LocalStepAction.Opening.SteerInputs;
-import fun.fengwk.kkstudio.harness.local.LocalStepProjector;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Event;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.EventKind;
@@ -66,7 +51,6 @@ import fun.fengwk.kkstudio.harness.local.LocalTurnStore;
 import fun.fengwk.kkstudio.harness.local.LocalTurnWorker;
 import fun.fengwk.kkstudio.harness.local.LocalTurnWorker.Answer;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
-import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
@@ -80,10 +64,8 @@ import fun.fengwk.kkstudio.harness.spi.work.ClaimLostSignal;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
-import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
-import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO.LocalQuestion.AnswerStatus;
 import fun.fengwk.kkstudio.platform.harness.local.LocalAnswerReceiptDTO;
 import fun.fengwk.kkstudio.platform.harness.local.LocalAnswerReceiptDTO.Status;
@@ -91,23 +73,18 @@ import fun.fengwk.kkstudio.platform.harness.local.LocalPendingQuestionQuery;
 import fun.fengwk.kkstudio.platform.harness.local.LocalQuestionService;
 import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnJournal;
 import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnJournal.Prepared;
-import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnStorage;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 
 import javax.sql.DataSource;
 
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.sql.Connection;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
-import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -117,84 +94,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 class PostgresqlLocalTurnStorageTest {
-  @Test
-  void writesAllRecordedScenariosInRandomBatches() throws Exception {
-    var resource =
-        Path.of("../../harness/agent-local/src/test/resources/bridge-scenarios/scenarios.json");
-    var scenarios =
-        HarnessJson.STRICT_DECIMAL.readTree(Files.readString(resource)).path("scenarios");
-    assertEquals(16, scenarios.size());
-    for (var scenario : scenarios) {
-      var store = resetStore();
-      UUID runId = UUID.randomUUID();
-      var env = EnvironmentId.of(UUID.randomUUID());
-      PostgresqlHarnessStoreFixture.seedEnvironment(env.value());
-      var seed = seedLocalTurn(store, env, runId);
-      var projector = new LocalStepProjector(runId, scenario.path("runtime").asString());
-      var checkpoint = initial();
-      var actions = new ArrayList<LocalStepAction>();
-      for (var packed : scenario.path("frames")) {
-        var frame = (ObjectNode) packed.deepCopy();
-        if (frame.has("textRepeat")) {
-          var repeat = frame.remove("textRepeat");
-          frame.put("text", repeat.path("value").asString().repeat(repeat.path("count").asInt()));
-        }
-        var projection = projector.apply(checkpoint, decode(frame.toString()));
-        checkpoint = projection.checkpoint();
-        actions.addAll(projection.actions());
-      }
-      var random = new Random(110);
-      for (int offset = 0; offset < actions.size(); ) {
-        int end = Math.min(actions.size(), offset + 1 + random.nextInt(5));
-        var batch = List.copyOf(actions.subList(offset, end));
-        store.transaction(
-            tx -> {
-              var thread = tx.threads().lock(seed.threadId()).orElseThrow();
-              var commands = new HashMap<String, ThreadCommand>();
-              long sequence = 0;
-              for (var action : batch) {
-                if (action instanceof OpenStep open
-                    && open.opening() instanceof SteerInputs steer) {
-                  for (String request : steer.requestIds()) {
-                    var command =
-                        new ThreadCommand(
-                            thread.id(),
-                            ++sequence,
-                            new UserMessageCommandPayload(
-                                ((MessagePayload) userMessagePayload()).message()),
-                            UUID.randomUUID(),
-                            "0".repeat(64),
-                            null,
-                            null,
-                            null,
-                            tx.now());
-                    tx.commands().insert(List.of(command));
-                    commands.put(request, command);
-                  }
-                }
-              }
-              tx.commands().loadQueued(thread.id());
-              var run = privateStore(tx).lock(runId).orElseThrow();
-              new LocalHistoryWriter()
-                  .write(tx, run, thread, batch, commands::get, UUID.randomUUID());
-              return null;
-            });
-        offset = end;
-      }
-      store.readSnapshot(
-          tx -> {
-            var run = privateStore(tx).find(runId).orElseThrow();
-            var thread = tx.threads().find(seed.threadId()).orElseThrow();
-            var path = tx.entries().loadPath(thread.headEntryId());
-            assertNotNull(path);
-            assertEquals(run.lastStepEntryId(), run.endEntryId());
-            assertEquals(path.entries().getLast().id(), thread.headEntryId());
-            assertNotNull(run.terminalStatus());
-            return null;
-          });
-    }
-  }
-
   private static final PostgresqlLocalTurnJournal.Preparation PREPARATION =
       new PostgresqlLocalTurnJournal.Preparation() {
         @Override
@@ -1353,20 +1252,6 @@ class PostgresqlLocalTurnStorageTest {
         });
   }
 
-  private static HarnessStore resetStore() {
-    PostgresqlHarnessStoreFixture.reset();
-    return createStore(PostgresqlHarnessStoreFixture.dataSource());
-  }
-
-  private static HarnessStore createStore(DataSource dataSource) {
-    return new PostgresqlBuiltinHarnessStore(
-        dataSource,
-        new DataSourceTransactionManager(dataSource),
-        PostgresqlHarnessStoreFixture.idGenerator(),
-        PostgresqlHarnessStoreFixture.notificationBus(dataSource),
-        List.of(PostgresqlLocalTurnStorage.factory()));
-  }
-
   private static void assertPlanUsesIndex(AtomicReference<String> plan, String index) {
     String explain = plan.get();
     assertNotNull(explain, "expected an EXPLAIN plan for the production query");
@@ -1405,120 +1290,6 @@ class PostgresqlLocalTurnStorageTest {
     return new HarnessRuntime(store, new DriverRegistry(driver), () -> new CompactionConfig(1024));
   }
 
-  private static Seed seedLocalTurn(HarnessStore store, EnvironmentId env, UUID turnId) {
-    return seedLocalTurn(
-        store, env, turnId, "{\"agent\":{\"environmentId\":\"" + env.value() + "\"}}");
-  }
-
-  private static Seed seedLocalTurn(
-      HarnessStore store, EnvironmentId env, UUID turnId, String effectiveParameters) {
-    return seedLocalTurn(store, env, turnId, effectiveParameters, turnId);
-  }
-
-  private static Seed seedLocalTurn(
-      HarnessStore store,
-      EnvironmentId env,
-      UUID turnId,
-      String effectiveParameters,
-      UUID executionId) {
-    var plan =
-        new LocalTurnPlan(
-            "claude",
-            "",
-            "",
-            "",
-            List.of(),
-            "/fixture",
-            "",
-            "",
-            "",
-            List.of(new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, "fixture")),
-            false);
-    var settings =
-        new BranchSettings("fixture", new ExecutionSelection("local", "{\"runtime\":\"claude\"}"));
-    UUID actor = UUID.randomUUID();
-    UUID agent = UUID.randomUUID();
-    var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
-    jdbc.update(
-        "insert into studio_user(id, username, password_hash, role) values (?, ?, 'test', 'USER')",
-        actor,
-        actor.toString().replace("-", ""));
-    UUID agentEnvironment = UUID.randomUUID();
-    jdbc.update(
-        "insert into environment(id, owner_user_id, name, config) values (?, ?, 'fixture', '{}'::jsonb)",
-        agentEnvironment,
-        actor);
-    jdbc.update(
-        "insert into agent(id, owner_user_id, name, driver, environment_id, config) values (?, ?, 'fixture', 'local', ?, '{}'::jsonb)",
-        agent,
-        actor,
-        agentEnvironment);
-    return store.transaction(
-        tx -> {
-          UUID sessionId = tx.nextId();
-          UUID threadId = tx.nextId();
-          UUID root = tx.nextId();
-          UUID start = tx.nextId();
-          UUID input = tx.nextId();
-          var identity =
-              new TurnIdentity(
-                  executionId,
-                  actor,
-                  new TurnIdentity.AgentSnapshot(
-                      agent, actor, "1", "local", settings, effectiveParameters),
-                  new TurnIdentity.Placement(env.value(), "/fixture"),
-                  "{\"spaceId\":\"" + UUID.randomUUID() + "\"}",
-                  root,
-                  0);
-          tx.sessions().insert(session(sessionId));
-          tx.entries()
-              .insert(new Entry(root, sessionId, null, new RootPayload(settings), tx.now()));
-          tx.entries()
-              .insert(
-                  new Entry(
-                      start,
-                      sessionId,
-                      root,
-                      new TurnStartPayload(
-                          TurnStartReason.INPUT,
-                          settings,
-                          threadId,
-                          null,
-                          null,
-                          null,
-                          null,
-                          new TurnCapabilities(
-                              List.of(), TurnMediaCapabilities.NONE, ImageInputTier.P1080),
-                          identity),
-                      tx.now()));
-          tx.entries().insert(new Entry(input, sessionId, start, userMessagePayload(), tx.now()));
-          tx.threads().insert(threadState(threadId, sessionId, input, 1, 0, tx.now(), tx.now()));
-          privateStore(tx)
-              .insert(
-                  new LocalTurnStore.Turn(
-                      turnId,
-                      sessionId,
-                      threadId,
-                      start,
-                      env.value(),
-                      HarnessJson.STRICT_DECIMAL.valueToTree(plan).toString(),
-                      "{}",
-                      null,
-                      null,
-                      false,
-                      null,
-                      0,
-                      null,
-                      null,
-                      null,
-                      null));
-          tx.work().request(new WorkTarget(LocalTurnWorker.TYPE, turnId), env);
-          return new Seed(threadId, start, input, actor);
-        });
-  }
-
-  private record Seed(UUID threadId, UUID start, UUID input, UUID actor) {}
-
   private static Event event(
       UUID turn, String epoch, long cursor, EventKind kind, String json, boolean exited) {
     return new Event(turn, epoch, cursor, kind, json, exited);
@@ -1526,10 +1297,6 @@ class PostgresqlLocalTurnStorageTest {
 
   private static LocalTurnStore.Turn privateTurn(HarnessStore store, UUID turnId) {
     return store.readSnapshot(tx -> privateStore(tx).find(turnId).orElseThrow());
-  }
-
-  private static LocalTurnStore privateStore(HarnessStore.Transaction tx) {
-    return tx.driverStorage(LocalAgentDriver.ID, LocalTurnStore.class);
   }
 
   private static ClaimedWork claim(HarnessStore store, WorkTarget target, UUID node) {

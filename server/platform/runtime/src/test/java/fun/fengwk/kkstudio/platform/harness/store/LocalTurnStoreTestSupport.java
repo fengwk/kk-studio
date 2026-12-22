@@ -1,0 +1,174 @@
+package fun.fengwk.kkstudio.platform.harness.store;
+
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.session;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.threadState;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
+import fun.fengwk.kkstudio.harness.local.LocalTurnPlan;
+import fun.fengwk.kkstudio.harness.local.LocalTurnStore;
+import fun.fengwk.kkstudio.harness.local.LocalTurnWorker;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
+import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
+import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
+import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
+import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnStorage;
+
+import javax.sql.DataSource;
+
+import java.util.List;
+import java.util.UUID;
+
+public final class LocalTurnStoreTestSupport {
+  private LocalTurnStoreTestSupport() {}
+
+  public static void seedEnvironment(UUID id) {
+    PostgresqlHarnessStoreFixture.seedEnvironment(id);
+  }
+
+  public static HarnessStore resetStore() {
+    PostgresqlHarnessStoreFixture.reset();
+    return createStore(PostgresqlHarnessStoreFixture.dataSource());
+  }
+
+  public static HarnessStore createStore(DataSource dataSource) {
+    return new PostgresqlBuiltinHarnessStore(
+        dataSource,
+        new DataSourceTransactionManager(dataSource),
+        PostgresqlHarnessStoreFixture.idGenerator(),
+        PostgresqlHarnessStoreFixture.notificationBus(dataSource),
+        List.of(PostgresqlLocalTurnStorage.factory()));
+  }
+
+  public static Seed seedLocalTurn(HarnessStore store, EnvironmentId env, UUID turnId) {
+    return seedLocalTurn(
+        store, env, turnId, "{\"agent\":{\"environmentId\":\"" + env.value() + "\"}}");
+  }
+
+  public static Seed seedLocalTurn(
+      HarnessStore store, EnvironmentId env, UUID turnId, String effectiveParameters) {
+    return seedLocalTurn(store, env, turnId, effectiveParameters, turnId);
+  }
+
+  public static Seed seedLocalTurn(
+      HarnessStore store,
+      EnvironmentId env,
+      UUID turnId,
+      String effectiveParameters,
+      UUID executionId) {
+    var plan =
+        new LocalTurnPlan(
+            "claude",
+            "",
+            "",
+            "",
+            List.of(),
+            "/fixture",
+            "",
+            "",
+            "",
+            List.of(new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, "fixture")),
+            false);
+    var settings =
+        new BranchSettings("fixture", new ExecutionSelection("local", "{\"runtime\":\"claude\"}"));
+    UUID actor = UUID.randomUUID();
+    UUID agent = UUID.randomUUID();
+    var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
+    jdbc.update(
+        "insert into studio_user(id, username, password_hash, role) values (?, ?, 'test', 'USER')",
+        actor,
+        actor.toString().replace("-", ""));
+    UUID agentEnvironment = UUID.randomUUID();
+    jdbc.update(
+        "insert into environment(id, owner_user_id, name, config) values (?, ?, 'fixture', '{}'::jsonb)",
+        agentEnvironment,
+        actor);
+    jdbc.update(
+        "insert into agent(id, owner_user_id, name, driver, environment_id, config) values (?, ?, 'fixture', 'local', ?, '{}'::jsonb)",
+        agent,
+        actor,
+        agentEnvironment);
+    return store.transaction(
+        tx -> {
+          UUID sessionId = tx.nextId();
+          UUID threadId = tx.nextId();
+          UUID root = tx.nextId();
+          UUID start = tx.nextId();
+          UUID input = tx.nextId();
+          var identity =
+              new TurnIdentity(
+                  executionId,
+                  actor,
+                  new TurnIdentity.AgentSnapshot(
+                      agent, actor, "1", "local", settings, effectiveParameters),
+                  new TurnIdentity.Placement(env.value(), "/fixture"),
+                  "{\"spaceId\":\"" + UUID.randomUUID() + "\"}",
+                  root,
+                  0);
+          tx.sessions().insert(session(sessionId));
+          tx.entries()
+              .insert(new Entry(root, sessionId, null, new RootPayload(settings), tx.now()));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      start,
+                      sessionId,
+                      root,
+                      new TurnStartPayload(
+                          TurnStartReason.INPUT,
+                          settings,
+                          threadId,
+                          null,
+                          null,
+                          null,
+                          null,
+                          new TurnCapabilities(
+                              List.of(), TurnMediaCapabilities.NONE, ImageInputTier.P1080),
+                          identity),
+                      tx.now()));
+          tx.entries().insert(new Entry(input, sessionId, start, userMessagePayload(), tx.now()));
+          tx.threads().insert(threadState(threadId, sessionId, input, 1, 0, tx.now(), tx.now()));
+          privateStore(tx)
+              .insert(
+                  new LocalTurnStore.Turn(
+                      turnId,
+                      sessionId,
+                      threadId,
+                      start,
+                      env.value(),
+                      HarnessJson.STRICT_DECIMAL.valueToTree(plan).toString(),
+                      "{}",
+                      null,
+                      null,
+                      false,
+                      null,
+                      0,
+                      null,
+                      null,
+                      null,
+                      null));
+          tx.work().request(new WorkTarget(LocalTurnWorker.TYPE, turnId), env);
+          return new Seed(threadId, start, input, actor);
+        });
+  }
+
+  public static LocalTurnStore privateStore(HarnessStore.Transaction tx) {
+    return tx.driverStorage(LocalAgentDriver.ID, LocalTurnStore.class);
+  }
+
+  public record Seed(UUID threadId, UUID start, UUID input, UUID actor) {}
+}

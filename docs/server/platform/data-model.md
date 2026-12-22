@@ -614,6 +614,8 @@ block-beta
 
 #### `local_turn_execution`
 
+步骤动作在调用方事务中追加历史，整批仅更新一次线程 head 与版本。本地追加输入命令的 applied 条目为实际用户消息；消息内容必须与命令相同，且位于该命令线程拥有的打开步骤内。任务回执只写 NOTIFICATION，不创建命令或请求 Work。
+
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `id` | `uuid` | PK，`NOT NULL` | Local 原生回合执行唯一标识 |
@@ -621,6 +623,7 @@ block-beta
 | `thread_id` | `uuid` | `NOT NULL`，FK `harness_thread` | 所属线程 ID |
 | `turn_start_entry_id` | `uuid` | `NOT NULL` | 所属回合起点节点 ID |
 | `turn_end_entry_id` | `uuid` | 可空 | 结算落盘的 TURN_END 节点 ID |
+| `last_step_entry_id` | `uuid` | 可空 | 最近一个已关闭步骤的 TURN_END 条目 ID |
 | `environment_id` | `uuid` | `NOT NULL` | 目标环境 ID |
 | `plan` | `jsonb` | `NOT NULL` | 不可变启动计划快照；协议计划序列化后不超过 256 KiB，由 Server 发送前校验 |
 | `journal` | `jsonb` | `NOT NULL`，默认空对象 | 可变执行日志，包含输出投影与交互回执 |

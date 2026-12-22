@@ -555,6 +555,12 @@ select pg_temp.rejects('local turn end entry must belong to its session',
     $$update local_turn_execution set turn_end_entry_id=pg_temp.uid(89),terminal_status='SUCCEEDED'
       where id=pg_temp.uid(91)$$,
     '23503', 'fk_local_turn_execution_end');
+
+select pg_temp.rejects('local step end entry must belong to its session',
+    $$update local_turn_execution set last_step_entry_id=pg_temp.uid(89)
+      where id=pg_temp.uid(91)$$,
+    '23503', 'fk_local_turn_execution_last_step');
+
 select pg_temp.rejects('terminal local turn requires end entry',
     $$insert into local_turn_execution(id,session_id,thread_id,turn_start_entry_id,
       environment_id,plan,terminal_status)

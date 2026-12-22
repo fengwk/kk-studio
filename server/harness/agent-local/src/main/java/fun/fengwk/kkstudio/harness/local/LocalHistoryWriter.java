@@ -136,6 +136,11 @@ public final class LocalHistoryWriter {
         if (writer.start != null) {
           boolean compact = writer.first.reason() == TurnStartReason.COMPACTION;
           if (kind.equals("aborted") && closeRequestId != null && !compact) {
+            writer.add(
+                new AssistantErrorPayload(
+                    new AssistantError(
+                        AssistantError.CANCELLED_CODE, "The Local turn was aborted."),
+                    null));
             writer.end(TurnEndOutcome.STOPPED, false, TurnEndReason.USER_STOP, closeRequestId);
           } else {
             var terminal =

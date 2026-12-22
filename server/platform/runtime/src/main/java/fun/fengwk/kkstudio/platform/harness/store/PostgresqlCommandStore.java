@@ -294,7 +294,7 @@ final class PostgresqlCommandStore implements CommandStore {
   /**
    * {@code appliedEntryId}（若有）必须与命令类型精确匹配：{@code NOTIFICATION} 必须引用自身四字段完全一致的 NOTIFICATION
    * Entry；standalone 分支设置命令（SET_EXECUTION）可以引用本 Thread 拥有的 SETTINGS 快照 Entry；其它命令 必须引用本 Thread 拥有的
-   * TURN_START Entry（不得借用同 Session 的任意 Entry）。
+   * TURN_START Entry；本地追加用户输入也可引用所属步骤内内容相同的 MESSAGE（不得借用同 Session 的任意 Entry）。
    */
   private void requireValidAppliedEntry(ThreadCommand command) {
     UUID appliedEntryId = command.appliedEntryId();
