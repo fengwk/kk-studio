@@ -742,7 +742,6 @@ abstract class ModelProcessorTestSupport {
                       NOW,
                       NOW,
                       JoinDelivery.SETTLE_OWNER_TURN,
-                      null,
                       "Agent task",
                       null));
           return null;

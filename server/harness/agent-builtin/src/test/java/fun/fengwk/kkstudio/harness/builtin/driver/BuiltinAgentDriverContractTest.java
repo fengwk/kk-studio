@@ -302,7 +302,6 @@ class BuiltinAgentDriverContractTest {
                 List.of(),
                 foreign,
                 List.of(),
-                Map.of(),
                 List.of(),
                 List.of(),
                 ThreadRuntimeStatus.IDLE,

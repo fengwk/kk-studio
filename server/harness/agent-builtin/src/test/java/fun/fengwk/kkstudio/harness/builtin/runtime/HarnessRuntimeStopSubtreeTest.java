@@ -491,8 +491,7 @@ class HarnessRuntimeStopSubtreeTest {
                 null,
                 null,
                 null,
-                null),
-            null),
+                null)),
         TestIds.id(30));
 
     // 手工种入的 QUEUED notification 也须预留序列，保持 nextCommandSequence 领先于已用 sequence。
@@ -659,7 +658,6 @@ class HarnessRuntimeStopSubtreeTest {
                       T0,
                       T0,
                       JoinDelivery.NOTIFY_PARENT,
-                      null,
                       "Agent task",
                       null));
           return modelId;
@@ -753,7 +751,6 @@ class HarnessRuntimeStopSubtreeTest {
                       T0,
                       T0,
                       JoinDelivery.NOTIFY_PARENT,
-                      null,
                       "Agent task",
                       null));
           return null;

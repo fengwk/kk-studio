@@ -67,9 +67,6 @@ final class GatewayRun extends AbstractToolRun {
     if (outcome == null) {
       return completion(null);
     }
-    if (outcome.waitingForChild()) {
-      return new ToolGateway.WaitingForChild();
-    }
     return completion(outcome.result());
   }
 }

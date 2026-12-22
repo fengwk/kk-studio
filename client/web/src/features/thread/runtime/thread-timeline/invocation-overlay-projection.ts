@@ -85,7 +85,6 @@ export function projectInvocationOverlays(
       invocationId: invocation.id,
       invocationStatus: invocation.status,
       environmentId: invocation.environmentId,
-      childThreadId: invocation.childThreadId,
       queuedBehindToolCallId: invocation.queuedBehindToolCallId,
       queuedBehindToolCallUnfinished:
         queuedPredecessor != null && !isTerminalInvocationStatus(queuedPredecessor.status),

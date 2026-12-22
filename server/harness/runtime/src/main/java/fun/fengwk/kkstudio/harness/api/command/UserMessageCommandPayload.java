@@ -9,16 +9,11 @@ import java.util.UUID;
 
 /** 携带一条标准 USER AgentMessage 的 typed USER_MESSAGE payload。 */
 public record UserMessageCommandPayload(
-    AgentMessage message, TurnIdentity identity, UUID appendToTurnId, TurnIdentity dispatchIdentity)
+    AgentMessage message, TurnIdentity identity, UUID appendToTurnId)
     implements ThreadCommandPayload {
 
   public UserMessageCommandPayload(AgentMessage message) {
     this(message, null, null);
-  }
-
-  public UserMessageCommandPayload(
-      AgentMessage message, TurnIdentity identity, UUID appendToTurnId) {
-    this(message, identity, appendToTurnId, null);
   }
 
   public UserMessageCommandPayload {

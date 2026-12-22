@@ -119,6 +119,11 @@ final class StopNodeConverger {
     List<ThreadCommand> cancelledCommands =
         cancelQueuedCommands(tx, remaining, original.stopRequestId(), now);
     ThreadState afterDriver = tx.threads().find(facts.thread().id()).orElseThrow();
+    if (!afterDriver.headEntryId().equals(facts.thread().headEntryId())
+        && !afterDriver.executionControl().isStopped()) {
+      afterDriver = StopTurnWrites.advanceStopped(afterDriver, afterDriver.headEntryId(), now);
+      tx.threads().update(afterDriver);
+    }
     var afterDriverPath = tx.entries().loadCurrent(afterDriver.headEntryId());
     StopTurnWrites.NodeStop node =
         !afterDriver.headEntryId().equals(facts.thread().headEntryId())

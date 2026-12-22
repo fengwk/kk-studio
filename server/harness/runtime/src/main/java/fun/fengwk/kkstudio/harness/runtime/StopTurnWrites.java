@@ -345,8 +345,7 @@ final class StopTurnWrites {
     for (ToolInvocation sibling : active.siblings()) {
       ToolInvocation terminal =
           switch (sibling.status()) {
-            case WAITING_APPROVAL, WAITING_INPUT, WAITING_CHILD, READY -> sibling.cancel(
-                cancelledError, now);
+            case WAITING_APPROVAL, WAITING_INPUT, READY -> sibling.cancel(cancelledError, now);
             case RUNNING -> sibling.call().toolName().equals("task")
                 ? sibling.cancel(cancelledError, now)
                 : sibling.unknown(unknownError, now);
@@ -387,7 +386,7 @@ final class StopTurnWrites {
   }
 
   /** 把 Thread 置为 STOPPED 并推进 head；输入水位、nextCommandSequence 不变，version 严格 +1。 */
-  private static ThreadState advanceStopped(ThreadState thread, UUID headEntryId, Instant now) {
+  static ThreadState advanceStopped(ThreadState thread, UUID headEntryId, Instant now) {
     return advanceStopped(thread, headEntryId, thread.inputThroughSequence(), now);
   }
 

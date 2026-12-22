@@ -144,9 +144,6 @@ public final class ThreadCommandPayloadJsonCodec {
             node.put("appendToTurnId", value.appendToTurnId().toString());
           }
         }
-        if (!requestForm && value.dispatchIdentity() != null) {
-          node.set("dispatchIdentity", MAPPER.valueToTree(value.dispatchIdentity()));
-        }
         yield node;
       }
         // CUSTOM_MESSAGE 永远使用 durable message 形态：request hash 同样基于 durable 形态，
@@ -171,9 +168,6 @@ public final class ThreadCommandPayloadJsonCodec {
         if (value.job() != null) {
           node.set("job", JobReceiptJsonCodec.encode(value.job()));
         }
-        if (value.dispatchIdentity() != null) {
-          node.set("dispatchIdentity", MAPPER.valueToTree(value.dispatchIdentity()));
-        }
         yield node;
       }
     };
@@ -183,16 +177,11 @@ public final class ThreadCommandPayloadJsonCodec {
 
   private static UserMessageCommandPayload decodeUserMessage(JsonNode value) {
     ObjectNode node = object(value, "USER_MESSAGE");
-    requireFields(
-        node,
-        USER_MESSAGE_FIELDS,
-        Set.of("identity", "appendToTurnId", "dispatchIdentity"),
-        "USER_MESSAGE");
+    requireFields(node, USER_MESSAGE_FIELDS, Set.of("identity", "appendToTurnId"), "USER_MESSAGE");
     return new UserMessageCommandPayload(
         MESSAGE_CODEC.decodeNode(node.get("message")),
         node.has("identity") ? MAPPER.treeToValue(node.get("identity"), TurnIdentity.class) : null,
-        node.has("appendToTurnId") ? requiredUuid(node, "appendToTurnId", "USER_MESSAGE") : null,
-        dispatchIdentity(node));
+        node.has("appendToTurnId") ? requiredUuid(node, "appendToTurnId", "USER_MESSAGE") : null);
   }
 
   private static CustomMessageCommandPayload decodeCustomMessage(JsonNode value) {
@@ -212,21 +201,13 @@ public final class ThreadCommandPayloadJsonCodec {
 
   private static NotificationCommandPayload decodeNotification(JsonNode value) {
     ObjectNode node = object(value, "NOTIFICATION");
-    requireFields(node, NOTIFICATION_FIELDS, Set.of("dispatchIdentity", "job"), "NOTIFICATION");
+    requireFields(node, NOTIFICATION_FIELDS, Set.of("job"), "NOTIFICATION");
     return new NotificationCommandPayload(
         requiredUuid(node, "notificationId", "NOTIFICATION"),
         requiredNotificationKind(node, "kind", "NOTIFICATION"),
         requiredUuid(node, "sourceThreadId", "NOTIFICATION"),
         MESSAGE_CODEC.decodeNode(node.get("message")),
-        JobReceiptJsonCodec.decode(node.get("job")),
-        dispatchIdentity(node));
-  }
-
-  private static TurnIdentity dispatchIdentity(ObjectNode node) {
-    return node.has("dispatchIdentity")
-        ? MAPPER.treeToValue(
-            object(node.get("dispatchIdentity"), "dispatchIdentity"), TurnIdentity.class)
-        : null;
+        JobReceiptJsonCodec.decode(node.get("job")));
   }
 
   private static UUID requiredUuid(ObjectNode node, String field, String context) {

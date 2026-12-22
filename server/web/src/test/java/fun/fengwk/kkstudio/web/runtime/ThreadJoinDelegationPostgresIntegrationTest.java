@@ -957,7 +957,6 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                     parentHead,
                     "more child work"),
                 AcceptancePreflight.IDENTITY));
-    assertNull(joinOf(firstInvocationId).supersededByInvocationId());
     assertTrue(runtime.findJoin(resumeInvocationId).isEmpty());
     assertEquals(1, commandsOf(childThreadId).size());
   }
@@ -1050,8 +1049,6 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         () -> resultCommands(childThreadId).size() == 1,
         "child must receive the grandchild result exactly once");
     ThreadCommand childDelivery = resultCommands(childThreadId).getFirst();
-    assertEquals(
-        dispatch, ((NotificationCommandPayload) childDelivery.payload()).dispatchIdentity());
     assertSubagentDelivery(
         childDelivery, childThreadId, grandChildThreadId, grandChildInvocationId);
     assertTrue(

@@ -800,14 +800,14 @@ function isGenerationFailure(value: unknown): boolean {
 
 function isToolInvocation(value: unknown): boolean {
   const fields = [
-    'id', 'threadId', 'childThreadId', 'turnStartEntryId', 'assistantEntryId', 'callIndex', 'status',
+    'id', 'threadId', 'turnStartEntryId', 'assistantEntryId', 'callIndex', 'status',
     'attempt', 'toolCallId', 'queuedBehindToolCallId', 'toolName', 'rendererKey', 'environmentId',
     'requiredEnvironmentId', 'requiredEnvironmentName', 'environmentWaitFreshnessAt',
     'waitingForEnvironment', 'argumentsJson', 'approval', 'result', 'error', 'createdAt', 'updatedAt',
   ]
   return hasExactFields(value, fields) && isRecord(value)
     && isCanonicalUuid(value.id) && isCanonicalUuid(value.threadId)
-    && nullableUuid(value.childThreadId) && isCanonicalUuid(value.turnStartEntryId)
+    && isCanonicalUuid(value.turnStartEntryId)
     && isCanonicalUuid(value.assistantEntryId) && Number.isSafeInteger(value.callIndex)
     && TOOL_INVOCATION_STATUS_VALUES.includes(value.status as (typeof TOOL_INVOCATION_STATUS_VALUES)[number])
     && Number.isSafeInteger(value.attempt) && Number(value.attempt) >= 0

@@ -212,8 +212,7 @@ class TurnPlanBuilderCompactionTest {
                     null,
                     null,
                     null,
-                    null),
-                identity),
+                    null)),
             new UserMessageCommandPayload(userMessage("another execution"), other, null));
     var commands =
         payloads.stream()

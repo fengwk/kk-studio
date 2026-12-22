@@ -116,7 +116,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
         parentThreadId,
         List.of(
             new NewThreadCommand(
-                new UserMessageCommandPayload(AgentMessage.user(prompt), identity, null, identity),
+                new UserMessageCommandPayload(AgentMessage.user(prompt), identity, null),
                 UUID.randomUUID())));
   }
 

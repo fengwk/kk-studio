@@ -381,7 +381,6 @@ class HarnessAccountEligibilityPostgresTest {
                           tx.now(),
                           tx.now(),
                           JoinDelivery.NOTIFY_PARENT,
-                          null,
                           "Agent task",
                           null));
             }
@@ -537,7 +536,6 @@ class HarnessAccountEligibilityPostgresTest {
                           tx.now(),
                           tx.now(),
                           JoinDelivery.NOTIFY_PARENT,
-                          null,
                           "Agent task",
                           null));
               return childId;

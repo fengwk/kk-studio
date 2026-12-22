@@ -136,7 +136,6 @@ class ThreadJoinProjectorTest {
             T0,
             T0,
             JoinDelivery.NOTIFY_PARENT,
-            null,
             "Agent task",
             null);
 
@@ -167,7 +166,6 @@ class ThreadJoinProjectorTest {
             T0,
             T1,
             JoinDelivery.NOTIFY_PARENT,
-            null,
             "Agent task",
             null);
 
@@ -234,7 +232,6 @@ class ThreadJoinProjectorTest {
             T0,
             T1,
             JoinDelivery.NOTIFY_PARENT,
-            null,
             "Agent task",
             null);
 
@@ -281,7 +278,6 @@ class ThreadJoinProjectorTest {
             T0,
             T1,
             JoinDelivery.NOTIFY_PARENT,
-            null,
             "Agent task",
             null);
 
@@ -351,7 +347,6 @@ class ThreadJoinProjectorTest {
             T0,
             T1,
             JoinDelivery.NOTIFY_PARENT,
-            null,
             "Agent task",
             null);
 
@@ -442,7 +437,6 @@ class ThreadJoinProjectorTest {
             T0,
             T1,
             JoinDelivery.NOTIFY_PARENT,
-            null,
             "Agent task",
             null);
 
@@ -516,7 +510,6 @@ class ThreadJoinProjectorTest {
             T0,
             T0,
             JoinDelivery.NOTIFY_PARENT,
-            null,
             "Agent task",
             null);
 
@@ -624,7 +617,6 @@ class ThreadJoinProjectorTest {
             T0,
             T1,
             JoinDelivery.NOTIFY_PARENT,
-            null,
             "Agent task",
             null);
 
@@ -701,7 +693,6 @@ class ThreadJoinProjectorTest {
             T0,
             T1,
             JoinDelivery.NOTIFY_PARENT,
-            null,
             "Agent task",
             null);
 
@@ -778,7 +769,6 @@ class ThreadJoinProjectorTest {
             T0,
             T1,
             JoinDelivery.NOTIFY_PARENT,
-            null,
             "Agent task",
             null);
 
@@ -857,7 +847,6 @@ class ThreadJoinProjectorTest {
             T0,
             T1,
             JoinDelivery.NOTIFY_PARENT,
-            null,
             "Agent task",
             null);
 
@@ -940,7 +929,6 @@ class ThreadJoinProjectorTest {
             T0,
             T1,
             JoinDelivery.NOTIFY_PARENT,
-            null,
             "Agent task",
             null);
 
@@ -1043,7 +1031,6 @@ class ThreadJoinProjectorTest {
             T0,
             T1,
             JoinDelivery.NOTIFY_PARENT,
-            null,
             "Agent task",
             null);
 
@@ -1117,7 +1104,6 @@ class ThreadJoinProjectorTest {
             T0,
             T1,
             JoinDelivery.NOTIFY_PARENT,
-            null,
             "Agent task",
             null);
 
@@ -1216,7 +1202,6 @@ class ThreadJoinProjectorTest {
             T1,
             T1,
             JoinDelivery.NOTIFY_PARENT,
-            null,
             "Agent task",
             null);
 
@@ -1290,7 +1275,6 @@ class ThreadJoinProjectorTest {
             T0,
             T0,
             JoinDelivery.NOTIFY_PARENT,
-            null,
             "Agent task",
             null);
 
@@ -1445,7 +1429,6 @@ class ThreadJoinProjectorTest {
                   T0,
                   T0,
                   JoinDelivery.NOTIFY_PARENT,
-                  null,
                   "Agent task",
                   null);
           ThreadJoin joinCustom =
@@ -1464,7 +1447,6 @@ class ThreadJoinProjectorTest {
                   T0,
                   T0,
                   JoinDelivery.NOTIFY_PARENT,
-                  null,
                   "Agent task",
                   null);
           ThreadJoinReceipt receiptUser =
@@ -1545,7 +1527,6 @@ class ThreadJoinProjectorTest {
             T0,
             T0,
             JoinDelivery.NOTIFY_PARENT,
-            null,
             "Agent task",
             null);
 
@@ -1599,7 +1580,6 @@ class ThreadJoinProjectorTest {
             T0,
             T0,
             JoinDelivery.NOTIFY_PARENT,
-            null,
             "Agent task",
             null);
 
@@ -1736,7 +1716,6 @@ class ThreadJoinProjectorTest {
         T0,
         T0,
         JoinDelivery.NOTIFY_PARENT,
-        null,
         "Agent task",
         null);
   }

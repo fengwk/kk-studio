@@ -1,9 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime.join;
 
-import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
@@ -80,8 +78,7 @@ public final class ThreadJoinCompletion {
                 receipt.agent(),
                 receipt.childThreadId(),
                 bounded(receipt.report() != null ? receipt.report() : receipt.partialResult()),
-                bounded(receipt.error())),
-            dispatchIdentity(tx, matched));
+                bounded(receipt.error())));
     ThreadCommand command =
         new ThreadCommand(
             parent.id(),
@@ -107,14 +104,6 @@ public final class ThreadJoinCompletion {
       end--;
     }
     return new String(bytes, 0, end, StandardCharsets.UTF_8) + marker;
-  }
-
-  private static TurnIdentity dispatchIdentity(HarnessStore.Transaction tx, ThreadJoin matched) {
-    var source =
-        tx.commands().find(matched.childThreadId(), matched.sourceCommandSequence()).orElseThrow();
-    return source.payload() instanceof UserMessageCommandPayload message
-        ? message.dispatchIdentity()
-        : null;
   }
 
   /** 由 Join invocationId 确定派生的通知 identity（同一 Join 重复交付幂等）。 */

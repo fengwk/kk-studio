@@ -13,10 +13,7 @@ import java.util.UUID;
  * <p>{@code terminalEntryId} 是本次执行终止时冻结的 terminal Entry（首次最终回答、不可继续失败/Stop 的收尾）；{@code
  * finalAnswerEntryId} 是可空的最终回答入口，绝不借用源输入应用之前的回答。{@code matched()} 由 {@code terminalEntryId} 判定。
  *
- * <p>{@code delivery} 决定结算后的交付方式；子任务额度由 delivery 为 {@link JoinDelivery#NOTIFY_PARENT} 或 {@link
- * JoinDelivery#SETTLE_TOOL_RESULT} 决定；{@code supersededByInvocationId} 是同一父/子对上后续续接 join 的
- * invocation identity：同一父子对至多有一个有效未完成 join，先前 join 被新续接原子 supersede 后保留原 invocation identity 与排队
- * prompt，但不占用活跃额度、不产生重复交付。已匹配结果不可变，也绝不被 supersede。
+ * <p>{@code delivery} 决定结果交付方式；同一父子对至多存在一个未冻结 Join。
  */
 public record ThreadJoin(
     UUID invocationId,
@@ -33,7 +30,6 @@ public record ThreadJoin(
     Instant createdAt,
     Instant updatedAt,
     JoinDelivery delivery,
-    UUID supersededByInvocationId,
     String title,
     String toolCallId) {
 
@@ -70,14 +66,6 @@ public record ThreadJoin(
         && (parentThreadId == null || terminalEntryId == null || deliveryCommandSequence <= 0)) {
       throw new IllegalArgumentException("delivery requires a matched parent join");
     }
-    if (supersededByInvocationId != null) {
-      if (supersededByInvocationId.equals(invocationId)) {
-        throw new IllegalArgumentException("a join cannot supersede itself");
-      }
-      if (terminalEntryId != null) {
-        throw new IllegalArgumentException("a matched join cannot be superseded");
-      }
-    }
   }
 
   public boolean matched() {
@@ -88,9 +76,6 @@ public record ThreadJoin(
   public ThreadJoin match(UUID terminalEntryId, UUID finalAnswerEntryId, Instant now) {
     if (matched()) {
       throw new IllegalArgumentException("join already matched");
-    }
-    if (supersededByInvocationId != null) {
-      throw new IllegalArgumentException("a superseded join cannot be matched");
     }
     return new ThreadJoin(
         invocationId,
@@ -107,7 +92,6 @@ public record ThreadJoin(
         createdAt,
         now,
         delivery,
-        null,
         title,
         toolCallId);
   }
@@ -131,7 +115,6 @@ public record ThreadJoin(
         createdAt,
         now,
         delivery,
-        supersededByInvocationId,
         title,
         toolCallId);
   }
@@ -155,42 +138,6 @@ public record ThreadJoin(
         createdAt,
         now,
         delivery,
-        supersededByInvocationId,
-        title,
-        toolCallId);
-  }
-
-  /**
-   * 用同一父/子对上的后续续接 join 原子 supersede 本次未完成 join：只记录接管它的 invocation identity，保留源命令（排队 prompt）与本次
-   * invocation identity；已匹配或已 supersede 的 join 不可再次 supersede。
-   */
-  public ThreadJoin superseded(UUID successorInvocationId, Instant now) {
-    Objects.requireNonNull(successorInvocationId, "successorInvocationId");
-    if (matched()) {
-      throw new IllegalArgumentException("a matched join cannot be superseded");
-    }
-    if (supersededByInvocationId != null) {
-      throw new IllegalArgumentException("join already superseded");
-    }
-    if (successorInvocationId.equals(invocationId)) {
-      throw new IllegalArgumentException("a join cannot supersede itself");
-    }
-    return new ThreadJoin(
-        invocationId,
-        requestHash,
-        parentThreadId,
-        childThreadId,
-        sourceCommandSequence,
-        agent,
-        maxTurns,
-        reminderTurn,
-        terminalEntryId,
-        finalAnswerEntryId,
-        deliveryCommandSequence,
-        createdAt,
-        now,
-        delivery,
-        successorInvocationId,
         title,
         toolCallId);
   }
@@ -215,9 +162,7 @@ public record ThreadJoin(
                 || !Objects.equals(old.finalAnswerEntryId, next.finalAnswerEntryId)))
         || (old.deliveryCommandSequence != null
             && !old.deliveryCommandSequence.equals(next.deliveryCommandSequence))
-        || (old.matched() && next.reminderTurn != old.reminderTurn)
-        || (old.supersededByInvocationId != null
-            && !old.supersededByInvocationId.equals(next.supersededByInvocationId))) {
+        || (old.matched() && next.reminderTurn != old.reminderTurn)) {
       throw new IllegalArgumentException("join durable identity or receipt cannot change");
     }
     if (next.delivery == JoinDelivery.NOTIFY_PARENT

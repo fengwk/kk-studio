@@ -57,7 +57,6 @@ class ThreadJoinMetadataTest {
         Instant.EPOCH,
         Instant.EPOCH,
         JoinDelivery.RECEIPT_ONLY,
-        null,
         title,
         toolCallId);
   }

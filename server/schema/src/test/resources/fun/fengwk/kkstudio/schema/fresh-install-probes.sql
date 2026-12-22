@@ -97,7 +97,7 @@ select pg_temp.assert_true('pending parent join and open local turn partial inde
          from generate_series(1, i.indnkeyatts) key_no) = expected.keys)
      from (values
         ('idx_harness_thread_join_parent_pending'::regclass, 'harness_thread_join'::regclass,
-            '((terminal_entry_id IS NULL) AND (superseded_by_invocation_id IS NULL))',
+            '(terminal_entry_id IS NULL)',
             array['parent_thread_id']),
         ('idx_local_turn_execution_thread_open'::regclass, 'local_turn_execution'::regclass,
             '(terminal_status IS NULL)', array['thread_id'])

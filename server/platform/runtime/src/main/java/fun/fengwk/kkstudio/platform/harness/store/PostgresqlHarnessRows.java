@@ -167,7 +167,6 @@ final class PostgresqlHarnessRows {
               instant(resultSet, "created_at"),
               instant(resultSet, "updated_at"),
               JoinDelivery.valueOf(resultSet.getString("delivery")),
-              nullableUuid(resultSet, "superseded_by_invocation_id"),
               resultSet.getString("title"),
               resultSet.getString("tool_call_id"));
 

@@ -129,3 +129,5 @@ block-beta
 上级：[Server](README.md) · [系统设计](../system-design.md)
 
 通知记录约束：`ck_harness_entry_notification_job` 与 `ck_harness_thread_command_notification_job` 要求 `NOTIFICATION` 的 `JOB_RESULT` 携带 `job` 对象，`TASK_BUDGET` 的 `job` 缺省或为 null。回执保存终态、关联工具调用及有界报告，不替代模型可见的 `message`。
+
+`harness_thread_join` 以 `terminal_entry_id IS NULL` 判定结果尚未冻结；按父线程与子线程检索的部分索引仅覆盖这些记录。

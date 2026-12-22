@@ -155,7 +155,6 @@ public abstract class HarnessStoreJoinContract {
         T0,
         T0,
         JoinDelivery.SETTLE_OWNER_TURN,
-        null,
         "Agent task",
         "call-1");
   }
@@ -186,7 +185,6 @@ public abstract class HarnessStoreJoinContract {
         createdAt,
         updatedAt,
         parentThreadId == null ? JoinDelivery.RECEIPT_ONLY : JoinDelivery.NOTIFY_PARENT,
-        null,
         "Agent task",
         "call-1");
   }
@@ -503,7 +501,6 @@ public abstract class HarnessStoreJoinContract {
             T0,
             T1,
             JoinDelivery.NOTIFY_PARENT,
-            null,
             "Agent task",
             "call-1");
 
@@ -924,6 +921,11 @@ public abstract class HarnessStoreJoinContract {
           tx.joins().insert(joinOtherChild);
         });
 
+    assertEquals(
+        List.of(join2, joinOtherChild, join1, join3, join4),
+        store.transaction(tx -> tx.joins().loadIncompleteChildren(baseline.threadId())));
+    assertTrue(store.transaction(tx -> tx.joins().loadIncompleteChildren(childId1)).isEmpty());
+
     // joinOtherChild 属于不同 child，不参与 childId1 的 incomplete 集合
     assertEquals(
         List.of(join2, join1, join3, join4),
@@ -941,6 +943,9 @@ public abstract class HarnessStoreJoinContract {
 
     assertEquals(
         List.of(join2, join3, join4), store.transaction(tx -> tx.joins().loadIncomplete(childId1)));
+    assertEquals(
+        List.of(join2, joinOtherChild, join3, join4),
+        store.transaction(tx -> tx.joins().loadIncompleteChildren(baseline.threadId())));
   }
 
   @Test
@@ -2110,19 +2115,15 @@ public abstract class HarnessStoreJoinContract {
 
   @Test
   void hasIncompleteOwnerChildJoinMatchesOnlyUnmatchedOwnerSettlementJoins() {
-    // 测试意图：owner 结算义务只识别直接 parent 下未冻结、未被 supersede 的 SETTLE_OWNER_TURN Join；
+    // 测试意图：owner 结算义务只识别直接 parent 下未冻结的 SETTLE_OWNER_TURN Join；
     // NOTIFY_PARENT、已匹配及其他父 Thread 的 Join 都不计入。
     UUID rootId = baseline.threadId();
     UUID notifyChildId = createChildThread(rootId, baseline.sessionId(), baseline.rootEntryId());
     UUID settleChildId = createChildThread(rootId, baseline.sessionId(), baseline.rootEntryId());
-    UUID supersededChildId =
-        createChildThread(rootId, baseline.sessionId(), baseline.rootEntryId());
     UUID nonExistentParentId = store.transaction(HarnessStore.Transaction::nextId);
 
     insertCommand(notifyChildId, 1L, TestIds.id(1));
     insertCommand(settleChildId, 1L, TestIds.id(2));
-    insertCommand(supersededChildId, 1L, TestIds.id(3));
-    insertCommand(supersededChildId, 2L, TestIds.id(4));
 
     store.transaction(
         tx -> {
@@ -2133,7 +2134,6 @@ public abstract class HarnessStoreJoinContract {
 
     UUID notifyJoinId = TestIds.id(811);
     UUID settleJoinId = TestIds.id(812);
-    UUID supersededJoinId = TestIds.id(813);
     inTransaction(
         store,
         tx -> {
@@ -2163,35 +2163,6 @@ public abstract class HarnessStoreJoinContract {
                       .find(settleJoinId)
                       .orElseThrow()
                       .match(baseline.rootEntryId(), null, T1));
-        });
-    store.transaction(
-        tx -> {
-          assertFalse(tx.joins().hasIncompleteOwnerChild(rootId));
-          return null;
-        });
-
-    // 新的未匹配义务可见；被后续续接 supersede 后不计入。
-    inTransaction(
-        store,
-        tx -> {
-          tx.threads().lock(supersededChildId);
-          tx.joins().insert(settleOwnerJoin(supersededJoinId, rootId, supersededChildId, 1L));
-        });
-    store.transaction(
-        tx -> {
-          assertTrue(tx.joins().hasIncompleteOwnerChild(rootId));
-          return null;
-        });
-    inTransaction(
-        store,
-        tx -> {
-          UUID successorJoinId = TestIds.id(814);
-          tx.threads().lock(supersededChildId);
-          // 接管 Join 必须是真实存在的后续 Join；这里用 NOTIFY_PARENT 证明它不会冒充 owner 结算义务。
-          tx.joins().insert(initialJoin(successorJoinId, rootId, supersededChildId, 2L));
-          tx.joins()
-              .update(
-                  tx.joins().find(supersededJoinId).orElseThrow().superseded(successorJoinId, T1));
         });
     store.transaction(
         tx -> {

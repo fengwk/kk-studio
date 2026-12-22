@@ -181,7 +181,6 @@ class AgentTaskServiceTest {
         parentHead,
         cont,
         false,
-        parentId != null,
         new SpawnRequest.Budget(5, 3, 2, 10),
         HASH,
         "Agent execution",
