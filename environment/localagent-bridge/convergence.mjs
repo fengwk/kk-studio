@@ -6,17 +6,22 @@ export class Convergence {
   }
   touch() {
     this.clearTimer(this.idle);
-    this.idle = this.setTimer(async () => { await this.stopJobs('TIMED_OUT'); this.steps.close(false); this.finish({ kind: 'completed', code: 'idle_timeout' }); }, this.idleMillis);
+    this.idle = this.setTimer(async () => {
+      this.stopping = true;
+      try { await this.stopJobs('TIMED_OUT'); this.steps.close(false); this.finish({ kind: 'completed', code: 'idle_timeout' }); }
+      catch { this.finish({ kind: 'failed', code: 'stop_failed' }); }
+    }, this.idleMillis);
   }
   start() {
     this.clearTimer(this.grace);
+    this.grace = undefined;
     this.receipts.clear();
     if (this.waiting) { this.emit('resumed', {}); this.waiting = false; }
     this.running = true;
   }
   end(outcome) { this.running = false; this.outcome = outcome; this.check(); }
   check() {
-    if (this.running || !this.outcome) return;
+    if (this.disposed || this.stopping || this.running || !this.outcome) return;
     this.steps.close(false);
     if (this.jobs.live.length) {
       if (!this.waiting) this.emit('waiting', { jobs: this.jobs.live.length });
@@ -29,5 +34,5 @@ export class Convergence {
     }
     this.finish(this.outcome);
   }
-  dispose() { this.clearTimer(this.idle); this.clearTimer(this.grace); }
+  dispose() { this.disposed = true; this.clearTimer(this.idle); this.clearTimer(this.grace); }
 }

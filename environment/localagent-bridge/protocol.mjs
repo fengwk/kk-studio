@@ -20,9 +20,10 @@ export function serve(open, options = {}) {
   const result = (id, outcome) => write({ type: 'result', id, outcome });
   function finish(outcome) {
     if (ending) return;
-    steps?.close(false);
     ending = true;
     convergence?.dispose();
+    for (const job of jobs?.live ?? []) jobs.update(job.jobId, { status: outcome?.kind === 'aborted' ? 'CANCELLED' : 'UNKNOWN' }, false);
+    steps?.close(false);
     emit('ended', { outcome: outcomeOf(outcome) });
     stopped.resolve();
     lines.close();
