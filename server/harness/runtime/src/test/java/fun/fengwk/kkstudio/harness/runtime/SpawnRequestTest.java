@@ -326,7 +326,7 @@ class SpawnRequestTest {
                 null,
                 false,
                 ThreadKind.SUBAGENT,
-                JoinDelivery.SETTLE_TOOL_RESULT,
+                JoinDelivery.NOTIFY_PARENT,
                 SpawnRequest.Budget.unlimited(),
                 List.of(command(46, "sync-without-head")),
                 HASH));
@@ -338,7 +338,7 @@ class SpawnRequestTest {
             HEAD,
             false,
             ThreadKind.SUBAGENT,
-            JoinDelivery.SETTLE_TOOL_RESULT,
+            JoinDelivery.NOTIFY_PARENT,
             SpawnRequest.Budget.unlimited(),
             List.of(command(47, "sync-with-head")),
             HASH);

@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.runtime;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
-import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
@@ -47,16 +46,6 @@ final class ThreadSnapshotReader {
     GenerationProjection generation = generationOf(locked.context());
     requireGenerationOnPath(tx, thread, generation);
     List<ToolInvocation> toolSiblings = toolSiblingsOf(locked.context());
-    Map<UUID, UUID> toolChildThreadIds = new HashMap<>();
-    for (ToolInvocation invocation : toolSiblings) {
-      tx.joins()
-          .find(invocation.id())
-          .filter(
-              join ->
-                  thread.id().equals(join.parentThreadId())
-                      && join.delivery() == JoinDelivery.SETTLE_TOOL_RESULT)
-          .ifPresent(join -> toolChildThreadIds.put(join.invocationId(), join.childThreadId()));
-    }
     var stops = tx.stops().loadByThread(thread.id());
     var activity = ExecutionActivity.read(tx, thread, driverRegistry);
     var unconfirmedExecutions =
@@ -78,7 +67,6 @@ final class ThreadSnapshotReader {
               queued,
               generation,
               toolSiblings,
-              toolChildThreadIds,
               stops,
               unconfirmedExecutions,
               activity.status(),

@@ -1687,7 +1687,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         select count(*) from harness_thread_join j
         join local_turn_execution l on l.thread_id = j.child_thread_id
         join harness_entry e on e.id = l.turn_start_entry_id
-        where j.parent_thread_id = ? and j.child_thread_id = ? and j.delivery = 'SETTLE_TOOL_RESULT'
+        where j.parent_thread_id = ? and j.child_thread_id = ? and j.delivery = 'NOTIFY_PARENT'
           and j.final_answer_entry_id is not null and l.environment_id = ?
           and e.payload #>> '{identity,actorId}' = ?
           and e.payload #>> '{identity,placement,cwd}' = ?

@@ -80,10 +80,8 @@ final class SpawnTickets {
 
   private static void requireChildQuota(
       HarnessStore.Transaction tx, SpawnRequest ticket, UUID childId, UUID parentId) {
-    int projectedChildren =
-        tx.joins().countIncompleteChildren(parentId)
-            - replacedQuotaJoins(tx, childId, parentId)
-            + 1;
+    int projectedChildren = tx.joins().countIncompleteChildren(parentId) + 1;
+
     if (projectedChildren > ticket.budget().maxConcurrentChildren()) {
       throw new SpawnQuotaExceededException("parent join quota exceeded");
     }
@@ -105,26 +103,14 @@ final class SpawnTickets {
 
   private static void requireGlobalQuota(
       HarnessStore.Transaction tx, SpawnRequest ticket, UUID childId, UUID parentId) {
-    int projectedGlobal =
-        tx.joins().countIncompleteSubagent() - replacedQuotaJoins(tx, childId, parentId) + 1;
+    int projectedGlobal = tx.joins().countIncompleteSubagent() + 1;
     if (projectedGlobal > ticket.budget().maxConcurrentThreads()) {
       throw new SpawnQuotaExceededException("subagent concurrency quota exceeded");
     }
   }
 
-  /** 通过准入后，同一父/子对的可替换未完成票据由新续接原子取代，配额按替换后的有效数量判定。 */
-  private static int replacedQuotaJoins(HarnessStore.Transaction tx, UUID childId, UUID parentId) {
-    return (int)
-        tx.joins().loadIncomplete(childId).stream()
-            .filter(
-                pending ->
-                    parentId.equals(pending.parentThreadId())
-                        && countsAsSubagent(pending.delivery()))
-            .count();
-  }
-
   private static boolean countsAsSubagent(JoinDelivery delivery) {
-    return delivery == JoinDelivery.NOTIFY_PARENT || delivery == JoinDelivery.SETTLE_TOOL_RESULT;
+    return delivery == JoinDelivery.NOTIFY_PARENT;
   }
 
   /** 把票据登记到刚接受的源命令上；{@code ticket} 为空时原样返回。 */
@@ -172,7 +158,6 @@ final class SpawnTickets {
                 now,
                 now,
                 ticket.delivery(),
-                null,
                 ticket.title() == null
                     ? tx.joins().loadByChild(ticket.threadId()).getLast().title()
                     : ticket.title(),

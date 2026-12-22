@@ -90,7 +90,7 @@ final class AcceptCommandsReplay {
     List<ThreadCommand> ordered = replayInitialCommands(tx, threadId, requests, submittedBy);
     Session session = tx.sessions().find(sessionId).orElseThrow();
     return new AcceptedCommands(
-        session, tx.entries().findRoot(sessionId).orElseThrow(), thread, ordered, true, false);
+        session, tx.entries().findRoot(sessionId).orElseThrow(), thread, ordered, true);
   }
 
   /** 同一 threadId 只允许同一个 Session + creation request hash；任一不一致即 Thread id 复用冲突。 */
@@ -191,8 +191,7 @@ final class AcceptCommandsReplay {
         tx.entries().findRoot(thread.sessionId()).orElseThrow(),
         thread,
         List.copyOf(ordered),
-        true,
-        false);
+        true);
   }
 
   private static void requireReplayIdentity(

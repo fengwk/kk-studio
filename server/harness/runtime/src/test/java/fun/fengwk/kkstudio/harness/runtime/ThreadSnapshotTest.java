@@ -57,7 +57,6 @@ import java.time.Clock;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -196,7 +195,6 @@ class ThreadSnapshotTest {
             List.of(),
             null,
             List.of(),
-            Map.of(),
             List.of(),
             List.of(),
             ThreadRuntimeStatus.WAITING,
@@ -225,7 +223,6 @@ class ThreadSnapshotTest {
                 List.of(),
                 ownerSnapshot.generation(),
                 List.of(),
-                Map.of(),
                 List.of(),
                 List.of(),
                 ThreadRuntimeStatus.IDLE,
@@ -474,7 +471,6 @@ class ThreadSnapshotTest {
         base.queuedCommands(),
         generation,
         base.toolSiblings(),
-        base.toolChildThreadIds(),
         base.stopReceipts(),
         base.unconfirmedExecutions(),
         base.runtimeStatus(),
@@ -525,7 +521,6 @@ class ThreadSnapshotTest {
         List.of(),
         null,
         List.of(),
-        Map.of(),
         List.of(),
         List.of(),
         ThreadRuntimeStatus.IDLE,
@@ -573,7 +568,6 @@ class ThreadSnapshotTest {
             List.of(),
             null,
             List.of(),
-            Map.of(),
             List.of(),
             List.of(),
             ThreadRuntimeStatus.IDLE,
@@ -598,7 +592,6 @@ class ThreadSnapshotTest {
                 List.of(),
                 null,
                 List.of(),
-                Map.of(),
                 List.of(),
                 List.of(),
                 ThreadRuntimeStatus.IDLE,
@@ -614,7 +607,6 @@ class ThreadSnapshotTest {
                 List.of(),
                 null,
                 List.of(),
-                Map.of(),
                 List.of(),
                 List.of(),
                 ThreadRuntimeStatus.IDLE,
@@ -632,7 +624,6 @@ class ThreadSnapshotTest {
                 List.of(),
                 null,
                 List.of(),
-                Map.of(),
                 List.of(),
                 List.of(),
                 ThreadRuntimeStatus.IDLE,
@@ -648,7 +639,6 @@ class ThreadSnapshotTest {
                 List.of(),
                 null,
                 List.of(),
-                Map.of(),
                 List.of(),
                 List.of(),
                 ThreadRuntimeStatus.IDLE,
@@ -682,7 +672,6 @@ class ThreadSnapshotTest {
                     List.of(),
                     null,
                     List.of(),
-                    Map.of(),
                     List.of(),
                     List.of(),
                     ThreadRuntimeStatus.IDLE,

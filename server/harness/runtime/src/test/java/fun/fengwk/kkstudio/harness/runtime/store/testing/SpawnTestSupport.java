@@ -164,9 +164,7 @@ public final class SpawnTestSupport {
       SpawnRequest.Continuation continuation,
       boolean yoloEnabled,
       Ticket ticket) {
-    boolean subagent =
-        ticket.delivery() == JoinDelivery.NOTIFY_PARENT
-            || ticket.delivery() == JoinDelivery.SETTLE_TOOL_RESULT;
+    boolean subagent = ticket.delivery() == JoinDelivery.NOTIFY_PARENT;
     BranchSettings agentSettings = new BranchSettings(ticket.agent(), settings.execution());
     return new SpawnRequest(
         threadId,

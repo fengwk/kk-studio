@@ -957,7 +957,6 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                     parentHead,
                     "more child work"),
                 AcceptancePreflight.IDENTITY));
-    assertNull(joinOf(firstInvocationId).supersededByInvocationId());
     assertTrue(runtime.findJoin(resumeInvocationId).isEmpty());
     assertEquals(1, commandsOf(childThreadId).size());
   }

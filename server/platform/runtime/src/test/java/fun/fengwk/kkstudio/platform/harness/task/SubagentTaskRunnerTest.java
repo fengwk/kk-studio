@@ -1064,7 +1064,6 @@ class SubagentTaskRunnerTest {
         NOW,
         NOW,
         JoinDelivery.NOTIFY_PARENT,
-        null,
         "Review task",
         "call-1");
   }

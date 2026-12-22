@@ -31,14 +31,12 @@ import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
-import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
@@ -98,7 +96,6 @@ class ThreadLifecycleCoordinatorJoinTest {
                       T0,
                       T0,
                       JoinDelivery.NOTIFY_PARENT,
-                      null,
                       "Agent task",
                       null));
           return null;
@@ -142,90 +139,6 @@ class ThreadLifecycleCoordinatorJoinTest {
   }
 
   /** 同步 task Join 冻结结果时唤醒父 Work，但不创建异步通知命令。 */
-  @Test
-  void synchronousTaskSettlementWakesParentToolWithoutNotification() {
-    HarnessRuntimeTestSupport.ModelFreeMultiToolBaseline taskBaseline =
-        HarnessRuntimeTestSupport.seedModelFreeToolBaseline(store, 1, "task");
-    root =
-        new HarnessRuntimeTestSupport.Baseline(
-            taskBaseline.sessionId(), taskBaseline.rootEntryId(), taskBaseline.threadId());
-    UUID taskToolId = taskBaseline.toolIds().getFirst();
-    setWaitingChild(taskToolId);
-    UUID syncChildId =
-        new SubagentTaskRequest(
-                taskToolId, root.threadId(), "task", "agent", null, null, "Review task", "call-1")
-            .childThreadId();
-    SeededChild syncChild = seedQuiescentChild(syncChildId, root.threadId(), 81L);
-    childId = syncChildId;
-    turnStartEntryId = syncChild.turnStartId();
-    terminalEntryId = syncChild.turnEndId();
-    insertUnmatchedTaskJoin(taskToolId, root.threadId(), syncChildId);
-    markSourceApplied();
-    store.transaction(
-        tx -> {
-          tx.threads().lock(root.threadId());
-          tx.work().delete(new WorkTarget(WorkTargetType.THREAD, root.threadId()));
-          tx.work().delete(new WorkTarget(WorkTargetType.TOOL, taskToolId));
-          return null;
-        });
-
-    store.transaction(
-        tx -> {
-          ThreadTreeLocks.lockForThread(tx, syncChildId);
-          for (UUID threadId :
-              List.of(syncChildId, root.threadId()).stream()
-                  .sorted(UuidOrder.COMPARATOR)
-                  .toList()) {
-            tx.threads().lock(threadId);
-          }
-          ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
-              tx,
-              tx.threads().find(syncChildId).orElseThrow(),
-              syncChild.turnEndId(),
-              null,
-              T1,
-              false,
-              new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
-          return null;
-        });
-
-    ThreadJoin matched = join(taskToolId);
-    assertTrue(matched.matched());
-    assertNull(matched.deliveryCommandSequence());
-    assertEquals(0, rootCommandCount());
-    assertTrue(
-        store.<Boolean>transaction(
-            tx -> tx.work().find(new WorkTarget(WorkTargetType.TOOL, taskToolId)).isPresent()));
-    assertTrue(
-        store.<Boolean>transaction(
-            tx ->
-                tx.work().find(new WorkTarget(WorkTargetType.THREAD, root.threadId())).isEmpty()));
-    assertEquals(
-        1L,
-        store
-            .<Long>transaction(
-                tx ->
-                    tx.work()
-                        .find(new WorkTarget(WorkTargetType.TOOL, taskToolId))
-                        .orElseThrow()
-                        .wakeVersion())
-            .longValue());
-
-    // A repeated terminal notification does not enqueue a second task delivery.
-    matchTerminal(false);
-    assertEquals(
-        1L,
-        store
-            .<Long>transaction(
-                tx ->
-                    tx.work()
-                        .find(new WorkTarget(WorkTargetType.TOOL, taskToolId))
-                        .orElseThrow()
-                        .wakeVersion())
-            .longValue());
-  }
-
-  /** J3：本 Thread 仍有 QUEUED 输入时不得结算上游 Join。 */
   @Test
   void queuedInputBlocksUpstreamJoinSettlement() {
     markSourceApplied();
@@ -532,37 +445,6 @@ class ThreadLifecycleCoordinatorJoinTest {
     insertUnmatchedJoin(newJoinId, parentThreadId, childThreadId, JoinDelivery.NOTIFY_PARENT);
   }
 
-  private void insertUnmatchedTaskJoin(UUID invocationId, UUID parentThreadId, UUID childThreadId) {
-    SubagentTaskRequest request =
-        new SubagentTaskRequest(
-            invocationId, parentThreadId, "task", "agent", null, null, "Review task", "call-1");
-    store.transaction(
-        tx -> {
-          tx.threads().lock(childThreadId);
-          tx.joins()
-              .insert(
-                  new ThreadJoin(
-                      invocationId,
-                      request.requestHash(),
-                      parentThreadId,
-                      childThreadId,
-                      1L,
-                      "agent",
-                      10,
-                      0L,
-                      null,
-                      null,
-                      null,
-                      T0,
-                      T0,
-                      JoinDelivery.SETTLE_TOOL_RESULT,
-                      null,
-                      "Agent task",
-                      null));
-          return null;
-        });
-  }
-
   private void insertUnmatchedJoin(
       UUID newJoinId, UUID parentThreadId, UUID childThreadId, JoinDelivery delivery) {
     store.transaction(
@@ -585,7 +467,6 @@ class ThreadLifecycleCoordinatorJoinTest {
                       T0,
                       T0,
                       delivery,
-                      null,
                       "Agent task",
                       null));
           return null;
@@ -829,7 +710,6 @@ class ThreadLifecycleCoordinatorJoinTest {
                       T0,
                       T0,
                       JoinDelivery.SETTLE_OWNER_TURN,
-                      null,
                       "Agent task",
                       null));
           return null;
@@ -887,30 +767,6 @@ class ThreadLifecycleCoordinatorJoinTest {
         store
             .<Integer>transaction(tx -> tx.joins().countIncompleteChildren(root.threadId()))
             .intValue());
-  }
-
-  private void setWaitingChild(UUID toolId) {
-    store.transaction(
-        tx -> {
-          tx.threads().lock(root.threadId());
-          ToolInvocation tool = tx.tools().lock(toolId).orElseThrow();
-          tx.tools().update(List.of(tool.markApprovalNotRequired(T1)));
-          return null;
-        });
-    store.transaction(
-        tx -> {
-          tx.threads().lock(root.threadId());
-          ToolInvocation tool = tx.tools().lock(toolId).orElseThrow();
-          tx.tools().update(List.of(tool.markRunning(T1)));
-          return null;
-        });
-    store.transaction(
-        tx -> {
-          tx.threads().lock(root.threadId());
-          ToolInvocation tool = tx.tools().lock(toolId).orElseThrow();
-
-          return null;
-        });
   }
 
   private int rootCommandCount() {

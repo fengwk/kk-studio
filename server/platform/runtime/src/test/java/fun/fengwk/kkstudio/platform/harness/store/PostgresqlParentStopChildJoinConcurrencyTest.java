@@ -240,7 +240,6 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
                       now,
                       now,
                       JoinDelivery.NOTIFY_PARENT,
-                      null,
                       "Agent task",
                       null));
 

@@ -244,7 +244,6 @@ public final class HarnessRuntimeTestFixtures {
         commands,
         generation,
         toolSiblings,
-        Map.of(),
         stoppedReceipts,
         exitFacts,
         runtimeStatus,

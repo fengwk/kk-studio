@@ -321,7 +321,6 @@ public abstract class HarnessStoreDeletionContract {
                       T1,
                       T1,
                       JoinDelivery.NOTIFY_PARENT,
-                      null,
                       "Agent task",
                       null));
         });

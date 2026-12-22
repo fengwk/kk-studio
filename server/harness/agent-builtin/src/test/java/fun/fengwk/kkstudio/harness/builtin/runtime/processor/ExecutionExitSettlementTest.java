@@ -566,7 +566,6 @@ class ExecutionExitSettlementTest {
                       NOW,
                       NOW,
                       JoinDelivery.NOTIFY_PARENT,
-                      null,
                       "Agent task",
                       null));
           return null;

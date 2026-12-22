@@ -126,7 +126,7 @@ public class HarnessAccountEligibility {
               where status in ('WAITING_APPROVAL','WAITING_INPUT','READY','RUNNING')
             union all
             select child_thread_id from harness_thread_join
-              where terminal_entry_id is null and superseded_by_invocation_id is null
+              where terminal_entry_id is null
             union all
             %s
             union all

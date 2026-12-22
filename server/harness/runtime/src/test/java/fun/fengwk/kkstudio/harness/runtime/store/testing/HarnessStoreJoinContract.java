@@ -155,7 +155,6 @@ public abstract class HarnessStoreJoinContract {
         T0,
         T0,
         JoinDelivery.SETTLE_OWNER_TURN,
-        null,
         "Agent task",
         "call-1");
   }
@@ -186,7 +185,6 @@ public abstract class HarnessStoreJoinContract {
         createdAt,
         updatedAt,
         parentThreadId == null ? JoinDelivery.RECEIPT_ONLY : JoinDelivery.NOTIFY_PARENT,
-        null,
         "Agent task",
         "call-1");
   }
@@ -503,7 +501,6 @@ public abstract class HarnessStoreJoinContract {
             T0,
             T1,
             JoinDelivery.NOTIFY_PARENT,
-            null,
             "Agent task",
             "call-1");
 
@@ -2163,35 +2160,6 @@ public abstract class HarnessStoreJoinContract {
                       .find(settleJoinId)
                       .orElseThrow()
                       .match(baseline.rootEntryId(), null, T1));
-        });
-    store.transaction(
-        tx -> {
-          assertFalse(tx.joins().hasIncompleteOwnerChild(rootId));
-          return null;
-        });
-
-    // 新的未匹配义务可见；被后续续接 supersede 后不计入。
-    inTransaction(
-        store,
-        tx -> {
-          tx.threads().lock(supersededChildId);
-          tx.joins().insert(settleOwnerJoin(supersededJoinId, rootId, supersededChildId, 1L));
-        });
-    store.transaction(
-        tx -> {
-          assertTrue(tx.joins().hasIncompleteOwnerChild(rootId));
-          return null;
-        });
-    inTransaction(
-        store,
-        tx -> {
-          UUID successorJoinId = TestIds.id(814);
-          tx.threads().lock(supersededChildId);
-          // 接管 Join 必须是真实存在的后续 Join；这里用 NOTIFY_PARENT 证明它不会冒充 owner 结算义务。
-          tx.joins().insert(initialJoin(successorJoinId, rootId, supersededChildId, 2L));
-          tx.joins()
-              .update(
-                  tx.joins().find(supersededJoinId).orElseThrow().superseded(successorJoinId, T1));
         });
     store.transaction(
         tx -> {

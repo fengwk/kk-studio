@@ -583,8 +583,7 @@ class SessionDeletionTest {
                       null,
                       T0,
                       T0,
-                      JoinDelivery.SETTLE_TOOL_RESULT,
-                      null,
+                      JoinDelivery.NOTIFY_PARENT,
                       "Agent task",
                       null));
           tx.joins()

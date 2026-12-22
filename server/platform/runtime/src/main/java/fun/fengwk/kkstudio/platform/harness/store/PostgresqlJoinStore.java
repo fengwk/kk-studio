@@ -56,8 +56,8 @@ final class PostgresqlJoinStore implements JoinStore {
             invocation_id, request_hash, parent_thread_id, child_thread_id,
             source_command_sequence, agent_name, max_turns, reminder_turn,
             terminal_entry_id, final_answer_entry_id, delivery_command_sequence,
-            created_at, updated_at, delivery, superseded_by_invocation_id, title, tool_call_id
-        ) values (?, ?, ?, ?, ?, ?, ?, ?, null, null, null, ?, ?, ?, null, ?, ?)
+            created_at, updated_at, delivery, title, tool_call_id
+        ) values (?, ?, ?, ?, ?, ?, ?, ?, null, null, null, ?, ?, ?, ?, ?)
         """,
         join.invocationId(),
         join.requestHash(),
@@ -108,7 +108,7 @@ final class PostgresqlJoinStore implements JoinStore {
         """
         select * from harness_thread_join
         where child_thread_id = ? and terminal_entry_id is null
-          and superseded_by_invocation_id is null
+
         order by created_at, invocation_id
         """,
         PostgresqlHarnessRows.JOIN,
@@ -125,8 +125,8 @@ final class PostgresqlJoinStore implements JoinStore {
             select count(*)
             from harness_thread_join
             where parent_thread_id = ? and terminal_entry_id is null
-              and superseded_by_invocation_id is null
-              and delivery in ('NOTIFY_PARENT', 'SETTLE_TOOL_RESULT')
+
+              and delivery = 'NOTIFY_PARENT'
             """,
             Integer.class,
             parentThreadId);
@@ -144,7 +144,7 @@ final class PostgresqlJoinStore implements JoinStore {
               select 1
               from harness_thread_join
               where parent_thread_id = ? and terminal_entry_id is null
-                and superseded_by_invocation_id is null and delivery = 'SETTLE_OWNER_TURN'
+                and delivery = 'SETTLE_OWNER_TURN'
             )
             """,
             Boolean.class,
@@ -161,8 +161,8 @@ final class PostgresqlJoinStore implements JoinStore {
             select count(*)
             from harness_thread_join
             where parent_thread_id is not null and terminal_entry_id is null
-              and superseded_by_invocation_id is null
-              and delivery in ('NOTIFY_PARENT', 'SETTLE_TOOL_RESULT')
+
+              and delivery = 'NOTIFY_PARENT'
             """,
             Integer.class);
     return count != null ? count : 0;
@@ -260,21 +260,18 @@ final class PostgresqlJoinStore implements JoinStore {
         update harness_thread_join
         set terminal_entry_id = ?, final_answer_entry_id = ?,
             delivery_command_sequence = ?, reminder_turn = ?,
-            superseded_by_invocation_id = ?, updated_at = ?
+            updated_at = ?
         where invocation_id = ? and terminal_entry_id is not distinct from ?
           and delivery_command_sequence is not distinct from ?
-          and superseded_by_invocation_id is not distinct from ?
         """,
             join.terminalEntryId(),
             join.finalAnswerEntryId(),
             join.deliveryCommandSequence(),
             join.reminderTurn(),
-            join.supersededByInvocationId(),
             PostgresqlHarnessRows.timestamp(join.updatedAt()),
             join.invocationId(),
             old.terminalEntryId(),
-            old.deliveryCommandSequence(),
-            old.supersededByInvocationId());
+            old.deliveryCommandSequence());
     if (updated != 1) {
       throw joinUpdateFailure(join);
     }
@@ -291,9 +288,7 @@ final class PostgresqlJoinStore implements JoinStore {
 
   /** 0 行更新有两种来源：行已被删除，或前像已被并发改写。后者是并发冲突，必须与「不存在」区分，否则排障会把并发写竞争误读成数据缺失。 */
   private static boolean isIncompleteForParent(ThreadJoin join) {
-    return join.parentThreadId() != null
-        && join.terminalEntryId() == null
-        && join.supersededByInvocationId() == null;
+    return join.parentThreadId() != null && join.terminalEntryId() == null;
   }
 
   private RuntimeException joinUpdateFailure(ThreadJoin join) {
@@ -329,7 +324,6 @@ final class PostgresqlJoinStore implements JoinStore {
       boolean parentAlsoDeleted =
           join.parentThreadId() == null || deleting.contains(join.parentThreadId());
       if (!parentAlsoDeleted
-          && join.supersededByInvocationId() == null
           && (!join.matched()
               || (join.delivery() == JoinDelivery.NOTIFY_PARENT
                   && join.deliveryCommandSequence() == null))) {

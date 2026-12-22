@@ -20,7 +20,6 @@ import java.util.UUID;
  * @param preflight 同事务内的命令物化端口，只对全新 batch 调用
  * @param kind 创建来源，不能是 {@link ThreadKind#USER}（用户会话经命令接受创建）
  * @param yoloEnabled 新执行根的初始 YOLO 开关；子代理与续用恒为 false
- * @param async 子代理结果投递方式：true 通知父 Thread，false 结算父 Thread 中等待它的 task 调用；无父任务恒为 false
  */
 public record AgentTaskRequest(
     UUID ticketId,
@@ -34,7 +33,6 @@ public record AgentTaskRequest(
     UUID expectedParentHeadEntryId,
     SpawnRequest.Continuation continuation,
     boolean yoloEnabled,
-    boolean async,
     SpawnRequest.Budget budget,
     String requestHash,
     String title,
@@ -49,8 +47,5 @@ public record AgentTaskRequest(
     Objects.requireNonNull(kind, "kind");
     Objects.requireNonNull(budget, "budget");
     Objects.requireNonNull(requestHash, "requestHash");
-    if (async && parentThreadId == null) {
-      throw new IllegalArgumentException("only a subagent task can be asynchronous");
-    }
   }
 }

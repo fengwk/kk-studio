@@ -14,8 +14,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
-import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionTurns;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
@@ -161,7 +159,7 @@ public final class ThreadLifecycleCoordinator {
       ThreadJoin current = join.match(terminalEntryId, finalAnswerEntryId, now);
       switch (current.delivery()) {
         case NOTIFY_PARENT -> notifyMatches.add(current);
-        case SETTLE_OWNER_TURN, SETTLE_TOOL_RESULT -> {
+        case SETTLE_OWNER_TURN -> {
           tx.joins().update(current);
           settleMatches.add(current);
         }
@@ -308,16 +306,6 @@ public final class ThreadLifecycleCoordinator {
         stoppedParents.add(parentId);
       } else if (threadParents.contains(parentId)) {
         targets.add(new WorkTarget(WorkTargetType.THREAD, parentId));
-      }
-    }
-    for (ThreadJoin join : settleMatches) {
-      if (join.delivery() != JoinDelivery.SETTLE_TOOL_RESULT
-          || stoppedParents.contains(join.parentThreadId())) {
-        continue;
-      }
-      ToolInvocation tool = tx.tools().find(join.invocationId()).orElse(null);
-      if (tool != null && tool.status() == ToolInvocationStatus.RUNNING) {
-        targets.add(new WorkTarget(WorkTargetType.TOOL, join.invocationId()));
       }
     }
     for (WorkTarget target : targets) {

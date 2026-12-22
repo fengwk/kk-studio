@@ -12,9 +12,6 @@ public enum JoinDelivery {
   /** 只冻结结果并唤醒父 Thread：其 owner 的开放 Turn 自行消费，不产生通知。 */
   SETTLE_OWNER_TURN,
 
-  /** 冻结同步 task 结果并唤醒父 Thread，不生成异步通知。 */
-  SETTLE_TOOL_RESULT,
-
   /** 只冻结结果供调用方读取；无父 Thread，不通知任何人。 */
   RECEIPT_ONLY
 }

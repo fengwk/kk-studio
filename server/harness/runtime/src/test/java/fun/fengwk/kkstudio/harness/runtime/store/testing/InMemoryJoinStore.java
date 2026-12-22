@@ -96,11 +96,7 @@ final class InMemoryJoinStore implements JoinStore {
     tx.checkOpen();
     Objects.requireNonNull(childThreadId, "childThreadId");
     return state.joins.values().stream()
-        .filter(
-            join ->
-                join.childThreadId().equals(childThreadId)
-                    && !join.matched()
-                    && join.supersededByInvocationId() == null)
+        .filter(join -> join.childThreadId().equals(childThreadId) && !join.matched())
         .sorted(
             Comparator.comparing(ThreadJoin::createdAt)
                 .thenComparing(ThreadJoin::invocationId, UuidOrder.COMPARATOR))
@@ -117,7 +113,6 @@ final class InMemoryJoinStore implements JoinStore {
                 join ->
                     parentThreadId.equals(join.parentThreadId())
                         && !join.matched()
-                        && join.supersededByInvocationId() == null
                         && isSubagentDelivery(join.delivery()))
             .count();
   }
@@ -131,12 +126,11 @@ final class InMemoryJoinStore implements JoinStore {
             join ->
                 parentThreadId.equals(join.parentThreadId())
                     && !join.matched()
-                    && join.supersededByInvocationId() == null
                     && join.delivery() == JoinDelivery.SETTLE_OWNER_TURN);
   }
 
   private static boolean isSubagentDelivery(JoinDelivery delivery) {
-    return delivery == JoinDelivery.NOTIFY_PARENT || delivery == JoinDelivery.SETTLE_TOOL_RESULT;
+    return delivery == JoinDelivery.NOTIFY_PARENT;
   }
 
   @Override
@@ -148,8 +142,7 @@ final class InMemoryJoinStore implements JoinStore {
                 join ->
                     join.parentThreadId() != null
                         && isSubagentDelivery(join.delivery())
-                        && !join.matched()
-                        && join.supersededByInvocationId() == null)
+                        && !join.matched())
             .count();
   }
 
@@ -284,7 +277,6 @@ final class InMemoryJoinStore implements JoinStore {
       boolean parentAlsoDeleted =
           join.parentThreadId() == null || deleting.contains(join.parentThreadId());
       if (!parentAlsoDeleted
-          && join.supersededByInvocationId() == null
           && (!join.matched()
               || (join.delivery() == JoinDelivery.NOTIFY_PARENT
                   && join.deliveryCommandSequence() == null))) {

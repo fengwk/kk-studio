@@ -16,9 +16,7 @@ import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 一致性加锁下的一个 Thread 的不可变投影：durable {@link ThreadState}、当前 Entry 状态、本次读取的 {@link EntrySlice}、已入队
@@ -42,7 +40,6 @@ public record ThreadSnapshot(
     List<ThreadCommand> queuedCommands,
     GenerationProjection generation,
     List<ToolInvocation> toolSiblings,
-    Map<UUID, UUID> toolChildThreadIds,
     List<StoppedThreadReceipt> stopReceipts,
     List<UnconfirmedExecution> unconfirmedExecutions,
     ThreadRuntimeStatus runtimeStatus,
@@ -67,8 +64,6 @@ public record ThreadSnapshot(
     }
     queuedCommands = List.copyOf(Objects.requireNonNull(queuedCommands, "queuedCommands"));
     toolSiblings = List.copyOf(Objects.requireNonNull(toolSiblings, "toolSiblings"));
-    toolChildThreadIds =
-        Map.copyOf(Objects.requireNonNull(toolChildThreadIds, "toolChildThreadIds"));
     Objects.requireNonNull(runtimeStatus, "runtimeStatus");
     jobs = List.copyOf(jobs);
     if (generation != null) {

@@ -1595,7 +1595,6 @@ class HarnessRuntimeManualCompactionTest {
                   NOW,
                   NOW,
                   delivery,
-                  null,
                   "Agent task",
                   null);
           tx.joins().insert(join);

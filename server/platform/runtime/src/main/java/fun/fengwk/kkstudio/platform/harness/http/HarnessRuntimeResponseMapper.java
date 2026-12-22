@@ -244,8 +244,7 @@ public final class HarnessRuntimeResponseMapper {
 
   private record ToolFileMutationGroup(UUID assistantEntryId, ToolFileMutationOrder.Key fileKey) {}
 
-  private static List<ToolInvocationDTO> toToolInvocationDtos(
-      List<ToolInvocation> invocations, Map<UUID, UUID> toolChildThreadIds) {
+  private static List<ToolInvocationDTO> toToolInvocationDtos(List<ToolInvocation> invocations) {
     Map<ToolFileMutationGroup, TreeMap<Integer, ToolInvocation>> grouped = new HashMap<>();
     List<ToolFileMutationOrder.Key> fileKeys = new ArrayList<>(invocations.size());
     for (ToolInvocation invocation : invocations) {
@@ -264,8 +263,6 @@ public final class HarnessRuntimeResponseMapper {
     for (int index = 0; index < invocations.size(); index++) {
       ToolInvocation invocation = invocations.get(index);
       ToolInvocationDTO dto = toToolInvocationDto(invocation);
-      UUID childThreadId = toolChildThreadIds.get(invocation.id());
-      dto.setChildThreadId(childThreadId == null ? null : childThreadId.toString());
       ToolFileMutationOrder.Key key = fileKeys.get(index);
       if (key != null) {
         Map.Entry<Integer, ToolInvocation> previous =
@@ -343,8 +340,7 @@ public final class HarnessRuntimeResponseMapper {
     GenerationProjection generation = snapshot.generation();
     dto.setActiveAssistantOutput(
         generation == null ? null : toActiveAssistantOutputDto(generation));
-    dto.setToolInvocations(
-        toToolInvocationDtos(snapshot.toolSiblings(), snapshot.toolChildThreadIds()));
+    dto.setToolInvocations(toToolInvocationDtos(snapshot.toolSiblings()));
     dto.setGenerationFailures(
         mapAll(
             snapshot.generationFailures(), failure -> toGenerationFailureDto(failure, generation)));

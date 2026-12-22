@@ -54,11 +54,7 @@ public class AgentTaskService {
                 request.yoloEnabled(),
                 ThreadConstraints.NONE,
                 request.kind(),
-                child
-                    ? (request.async()
-                        ? JoinDelivery.NOTIFY_PARENT
-                        : JoinDelivery.SETTLE_TOOL_RESULT)
-                    : JoinDelivery.RECEIPT_ONLY,
+                child ? JoinDelivery.NOTIFY_PARENT : JoinDelivery.RECEIPT_ONLY,
                 request.budget(),
                 request.ticketId(),
                 request.requestHash(),

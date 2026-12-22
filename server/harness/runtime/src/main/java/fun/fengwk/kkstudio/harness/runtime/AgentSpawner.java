@@ -247,6 +247,6 @@ public final class AgentSpawner {
   }
 
   private static boolean countsAsSubagent(JoinDelivery delivery) {
-    return delivery == JoinDelivery.NOTIFY_PARENT || delivery == JoinDelivery.SETTLE_TOOL_RESULT;
+    return delivery == JoinDelivery.NOTIFY_PARENT;
   }
 }

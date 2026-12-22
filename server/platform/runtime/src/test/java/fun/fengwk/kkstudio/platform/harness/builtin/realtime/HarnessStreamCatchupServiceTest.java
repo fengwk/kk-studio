@@ -54,7 +54,6 @@ import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -255,7 +254,6 @@ class HarnessStreamCatchupServiceTest {
                 List.of(),
                 foreignGeneration,
                 List.of(),
-                Map.of(),
                 List.of(),
                 List.of(),
                 ThreadRuntimeStatus.IDLE,

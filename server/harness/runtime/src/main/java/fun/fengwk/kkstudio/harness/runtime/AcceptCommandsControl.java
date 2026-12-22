@@ -155,7 +155,6 @@ final class AcceptCommandsControl {
             tx.entries().findRoot(session.id()).orElseThrow(),
             advanced,
             List.copyOf(allInserted),
-            false,
             false),
         ticket);
   }
@@ -199,7 +198,6 @@ final class AcceptCommandsControl {
         tx.entries().findRoot(session.id()).orElseThrow(),
         advanced,
         List.copyOf(inserted),
-        false,
         false);
   }
 
