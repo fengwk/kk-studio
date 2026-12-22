@@ -2,6 +2,12 @@ import type { LocaleCatalog } from '@/shared/i18n/types'
 
 /** 资源目录：Agent、模型、Provider 与工具。 */
 export const resourcesCatalog = {
+  'ai.catalog.permission.label': { 'en-US': 'Permissions', 'zh-CN': '权限' },
+  'ai.catalog.permission.bypass': { 'en-US': 'Runs directly, without asking', 'zh-CN': '直接执行，不询问' },
+  'ai.catalog.permission.promptsDenied': { 'en-US': 'Operations requiring confirmation are denied', 'zh-CN': '需要确认的操作会被拒绝' },
+  'ai.catalog.permission.native': { 'en-US': 'Uses local settings', 'zh-CN': '沿用本机设置' },
+  'ai.catalog.subagent.self': { 'en-US': 'Cannot select this Agent itself', 'zh-CN': '不能选择自己' },
+  'ai.catalog.subagent.duplicate': { 'en-US': 'An Agent with this name is already selected', 'zh-CN': '已选择同名 Agent' },
   'ai.catalog.emptyProvider': { 'en-US': 'Connect your first provider', 'zh-CN': '连接第一个提供商' },
   'ai.catalog.emptyProviderHint': { 'en-US': 'Add the API endpoint and credentials your models will use.', 'zh-CN': '配置模型服务的 API 地址和凭据，供模型调用使用。' },
   'ai.catalog.emptyModel': { 'en-US': 'Add your first model', 'zh-CN': '添加第一个模型' },

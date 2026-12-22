@@ -163,6 +163,7 @@ function OpenResourceEditorModal({
         ))}
         {modal.kind === 'agent' && (
           <AgentForm
+            parentId={modal.mode === 'edit' ? modal.id : undefined}
             draft={agentDraft}
             mode={modal.mode}
             models={models}

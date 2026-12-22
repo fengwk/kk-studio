@@ -106,7 +106,7 @@ export function useAiConsoleResourceController(
       return
     }
     const effectiveDrafts = { providerDraft: drafts.providerDraft, modelDraft, modelGroupDraft: drafts.modelGroupDraft, agentDraft }
-    const validation = validateResourceDraft(resourceModal, effectiveDrafts)
+    const validation = validateResourceDraft(resourceModal, effectiveDrafts, agents)
     if (!validation.ok) {
       errors.setFormError(validation.message)
       errors.setFieldErrors(validation.fields)
@@ -161,7 +161,9 @@ export function useAiConsoleResourceController(
         onConfirm: () => mutations.deleteAgent(name, expectedVersion),
       },
     } as const
-    deleteConfirmState.requestDelete({ ...actions[kind], name: kind === 'agent' ? (() => { const agent = agents.find(a => a.id === name); return agent ? formatAgentLabel(agent.name, agent.environmentName) : name })() : name })
+    const agent = kind === 'agent' ? agents.find(agent => agent.id === name) : undefined
+    const label = agent ? formatAgentLabel(agent.name, agent.environmentName) : name
+    deleteConfirmState.requestDelete({ ...actions[kind], name: label })
   }
 
   return {

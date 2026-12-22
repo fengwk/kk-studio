@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import type { SelectOption } from '@/shared/ui/controls/Select'
 import { useEffect, useId, useRef, useState } from 'react'
 import { normalizeThreadName } from '@/features/thread/thread-name'
 import { chatSpaceKeys } from '@/features/chat-space/queries'
@@ -35,7 +36,7 @@ export function CreateBranchDialog({
   sourceThreadId: string
   cut: BranchCut
   title: string
-  agentOptions: import('@/shared/ui/controls/Select').SelectOption[]
+  agentOptions: SelectOption[]
   agentId?: string
   onCreated(threadId: string): void
   onClose(): void

@@ -10,6 +10,7 @@ import type { CapabilityOption } from '@/features/catalog/agent-capability-candi
 import { useI18n } from '@/shared/i18n'
 import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import './capability-picker.css'
+import { OptionGroup } from '@/shared/ui/controls/OptionGroup'
 
 export interface CapabilityDirectory {
   status: 'loading' | 'error' | 'ready'
@@ -83,7 +84,9 @@ export function CapabilitySelectionPanel({
           ) : null}
           {[...groups].map(([group, items]) => (
             <section className="capability-group" key={group} aria-label={group || undefined}>
-              {group ? <h4 className="capability-group-heading">{group}</h4> : null}
+              {group ? items[0].groupReady !== undefined
+                ? <OptionGroup group={{ id: group, label: group, ready: items[0].groupReady }}>{null}</OptionGroup>
+                : <h4 className="capability-group-heading">{group}</h4> : null}
               {items.map(option => <CapabilityChoice key={option.value} option={option}
                 checked={checkedValues.has(option.value)} ready={status === 'ready'} onToggle={onToggle} />)}
             </section>
@@ -120,7 +123,7 @@ function CapabilityChoice({ option, checked, ready, onToggle }: {
   }, [expanded, multiline, option.name, summary])
 
   return <div className={`capability-choice${checked ? ' is-selected' : ''}${stateClass}`}>
-    <Checkbox className="capability-option" aria-describedby={summary && !expanded ? `${detailsId}-summary` : undefined} checked={checked} onChange={() => onToggle(option.value)}>
+    <Checkbox className="capability-option" disabled={Boolean(option.issue) && !checked} invalid={Boolean(option.issue) && checked} aria-describedby={[summary && !expanded ? `${detailsId}-summary` : '', option.issue ? `${detailsId}-issue` : ''].filter(Boolean).join(' ') || undefined} checked={checked} onChange={() => onToggle(option.value)}>
       <span className="capability-option-body">
         <span className="capability-option-heading">
           <code ref={nameRef} className="capability-name" title={option.name}>{option.name}</code>
@@ -132,6 +135,7 @@ function CapabilityChoice({ option, checked, ready, onToggle }: {
         )}
       </span>
     </Checkbox>
+    {option.issue && <span id={`${detailsId}-issue`} className="inline-hint" role={checked ? 'alert' : undefined}>{option.issue}</span>}
     {(multiline || clipped || expanded) && <>
       <IconButton
         className="capability-details-toggle"

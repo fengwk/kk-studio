@@ -1,5 +1,4 @@
 import { test, expect } from './fixture'
-const screens = '/home/fengwk/proj/kk-studio/.workspace/rt110-ui/screens'
 for (const width of [1440, 390]) for (const locale of ['zh-CN', 'en-US']) {
   test(`waiting flow ${width} ${locale}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
@@ -10,7 +9,7 @@ for (const width of [1440, 390]) for (const locale of ['zh-CN', 'en-US']) {
     const summary = page.locator('.thread-live-jobs summary')
     await summary.focus(); await page.keyboard.press('Enter')
     await expect(page.locator('.thread-job-card')).toBeVisible()
-    await page.screenshot({ path: `${screens}/waiting-${width}-${locale}.png` })
+    await page.screenshot({ path: test.info().outputPath(`waiting-${width}-${locale}.png`) })
     await page.getByRole('textbox').fill('Continue with tests')
     await page.getByRole('button', { name: 'Send', exact: true }).click()
     await expect(page.locator('output')).toHaveText('Continue with tests')
@@ -29,7 +28,7 @@ for (const width of [1440, 390]) for (const locale of ['zh-CN', 'en-US']) {
     await expect(page.locator('.thread-stop-all')).toHaveCount(0)
     await expect(page.locator('.thread-working')).not.toContainText(locale === 'zh-CN' ? '可以继续' : 'keep messaging')
     await expect(page.getByRole('textbox')).toHaveCount(0)
-    await page.screenshot({ path: `${screens}/waiting-member-${width}-${locale}.png` })
+    await page.screenshot({ path: test.info().outputPath(`waiting-member-${width}-${locale}.png`) })
     await page.goto(`/browser-tests/waiting-harness.html?locale=${locale}&count=2`)
     await page.getByRole('button', { name: 'WAITING', exact: true }).click()
     await expect(page.locator('.thread-working')).toContainText(locale === 'zh-CN' ? '等待 2 个后台任务' : 'Waiting for 2 background tasks')

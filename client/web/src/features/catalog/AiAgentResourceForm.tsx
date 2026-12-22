@@ -1,4 +1,5 @@
 import { useId, useState } from 'react'
+import { AgentPermissionNote } from '@/features/catalog/AgentPermissionNote'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import { TextArea } from '@/shared/ui/controls/TextArea'
 import { FieldLabel } from '@/shared/ui/controls/FieldLabel'
@@ -43,6 +44,7 @@ function toggleValue(items: string[], value: string): string[] {
 
 export function AgentForm({
   draft,
+  parentId,
   mode = 'create',
   models,
   toolCatalog = [],
@@ -53,6 +55,7 @@ export function AgentForm({
   onChange,
 }: {
   draft: AgentDraft
+  parentId?: string
   mode?: 'create' | 'edit'
   models: ModelDTO[]
   toolCatalog?: ToolCatalogEntryDTO[]
@@ -94,7 +97,7 @@ export function AgentForm({
     tools: toolCandidates,
     selectedTools: visibleSelectedTools,
     subagents: subagentCandidates,
-  } = agentCapabilityCandidates({ draft, mode, toolCatalog, agents })
+  } = agentCapabilityCandidates({ draft, mode, toolCatalog, agents, parentId })
   const skillCandidates = useAgentSkillCandidates(environments, isBuiltin ? undefined : draft.environmentId)
   const environmentDirectory = capabilityDirectories?.environments
   const environmentStatus = environmentDirectory?.status ?? 'ready'
@@ -446,6 +449,7 @@ export function AgentForm({
             {runtimeProbeReady && installedRuntimeChoices.length === 0 ? (
               <span className="inline-hint" role="status">{t('ai.catalog.form.noInstalledRuntimes')}</span>
             ) : null}
+            <AgentPermissionNote args={draft.launchArgs} probed={runtimeProbe.runtimes.find(item => item.runtime === draft.runtime)?.permissionMode} />
             {fieldErrors.runtime ? <FieldError id={runtimeErrorId}>{fieldErrors.runtime}</FieldError> : null}
           </div>
           <div className="form-group">
