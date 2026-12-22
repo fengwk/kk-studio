@@ -3,6 +3,7 @@ package localagent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 	"github.com/fengwk/kk-studio/environment/internal/localjournal"
@@ -52,8 +53,8 @@ func TestV5RejectInvalidFrames(t *testing.T) {
 			turn := newTurn([32]byte{}, [32]byte{})
 			epoch := turn.StreamEpoch()
 			frames := fmt.Sprintf("{\"type\":\"session\",\"streamEpoch\":%q,\"seq\":1,\"nativeSessionId\":\"n\"}\n{\"type\":%q,\"streamEpoch\":%q,\"seq\":2,\"nativeSessionId\":\"n\"}\n", epoch, kind, epoch)
-			if turn.read(strings.NewReader(frames), nil) == nil {
-				t.Fatal("accepted invalid frame")
+			if err := turn.read(strings.NewReader(frames), nil); !errors.Is(err, errBridgeProtocol) {
+				t.Fatalf("invalid frame was not a protocol violation: %v", err)
 			}
 		})
 	}
@@ -94,6 +95,43 @@ func TestV5FailedEventShape(t *testing.T) {
 	}
 	if fields["type"] != "ended" || fields["streamEpoch"] != "epoch" || fields["outcome"].(map[string]any)["kind"] != "failed" {
 		t.Fatalf("invalid failure: %s", data)
+	}
+}
+
+// The server rejects frames with a missing sequence or unknown fields, so an end reported by the
+// Daemon itself must be a regular frame; otherwise every crash reads as a protocol error.
+func TestV5DaemonReportedEndIsARegularFrame(t *testing.T) {
+	for _, last := range []uint64{0, 3} {
+		s, err := NewService(t.Context(), nil, t.TempDir(), "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 1 })
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { s.StopAdmission(); s.Wait() })
+		id := uuid.NewString()
+		r := &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{TurnId: uuid.NewString(), ExecutionId: uuid.NewString()}, State: running, Requests: map[string]localjournal.Receipt{}, Expires: time.Now().Add(journalWindow)}
+		s.records[id] = r
+		for seq := uint64(1); seq <= last; seq++ {
+			raw := fmt.Sprintf(`{"type":"text","streamEpoch":"epoch","seq":%d,"step":1,"text":"x"}`, seq)
+			s.observe(id, r, Event{Type: "text", StreamEpoch: "epoch", Seq: seq, Raw: json.RawMessage(raw)})
+		}
+		s.observe(id, r, failedEvent(r.Epoch, "runtime_exited", "bridge exited"))
+		if s.failed != nil || r.Terminal == nil {
+			t.Fatalf("end was not recorded: %v", s.failed)
+		}
+		var event p.AgentTurnEvent
+		if err := proto.Unmarshal(r.Events[len(r.Events)-1], &event); err != nil {
+			t.Fatal(err)
+		}
+		var frame map[string]any
+		if err := json.Unmarshal([]byte(event.GetTerminal().GetEventJson()), &frame); err != nil {
+			t.Fatal(err)
+		}
+		if len(frame) != 4 || frame["type"] != "ended" || frame["seq"] != float64(last+1) || frame["streamEpoch"] != r.Epoch || r.Epoch == "" || event.Cursor != last+1 {
+			t.Fatalf("invalid terminal frame: %v", frame)
+		}
+		if frame["outcome"].(map[string]any)["code"] != "runtime_exited" {
+			t.Fatalf("cause was lost: %v", frame)
+		}
 	}
 }
 

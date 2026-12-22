@@ -277,7 +277,7 @@ loop:
 		disposal.Stop()
 	}
 	code, failure := "runtime_exited", "bridge exited without a terminal event"
-	if err != nil && drained {
+	if errors.Is(err, errBridgeProtocol) {
 		code = "local_protocol_error"
 	}
 	if failureErr := errors.Join(err, writeErr); failureErr != nil {
@@ -312,6 +312,8 @@ func (t *Turn) write(stdin io.Writer, start command, stop <-chan struct{}, faile
 	failed <- fmt.Errorf("cannot write bridge command: %w", err)
 }
 
+var errBridgeProtocol = errors.New("bridge protocol violation")
+
 func (t *Turn) read(stdout io.Reader, observe func(Event)) error {
 	scanner := bufio.NewScanner(stdout)
 	scanner.Buffer(make([]byte, 4096), maxFrameBytes)
@@ -322,11 +324,11 @@ func (t *Turn) read(stdout io.Reader, observe func(Event)) error {
 			ID uint64 `json:"id"`
 		}
 		if err := json.Unmarshal(scanner.Bytes(), &frame); err != nil {
-			return errors.New("invalid bridge frame")
+			return fmt.Errorf("%w: invalid bridge frame", errBridgeProtocol)
 		}
 		if frame.Type == "result" {
 			if frame.ID == 0 {
-				return errors.New("invalid bridge control result ID")
+				return fmt.Errorf("%w: invalid bridge control result ID", errBridgeProtocol)
 			}
 			var outcome ControlResult
 			if err := json.Unmarshal(frame.Outcome, &outcome); err != nil {
@@ -342,11 +344,11 @@ func (t *Turn) read(stdout io.Reader, observe func(Event)) error {
 			continue
 		}
 		if frame.StreamEpoch != t.StreamEpoch() || frame.Seq != seq+1 {
-			return errors.New("invalid bridge stream cursor")
+			return fmt.Errorf("%w: invalid bridge stream cursor", errBridgeProtocol)
 		}
 		// A native program that never opened a session ends the run without a session frame.
 		if seq == 0 && frame.Type != "session" && frame.Type != "ended" {
-			return errors.New("session must be first")
+			return fmt.Errorf("%w: session must be first", errBridgeProtocol)
 		}
 		frame.Raw = append(json.RawMessage(nil), scanner.Bytes()...)
 		seq = frame.Seq
@@ -355,7 +357,7 @@ func (t *Turn) read(stdout io.Reader, observe func(Event)) error {
 			t.mu.Lock()
 			if seq != 1 || frame.NativeSessionID == "" || t.state.Terminal != nil {
 				t.mu.Unlock()
-				return errors.New("invalid bridge session frame")
+				return fmt.Errorf("%w: invalid bridge session frame", errBridgeProtocol)
 			}
 			t.state.NativeSessionID, t.state.Capabilities = frame.NativeSessionID, frame.Capabilities
 			close(t.ready)
@@ -364,11 +366,14 @@ func (t *Turn) read(stdout io.Reader, observe func(Event)) error {
 			t.end(frame.Event)
 		case "text", "thinking", "tool", "step", "job", "input", "waiting", "resumed", "compaction", "question":
 		default:
-			return errors.New("unknown bridge event type")
+			return fmt.Errorf("%w: unknown bridge event type", errBridgeProtocol)
 		}
 		if observe != nil {
 			observe(frame.Event)
 		}
+	}
+	if errors.Is(scanner.Err(), bufio.ErrTooLong) {
+		return fmt.Errorf("%w: oversized bridge frame", errBridgeProtocol)
 	}
 	return scanner.Err()
 }

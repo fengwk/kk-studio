@@ -2,6 +2,7 @@ package localagent
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -509,7 +510,7 @@ func (s *Service) launch(id string, r *localjournal.Record, plan Plan, compact b
 	close(live.ready)
 	if err != nil {
 		revoke()
-		s.observe(id, r, failedEvent(r.Epoch, "admission_failed", "local admission failed"))
+		s.observe(id, r, failedEvent(r.Epoch, "session_open_failed", "local admission failed"))
 		// StartTurn errors occur before a process scope exists; persist that evidence
 		// and release the concurrency slot without fabricating a process exit.
 		s.finish(id, r, nil)
@@ -559,6 +560,14 @@ func (s *Service) observe(id string, r *localjournal.Record, e Event) {
 		}
 		event := &p.AgentTurnEvent{}
 		if isTerminal {
+			if e.Raw == nil {
+				// The Daemon reports this end itself; make it the next frame of the stream.
+				if r.Epoch == "" {
+					r.Epoch = rand.Text()
+				}
+				e.StreamEpoch, e.Seq = r.Epoch, r.Last+1
+				body = []byte(terminalFact(e).EventJson)
+			}
 			r.State, r.Question = logicalEnd, ""
 			// Keep the terminal outcome independently of replayable stream bodies.
 			r.Terminal = terminalFact(e)
