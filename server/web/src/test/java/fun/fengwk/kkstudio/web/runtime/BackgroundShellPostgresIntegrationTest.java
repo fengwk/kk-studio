@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -17,6 +18,15 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import fun.fengwk.kkstudio.harness.api.TurnCommand;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
@@ -29,6 +39,7 @@ import tools.jackson.databind.JsonNode;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceSessionCreation;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.api.ActiveExecution;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
@@ -89,6 +100,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.stream.IntStream;
@@ -103,6 +115,8 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
   private static final long AWAIT_SECONDS = 60;
   @Autowired private EchoModelGateway echoGateway;
   @Autowired private FakeTransport transport;
+  @Autowired private SystemSettingsService systemSettings;
+  @LocalServerPort private int port;
   @Autowired private ChatSpaceSessionCreation sessionCreation;
   @Autowired private EnvironmentHostQueries hostQueries;
   @Autowired private HarnessRuntime runtime;
@@ -277,9 +291,172 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
     assertTrue(failures.getFirst().toString().contains("Background command not started"));
   }
 
+  @Test
+  void stopsShellWhileParentModelIsGenerating() {
+    String prompt = "BG_SHELL|generating";
+    echoGateway.hold("reply:" + prompt);
+    try {
+      start(prompt, true);
+      UUID id = onlyJob();
+      awaitTrue(() -> echoGateway.started("reply:" + prompt), "parent model is generating");
+      int calls = echoGateway.calls();
+      runtime.stopRoot(parentId);
+      assertTrue(transport.cancelled(id));
+      transport.exit(id, 137, "terminated");
+      awaitIdleWith(1);
+      assertEquals(calls, echoGateway.calls());
+    } finally {
+      echoGateway.release("reply:" + prompt);
+    }
+  }
+
+  @Test
+  void parentStopAlsoCancelsShellInItsSubagent() {
+    start("ASYNC_TASK|%s|BG_SHELL|nested", true);
+    awaitTrue(() -> !store.readSnapshot(tx -> tx.joins().loadIncompleteChildren(parentId)).isEmpty(), "child is delegated");
+    UUID child = store.readSnapshot(tx -> tx.joins().loadIncompleteChildren(parentId).getFirst().childThreadId());
+    UUID id = onlyJob();
+    awaitTrue(
+        () -> runtime.getThreadSnapshot(parentId).runtimeStatus() == ThreadRuntimeStatus.WAITING,
+        "parent waits for child");
+    runtime.stopRoot(parentId);
+    assertTrue(transport.cancelled(id));
+    transport.exit(id, 137, "terminated");
+    awaitTrue(
+        () -> runtime.getThreadSnapshot(parentId).runtimeStatus() == ThreadRuntimeStatus.IDLE,
+        "parent settles after descendant exit");
+  }
+
+  private boolean processJobs = true;
+
+  @Test
+  void stoppingReadyShellNeverStartsTheCommand() {
+    processJobs = false;
+    start("BG_SHELL|never-start", true);
+    awaitWaiting();
+    assertEquals(0, transport.launches());
+    int calls = echoGateway.calls();
+    runtime.stopRoot(parentId);
+    awaitIdleWith(1);
+    assertEquals(JobStatus.CANCELLED, receipts().getFirst().status());
+    assertEquals(0, jobRows());
+    assertEquals(0, transport.launches());
+    assertEquals(calls, echoGateway.calls());
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void stopAndNaturalCompletionHaveOneReceiptInEitherOrder(boolean completesFirst) {
+    start("BG_SHELL|race", true);
+    awaitWaiting();
+    UUID id = onlyJob();
+    if (completesFirst) {
+      transport.exit(id, 0, "done");
+      awaitIdleWith(1);
+    }
+    runtime.stopRoot(parentId);
+    if (!completesFirst) {
+      transport.exit(id, 0, "late done");
+      awaitIdleWith(1);
+    }
+    assertEquals(1, receipts().size());
+    assertEquals(
+        completesFirst ? JobStatus.COMPLETED : JobStatus.CANCELLED, receipts().getFirst().status());
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void stopsWaitingShellAndRevokesItsIdentityBeforeExit(boolean revoked) {
+    start("BG_SHELL|build", true);
+    awaitWaiting();
+    UUID jobId = onlyJob();
+    int calls = echoGateway.calls();
+    if (revoked) {
+      runtime.stopRevokedTurns(List.of(parentId), identity -> true, (identity, fact) -> true);
+    } else {
+      runtime.stopRoot(parentId);
+    }
+    assertTrue(transport.cancelled(jobId));
+    assertTrue(activeIdentity(jobId).isEmpty());
+    assertEquals(
+        ThreadRuntimeStatus.EXIT_PENDING, runtime.getThreadSnapshot(parentId).runtimeStatus());
+    assertEquals(
+        JobStatus.STOPPING, runtime.getThreadSnapshot(parentId).jobs().getFirst().status());
+    assertFalse(runtime.getThreadSnapshot(parentId).jobs().getFirst().stoppable());
+    assertTrue(receipts().isEmpty());
+    transport.exit(jobId, 137, "terminated");
+    awaitIdleWith(1);
+    assertEquals(JobStatus.CANCELLED, receipts().getFirst().status());
+    assertEquals(calls, echoGateway.calls());
+  }
+
+  @Test
+  void cancelsOneShellWithoutStoppingItsSiblingAndReplaysAfterDeletion() throws Exception {
+    start("BG_SHELL|one|two", true);
+    awaitWaiting();
+    UUID first = job("one");
+    UUID second = job("two");
+    var identity = TurnControlCommands.identity(runtime, parentId);
+    int calls = echoGateway.calls();
+    assertThrows(
+        DomainException.class,
+        () -> runtime.cancelJob(parentId, first.toString(), UUID.randomUUID(), identity.turnId()));
+    assertThrows(
+        DomainException.class,
+        () -> runtime.cancelJob(parentId, first.toString(), identity.actorId(), UUID.randomUUID()));
+    runtime.cancelJob(parentId, first.toString(), identity.actorId(), identity.turnId());
+    runtime.cancelJob(parentId, first.toString(), identity.actorId(), UUID.randomUUID());
+    assertTrue(transport.cancelled(first));
+    assertFalse(transport.cancelled(second));
+    assertEquals(ThreadRuntimeStatus.WAITING, runtime.getThreadSnapshot(parentId).runtimeStatus());
+    transport.exit(first, 137, "cancelled");
+    awaitTrue(
+        () -> receipts().size() == 1, "cancelled receipt is materialized without model input");
+    assertEquals(calls, echoGateway.calls());
+    runtime.cancelJob(parentId, first.toString(), identity.actorId(), UUID.randomUUID());
+    assertThrows(
+        DomainException.class,
+        () -> runtime.cancelJob(parentId, first.toString(), UUID.randomUUID(), UUID.randomUUID()));
+    transport.exit(second, 0, "done");
+    awaitIdleWith(2);
+    runtime.cancelJob(parentId, first.toString(), identity.actorId(), UUID.randomUUID());
+    assertEquals(1, receipts().stream().filter(r -> r.jobId().equals(first.toString())).count());
+    var response = HttpClient.newHttpClient().send(adminRequest(URI.create("http://localhost:" + port + "/api/harness/threads/" + parentId + "/jobs/" + first + "/cancel"))
+        .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString("{\"turnId\":\"" + UUID.randomUUID() + "\"}")).build(), HttpResponse.BodyHandlers.ofString());
+    assertEquals(204, response.statusCode(), response.body());
+
+  }
+
+  @Test
+  void automaticCompactionRetainsTheLiveShellInventory() {
+    start("BG_SHELL|long-running", true); awaitWaiting(); UUID id = onlyJob();
+    var identity = TurnControlCommands.identity(runtime, parentId);
+    CompactionTestSettings.setKeepRecent(systemSettings);
+    for (int index = 0; index < 2; index++) {
+      int before = echoGateway.calls();
+      runtime.submitTurn(new TurnCommand.Append(parentId, identity.actorId(), UUID.randomUUID(), identity.turnId(),
+          AgentMessage.user(("history-" + index + " ").repeat(1600))), AcceptancePreflight.IDENTITY);
+      awaitTrue(() -> echoGateway.calls() > before && runtime.getThreadSnapshot(parentId).runtimeStatus() == ThreadRuntimeStatus.WAITING, "history is committed");
+    }
+    echoGateway.contextLimitOnce("compact shell");
+    runtime.submitTurn(new TurnCommand.Append(parentId, identity.actorId(), UUID.randomUUID(), identity.turnId(), AgentMessage.user("compact shell")), AcceptancePreflight.IDENTITY);
+    awaitTrue(() -> echoGateway.contexts().stream().anyMatch(text -> text.contains("Running background tasks at compaction commit") && text.contains(id.toString()) && text.contains("deadlineAt") && text.contains("long-running"))
+        && runtime.getThreadSnapshot(parentId).runtimeStatus() == ThreadRuntimeStatus.WAITING, "next model request keeps shell identity after compaction");
+    assertEquals(1, transport.launches()); transport.exit(id, 0, "finished after compaction"); awaitIdleWith(1);
+  }
+
+  @Test
+  void liveShellPreventsSessionDeletion() {
+    start("BG_SHELL|busy", true); awaitWaiting(); onlyJob();
+    UUID session = runtime.getThreadSnapshot(parentId).thread().sessionId();
+    assertThrows(DomainException.class, () -> runtime.deleteSessions(List.of(session), ids -> { throw new AssertionError("must not delete relations"); }, ids -> { throw new AssertionError("must not release refs"); }));
+  }
+
   private void start(String prompt, boolean yolo) {
     UUID owner = frozenAgent.ownerId();
-    worker = agents.createAgent(owner, builtinAgent("bg-worker", List.of()));
+    var workerConfig = builtinAgent("bg-worker", List.of());
+    workerConfig.setTools(List.of("shell"));
+    worker = agents.createAgent(owner, workerConfig);
     AgentCreateDTO config = builtinAgent("bg-parent", List.of(worker.getId()));
     config.setTools(List.of("shell", "task"));
     AgentDTO coordinator = agents.createAgent(owner, config);
@@ -404,6 +581,12 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
   static final class FakeTransport implements EnvironmentCapabilityTransport {
     private record Call(JsonNode arguments, EnvironmentCapabilityExecutionListener listener) {}
 
+    private final Map<UUID, Handle> handles = Collections.synchronizedMap(new LinkedHashMap<>());
+
+    boolean cancelled(UUID id) {
+      return handles.get(id).isCancelled();
+    }
+
     private final Map<UUID, Call> calls = Collections.synchronizedMap(new LinkedHashMap<>());
 
     int launches() {
@@ -455,7 +638,9 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
           calls.putIfAbsent(
               job, new Call(HarnessJson.STRICT.readTree(request.call().argumentsJson()), listener));
       assertNull(previous, "a background command starts at most once");
-      return new Handle();
+      var handle = new Handle();
+      handles.put(job, handle);
+      return handle;
     }
 
     @Override
@@ -469,12 +654,16 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
   }
 
   private static final class Handle implements EnvironmentCapabilityExecutionHandle {
+    private final AtomicBoolean cancelled = new AtomicBoolean();
+
     @Override
-    public void cancel() {}
+    public void cancel() {
+      cancelled.set(true);
+    }
 
     @Override
     public boolean isCancelled() {
-      return false;
+      return cancelled.get();
     }
 
     @Override
@@ -541,7 +730,11 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
                 WorkTargetType.TOOL,
                 toolProcessor::process,
                 WorkTargetType.JOB,
-                shellJobProcessor::process));
+                claim -> {
+                  if (processJobs) {
+                    shellJobProcessor.process(claim);
+                  }
+                }));
     testDispatchers.add(dispatcher);
     dispatcher.start();
     return dispatcher;

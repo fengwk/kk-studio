@@ -309,7 +309,8 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
                         (threadId, rootSessionId, candidatePath, preparation) -> null))),
             () -> new CompactionConfig(20_000),
             processor::cancel,
-            mock(ToolProcessor.class)::cancel);
+            mock(ToolProcessor.class)::cancel,
+            ignored -> {});
 
     CountDownLatch closeEntered = new CountDownLatch(1);
     CountDownLatch releaseClose = new CountDownLatch(1);

@@ -13,6 +13,8 @@ import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization.Autho
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
 
 import java.util.Optional;
+import java.util.List;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import java.util.UUID;
 
 /** Joins the frozen Harness identity with current space authorization in one read snapshot. */
@@ -21,12 +23,14 @@ public class HarnessExecutionLookup implements ExecutionLookup {
   private final ObjectProvider<HarnessRuntime> runtimes;
   private final SpaceAccess access;
   private final AgentAccessQuery agents;
+  private final HarnessPlacementQuery placements;
 
   HarnessExecutionLookup(
-      ObjectProvider<HarnessRuntime> runtimes, SpaceAccess access, AgentAccessQuery agents) {
+      ObjectProvider<HarnessRuntime> runtimes, SpaceAccess access, AgentAccessQuery agents, HarnessPlacementQuery placements) {
     this.runtimes = runtimes;
     this.access = access;
     this.agents = agents;
+    this.placements = placements;
   }
 
   @Override
@@ -41,7 +45,14 @@ public class HarnessExecutionLookup implements ExecutionLookup {
   public Optional<Execution> authorize(ActiveExecution active) {
     var turn = active.turn();
     var actor = turn.actorId();
-    var current = access.visiblePlacement(actor, ItemKind.SESSION, active.sessionId()).orElse(null);
+    var delegated = HarnessTurnAuthorization.delegatedSource(turn);
+    UUID authorizationSession = active.sessionId();
+    if (delegated != null) {
+      var roots = placements.threadRoots(List.of(active.rootThreadId()));
+      if (roots.isEmpty()) { return Optional.empty(); }
+      authorizationSession = roots.getFirst().sessionId();
+    }
+    var current = access.visiblePlacement(actor, ItemKind.SESSION, authorizationSession).orElse(null);
     var frozen = turn.placement();
     UUID environment = active.environmentId().value();
     if (current == null
@@ -52,7 +63,6 @@ public class HarnessExecutionLookup implements ExecutionLookup {
         || !access.canUseEnv(actor, environment, current.spaceId())) {
       return Optional.empty();
     }
-    var delegated = HarnessTurnAuthorization.delegatedSource(turn);
     var agentId = turn.agent().agentId();
     var ownerId = turn.agent().ownerId();
     if (delegated != null) {

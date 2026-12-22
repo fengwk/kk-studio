@@ -187,13 +187,15 @@ public class HarnessRuntimeConfiguration {
       HarnessStore store,
       DriverRegistry driverRegistry,
       CompactionConfigProvider compactionConfigProvider,
-      ToolProcessor toolProcessor) {
+      ToolProcessor toolProcessor,
+      ShellJobProcessor shellJobProcessor) {
     return new HarnessRuntime(
         store,
         driverRegistry,
         compactionConfigProvider,
         driverRegistry::cancelWork,
-        toolProcessor::cancel);
+        toolProcessor::cancel,
+        shellJobProcessor::cancel);
   }
 
   /**

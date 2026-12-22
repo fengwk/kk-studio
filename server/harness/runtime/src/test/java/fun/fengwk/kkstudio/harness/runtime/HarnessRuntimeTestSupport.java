@@ -186,7 +186,8 @@ public final class HarnessRuntimeTestSupport {
         new DriverRegistry(List.of(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin"))),
         DEFAULT_COMPACTION_PROVIDER,
         driverCanceller,
-        toolCanceller);
+        toolCanceller,
+        ignored -> {});
   }
 
   /** 测试时钟驱动内存 store 的事务时间（生产实现取数据库时钟）。 */

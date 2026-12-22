@@ -107,7 +107,13 @@ public final class HarnessRuntime {
       HarnessStore store,
       DriverRegistry driverRegistry,
       CompactionConfigProvider compactionConfigProvider) {
-    this(store, driverRegistry, compactionConfigProvider, NO_OP_CANCELLER, NO_OP_CANCELLER);
+    this(
+        store,
+        driverRegistry,
+        compactionConfigProvider,
+        NO_OP_CANCELLER,
+        NO_OP_CANCELLER,
+        NO_OP_CANCELLER);
   }
 
   /** 由具体 Driver/Processor wiring 与 local execution adapter 共用的构造方法。 */
@@ -116,7 +122,9 @@ public final class HarnessRuntime {
       DriverRegistry driverRegistry,
       CompactionConfigProvider compactionConfigProvider,
       Consumer<UUID> driverExecutionCanceller,
-      Consumer<UUID> toolExecutionCanceller) {
+      Consumer<UUID> toolExecutionCanceller,
+      Consumer<UUID> shellExecutionCanceller) {
+    Objects.requireNonNull(shellExecutionCanceller, "shellExecutionCanceller");
     this.store = Objects.requireNonNull(store, "store");
     this.driverRegistry = Objects.requireNonNull(driverRegistry, "driverRegistry");
     this.acceptCommandsControl = new AcceptCommandsControl(store, driverRegistry);
@@ -125,7 +133,11 @@ public final class HarnessRuntime {
     this.treeProjector = new ThreadTreeProjector(store, statusReader);
     this.exitAbandonment = new ExecutionExitAbandonment(store, () -> driverRegistry);
     this.interactionPages = new InteractionPages(store);
-    this.stopControl = new StopControl(store, driverRegistry);
+    this.stopControl =
+        new StopControl(
+            store,
+            driverRegistry,
+            id -> cancelLocalExecution(shellExecutionCanceller, "Shell", id));
     this.toolInputControl = new ToolInputControl(this.store, driverRegistry);
     this.manualCompactionControl =
         new ManualCompactionControl(

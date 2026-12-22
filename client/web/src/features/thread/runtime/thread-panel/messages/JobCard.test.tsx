@@ -11,7 +11,7 @@ import { ThreadNavigationContext } from '../../panes/thread-navigation-context'
 
 const cancel = vi.fn<(jobId: string) => Promise<void>>()
 const call: ToolDialogueMessage = { id: 'call', subjectEntryId: 'entry', callIdentity: 'entry:0', createdAt: 100, role: 'tool', phase: 'call', toolCallId: 'tool', toolName: 'task', rendererKey: 'task', arguments: '{"prompt":"Inspect workspace"}', contents: [] }
-const job: JobCardView = { waitingJobs: null, jobId: 'job', kind: 'SUBAGENT', status: 'RUNNING', title: 'Inspect', agent: 'Coder', model: 'model', activity: 'Reading', turns: 2, toolCalls: 3, childThreadId: null, startedAt: 0, endedAt: null, report: null, error: null, stoppable: true }
+const job: JobCardView = { waitingJobs: null, jobId: 'job', kind: 'SUBAGENT', status: 'RUNNING', title: 'Inspect', agent: 'Coder', model: 'model', activity: 'Reading', turns: 2, toolCalls: 3, childThreadId: null, startedAt: 0, deadlineAt: null, endedAt: null, report: null, error: null, stoppable: true }
 function mount(view = job) {
   return render(<JobViewsContext.Provider value={{ byToolCall: new Map(), anchoredReceipts: new Set(), receiptTargets: new Map(), jobs: [], threadId: 'thread', turnId: 'turn', onCancelJob: cancel }}><JobCard job={view} call={call} identity="entry:0" /></JobViewsContext.Provider>)
 }
@@ -53,6 +53,10 @@ describe('JobCard', () => {
     cancel.mockResolvedValue()
     fireEvent.click(screen.getByRole('button', { name: '停止' }))
     await waitFor(() => expect(screen.getByRole('button', { name: '停止' })).toBeEnabled())
+  })
+  it('shows the shell elapsed time and frozen deadline', () => {
+    mount({ ...job, kind: 'SHELL', startedAt: 0, endedAt: 5000, deadlineAt: 60000, status: 'COMPLETED' })
+    expect(screen.getByText('5 秒 / 60 秒')).toBeVisible()
   })
   it('ticks locally, pauses while hidden, and does not rerender the parent', () => {
     vi.useFakeTimers()

@@ -162,6 +162,7 @@ class StopRecordsTest {
                     DriverRegistry.class,
                     CompactionConfigProvider.class,
                     Consumer.class,
+                    Consumer.class,
                     Consumer.class)
                 .getModifiers()));
     assertThrows(
@@ -183,6 +184,7 @@ class StopRecordsTest {
                 registry,
                 HarnessRuntimeTestSupport.DEFAULT_COMPACTION_PROVIDER,
                 (Consumer<UUID>) null,
+                ignored -> {},
                 ignored -> {}));
     assertThrows(
         NullPointerException.class,
@@ -192,6 +194,7 @@ class StopRecordsTest {
                 registry,
                 HarnessRuntimeTestSupport.DEFAULT_COMPACTION_PROVIDER,
                 ignored -> {},
-                (Consumer<UUID>) null));
+                (Consumer<UUID>) null,
+                ignored -> {}));
   }
 }

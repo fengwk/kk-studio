@@ -41,7 +41,6 @@ import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.job.ShellJob;
-import fun.fengwk.kkstudio.harness.api.job.ShellJobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -208,18 +207,13 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       UUID timeout = startShellJob(seed, environment.id(), "sleep 30", 1);
       awaitReceipt(timeout, JobStatus.TIMED_OUT);
       Path childFile = workdir.resolve("child.pid");
+      Seed stoppedSeed = seedRunningShell(environment.id().value(), chatSpaces.create(ADMIN_ID, "stopped-shell").id(), workdir.toString());
       UUID cancelled =
-          startShellJob(seed, environment.id(), "sleep 45 & echo $! > child.pid; wait", 30);
+          startShellJob(stoppedSeed, environment.id(), "sleep 45 & echo $! > child.pid; wait", 30);
       awaitMarker(childFile);
       long child = Long.parseLong(Files.readString(childFile).trim());
       try {
-        store.transaction(
-            tx -> {
-              tx.threads().lock(seed.threadId()).orElseThrow();
-              shellJobs.requestCancel(tx, cancelled, ShellJobCancelReason.USER);
-              return null;
-            });
-        shellJobProcessor.cancel(cancelled);
+        runtime.stopRoot(stoppedSeed.threadId());
         awaitReceipt(cancelled, JobStatus.CANCELLED);
         assertEventually(
             () -> ProcessHandle.of(child).map(p -> !p.isAlive()).orElse(true),

@@ -15,6 +15,8 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.ShellJob;
+import fun.fengwk.kkstudio.harness.api.job.ShellJobCancelReason;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
@@ -74,8 +76,11 @@ final class StopControl {
   private final HarnessStore store;
   private final DriverRegistry driverRegistry;
   private final StopNodeConverger nodeConverger;
+  private final Consumer<UUID> shellCanceller;
+  private final ShellJobs shellJobs = new ShellJobs(new ShellJobDelivery());
 
-  StopControl(HarnessStore store, DriverRegistry driverRegistry) {
+  StopControl(HarnessStore store, DriverRegistry driverRegistry, Consumer<UUID> shellCanceller) {
+    this.shellCanceller = Objects.requireNonNull(shellCanceller);
     this.store = Objects.requireNonNull(store, "store");
     this.driverRegistry = Objects.requireNonNull(driverRegistry, "driverRegistry");
     this.nodeConverger = new StopNodeConverger(driverRegistry);
@@ -143,7 +148,26 @@ final class StopControl {
           if (invocation != null && tx.joins().find(invocation).isPresent()) {
             cancelJoinJob(tx, threadId, invocation, actorId, turnId, afterCommit);
           } else {
-            cancelNativeJob(tx, threadId, jobId, actorId, turnId);
+            var thread =
+                tx.threads()
+                    .lock(threadId)
+                    .orElseThrow(() -> DomainException.notFound("job", "Job not found"));
+            boolean pending =
+                invocation != null
+                    && tx.shellJobs()
+                        .find(invocation)
+                        .filter(job -> job.cancelReason() == null && !job.status().terminal())
+                        .isPresent();
+            if (invocation != null
+                && ShellJobCancellation.cancel(
+                    tx, thread, invocation, actorId, turnId, driverRegistry, shellJobs)) {
+              UUID cancelled = invocation;
+              if (pending) {
+                store.afterCommit(() -> shellCanceller.accept(cancelled));
+              }
+            } else {
+              cancelNativeJob(tx, threadId, jobId, actorId, turnId);
+            }
           }
           return null;
         });
@@ -548,6 +572,10 @@ final class StopControl {
               context));
     }
 
+    contexts.stream()
+        .flatMap(ctx -> tx.shellJobs().loadUnfinished(ctx.thread().id()).stream())
+        .sorted(Comparator.comparing(ShellJob::id, UuidOrder.COMPARATOR))
+        .forEach(job -> tx.shellJobs().lockForUpdate(job.id()).orElseThrow());
     lockAndDeleteWork(tx, contexts);
     return contexts;
   }
@@ -558,6 +586,9 @@ final class StopControl {
     List<WorkTarget> allWorkTargets = new ArrayList<>();
     for (ThreadStopContext ctx : contexts) {
       allWorkTargets.add(new WorkTarget(WorkTargetType.THREAD, ctx.thread().id()));
+      for (var job : tx.shellJobs().loadUnfinished(ctx.thread().id())) {
+        allWorkTargets.add(new WorkTarget(WorkTargetType.JOB, job.id()));
+      }
       if (ctx.driverState().workTarget() != null) {
         allWorkTargets.add(ctx.driverState().workTarget());
       }
@@ -570,7 +601,9 @@ final class StopControl {
       tx.work().lock(target);
     }
     for (WorkTarget target : allWorkTargets) {
-      tx.work().delete(target);
+      if (!target.type().equals(WorkTargetType.JOB)) {
+        tx.work().delete(target);
+      }
     }
   }
 
@@ -598,6 +631,18 @@ final class StopControl {
               now,
               original.thread().id().equals(command.threadId()) ? targetIdentity : null,
               reason);
+      for (var job :
+          tx.shellJobs().loadUnfinished(node.thread().id()).stream()
+              .sorted(Comparator.comparing(ShellJob::id, UuidOrder.COMPARATOR))
+              .toList()) {
+        shellJobs.requestCancel(
+            tx,
+            job.id(),
+            reason == TurnEndReason.ACCESS_REVOKED
+                ? ShellJobCancelReason.ACCESS_REVOKED
+                : ShellJobCancelReason.OWNER_STOPPED);
+        store.afterCommit(() -> shellCanceller.accept(job.id()));
+      }
       driverExecutionIds.addAll(node.driverExecutionIds());
       toolExecutionIds.addAll(node.toolExecutionIds());
       stoppedStates.add(node.thread());
