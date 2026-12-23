@@ -105,10 +105,30 @@ const attachmentNode: CanvasResourceNodeDTO = {
   }],
 }
 
+function textNode(resourceId: string, textContent: string): CanvasResourceNodeDTO {
+  return {
+    ...missingFunctionNode,
+    name: 'Note',
+    function: null,
+    resources: [{
+      type: 'TEXT',
+      id: resourceId,
+      ownerNodeId: missingFunctionNode.id,
+      canvasId: CANVAS_ID,
+      resourceIndex: 0,
+      name: 'text',
+      kind: 'TEXT',
+      textContent,
+      createdAt: documentFixture.createdAt,
+    }],
+  }
+}
+
 let revision = 0
 let nodes: CanvasResourceNodeDTO[] = attachmentUrl
   ? [attachmentNode]
-  : params.get('nodes') === 'function' ? [missingFunctionNode] : []
+  : params.get('nodes') === 'function' ? [missingFunctionNode]
+    : conflictMode === 'stale' ? [textNode('b0000000-0000-4000-8000-000000000004', 'original')] : []
 let catalogFailureCount = 0
 
 function snapshot(): CanvasSnapshotDTO {
@@ -139,6 +159,11 @@ function applyCommands(commands: ApplyCanvasCommandsRequestDTO['commands']): Can
       }
       nodes = [...nodes.filter((node) => node.id !== created.id), created]
       upserts.push({ type: 'UPSERT', node: created })
+    } else if (command.type === 'SET_NODE_RESOURCES') {
+      const [resource] = command.resources
+      const updated = textNode(crypto.randomUUID(), resource?.type === 'TEXT' ? resource.textContent : '')
+      nodes = [updated]
+      upserts.push({ type: 'UPSERT', node: updated })
     } else if (command.type === 'SET_NODE_FUNCTION') {
       nodes = nodes.map((node) => (node.id === command.nodeId
         ? { ...node, function: command.function ?? null }
@@ -213,6 +238,11 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit): Promise<Re
   }
   if (method === 'POST' && path === `/api/canvas/canvases/${CANVAS_ID}/commands`) {
     const commands = body?.commands ?? []
+    if (conflictMode === 'stale' && revision === 0) {
+      // 本地编辑期间，另一处先保存了同一节点。
+      revision = 1
+      nodes = [textNode('b0000000-0000-4000-8000-000000000005', 'remote')]
+    }
     const transientStatus = transientCommandFailures.shift()
     if (transientStatus !== undefined) {
       return problemResponse(transientStatus, { type: 'about:blank', status: transientStatus, title: 'try again' })
@@ -220,25 +250,17 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit): Promise<Re
     if (rejectCommands) {
       return problemResponse(400, { type: 'about:blank', status: 400, code: 'validation', title: 'Invalid command batch' })
     }
-    if (conflictMode === 'stale') {
-      // 语义 409：批次整批不写入，冲突指向该批要创建的节点，草稿保留供用户决定。
-      const created = commands.find((command) => command.type === 'CREATE_NODE')
-      if (created && created.type === 'CREATE_NODE') {
-        return problemResponse(409, {
-          type: 'about:blank',
-          status: 409,
-          code: 'conflict',
-          title: 'Canvas changed',
-          errors: {
-            conflicts: [{
-              type: 'STALE_NODE',
-              nodeId: created.nodeId,
-              group: 'FUNCTION',
-              current: { ...missingFunctionNode, id: created.nodeId, name: created.name },
-            }],
-          },
-        })
-      }
+    const stale = commands.find((command) => command.type === 'SET_NODE_RESOURCES')
+    const target = nodes.find((node) => node.id === stale?.nodeId)
+    if (stale && target && target.resources.some((resource) => !stale.expectedResourceIds.includes(resource.id))) {
+      // 语义 409：文本已被他人改写，批次整批不写入，草稿保留供用户决定。
+      return problemResponse(409, {
+        type: 'about:blank',
+        status: 409,
+        code: 'conflict',
+        title: 'Canvas changed',
+        errors: { conflicts: [{ type: 'STALE_NODE', nodeId: target.id, group: 'RESOURCES', current: target }] },
+      })
     }
     return jsonResponse(200, applyCommands(commands))
   }

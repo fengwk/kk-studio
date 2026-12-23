@@ -101,21 +101,29 @@ export const canvasCatalog = {
     'en-US': 'Some nodes were deleted remotely; unsaved drafts are kept locally',
     'zh-CN': '部分节点已在远端被删除，本地保留未保存草稿。',
   },
+  'canvas.conflict.nodeDeleted': {
+    'en-US': 'The node was already deleted elsewhere',
+    'zh-CN': '节点已在其他位置被删除。',
+  },
+  'canvas.conflict.groupDeleted': {
+    'en-US': 'The group was already deleted elsewhere',
+    'zh-CN': '分组已在其他位置被删除。',
+  },
+  'canvas.conflict.staleGroup': {
+    'en-US': 'The group changed elsewhere. Compare the versions before deciding',
+    'zh-CN': '分组已在其他位置被修改，请对比后决定。',
+  },
+  'canvas.conflict.nodeRunning': {
+    'en-US': 'The node “{{name}}” is running or its result needs review. Resolve the run before changing it',
+    'zh-CN': '节点「{{name}}」正在运行或结果待核查，请先处理运行再修改。',
+  },
+  'canvas.conflict.nodeReferenced': {
+    'en-US': 'This node is referenced by: {{names}}. Remove those references first',
+    'zh-CN': '节点被以下节点引用，请先解除引用：{{names}}',
+  },
   'canvas.conflict.staleNode': {
     'en-US': 'The node changed remotely. Compare the versions before deciding',
     'zh-CN': '节点在远端已被修改，请对比后决定。',
-  },
-  'canvas.conflict.groupDiagnostic': {
-    'en-US': 'Changed field group: {{group}}',
-    'zh-CN': '变更的字段组：{{group}}',
-  },
-  'canvas.conflict.referencesDiagnostic': {
-    'en-US': 'Referencing node IDs: {{ids}}',
-    'zh-CN': '引用此节点的节点 ID：{{ids}}',
-  },
-  'canvas.conflict.nodeReferenced': {
-    'en-US': 'Other nodes reference this node. Remove those references first',
-    'zh-CN': '节点被其他节点引用，请先解除引用。',
   },
   'canvas.conflict.serverUpdated': {
     'en-US': 'The canvas changed elsewhere. Review the conflict before retrying.',
@@ -140,10 +148,6 @@ export const canvasCatalog = {
   'canvas.conflict.recoveryFailed': {
     'en-US': 'Unconfirmed operations could not be recovered. Check the connection and retry.',
     'zh-CN': '待确认操作恢复失败，请检查网络后重试。',
-  },
-  'canvas.conflict.contentConflict': {
-    'en-US': 'The node content conflicts with the remote version',
-    'zh-CN': '节点内容与远端存在冲突',
   },
   'canvas.conflict.retryLatest': {
     'en-US': 'Retry with the latest version',

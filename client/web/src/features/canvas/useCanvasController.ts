@@ -91,7 +91,7 @@ export function useCanvasController(canvasId: string, viewSlot: number, userId: 
     drafts: state.drafts,
     snapshot,
   })
-  const { runDraftPersistence, ackDurableDrafts, setPositionDrafts, dismissDraft } = draftLayer
+  const { runDraftPersistence, ackDurableDrafts, setPositionDrafts, dropDraft } = draftLayer
 
   const { executeCommands, retryRecovery } = useCanvasCommandQueue({
     scope,
@@ -175,12 +175,21 @@ export function useCanvasController(canvasId: string, viewSlot: number, userId: 
     resetFunctionConfigDrafts()
   }, [resetFunctionConfigDrafts])
 
-  const { moveNodes, commitTransforms } = useCanvasTransformBatch({
+  const { moveNodes, commitTransforms, discardPendingMove } = useCanvasTransformBatch({
     snapshot,
     executeCommands,
     setPositionDrafts,
     getDraftGeneration: (nodeId) => draftsRef.current[nodeId]?.generation,
   })
+
+  /** 结束一份草稿：丢弃它尚未提交的移动；冲突全部处理完后，提交同批被一起拒绝的其余移动。 */
+  const dismissDraft = useCallback((draftId: string) => {
+    discardPendingMove(draftId)
+    dropDraft(draftId)
+    if (!Object.values(draftsRef.current).some((draft) => draft.conflict)) {
+      commitTransforms()
+    }
+  }, [commitTransforms, discardPendingMove, draftsRef, dropDraft])
 
   const placement = useCanvasNodePlacement(scope, snapshot)
   const { suggestNodeAlias, reserveNodeAlias, releaseNodeAlias, nextTransform } = placement
@@ -247,6 +256,7 @@ export function useCanvasController(canvasId: string, viewSlot: number, userId: 
     releaseNodeAlias,
     nextTransform,
     dismissDraft,
+    discardPendingMove,
     createTextNode,
   })
 

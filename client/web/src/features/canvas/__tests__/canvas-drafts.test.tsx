@@ -60,7 +60,7 @@ describe('Canvas Drafts & IndexedDB Architecture', () => {
       generation: 1,
       updatedAt: Date.now(),
       text: { name: 'Sample Node', markdown: 'draft text' },
-      baseline: { revision: '5', name: 'Sample Node', markdown: 'original text' },
+      baseline: { name: 'Sample Node', resourceIds: ['resource-1'] },
     }
 
     await saveCanvasDraft(CANVAS_ID, NODE_A, draft, {
@@ -79,11 +79,7 @@ describe('Canvas Drafts & IndexedDB Architecture', () => {
     })
     expect(loadedSession1[NODE_A]).toBeDefined()
     expect(loadedSession1[NODE_A]?.text?.markdown).toBe('draft text')
-    expect(loadedSession1[NODE_A]?.baseline).toEqual({
-      revision: '5',
-      name: 'Sample Node',
-      markdown: 'original text',
-    })
+    expect(loadedSession1[NODE_A]?.baseline).toEqual({ name: 'Sample Node', resourceIds: ['resource-1'] })
 
     // 不同编辑会话（另一标签页）相互隔离，不相互覆盖
     const loadedSession2 = await loadCanvasDrafts(CANVAS_ID, {
@@ -143,7 +139,7 @@ describe('Canvas Drafts & IndexedDB Architecture', () => {
       updatedAt: 1000,
       position: { x: 1, y: 2 },
       text: { name: 'A', markdown: 'text' },
-      groupId: 'group-1',
+      function: { name: 'fn', args: {} },
     }, options)
     await saveCanvasDraft(CANVAS_ID, NODE_B, {
       generation: 1,
@@ -156,14 +152,14 @@ describe('Canvas Drafts & IndexedDB Architecture', () => {
       { nodeId: NODE_A, field: 'text', generation: 2 },
       { nodeId: NODE_B, field: 'position', generation: 1 },
       { nodeId: NODE_A, field: 'position', generation: 2 },
-      { nodeId: NODE_A, field: 'group', generation: 1 },
+      { nodeId: NODE_A, field: 'function', generation: 1 },
       { nodeId: NODE_B, field: 'text', generation: 1 },
     ], options)
 
     const persisted = await loadCanvasDrafts(CANVAS_ID, options)
     expect(persisted[NODE_A]?.position).toBeUndefined()
     expect(persisted[NODE_A]?.text).toBeUndefined()
-    expect(persisted[NODE_A]?.groupId).toBe('group-1')
+    expect(persisted[NODE_A]?.function).toEqual({ name: 'fn', args: {} })
     expect(persisted[NODE_B]).toBeUndefined()
   })
 
@@ -176,7 +172,7 @@ describe('Canvas Drafts & IndexedDB Architecture', () => {
       updatedAt: 1000,
       position: { x: 1, y: 2 },
       text: { name: 'A', markdown: 'text' },
-      groupId: 'group-1',
+      function: { name: 'fn', args: {} },
     }, options)
     await saveCanvasDraft(CANVAS_ID, NODE_B, {
       generation: 1,
@@ -188,7 +184,7 @@ describe('Canvas Drafts & IndexedDB Architecture', () => {
     await ackCanvasDrafts(CANVAS_ID, [
       { nodeId: NODE_A, field: 'text', generation: 2 },
       { nodeId: NODE_A, field: 'position', generation: 2 },
-      { nodeId: NODE_A, field: 'group', generation: 1 },
+      { nodeId: NODE_A, field: 'function', generation: 1 },
       { nodeId: NODE_B, field: 'position', generation: 1 },
       { nodeId: NODE_B, field: 'text', generation: 1 },
     ], options)
@@ -196,7 +192,7 @@ describe('Canvas Drafts & IndexedDB Architecture', () => {
     const persisted = await loadCanvasDrafts(CANVAS_ID, options)
     expect(persisted[NODE_A]?.text).toBeUndefined()
     expect(persisted[NODE_A]?.position).toBeUndefined()
-    expect(persisted[NODE_A]?.groupId).toBe('group-1')
+    expect(persisted[NODE_A]?.function).toEqual({ name: 'fn', args: {} })
     expect(persisted[NODE_B]).toBeUndefined()
   })
 

@@ -9,12 +9,10 @@
  *   绝不用新基线偷偷重试旧内容。
  */
 
-import type { CanvasRevision } from '@/shared/api/contracts/base'
 import { readJsonObject, type ResourceNode } from './domain'
 import type {
   CanvasConflictDTO,
   CanvasFunctionDTO,
-  CanvasTransformDTO,
 } from '@/shared/api/generated/contracts'
 
 export interface CanvasNodeDraft {
@@ -28,26 +26,10 @@ export interface CanvasNodeDraft {
   text?: { name?: string; markdown: string }
   /** 本地未保存的通用函数配置草稿 */
   function?: CanvasFunctionDTO | null
-  /** 本地未保存的分组归属草稿 */
-  groupId?: string | null
-  /** 编辑起点基线（Snapshot 修订号及初始内容），用于冲突检测与对比；解决冲突必须明确对比，绝不可自动重试 */
-  baseline?: {
-    revision?: CanvasRevision
-    name?: string
-    markdown?: string
-    resourceIds?: string[]
-    function?: CanvasFunctionDTO | null
-    groupId?: string | null
-    transform?: CanvasTransformDTO
-    position?: { x: number; y: number }
-  }
-  /** 冲突状态：只存结构化事实，用户文案由渲染层按当前 locale 生成 */
-  conflict?: {
-    kind?: string
-    type?: 'conflict' | 'remote_deleted' | 'error' | string
-    remoteValue?: unknown
-    conflicts?: CanvasConflictDTO[]
-  }
+  /** 文本编辑起点的名称与资源，作为保存时的期望值；远端已变化时由服务端拒绝，绝不用新基线自动重试 */
+  baseline?: { name?: string; resourceIds?: string[] }
+  /** 服务端拒绝的原因；用户文案由渲染层按当前 locale 生成 */
+  conflict?: { kind: CanvasConflictDTO['type']; referencingNodeIds?: string[] }
 }
 
 /**
@@ -107,14 +89,6 @@ export function overlayNodeWithDraft(node: ResourceNode, draft?: CanvasNodeDraft
     }
   }
 
-  // 叠加分组归属草稿
-  if (draft.groupId !== undefined) {
-    transformedNode = {
-      ...transformedNode,
-      groupId: draft.groupId,
-    }
-  }
-
   return transformedNode
 }
 
@@ -125,7 +99,7 @@ export function overlayNodeWithDraft(node: ResourceNode, draft?: CanvasNodeDraft
  */
 export function removeDraftField(
   draft: CanvasNodeDraft,
-  field: 'position' | 'text' | 'function' | 'groupId',
+  field: 'position' | 'text' | 'function',
   ackGeneration?: number,
 ): CanvasNodeDraft | null {
   if (ackGeneration !== undefined && draft.generation > ackGeneration) {
@@ -143,7 +117,6 @@ export function removeDraftField(
     next.position ||
     next.text ||
     next.function !== undefined ||
-    next.groupId !== undefined ||
     next.conflict
   ) {
     return next
@@ -156,7 +129,7 @@ export function removeDraftField(
  */
 export function isNodeDirty(
   draft?: CanvasNodeDraft | null,
-  field?: 'position' | 'text' | 'function' | 'groupId',
+  field?: 'position' | 'text' | 'function',
 ): boolean {
   if (!draft) {
     return false
@@ -167,8 +140,7 @@ export function isNodeDirty(
   return Boolean(
     draft.position ||
     draft.text ||
-    draft.function !== undefined ||
-    draft.groupId !== undefined,
+    draft.function !== undefined,
   )
 }
 
@@ -181,7 +153,7 @@ type DraftPositions = Record<string, { x: number; y: number }>
 export function applyDraftAcks(
   drafts: Record<string, CanvasNodeDraft>,
   positions: DraftPositions,
-  acks: ReadonlyArray<{ nodeId: string; field: 'position' | 'text' | 'function' | 'group'; generation?: number }>,
+  acks: ReadonlyArray<{ nodeId: string; field: 'position' | 'text' | 'function'; generation?: number }>,
 ): { drafts: Record<string, CanvasNodeDraft>; positions: DraftPositions; changed: boolean } {
   const nextDrafts = { ...drafts }
   const nextPositions = { ...positions }
@@ -195,7 +167,7 @@ export function applyDraftAcks(
       delete nextPositions[ack.nodeId]
       changed = true
     }
-    const next = removeDraftField(draft, ack.field === 'group' ? 'groupId' : ack.field, ack.generation)
+    const next = removeDraftField(draft, ack.field, ack.generation)
     if (next !== draft) {
       if (next) {
         nextDrafts[ack.nodeId] = next

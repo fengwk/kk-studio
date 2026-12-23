@@ -26,6 +26,8 @@ export interface CanvasTransformBatchActions {
   commitTransforms: () => void
   /** 立即聚合当前 pending 提交；失败保留草稿与 pending 以便下次 commit 重试。 */
   flushTransforms: () => void
+  /** 放弃某个节点或分组尚未提交的移动，后续提交不再带上它。 */
+  discardPendingMove: (flowId: string) => void
 }
 
 interface PendingBatch {
@@ -196,7 +198,17 @@ export function useCanvasTransformBatch(options: CanvasTransformBatchOptions): C
     })
   }, [setPositionDrafts, snapshot])
 
-  return { moveNodes, commitTransforms, flushTransforms }
+  const discardPendingMove = useCallback((flowId: string) => {
+    const groupId = groupIdFromFlowId(flowId)
+    if (groupId) {
+      pendingGroupMovesRef.current.delete(groupId)
+    } else {
+      pendingNodeTransformsRef.current.delete(flowId)
+      pendingUngroupsRef.current.delete(flowId)
+    }
+  }, [])
+
+  return { moveNodes, commitTransforms, flushTransforms, discardPendingMove }
 }
 
 function takePendingBatch(

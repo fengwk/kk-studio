@@ -17,6 +17,7 @@ const HARNESS_URL = '/browser-tests/canvas-editor-harness.html'
 const COPY = {
   'zh-CN': {
     saved: '已保存',
+    save: '保存',
     title: '先添加资源或 Function 开始',
     description: '选中 Function 节点即可运行',
     addEntry: '添加资源或 Function',
@@ -38,6 +39,7 @@ const COPY = {
   },
   'en-US': {
     saved: 'Saved',
+    save: 'Save',
     title: 'Add a resource or Function to start',
     description: 'Select a Function node to run it.',
     addEntry: 'Add resource or Function',
@@ -233,10 +235,12 @@ test.describe('Canvas editor canvas-only surface regressions', () => {
       const copy = COPY[locale]
       await page.setViewportSize(viewport)
       await page.goto(`${HARNESS_URL}?locale=${locale}&conflict=stale`)
-      await expect(page.locator('html')).toHaveAttribute('data-function-catalog', 'ready')
-
-      await page.locator('.canvas-tool-rail .dock-add').click()
-      await page.getByRole('menuitem', { name: copy.imageFunction }).click()
+      const node = page.locator('.react-flow__node')
+      await expect(node).toContainText('original')
+      await node.getByText('original').dblclick()
+      const editor = page.locator('.canvas-text-editor')
+      await editor.locator('textarea').fill('mine')
+      await editor.getByRole('button', { name: copy.save, exact: true }).click()
 
       // toast 在 2.8s 后自动消失：先等淡入完成再断言与截图，避免截到空提示。
       const toast = page.locator('#toast')
@@ -254,7 +258,9 @@ test.describe('Canvas editor canvas-only surface regressions', () => {
       // 409 是终态冲突：不出现“整体重试”恢复入口，只提供就地处理草稿的动作。
       await expect(page.getByRole('alert').getByRole('button', { name: copy.retry, exact: true }))
         .toHaveCount(0)
-      await expect(page.locator('.react-flow__node')).toHaveCount(0)
+      await banner.getByRole('button', { name: copy.conflictRetryLatest }).click()
+      await expect(banner).toHaveCount(0)
+      await expect(node).toContainText('mine')
     })
 
     test(`a rejected command batch explains itself with a localized toast ${suffix}`, async ({ page }) => {

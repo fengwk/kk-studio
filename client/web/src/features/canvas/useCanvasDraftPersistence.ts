@@ -12,6 +12,7 @@ import {
   onCanvasStorageError,
 } from '@/features/canvas/canvas-local-store'
 import type { CanvasDraftAck } from '@/features/canvas/canvas-operation-storage'
+import { groupFlowId } from '@/features/canvas/projection'
 import type { CanvasLocalState } from '@/features/canvas/types'
 import { useI18n } from '@/shared/i18n'
 import type { CanvasSnapshotDTO } from '@/shared/api/generated/contracts'
@@ -168,24 +169,24 @@ export function useCanvasDraftPersistence({ scope, canvasId, viewSlot, userId, d
     runDraftPersistence()
   }, [canvasId, draftLoadEpoch, drafts, runDraftPersistence])
 
-  // 远端删除探测：快照中不存在但本地有未提交草稿的节点，标记为 remote_deleted 保留草稿供救援
+  // 远端删除探测：快照中已不存在但本地仍有未提交草稿的节点或分组，标记冲突并保留草稿供救援
   useEffect(() => {
     if (!snapshot) {
       return
     }
-    const remoteNodeIds = new Set(snapshot.nodes.map((node) => node.id))
+    const remoteIds = new Set([
+      ...snapshot.nodes.map((node) => node.id),
+      ...snapshot.groups.map((group) => groupFlowId(group.id)),
+    ])
     setState((current) => {
       let changed = false
       const nextDrafts = { ...current.drafts }
       for (const [id, draft] of Object.entries(current.drafts)) {
-        if (!remoteNodeIds.has(id) && isNodeDirty(draft) && draft.conflict?.type !== 'remote_deleted') {
+        if (!remoteIds.has(id) && isNodeDirty(draft) && draft.conflict?.kind !== 'TARGET_MISSING') {
           changed = true
           nextDrafts[id] = {
             ...draft,
-            conflict: {
-              kind: 'TARGET_MISSING',
-              type: 'remote_deleted',
-            },
+            conflict: { kind: 'TARGET_MISSING' },
           }
         }
       }
@@ -233,7 +234,7 @@ export function useCanvasDraftPersistence({ scope, canvasId, viewSlot, userId, d
         for (const ack of acks) {
           const baseDraft = baseline.drafts[ack.nodeId]
           if (baseDraft) {
-            const next = removeDraftField(baseDraft, ack.field === 'group' ? 'groupId' : ack.field, ack.generation)
+            const next = removeDraftField(baseDraft, ack.field, ack.generation)
             if (next) {
               baseline.drafts[ack.nodeId] = next
             } else {
@@ -331,7 +332,7 @@ export function useCanvasDraftPersistence({ scope, canvasId, viewSlot, userId, d
     }))
   }, [draftsRef, positionsRef, setState, targetDraftsRef])
 
-  const dismissDraft = useCallback((nodeId: string) => {
+  const dropDraft = useCallback((nodeId: string) => {
     delete draftsRef.current[nodeId]
     delete positionsRef.current[nodeId]
     targetDraftsRef.current = { ...draftsRef.current }
@@ -357,6 +358,6 @@ export function useCanvasDraftPersistence({ scope, canvasId, viewSlot, userId, d
     ackDurableDrafts,
     applyDraftAcks,
     setPositionDrafts,
-    dismissDraft,
+    dropDraft,
   }
 }

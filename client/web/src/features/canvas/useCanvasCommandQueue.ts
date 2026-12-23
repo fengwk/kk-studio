@@ -5,6 +5,7 @@ import type { CanvasScope } from '@/features/canvas/canvas-controller-scope'
 import { getEditingSessionId } from '@/features/canvas/canvas-editing-session'
 import type { CanvasDraftAck } from '@/features/canvas/canvas-operation-storage'
 import { compareCanvasRevisions } from '@/features/canvas/canvas-version'
+import { groupFlowId } from '@/features/canvas/projection'
 import { useCanvasVersionEvents } from '@/features/canvas/canvas-version-events'
 import {
   CanvasCommandConflictError,
@@ -231,34 +232,36 @@ export function useCanvasCommandQueue({
   return { executeCommands, retryRecovery }
 }
 
-/** 把服务端冲突标注到对应节点的草稿上，保留本地内容与远端事实供用户对比。 */
+/** 把服务端冲突标注到对应节点或分组的草稿上，保留本地内容供用户决定。 */
 function markConflicts(
   drafts: Record<string, CanvasNodeDraft>,
   conflicts: CanvasConflictDTO[],
 ): Record<string, CanvasNodeDraft> {
   const nextDrafts = { ...drafts }
-  const withConflict = (nodeId: string, conflict: NonNullable<CanvasNodeDraft['conflict']>) => {
-    const existing = nextDrafts[nodeId] ?? { generation: 0, updatedAt: Date.now() }
-    nextDrafts[nodeId] = { ...existing, conflict }
+  const mark = (id: string, conflict: NonNullable<CanvasNodeDraft['conflict']>) => {
+    const existing = nextDrafts[id] ?? { generation: 0, updatedAt: Date.now() }
+    nextDrafts[id] = { ...existing, conflict }
   }
-  for (const conf of conflicts) {
-    if (conf.type === 'STALE_NODE') {
-      withConflict(conf.nodeId, {
-        kind: 'STALE_NODE',
-        remoteValue: conf.current,
-        conflicts,
-      })
-    } else if (conf.type === 'TARGET_MISSING') {
-      withConflict(conf.targetId, {
-        kind: 'TARGET_MISSING',
-        type: 'remote_deleted',
-        conflicts,
-      })
-    } else if (conf.type === 'NODE_REFERENCED') {
-      withConflict(conf.nodeId, {
-        kind: 'NODE_REFERENCED',
-        conflicts,
-      })
+  for (const conflict of conflicts) {
+    switch (conflict.type) {
+      case 'STALE_NODE':
+      case 'NODE_RUNNING':
+        mark(conflict.nodeId, { kind: conflict.type })
+        break
+      case 'NODE_REFERENCED':
+        mark(conflict.nodeId, { kind: conflict.type, referencingNodeIds: conflict.referencingNodeIds })
+        break
+      case 'STALE_GROUP':
+        mark(groupFlowId(conflict.groupId), { kind: conflict.type })
+        break
+      case 'TARGET_MISSING':
+        mark(conflict.target === 'GROUP' ? groupFlowId(conflict.targetId) : conflict.targetId, { kind: conflict.type })
+        break
+      case 'TARGET_PRESENT':
+        // 创建时 ID 已被占用，画布上没有可标注的本地草稿，只显示整体提示。
+        break
+      default:
+        conflict satisfies never
     }
   }
   return nextDrafts
