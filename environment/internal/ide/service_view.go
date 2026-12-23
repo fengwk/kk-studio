@@ -179,13 +179,13 @@ func (s *Service) prepareOpenWorkspace(parsed parsedOpen) (string, string, int64
 		}
 		directory = canonical
 	}
-	workspacePath := filepath.Join(s.paths.ViewsDir, parsed.viewID+".code-workspace")
-	if err := s.writeManagedWorkspace(workspacePath, directory); err != nil {
+	writtenPath := filepath.Join(s.paths.ViewsDir, parsed.viewID+".code-workspace")
+	if err := s.writeManagedWorkspace(writtenPath, directory); err != nil {
 		return "", "", 0, NewError("managed workspace could not be written", "UNAVAILABLE")
 	}
-	workspacePath, err := filepath.EvalSymlinks(workspacePath)
+	workspacePath, err := filepath.EvalSymlinks(writtenPath)
 	if err != nil {
-		_ = os.Remove(workspacePath)
+		_ = os.Remove(writtenPath)
 		return "", "", 0, NewError("managed workspace could not be resolved", "UNAVAILABLE")
 	}
 	s.mu.Lock()
@@ -1176,66 +1176,4 @@ func (s *Service) waitViewStreams(ctx context.Context, view *viewRecord) error {
 		}
 	}
 	return nil
-}
-
-func (s *Service) RestoreBackup(ctx context.Context, viewID string) (int, int, error) {
-	ctx, finish, err := s.beginOperation(ctx)
-	if err != nil {
-		return 0, 0, err
-	}
-	defer finish()
-	viewID, err = ValidateViewID(viewID)
-	if err != nil {
-		return 0, 0, err
-	}
-	backup, err := ReadRecoveryBackup(s.cfg, viewID, s.recoveryQuota)
-	if err != nil {
-		return 0, 0, NewError(SafeMessage(err), "UNAVAILABLE")
-	}
-	if backup == nil {
-		return 0, 0, nil
-	}
-	s.mu.Lock()
-	view := s.views[viewID]
-	if view == nil || view.state != viewOpen {
-		s.mu.Unlock()
-		return 0, 0, NewError("view is not open", "VIEW_GONE")
-	}
-	epoch := view.bindingEpoch
-	s.mu.Unlock()
-	if !s.bridge.IsConnected(viewID, epoch) {
-		return 0, 0, NewError("IDE window is not connected", "UNAVAILABLE")
-	}
-	documents := make([]BridgeDocument, len(backup.Documents))
-	for i, document := range backup.Documents {
-		documents[i] = BridgeDocument(document)
-	}
-	result, err := s.bridge.Request(ctx, viewID, BridgeCommand{Op: "restore", Documents: documents}, BridgeRequestOptions{ExpectedEpoch: epoch})
-	if err != nil {
-		return 0, 0, err
-	}
-	if !result.OK {
-		return 0, 0, NewError(result.MessageOr("recovery restore failed"), result.Code)
-	}
-	restored, skipped := 0, 0
-	if result.Restored != nil {
-		restored = int(*result.Restored)
-	}
-	if result.Skipped != nil {
-		skipped = int(*result.Skipped)
-	}
-	return restored, skipped, nil
-}
-
-func (s *Service) GetViewState(viewID string) *protocol.IdeViewSummary {
-	if _, err := ValidateViewID(viewID); err != nil {
-		return nil
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	view := s.views[viewID]
-	if view == nil {
-		return nil
-	}
-	return viewSummary(view)
 }

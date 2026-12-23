@@ -30,8 +30,7 @@ const hasUnobservableSnapshotState = (vscode, dirty) => {
   }))
 }
 
-// A recovery entry is keyed by an absolute on-disk path, so a dirty buffer is capturable only when
-// the restore path would accept exactly the same identity. Renderer-only buffers and custom
+// A recovery entry is keyed by an absolute on-disk path, so only a buffer with such a path is capturable. Renderer-only buffers and custom
 // editors are not observable and are reported as snapshot omissions.
 const PATH_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/
 

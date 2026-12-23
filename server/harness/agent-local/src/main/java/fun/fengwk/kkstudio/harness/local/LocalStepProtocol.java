@@ -16,7 +16,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 
-/** Bridge v5 envelope validation and deterministic tool invocation identity. */
+/** Bridge envelope validation and deterministic tool invocation identity. */
 public final class LocalStepProtocol {
   private LocalStepProtocol() {}
 
@@ -55,7 +55,7 @@ public final class LocalStepProtocol {
     return frame;
   }
 
-  /** Decodes a complete strictly typed v5 fact, rejecting unknown fields recursively. */
+  /** Decodes a complete strictly typed fact, rejecting unknown fields recursively. */
   public static LocalStepFrame decode(String json) {
     JsonNode frame = parseEnvelope(json);
     String type = frame.path("type").asString();

@@ -22,21 +22,10 @@ class FakeTabInputText {
 class FakeTabInputTextDiff {
   constructor(original, modified) { this.original = original; this.modified = modified }
 }
-class FakePosition {
-  constructor(line, character) { this.line = line; this.character = character }
-}
-class FakeRange {
-  constructor(start, end) { this.start = start; this.end = end }
-}
-class FakeWorkspaceEdit {
-  constructor() { this.edits = [] }
-  replace(uri, range, text) { this.edits.push({ uri, range, text }) }
-}
 
 function fakeVscode(workspaceFile = WORKSPACE, folders = ['/home/user'], options = {}) {
-  const calls = { updateWorkspaceFolders: [], createTerminal: [], applyEdit: [], closeTabs: [], commands: [], shownDocuments: [] }
+  const calls = { updateWorkspaceFolders: [], createTerminal: [], closeTabs: [], commands: [], shownDocuments: [] }
   const terminals = []
-  const openedDocuments = new Map()
   const folderListeners = new Set()
   const openListeners = new Set()
   const closeListeners = new Set()
@@ -56,9 +45,6 @@ function fakeVscode(workspaceFile = WORKSPACE, folders = ['/home/user'], options
   const vscode = {
     Uri: { file: fileUri, parse: parsedUri },
     RelativePattern,
-    Position: FakePosition,
-    Range: FakeRange,
-    WorkspaceEdit: FakeWorkspaceEdit,
     TabInputText: FakeTabInputText,
     TabInputTextDiff: FakeTabInputTextDiff,
     workspace: {
@@ -94,17 +80,7 @@ function fakeVscode(workspaceFile = WORKSPACE, folders = ['/home/user'], options
           if (!provider) { throw new Error('no content provider') }
           return { uri, isDirty: false, isClosed: false, getText: () => provider.provideTextDocumentContent(uri) }
         }
-        return openedDocuments.get(uri.fsPath) || {
-          uri,
-          isDirty: false,
-          isClosed: false,
-          getText: () => '',
-          positionAt: (offset) => new FakePosition(0, offset),
-        }
-      },
-      async applyEdit(edit) {
-        calls.applyEdit.push(edit)
-        return options.applyEdit ? options.applyEdit(edit) : true
+        return { uri, isDirty: false, isClosed: false, getText: () => '' }
       },
     },
     commands: {
@@ -149,7 +125,7 @@ function fakeVscode(workspaceFile = WORKSPACE, folders = ['/home/user'], options
     },
   }
   return {
-    vscode, calls, terminals, openedDocuments, folderListeners, openListeners, closeListeners, watchers, providers,
+    vscode, calls, terminals, folderListeners, openListeners, closeListeners, watchers, providers,
     fireFolders() { for (const listener of [...folderListeners]) { listener() } },
     fireOpen(document) { for (const listener of [...openListeners]) { listener(document) } },
     fireClose(document) { for (const listener of [...closeListeners]) { listener(document) } },
@@ -283,7 +259,6 @@ test('openAttachment displays immutable virtual text and releases it on close or
   assert.equal(document.uri.scheme, 'kk-studio-attachment')
   assert.equal(document.uri.path, `/attachment-${id}.txt`)
   assert.equal(document.getText(), text)
-  assert.equal(context.fake.calls.applyEdit.length, 0)
   assert.equal(context.fake.calls.commands.length, 0)
   context.fake.fireClose(document)
   assert.equal(context.fake.providers.get('kk-studio-attachment').provideTextDocumentContent(document.uri), undefined)
@@ -903,13 +878,9 @@ test('a clean window snapshots as an explicit complete and empty backup', async 
   } finally { context.host.dispose() }
 })
 
-test('backs up and restores an absolute draft in a zero-root window', async () => {
+test('backs up an absolute draft in a zero-root window', async () => {
   // A view without a root still holds drafts; recovery keys them by absolute path, not by folder.
   const fake = fakeVscode(WORKSPACE, [])
-  fake.openedDocuments.set('/outside/draft.txt', {
-    uri: contextUri('/outside/draft.txt'), isDirty: false, isClosed: false,
-    getText: () => 'current', positionAt: (offset) => new FakePosition(0, offset),
-  })
   fake.vscode.workspace.textDocuments.push({
     uri: contextUri('/outside/draft.txt'), isDirty: true, isClosed: false, getText: () => 'unsaved',
   })
@@ -921,9 +892,6 @@ test('backs up and restores an absolute draft in a zero-root window', async () =
         ok: true, documents: [{ path: '/outside/draft.txt', text: 'unsaved' }], bytes: 7, omitted: 0, complete: true,
       }),
     )
-    const restored = await command(context, 'restore', { documents: [{ path: '/outside/draft.txt', text: 'recovered' }] })
-    assert.deepEqual(restored, expectedReply(context, 'cmd-2', { ok: true, restored: 1, skipped: 0 }))
-    assert.equal(fake.calls.applyEdit[0].edits[0].text, 'recovered')
   } finally { context.host.dispose() }
 })
 
@@ -942,51 +910,6 @@ test('explicit discard still closes a view whose untitled buffer cannot be backe
     assert.equal(closed.ok, true)
     assert.deepEqual(context.fake.calls.closeTabs, [])
     assert.equal(context.fake.terminals.length, 0)
-  } finally { context.host.dispose() }
-})
-
-test('restore skips an editor failure and continues with the remaining documents', async () => {
-  const fake = fakeVscode(undefined, ['/home/user'], {
-    showTextDocument(document) {
-      if (document.uri.fsPath === '/home/user/failed.txt') { throw new Error('private editor error') }
-    },
-  })
-  const context = setup(fake)
-  try {
-    assert.deepEqual(
-      await command(context, 'restore', { documents: [
-        { path: '/home/user/failed.txt', text: 'first draft' },
-        { path: '/home/user/restored.txt', text: 'second draft' },
-      ] }),
-      expectedReply(context, 'cmd-1', { ok: true, restored: 1, skipped: 1 }),
-    )
-    assert.deepEqual(fake.calls.shownDocuments.map((document) => document.uri.fsPath), [
-      '/home/user/failed.txt', '/home/user/restored.txt',
-    ])
-  } finally { context.host.dispose() }
-})
-
-test('restores only clean absolute text documents and never saves them', async () => {
-  const context = setup()
-  context.fake.openedDocuments.set('/home/user/clean.txt', {
-    uri: contextUri('/home/user/clean.txt'), isDirty: false, isClosed: false,
-    getText: () => 'original', positionAt: (offset) => new FakePosition(0, offset),
-  })
-  context.fake.openedDocuments.set('/home/user/dirty.txt', {
-    uri: contextUri('/home/user/dirty.txt'), isDirty: true, isClosed: false,
-    getText: () => 'current', positionAt: (offset) => new FakePosition(0, offset),
-  })
-  try {
-    const result = await command(context, 'restore', { documents: [
-      { path: '/home/user/clean.txt', text: 'recovered' },
-      { path: '/home/user/dirty.txt', text: 'must not overwrite' },
-      { path: 'relative.txt', text: 'invalid' },
-    ] })
-    assert.equal(result.restored, 1)
-    assert.equal(result.skipped, 2)
-    assert.equal(context.fake.calls.applyEdit.length, 1)
-    assert.equal(context.fake.calls.applyEdit[0].edits[0].text, 'recovered')
-    assert.equal(context.fake.calls.shownDocuments.length, 1)
   } finally { context.host.dispose() }
 })
 

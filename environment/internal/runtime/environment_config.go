@@ -132,12 +132,6 @@ func (r *EnvironmentConfigRuntime) AwaitSettled(ctx context.Context, version int
 	}
 }
 
-func (r *EnvironmentConfigRuntime) HasAppliedConfiguration() bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.initialized
-}
-
 func (r *EnvironmentConfigRuntime) StatusTracker() *StatusTracker { return r.options.Status }
 
 // AddSessionHooks binds connection lifecycle behavior before the runtime starts accepting snapshots.

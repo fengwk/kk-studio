@@ -2,7 +2,7 @@ package fun.fengwk.kkstudio.harness.local;
 
 import java.util.List;
 
-/** Immutable facts emitted by bridge v5. Optional facts remain null. */
+/** Immutable facts emitted by the Local Agent bridge. Optional facts remain null. */
 public sealed interface LocalStepFrame {
   String streamEpoch();
 

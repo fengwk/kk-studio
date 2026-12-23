@@ -184,16 +184,13 @@ func TestServiceCloseCancelsStreams(t *testing.T) {
 	if result := service.HandleCommand(context.Background(), &protocol.IdeCommand{Action: protocol.IdeAction_LIST_VIEWS}); result.GetCode() != "UNAVAILABLE" {
 		t.Fatalf("command after close=%v", result)
 	}
-	if _, _, err := service.RestoreBackup(context.Background(), opened.GetViewId()); FailureCode(err) != "UNAVAILABLE" {
-		t.Fatalf("restore after close=%v", err)
-	}
 	if err := service.StopForUpdate(context.Background()); FailureCode(err) != "UNAVAILABLE" {
 		t.Fatalf("update after close=%v", err)
 	}
 }
 
-// Verifies stream route validation and restore absence do not allocate work or leak service details.
-func TestResolveRouteAndRestoreMissing(t *testing.T) {
+// Verifies stream route validation does not allocate work or leak service details.
+func TestResolveRouteRejectsUnsafeOrStaleRequests(t *testing.T) {
 	root := t.TempDir()
 	bridge, err := NewBridge()
 	if err != nil {
@@ -224,12 +221,6 @@ func TestResolveRouteAndRestoreMissing(t *testing.T) {
 		t.Fatalf("transport resolve=%+v err=%v", resolved, err)
 	}
 	resolved.Release()
-	if restored, skipped, err := service.RestoreBackup(context.Background(), "22222222-2222-4222-8222-222222222222"); err != nil || restored != 0 || skipped != 0 {
-		t.Fatalf("missing restore=(%d,%d) err=%v", restored, skipped, err)
-	}
-	if _, _, err := service.RestoreBackup(context.Background(), "invalid"); err == nil {
-		t.Fatal("invalid recovery view accepted")
-	}
 	if err := service.Close(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -2680,14 +2671,9 @@ func TestForceCloseRecoveryRoundTrip(t *testing.T) {
 		t.Fatalf("resume reply=%v", resumed)
 	}
 	_, cancelHost := startBridgeReplyHostWith(t, bridge, resumed.GetWorkspacePath(), resumed.GetViewId(), root, map[string]map[string]any{
-		"restore":  {"restored": float64(1), "skipped": float64(0)},
 		"snapshot": {"documents": []map[string]string{{"path": file, "text": "unsaved"}}, "complete": true},
 	})
 	defer cancelHost()
-	restored, skipped, err := service.RestoreBackup(context.Background(), resumed.GetViewId())
-	if err != nil || restored != 1 || skipped != 0 {
-		t.Fatalf("restore=(%d,%d), err=%v", restored, skipped, err)
-	}
 	service.mu.Lock()
 	service.views[resumed.GetViewId()].forceAllowed = true
 	service.mu.Unlock()
@@ -2712,71 +2698,6 @@ func (tracker *fakeDescendantTracker) TrackDescendant(_ context.Context, rootPID
 	tracker.rootPID = rootPID
 	tracker.pid = pid
 	return nil
-}
-
-// Verifies restore rejects disconnected, rejected, corrupt, and closed-view cases without losing the backup.
-func TestRestoreBackupFailureBoundaries(t *testing.T) {
-	root := t.TempDir()
-	bridge, err := NewBridge()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer bridge.Close(context.Background())
-	cfg := config.DaemonConfig{DataDir: t.TempDir()}
-	service, err := NewService(cfg, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer service.Close(context.Background())
-	opened := service.HandleCommand(context.Background(), openCommandForTest(root, "11111111-1111-4111-8111-111111111111", "dddddddd-dddd-4ddd-8ddd-dddddddddddd"))
-	if !opened.GetOk() {
-		t.Fatalf("open reply=%v", opened)
-	}
-	backup := RecoveryBackup{ViewID: opened.GetViewId(), BindingEpoch: strconv.FormatInt(opened.GetBindingEpoch(), 10), Directory: root, CreatedAt: "2025-01-01T00:00:00Z", Documents: []RecoveryDocument{{Path: filepath.Join(root, "draft.txt"), Text: "draft"}}}
-	if _, err := WriteRecoveryBackup(cfg, backup, 4096); err != nil {
-		t.Fatal(err)
-	}
-	assertBackupPreserved := func() {
-		t.Helper()
-		stored, err := ReadRecoveryBackup(cfg, opened.GetViewId(), defaultRecoveryQuota)
-		if err != nil || stored == nil || len(stored.Documents) != 1 || stored.Documents[0].Text != "draft" {
-			t.Fatalf("restore failure lost backup: backup=%#v err=%v", stored, err)
-		}
-	}
-	if _, _, err := service.RestoreBackup(context.Background(), opened.GetViewId()); FailureCode(err) != "UNAVAILABLE" {
-		t.Fatalf("disconnected restore=%v", err)
-	}
-	assertBackupPreserved()
-	_, cancelHost := startBridgeReplyHostWith(t, bridge, opened.GetWorkspacePath(), opened.GetViewId(), root, map[string]map[string]any{"restore": {"ok": false, "code": "DIRTY", "message": "restore rejected"}})
-	if _, _, err := service.RestoreBackup(context.Background(), opened.GetViewId()); FailureCode(err) != "DIRTY" {
-		cancelHost()
-		t.Fatalf("rejected restore=%v", err)
-	}
-	assertBackupPreserved()
-	cancelHost()
-	path := filepath.Join(recoveryDirectory(cfg), opened.GetViewId()+".json")
-	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := service.RestoreBackup(context.Background(), opened.GetViewId()); FailureCode(err) != "UNAVAILABLE" || SafeMessage(err) != "ide request failed" {
-		t.Fatalf("corrupt restore=%v", err)
-	}
-	if _, err := os.Stat(path); err != nil {
-		t.Fatalf("corrupt backup was removed: %v", err)
-	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := WriteRecoveryBackup(cfg, backup, 4096); err != nil {
-		t.Fatal(err)
-	}
-	service.mu.Lock()
-	delete(service.views, opened.GetViewId())
-	service.mu.Unlock()
-	if _, _, err := service.RestoreBackup(context.Background(), opened.GetViewId()); FailureCode(err) != "VIEW_GONE" {
-		t.Fatalf("closed-view restore=%v", err)
-	}
-	assertBackupPreserved()
 }
 
 // Verifies a create without a directory keeps an empty folder list, no directory and a host root.

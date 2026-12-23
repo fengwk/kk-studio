@@ -359,7 +359,6 @@ func (p *Pool) Client(path string) *Client {
 	}
 	return e.client
 }
-func (p *Pool) ActiveClientCount() int { p.mu.Lock(); defer p.mu.Unlock(); return len(p.entries) }
 
 // drainSnapshot captures the pool state that Close finishes outside the lock.
 type drainSnapshot struct {

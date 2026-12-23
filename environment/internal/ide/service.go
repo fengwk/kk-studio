@@ -311,12 +311,6 @@ func (s *Service) HasActiveViews() bool {
 	return len(s.views) > 0 || len(s.reservations) > 0
 }
 
-func (s *Service) ActiveStreamCount() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return len(s.activeStreams)
-}
-
 func (s *Service) Close(ctx context.Context) error {
 	s.mu.Lock()
 	if s.closed {

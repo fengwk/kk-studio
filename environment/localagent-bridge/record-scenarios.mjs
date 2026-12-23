@@ -26,7 +26,7 @@ for (const { name, run } of cases) {
       return ids.get(value);
     }
     // Native failures may mention the fixture's private temporary executable location.
-    return value.replace(/(?:[A-Za-z]:)?[^\s"']*bridge-v5-[^\s"']*/gu, '[fixture-path]');
+    return value.replace(/(?:[A-Za-z]:)?[^\s"']*bridge-scenario-[^\s"']*/gu, '[fixture-path]');
   };
   const frames = captured.frames.map(f => normalize(f));
   // Text chunk boundaries depend on the timer; canonicalize adjacent chunks without altering steps.

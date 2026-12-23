@@ -18,7 +18,7 @@ const { createHostActions } = require('./host-actions.cjs')
 
 const DEFAULT_RECONNECT_MILLIS = 500
 /**
- * A command line is a bounded JSON object. Snapshot/restore carry ordinary dirty text,
+ * A command line is a bounded JSON object. A snapshot carries ordinary dirty text,
  * so the UTF-8 line budget matches the daemon bridge's 8 MiB body limit.
  */
 const MAX_LINE_BYTES = 8 * 1024 * 1024

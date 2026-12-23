@@ -123,7 +123,6 @@ func TestBridgeRequestAdmissionFailures(t *testing.T) {
 		{name: "missing connection", ctx: context.Background(), id: "22222222-2222-4222-8222-222222222222", want: "UNAVAILABLE"},
 		{name: "stale epoch", ctx: context.Background(), id: viewID, options: BridgeRequestOptions{ExpectedEpoch: 1}, want: "VIEW_GONE"},
 		{name: "cancelled", ctx: cancelledBridgeContext(), id: viewID},
-		{name: "too many documents", ctx: context.Background(), id: viewID, command: BridgeCommand{Documents: make([]BridgeDocument, bridgeMaxCommandDocuments+1)}, want: "UNAVAILABLE"},
 		{name: "invalid directory expectation", ctx: context.Background(), id: viewID, command: BridgeCommand{Op: "changeDirectory", Directory: "relative"}, want: "UNAVAILABLE"},
 	}
 	bridge.mu.Lock()

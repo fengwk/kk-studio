@@ -9,7 +9,7 @@ import { createInterface } from 'node:readline';
 import { assertOrder } from './test-order.mjs';
 const root = dirname(fileURLToPath(import.meta.url));
 export async function scenario(runtime, input, onFrame, { realPi, extension, prepare, settings = {}, env: extraEnv = {}, entry = 'main.mjs', timeout = 30000 } = {}) {
-  const home = await mkdtemp(join(tmpdir(), 'bridge-v5-'));
+  const home = await mkdtemp(join(tmpdir(), 'bridge-scenario-'));
   let child, timer;
   try {
     const bin = join(home, 'bin'), agent = join(home, 'agent');

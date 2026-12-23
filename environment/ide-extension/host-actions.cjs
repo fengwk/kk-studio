@@ -96,73 +96,6 @@ function createHostActions(host) {
     await reply(message.id, { ok: true, documents: collected, bytes, omitted, complete: omitted === 0 })
   }
 
-  const restoreEntry = async (entry) => {
-    if (
-      !entry ||
-      typeof entry.path !== 'string' ||
-      typeof entry.text !== 'string' ||
-      entry.path.length === 0 ||
-      !nodePath.isAbsolute(entry.path) ||
-      /[\u0000-\u001f\u007f]/.test(entry.path)
-    ) {
-      return 'skipped'
-    }
-    const uri = vscode.Uri.file(entry.path)
-    const document = await vscode.workspace.openTextDocument(uri)
-    if (isInactive()) {
-      return 'abandoned'
-    }
-    // Never overwrite unsaved work that already exists in the window.
-    if (document.isDirty === true) {
-      return 'skipped'
-    }
-    const edit = new vscode.WorkspaceEdit()
-    const end = document.positionAt(document.getText().length)
-    edit.replace(uri, new vscode.Range(new vscode.Position(0, 0), end), entry.text)
-    const applied = await vscode.workspace.applyEdit(edit)
-    if (isInactive()) {
-      return 'abandoned'
-    }
-    if (applied === false) {
-      return 'skipped'
-    }
-    await vscode.window.showTextDocument(document, { preview: false })
-    if (isInactive()) {
-      return 'abandoned'
-    }
-    return 'restored'
-  }
-
-  const restore = async (message) => {
-    const entries = Array.isArray(message.documents) ? message.documents : []
-    if (entries.length > MAX_SNAPSHOT_DOCUMENTS) {
-      await reply(message.id, { ok: false, code: 'UNAVAILABLE', message: 'too many recovery documents' })
-      return
-    }
-    let restored = 0
-    let skipped = 0
-    for (const entry of entries) {
-      if (isInactive()) {
-        return
-      }
-      let outcome
-      try {
-        outcome = await restoreEntry(entry)
-      } catch {
-        outcome = 'skipped'
-      }
-      if (outcome === 'abandoned') {
-        return
-      }
-      if (outcome === 'restored') {
-        restored += 1
-      } else {
-        skipped += 1
-      }
-    }
-    await reply(message.id, { ok: true, restored, skipped })
-  }
-
   const samePath = (left, right) => {
     const normalize = (path) => {
       const resolved = nodePath.resolve(path)
@@ -429,7 +362,6 @@ function createHostActions(host) {
     closeView,
     collapseMobile,
     snapshot,
-    restore,
   }
 
   const execute = async (message) => {

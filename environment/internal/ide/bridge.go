@@ -28,7 +28,6 @@ const (
 	bridgeMaxBodyBytes         = 8 << 20
 	bridgeMaxSnapshotDocuments = 256
 	bridgeMaxSnapshotPathChars = 4096
-	bridgeMaxCommandDocuments  = 256
 	bridgeMaxRetiredHosts      = 256
 	bridgeCommandTimeout       = 20 * time.Second
 )
@@ -41,13 +40,12 @@ type BridgeDocument struct {
 
 // BridgeCommand is one operation sent over the view's NDJSON control stream.
 type BridgeCommand struct {
-	Op             string           `json:"op"`
-	Directory      string           `json:"directory,omitempty"`
-	Discard        bool             `json:"discard,omitempty"`
-	MaxBytes       int64            `json:"maxBytes,omitempty"`
-	Documents      []BridgeDocument `json:"documents,omitempty"`
-	AttachmentID   *string          `json:"attachmentId,omitempty"`
-	AttachmentText *string          `json:"attachmentText,omitempty"`
+	Op             string  `json:"op"`
+	Directory      string  `json:"directory,omitempty"`
+	Discard        bool    `json:"discard,omitempty"`
+	MaxBytes       int64   `json:"maxBytes,omitempty"`
+	AttachmentID   *string `json:"attachmentId,omitempty"`
+	AttachmentText *string `json:"attachmentText,omitempty"`
 }
 
 // BridgeRequestOptions fences directory transitions and commands to the expected binding.
@@ -66,8 +64,6 @@ type BridgeResult struct {
 	Documents []BridgeDocument `json:"documents,omitempty"`
 	Omitted   *int64           `json:"omitted,omitempty"`
 	Complete  *bool            `json:"complete,omitempty"`
-	Restored  *int64           `json:"restored,omitempty"`
-	Skipped   *int64           `json:"skipped,omitempty"`
 }
 
 type bridgeView struct {
@@ -333,10 +329,6 @@ func (b *Bridge) Request(ctx context.Context, viewID string, command BridgeComma
 			code = "CANCELLED"
 		}
 		return BridgeResult{Code: code, Message: "ide request was cancelled"}, nil
-	}
-	if len(command.Documents) > bridgeMaxCommandDocuments {
-		b.mu.Unlock()
-		return BridgeResult{}, NewError("too many recovery documents", "UNAVAILABLE")
 	}
 	if command.Op == "changeDirectory" && !validDirectoryExpectation(command.Directory, options.ExpectedDirectory) {
 		b.mu.Unlock()
@@ -893,8 +885,6 @@ func bridgeResultFromJSON(raw map[string]json.RawMessage) (BridgeResult, error) 
 	if omitted, present := raw["omitted"]; present && string(omitted) != "null" && result.Omitted == nil {
 		return BridgeResult{}, errors.New("invalid snapshot omission count")
 	}
-	result.Restored, _ = rawIntegerPointer(raw, "restored")
-	result.Skipped, _ = rawIntegerPointer(raw, "skipped")
 	if documents, ok := raw["documents"]; ok {
 		var input []json.RawMessage
 		if err := json.Unmarshal(documents, &input); err != nil || input == nil || len(input) > bridgeMaxSnapshotDocuments {

@@ -35,11 +35,7 @@ func (g *OutboundGate) Clear() {
 	g.ready = false
 }
 func (g *OutboundGate) MarkReady() { g.mu.Lock(); defer g.mu.Unlock(); g.ready = true }
-func (g *OutboundGate) BoundEnvironment() (string, bool) {
-	g.mu.RLock()
-	defer g.mu.RUnlock()
-	return g.environmentID, g.environmentID != ""
-}
+
 func (g *OutboundGate) RequireReady() error {
 	g.mu.RLock()
 	defer g.mu.RUnlock()

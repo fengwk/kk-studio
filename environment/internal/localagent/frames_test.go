@@ -17,7 +17,7 @@ import (
 	"unicode/utf8"
 )
 
-func TestV5FramesPreserveFields(t *testing.T) {
+func TestFramesPreserveFields(t *testing.T) {
 	for _, kind := range []string{"text", "thinking", "tool", "step", "job", "input", "waiting", "resumed", "compaction", "question", "ended"} {
 		t.Run(kind, func(t *testing.T) {
 			turn := newTurn([32]byte{}, [32]byte{})
@@ -47,7 +47,7 @@ func TestV5FramesPreserveFields(t *testing.T) {
 	}
 }
 
-func TestV5RejectInvalidFrames(t *testing.T) {
+func TestRejectInvalidFrames(t *testing.T) {
 	for _, kind := range []string{"session", "event", "turn_ended", "compact_ended", "input_handled", "error", "unknown"} {
 		t.Run(kind, func(t *testing.T) {
 			turn := newTurn([32]byte{}, [32]byte{})
@@ -60,7 +60,7 @@ func TestV5RejectInvalidFrames(t *testing.T) {
 	}
 }
 
-func TestV5EndsWithoutSessionWhenItNeverOpened(t *testing.T) {
+func TestEndsWithoutSessionWhenItNeverOpened(t *testing.T) {
 	turn := newTurn([32]byte{}, [32]byte{})
 	frame := fmt.Sprintf("{\"type\":\"ended\",\"streamEpoch\":%q,\"seq\":1,\"outcome\":{\"kind\":\"failed\",\"code\":\"session_open_failed\"}}\n", turn.StreamEpoch())
 	if err := turn.read(strings.NewReader(frame), nil); err != nil {
@@ -76,7 +76,7 @@ func TestV5EndsWithoutSessionWhenItNeverOpened(t *testing.T) {
 	}
 }
 
-func TestV5StopJobCapability(t *testing.T) {
+func TestStopJobCapability(t *testing.T) {
 	turn := newTurn([32]byte{}, [32]byte{})
 	close(turn.ready)
 	if _, err := turn.control(t.Context(), command{Type: "stop_job", JobID: "job"}); err != ErrUnsupported {
@@ -84,7 +84,7 @@ func TestV5StopJobCapability(t *testing.T) {
 	}
 }
 
-func TestV5FailedEventShape(t *testing.T) {
+func TestFailedEventShape(t *testing.T) {
 	data, err := json.Marshal(failedEvent("epoch", "runtime_exited", "exited"))
 	if err != nil {
 		t.Fatal(err)
@@ -100,7 +100,7 @@ func TestV5FailedEventShape(t *testing.T) {
 
 // The server rejects frames with a missing sequence or unknown fields, so an end reported by the
 // Daemon itself must be a regular frame; otherwise every crash reads as a protocol error.
-func TestV5DaemonReportedEndIsARegularFrame(t *testing.T) {
+func TestDaemonReportedEndIsARegularFrame(t *testing.T) {
 	for _, last := range []uint64{0, 3} {
 		s, err := NewService(t.Context(), nil, t.TempDir(), "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 1 })
 		if err != nil {
@@ -135,7 +135,7 @@ func TestV5DaemonReportedEndIsARegularFrame(t *testing.T) {
 	}
 }
 
-func TestV5JournalAndSubscriptionPreserveFrames(t *testing.T) {
+func TestJournalAndSubscriptionPreserveFrames(t *testing.T) {
 	s, err := NewService(t.Context(), nil, t.TempDir(), "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 1 })
 	if err != nil {
 		t.Fatal(err)
@@ -177,7 +177,7 @@ func TestV5JournalAndSubscriptionPreserveFrames(t *testing.T) {
 	}
 }
 
-func TestV5LiveRunSurvivesClockAdvance(t *testing.T) {
+func TestLiveRunSurvivesClockAdvance(t *testing.T) {
 	s, err := NewService(t.Context(), nil, t.TempDir(), "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 1 })
 	if err != nil {
 		t.Fatal(err)
@@ -199,7 +199,7 @@ func TestV5LiveRunSurvivesClockAdvance(t *testing.T) {
 	s.mu.Unlock()
 }
 
-func TestV5SteerRequestAndStopJobCommands(t *testing.T) {
+func TestSteerRequestAndStopJobCommands(t *testing.T) {
 	for _, kind := range []string{"steer", "stop_job"} {
 		t.Run(kind, func(t *testing.T) {
 			turn := newTurn([32]byte{}, [32]byte{})
@@ -235,7 +235,7 @@ func TestV5SteerRequestAndStopJobCommands(t *testing.T) {
 	}
 }
 
-func TestV5TerminalFactBoundsMessage(t *testing.T) {
+func TestTerminalFactBoundsMessage(t *testing.T) {
 	raw := fmt.Sprintf(`{"type":"ended","streamEpoch":"epoch","seq":9,"outcome":{"kind":"failed","code":"failure","message":%q}}`, strings.Repeat("界", 100000))
 	e := Event{Type: "ended", StreamEpoch: "epoch", Seq: 9, Raw: json.RawMessage(raw)}
 	fact := terminalFact(e)
