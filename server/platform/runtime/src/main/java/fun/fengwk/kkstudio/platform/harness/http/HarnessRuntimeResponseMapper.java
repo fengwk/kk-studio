@@ -182,6 +182,12 @@ public final class HarnessRuntimeResponseMapper {
    */
   private static ObjectNode publicPayload(Entry entry) {
     ObjectNode payload = VisibleHistory.publicPayload(entry.payload());
+    if (entry.payload() instanceof TurnStartPayload start
+        && start.compaction() != null
+        && start.compaction().childThreadId() != null) {
+      ((ObjectNode) payload.path("compaction"))
+          .put("childThreadId", start.compaction().childThreadId().toString());
+    }
     if (entry.payload() instanceof TurnStartPayload start && start.identity() != null) {
       payload.put("turnId", start.identity().turnId().toString());
       JsonNode model =

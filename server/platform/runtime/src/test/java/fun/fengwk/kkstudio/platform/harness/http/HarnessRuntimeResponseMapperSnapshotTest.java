@@ -25,6 +25,8 @@ import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.generation.FailureProjection;
@@ -217,6 +219,42 @@ class HarnessRuntimeResponseMapperSnapshotTest {
     assertEquals("Member", payload.path("modelNames").path(owner + ":" + idText(72)).asString());
     assertEquals(2, payload.path("modelNames").size());
     assertFalse(payload.toString().contains("private"));
+  }
+
+  @Test
+  void compactionStartExposesItsChildThreadButNotItsPrivateRunMetadata() {
+    // 压缩卡片凭子线程打开执行过程；执行选择、预算与 Join 仍属内部事实。
+    Entry root = HarnessRuntimeTestFixtures.rootEntry();
+    BranchSettings settings = ((RootPayload) root.payload()).settings();
+    Entry start =
+        new Entry(
+            id(75),
+            root.sessionId(),
+            root.id(),
+            new TurnStartPayload(
+                TurnStartReason.COMPACTION,
+                settings,
+                id(76),
+                null,
+                null,
+                new CompactionStart(
+                    CompactionTrigger.USER_REQUEST,
+                    settings.execution(),
+                    1024L,
+                    root.id(),
+                    id(77),
+                    id(78)),
+                null,
+                null,
+                null),
+            NOW);
+
+    var compaction =
+        HarnessRuntimeResponseMapper.toEntryDto(start, null).getPayload().path("compaction");
+
+    assertEquals(idText(77), compaction.path("childThreadId").asString());
+    assertTrue(compaction.path("joinInvocationId").isNull());
+    assertTrue(compaction.path("execution").isNull());
   }
 
   @Test
