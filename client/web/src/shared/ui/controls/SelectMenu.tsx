@@ -4,7 +4,7 @@ import { optionRuns } from './option-runs'
 import { Check } from 'lucide-react'
 import { createPortal } from 'react-dom'
 import type { CSSProperties, RefObject } from 'react'
-import type { SelectOption } from './Select'
+import type { SelectOption } from './select-option'
 import './SelectMenu.css'
 
 interface SelectMenuProps {

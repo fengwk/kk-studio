@@ -80,10 +80,6 @@ export const chatCatalog = {
   'ai.runtime.shell.title': { 'en-US': 'Title', 'zh-CN': '标题' },
   'ai.runtime.shell.background': { 'en-US': 'Background execution', 'zh-CN': '后台运行' },
   'ai.runtime.shell.timeout_seconds': { 'en-US': 'Time limit (seconds)', 'zh-CN': '时限（秒）' },
-  'ai.runtime.action.approvalFailed': {
-    'en-US': 'approve the tool call',
-    'zh-CN': '审批工具调用',
-  },
   'ai.chat.chatLabel': {
     'en-US': 'Chat',
     'zh-CN': '对话',

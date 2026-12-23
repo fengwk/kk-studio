@@ -6,7 +6,7 @@ import type {
   ThreadComposerHandle,
 } from '@/features/thread/runtime/thread-panel/ThreadComposer'
 import type { ThreadCommand } from '@/features/thread/runtime/thread-panel/thread-commands'
-import type { ThreadComposerSettingsInput } from '@/features/thread/runtime/thread-panel/ThreadComposerControls'
+import type { ThreadComposerSettingsInput } from '@/features/thread/runtime/thread-panel/thread-composer-control-types'
 import type { ComposerPart } from '@/features/thread/composer/composer-parts'
 import type { TempAttachmentUpload } from '@/platform/app-events/temp-attachments'
 import type {

@@ -597,7 +597,7 @@ describe('SyncTab import', () => {
 
   it('falls back to the local check-failure message when the rejection has no readable error', async () => {
     const user = userEvent.setup()
-    mocks.checkImport.mockRejectedValueOnce('opaque')
+    mocks.checkImport.mockRejectedValueOnce({})
     const { container } = renderSyncTab()
     await user.upload(fileInput(container), new File(['bad'], 'kk.yaml'))
 
@@ -660,7 +660,7 @@ describe('SyncTab import', () => {
 
   it('falls back to the local message when the backend rejects without a readable error', async () => {
     const user = userEvent.setup()
-    mocks.importConfig.mockRejectedValue('opaque')
+    mocks.importConfig.mockRejectedValue({})
     const { container } = renderSyncTab()
     await user.upload(fileInput(container), new File(['a: 1'], 'kk.yaml'))
     const dialog = await screen.findByRole('dialog', { name: '导入配置' })

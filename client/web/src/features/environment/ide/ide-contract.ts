@@ -3,11 +3,8 @@ import type { IdeSessionTimeDTO } from '@/features/environment/ide/environment-i
 import { isCanonicalUuid } from '@/shared/lib/uuid'
 import { hasExactKeys, isRecord } from '@/shared/lib/value'
 import { validateIdeEntryUrl } from '@/features/environment/ide/ide-url'
-import {
-  CANONICAL_POSITIVE_DECIMAL,
-  compareDecimal,
-  isCanonicalPositiveSigned64,
-} from '@/features/environment/ide/ide-decimal'
+import { CANONICAL_POSITIVE_DECIMAL, isCanonicalPositiveSigned64 } from '@/features/environment/ide/ide-decimal'
+import { compareDecimal } from '@/shared/lib/decimal'
 import { isIdeDirectory, type IdePendingClaim } from '@/features/environment/ide/ide-session-state'
 
 /** 前端解析到的 IDE 契约错误；与网络结果未知严格区分，绝不触发自动重试。 */

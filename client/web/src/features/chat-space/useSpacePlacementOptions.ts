@@ -3,7 +3,7 @@ import { useQuery, type QueryStatus } from '@tanstack/react-query'
 import { agentSelectOptions } from '@/shared/lib/agent-groups'
 import { agentService } from '@/shared/api/agent-service'
 import { useI18n } from '@/shared/i18n'
-import type { SelectOption } from '@/shared/ui/controls/Select'
+import type { SelectOption } from '@/shared/ui/controls/select-option'
 import { listChatSpaceAgents, listChatSpaceEnvironments } from './chat-space-api'
 import { chatSpaceKeys } from './queries'
 

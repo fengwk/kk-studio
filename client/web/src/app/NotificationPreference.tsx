@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useAccount } from '@/features/account/account-context'
 import { useI18n } from '@/shared/i18n'
-import { notificationEnabled, notificationSupport, setNotificationEnabled } from '@/shared/lib/browser-notifications'
+import { notificationEnabled, notificationSupport, setNotificationEnabled } from '@/app/browser-notifications'
 import { Switch } from '@/shared/ui/controls/Switch'
 
 export function NotificationPreference() {

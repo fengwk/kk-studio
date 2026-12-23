@@ -15,7 +15,7 @@ import { useI18n, type TranslationKey } from '@/shared/i18n'
 import type { JSONPath } from 'jsonc-parser'
 import { MAX_PLUGIN_VALUES_UTF8_BYTES } from './plugin-config-json'
 import { readStrictJsonFile, type JsonFileReadResult } from './plugin-config-file'
-import type { PluginSchemaEditor } from './SchemaElementRenderer'
+import type { PluginSchemaEditor } from './plugin-schema-editor'
 import { UnsetOptionalFieldButton } from './UnsetOptionalFieldButton'
 
 /** 文件读取失败的可读文案：只说明规则与位置，不回显文件内容。 */

@@ -12,6 +12,7 @@ import {
   monotonicCreatedAt,
   parseProcessOutputDetails,
   type ProcessOutputDetails,
+  type ProcessOutputStreamState,
 } from '@/features/thread/runtime/thread-realtime/process-output-stream'
 
 interface RealtimeToolPartial {
@@ -26,15 +27,6 @@ interface RealtimeToolPartial {
   /** 规范的 partial ToolResult payload：{toolCallId, contents, error, details}。 */
   payload: Record<string, unknown>
   createdAt: number
-}
-
-interface ProcessOutputStreamState {
-  mode: 'APPEND' | 'SNAPSHOT'
-  startOffset: number
-  endOffset: number
-  observedBytes: number
-  hasOmittedPrefix?: boolean
-  gapPending?: boolean
 }
 
 /** 一次 invocation attempt 的瞬态 tool-result overlay。 */

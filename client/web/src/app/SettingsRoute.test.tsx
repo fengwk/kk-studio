@@ -71,7 +71,7 @@ async function tabByName(name: string) {
   return await screen.findByRole('link', { name })
 }
 
-describe('SettingsPage general tab', () => {
+describe('SettingsRoute general tab', () => {
   it('switches the Preferences language immediately and persists the selection', async () => {
     const user = userEvent.setup()
     renderSettings()

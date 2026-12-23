@@ -4,7 +4,7 @@ import type { CanvasNodeDraft } from '@/features/canvas/canvas-drafts'
 import type { CanvasScope } from '@/features/canvas/canvas-controller-scope'
 import { getEditingSessionId } from '@/features/canvas/canvas-editing-session'
 import type { CanvasDraftAck } from '@/features/canvas/canvas-operation-storage'
-import { compareCanvasRevisions } from '@/features/canvas/canvas-version'
+import { compareDecimal } from '@/shared/lib/decimal'
 import { groupFlowId } from '@/features/canvas/projection'
 import { useCanvasVersionEvents } from '@/features/canvas/canvas-version-events'
 import {
@@ -78,7 +78,7 @@ export function useCanvasCommandQueue({
     const key = queryKeys.studio.canvas(canvasId)
     const publishSnapshot = (next: CanvasSnapshotDTO) => {
       queryClient.setQueryData<CanvasSnapshotDTO>(key, current => (
-        current && compareCanvasRevisions(next.document.revision, current.document.revision) < 0
+        current && compareDecimal(next.document.revision, current.document.revision) < 0
           ? undefined : next
       ))
     }

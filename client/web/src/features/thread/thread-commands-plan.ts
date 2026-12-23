@@ -29,10 +29,6 @@ export function createStopRequestId(): string {
   return createUuid()
 }
 
-export function createDecisionId(): string {
-  return createUuid()
-}
-
 function normalizeModelOverride(override?: HarnessModelOverrideDTO): HarnessModelOverrideDTO | undefined {
   if (override?.type === 'BUILTIN') {
     const modelName = override.modelName.trim()

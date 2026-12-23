@@ -1,5 +1,5 @@
 import type { ModelDTO } from '@/shared/api/generated/contracts'
-import type { SelectOption } from '@/shared/ui/controls/Select'
+import type { SelectOption } from '@/shared/ui/controls/select-option'
 
 /**
  * Composer 底栏设置菜单的输入契约。

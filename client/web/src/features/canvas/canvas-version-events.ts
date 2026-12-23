@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { useResourceSync } from '@/platform/app-events/useResourceSync'
 import type { CanvasRevision } from '@/shared/api/contracts/base'
 import type { CanvasRevisionEventDTO } from '@/shared/api/contracts/canvas'
-import { compareCanvasRevisions } from '@/features/canvas/canvas-version'
+import { compareDecimal } from '@/shared/lib/decimal'
 
 export interface CanvasVersionEventsOptions {
   canvasId: string
@@ -39,7 +39,7 @@ export function useCanvasVersionEvents(options: CanvasVersionEventsOptions) {
       }
       const payload = data as CanvasRevisionEventDTO
       return Boolean(payload.revision)
-        && compareCanvasRevisions(payload.revision, revisionRef.current) > 0
+        && compareDecimal(payload.revision, revisionRef.current) > 0
     },
   })
 }

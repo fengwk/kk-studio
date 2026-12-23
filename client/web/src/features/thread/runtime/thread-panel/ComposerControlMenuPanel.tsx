@@ -4,7 +4,7 @@ import { Fragment } from 'react'
 import { Check, ChevronLeft } from 'lucide-react'
 import type { KeyboardEvent, ReactNode, RefObject } from 'react'
 import type { SelectableItem } from '@/features/thread/runtime/thread-panel/composer-control-menus'
-import type { ThreadComposerControlMenu } from '@/features/thread/runtime/thread-panel/ThreadComposerControls'
+import type { ThreadComposerControlMenu } from '@/features/thread/runtime/thread-panel/thread-composer-control-types'
 
 type ComposerControlMenuPanelKind = Exclude<ThreadComposerControlMenu, null> | 'permission'
 

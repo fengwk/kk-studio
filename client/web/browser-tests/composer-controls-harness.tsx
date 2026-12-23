@@ -8,7 +8,7 @@ import type { ComposerPart } from '@/features/thread/composer/composer-parts'
 import type {
   ThreadComposerModelOption,
   ThreadComposerModelSelection,
-} from '@/features/thread/runtime/thread-panel/ThreadComposerControls'
+} from '@/features/thread/runtime/thread-panel/thread-composer-control-types'
 
 /**
  * 390 宽 Composer 控件行回归基座：`?locale=zh-CN|en-US`。

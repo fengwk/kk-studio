@@ -250,7 +250,7 @@ function parseModelAttemptFailure(
     attempt: attempt.attempt,
     sequence: attempt.sequence,
     text: attempt.text,
-    thinking: attempt.thinking,
+    thinking: '',
     errorCode: getString(error.code),
     errorMessage: getString(error.message) || translate('ai.runtime.message.assistantFailed'),
     failedAt: entry.createdAt,
@@ -263,24 +263,21 @@ function parseAttemptSnapshot(value: unknown): {
   attempt: number
   sequence: string
   text: string
-  thinking: string
 } | null {
   const snapshot = asRecord(value)
   const attempt = integerValue(snapshot.attempt)
   const sequence = integerValue(snapshot.sequence)
   const text = snapshot.text
-  const thinking = snapshot.thinking
   if (
     attempt == null
     || attempt <= 0
     || sequence == null
     || sequence < 0
     || typeof text !== 'string'
-    || typeof thinking !== 'string'
   ) {
     return null
   }
-  return { attempt, sequence: String(sequence), text, thinking }
+  return { attempt, sequence: String(sequence), text }
 }
 
 /** ASSISTANT_ERROR：有 attempt 快照时投影为可重试失败，否则是一条错误消息。 */
@@ -300,7 +297,7 @@ function projectAssistantError(
         attempt: attempt?.attempt ?? null,
         sequence: attempt?.sequence ?? '0',
         text: attempt?.text ?? '',
-        thinking: attempt?.thinking ?? '',
+        thinking: '',
         errorCode: getString(error.code),
         errorMessage: getString(error.message) || translate('ai.runtime.message.assistantFailed'),
         failedAt: entry.createdAt,
@@ -339,17 +336,12 @@ function projectAssistantAborted(
   const message = asRecord(payload.message)
   const contents = getRecordList(message.contents)
   const text = contents.filter((content) => getString(content.type) === 'text').map(contentText).join('')
-  const thinking = contents
-    .filter((content) => getString(content.type) === 'thinking')
-    .map(contentText)
-    .join('')
-  if (text || thinking) {
+  if (text) {
     messages.push({
       id: entry.entryId,
       role: 'assistant',
       subjectEntryId: entry.entryId,
       text,
-      thinking: thinking || undefined,
       createdAt: entry.createdAt,
       status: 'done',
       aborted: true,

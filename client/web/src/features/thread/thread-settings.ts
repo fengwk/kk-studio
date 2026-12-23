@@ -1,3 +1,4 @@
+import { compareDecimal } from '@/shared/lib/decimal'
 import {
   createBuiltinExecution,
   getBuiltinModelSelection,
@@ -80,7 +81,7 @@ export function projectPendingTarget(
   }
   const ordered = [...queuedCommands]
     .filter((command) => command.state === 'QUEUED' && command.type.startsWith('SET_'))
-    .sort((left, right) => compareDecimalStrings(left.sequence, right.sequence))
+    .sort((left, right) => compareDecimal(left.sequence, right.sequence))
   for (const command of ordered) {
     projected = applySettingCommand(projected, command)
   }
@@ -130,11 +131,4 @@ function applySettingCommand(base: BranchDraft, command: HarnessThreadCommandDTO
     default:
       return base
   }
-}
-
-/** 用于 command sequence 排序的 canonical 十进制字符串比较。 */
-export function compareDecimalStrings(left: string, right: string): number {
-  const l = BigInt(left)
-  const r = BigInt(right)
-  return l < r ? -1 : l > r ? 1 : 0
 }

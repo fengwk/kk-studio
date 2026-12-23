@@ -2,7 +2,7 @@ import type { RefObject } from 'react'
 import type { EnvironmentIdeChangeDirectoryDTO } from '@/shared/api/generated/contracts'
 import type { ApplicationEventConnectionIdentity } from '@/platform/app-events/protocol'
 import type { IdeBrowserSessionState } from '@/features/environment/ide/ide-browser-session'
-import { compareDecimal } from '@/features/environment/ide/ide-decimal'
+import { compareDecimal } from '@/shared/lib/decimal'
 import { changeIdeViewDirectory } from '@/features/environment/ide/environment-ide-service'
 import {
   IdeProtocolError,

@@ -1,3 +1,4 @@
+import { errorDetailMessage } from '@/shared/lib/user-facing-error'
 import type { TranslationKey } from '@/shared/i18n'
 import { CONFIG_SYNC_KIND_VALUES } from '@/shared/api/generated/contracts'
 import type {
@@ -104,12 +105,9 @@ export function configSyncScopeRefs(
     .map((item) => ({ kind: item.kind, name: item.name }))
 }
 
-/** 统一提取错误文案：后端返回的可读消息优先，否则使用本地兜底，绝不把失败当作成功。 */
+/** 后端说明的具体原因优先，否则使用本地兜底文案。 */
 export function configSyncErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message) {
-    return error.message
-  }
-  return fallback
+  return errorDetailMessage(error) ?? fallback
 }
 
 /**

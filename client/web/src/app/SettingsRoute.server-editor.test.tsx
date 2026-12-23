@@ -104,7 +104,7 @@ async function serverTab(name: string) {
   return await screen.findByRole('link', { name })
 }
 
-describe('SettingsPage server editor', () => {
+describe('SettingsRoute server editor', () => {
   // 完整 CAS mock 验证全局代理保存和清空不丢失其他设置。
   it('edits and clears the global proxy while preserving every other section', async () => {
     const initial = makeSettingsDto()
@@ -331,7 +331,7 @@ describe('SettingsPage server editor', () => {
   })
 
   it('does not build any server tab when the schema fails validation', async () => {
-    // 让 schema 无效（sections 为空）：SettingsPage 不得渲染任何 server tab，且只显示 General。
+    // 让 schema 无效（sections 为空）：SettingsRoute 不得渲染任何 server tab，且只显示 General。
     mocks.get.mockResolvedValue(makeSettingsDto())
     mocks.getSchema.mockResolvedValue({ sections: [] })
     renderSettings()

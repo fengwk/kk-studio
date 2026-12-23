@@ -195,7 +195,7 @@ export const canvasCatalog = {
   },
   'canvas.stage.ariaLabel': {
     'en-US': 'Infinite canvas. Drag resources, connect them to Function nodes, and drop media files to upload.',
-    'zh-CN': '无限画布。拖动资源并连接 Function 节点，或拖入媒体文件上传。',
+    'zh-CN': '无限画布。拖动资源并连接函数节点，或拖入媒体文件上传。',
   },
   'canvas.stage.minimap': {
     'en-US': 'Canvas minimap',
@@ -235,7 +235,7 @@ export const canvasCatalog = {
   },
   'canvas.node.emptyFunction': {
     'en-US': 'No resources until the Function succeeds',
-    'zh-CN': 'Function 首次成功前暂无资源',
+    'zh-CN': '函数首次成功前暂无资源',
   },
   'canvas.node.empty': {
     'en-US': 'No resources yet',
@@ -263,15 +263,15 @@ export const canvasCatalog = {
   },
   'canvas.node.type.function': {
     'en-US': 'Function',
-    'zh-CN': 'Function',
+    'zh-CN': '函数',
   },
   'canvas.node.type.imageFunction': {
     'en-US': 'Image function',
     'zh-CN': '图像函数',
   },
   'canvas.node.type.videoFunction': {
-    'en-US': 'Video generation',
-    'zh-CN': '视频生成',
+    'en-US': 'Video function',
+    'zh-CN': '视频函数',
   },
   'canvas.node.type.group': {
     'en-US': 'Group',
@@ -287,7 +287,7 @@ export const canvasCatalog = {
   },
   'canvas.node.handleIn': {
     'en-US': 'Function reference input',
-    'zh-CN': 'Function 引用输入',
+    'zh-CN': '函数引用输入',
   },
   'canvas.node.handleOut': {
     'en-US': 'Resource reference output',
@@ -323,11 +323,11 @@ export const canvasCatalog = {
   },
   'canvas.generation.panelAria': {
     'en-US': 'Function generation panel',
-    'zh-CN': 'Function 生成面板',
+    'zh-CN': '函数生成面板',
   },
   'canvas.generation.nodeKicker': {
     'en-US': 'Function',
-    'zh-CN': 'Function',
+    'zh-CN': '函数',
   },
   'canvas.generation.status.ready': {
     'en-US': 'Ready',
@@ -503,7 +503,7 @@ export const canvasCatalog = {
   },
   'canvas.generation.outputsAria': {
     'en-US': 'Expected Function outputs',
-    'zh-CN': 'Function 预期输出',
+    'zh-CN': '函数预期输出',
   },
   'canvas.generation.attachedReferencesAria': {
     'en-US': 'Attached references',
@@ -699,7 +699,7 @@ export const canvasCatalog = {
   },
   'canvas.add.ariaLabel': {
     'en-US': 'Add resource or Function',
-    'zh-CN': '添加资源或 Function',
+    'zh-CN': '添加资源或函数',
   },
   'canvas.add.imageResource': {
     'en-US': 'Image resource',
@@ -722,8 +722,8 @@ export const canvasCatalog = {
     'zh-CN': '图像函数',
   },
   'canvas.add.videoFunction': {
-    'en-US': 'Video generation',
-    'zh-CN': '视频生成',
+    'en-US': 'Video function',
+    'zh-CN': '视频函数',
   },
   'canvas.upload.unsupportedType': {
     'en-US': 'Unsupported file type: {{name}}',
@@ -743,10 +743,10 @@ export const canvasCatalog = {
   },
   'canvas.empty.title': {
     'en-US': 'Add a resource or Function to start',
-    'zh-CN': '先添加资源或 Function 开始',
+    'zh-CN': '先添加资源或函数开始',
   },
   'canvas.empty.description': {
     'en-US': 'Drop media files here, or add image, video, audio, and text resources from the + menu. Select a Function node to run it.',
-    'zh-CN': '可将媒体文件拖到这里，也可从 + 菜单添加图片、视频、音频与文本资源；选中 Function 节点即可运行。',
+    'zh-CN': '可将媒体文件拖到这里，也可从 + 菜单添加图片、视频、音频与文本资源；选中函数节点即可运行。',
   },
 } satisfies LocaleCatalog

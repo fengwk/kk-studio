@@ -9,9 +9,8 @@ import {
 } from '@/features/thread/runtime/thread-timeline/content-utils'
 
 describe('contentText', () => {
-  it('projects text/thinking and serializes every JSON value shape safely', () => {
+  it('projects text and serializes every JSON value shape safely', () => {
     expect(contentText({ type: 'text', text: 'plain' })).toBe('plain')
-    expect(contentText({ type: 'thinking', text: 'reasoning' })).toBe('reasoning')
     expect(contentText({ type: 'json', json: '{"ok":true}' })).toBe('{"ok":true}')
     expect(contentText({ type: 'json', json: { ok: true } })).toBe('{"ok":true}')
     expect(contentText({ type: 'json', json: null })).toBe('')

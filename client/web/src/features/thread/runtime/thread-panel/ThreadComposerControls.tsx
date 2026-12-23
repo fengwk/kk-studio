@@ -24,13 +24,6 @@ import {
 } from '@/features/thread/runtime/thread-panel/composer-control-menus'
 import './thread-composer-controls.css'
 
-export type {
-  ThreadComposerControlMenu,
-  ThreadComposerModelOption,
-  ThreadComposerModelSelection,
-  ThreadComposerSettingsInput,
-} from '@/features/thread/runtime/thread-panel/thread-composer-control-types'
-
 /**
  * Composer 底栏的轻量 anchored menus。
  *

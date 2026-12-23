@@ -5,7 +5,7 @@ import {
   useFilteredThreadCommands,
 } from '@/features/thread/runtime/thread-panel/thread-command-navigation'
 import type { ThreadCommand } from '@/features/thread/runtime/thread-panel/thread-commands'
-import type { ThreadComposerControlMenu } from '@/features/thread/runtime/thread-panel/ThreadComposerControls'
+import type { ThreadComposerControlMenu } from '@/features/thread/runtime/thread-panel/thread-composer-control-types'
 import type { ComposerPart } from '@/features/thread/composer/composer-parts'
 
 /** 命令表的可见形态：menu 由 plus 按钮打开，slash 由草稿的 slash 查询打开。 */

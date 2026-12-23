@@ -102,7 +102,7 @@ describe('thread timeline edge branches', () => {
             attempt: 1,
             sequence: 2,
             text: 'durable partial',
-            thinking: 'durable thinking',
+            thinking: '',
           },
           error: { code: 'TRANSIENT', message: 'provider down' },
           retryAt: '2026-01-01T00:00:05Z',
@@ -118,7 +118,7 @@ describe('thread timeline edge branches', () => {
         role: 'model_attempt_failure',
         sequence: '2',
         text: 'durable partial',
-        thinking: 'durable thinking',
+        thinking: '',
         errorCode: 'TRANSIENT',
         errorMessage: 'provider down',
         retryAt: Date.parse('2026-01-01T00:00:05Z'),
@@ -136,7 +136,7 @@ describe('thread timeline edge branches', () => {
             attempt: 2,
             sequence: 7,
             text: 'terminal partial',
-            thinking: 'terminal thinking',
+            thinking: '',
           },
         }),
       ],
@@ -151,7 +151,7 @@ describe('thread timeline edge branches', () => {
         attempt: 2,
         sequence: '7',
         text: 'terminal partial',
-        thinking: 'terminal thinking',
+        thinking: '',
         errorCode: 'INVALID_REQUEST',
         errorMessage: 'terminal failure',
         retryAt: null,
@@ -630,25 +630,11 @@ describe('thread timeline edge branches', () => {
     ])
   })
 
-  it('projects ASSISTANT thinking-only messages and aborted checkpoints with thinking', () => {
-    // ASSISTANT 只有 thinking 没有 text 时仍投影 assistant 消息（thinking 分支）；
-    // ASSISTANT_ABORTED 的 thinking 内容同样保留。
+  it('projects an aborted checkpoint only when it has shared text', () => {
     const timeline = buildThreadTimeline(
       [
-        entry('thinking-only', 'MESSAGE', {
-          message: {
-            role: 'ASSISTANT',
-            contents: [{ type: 'thinking', text: 'deep thought' }],
-          },
-        }),
-        entry('aborted-thinking', 'ASSISTANT_ABORTED', {
-          message: {
-            role: 'ASSISTANT',
-            contents: [
-              { type: 'text', text: 'stopped text' },
-              { type: 'thinking', text: 'stopped thinking' },
-            ],
-          },
+        entry('aborted-text', 'ASSISTANT_ABORTED', {
+          message: { role: 'ASSISTANT', contents: [{ type: 'text', text: 'stopped text' }] },
         }),
         entry('aborted-empty', 'ASSISTANT_ABORTED', {
           message: { role: 'ASSISTANT', contents: [] },
@@ -658,17 +644,8 @@ describe('thread timeline edge branches', () => {
       [],
     )
     expect(timeline.messages).toMatchObject([
-      { role: 'assistant', text: '', thinking: 'deep thought', status: 'done' },
-      {
-        role: 'assistant',
-        text: 'stopped text',
-        thinking: 'stopped thinking',
-        status: 'done',
-        aborted: true,
-      },
+      { role: 'assistant', text: 'stopped text', status: 'done', aborted: true },
     ])
-    // 无 text/thinking 的 aborted Entry 不投影任何消息。
-    expect(timeline.messages).toHaveLength(2)
   })
 
   it('falls back to the default text when ASSISTANT_ERROR has no message', () => {
@@ -702,7 +679,7 @@ describe('thread timeline edge branches', () => {
     const missingRetry = buildThreadTimeline(
       [
         entry('f-miss-retry', 'MODEL_ATTEMPT_FAILURE', {
-          attempt: { attempt: 1, sequence: 2, text: 'p', thinking: 't' },
+          attempt: { attempt: 1, sequence: 2, text: 'p', thinking: '' },
           error: { code: 'TRANSIENT', message: 'x' },
           retryAt: null,
         }),
@@ -718,7 +695,7 @@ describe('thread timeline edge branches', () => {
     const invalidAttempt = buildThreadTimeline(
       [
         entry('f-invalid-attempt', 'MODEL_ATTEMPT_FAILURE', {
-          attempt: { attempt: 0, sequence: 2, text: 'p', thinking: 't' },
+          attempt: { attempt: 0, sequence: 2, text: 'p', thinking: '' },
           error: { code: 'TRANSIENT', message: 'x' },
           retryAt: '2026-01-01T00:00:05Z',
         }),
@@ -732,7 +709,7 @@ describe('thread timeline edge branches', () => {
     const invalidText = buildThreadTimeline(
       [
         entry('f-invalid-text', 'MODEL_ATTEMPT_FAILURE', {
-          attempt: { attempt: 1, sequence: 2, text: 123, thinking: 't' },
+          attempt: { attempt: 1, sequence: 2, text: 123, thinking: '' },
           error: { code: 'TRANSIENT', message: 'x' },
           retryAt: '2026-01-01T00:00:05Z',
         }),
@@ -748,17 +725,17 @@ describe('thread timeline edge branches', () => {
     const nonCanonicalRetry = buildThreadTimeline(
       [
         entry('f-retry-array', 'MODEL_ATTEMPT_FAILURE', {
-          attempt: { attempt: 1, sequence: 2, text: 'p', thinking: 't' },
+          attempt: { attempt: 1, sequence: 2, text: 'p', thinking: '' },
           error: { code: 'TRANSIENT', message: 'x' },
           retryAt: [2026, 1, 1, 0, 0, 5],
         }),
         entry('f-retry-number', 'MODEL_ATTEMPT_FAILURE', {
-          attempt: { attempt: 1, sequence: 2, text: 'p', thinking: 't' },
+          attempt: { attempt: 1, sequence: 2, text: 'p', thinking: '' },
           error: { code: 'TRANSIENT', message: 'x' },
           retryAt: 1767225605000,
         }),
         entry('f-retry-text', 'MODEL_ATTEMPT_FAILURE', {
-          attempt: { attempt: 1, sequence: 2, text: 'p', thinking: 't' },
+          attempt: { attempt: 1, sequence: 2, text: 'p', thinking: '' },
           error: { code: 'TRANSIENT', message: 'x' },
           retryAt: '2026-01-01T00:00:05.12Z',
         }),
@@ -774,7 +751,7 @@ describe('thread timeline edge branches', () => {
     const invalidRetry = buildThreadTimeline(
       [
         entry('f-invalid-retry', 'MODEL_ATTEMPT_FAILURE', {
-          attempt: { attempt: 1, sequence: 2, text: 'p', thinking: 't' },
+          attempt: { attempt: 1, sequence: 2, text: 'p', thinking: '' },
           error: { code: 'TRANSIENT', message: 'x' },
           retryAt: { invalid: true },
         }),

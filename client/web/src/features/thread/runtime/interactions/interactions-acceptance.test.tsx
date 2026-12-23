@@ -267,14 +267,13 @@ describe('Interactions Acceptance Suite (Spec §5)', () => {
         threadId="th-app"
         invocationId="inv-app-1"
         toolName="shell"
-        approval={{ required: true, reason: '高危操作确认' }}
+        approval={{ required: true }}
         argumentsJson='{"command":"rm -rf /"}'
       />,
       { wrapper },
     )
 
     expect(screen.getByText('shell')).toBeInTheDocument()
-    expect(screen.getByText('高危操作确认')).toBeInTheDocument()
 
     // 点击允许 (ALLOW)
     const allowBtn = screen.getByRole('button', { name: '允许' })

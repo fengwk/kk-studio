@@ -2,7 +2,7 @@ import type { Ref } from 'react'
 import type { TempAttachmentUpload } from '@/platform/app-events/temp-attachments'
 import type { StorageService } from '@/features/thread/composer'
 import type { ComposerPart } from '@/features/thread/composer/composer-parts'
-import type { ThreadComposerSettingsInput } from '@/features/thread/runtime/thread-panel/ThreadComposerControls'
+import type { ThreadComposerSettingsInput } from '@/features/thread/runtime/thread-panel/thread-composer-control-types'
 import type { ThreadCommand } from '@/features/thread/runtime/thread-panel/thread-commands'
 import type { HashFile } from '@/shared/lib/upload-file'
 

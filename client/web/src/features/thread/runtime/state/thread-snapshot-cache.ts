@@ -5,7 +5,7 @@ import type {
   HarnessThreadSnapshotDTO,
 } from '@/shared/api/generated/contracts'
 import { harnessService } from '@/shared/api/harness-service'
-import { compareCatalogVersions } from '@/shared/lib/catalog-version'
+import { compareDecimal } from '@/shared/lib/decimal'
 import { queryKeys } from '@/shared/lib/query-keys'
 
 // Keep the rejection as long as the retained snapshot query, without changing its facts.
@@ -104,7 +104,7 @@ export function mergeThreadSnapshotCache(
       return undefined
     }
 
-    const versionComparison = compareCatalogVersions(cached.version, incoming.version)
+    const versionComparison = compareDecimal(cached.version, incoming.version)
     if (versionComparison > 0) {
       return cached
     }
@@ -141,7 +141,7 @@ export function mergeThreadSnapshotCache(
 
   // 全量快照（baseEntryId === null）
   if (cached && cached.thread.threadId === incoming.thread.threadId) {
-    const versionComparison = compareCatalogVersions(cached.version, incoming.version)
+    const versionComparison = compareDecimal(cached.version, incoming.version)
     if (versionComparison > 0) {
       return cached
     }

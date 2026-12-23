@@ -2,7 +2,7 @@ import type { HarnessActorThreadDTO } from '@/shared/api/generated/contracts'
 import { createRoot } from 'react-dom/client'
 import { NotificationPreference } from '@/app/NotificationPreference'
 import { AccountContext } from '@/features/account/account-context'
-import { newExecutionNotifications, showBrowserNotification } from '@/shared/lib/browser-notifications'
+import { newExecutionNotifications, showBrowserNotification } from '@/app/browser-notifications'
 import '@/styles.css'
 import '@/features/settings/settings.css'
 

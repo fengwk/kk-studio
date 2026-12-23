@@ -7,7 +7,7 @@ import type { HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
 import { harnessService } from '@/shared/api/harness-service'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { INVALID_EVENT_PAYLOAD, isThreadSnapshot } from '@/platform/app-events/protocol'
-import { compareCatalogVersions } from '@/shared/lib/catalog-version'
+import { compareDecimal } from '@/shared/lib/decimal'
 import { useI18n } from '@/shared/i18n'
 import {
   advanceThreadSnapshotEpoch,
@@ -251,10 +251,6 @@ async function applyLiveSnapshot(
     return
   }
   const cached = queryClient.getQueryData<HarnessThreadSnapshotDTO>(key)
-  if (incoming.baseEntryId !== null && incoming.baseEntryId !== cached?.thread.headEntryId) {
-    requestRecovery(queryClient, threadId, entry)
-    return
-  }
   const merged = mergeThreadSnapshotCache(cached, incoming)
   if (merged == null) {
     requestRecovery(queryClient, threadId, entry)
@@ -263,14 +259,14 @@ async function applyLiveSnapshot(
   advanceThreadSnapshotEpoch(queryClient, threadId)
   queryClient.setQueryData(key, merged)
   if (entry.attemptedOverflowVersion != null) {
-    if (compareCatalogVersions(incoming.version, entry.attemptedOverflowVersion) < 0) {
+    if (compareDecimal(incoming.version, entry.attemptedOverflowVersion) < 0) {
       // A sendable older snapshot does not resolve the known overflow gap.
       return
     }
     entry.attemptedOverflowVersion = null
   }
   if (entry.coveredOverflowVersion != null
-    && compareCatalogVersions(incoming.version, entry.coveredOverflowVersion) >= 0) {
+    && compareDecimal(incoming.version, entry.coveredOverflowVersion) >= 0) {
     entry.coveredOverflowVersion = null
   }
   entry.recoveryAttempted = false
@@ -288,9 +284,9 @@ function requestRecovery(
   }
   if (overflowVersion != null) {
     if ((entry.attemptedOverflowVersion != null
-      && compareCatalogVersions(overflowVersion, entry.attemptedOverflowVersion) <= 0)
+      && compareDecimal(overflowVersion, entry.attemptedOverflowVersion) <= 0)
       || (entry.coveredOverflowVersion != null
-        && compareCatalogVersions(overflowVersion, entry.coveredOverflowVersion) <= 0)) {
+        && compareDecimal(overflowVersion, entry.coveredOverflowVersion) <= 0)) {
       return
     }
     // Record before reading: a failed rebase still resumes from the old head and can repeat this hint.
@@ -333,7 +329,7 @@ function requestRecovery(
         throw new Error('The restored Thread snapshot could not be merged')
       }
       if (entry.attemptedOverflowVersion != null) {
-        if (compareCatalogVersions(merged.version, entry.attemptedOverflowVersion) < 0) {
+        if (compareDecimal(merged.version, entry.attemptedOverflowVersion) < 0) {
           throw new Error('The restored Thread snapshot does not cover the missing version')
         }
         entry.coveredOverflowVersion = merged.version

@@ -39,7 +39,6 @@ export function ApprovalCard({
 
   const approvalData = useMemo(() => asRecord(approval), [approval])
 
-  const reason = typeof approvalData.reason === 'string' ? approvalData.reason : null
   const decided = approvalData.decision === 'ALLOWED' || approvalData.decision === 'DENIED'
 
   const normalizedTool = toolName.trim().toLowerCase()
@@ -88,9 +87,6 @@ export function ApprovalCard({
           <ShieldAlert size={16} className="interaction-approval-icon" />
           <span className="interaction-approval-tool-name">{toolName}</span>
         </div>
-        {reason && reason !== 'Permission rules require approval' ? (
-          <div className="interaction-approval-reason" role="note">{reason}</div>
-        ) : null}
       </div>
 
       {argumentsJson || editReview ? (

@@ -164,6 +164,30 @@ describe('useThreadSnapshotSync', () => {
     expect(result.current[0].error).toBeNull()
   })
 
+  it('merges a delta whose base precedes an HTTP refresh without suspending or rereading', async () => {
+    // HTTP 刷新只推进本地缓存，服务端订阅游标仍停在旧 head，下一个增量会从旧 head 开始。
+    const key = queryKeys.threads.snapshot(THREAD)
+    const first = { ...snapshot().entries[0], entryId: SESSION, parentEntryId: ENTRY }
+    const second = { ...first, entryId: GENERATION, parentEntryId: SESSION }
+    const refreshed = snapshot('2')
+    refreshed.thread.headEntryId = first.entryId
+    refreshed.entries.push(first)
+    queryClient.setQueryData(key, refreshed)
+    const getThreadSnapshot = vi.spyOn(harnessService, 'getThreadSnapshot')
+    renderHook(() => useThreadSnapshotSync(THREAD, true), { wrapper })
+    const socket = sockets.openLatest()
+    act(() => socket.emitServer({ type: 'subscribed', resource: { kind: 'thread', id: THREAD }, cursor: '0' }))
+    const delta = { ...snapshot('3'), baseEntryId: ENTRY, entries: [first, second] }
+    delta.thread.headEntryId = second.entryId
+
+    await act(async () => socket.emitServer(snapshotFrame(delta)))
+
+    await waitFor(() => expect(queryClient.getQueryData<HarnessThreadSnapshotDTO>(key)?.version).toBe('3'))
+    expect(queryClient.getQueryData<HarnessThreadSnapshotDTO>(key)?.entries.map((entry) => entry.entryId))
+      .toEqual([ENTRY, first.entryId, second.entryId])
+    expect(getThreadSnapshot).not.toHaveBeenCalled()
+  })
+
   it('applies zero-attempt model and tool snapshots before completing on the same socket', async () => {
     const key = queryKeys.threads.snapshot(THREAD)
     queryClient.setQueryData(key, snapshot())

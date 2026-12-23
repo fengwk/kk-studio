@@ -1156,117 +1156,6 @@ describe('useAgentThreadController', () => {
     expect(secondId).not.toBe(firstId)
   })
 
-  it('decides approval with a stable decisionId per invocation across a retry', async () => {
-    vi.mocked(harnessService.decideApproval)
-      .mockRejectedValueOnce(new Error('network unavailable'))
-      .mockResolvedValueOnce(toolInvocationFixture({ id: 'tool-1' }))
-
-    const { result } = renderHook(() => useTestController(THREAD_ID), { wrapper })
-    await waitFor(() => expect(result.current.disabled).toBe(false))
-
-    await act(async () => {
-      await result.current.decideApproval('tool-1', 'ALLOW')
-    })
-    expect(harnessService.decideApproval).toHaveBeenCalledTimes(1)
-    const firstCall = vi.mocked(harnessService.decideApproval).mock.calls[0]
-    expect(firstCall?.[0]).toBe(THREAD_ID)
-    expect(firstCall?.[1]).toBe('tool-1')
-    expect(firstCall?.[2]).toMatchObject({
-      decision: 'ALLOW',
-      reason: null,
-    })
-    expect(firstCall?.[2]).not.toHaveProperty('actor')
-    const firstDecisionId = firstCall?.[2]?.decisionId
-    expect(firstDecisionId).toBeTruthy()
-
-    await act(async () => {
-      await result.current.decideApproval('tool-1', 'ALLOW')
-    })
-    expect(harnessService.decideApproval).toHaveBeenCalledTimes(2)
-    const secondDecisionId = vi.mocked(harnessService.decideApproval).mock.calls[1]?.[2]
-      ?.decisionId
-    // 同一 invocation 跨重试 → 同一幂等键。
-    expect(secondDecisionId).toBe(firstDecisionId)
-  })
-
-  it('mints a fresh decisionId for a different invocation', async () => {
-    const { result } = renderHook(() => useTestController(THREAD_ID), { wrapper })
-    await waitFor(() => expect(result.current.disabled).toBe(false))
-
-    await act(async () => {
-      await result.current.decideApproval('tool-A', 'ALLOW')
-    })
-    await act(async () => {
-      await result.current.decideApproval('tool-B', 'DENY')
-    })
-    const aId = vi.mocked(harnessService.decideApproval).mock.calls[0]?.[2]?.decisionId
-    const bId = vi.mocked(harnessService.decideApproval).mock.calls[1]?.[2]?.decisionId
-    expect(aId).toBeTruthy()
-    expect(bId).toBeTruthy()
-    expect(bId).not.toBe(aId)
-    expect(vi.mocked(harnessService.decideApproval).mock.calls[1]?.[2]).toMatchObject({
-      decision: 'DENY',
-      reason: null,
-    })
-    expect(vi.mocked(harnessService.decideApproval).mock.calls[1]?.[2]).not.toHaveProperty('actor')
-  })
-
-  it('relays child-thread approvals to the target thread with an isolated replay key', async () => {
-    vi.mocked(harnessService.decideApproval)
-      .mockRejectedValueOnce(new Error('network unavailable'))
-      .mockResolvedValueOnce(
-        toolInvocationFixture({ id: 'tool-child', toolName: 'shell', rendererKey: 'shell' }),
-      )
-
-    const { result } = renderHook(() => useTestController(THREAD_ID), { wrapper })
-    await waitFor(() => expect(result.current.disabled).toBe(false))
-
-    // 子 Thread 审批：mutation 必须打到 status.threadId，而不是父 Thread。
-    await act(async () => {
-      await result.current.decideApproval('tool-child', 'ALLOW', 't-child')
-    })
-    expect(vi.mocked(harnessService.decideApproval).mock.calls[0]?.[0]).toBe('t-child')
-    expect(vi.mocked(harnessService.decideApproval).mock.calls[0]?.[1]).toBe('tool-child')
-
-    // 同一子 Thread + invocation + decision 的重试复用同一幂等键。
-    await act(async () => {
-      await result.current.decideApproval('tool-child', 'ALLOW', 't-child')
-    })
-    const retryId = vi.mocked(harnessService.decideApproval).mock.calls[1]?.[2]?.decisionId
-    expect(retryId).toBe(vi.mocked(harnessService.decideApproval).mock.calls[0]?.[2]?.decisionId)
-
-    // 不同子 Thread 复用相同 invocationId 时，回放键必须隔离（铸造全新 id）。
-    await act(async () => {
-      await result.current.decideApproval('tool-child', 'ALLOW', 't-other')
-    })
-    const otherCall = vi.mocked(harnessService.decideApproval).mock.calls[2]
-    expect(otherCall?.[0]).toBe('t-other')
-    expect(otherCall?.[2]?.decisionId).not.toBe(retryId)
-  })
-
-  it('refreshes the target child thread snapshot on a 409 approval conflict', async () => {
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-    })
-    vi.mocked(harnessService.decideApproval).mockRejectedValueOnce(
-      new ApiError('stale child version', 409),
-    )
-    const { result } = renderHook(() => useTestController(THREAD_ID), {
-      wrapper: clientWrapper(client),
-    })
-    await waitFor(() => expect(result.current.disabled).toBe(false))
-
-    const invalidateSpy = vi.spyOn(client, 'invalidateQueries')
-    await act(async () => {
-      await result.current.decideApproval('tool-child', 'ALLOW', 't-child')
-    })
-    // 409 的刷新目标是子 Thread snapshot（而非父 Thread）。
-    expect(invalidateSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ queryKey: ['threads', 'snapshot', 't-child'] }),
-    )
-    invalidateSpy.mockRestore()
-  })
-
   it('requests a wire snapshot after a successful stop without a snapshot GET', async () => {
     const { result } = renderHook(() => useTestController(THREAD_ID), { wrapper })
     await waitFor(() => expect(result.current.disabled).toBe(false))
@@ -1405,41 +1294,6 @@ describe('useAgentThreadController', () => {
     expect(second).toHaveProperty('expectedHeadEntryId', 'h1')
     expect(second).not.toHaveProperty('expectedNextCommandSequence')
     expect(calls[1]?.[2]).not.toBe(calls[0]?.[2])
-  })
-
-  it('mints a new decision id when the user switches ALLOW -> DENY for the same invocation', async () => {
-    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshotOf(threadFixture()))
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-    })
-    const { result } = renderHook(() => useTestController(THREAD_ID), {
-      wrapper: clientWrapper(client),
-    })
-    await waitFor(() => expect(result.current.disabled).toBe(false))
-
-    // 第一次 ALLOW 失败：重试复用同一个 decision id。
-    vi.mocked(harnessService.decideApproval).mockRejectedValueOnce(new Error('network'))
-    await act(async () => {
-      await result.current.decideApproval('inv-1', 'ALLOW')
-      await result.current.decideApproval('inv-1', 'ALLOW')
-    })
-    const allowCalls = vi.mocked(harnessService.decideApproval).mock.calls
-    expect(allowCalls[0]?.[2].decisionId).toBe(allowCalls[1]?.[2].decisionId)
-
-    vi.mocked(harnessService.decideApproval).mockClear()
-    // 决策成功后会刷新对应 Thread 的 snapshot，切换决策会生成新的 decisionId。
-    const invalidateSpy = vi.spyOn(client, 'invalidateQueries')
-    await act(async () => {
-      await result.current.decideApproval('inv-1', 'DENY')
-    })
-    expect(invalidateSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ queryKey: ['threads', 'snapshot', THREAD_ID] }),
-    )
-    invalidateSpy.mockRestore()
-    const denyCall = vi.mocked(harnessService.decideApproval).mock.calls[0]?.[2]
-    expect(denyCall?.decisionId).toBeTruthy()
-    expect(denyCall?.decisionId).not.toBe(allowCalls[0]?.[2].decisionId)
-    expect(denyCall?.decision).toBe('DENY')
   })
 
   it('falls back to the generic requestFailed message for a non-Error, non-string send rejection', async () => {
@@ -2392,48 +2246,6 @@ describe('useAgentThreadController', () => {
     expect(loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toBeNull()
   })
 
-  it('deferred approval: late responses after rebind do not pollute new panel state', async () => {
-    // 测试意图：验证 Thread A 发起审批后切换至 Thread B，
-    // 迟到的失败绝不清除或污染 Thread B 的 conflict 与错误提示
-    const threadA = threadFixture({ threadId: THREAD_ID })
-    const threadB = threadFixture({ threadId: THREAD_ID_2 })
-    vi.mocked(harnessService.getThreadSnapshot).mockImplementation(async (tid) => {
-      return snapshotOf(tid === THREAD_ID ? threadA : threadB)
-    })
-
-    let rejectApprovalA!: (err: unknown) => void
-    const approvalPromiseA = new Promise<ToolInvocationDTO>((_resolve, reject) => {
-      rejectApprovalA = reject
-    })
-    vi.mocked(harnessService.decideApproval).mockImplementation(async () => approvalPromiseA)
-
-    const { result, rerender } = renderHook(
-      ({ tid }: { tid: string }) => useTestController(tid),
-      { wrapper, initialProps: { tid: THREAD_ID } },
-    )
-    await waitFor(() => expect(result.current.disabled).toBe(false))
-
-    // Thread A 发起审批
-    let approvalAction!: Promise<void>
-    act(() => {
-      approvalAction = result.current.decideApproval('inv-1', 'ALLOW')
-    })
-
-    // 切换至 Thread B
-    rerender({ tid: THREAD_ID_2 })
-    await waitFor(() => expect(result.current.thread?.threadId).toBe(THREAD_ID_2))
-
-    // Thread A 审批迟到失败
-    await act(async () => {
-      rejectApprovalA(new Error('approval backend error'))
-      await approvalAction
-    })
-
-    // 断言 Thread B 绝不受影响
-    expect(result.current.actionError).toBeNull()
-    expect(result.current.conflict).toBeNull()
-  })
-
   it('A -> B -> A switching: stale compact success from epoch 0 does not clear current conflict in epoch 2', async () => {
     const threadA = threadFixture({ threadId: THREAD_ID })
     const threadB = threadFixture({ threadId: THREAD_ID_2 })
@@ -2465,16 +2277,10 @@ describe('useAgentThreadController', () => {
     rerender({ tid: THREAD_ID })
     await waitFor(() => expect(result.current.thread?.threadId).toBe(THREAD_ID))
 
-    act(() => client.setQueryData(queryKeys.threads.snapshot(THREAD_ID), snapshotOf({
-      ...threadA, version: '1', status: 'RUNNING',
-    })))
-    await waitFor(() => expect(result.current.thread?.status).toBe('RUNNING'))
-    vi.mocked(harnessService.decideApproval).mockRejectedValueOnce(
+    vi.mocked(harnessService.compactThread).mockRejectedValueOnce(
       new ApiError('stale conflict', 409, 'conflict', undefined, 'STALE_VERSION'),
     )
-    await act(async () => {
-      await result.current.decideApproval('inv-conflict', 'ALLOW').catch(() => undefined)
-    })
+    await act(async () => { await result.current.compactThread() })
     expect(result.current.conflict?.reason).toBe('STALE_VERSION')
 
     await act(async () => {
@@ -2490,86 +2296,6 @@ describe('useAgentThreadController', () => {
     expect(result.current.conflict?.reason).toBe('STALE_VERSION')
   })
 
-  it('A -> B -> A switching: stale approval success from epoch 0 does not delete decisionId for epoch 2, so epoch 2 retry retains decisionId2', async () => {
-    const threadA = threadFixture({ threadId: THREAD_ID })
-    const threadB = threadFixture({ threadId: THREAD_ID_2 })
-    vi.mocked(harnessService.getThreadSnapshot).mockImplementation(async (tid) => {
-      return snapshotOf(tid === THREAD_ID ? threadA : threadB)
-    })
-
-    let resolveApprovalEpoch0!: (res: ToolInvocationDTO) => void
-    const approvalPromiseEpoch0 = new Promise<ToolInvocationDTO>((resolve) => {
-      resolveApprovalEpoch0 = resolve
-    })
-
-    const decisionIdsPassed: string[] = []
-    let callIndex = 0
-    vi.mocked(harnessService.decideApproval).mockImplementation(async (_tid, _invId, body) => {
-      callIndex += 1
-      decisionIdsPassed.push(body.decisionId)
-      if (callIndex === 1) {
-        return approvalPromiseEpoch0
-      }
-      if (callIndex === 2) {
-        throw new TypeError('network failed in epoch 2')
-      }
-      return toolInvocationFixture({
-        id: 'inv-1',
-        toolName: 'test',
-        rendererKey: 'test',
-        approval: { decision: 'ALLOW', decisionId: body.decisionId, reason: null },
-      })
-    })
-
-    const { result, rerender } = renderHook(
-      ({ tid }: { tid: string }) => useTestController(tid),
-      { wrapper, initialProps: { tid: THREAD_ID } },
-    )
-    await waitFor(() => expect(result.current.disabled).toBe(false))
-
-    // 1. Thread A 在 epoch 0 发起审批
-    let approvalActionEpoch0!: Promise<void>
-    act(() => {
-      approvalActionEpoch0 = result.current.decideApproval('inv-1', 'ALLOW')
-    })
-    await waitFor(() => expect(decisionIdsPassed).toHaveLength(1))
-    const decisionIdEpoch0 = decisionIdsPassed[0]
-
-    // 2. 切换至 Thread B，再切回 Thread A（进入 epoch 2）
-    rerender({ tid: THREAD_ID_2 })
-    await waitFor(() => expect(result.current.thread?.threadId).toBe(THREAD_ID_2))
-    rerender({ tid: THREAD_ID })
-    await waitFor(() => expect(result.current.thread?.threadId).toBe(THREAD_ID))
-
-    // 3. 在 epoch 2 重新发起针对相同 invocation 的审批，遇到网络 unknown 失败
-    await act(async () => {
-      await result.current.decideApproval('inv-1', 'ALLOW').catch(() => undefined)
-    })
-    expect(decisionIdsPassed).toHaveLength(2)
-    const decisionIdEpoch2 = decisionIdsPassed[1]
-    expect(decisionIdEpoch2).not.toBe(decisionIdEpoch0)
-
-    // 4. 此时 epoch 0 的旧审批成功返回
-    await act(async () => {
-      resolveApprovalEpoch0(
-        toolInvocationFixture({
-          id: 'inv-1',
-          toolName: 'test',
-          rendererKey: 'test',
-          approval: { decision: 'ALLOW', decisionId: decisionIdEpoch0, reason: null },
-        }),
-      )
-      await approvalActionEpoch0
-    })
-
-    // 5. 在 epoch 2 重试该审批
-    await act(async () => {
-      await result.current.decideApproval('inv-1', 'ALLOW')
-    })
-    expect(decisionIdsPassed).toHaveLength(3)
-    // 关键断言：epoch 2 重试仍然使用 decisionIdEpoch2，没有因为旧 success 误删导致生成新的 decisionId
-    expect(decisionIdsPassed[2]).toBe(decisionIdEpoch2)
-  })
 })
 
 /**

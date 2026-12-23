@@ -24,7 +24,7 @@ import { agentService } from '@/shared/api/agent-service'
 import { harnessService, type HarnessThreadTurnRequest } from '@/shared/api/harness-service'
 import { errorDetailMessage } from '@/shared/lib/user-facing-error'
 import { translate, useI18n } from '@/shared/i18n'
-import { compareDecimalVersions } from '@/features/thread/runtime/controllers/bound-branch-settings-overlay'
+import { compareDecimal } from '@/shared/lib/decimal'
 import type { ConflictPresentation } from '@/shared/conflict/conflict-presenter'
 import type { HarnessModelOverrideDTO, HarnessThreadDTO } from '@/shared/api/generated/contracts'
 
@@ -312,7 +312,7 @@ export function useBoundBranchPanel({
     if (
       current != null
       && current.threadId === thread.threadId
-      && compareDecimalVersions(thread.version, current.version) < 0
+      && compareDecimal(thread.version, current.version) < 0
     ) {
       return false
     }

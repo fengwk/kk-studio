@@ -320,7 +320,7 @@ describe('Canvas generic generation panel', () => {
   it('initializes when models arrive late and accepts a genuine external config change', async () => {
     // Late registry data and a later server edit both rehydrate from authoritative config.
     const view = renderPanel(null, [])
-    expect(screen.getByLabelText('Function 生成面板')).toHaveTextContent('目录中没有此函数')
+    expect(screen.getByLabelText('函数生成面板')).toHaveTextContent('目录中没有此函数')
 
     view.runtime.models = models
     view.rerenderPanel(view.snapshot, view.target)
@@ -427,7 +427,7 @@ describe('Canvas generic generation panel', () => {
     expect(header).not.toBeNull()
     expect(within(header as HTMLElement).getByText('Image A')).toBeInTheDocument()
     expect(within(header as HTMLElement).getByText('就绪')).toBeInTheDocument()
-    expect(within(header as HTMLElement).getByText('Function')).toHaveClass('generation-node-kicker')
+    expect(within(header as HTMLElement).getByText('函数')).toHaveClass('generation-node-kicker')
     view.unmount()
 
     const ready = renderPanel({
@@ -869,13 +869,13 @@ describe('Canvas generic generation panel', () => {
 
     view.runtime.models = []
     view.rerenderPanel(view.snapshot, view.target)
-    expect(screen.getByLabelText('Function 生成面板')).toHaveTextContent('目录中没有此函数')
+    expect(screen.getByLabelText('函数生成面板')).toHaveTextContent('目录中没有此函数')
     expect(screen.getByLabelText('核查说明')).toHaveValue('checked provider side')
     expectSelectValue('核查决定', 'FAILED')
 
     view.runtime.models = models
     view.rerenderPanel(view.snapshot, view.target)
-    expect(screen.getByLabelText('Function 生成面板')).toBeInTheDocument()
+    expect(screen.getByLabelText('函数生成面板')).toBeInTheDocument()
     expect(screen.getByLabelText('核查说明')).toHaveValue('checked provider side')
     expectSelectValue('核查决定', 'FAILED')
     expect(screen.getByTestId('local-pending-error')).toBeInTheDocument()

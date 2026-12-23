@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { harnessService } from '@/shared/api/harness-service'
 import { isConflictError, isNotFoundError } from '@/shared/api/client'
 import { requestThreadSnapshotRefresh } from '@/features/thread/runtime/state/thread-snapshot-cache'
-import { compareCatalogVersions } from '@/shared/lib/catalog-version'
+import { compareDecimal } from '@/shared/lib/decimal'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { translate, type TranslationKey } from '@/shared/i18n'
 import {
@@ -136,7 +136,7 @@ export function useThreadStopOperation({
   const hasAcceptedForBinding = acceptedStop?.key === currentBindingKey
   const snapshotCaughtUp = thread != null
     && acceptedStop != null
-    && compareCatalogVersions(thread.version, acceptedStop.expectedVersion) >= 0
+    && compareDecimal(thread.version, acceptedStop.expectedVersion) >= 0
   const stopAcceptedUnconfirmed = hasAcceptedForBinding && !snapshotCaughtUp
   const stopAcceptedPending = stopAcceptedUnconfirmed && snapshotSyncError == null
   const stopPhase: StopOperationPhase = stopRequesting
@@ -241,7 +241,7 @@ export function useThreadStopOperation({
           const liveThread = cachedSnapshot?.thread ?? latestThreadRef.current
           if (
             liveThread == null
-            || compareCatalogVersions(liveThread.version, result.thread.version) < 0
+            || compareDecimal(liveThread.version, result.thread.version) < 0
           ) {
             setAcceptedStop({
               key: operationBindingKey,

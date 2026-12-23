@@ -6,11 +6,11 @@ import {
   ComposerEditor,
   type ComposerEditorHandle,
 } from '@/features/thread/runtime/thread-panel/ComposerEditor'
-import {
-  ThreadComposerControls,
-  type ThreadComposerControlMenu,
-  type ThreadComposerSettingsInput,
-} from '@/features/thread/runtime/thread-panel/ThreadComposerControls'
+import { ThreadComposerControls } from '@/features/thread/runtime/thread-panel/ThreadComposerControls'
+import type {
+  ThreadComposerControlMenu,
+  ThreadComposerSettingsInput,
+} from '@/features/thread/runtime/thread-panel/thread-composer-control-types'
 import type { ComposerPart, ImageInputTier } from '@/features/thread/composer/composer-parts'
 import type { AttachmentUpload } from '@/features/thread/composer'
 import { useI18n } from '@/shared/i18n'

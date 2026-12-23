@@ -32,7 +32,7 @@ export function toDialogueContents(
 
 export function contentText(content: Record<string, unknown>): string {
   const type = getString(content.type)
-  if (type === 'text' || type === 'thinking') {
+  if (type === 'text') {
     const text = getString(content.text)
     return text === '[No shared output]' ? translate('ai.runtime.message.noSharedOutput') : text
   }

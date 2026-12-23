@@ -1,11 +1,20 @@
 import { isRecord } from '@/shared/lib/value'
-import type { RealtimeToolStream } from '@/features/thread/runtime/thread-realtime/tool-stream'
 
 export const PROCESS_OUTPUT_MAX_CHARS = 512 * 1024
 
 export const PROCESS_OUTPUT_MAX_LINES = 2000
 
 export const PROCESS_OUTPUT_OMISSION_MARKER = '... [output omitted] ...'
+
+/** 一次 attempt 已应用的 process.output 进度。 */
+export interface ProcessOutputStreamState {
+  mode: 'APPEND' | 'SNAPSHOT'
+  startOffset: number
+  endOffset: number
+  observedBytes: number
+  hasOmittedPrefix?: boolean
+  gapPending?: boolean
+}
 
 export interface ProcessOutputDetails {
   kind: 'process.output'
@@ -132,7 +141,7 @@ export function boundProcessOutputText(
  * </ul>
  */
 export function classifySnapshot(
-  current: RealtimeToolStream,
+  current: { createdAt: number; processOutput?: ProcessOutputStreamState },
   createdAt: number,
   details: ProcessOutputDetails,
 ): 'STALE' | 'RESET' | 'FORWARD' {

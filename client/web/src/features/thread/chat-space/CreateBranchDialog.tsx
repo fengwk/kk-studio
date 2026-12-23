@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import type { SelectOption } from '@/shared/ui/controls/Select'
+import type { SelectOption } from '@/shared/ui/controls/select-option'
 import { useEffect, useId, useRef, useState } from 'react'
 import { normalizeThreadName } from '@/features/thread/thread-name'
 import { chatSpaceKeys } from '@/features/chat-space/queries'

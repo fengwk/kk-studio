@@ -1,7 +1,8 @@
 import { useId } from 'react'
 import type { ModelDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
-import { Select, type SelectOption } from '@/shared/ui/controls/Select'
+import { Select } from '@/shared/ui/controls/Select'
+import type { SelectOption } from '@/shared/ui/controls/select-option'
 import { variantOptionsFromModel } from '@/shared/lib/model-variant-options'
 
 export function ModelSelectionPicker({

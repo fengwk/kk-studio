@@ -7,7 +7,7 @@ import { request } from '@/shared/api/client'
 import { interactionService } from '@/shared/api/interaction-service'
 import { useI18n } from '@/shared/i18n'
 import { interactionIdentity } from '@/shared/lib/interactions'
-import { newExecutionNotifications, newNotificationInteractions, notificationEnabled, showBrowserNotification } from '@/shared/lib/browser-notifications'
+import { newExecutionNotifications, newNotificationInteractions, notificationEnabled, showBrowserNotification } from '@/app/browser-notifications'
 
 export function BrowserNotifications() {
   const { user, expired } = useAccount()

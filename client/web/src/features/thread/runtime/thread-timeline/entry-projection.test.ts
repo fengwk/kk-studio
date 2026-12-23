@@ -16,27 +16,13 @@ function projectionContext(): EntryProjectionContext {
   return { pendingTurnSummary: null, lastSettings: null }
 }
 
-function abortedEntry(
-  text: string,
-  thinking: string,
-  entryId = 'aborted-1',
-): HarnessSessionEntryDTO {
-  const message = {
-    role: 'ASSISTANT',
-    contents: [] as Array<Record<string, unknown>>,
-  }
-  if (text) {
-    message.contents.push({ type: 'text', text })
-  }
-  if (thinking) {
-    message.contents.push({ type: 'thinking', text: thinking })
-  }
+function abortedEntry(text: string): HarnessSessionEntryDTO {
   return {
-    entryId,
+    entryId: 'aborted-1',
     sessionId: 'session-1',
     parentEntryId: '2',
     entryType: 'ASSISTANT_ABORTED',
-    payload: { message },
+    payload: { message: { role: 'ASSISTANT', contents: [{ type: 'text', text }] } },
     createdAt: 1782864000000,
     usageCost: null,
   }
@@ -45,7 +31,7 @@ function abortedEntry(
 describe('ASSISTANT_ABORTED entry projection', () => {
   it('renders aborted assistant text with aborted=true and clears realtime overlay flags', () => {
     const messages: DialogueMessage[] = []
-    projectDurableEntry(abortedEntry('partial answer', 'thinking'), messages, new Map(), projectionContext())
+    projectDurableEntry(abortedEntry('partial answer'), messages, new Map(), projectionContext())
     expect(messages).toHaveLength(1)
     const msg = messages[0]
     expect(msg).toMatchObject({
@@ -55,22 +41,6 @@ describe('ASSISTANT_ABORTED entry projection', () => {
       status: 'done',
       aborted: true,
     })
-    if (msg.role !== 'assistant') {
-      throw new Error('Expected assistant message')
-    }
-    expect(msg.thinking).toBe('thinking')
-  })
-
-  it('renders aborted assistant thinking-only content', () => {
-    const messages: DialogueMessage[] = []
-    projectDurableEntry(abortedEntry('', 'reasoning'), messages, new Map(), projectionContext())
-    expect(messages).toHaveLength(1)
-    const msg = messages[0]
-    expect(msg).toMatchObject({ text: '', aborted: true })
-    if (msg.role !== 'assistant') {
-      throw new Error('Expected assistant message')
-    }
-    expect(msg.thinking).toBe('reasoning')
   })
 })
 

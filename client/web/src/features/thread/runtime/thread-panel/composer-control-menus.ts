@@ -1,8 +1,8 @@
-import type { SelectOption } from '@/shared/ui/controls/Select'
+import type { SelectOption } from '@/shared/ui/controls/select-option'
 import type {
   ThreadComposerControlMenu,
   ThreadComposerModelOption,
-} from '@/features/thread/runtime/thread-panel/ThreadComposerControls'
+} from '@/features/thread/runtime/thread-panel/thread-composer-control-types'
 
 /** 菜单行：id 用于回传选择，label 已本地化。 */
 export interface SelectableItem {

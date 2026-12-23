@@ -1,4 +1,4 @@
-import { compareCanvasRevisions } from '@/features/canvas/canvas-version'
+import { compareDecimal } from '@/shared/lib/decimal'
 import { deriveReferencesFromNodes } from '@/features/canvas/domain'
 import type {
   CanvasGroupDTO,
@@ -15,7 +15,7 @@ export function applyEntityPatch(
   snapshot: CanvasSnapshotDTO,
   patch: CanvasPatchDTO,
 ): CanvasSnapshotDTO | null {
-  if (compareCanvasRevisions(patch.revision, snapshot.document.revision) <= 0) {
+  if (compareDecimal(patch.revision, snapshot.document.revision) <= 0) {
     return null
   }
   const nextNodes = applyNodePatches(snapshot.nodes, patch.nodes)

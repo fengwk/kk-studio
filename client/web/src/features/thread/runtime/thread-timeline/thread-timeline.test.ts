@@ -286,7 +286,7 @@ describe('compaction summary projection', () => {
   })
 
 
-  it('keeps internal compaction streams, thinking and usage hidden', () => {
+  it('keeps internal compaction streams and usage hidden', () => {
     const timeline = buildThreadTimeline(
       [
         turnStart('cs1', 'COMPACTION'),
@@ -295,7 +295,6 @@ describe('compaction summary projection', () => {
             role: 'ASSISTANT',
             contents: [
               { type: 'text', text: 'internal stream' },
-              { type: 'thinking', text: 'internal thinking' },
             ],
           },
           assistantMetadata: {
@@ -443,7 +442,6 @@ describe('thread timeline', () => {
         } }),
         entry('2', 'MESSAGE', messagePayload('USER', [{ type: 'text', text: '检查大纲' }])),
         entry('3', 'MESSAGE', messagePayload('ASSISTANT', [
-          { type: 'thinking', text: '先梳理结构。' },
           { type: 'text', text: '结构完整。' },
         ])),
       ],
@@ -454,7 +452,7 @@ describe('thread timeline', () => {
     expect(timeline.messages).toMatchObject([
       { role: 'entry', kind: 'root', title: '会话开始 · Agent: JIJI · 模型: model (default)', status: 'done' },
       { role: 'user', text: '检查大纲', status: 'done' },
-      { role: 'assistant', text: '结构完整。', thinking: '先梳理结构。', status: 'done' },
+      { role: 'assistant', text: '结构完整。', status: 'done' },
     ])
     expect(timeline.queuedMessages).toEqual([])
     expect(timeline.hasPendingInputs).toBe(false)
@@ -736,7 +734,6 @@ describe('thread timeline', () => {
           '2',
           'MESSAGE',
           messagePayload('ASSISTANT', [
-            { type: 'thinking', text: '已完成思考' },
             { type: 'text', text: '正在输出' },
           ]),
         ),
@@ -750,7 +747,7 @@ describe('thread timeline', () => {
       { role: 'assistant', text: '正在输出', thinking: '正在思考', status: 'streaming' },
     ])
     expect(durable.messages).toMatchObject([
-      { role: 'assistant', text: '正在输出', thinking: '已完成思考', status: 'done' },
+      { role: 'assistant', text: '正在输出', status: 'done' },
     ])
     expect(durable.messages).toHaveLength(1)
   })

@@ -4,7 +4,6 @@ import { useApplicationEvents } from '@/platform/app-events'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { ThreadProjection } from '@/features/thread/runtime/useThreadProjection'
 import { extractManualCompactionDisabledReason, manualCompactionDisabledReasonKey } from '@/features/thread/runtime/thread-panel/thread-commands'
-import { useThreadApprovals } from '@/features/thread/runtime/thread-draft/useThreadApprovals'
 import { useThreadStopOperation } from '@/features/thread/runtime/thread-draft/useThreadStopOperation'
 import { useThreadDraftRecord } from '@/features/thread/runtime/thread-draft/useThreadDraftRecord'
 import {
@@ -202,15 +201,6 @@ export function useAgentThreadController(
     setConflict(null)
     setActionError(errorMessage(error))
   }
-
-  const { decideApproval, approvalPending } = useThreadApprovals({
-    threadId,
-    bindingEpochRef,
-    isStillBound,
-    setActionError,
-    clearConflict: () => setConflict(null),
-    reportMutationError,
-  })
 
   async function executePendingMessage(initialPending: BoundPendingMessage): Promise<void> {
     const originUserId = userId
@@ -490,8 +480,6 @@ export function useAgentThreadController(
     compactThread,
     compactPending: compactInFlightCount > 0,
     compactionIdle,
-    decideApproval,
-    approvalPending,
     stopPending,
     stopPhase,
     stopBlocksInput,

@@ -39,7 +39,6 @@ const mcpServerFields = [
   'cwd', 'includeTools', 'excludeTools',
 ]
 const serverIdPattern = /^[A-Za-z0-9_.-]{1,256}$/
-const canonicalDecimal = /^(0|[1-9]\d*)$/
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -432,12 +431,4 @@ export function validateEnvironmentNote(raw: string): string | null {
   if (note.length === 0) return null
   if (note.length > 512) fail('note')
   return note
-}
-
-/** runtime 版本与卡片版本都是 canonical 非负十进制字符串，比较必须避免 Number 精度损失。 */
-export function compareEnvironmentVersions(left: string, right: string): number | null {
-  if (!canonicalDecimal.test(left) || !canonicalDecimal.test(right)) return null
-  const a = BigInt(left)
-  const b = BigInt(right)
-  return a === b ? 0 : a < b ? -1 : 1
 }

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  compareEnvironmentVersions,
   EnvironmentConfigValidationError,
   validateDaemonConfig,
   validateEnvironmentName,
@@ -382,13 +381,5 @@ describe('card identity and note validation', () => {
     for (const note of ['x'.repeat(513), 'a\nb', '\u0085', 'x\u2028y']) {
       expect(() => validateEnvironmentNote(note)).toThrow(EnvironmentConfigValidationError)
     }
-  })
-
-  it('compares canonical decimal versions without Number precision loss', () => {
-    expect(compareEnvironmentVersions('9', '10')).toBe(-1)
-    expect(compareEnvironmentVersions('10', '10')).toBe(0)
-    expect(compareEnvironmentVersions('9007199254740993', '9007199254740992')).toBe(1)
-    expect(compareEnvironmentVersions('01', '1')).toBeNull()
-    expect(compareEnvironmentVersions('-1', '1')).toBeNull()
   })
 })

@@ -4,13 +4,13 @@ import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useThreadLocalModels } from '@/features/thread/runtime/queries/useThreadLocalModels'
 import type { HarnessLocalModelsDTO } from '@/shared/api/generated/contracts'
-import {
-  ThreadComposerControls,
-  type ThreadComposerControlMenu,
-  type ThreadComposerModelOption,
-  type ThreadComposerModelSelection,
-  type ThreadComposerSettingsInput,
-} from '@/features/thread/runtime/thread-panel/ThreadComposerControls'
+import { ThreadComposerControls } from '@/features/thread/runtime/thread-panel/ThreadComposerControls'
+import type {
+  ThreadComposerControlMenu,
+  ThreadComposerModelOption,
+  ThreadComposerModelSelection,
+  ThreadComposerSettingsInput,
+} from '@/features/thread/runtime/thread-panel/thread-composer-control-types'
 
 /** 测试用稳定模型目录：第一项多 variant（走二级菜单），第二项单 variant（直接选中）。 */
 vi.mock('@/features/thread/runtime/queries/useThreadLocalModels', () => ({

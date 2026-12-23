@@ -3,7 +3,6 @@ import {
   branchDraftFromBranchSettings,
   branchDraftsEqual,
   executionForAgent,
-  compareDecimalStrings,
   projectPendingTarget,
 } from '@/features/thread/thread-settings'
 import type { BranchDraft } from '@/features/thread/thread-settings'
@@ -139,18 +138,5 @@ describe('projectPendingTarget setting projection', () => {
       queuedSettingCommand('1', 'SET_UNKNOWN' as ThreadCommandType, { agentName: 'coder' }),
     ])
     expect(projected).toEqual(base)
-  })
-})
-
-describe('compareDecimalStrings', () => {
-  it('orders decimal command sequences numerically', () => {
-    expect(compareDecimalStrings('1', '2')).toBe(-1)
-    expect(compareDecimalStrings('2', '1')).toBe(1)
-    expect(compareDecimalStrings('10', '9')).toBe(1)
-    expect(compareDecimalStrings('42', '42')).toBe(0)
-  })
-
-  it('rejects non-canonical sequences instead of ordering them silently', () => {
-    expect(() => compareDecimalStrings('abc', '42')).toThrow()
   })
 })

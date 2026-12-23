@@ -1,6 +1,6 @@
 import type { HarnessActorThreadDTO, InteractionDTO } from '@/shared/api/generated/contracts'
-import { isAcceptingExecutionInput } from './thread-execution-status'
-import { interactionIdentity } from './interactions'
+import { isAcceptingExecutionInput } from '@/shared/lib/thread-execution-status'
+import { interactionIdentity } from '@/shared/lib/interactions'
 
 const key = (userId: string) => `kk-studio:notifications:${userId}`
 export function notificationEnabled(userId: string): boolean {

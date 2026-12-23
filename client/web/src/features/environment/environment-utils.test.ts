@@ -113,6 +113,16 @@ describe('configuration status', () => {
       error: null,
     })
 
+    // 租约过期而状态仍是 READY 时，缓存快照同样不代表当前进程。
+    expect(
+      presentEnvironmentConfig(
+        testEnvironment({ version: '3', status: 'READY', ready: false }),
+        testRuntimeStatus({
+          configuration: { appliedVersion: '3', proxyUrl: null, error: null },
+        }),
+      ),
+    ).toMatchObject({ state: 'pendingConnect', proxy: { known: false } })
+
     const applied = presentEnvironmentConfig(
       testEnvironment({ version: '3' }),
       testRuntimeStatus({

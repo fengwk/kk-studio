@@ -14,7 +14,7 @@ import {
   updateStrictJsonField,
 } from './plugin-config-json'
 import { withoutStaleDrafts } from './plugin-draft-keys'
-import type { PluginSchemaEditor } from './SchemaElementRenderer'
+import type { PluginSchemaEditor } from './plugin-schema-editor'
 
 /** 复制并去掉指定键；草稿与错误映射共用同一不可变更新方式。 */
 function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {

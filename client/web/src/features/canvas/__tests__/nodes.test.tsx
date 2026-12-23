@@ -207,7 +207,7 @@ describe('Canvas resource/group node renderers', () => {
     }))
 
     expect(screen.getByRole('banner', { name: '图像函数 | Generator' })).toBeInTheDocument()
-    expect(screen.getByText('Function 首次成功前暂无资源')).toBeInTheDocument()
+    expect(screen.getByText('函数首次成功前暂无资源')).toBeInTheDocument()
     expect(view.container.querySelectorAll('.react-flow__handle')).toHaveLength(2)
     expect(view.container.querySelector('.canvas-node-header')).not.toBeNull()
     expect(view.container.querySelector('.canvas-node-body')).not.toBeNull()

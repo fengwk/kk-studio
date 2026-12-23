@@ -7,11 +7,11 @@ import '@/styles.css'
 import { setLocale } from '@/shared/i18n'
 import { CatalogPage } from '@/features/catalog/CatalogPage'
 import { ResourceEditorDialog } from '@/app/ai-console/ai-extension'
-import {
-  ThreadComposerControls,
-  type ThreadComposerControlMenu,
-  type ThreadComposerModelSelection,
-} from '@/features/thread/runtime/thread-panel/ThreadComposerControls'
+import { ThreadComposerControls } from '@/features/thread/runtime/thread-panel/ThreadComposerControls'
+import type {
+  ThreadComposerControlMenu,
+  ThreadComposerModelSelection,
+} from '@/features/thread/runtime/thread-panel/thread-composer-control-types'
 import { FIXTURE_MODELS } from './model-browser-fixtures'
 
 const params = new URLSearchParams(location.search)

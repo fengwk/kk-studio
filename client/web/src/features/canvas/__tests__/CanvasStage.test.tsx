@@ -669,13 +669,13 @@ describe('CanvasStage conditional rendering and viewport', () => {
 
     expect(flow().nodes).toHaveLength(0)
     const guidance = screen.getByRole('note')
-    expect(guidance).toHaveTextContent('先添加资源或 Function 开始')
-    // 引导说明可添加资源、Function 节点并运行 Function。
+    expect(guidance).toHaveTextContent('先添加资源或函数开始')
+    // 引导说明可添加资源、函数节点并运行函数。
     expect(guidance).toHaveTextContent('图片、视频、音频与文本资源')
-    expect(guidance).toHaveTextContent('选中 Function 节点即可运行')
+    expect(guidance).toHaveTextContent('选中函数节点即可运行')
 
     // 与左侧 `+` 共用同一个添加入口：点击后打开同一个菜单。
-    const action = screen.getByRole('button', { name: '添加资源或 Function' })
+    const action = screen.getByRole('button', { name: '添加资源或函数' })
     expect(action).toHaveAttribute('aria-expanded', 'false')
     fireEvent.click(action)
     expect(actions.toggleAddMenu).toHaveBeenCalledTimes(1)

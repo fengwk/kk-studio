@@ -142,7 +142,7 @@ export function projectEntryRecord(
         kind: 'COMPACTION',
         status: 'completed',
         title: 'COMPACTION',
-        summary: summarizeField(getString(payload.reason), translate('ai.runtime.event.emptyText')),
+        summary: summarizeField(getString(payload.summaryText), translate('ai.runtime.event.emptyText')),
         // 只有真实模型输出（携带 canonical metadata）才可读取历史请求预览；纯摘要无请求可重建。
         historicalPreviewEligible: hasAssistantMetadata(payload),
         details: withTime(base.details, entry.createdAt),

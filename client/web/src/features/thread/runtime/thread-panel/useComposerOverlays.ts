@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ThreadComposerControlMenu } from '@/features/thread/runtime/thread-panel/ThreadComposerControls'
+import type { ThreadComposerControlMenu } from '@/features/thread/runtime/thread-panel/thread-composer-control-types'
 
 /**
  * Composer 的两个覆盖层：命令面板（plus 菜单 / slash）与底栏设置菜单。

@@ -10,7 +10,7 @@ import type {
   ThreadComposerModelOption,
   ThreadComposerModelSelection,
   ThreadComposerSettingsInput,
-} from '@/features/thread/runtime/thread-panel/ThreadComposerControls'
+} from '@/features/thread/runtime/thread-panel/thread-composer-control-types'
 
 setLocale('zh-CN')
 

@@ -10,11 +10,3 @@ export function isCanonicalPositiveSigned64(value: unknown): value is string {
   return value.length < MAX_SIGNED_LONG_DECIMAL.length
     || (value.length === MAX_SIGNED_LONG_DECIMAL.length && value <= MAX_SIGNED_LONG_DECIMAL)
 }
-
-/** 任意十进制字符串比较；revision 允许 gap，不要求 +1。 */
-export function compareDecimal(left: string, right: string): number {
-  if (left.length !== right.length) {
-    return left.length < right.length ? -1 : 1
-  }
-  return left < right ? -1 : left > right ? 1 : 0
-}

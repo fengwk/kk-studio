@@ -19,7 +19,7 @@ vi.mock('react-router', () => ({ useNavigate: () => mocks.navigate }))
 vi.mock('@/shared/i18n', () => ({ useI18n: () => ({ t }) }))
 vi.mock('@/shared/api/client', () => ({ request: mocks.request }))
 vi.mock('@/shared/api/interaction-service', () => ({ interactionService: { listInteractions: mocks.list } }))
-vi.mock('@/shared/lib/browser-notifications', async importOriginal => ({
+vi.mock('@/app/browser-notifications', async importOriginal => ({
   ...await importOriginal<object>(), notificationEnabled: () => mocks.enabled, showBrowserNotification: mocks.show,
 }))
 beforeEach(() => {

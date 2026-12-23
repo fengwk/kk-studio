@@ -4,7 +4,7 @@ import {
   getCanvas,
   postCanvasCommands,
 } from '@/features/canvas/canvas-api'
-import { compareCanvasRevisions } from '@/features/canvas/canvas-version'
+import { compareDecimal } from '@/shared/lib/decimal'
 import { getEditingSessionId } from '@/features/canvas/canvas-editing-session'
 import {
   buildPendingOperation,
@@ -150,7 +150,7 @@ export class CanvasCommandQueue {
   replaceSnapshot(snapshot: CanvasSnapshotDTO): CanvasSnapshotDTO {
     if (
       snapshot.document.id === this.snapshot.document.id
-      && compareCanvasRevisions(snapshot.document.revision, this.snapshot.document.revision) < 0
+      && compareDecimal(snapshot.document.revision, this.snapshot.document.revision) < 0
     ) {
       return this.snapshot
     }
@@ -394,12 +394,12 @@ export class CanvasCommandQueue {
       return this.replaceSnapshot(latest)
     }
 
-    const relation = compareCanvasRevisions(patch.revision, this.snapshot.document.revision)
+    const relation = compareDecimal(patch.revision, this.snapshot.document.revision)
     if (relation <= 0) {
       // 重复 / 过期 patch（revision 未前进）直接忽略。
       return this.snapshot
     }
-    const contiguous = compareCanvasRevisions(
+    const contiguous = compareDecimal(
       this.snapshot.document.revision,
       decrementRevision(patch.revision),
     ) >= 0

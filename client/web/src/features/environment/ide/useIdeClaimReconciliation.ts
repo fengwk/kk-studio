@@ -24,7 +24,7 @@ import {
   isIdeProtocolError,
   validateOpenResponse,
 } from '@/features/environment/ide/ide-contract'
-import { compareDecimal } from '@/features/environment/ide/ide-decimal'
+import { compareDecimal } from '@/shared/lib/decimal'
 import { useIdeViewStore } from '@/features/environment/ide/useIdeViewStore'
 import { useIdeOperationQueue } from '@/features/environment/ide/useIdeOperationQueue'
 import { useIdePendingShellIntent } from '@/features/environment/ide/useIdePendingShellIntent'

@@ -12,7 +12,7 @@ import type {
   EnvironmentUpdateProgressDTO,
   EnvironmentStatus,
 } from '@/shared/api/generated/contracts'
-import { compareEnvironmentVersions } from '@/features/environment/environment-config-codec'
+import { compareDecimal } from '@/shared/lib/decimal'
 
 type RuntimeConfiguration = EnvironmentRuntimeDTO['configuration']
 type RuntimeConfigurationError = NonNullable<RuntimeConfiguration['error']>
@@ -160,7 +160,7 @@ function currentConfigError(
   cardVersion: string,
 ): { code: string; field: string | null } | null {
   if (error == null) return null
-  if (compareEnvironmentVersions(error.version, cardVersion) !== 0) return null
+  if (compareDecimal(error.version, cardVersion) !== 0) return null
   return { code: error.code, field: error.field ?? null }
 }
 
@@ -170,7 +170,7 @@ export function presentEnvironmentConfig(
 ): EnvironmentConfigView {
   // 没有有效连接租约时，即使 react-query 仍缓存着上一代快照，也只能显示待连接；
   // 旧快照不能冒充当前进程仍已应用，更不能把 proxy null 说成直连。
-  if (environment.status === 'OFFLINE') {
+  if (!environment.ready) {
     return { ...unknownConfigView(), state: 'pendingConnect' }
   }
   if (runtime == null) {
@@ -191,7 +191,7 @@ export function presentEnvironmentConfig(
     return { state: 'pendingApply', appliedVersion, proxy, error: null }
   }
 
-  const order = compareEnvironmentVersions(appliedVersion, environment.version)
+  const order = compareDecimal(appliedVersion, environment.version)
   if (order === 0) {
     return { state: 'applied', appliedVersion, proxy, error: null }
   }
