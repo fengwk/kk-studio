@@ -619,40 +619,6 @@ func (s *Service) openAttachment(ctx context.Context, command *protocol.IdeComma
 	return viewAck(viewID), nil
 }
 
-func (s *Service) focusTerminal(ctx context.Context, command *protocol.IdeCommand) (*protocol.IdeResult, error) {
-	if s.tracker == nil {
-		return nil, NewError("terminal supervision is unavailable", "UNAVAILABLE")
-	}
-	viewID, err := s.requiredViewCommand(command, true)
-	if err != nil {
-		return nil, err
-	}
-	defer s.viewLocks.Lock(viewID)()
-	view, err := s.requireBound(command, true)
-	if err != nil {
-		return nil, err
-	}
-	if !s.bridge.IsConnected(viewID, view.bindingEpoch) {
-		if err := s.bridge.WaitForConnection(ctx, viewID); err != nil {
-			return nil, err
-		}
-	}
-	if !s.isCurrentOpen(view) {
-		return nil, NewError("view binding changed", "VIEW_GONE")
-	}
-	result, err := s.bridge.Request(ctx, viewID, BridgeCommand{Op: "focusTerminal"}, BridgeRequestOptions{ExpectedEpoch: view.bindingEpoch})
-	if err != nil {
-		return nil, err
-	}
-	if !result.OK {
-		return nil, NewError(result.MessageOr("terminal could not be focused"), result.Code)
-	}
-	if !s.isCurrentOpen(view) {
-		return nil, NewError("view binding changed", "VIEW_GONE")
-	}
-	return viewAck(viewID), nil
-}
-
 func (s *Service) collapseMobile(ctx context.Context, command *protocol.IdeCommand) (*protocol.IdeResult, error) {
 	viewID, err := s.requiredViewCommand(command, true)
 	if err != nil {

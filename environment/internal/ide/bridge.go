@@ -118,7 +118,6 @@ type Bridge struct {
 	views                 map[string]*bridgeView
 	pending               map[string]*bridgePending
 	waiters               map[string]map[chan error]struct{}
-	ptyListeners          []func(string, int) error
 	onDirectoryReconciled func(string, int64, string, string)
 	closed                bool
 	closeDone             chan struct{}
@@ -212,13 +211,6 @@ func (b *Bridge) IsConnected(viewID string, epoch int64) bool {
 	defer b.mu.Unlock()
 	view := b.views[viewID]
 	return view != nil && view.stream != nil && (epoch == 0 || view.epoch == epoch)
-}
-
-// OnPTY registers a callback invoked only for a PTY belonging to an assigned workspace.
-func (b *Bridge) OnPTY(listener func(string, int) error) {
-	b.mu.Lock()
-	b.ptyListeners = append(b.ptyListeners, listener)
-	b.mu.Unlock()
 }
 
 // OnDirectoryReconciled receives successful late confirmations after the caller stopped waiting.
@@ -452,7 +444,6 @@ func (b *Bridge) Close(ctx context.Context) error {
 		b.rejectWaitersLocked(viewID, NewError("ide bridge closed", "UNAVAILABLE"))
 	}
 	b.views = make(map[string]*bridgeView)
-	b.ptyListeners = nil
 	b.mu.Unlock()
 	err := b.server.Close()
 	b.mu.Lock()
@@ -477,8 +468,6 @@ func (b *Bridge) handle(writer http.ResponseWriter, request *http.Request) {
 		b.handleStream(writer, request)
 	case request.Method == http.MethodPost && request.URL.Path == "/bridge/result":
 		b.handleResult(writer, request)
-	case request.Method == http.MethodPost && request.URL.Path == "/bridge/pty":
-		b.handlePTY(writer, request)
 	default:
 		bridgeRespond(writer, http.StatusNotFound, "not found")
 	}
@@ -729,58 +718,6 @@ func (b *Bridge) handleResult(writer http.ResponseWriter, request *http.Request)
 		b.resolvePendingLocked(identity.ID, result)
 	}
 	b.mu.Unlock()
-	bridgeRespond(writer, http.StatusNoContent, "")
-}
-
-func (b *Bridge) handlePTY(writer http.ResponseWriter, request *http.Request) {
-	data, status := bridgeReadBody(writer, request)
-	if status != 0 {
-		body := bridgeBodyError(status)
-		if status == http.StatusRequestEntityTooLarge {
-			status = http.StatusBadRequest
-		}
-		bridgeRespond(writer, status, body)
-		return
-	}
-	var event struct {
-		ViewID       string          `json:"viewId"`
-		BindingEpoch string          `json:"bindingEpoch"`
-		HostID       string          `json:"hostId"`
-		PID          json.RawMessage `json:"pid"`
-	}
-	if err := json.Unmarshal(data, &event); err != nil {
-		bridgeRespond(writer, http.StatusBadRequest, "invalid json")
-		return
-	}
-	epoch, epochErr := parseBridgeEpoch(event.BindingEpoch)
-	pidValue, err := strconv.ParseFloat(string(event.PID), 64)
-	if !validUUID(event.ViewID) || epochErr != nil || !validUUID(event.HostID) || err != nil || math.IsNaN(pidValue) || math.IsInf(pidValue, 0) || math.Trunc(pidValue) != pidValue || pidValue <= 0 || pidValue > float64(math.MaxInt) {
-		bridgeRespond(writer, http.StatusBadRequest, "invalid pty event")
-		return
-	}
-	b.mu.Lock()
-	view := b.views[event.ViewID]
-	viewID := ""
-	if view != nil && view.epoch == epoch && view.hostID == event.HostID && view.stream != nil {
-		viewID = event.ViewID
-	}
-	listeners := append([]func(string, int) error(nil), b.ptyListeners...)
-	b.mu.Unlock()
-	if viewID == "" {
-		bridgeRespond(writer, http.StatusForbidden, "workspace is not assigned")
-		return
-	}
-	for _, listener := range listeners {
-		if err := listener(viewID, int(pidValue)); err != nil {
-			message := "pty registration failed"
-			var ideErr *Error
-			if errors.As(err, &ideErr) {
-				message = ideErr.Message
-			}
-			bridgeRespond(writer, http.StatusInternalServerError, message)
-			return
-		}
-	}
 	bridgeRespond(writer, http.StatusNoContent, "")
 }
 

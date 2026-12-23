@@ -24,14 +24,16 @@ func TestProductionShutdownReleasesDirectoryLockAfterProcessSupervision(t *testi
 		t.Fatal(err)
 	}
 	var probeErr error
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	startSupervision := func(*error) (native.UpdateSupervisor, func(), error) {
+		cancel()
 		return inertSupervisor{}, func() { probeErr = probeDirectoryLock(directory) }, nil
 	}
-	// This supervisor intentionally lacks DescendantTracker: startup fails after it and the card
-	// lock have been acquired, allowing cleanup to probe the lock before it is released.
-	err = runCard(context.Background(), store, "Lifecycle", "", startSupervision)
-	if err == nil {
-		t.Fatal("production startup unexpectedly passed the missing descendant tracker")
+	// The daemon is asked to stop once supervision and the card lock are held, so its cleanup can
+	// probe the lock before it is released.
+	if err := runCard(ctx, store, "Lifecycle", "", startSupervision); err != nil {
+		t.Fatal(err)
 	}
 	if !errors.Is(probeErr, native.ErrDirectoryLockBusy) {
 		t.Fatalf("directory lock probe during process supervision shutdown = %v, want the lock to still be held", probeErr)

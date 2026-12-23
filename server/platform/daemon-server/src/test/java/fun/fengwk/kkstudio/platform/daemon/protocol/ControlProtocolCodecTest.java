@@ -344,7 +344,7 @@ class ControlProtocolCodecTest {
                     .setIdeResult(bound.toBuilder().setBindingEpoch(bound.getBindingEpoch() - 1))
                     .build()));
 
-    // FOCUS_TERMINAL/COLLAPSE_MOBILE 等既有简单回执不携带快照，不能被新不变量误拒绝。
+    // COLLAPSE_MOBILE 等既有简单回执不携带快照，不能被新不变量误拒绝。
     ControlProtocolCodec.encodeBinary(
         envelope.toBuilder()
             .setIdeResult(IdeResult.newBuilder().setOk(true).setViewId(view.getViewId()))
@@ -624,7 +624,7 @@ class ControlProtocolCodecTest {
         command.toBuilder()
             .setIdeCommand(
                 IdeCommand.newBuilder()
-                    .setAction(IdeAction.FOCUS_TERMINAL)
+                    .setAction(IdeAction.COLLAPSE_MOBILE)
                     .setViewId(open.getViewId())
                     .setBrowserSessionId(open.getBrowserSessionId())
                     .setBindingEpoch(1)

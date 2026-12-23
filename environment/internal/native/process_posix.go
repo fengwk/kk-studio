@@ -28,7 +28,6 @@ type posixProcess struct {
 	stderr                  io.ReadCloser
 	baselinePIDs            []int
 	baselineKnown           bool
-	trackedSessions         map[int]trackedSession
 	helperTracksDescendants bool
 	processGroupID          func(int) (int, error)
 	scopeConfirmed          bool
@@ -78,10 +77,6 @@ func (p *posixProcess) Wait(ctx context.Context) (ProcessExit, error) {
 		}
 		p.termErr = &ProcessScopeNotConvergedError{Cause: errors.Join(cause, p.closeStreams())}
 		return ProcessExit{}, p.termErr
-	}
-	if p.terminateInterrupted && len(p.trackedSessions) > 0 {
-		cause := errors.New("process termination was interrupted before tracked sessions converged")
-		return ProcessExit{}, &ProcessScopeNotConvergedError{Cause: errors.Join(cause, p.streamErr)}
 	}
 	if err := errors.Join(p.streamErr, p.closeStreams()); err != nil {
 		p.termErr = err
@@ -176,9 +171,6 @@ func (p *posixProcess) Terminate(ctx context.Context, grace time.Duration) error
 		}
 	}
 	if err := p.convergeAdoptedChildren(ctx, remainingGrace(started, grace)); err != nil {
-		return p.failTerminateLocked(ctx, err)
-	}
-	if err := p.convergeTrackedSessions(ctx, remainingGrace(started, grace)); err != nil {
 		return p.failTerminateLocked(ctx, err)
 	}
 	if p.streamErr != nil {
@@ -347,13 +339,4 @@ func readExitFallback(dir string, waitErr error) ProcessExit {
 		return ProcessExit{Code: &code}
 	}
 	return ProcessExit{}
-}
-
-func (p *posixProcess) convergeTrackedSessions(ctx context.Context, grace time.Duration) error {
-	for _, tracked := range p.trackedSessions {
-		if err := convergeSessionFenced(ctx, tracked.Session, grace, 0, &tracked); err != nil {
-			return err
-		}
-	}
-	return nil
 }

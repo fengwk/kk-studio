@@ -35,7 +35,7 @@ class ControlProtocolIdeAttachmentTest {
   void rejectsAttachmentFieldsOnOtherActionsAndExtraAttachmentActionFields() {
     IdeCommand focus =
         IdeCommand.newBuilder()
-            .setAction(IdeAction.FOCUS_TERMINAL)
+            .setAction(IdeAction.COLLAPSE_MOBILE)
             .setViewId(VIEW_ID)
             .setBrowserSessionId(SESSION_ID)
             .setBindingEpoch(1)

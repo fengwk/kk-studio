@@ -36,8 +36,7 @@ import java.util.UUID;
  * Environment IDE 视图控制 API：把 Studio pane 的 view 生命周期翻译为对 Daemon 的 IDE 命令。
  *
  * <p>{@code OPEN_VIEW} 返回独立 IDE origin 上的 entryUrl；{@code CHANGE_DIRECTORY} 明确拒绝 dirty（由 Daemon
- * 判定）； {@code FOCUS_TERMINAL} 只新建/显示人工终端，不模拟输入；{@code CLOSE_VIEW} 幂等清理该 view，不影响其它 view 或 Agent。
- * 目录选择只发生在 VS Code 工作台内，Studio 不提供目录枚举 API。
+ * 判定）；{@code CLOSE_VIEW} 幂等清理该 view，不影响其它 view 或 Agent。 目录选择只发生在 VS Code 工作台内，Studio 不提供目录枚举 API。
  */
 @AllArgsConstructor
 @RequestMapping("/api/ide/environments/{environmentId}")
@@ -85,17 +84,6 @@ public class EnvironmentIdeController {
       @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal,
       @RequestBody EnvironmentIdeChangeDirectoryDTO request) {
     return ideOwnerRouter.changeDirectory(
-        EnvironmentId.of(environmentId), viewId.toString(), request, principal);
-  }
-
-  @PostMapping("/views/{viewId}/focus-terminal")
-  @ResponseStatus(HttpStatus.NO_CONTENT)
-  public void focusTerminal(
-      @PathVariable UUID environmentId,
-      @PathVariable UUID viewId,
-      @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal,
-      @RequestBody EnvironmentIdeViewBindingDTO request) {
-    ideOwnerRouter.focusTerminal(
         EnvironmentId.of(environmentId), viewId.toString(), request, principal);
   }
 

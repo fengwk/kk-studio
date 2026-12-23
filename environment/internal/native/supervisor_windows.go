@@ -223,34 +223,6 @@ func (s *windowsSupervisor) terminateTracked(ctx context.Context) error {
 	return errors.Join(failures...)
 }
 
-// TrackDescendant confirms membership and never assigns a foreign process to the Job.
-func (s *windowsSupervisor) TrackDescendant(ctx context.Context, rootPID, childPID int) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	s.mu.Lock()
-	process := s.processes[rootPID]
-	s.mu.Unlock()
-	if process == nil {
-		return errors.New("the process root is not managed by this supervisor")
-	}
-	process.mu.Lock()
-	job := process.job
-	settled := process.settled
-	process.mu.Unlock()
-	if settled || job == 0 {
-		return errors.New("the scope job object is not open")
-	}
-	inJob, err := windowsProcessInJob(uint32(childPID), job)
-	if err != nil {
-		return err
-	}
-	if !inJob {
-		return errors.New("the process is not a member of the scope job")
-	}
-	return nil
-}
-
 func publishWindowsPermit(ctx context.Context, stateDir string) error {
 	if err := ctx.Err(); err != nil {
 		return err

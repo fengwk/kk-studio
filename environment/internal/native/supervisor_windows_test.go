@@ -416,36 +416,6 @@ func TestWindowsSupervisor_OwnerDeath(t *testing.T) {
 	waitWindowsPIDState(t, childPID, false, 8*time.Second)
 }
 
-func TestWindowsSupervisor_TrackDescendantConfirmsJobMembership(t *testing.T) {
-	supervisor, err := NewSupervisor()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer supervisor.Close(context.Background())
-	firstFile := filepath.Join(t.TempDir(), "first-child.pid")
-	secondFile := filepath.Join(t.TempDir(), "second-child.pid")
-	first, err := supervisor.Start(context.Background(), ProcessSpec{Executable: os.Args[0], Args: []string{"__native-fixture", "treehold", firstFile}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := supervisor.Start(context.Background(), ProcessSpec{Executable: os.Args[0], Args: []string{"__native-fixture", "treehold", secondFile}}); err != nil {
-		t.Fatal(err)
-	}
-	firstChild := fixturePID(t, firstFile)
-	secondChild := fixturePID(t, secondFile)
-	tracker, ok := supervisor.(DescendantTracker)
-	if !ok {
-		t.Fatal("Windows supervisor does not expose descendant tracking")
-	}
-	if err := tracker.TrackDescendant(context.Background(), first.PID(), int(firstChild)); err != nil {
-		t.Fatal(err)
-	}
-	if err := tracker.TrackDescendant(context.Background(), first.PID(), int(secondChild)); err == nil {
-		t.Fatal("foreign process was accepted into the scope")
-	}
-	waitWindowsPIDState(t, secondChild, true, time.Second)
-}
-
 func TestWindowsSupervisor_ScopeIsolation(t *testing.T) {
 	supervisor, err := NewSupervisor()
 	if err != nil {

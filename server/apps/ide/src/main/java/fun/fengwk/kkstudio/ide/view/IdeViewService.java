@@ -499,14 +499,6 @@ public class IdeViewService {
     return IdeProtocol.toDto(binding.identity(), current);
   }
 
-  public void focusTerminal(
-      EnvironmentId environmentId,
-      String viewId,
-      EnvironmentIdeViewBindingDTO request,
-      StudioPrincipal principal) {
-    boundAction(environmentId, viewId, request, principal, IdeAction.FOCUS_TERMINAL);
-  }
-
   public void openAttachment(
       EnvironmentId environmentId,
       String viewId,

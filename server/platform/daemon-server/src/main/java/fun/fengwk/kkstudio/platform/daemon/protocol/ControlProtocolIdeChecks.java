@@ -19,10 +19,9 @@ import java.util.regex.Pattern;
 /**
  * IDE 命令、结果快照与租约的语义校验。
  *
- * <p>按 action 校验字段归属：OPEN_VIEW 要求完整 open
- * 字段集合，CHANGE_DIRECTORY/FOCUS_TERMINAL/COLLAPSE_MOBILE/CLOSE_VIEW 要求已绑定 view，LIST_VIEWS 禁止任何 view
- * 字段。IDE 结果区分失败回执、快照与绑定回执三类形态，并保证快照内 top-level 绑定与对应 summary 一致。绑定事实以 {@code workspacePath} 为正
- * bindingEpoch 为必备字段；零根视图的 {@code directory} 可缺省。
+ * <p>按 action 校验字段归属：OPEN_VIEW 要求完整 open 字段集合，CHANGE_DIRECTORY/COLLAPSE_MOBILE/CLOSE_VIEW 要求已绑定
+ * view，LIST_VIEWS 禁止任何 view 字段。IDE 结果区分失败回执、快照与绑定回执三类形态，并保证快照内 top-level 绑定与对应 summary 一致。绑定事实以
+ * {@code workspacePath} 为正 bindingEpoch 为必备字段；零根视图的 {@code directory} 可缺省。
  */
 final class ControlProtocolIdeChecks {
 
@@ -147,7 +146,7 @@ final class ControlProtocolIdeChecks {
               "ideCommand.attachmentText must be text, not binary data");
         }
       }
-      case FOCUS_TERMINAL, COLLAPSE_MOBILE, REVOKE_VIEW_ACCESS -> {
+      case COLLAPSE_MOBILE, REVOKE_VIEW_ACCESS -> {
         requireBoundView(command, false);
         requireExpectedDaemonInstance(command);
         if (command.hasDirectory()) {
@@ -343,7 +342,7 @@ final class ControlProtocolIdeChecks {
   /**
    * top-level 完整绑定与同一快照中的 summary 必须一致，防止旧绑定套在新 revision 快照上。
    *
-   * <p>没有快照的简单回执（例如 FOCUS_TERMINAL/COLLAPSE_MOBILE 只带 viewId）不经过本校验。
+   * <p>没有快照的简单回执（例如 COLLAPSE_MOBILE 只带 viewId）不经过本校验。
    */
   static void validateSnapshotBinding(IdeResult result) {
     for (IdeViewSummary view : result.getViewsList()) {

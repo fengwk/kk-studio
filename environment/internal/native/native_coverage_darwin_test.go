@@ -51,7 +51,7 @@ func TestPOSIXConvergenceRejectsUnknownIdentityAndExpiredDeadline(t *testing.T) 
 			now:  time.Now,
 			wait: func(context.Context, time.Duration) error { t.Fatal("waited after unknown identity"); return nil },
 		}
-		if err := convergeSessionFencedWithAPI(context.Background(), 42, 0, 0, nil, api); err == nil || err.Error() != "process scope member identity is unknown" {
+		if err := convergeSessionWithAPI(context.Background(), 42, 0, 0, api); err == nil || err.Error() != "process scope member identity is unknown" {
 			t.Fatalf("convergence error = %v, want unknown identity", err)
 		}
 	})
@@ -70,7 +70,7 @@ func TestPOSIXConvergenceRejectsUnknownIdentityAndExpiredDeadline(t *testing.T) 
 			now:  func() time.Time { return current },
 			wait: func(context.Context, time.Duration) error { t.Fatal("waited after deadline expiry"); return nil },
 		}
-		if err := convergeSessionFencedWithAPI(context.Background(), 42, grace, 0, nil, api); err == nil || err.Error() != "process scope did not converge within its deadline" {
+		if err := convergeSessionWithAPI(context.Background(), 42, grace, 0, api); err == nil || err.Error() != "process scope did not converge within its deadline" {
 			t.Fatalf("convergence error = %v, want expired deadline", err)
 		}
 	})

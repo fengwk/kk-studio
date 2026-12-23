@@ -3683,11 +3683,6 @@ export interface ApiRoutes {
     body: EnvironmentIdeCloseViewDTO
     response: void
   }
-  'POST /api/ide/environments/{environmentId}/views/{viewId}/focus-terminal': {
-    path: { environmentId: string; viewId: string }
-    body: EnvironmentIdeViewBindingDTO
-    response: void
-  }
   'POST /api/me/config-sync/check-import': {
     body: ConfigSyncImportCheckRequestDTO
     response: ConfigSyncImportCheckDTO

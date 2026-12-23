@@ -365,12 +365,12 @@ class EnvironmentIdeControllerTest {
     verifyNoInteractions(ideOwnerRouter);
   }
 
-  /** 意图：终端/关闭 204 且请求体中的 document 与 epoch 原样转发，旧代际不能作用到新绑定。 */
+  /** 意图：移动布局/关闭 204 且请求体中的 document 与 epoch 原样转发，旧代际不能作用到新绑定。 */
   @Test
-  void focusTerminalAndCloseViewReturnNoContent() throws Exception {
+  void mobileLayoutAndCloseViewReturnNoContent() throws Exception {
     mockMvc
         .perform(
-            post("/api/ide/environments/" + ENV_ID + "/views/" + VIEW_ID + "/focus-terminal")
+            post("/api/ide/environments/" + ENV_ID + "/views/" + VIEW_ID + "/apply-mobile-layout")
                 .locale(Locale.US)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
@@ -389,16 +389,16 @@ class EnvironmentIdeControllerTest {
                         + "\",\"expectedDaemonInstanceId\":\"daemon-instance\",\"bindingEpoch\":\"7\",\"discard\":false}"))
         .andExpect(status().isNoContent());
 
-    ArgumentCaptor<EnvironmentIdeViewBindingDTO> focus =
+    ArgumentCaptor<EnvironmentIdeViewBindingDTO> layout =
         ArgumentCaptor.forClass(EnvironmentIdeViewBindingDTO.class);
     ArgumentCaptor<EnvironmentIdeCloseViewDTO> close =
         ArgumentCaptor.forClass(EnvironmentIdeCloseViewDTO.class);
     verify(ideOwnerRouter)
-        .focusTerminal(eq(EnvironmentId.of(ENV_ID)), eq(VIEW_ID), focus.capture(), eq(PRINCIPAL));
+        .collapseMobile(eq(EnvironmentId.of(ENV_ID)), eq(VIEW_ID), layout.capture(), eq(PRINCIPAL));
     verify(ideOwnerRouter)
         .closeView(eq(EnvironmentId.of(ENV_ID)), eq(VIEW_ID), close.capture(), eq(PRINCIPAL));
-    assertEquals(DOCUMENT_ID, focus.getValue().getBrowserSessionId());
-    assertEquals(7L, focus.getValue().getBindingEpoch());
+    assertEquals(DOCUMENT_ID, layout.getValue().getBrowserSessionId());
+    assertEquals(7L, layout.getValue().getBindingEpoch());
     assertEquals(DOCUMENT_ID, close.getValue().getBrowserSessionId());
     assertEquals(7L, close.getValue().getBindingEpoch());
     assertFalse(close.getValue().isDiscard());

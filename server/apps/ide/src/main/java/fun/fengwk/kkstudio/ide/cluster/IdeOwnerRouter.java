@@ -89,19 +89,6 @@ public final class IdeOwnerRouter {
         owner -> client.changeDirectory(environmentId, owner, parsedViewId, request, principal));
   }
 
-  public void focusTerminal(
-      EnvironmentId environmentId,
-      String viewId,
-      EnvironmentIdeViewBindingDTO request,
-      StudioPrincipal principal) {
-    Objects.requireNonNull(request, "request");
-    String parsedViewId = parseViewId(viewId);
-    routeAction(
-        environmentId,
-        () -> local.focusTerminal(environmentId, parsedViewId, request, principal),
-        owner -> client.focusTerminal(environmentId, owner, parsedViewId, request, principal));
-  }
-
   public void openAttachment(
       EnvironmentId environmentId,
       String viewId,

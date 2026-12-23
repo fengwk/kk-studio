@@ -78,10 +78,10 @@
     }
   },
   "ide": {
-    "version": 1,
+    "version": 2,
     "files": {
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c",
-      "server/platform/daemon-server/src/main/protocol/ide.proto": "9673fe1de69b1baece9b09b69e22dd23e18b2b7a3a757352585f774f506e9e7e"
+      "server/platform/daemon-server/src/main/protocol/ide.proto": "9b2307316850b8014950fb3ecbf69f152d98872435c1c13f927841890242cf0b"
     }
   },
   "local-agent": {

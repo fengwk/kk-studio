@@ -71,7 +71,6 @@ type Service struct {
 	cfg            config.DaemonConfig
 	paths          IDEPaths
 	processes      native.Supervisor
-	tracker        native.DescendantTracker
 	manager        CodeServerManager
 	bridge         *Bridge
 	resolver       *Resolver
@@ -111,7 +110,7 @@ type Service struct {
 }
 
 // NewService creates the managed IDE subsystem without starting code-server.
-func NewService(cfg config.DaemonConfig, processes native.Supervisor, tracker native.DescendantTracker, options ServiceOptions) (*Service, error) {
+func NewService(cfg config.DaemonConfig, processes native.Supervisor, options ServiceOptions) (*Service, error) {
 	if !validUUID(options.DaemonInstanceID) {
 		return nil, NewError("daemonInstanceId must be a canonical lowercase UUID", "UNAVAILABLE")
 	}
@@ -141,7 +140,7 @@ func NewService(cfg config.DaemonConfig, processes native.Supervisor, tracker na
 	}
 	lifetime, cancel := context.WithCancel(context.Background())
 	s := &Service{
-		cfg: cfg, paths: IDEPathsFor(cfg), processes: processes, tracker: tracker, manager: manager,
+		cfg: cfg, paths: IDEPathsFor(cfg), processes: processes, manager: manager,
 		bridge: bridge, resolver: NewResolver(), scheduler: scheduler, onEvent: options.OnEvent,
 		recoveryQuota: quota, maxViews: maxViews, daemonInstance: options.DaemonInstanceID,
 		views: make(map[string]*viewRecord), reservations: make(map[string]struct{}),
@@ -154,16 +153,6 @@ func NewService(cfg config.DaemonConfig, processes native.Supervisor, tracker na
 	go s.runExplorerRefreshes()
 	manager.OnUnexpectedExit(s.processExited)
 	bridge.OnDirectoryReconciled(s.reconcileDirectoryChange)
-	bridge.OnPTY(func(_ string, pid int) error {
-		if tracker == nil {
-			return NewError("terminal supervision is unavailable", "UNAVAILABLE")
-		}
-		session := manager.Session()
-		if session == nil {
-			return NewError("terminal supervision is unavailable", "UNAVAILABLE")
-		}
-		return tracker.TrackDescendant(context.Background(), session.PID, pid)
-	})
 	return s, nil
 }
 
@@ -203,8 +192,6 @@ func (s *Service) HandleCommand(ctx context.Context, command *protocol.IdeComman
 		result, err = s.openCommand(ctx, command)
 	case protocol.IdeAction_CHANGE_DIRECTORY:
 		result, err = s.changeDirectory(ctx, command)
-	case protocol.IdeAction_FOCUS_TERMINAL:
-		result, err = s.focusTerminal(ctx, command)
 	case protocol.IdeAction_OPEN_ATTACHMENT:
 		result, err = s.openAttachment(ctx, command)
 	case protocol.IdeAction_CLOSE_VIEW:

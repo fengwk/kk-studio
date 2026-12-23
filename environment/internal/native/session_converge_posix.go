@@ -15,7 +15,7 @@ func convergeSession(ctx context.Context, sid int, grace time.Duration) error {
 }
 
 func convergeSessionExcept(ctx context.Context, sid int, grace time.Duration, excludedPID int) error {
-	return convergeSessionFenced(ctx, sid, grace, excludedPID, nil)
+	return convergeSessionWithAPI(ctx, sid, grace, excludedPID, nativePOSIXConvergenceAPI())
 }
 
 type posixConvergenceAPI struct {
@@ -44,10 +44,6 @@ func nativePOSIXConvergenceAPI() posixConvergenceAPI {
 	}
 }
 
-func convergeSessionFenced(ctx context.Context, sid int, grace time.Duration, excludedPID int, anchor *trackedSession) error {
-	return convergeSessionFencedWithAPI(ctx, sid, grace, excludedPID, anchor, nativePOSIXConvergenceAPI())
-}
-
 func scopeConvergenceBudget(grace time.Duration) time.Duration {
 	if grace < 0 {
 		grace = 0
@@ -59,7 +55,7 @@ func scopeConvergenceBudget(grace time.Duration) time.Duration {
 	return budget
 }
 
-func convergeSessionFencedWithAPI(ctx context.Context, sid int, grace time.Duration, excludedPID int, anchor *trackedSession, api posixConvergenceAPI) error {
+func convergeSessionWithAPI(ctx context.Context, sid int, grace time.Duration, excludedPID int, api posixConvergenceAPI) error {
 	deadline := api.now().Add(scopeConvergenceBudget(grace))
 	started := api.now()
 	for {
@@ -71,9 +67,6 @@ func convergeSessionFencedWithAPI(ctx context.Context, sid int, grace time.Durat
 		if len(active) == 0 {
 			return nil
 		}
-		if anchor != nil && !containsTrackedAnchor(members, *anchor) {
-			return errors.New("tracked process identity changed before session convergence")
-		}
 		active, err = parentsBeforeChildren(active)
 		if err != nil {
 			return err
@@ -82,7 +75,7 @@ func convergeSessionFencedWithAPI(ctx context.Context, sid int, grace time.Durat
 		if api.now().Sub(started) >= grace {
 			signal = syscall.SIGKILL
 		}
-		if err := signalScopeMembers(sid, active, anchor, signal, api); err != nil {
+		if err := signalScopeMembers(sid, active, signal, api); err != nil {
 			return err
 		}
 		remaining := deadline.Sub(api.now())
@@ -112,7 +105,7 @@ func selectScopeMembers(members []sessionMember, excludedPID int) []sessionMembe
 	return active
 }
 
-func signalScopeMembers(sid int, members []sessionMember, anchor *trackedSession, signal syscall.Signal, api posixConvergenceAPI) error {
+func signalScopeMembers(sid int, members []sessionMember, signal syscall.Signal, api posixConvergenceAPI) error {
 	for _, member := range members {
 		if member.Identity == "" {
 			return errors.New("process scope member identity is unknown")
@@ -120,9 +113,6 @@ func signalScopeMembers(sid int, members []sessionMember, anchor *trackedSession
 		current, err := api.members(sid)
 		if err != nil {
 			return err
-		}
-		if anchor != nil && !containsTrackedAnchor(current, *anchor) {
-			return errors.New("tracked process identity changed before session signal")
 		}
 		verified := false
 		for _, item := range current {
@@ -148,13 +138,4 @@ func scopeConvergenceInterval(remaining time.Duration) (time.Duration, bool) {
 		interval = remaining
 	}
 	return interval, deadlineWait
-}
-
-func containsTrackedAnchor(members []sessionMember, tracked trackedSession) bool {
-	for _, member := range members {
-		if member.PID == tracked.ChildPID && member.Session == tracked.Session && member.Identity == tracked.Identity {
-			return true
-		}
-	}
-	return false
 }

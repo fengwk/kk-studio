@@ -22,7 +22,7 @@ func validateIDECommand(c *IdeCommand) error {
 		return validateReleaseConnection(c)
 	case IdeAction_OPEN_VIEW:
 		return validateOpenViewCommand(c)
-	case IdeAction_CHANGE_DIRECTORY, IdeAction_FOCUS_TERMINAL, IdeAction_CLOSE_VIEW, IdeAction_COLLAPSE_MOBILE, IdeAction_OPEN_ATTACHMENT, IdeAction_REVOKE_VIEW_ACCESS:
+	case IdeAction_CHANGE_DIRECTORY, IdeAction_CLOSE_VIEW, IdeAction_COLLAPSE_MOBILE, IdeAction_OPEN_ATTACHMENT, IdeAction_REVOKE_VIEW_ACCESS:
 		return validateBoundViewCommand(c)
 	case IdeAction_LIST_VIEWS:
 		return validateListViewCommand(c)

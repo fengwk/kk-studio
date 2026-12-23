@@ -24,8 +24,7 @@ class FakeTabInputTextDiff {
 }
 
 function fakeVscode(workspaceFile = WORKSPACE, folders = ['/home/user'], options = {}) {
-  const calls = { updateWorkspaceFolders: [], createTerminal: [], closeTabs: [], commands: [], shownDocuments: [] }
-  const terminals = []
+  const calls = { updateWorkspaceFolders: [], closeTabs: [], commands: [], shownDocuments: [] }
   const folderListeners = new Set()
   const openListeners = new Set()
   const closeListeners = new Set()
@@ -90,7 +89,6 @@ function fakeVscode(workspaceFile = WORKSPACE, folders = ['/home/user'], options
       },
     },
     window: {
-      terminals,
       tabGroups: {
         all: options.tabGroups || [],
         async close(tabs) {
@@ -100,24 +98,6 @@ function fakeVscode(workspaceFile = WORKSPACE, folders = ['/home/user'], options
           return true
         },
       },
-      createTerminal(terminalOptions) {
-        calls.createTerminal.push(terminalOptions)
-        const terminal = {
-          name: terminalOptions.name,
-          cwd: terminalOptions.cwd,
-          shown: false,
-          disposed: false,
-          processId: options.processId ? options.processId() : Promise.resolve(4242),
-          show() { terminal.shown = true },
-          dispose() {
-            terminal.disposed = true
-            const index = terminals.indexOf(terminal)
-            if (index >= 0) { terminals.splice(index, 1) }
-          },
-        }
-        terminals.push(terminal)
-        return terminal
-      },
       async showTextDocument(document) {
         calls.shownDocuments.push(document)
         if (options.showTextDocument) { await options.showTextDocument(document) }
@@ -125,7 +105,7 @@ function fakeVscode(workspaceFile = WORKSPACE, folders = ['/home/user'], options
     },
   }
   return {
-    vscode, calls, terminals, folderListeners, openListeners, closeListeners, watchers, providers,
+    vscode, calls, folderListeners, openListeners, closeListeners, watchers, providers,
     fireFolders() { for (const listener of [...folderListeners]) { listener() } },
     fireOpen(document) { for (const listener of [...openListeners]) { listener(document) } },
     fireClose(document) { for (const listener of [...closeListeners]) { listener(document) } },
@@ -235,7 +215,6 @@ async function command(context, op, fields = {}) {
   return context.network.posts.filter((post) => post.pathname === '/bridge/result').at(-1).payload
 }
 
-async function focus(context) { return command(context, 'focusTerminal') }
 
 // A directory change answers nothing on this channel when control moves to the restarted host, so
 // these tests observe the side effects instead of a reply.
@@ -383,58 +362,7 @@ test('registers the first workspace folder when no workspace file is open', asyn
   try {
     await connected(context)
     assert.equal(new URL(context.network.streams[0].url).searchParams.get('viewId'), VIEW_ID)
-    assert.equal((await focus(context)).ok, true)
-    assert.deepEqual(context.fake.calls.createTerminal, [{ name: 'kk-studio', cwd: '/home/user' }])
-  } finally { context.host.dispose() }
-})
-
-test('creates and focuses a terminal through public APIs and reports its pid for supervision', async () => {
-  const context = setup()
-  try {
-    const result = await focus(context)
-    assert.equal(result.ok, true)
-    assert.deepEqual(context.fake.calls.createTerminal, [{ name: 'kk-studio', cwd: '/home/user' }])
-    assert.equal(context.fake.terminals[0].shown, true)
-    const hostId = new URL(context.network.streams[0].url).searchParams.get('hostId')
-    const pty = context.network.posts.find((post) => post.pathname === '/bridge/pty')
-    assert.deepEqual(pty.payload, { viewId: VIEW_ID, bindingEpoch: BINDING_EPOCH, hostId, pid: 4242 })
-    const postedResult = context.network.posts.find((post) => post.pathname === '/bridge/result')
-    assert.equal(postedResult.payload.viewId, VIEW_ID)
-    assert.equal(postedResult.payload.bindingEpoch, BINDING_EPOCH)
-    assert.equal(postedResult.payload.hostId, hostId)
-    assert.equal(pty.requestOptions.headers.authorization, 'Bearer bridge-secret')
-  } finally { context.host.dispose() }
-})
-
-test('reuses the existing terminal when focus is requested repeatedly', async () => {
-  const context = setup()
-  try {
-    assert.equal((await focus(context)).ok, true)
-    assert.equal((await focus(context)).ok, true)
-    assert.equal(context.fake.calls.createTerminal.length, 1)
-    assert.equal(context.fake.terminals.length, 1)
-  } finally { context.host.dispose() }
-})
-
-test('disposes an unsupervised terminal when its process id is unavailable', async () => {
-  const context = setup(fakeVscode(WORKSPACE, ['/home/user'], { processId: () => Promise.reject(new Error('no pid')) }))
-  try {
-    const result = await focus(context)
-    assert.equal(result.ok, false)
-    assert.equal(result.message, 'terminal supervision is unavailable')
-    assert.equal(context.network.posts.some((post) => post.pathname === '/bridge/pty'), false)
-    assert.equal(context.fake.terminals.length, 0)
-  } finally { context.host.dispose() }
-})
-
-test('disposes a terminal when daemon-side process supervision rejects it', async () => {
-  const network = fakeHttp({ postStatuses: [403] })
-  const context = setup(fakeVscode(), { network })
-  try {
-    const result = await focus(context)
-    assert.equal(result.ok, false)
-    assert.equal(result.message, 'terminal supervision failed')
-    assert.equal(context.fake.terminals.length, 0)
+    assert.equal((await command(context, 'snapshot')).ok, true)
   } finally { context.host.dispose() }
 })
 
@@ -656,13 +584,12 @@ test('uses native commands to collapse both mobile workbench panels in order', a
   } finally { context.host.dispose() }
 })
 
-test('waits for native close across all groups and preserves terminals when cancelled', async () => {
+test('waits for native close across all groups', async () => {
   let decide
   const closeDecision = new Promise((resolve) => { decide = resolve })
   const first = {}, second = {}
   const context = setup(fakeVscode(WORKSPACE, ['/home/user'], { tabGroups: [{ tabs: [first] }, { tabs: [second] }], closeTabs: () => closeDecision }))
   try {
-    await focus(context)
     await connected(context)
     const before = context.network.posts.filter((post) => post.pathname === '/bridge/result').length
     context.network.streams[0].response.write(`${JSON.stringify({ type: 'command', id: 'close', op: 'closeView' })}\n`)
@@ -671,17 +598,6 @@ test('waits for native close across all groups and preserves terminals when canc
     decide(false)
     await waitFor(() => context.network.posts.filter((post) => post.pathname === '/bridge/result').length > before)
     assert.equal(context.network.posts.filter((post) => post.pathname === '/bridge/result').at(-1).payload.code, 'CANCELLED')
-    assert.equal(context.fake.terminals.length, 1)
-  } finally { context.host.dispose() }
-})
-
-test('leaves terminal ownership to the managed view after a successful native close', async () => {
-  const context = setup()
-  try {
-    await focus(context)
-    const result = await command(context, 'closeView')
-    assert.equal(result.ok, true)
-    assert.equal(context.fake.terminals.length, 1)
   } finally { context.host.dispose() }
 })
 
@@ -716,15 +632,14 @@ test('rejects close when another tab appears while native close is pending', asy
   finally { context.host.dispose() }
 })
 
-test('explicit discard skips interactive tab closing and disposes owned terminals', async () => {
+test('explicit discard skips interactive tab closing', async () => {
   const context = setup()
   try {
-    await focus(context)
+    await connected(context)
     context.fake.vscode.workspace.textDocuments.push({ isDirty: true })
     const result = await command(context, 'closeView', { discard: true })
     assert.equal(result.ok, true)
     assert.deepEqual(context.fake.calls.closeTabs, [])
-    assert.equal(context.fake.terminals.length, 0)
   } finally { context.host.dispose() }
 })
 
@@ -897,7 +812,7 @@ test('backs up an absolute draft in a zero-root window', async () => {
 
 test('explicit discard still closes a view whose untitled buffer cannot be backed up', async () => {
   const context = setup()
-  await focus(context)
+  await connected(context)
   context.fake.vscode.workspace.textDocuments.push({
     uri: { scheme: 'untitled', fsPath: 'Untitled-1', toString: () => 'untitled:Untitled-1' },
     isDirty: true,
@@ -909,7 +824,6 @@ test('explicit discard still closes a view whose untitled buffer cannot be backe
     const closed = await command(context, 'closeView', { discard: true })
     assert.equal(closed.ok, true)
     assert.deepEqual(context.fake.calls.closeTabs, [])
-    assert.equal(context.fake.terminals.length, 0)
   } finally { context.host.dispose() }
 })
 
@@ -935,14 +849,12 @@ test('reports unexpected VS Code API failures as safe command errors', async () 
 test('reconnects after an ordinary network disconnect with the same host identity', async () => {
   const context = setup(undefined, { reconnectMillis: 1 })
   try {
-    await focus(context)
-    const terminal = context.fake.terminals[0]
+    await connected(context)
     const first = context.network.streams[0]
     const firstHostId = new URL(first.url).searchParams.get('hostId')
     first.response.end()
     await waitFor(() => context.network.streams.length >= 2)
     assert.equal(new URL(context.network.streams[1].url).searchParams.get('hostId'), firstHostId)
-    assert.equal(terminal.disposed, false)
     // The reconnected stream can still deliver commands and receive their replies.
     const snapshot = await command(context, 'snapshot')
     assert.equal(snapshot.ok, true)
@@ -998,12 +910,11 @@ test('budgets an unterminated partial line by UTF-8 bytes rather than code units
   assert.equal(framer.push('"\n', assert.fail), INVALID)
 })
 
-test('cancels a pending control POST on retirement without disposing the terminal', async () => {
+test('cancels a pending control POST on retirement', async () => {
   const network = fakeHttp()
   const context = setup(undefined, { network })
   try {
-    await focus(context)
-    const terminal = context.fake.terminals[0]
+    await connected(context)
     context.network.hold('/bridge/result')
     const before = context.network.posts.filter((post) => post.pathname === '/bridge/result').length
     // Hold a real command reply open so retirement has an in-flight POST to cancel.
@@ -1012,32 +923,27 @@ test('cancels a pending control POST on retirement without disposing the termina
     const pending = context.network.posts.filter((post) => post.pathname === '/bridge/result').at(-1)
     context.network.streams[0].response.write(`${JSON.stringify({ type: 'retired' })}\n`)
     await waitFor(() => context.network.streams[0].request.destroyed && pending.request.destroyed)
-    assert.equal(terminal.disposed, false)
     context.host.dispose()
-    assert.equal(terminal.disposed, false)
   } finally { context.host.dispose() }
 })
 
-test('a retired control host does not reconnect or dispose its terminal', async () => {
+test('a retired control host does not reconnect', async () => {
   const context = setup(undefined, { reconnectMillis: 1 })
   try {
-    await focus(context)
-    const terminal = context.fake.terminals[0]
+    await connected(context)
     context.network.streams[0].response.write(`${JSON.stringify({ type: 'retired' })}\n`)
     await waitFor(() => context.network.streams[0].request.destroyed)
-    assert.equal(terminal.disposed, false)
     assert.equal(context.network.streams.length, 1)
   } finally { context.host.dispose() }
 })
 
-test('retirement releases document tracking and keeps terminal ownership', async () => {
+test('retirement releases document tracking', async () => {
   const fake = fakeVscode()
   const initial = { uri: fake.fileUri('/workspace/open.txt'), isClosed: false }
   fake.vscode.workspace.textDocuments.push(initial)
   const context = setup(fake, { reconnectMillis: 1 })
   try {
-    await focus(context)
-    const terminal = context.fake.terminals[0]
+    await connected(context)
     assert.equal(fake.watchers.length, 1)
     context.network.streams[0].response.write(`${JSON.stringify({ type: 'retired' })}\n`)
     await waitFor(() => context.network.streams[0].request.destroyed)
@@ -1047,17 +953,14 @@ test('retirement releases document tracking and keeps terminal ownership', async
     assert.equal(fake.closeListeners.size, 0)
     fake.fireOpen({ uri: fake.fileUri('/workspace/later.txt'), isClosed: false })
     assert.equal(fake.watchers.length, 1)
-    // Retirement owns only the control channel; the managed scope keeps its terminal.
-    assert.equal(terminal.disposed, false)
     context.host.dispose()
-    assert.equal(terminal.disposed, false)
   } finally { context.host.dispose() }
 })
 
 test('dispatches commands decoded before a bad line in the same chunk', async () => {
   const context = setup(undefined, { reconnectMillis: 1 })
   try {
-    await focus(context)
+    await connected(context)
     const results = () => context.network.posts.filter((post) => post.pathname === '/bridge/result')
     const before = results().length
     // Both lines arrive together: the valid command still runs, then the bad line fails the stream.
@@ -1073,14 +976,12 @@ test('dispatches commands decoded before a bad line in the same chunk', async ()
 test('retirement in a chunk stops parsing before a later bad line', async () => {
   const context = setup(undefined, { reconnectMillis: 1 })
   try {
-    await focus(context)
-    const terminal = context.fake.terminals[0]
+    await connected(context)
     // The trailing bad line never counts: retirement already ended consumption.
     context.network.streams[0].response.write(`${JSON.stringify({ type: 'retired' })}\n{not json\n`)
     await waitFor(() => context.network.streams[0].request.destroyed)
     await new Promise((resolve) => setTimeout(resolve, 25))
     assert.equal(context.network.streams.length, 1)
-    assert.equal(terminal.disposed, false)
   } finally { context.host.dispose() }
 })
 
@@ -1133,12 +1034,10 @@ test('gives up control when a folder change leaves the managed binding', async (
   } finally { context.host.dispose() }
 })
 
-test('normal disposal releases the stream and all owned terminals', async () => {
+test('normal disposal releases the stream', async () => {
   const context = setup()
-  await focus(context)
-  const terminal = context.fake.terminals[0]
+  await connected(context)
   context.host.dispose()
-  assert.equal(terminal.disposed, true)
   assert.equal(context.fake.folderListeners.size, 0)
   assert.equal(context.network.streams[0].request.destroyed, true)
 })

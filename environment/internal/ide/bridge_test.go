@@ -370,19 +370,10 @@ func TestBridgeCommandResultAndPTY(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("command did not resolve")
 	}
-	pty := make(chan string, 1)
-	bridge.OnPTY(func(id string, pid int) error { pty <- fmt.Sprintf("%s:%d", id, pid); return nil })
-	body, _ = json.Marshal(map[string]any{"viewId": viewID, "bindingEpoch": "1", "hostId": hostID, "pid": 42})
-	if status := postBridge(t, bridge, "/bridge/pty", body); status != http.StatusNoContent {
-		t.Fatalf("pty status = %d", status)
-	}
-	if got := <-pty; got != viewID+":42" {
-		t.Fatalf("pty callback = %q", got)
-	}
 }
 
-// Verifies malformed result and PTY payloads are rejected without binding an unknown workspace.
-func TestValidateResultAndPTY(t *testing.T) {
+// Verifies malformed result payloads are rejected.
+func TestValidateResult(t *testing.T) {
 	bridge, err := NewBridge()
 	if err != nil {
 		t.Fatal(err)
@@ -390,13 +381,6 @@ func TestValidateResultAndPTY(t *testing.T) {
 	defer bridge.Close(context.Background())
 	if status := postBridge(t, bridge, "/bridge/result", []byte("not-json")); status != http.StatusBadRequest {
 		t.Fatalf("invalid result status = %d", status)
-	}
-	if status := postBridge(t, bridge, "/bridge/pty", []byte(`{"viewId":"11111111-1111-4111-8111-111111111111","bindingEpoch":"1","hostId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","pid":4}`)); status != http.StatusForbidden {
-		t.Fatalf("unknown PTY workspace status = %d", status)
-	}
-	bridge.Assign("11111111-1111-4111-8111-111111111111", "/managed/view.code-workspace", 1, "/managed")
-	if status := postBridge(t, bridge, "/bridge/pty", []byte(`{"viewId":"11111111-1111-4111-8111-111111111111","bindingEpoch":"1","hostId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","pid":0}`)); status != http.StatusBadRequest {
-		t.Fatalf("invalid PTY pid status = %d", status)
 	}
 }
 
@@ -476,39 +460,6 @@ func TestBridgeResultRouteFencing(t *testing.T) {
 	case <-stale:
 		t.Fatal("result from a replaced host settled a pending command")
 	default:
-	}
-}
-
-// Verifies PTY validation and callback errors never disclose implementation failures.
-func TestBridgePTYFailureBoundaries(t *testing.T) {
-	bridge, err := NewBridge()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer bridge.Close(context.Background())
-	for _, body := range [][]byte{[]byte("{"), []byte(`{"workspacePath":"","pid":1}`), []byte(`{"workspacePath":"/managed/view.code-workspace","pid":1.5}`)} {
-		if status := postBridge(t, bridge, "/bridge/pty", body); status != http.StatusBadRequest {
-			t.Errorf("invalid PTY body %s status=%d", body, status)
-		}
-	}
-	managed, err := CanonicalDirectory(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	workspace := filepath.Join(managed, "view.code-workspace")
-	bridge.Assign("11111111-1111-4111-8111-111111111111", workspace, 1, managed)
-	stream, cancel := openTestBridgeStream(t, bridge, "11111111-1111-4111-8111-111111111111", workspace, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
-	defer cancel()
-	defer stream.Body.Close()
-	if status := postBridge(t, bridge, "/bridge/pty", []byte(`{"viewId":"11111111-1111-4111-8111-111111111111","bindingEpoch":"1","hostId":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","pid":42}`)); status != http.StatusForbidden {
-		t.Fatalf("PTY with wrong host status=%d", status)
-	}
-	if status := postBridge(t, bridge, "/bridge/pty", []byte(`{"viewId":"11111111-1111-4111-8111-111111111111","bindingEpoch":"1","hostId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","pid":42}`)); status != http.StatusNoContent {
-		t.Fatalf("PTY event without listeners status=%d", status)
-	}
-	bridge.OnPTY(func(string, int) error { return fmt.Errorf("internal path should not cross boundary") })
-	if status := postBridge(t, bridge, "/bridge/pty", []byte(`{"viewId":"11111111-1111-4111-8111-111111111111","bindingEpoch":"1","hostId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","pid":42}`)); status != http.StatusInternalServerError {
-		t.Fatalf("PTY callback failure status=%d", status)
 	}
 }
 

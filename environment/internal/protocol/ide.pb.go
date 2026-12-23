@@ -27,7 +27,6 @@ const (
 	IdeAction_IDE_ACTION_UNSPECIFIED IdeAction = 0
 	IdeAction_OPEN_VIEW              IdeAction = 1
 	IdeAction_CHANGE_DIRECTORY       IdeAction = 2
-	IdeAction_FOCUS_TERMINAL         IdeAction = 3
 	IdeAction_CLOSE_VIEW             IdeAction = 4
 	IdeAction_LIST_VIEWS             IdeAction = 6
 	IdeAction_COLLAPSE_MOBILE        IdeAction = 8
@@ -42,7 +41,6 @@ var (
 		0:  "IDE_ACTION_UNSPECIFIED",
 		1:  "OPEN_VIEW",
 		2:  "CHANGE_DIRECTORY",
-		3:  "FOCUS_TERMINAL",
 		4:  "CLOSE_VIEW",
 		6:  "LIST_VIEWS",
 		8:  "COLLAPSE_MOBILE",
@@ -54,7 +52,6 @@ var (
 		"IDE_ACTION_UNSPECIFIED": 0,
 		"OPEN_VIEW":              1,
 		"CHANGE_DIRECTORY":       2,
-		"FOCUS_TERMINAL":         3,
 		"CLOSE_VIEW":             4,
 		"LIST_VIEWS":             6,
 		"COLLAPSE_MOBILE":        8,
@@ -1004,12 +1001,11 @@ const file_ide_proto_rawDesc = "" +
 	"\x06values\x18\x02 \x03(\tR\x06values\"\x8e\x01\n" +
 	"\x11IdeStreamResponse\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\rR\x06status\x12G\n" +
-	"\aheaders\x18\x02 \x03(\v2-.kkstudio.environment.control.IdeStreamHeaderR\aheadersJ\x04\b\x03\x10\x04R\x12websocket_accepted*\x85\x02\n" +
+	"\aheaders\x18\x02 \x03(\v2-.kkstudio.environment.control.IdeStreamHeaderR\aheadersJ\x04\b\x03\x10\x04R\x12websocket_accepted*\x87\x02\n" +
 	"\tIdeAction\x12\x1a\n" +
 	"\x16IDE_ACTION_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tOPEN_VIEW\x10\x01\x12\x14\n" +
-	"\x10CHANGE_DIRECTORY\x10\x02\x12\x12\n" +
-	"\x0eFOCUS_TERMINAL\x10\x03\x12\x0e\n" +
+	"\x10CHANGE_DIRECTORY\x10\x02\x12\x0e\n" +
 	"\n" +
 	"CLOSE_VIEW\x10\x04\x12\x0e\n" +
 	"\n" +
@@ -1018,7 +1014,7 @@ const file_ide_proto_rawDesc = "" +
 	"\x0fOPEN_ATTACHMENT\x10\t\x12\x16\n" +
 	"\x12RELEASE_CONNECTION\x10\n" +
 	"\x12\x16\n" +
-	"\x12REVOKE_VIEW_ACCESS\x10\v\"\x04\b\x05\x10\x05\"\x04\b\a\x10\a*\vDETACH_VIEW*\x10LIST_DIRECTORIES*D\n" +
+	"\x12REVOKE_VIEW_ACCESS\x10\v\"\x04\b\x03\x10\x03\"\x04\b\x05\x10\x05\"\x04\b\a\x10\a*\x0eFOCUS_TERMINAL*\vDETACH_VIEW*\x10LIST_DIRECTORIES*D\n" +
 	"\vIdeOpenMode\x12\x1d\n" +
 	"\x19IDE_OPEN_MODE_UNSPECIFIED\x10\x00\x12\n" +
 	"\n" +

@@ -84,10 +84,6 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 	defer cleanupNetworks()
 	mcpServers := hostmcp.New(ctx, networks)
 	defer mcpServers.Close()
-	tracker, ok := processes.(native.DescendantTracker)
-	if !ok {
-		return productionFailure("native descendant tracking is unavailable", errors.New("supervisor does not implement descendant tracking"))
-	}
 	instanceID := uuid.New()
 	loadLogin := func(ctx context.Context, bash string) ([]string, error) {
 		return loadLoginEnvironment(ctx, processes, bash)
@@ -105,7 +101,7 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 		return err
 	}
 	defer cleanupLSP()
-	ideService, cleanupIDE, err := startIDEService(initial, processes, tracker, instanceID, &runErr)
+	ideService, cleanupIDE, err := startIDEService(initial, processes, instanceID, &runErr)
 	if err != nil {
 		return err
 	}
@@ -205,8 +201,8 @@ func startLanguageServers(ctx context.Context, initial *config.DaemonConfig, pro
 	}, nil
 }
 
-func startIDEService(initial config.DaemonConfig, processes native.Supervisor, tracker native.DescendantTracker, instanceID string, runErr *error) (*ide.Service, func(), error) {
-	ideService, err := ide.NewService(initial, processes, tracker, ide.ServiceOptions{
+func startIDEService(initial config.DaemonConfig, processes native.Supervisor, instanceID string, runErr *error) (*ide.Service, func(), error) {
+	ideService, err := ide.NewService(initial, processes, ide.ServiceOptions{
 		DaemonInstanceID: instanceID,
 		OnEvent: func(event ide.IdeServiceEvent) {
 			if event.Kind == "expiry-deferred" {

@@ -53,7 +53,6 @@ public class IdeNodeRpcHandlers {
     rpc.register(IdeNodeRpc.OPEN_VIEW, this::openView);
     rpc.register(IdeNodeRpc.CHANGE_DIRECTORY, this::changeDirectory);
     rpc.register(IdeNodeRpc.LIST_WINDOWS, this::listWindows);
-    rpc.register(IdeNodeRpc.FOCUS_TERMINAL, this::focusTerminal);
     rpc.register(IdeNodeRpc.OPEN_ATTACHMENT, this::openAttachment);
     rpc.register(IdeNodeRpc.COLLAPSE_MOBILE, this::collapseMobile);
     rpc.register(IdeNodeRpc.CLOSE_VIEW, this::closeView);
@@ -94,16 +93,6 @@ public class IdeNodeRpcHandlers {
           EnvironmentId environment = requireLocalOwner(request.environmentId());
           return new WindowList(
               ideViewService.listManagedWindows(environment, request.principalUserId()));
-        });
-  }
-
-  private Empty focusTerminal(UUID peer, BindingCommand request) throws IOException {
-    return execute(
-        () -> {
-          EnvironmentId environment = requireLocalOwner(request.environmentId());
-          ideViewService.focusTerminal(
-              environment, request.viewId(), request.command(), request.principal());
-          return new Empty();
         });
   }
 

@@ -156,9 +156,9 @@ func TestCodec_IDEActions(t *testing.T) {
 	bound := func(action IdeAction) *IdeCommand {
 		return &IdeCommand{Action: action, ViewId: proto.String(testEnvironmentID), BrowserSessionId: proto.String(testEnvironmentID), BindingEpoch: proto.Int64(1), ExpectedDaemonInstanceId: proto.String(testEnvironmentID)}
 	}
-	commands := []*IdeCommand{bound(IdeAction_CHANGE_DIRECTORY), bound(IdeAction_FOCUS_TERMINAL), bound(IdeAction_COLLAPSE_MOBILE), bound(IdeAction_CLOSE_VIEW), {Action: IdeAction_LIST_VIEWS}}
+	commands := []*IdeCommand{bound(IdeAction_CHANGE_DIRECTORY), bound(IdeAction_COLLAPSE_MOBILE), bound(IdeAction_CLOSE_VIEW), {Action: IdeAction_LIST_VIEWS}}
 	commands[0].Directory = proto.String("workspace")
-	commands[3].Discard = proto.Bool(false)
+	commands[2].Discard = proto.Bool(false)
 	for _, command := range commands {
 		e := testEnvelope(MessageType_IDE_COMMAND, "invocation-1", &Envelope_IdeCommand{IdeCommand: command})
 		if _, err := MarshalEnvelope(e); err != nil {
@@ -204,7 +204,7 @@ func TestCodec_IDEOpenAttachment(t *testing.T) {
 		{name: "too-many-bytes", mutate: func(c *IdeCommand) { c.AttachmentText = proto.String(strings.Repeat("é", 32769)) }},
 		{name: "control-character", mutate: func(c *IdeCommand) { c.AttachmentText = proto.String("binary\x00data") }},
 		{name: "unrelated-fields", mutate: func(c *IdeCommand) { c.Directory = proto.String("workspace") }},
-		{name: "other-action", mutate: func(c *IdeCommand) { c.Action = IdeAction_FOCUS_TERMINAL }},
+		{name: "other-action", mutate: func(c *IdeCommand) { c.Action = IdeAction_COLLAPSE_MOBILE }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			command := &IdeCommand{

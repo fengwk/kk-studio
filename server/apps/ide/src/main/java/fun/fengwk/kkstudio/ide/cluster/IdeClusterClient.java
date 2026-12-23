@@ -99,19 +99,6 @@ public class IdeClusterClient {
     return List.copyOf(result.windows());
   }
 
-  public void focusTerminal(
-      EnvironmentId environmentId,
-      ClusterOwnerRoute owner,
-      String viewId,
-      EnvironmentIdeViewBindingDTO request,
-      StudioPrincipal principal) {
-    call(
-        owner,
-        IdeNodeRpc.FOCUS_TERMINAL,
-        new BindingCommand(environmentId.value(), viewId, request, principal),
-        true);
-  }
-
   public void openAttachment(
       EnvironmentId environmentId,
       ClusterOwnerRoute owner,

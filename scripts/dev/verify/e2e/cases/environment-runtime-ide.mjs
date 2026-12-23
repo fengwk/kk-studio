@@ -148,17 +148,6 @@ registerCase({
       )
       assertProblemEnvelope(directoryError)
 
-      const terminalError = await expectHttpError(
-        () =>
-          ctx.call('POST', `${viewsPath}/${IDE_VIEW_ID}/focus-terminal`, {
-            browserSessionId: IDE_BROWSER_SESSION_ID,
-            bindingEpoch: '1',
-            expectedDaemonInstanceId: IDE_DAEMON_INSTANCE_ID,
-          }),
-        { status: 409, code: 'unavailable', reason: 'DAEMON_NOT_READY' },
-      )
-      assertProblemEnvelope(terminalError)
-
       const mobileError = await expectHttpError(
         () => ctx.call('POST', `${viewsPath}/${IDE_VIEW_ID}/apply-mobile-layout`, {
           browserSessionId: IDE_BROWSER_SESSION_ID,

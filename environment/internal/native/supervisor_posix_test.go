@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -110,7 +109,6 @@ func TestPOSIXConvergence_InjectedFailureBranches(t *testing.T) {
 		snapshots    [][]sessionMember
 		queryErrorAt int
 		queryError   error
-		anchor       *trackedSession
 		killError    error
 		waitError    error
 		wantError    error
@@ -118,7 +116,6 @@ func TestPOSIXConvergence_InjectedFailureBranches(t *testing.T) {
 	}{
 		{name: "snapshot error", queryErrorAt: 1, queryError: queryFailure, wantError: queryFailure},
 		{name: "duplicate process identity", snapshots: [][]sessionMember{{active[0], active[0]}}, wantError: errors.New("process scope snapshot contains a duplicate PID")},
-		{name: "tracked anchor missing", snapshots: [][]sessionMember{active}, anchor: &trackedSession{ChildPID: 99, Session: 42, Identity: "stale"}, wantError: errors.New("tracked process identity changed before session convergence")},
 		{name: "unknown member identity", snapshots: [][]sessionMember{{{PID: 42, Parent: 1, Session: 42, State: "S", Threads: 1}}}, wantError: errors.New("process scope member identity is unknown")},
 		{name: "verification snapshot error", snapshots: [][]sessionMember{active}, queryErrorAt: 2, queryError: queryFailure, wantError: queryFailure},
 		{name: "identity changes before signal", snapshots: [][]sessionMember{active, {{PID: 42, Parent: 1, Session: 42, Identity: "reused", State: "S", Threads: 1}}, nil}},
@@ -149,7 +146,7 @@ func TestPOSIXConvergence_InjectedFailureBranches(t *testing.T) {
 				now:  func() time.Time { return time.Unix(100, 0) },
 				wait: func(context.Context, time.Duration) error { return testCase.waitError },
 			}
-			err := convergeSessionFencedWithAPI(context.Background(), 42, 0, 0, testCase.anchor, api)
+			err := convergeSessionWithAPI(context.Background(), 42, 0, 0, api)
 			if testCase.wantError != nil {
 				if err == nil || (testCase.wantError == queryFailure || testCase.wantError == signalFailure || testCase.wantError == context.Canceled) && !errors.Is(err, testCase.wantError) {
 					t.Fatalf("convergence error = %v, want %v", err, testCase.wantError)
@@ -193,7 +190,7 @@ func TestPOSIXConvergence_IndependentBudgetExpires(t *testing.T) {
 			return nil
 		},
 	}
-	err := convergeSessionFencedWithAPI(context.Background(), 42, 0, 0, nil, api)
+	err := convergeSessionWithAPI(context.Background(), 42, 0, 0, api)
 	if err == nil || err.Error() != "process scope did not converge within its deadline" {
 		t.Fatalf("convergence error = %v, want internal budget expiration", err)
 	}
@@ -242,7 +239,7 @@ func TestPOSIXConvergence_TermGraceKillAndReobserve(t *testing.T) {
 			return nil
 		},
 	}
-	if err := convergeSessionFencedWithAPI(context.Background(), 42, 5*time.Millisecond, 0, nil, api); err != nil {
+	if err := convergeSessionWithAPI(context.Background(), 42, 5*time.Millisecond, 0, api); err != nil {
 		t.Fatal(err)
 	}
 	if len(signals) != 2 || signals[0] != syscall.SIGTERM || signals[1] != syscall.SIGKILL {
@@ -500,23 +497,6 @@ func TestPOSIXSupervisor_StartAfterClose(t *testing.T) {
 	}
 }
 
-func TestContainsTrackedAnchor_RequiresExactIdentity(t *testing.T) {
-	tracked := trackedSession{ChildPID: 42, Session: 40, Identity: "start-1"}
-	members := []sessionMember{{PID: 42, Session: 40, Identity: "start-1"}}
-	if !containsTrackedAnchor(members, tracked) {
-		t.Fatal("exact tracked identity was not found")
-	}
-	for _, changed := range []sessionMember{
-		{PID: 43, Session: 40, Identity: "start-1"},
-		{PID: 42, Session: 41, Identity: "start-1"},
-		{PID: 42, Session: 40, Identity: "start-2"},
-	} {
-		if containsTrackedAnchor([]sessionMember{changed}, tracked) {
-			t.Fatalf("changed tracked identity was accepted: %+v", changed)
-		}
-	}
-}
-
 // Exit fallback must preserve unknown status, prefer published evidence, and decode helper wait results.
 func TestPOSIXExitFallback_PreservesExitEvidence(t *testing.T) {
 	dir := stateTestDir(t)
@@ -620,46 +600,6 @@ func TestPOSIXSupervisor_Terminate(t *testing.T) {
 	defer cancel()
 	if err := process.Terminate(ctx, 10*time.Millisecond); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// Verify descendant tracking rejects unknown roots and foreign processes.
-func TestPOSIXSupervisor_TrackDescendantRejectsForeignProcess(t *testing.T) {
-	supervisor, err := NewSupervisor()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer supervisor.Close(context.Background())
-	if err := supervisor.(DescendantTracker).TrackDescendant(context.Background(), 99999999, os.Getpid()); err == nil {
-		t.Fatal("unknown root was accepted")
-	}
-	process, err := supervisor.Start(context.Background(), ProcessSpec{Executable: "/bin/sh", Args: []string{"-c", "sleep 30"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := supervisor.(DescendantTracker).TrackDescendant(context.Background(), process.PID(), os.Getpid()); err == nil {
-		t.Fatal("foreign process was accepted as a managed descendant")
-	}
-}
-
-// Verifies that a descendant already in the managed session is accepted.
-func TestPOSIXSupervisor_TrackExistingMember(t *testing.T) {
-	supervisor, err := NewSupervisor()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer supervisor.Close(context.Background())
-	pidFile := filepath.Join(t.TempDir(), "child.pid")
-	process, err := supervisor.Start(context.Background(), ProcessSpec{
-		Executable: "/bin/sh",
-		Args:       []string{"-c", "sleep 30 & echo $! > " + strconv.Quote(pidFile) + "; wait"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	childPID := waitPIDFile(t, pidFile)
-	if err := supervisor.(DescendantTracker).TrackDescendant(context.Background(), process.PID(), childPID); err != nil {
-		t.Fatalf("TrackDescendant(%d) error = %v", childPID, err)
 	}
 }
 

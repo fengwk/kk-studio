@@ -206,7 +206,6 @@ func (s *PosixSupervisor) Start(ctx context.Context, spec ProcessSpec) (ManagedP
 		stderr:                  stderr,
 		baselinePIDs:            baselinePIDs,
 		baselineKnown:           baselineKnown,
-		trackedSessions:         make(map[int]trackedSession),
 		helperTracksDescendants: launch.TrackDetachedDescendants,
 		processGroupID:          syscall.Getpgid,
 		done:                    make(chan struct{}),
@@ -270,43 +269,4 @@ func (s *PosixSupervisor) terminateTracked(ctx context.Context) error {
 		}
 	}
 	return errors.Join(failures...)
-}
-
-func (s *PosixSupervisor) TrackDescendant(ctx context.Context, rootPID, pid int) error {
-	return s.trackDescendantWithMembers(ctx, rootPID, pid, allProcessMembers)
-}
-
-func (s *PosixSupervisor) trackDescendantWithMembers(ctx context.Context, rootPID, pid int, snapshot func() ([]sessionMember, error)) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	s.mu.Lock()
-	p := s.processes[rootPID]
-	s.mu.Unlock()
-	if p == nil {
-		return errors.New("the process root is not managed by this supervisor")
-	}
-	members, err := snapshot()
-	if err != nil {
-		return err
-	}
-	if !isDescendantOf(members, pid, rootPID) {
-		return errors.New("the process is not a verified descendant of the managed process")
-	}
-	for _, member := range members {
-		if member.PID != pid {
-			continue
-		}
-		if member.Session <= 0 || member.Identity == "" {
-			return errors.New("the process session identity is unknown")
-		}
-		if member.Session == p.sid {
-			return nil
-		}
-		p.mu.Lock()
-		p.trackedSessions[member.Session] = trackedSession{ChildPID: member.PID, Session: member.Session, Identity: member.Identity}
-		p.mu.Unlock()
-		return nil
-	}
-	return errors.New("the descendant process could not be verified")
 }

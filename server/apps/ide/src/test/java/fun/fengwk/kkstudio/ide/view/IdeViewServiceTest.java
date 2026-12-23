@@ -673,16 +673,6 @@ class IdeViewServiceTest {
             .code()
             .code());
 
-    EnvironmentIdeViewBindingDTO focus = binding(7L);
-    focus.setExpectedDaemonInstanceId(invalid);
-    assertEquals(
-        "validation",
-        assertThrows(
-                DomainException.class,
-                () -> service.focusTerminal(ENV, VIEW.toString(), focus, PRINCIPAL))
-            .code()
-            .code());
-
     EnvironmentIdeViewBindingDTO apply = binding(7L);
     apply.setExpectedDaemonInstanceId(invalid);
     assertEquals(
@@ -746,7 +736,7 @@ class IdeViewServiceTest {
     DomainException stale =
         assertThrows(
             DomainException.class,
-            () -> service.focusTerminal(ENV, VIEW.toString(), wrongEpoch, PRINCIPAL));
+            () -> service.collapseMobile(ENV, VIEW.toString(), wrongEpoch, PRINCIPAL));
     assertEquals("STALE_BINDING", stale.reason());
 
     EnvironmentIdeChangeDirectoryDTO change = new EnvironmentIdeChangeDirectoryDTO();
@@ -1000,13 +990,13 @@ class IdeViewServiceTest {
     openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     EnvironmentIdeViewBindingDTO binding = binding(7L);
     transport.replies.add(snapshot(6L, summary(7L, CLAIM)));
-    service.focusTerminal(ENV, VIEW.toString(), binding, PRINCIPAL);
+    service.collapseMobile(ENV, VIEW.toString(), binding, PRINCIPAL);
 
-    IdeCommand focus = transport.commands.get(1);
-    assertEquals(IdeAction.FOCUS_TERMINAL, focus.getAction());
-    assertEquals(BROWSER_SESSION.toString(), focus.getBrowserSessionId());
-    assertEquals(7L, focus.getBindingEpoch());
-    assertEquals(DAEMON_INSTANCE, focus.getExpectedDaemonInstanceId());
+    IdeCommand collapse = transport.commands.get(1);
+    assertEquals(IdeAction.COLLAPSE_MOBILE, collapse.getAction());
+    assertEquals(BROWSER_SESSION.toString(), collapse.getBrowserSessionId());
+    assertEquals(7L, collapse.getBindingEpoch());
+    assertEquals(DAEMON_INSTANCE, collapse.getExpectedDaemonInstanceId());
 
     EnvironmentIdeCloseViewDTO close = closeRequest(true);
     transport.replies.add(snapshot(7L));
@@ -1044,7 +1034,7 @@ class IdeViewServiceTest {
     DomainException error =
         assertThrows(
             DomainException.class,
-            () -> service.focusTerminal(ENV, VIEW.toString(), binding(7L), PRINCIPAL));
+            () -> service.collapseMobile(ENV, VIEW.toString(), binding(7L), PRINCIPAL));
     assertEquals("STALE_BINDING", error.reason());
     assertEquals(IdeAction.LIST_VIEWS, transport.commands.getLast().getAction());
   }
@@ -1058,7 +1048,7 @@ class IdeViewServiceTest {
     DomainException error =
         assertThrows(
             DomainException.class,
-            () -> service.focusTerminal(ENV, VIEW.toString(), binding(7L), PRINCIPAL));
+            () -> service.collapseMobile(ENV, VIEW.toString(), binding(7L), PRINCIPAL));
 
     assertEquals("VIEW_GONE", error.reason());
     assertEquals(List.of(IdeAction.OPEN_VIEW), actions());
@@ -1121,15 +1111,15 @@ class IdeViewServiceTest {
   void terminalOutcomeUnknownIsNotReplayed() {
     transport.replies.add(openSnapshot(5L, 7L));
     openView(VIEW.toString(), createRequest(null), PRINCIPAL);
-    transport.failNext.set(IdeAction.FOCUS_TERMINAL);
+    transport.failNext.set(IdeAction.COLLAPSE_MOBILE);
 
     DomainException error =
         assertThrows(
             DomainException.class,
-            () -> service.focusTerminal(ENV, VIEW.toString(), binding(7L), PRINCIPAL));
+            () -> service.collapseMobile(ENV, VIEW.toString(), binding(7L), PRINCIPAL));
 
     assertEquals("IDE_OUTCOME_UNKNOWN", error.reason());
-    assertEquals(List.of(IdeAction.OPEN_VIEW, IdeAction.FOCUS_TERMINAL), actions());
+    assertEquals(List.of(IdeAction.OPEN_VIEW, IdeAction.COLLAPSE_MOBILE), actions());
   }
 
   /** 普通关闭等待用户确认，期间不得被命令 timeout 打断；只有显式 discard 才走有界等待。 */
@@ -1138,10 +1128,10 @@ class IdeViewServiceTest {
     transport.replies.add(openSnapshot(5L, 7L));
     openView(VIEW.toString(), createRequest(null), PRINCIPAL);
 
-    transport.failNext.set(IdeAction.FOCUS_TERMINAL);
+    transport.failNext.set(IdeAction.COLLAPSE_MOBILE);
     assertThrows(
         DomainException.class,
-        () -> service.focusTerminal(ENV, VIEW.toString(), binding(7L), PRINCIPAL));
+        () -> service.collapseMobile(ENV, VIEW.toString(), binding(7L), PRINCIPAL));
 
     transport.failNext.set(IdeAction.CLOSE_VIEW);
     assertThrows(
@@ -1593,7 +1583,7 @@ class IdeViewServiceTest {
         reason,
         assertThrows(
                 DomainException.class,
-                () -> service.focusTerminal(ENV, VIEW.toString(), binding(7L), PRINCIPAL))
+                () -> service.collapseMobile(ENV, VIEW.toString(), binding(7L), PRINCIPAL))
             .reason());
     assertEquals(0, service.trackedUserBindingCount());
     assertEquals(0, tickets.pendingCount());

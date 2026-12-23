@@ -29,7 +29,7 @@ func TestValidateBeforeReserve(t *testing.T) {
 		t.Fatal(err)
 	}
 	manager := &fakeCodeServerManager{}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{
 		DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager,
 	})
 	if err != nil {
@@ -49,10 +49,10 @@ func TestValidateBeforeReserve(t *testing.T) {
 
 // Verifies service construction validates daemon identity and installs the PTY tracker boundary.
 func TestServiceConstructionAndPTYTracker(t *testing.T) {
-	if _, err := NewService(config.DaemonConfig{}, nil, nil, ServiceOptions{DaemonInstanceID: "BAD"}); err == nil {
+	if _, err := NewService(config.DaemonConfig{}, nil, ServiceOptions{DaemonInstanceID: "BAD"}); err == nil {
 		t.Fatal("invalid daemon identity accepted")
 	}
-	defaultService, err := NewService(fakeIDEConfig(t.TempDir()), &fakeSupervisor{}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999"})
+	defaultService, err := NewService(fakeIDEConfig(t.TempDir()), &fakeSupervisor{}, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,9 +67,8 @@ func TestServiceConstructionAndPTYTracker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tracker := &fakeDescendantTracker{}
 	manager := &fakeCodeServerManager{}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, tracker, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,23 +76,6 @@ func TestServiceConstructionAndPTYTracker(t *testing.T) {
 	opened := service.HandleCommand(context.Background(), openCommandForTest(root, "11111111-1111-4111-8111-111111111111", "dddddddd-dddd-4ddd-8ddd-dddddddddddd"))
 	if !opened.GetOk() {
 		t.Fatalf("open reply=%v", opened)
-	}
-	const hostID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-	stream, cancelStream := openTestBridgeStream(t, bridge, opened.GetViewId(), opened.GetWorkspacePath(), hostID)
-	defer cancelStream()
-	defer stream.Body.Close()
-	body, err := json.Marshal(map[string]any{"viewId": opened.GetViewId(), "bindingEpoch": strconv.FormatInt(opened.GetBindingEpoch(), 10), "hostId": hostID, "pid": 123})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if status := postBridge(t, bridge, "/bridge/pty", body); status != http.StatusNoContent || tracker.calls != 1 || tracker.pid != 123 || tracker.rootPID != manager.Session().PID {
-		t.Fatalf("PTY status=%d tracker=%+v session=%+v", status, tracker, manager.Session())
-	}
-	if err := manager.Stop(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if status := postBridge(t, bridge, "/bridge/pty", body); status != http.StatusInternalServerError {
-		t.Fatalf("PTY was accepted without a live process supervisor, status=%d", status)
 	}
 }
 
@@ -105,7 +87,7 @@ func TestConcurrentManagerStopWaiterCancellation(t *testing.T) {
 	}
 	defer bridge.Close(context.Background())
 	manager := &fakeCodeServerManager{stopGate: make(chan struct{})}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +135,7 @@ func TestServiceCloseCancelsStreams(t *testing.T) {
 		t.Fatal(err)
 	}
 	manager := &fakeCodeServerManager{}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +178,7 @@ func TestResolveRouteRejectsUnsafeOrStaleRequests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{}})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +219,7 @@ func TestRequiredViewCommandValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer bridge.Close(context.Background())
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, &fakeDescendantTracker{}, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{}})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +276,7 @@ func TestCommandValidationAndDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	manager := &fakeCodeServerManager{}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +335,7 @@ func TestClaimReplayAndDrift(t *testing.T) {
 		t.Fatal(err)
 	}
 	manager := &fakeCodeServerManager{}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -380,7 +362,7 @@ func TestResumeRequiresExpiredBindingAndRechecksLease(t *testing.T) {
 	defer bridge.Close(context.Background())
 	scheduler := newFakeIdeScheduler(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	manager := &fakeCodeServerManager{}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{
 		DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager, Scheduler: scheduler,
 	})
 	if err != nil {
@@ -438,7 +420,7 @@ func TestEpochCAS(t *testing.T) {
 		t.Fatal(err)
 	}
 	manager := &fakeCodeServerManager{}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -477,7 +459,7 @@ func TestFileChangedRefreshesMatchingManagedView(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer bridge.Close(context.Background())
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{
 		DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{},
 	})
 	if err != nil {
@@ -550,7 +532,7 @@ func TestLeaseExpirySnapshotsDirtyView(t *testing.T) {
 	scheduler := newFakeIdeScheduler(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	manager := &fakeCodeServerManager{}
 	cfg := config.DaemonConfig{DataDir: dataDir}
-	service, err := NewService(cfg, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager, Scheduler: scheduler})
+	service, err := NewService(cfg, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager, Scheduler: scheduler})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -583,7 +565,7 @@ func TestLeaseExpiryDefersOfflineViewAndKeepsBackup(t *testing.T) {
 	scheduler := newFakeIdeScheduler(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	events := make(chan IdeServiceEvent, 4)
 	manager := &fakeCodeServerManager{}
-	service, err := NewService(cfg, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager, Scheduler: scheduler, OnEvent: func(event IdeServiceEvent) { events <- event }})
+	service, err := NewService(cfg, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager, Scheduler: scheduler, OnEvent: func(event IdeServiceEvent) { events <- event }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -638,7 +620,7 @@ func TestLeaseRenewalFreshGrant(t *testing.T) {
 	defer bridge.Close(context.Background())
 	scheduler := newFakeIdeScheduler(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	manager := &fakeCodeServerManager{}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager, Scheduler: scheduler})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager, Scheduler: scheduler})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -673,7 +655,7 @@ func TestLeaseExpiryBoundary(t *testing.T) {
 	defer bridge.Close(context.Background())
 	scheduler := newFakeIdeScheduler(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	manager := &fakeCodeServerManager{}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager, Scheduler: scheduler})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager, Scheduler: scheduler})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -709,7 +691,7 @@ func TestOwnerCapacityAndRevision(t *testing.T) {
 	defer bridge.Close(context.Background())
 	scheduler := newFakeIdeScheduler(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	manager := &fakeCodeServerManager{}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager, Scheduler: scheduler, MaxViews: 1})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager, Scheduler: scheduler, MaxViews: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -780,7 +762,7 @@ func TestRevisionExhaustionRollsBackOpen(t *testing.T) {
 	defer bridge.Close(context.Background())
 	cfg := config.DaemonConfig{DataDir: t.TempDir()}
 	manager := &fakeCodeServerManager{}
-	service, err := NewService(cfg, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
+	service, err := NewService(cfg, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -811,7 +793,7 @@ func TestRevisionExhaustionRollsBackResume(t *testing.T) {
 	defer bridge.Close(context.Background())
 	scheduler := newFakeIdeScheduler(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	manager := &fakeCodeServerManager{}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager, Scheduler: scheduler})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager, Scheduler: scheduler})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -853,7 +835,7 @@ func TestClaimIDSerializesAcrossViewIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer bridge.Close(context.Background())
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{
 		DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{},
 	})
 	if err != nil {
@@ -931,7 +913,7 @@ func TestFailedRegistrationConvergence(t *testing.T) {
 			}
 			cfg := config.DaemonConfig{DataDir: t.TempDir()}
 			manager := &fakeCodeServerManager{registerMode: test.registerMode, closeFailures: test.closeFailures}
-			service, err := NewService(cfg, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
+			service, err := NewService(cfg, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -967,7 +949,7 @@ func TestFailedRegistrationConvergence(t *testing.T) {
 	}
 	cfg := config.DaemonConfig{DataDir: t.TempDir()}
 	manager := &fakeCodeServerManager{startFailure: true}
-	service, err := NewService(cfg, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
+	service, err := NewService(cfg, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -994,7 +976,7 @@ func TestCreateGenerationChangeDuringRegistration(t *testing.T) {
 	var releaseStop sync.Once
 	unlockStop := func() { releaseStop.Do(func() { close(stopGate) }) }
 	manager := &fakeCodeServerManager{stopGate: stopGate}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{
 		DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager, MaxViews: 1,
 	})
 	if err != nil {
@@ -1038,7 +1020,7 @@ func TestResumeGenerationChangeDuringRegistration(t *testing.T) {
 	var releaseStop sync.Once
 	unlockStop := func() { releaseStop.Do(func() { close(stopGate) }) }
 	manager := &fakeCodeServerManager{stopGate: stopGate}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{
 		DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager,
 	})
 	if err != nil {
@@ -1129,7 +1111,7 @@ func TestSnapshotDuringBlockedResume(t *testing.T) {
 	}
 	defer bridge.Close(context.Background())
 	manager := &fakeCodeServerManager{}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{
 		DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager,
 	})
 	if err != nil {
@@ -1189,7 +1171,7 @@ func TestRetryCloseAfterManagerCleanupFailure(t *testing.T) {
 	}
 	defer bridge.Close(context.Background())
 	manager := &fakeCodeServerManager{closeFailures: 1}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1226,7 +1208,7 @@ func TestIdleStopBoundary(t *testing.T) {
 	scheduler := newFakeIdeScheduler(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	events := make(chan IdeServiceEvent, 2)
 	manager := &fakeCodeServerManager{stopFailures: 1}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager, Scheduler: scheduler, OnEvent: func(event IdeServiceEvent) { events <- event }})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager, Scheduler: scheduler, OnEvent: func(event IdeServiceEvent) { events <- event }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1277,7 +1259,7 @@ func TestIdleStopWaitsForFinalStreamRelease(t *testing.T) {
 	defer bridge.Close(context.Background())
 	scheduler := newFakeIdeScheduler(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	manager := &fakeCodeServerManager{}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{
 		DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager, Scheduler: scheduler,
 	})
 	if err != nil {
@@ -1341,7 +1323,7 @@ func TestUpdateAdmission(t *testing.T) {
 	}
 	defer bridge.Close(context.Background())
 	manager := &fakeCodeServerManager{}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1375,7 +1357,7 @@ func TestProcessExitConvergence(t *testing.T) {
 	}
 	defer bridge.Close(context.Background())
 	manager := &fakeCodeServerManager{}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1419,7 +1401,7 @@ func TestUnprovenCrashCleanup(t *testing.T) {
 	}
 	defer bridge.Close(context.Background())
 	manager := &fakeCodeServerManager{stopFailures: 2, stopStarted: make(chan struct{}), stopGate: make(chan struct{}), stopDone: make(chan struct{})}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager, MaxViews: 1})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager, MaxViews: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1489,7 +1471,7 @@ func TestViewRebindCancelsStreamContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	manager := &fakeCodeServerManager{}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1600,7 +1582,7 @@ func TestBridgeDirectoryBindingOnCreateAndResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer bridge.Close(context.Background())
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{
 		DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{},
 	})
 	if err != nil {
@@ -1648,7 +1630,7 @@ func TestChangeDirectoryWaitsForBridgeConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer bridge.Close(context.Background())
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{
 		DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{},
 	})
 	if err != nil {
@@ -1733,7 +1715,7 @@ func TestCancelledChangeDirectoryReconcilesOnReplacementHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer bridge.Close(context.Background())
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{}})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1848,7 +1830,7 @@ func TestLateDirectoryReconciliationCannotOverwriteNewerOperation(t *testing.T) 
 		t.Fatal(err)
 	}
 	defer bridge.Close(context.Background())
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{}})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1992,7 +1974,7 @@ func TestDirectoryReconciliationRevisionFailureMarksCleanupFailed(t *testing.T) 
 		t.Fatal(err)
 	}
 	defer bridge.Close(context.Background())
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{}})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2031,48 +2013,33 @@ func TestDirectoryReconciliationRevisionFailureMarksCleanupFailed(t *testing.T) 
 	}
 }
 
-// Verifies missing tracker and cancelled connection waits fail without creating bridge waiters.
-func TestUnconnectedCommandsReturnBusyAndUnavailable(t *testing.T) {
-	for _, test := range []struct {
-		name         string
-		tracker      native.DescendantTracker
-		wantFocus    string
-		wantCollapse string
-	}{{name: "missing tracker", wantFocus: "UNAVAILABLE", wantCollapse: "BUSY"}, {name: "cancelled wait", tracker: &fakeDescendantTracker{}, wantFocus: "BUSY", wantCollapse: "BUSY"}} {
-		t.Run(test.name, func(t *testing.T) {
-			root := t.TempDir()
-			bridge, err := NewBridge()
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer bridge.Close(context.Background())
-			service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, test.tracker, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer service.Close(context.Background())
-			opened := service.HandleCommand(context.Background(), openCommandForTest(root, "11111111-1111-4111-8111-111111111111", "dddddddd-dddd-4ddd-8ddd-dddddddddddd"))
-			if !opened.GetOk() {
-				t.Fatalf("open reply=%v", opened)
-			}
-			ctx, cancel := context.WithCancel(context.Background())
-			cancel()
-			for _, command := range []struct {
-				action protocol.IdeAction
-				want   string
-			}{{protocol.IdeAction_FOCUS_TERMINAL, test.wantFocus}, {protocol.IdeAction_COLLAPSE_MOBILE, test.wantCollapse}} {
-				result := service.HandleCommand(ctx, viewCommandForTest(command.action, opened, false))
-				if result.GetCode() != command.want {
-					t.Fatalf("action %s error=%v want %q", command.action, result, command.want)
-				}
-			}
-			bridge.mu.Lock()
-			waiters := len(bridge.waiters)
-			bridge.mu.Unlock()
-			if waiters != 0 {
-				t.Fatalf("abandoned bridge waiters=%d", waiters)
-			}
-		})
+// Verifies a cancelled connection wait fails without leaving a bridge waiter.
+func TestUnconnectedCommandReturnsBusy(t *testing.T) {
+	root := t.TempDir()
+	bridge, err := NewBridge()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bridge.Close(context.Background())
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close(context.Background())
+	opened := service.HandleCommand(context.Background(), openCommandForTest(root, "11111111-1111-4111-8111-111111111111", "dddddddd-dddd-4ddd-8ddd-dddddddddddd"))
+	if !opened.GetOk() {
+		t.Fatalf("open reply=%v", opened)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if result := service.HandleCommand(ctx, viewCommandForTest(protocol.IdeAction_COLLAPSE_MOBILE, opened, false)); result.GetCode() != "BUSY" {
+		t.Fatalf("collapse error=%v", result)
+	}
+	bridge.mu.Lock()
+	waiters := len(bridge.waiters)
+	bridge.mu.Unlock()
+	if waiters != 0 {
+		t.Fatalf("abandoned bridge waiters=%d", waiters)
 	}
 }
 
@@ -2088,7 +2055,7 @@ func TestBoundCommandRejections(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer bridge.Close(context.Background())
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, &fakeDescendantTracker{}, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{}})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2098,14 +2065,10 @@ func TestBoundCommandRejections(t *testing.T) {
 		t.Fatalf("open reply=%v", opened)
 	}
 	_, cancelHost := startBridgeReplyHostWith(t, bridge, opened.GetWorkspacePath(), opened.GetViewId(), root, map[string]map[string]any{
-		"focusTerminal":   {"ok": false, "code": "FOCUS_FAILED", "message": "terminal rejected"},
 		"collapseMobile":  {"ok": false, "code": "LAYOUT_FAILED"},
 		"changeDirectory": {"ok": false, "code": "DIRTY", "message": "directory rejected"},
 	})
 	defer cancelHost()
-	if result := service.HandleCommand(context.Background(), viewCommandForTest(protocol.IdeAction_FOCUS_TERMINAL, opened, false)); result.GetCode() != "FOCUS_FAILED" {
-		t.Fatalf("focus rejection=%v", result)
-	}
 	if result := service.HandleCommand(context.Background(), viewCommandForTest(protocol.IdeAction_COLLAPSE_MOBILE, opened, false)); result.GetCode() != "LAYOUT_FAILED" {
 		t.Fatalf("collapse rejection=%v", result)
 	}
@@ -2148,7 +2111,7 @@ func TestOpenAttachmentValidationAndBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer bridge.Close(context.Background())
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{}})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2188,7 +2151,7 @@ func TestOpenAttachmentValidationAndBinding(t *testing.T) {
 	if result := service.HandleCommand(context.Background(), staleBinding); result.GetCode() != "STALE_BINDING" {
 		t.Fatalf("stale binding result=%v", result)
 	}
-	otherOperation := viewCommandForTest(protocol.IdeAction_FOCUS_TERMINAL, opened, false)
+	otherOperation := viewCommandForTest(protocol.IdeAction_COLLAPSE_MOBILE, opened, false)
 	otherOperation.AttachmentId = stringPointer("ffffffff-ffff-4fff-8fff-ffffffffffff")
 	if result := service.HandleCommand(context.Background(), otherOperation); result.GetCode() != "UNAVAILABLE" {
 		t.Fatalf("attachment fields on other operation result=%v", result)
@@ -2202,7 +2165,7 @@ func TestOpenAttachmentValidationAndBinding(t *testing.T) {
 	}
 }
 
-// Verifies focus and mobile-collapse acknowledgements are driven by bridge results.
+// Verifies mobile-collapse acknowledgements are driven by bridge results.
 func TestBoundViewCommands(t *testing.T) {
 	root := t.TempDir()
 	bridge, err := NewBridge()
@@ -2211,7 +2174,7 @@ func TestBoundViewCommands(t *testing.T) {
 	}
 	defer bridge.Close(context.Background())
 	manager := &fakeCodeServerManager{}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, &fakeDescendantTracker{}, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2222,10 +2185,9 @@ func TestBoundViewCommands(t *testing.T) {
 	}
 	_, cancelHost := startBridgeReplyHost(t, bridge, opened.GetWorkspacePath(), opened.GetViewId(), root)
 	defer cancelHost()
-	focused := service.HandleCommand(context.Background(), viewCommandForTest(protocol.IdeAction_FOCUS_TERMINAL, opened, false))
 	collapsed := service.HandleCommand(context.Background(), viewCommandForTest(protocol.IdeAction_COLLAPSE_MOBILE, opened, false))
-	if !focused.GetOk() || focused.GetViewId() != opened.GetViewId() || !collapsed.GetOk() || collapsed.GetViewId() != opened.GetViewId() {
-		t.Fatalf("focus=%v collapse=%v", focused, collapsed)
+	if !collapsed.GetOk() || collapsed.GetViewId() != opened.GetViewId() {
+		t.Fatalf("collapse=%v", collapsed)
 	}
 	upstream, err := service.ResolveView(context.Background(), transport.ViewRequest{ViewID: opened.GetViewId(), BindingEpoch: opened.GetBindingEpoch(), Mode: "http", Method: "GET", Path: "/"})
 	if err != nil {
@@ -2264,7 +2226,7 @@ func TestUnknownNativeClosePreservesStream(t *testing.T) {
 	}
 	defer bridge.Close(context.Background())
 	manager := &fakeCodeServerManager{}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{
 		DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager,
 	})
 	if err != nil {
@@ -2305,7 +2267,7 @@ func TestLateNativeCloseSuccessIsIgnored(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer bridge.Close(context.Background())
-			service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{
+			service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{
 				DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{},
 			})
 			if err != nil {
@@ -2381,7 +2343,7 @@ func TestShutdownAggregatesComponentCloseFailure(t *testing.T) {
 	}
 	defer bridge.Close(context.Background())
 	cause := errors.New("manager close failed")
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{
 		DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{closeErr: cause},
 	})
 	if err != nil {
@@ -2402,7 +2364,7 @@ func TestCancelledNativeClosePreservesView(t *testing.T) {
 	}
 	defer bridge.Close(context.Background())
 	manager := &fakeCodeServerManager{}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2437,7 +2399,7 @@ func TestRequestNativeCloseUnavailableBeforeSend(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer bridge.Close(context.Background())
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{
 		DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{},
 	})
 	if err != nil {
@@ -2471,7 +2433,7 @@ func TestDirtyNativeCloseDoesNotAllowForce(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer bridge.Close(context.Background())
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{
 		DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{},
 	})
 	if err != nil {
@@ -2519,7 +2481,7 @@ func TestForcedCloseSnapshotOutcomes(t *testing.T) {
 			defer bridge.Close(context.Background())
 			events := make(chan IdeServiceEvent, 2)
 			manager := &fakeCodeServerManager{}
-			service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager, RecoveryQuotaBytes: test.quota, OnEvent: func(event IdeServiceEvent) { events <- event }})
+			service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager, RecoveryQuotaBytes: test.quota, OnEvent: func(event IdeServiceEvent) { events <- event }})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -2572,7 +2534,7 @@ func TestForceCloseUnreachableView(t *testing.T) {
 	defer bridge.Close(context.Background())
 	events := make(chan IdeServiceEvent, 2)
 	manager := &fakeCodeServerManager{}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager, OnEvent: func(event IdeServiceEvent) { events <- event }})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager, OnEvent: func(event IdeServiceEvent) { events <- event }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2607,7 +2569,7 @@ func TestForceAuthorizationDoesNotCrossEpoch(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer bridge.Close(context.Background())
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{
 		DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{},
 	})
 	if err != nil {
@@ -2648,7 +2610,7 @@ func TestForceCloseRecoveryRoundTrip(t *testing.T) {
 	defer bridge.Close(context.Background())
 	cfg := config.DaemonConfig{DataDir: t.TempDir()}
 	manager := &fakeCodeServerManager{}
-	service, err := NewService(cfg, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
+	service, err := NewService(cfg, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2687,19 +2649,6 @@ func TestForceCloseRecoveryRoundTrip(t *testing.T) {
 	}
 }
 
-type fakeDescendantTracker struct {
-	calls   int
-	rootPID int
-	pid     int
-}
-
-func (tracker *fakeDescendantTracker) TrackDescendant(_ context.Context, rootPID int, pid int) error {
-	tracker.calls++
-	tracker.rootPID = rootPID
-	tracker.pid = pid
-	return nil
-}
-
 // Verifies a create without a directory keeps an empty folder list, no directory and a host root.
 func TestCreateWithoutDirectoryKeepsZeroFolders(t *testing.T) {
 	bridge, err := NewBridge()
@@ -2707,7 +2656,7 @@ func TestCreateWithoutDirectoryKeepsZeroFolders(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer bridge.Close(context.Background())
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{}})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2780,7 +2729,7 @@ func testZeroFolderDirectoryChange(t *testing.T, failure string) {
 	}
 	defer bridge.Close(context.Background())
 	manager := &fakeCodeServerManager{}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2889,7 +2838,7 @@ func TestZeroFolderChangeRejectionKeepsBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer bridge.Close(context.Background())
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{}})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2937,7 +2886,7 @@ func TestZeroFolderRecoveryRequiresCompleteSnapshot(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer bridge.Close(context.Background())
-			service, err := NewService(cfg, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{}})
+			service, err := NewService(cfg, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -2985,7 +2934,7 @@ func TestZeroFolderOfflineExpiryKeepsView(t *testing.T) {
 	defer bridge.Close(context.Background())
 	scheduler := newFakeIdeScheduler(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	events := make(chan IdeServiceEvent, 4)
-	service, err := NewService(cfg, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{}, Scheduler: scheduler, OnEvent: func(event IdeServiceEvent) { events <- event }})
+	service, err := NewService(cfg, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{}, Scheduler: scheduler, OnEvent: func(event IdeServiceEvent) { events <- event }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3022,7 +2971,7 @@ func TestSameDirectoryViewsStayIndependent(t *testing.T) {
 	}
 	defer bridge.Close(context.Background())
 	manager := &fakeCodeServerManager{}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3083,7 +3032,7 @@ func TestConcurrentCreateReservationsHonorViewLimit(t *testing.T) {
 	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
 		t.Fatal(err)
 	}
-	service, err := NewService(config.DaemonConfig{DataDir: dataDir}, nil, nil, ServiceOptions{
+	service, err := NewService(config.DaemonConfig{DataDir: dataDir}, nil, ServiceOptions{
 		DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager, MaxViews: capacity,
 	})
 	if err != nil {
@@ -3457,7 +3406,7 @@ func TestWorkspaceRemovalFailureRetainsClosingView(t *testing.T) {
 	}
 	defer bridge.Close(context.Background())
 	manager := &fakeCodeServerManager{}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager})
 	if err != nil {
 		t.Fatal(err)
 	}

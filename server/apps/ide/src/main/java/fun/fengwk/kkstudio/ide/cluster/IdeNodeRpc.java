@@ -38,13 +38,6 @@ public final class IdeNodeRpc {
           WindowList.class,
           METADATA_REQUEST_BYTES,
           METADATA_RESPONSE_BYTES);
-  public static final NodeRpc.Procedure<BindingCommand, Empty> FOCUS_TERMINAL =
-      new NodeRpc.Procedure<>(
-          "ide.focus-terminal",
-          BindingCommand.class,
-          Empty.class,
-          METADATA_REQUEST_BYTES,
-          METADATA_RESPONSE_BYTES);
   public static final NodeRpc.Procedure<AttachmentCommand, Empty> OPEN_ATTACHMENT =
       new NodeRpc.Procedure<>(
           "ide.open-attachment",

@@ -55,11 +55,6 @@ type UpdateSupervisor interface {
 // ErrSuspended is matched with errors.Is when Start is refused because the supervisor is suspended.
 var ErrSuspended = errors.New("the process supervisor is suspended")
 
-// DescendantTracker tracks an IDE PTY process that intentionally starts a separate POSIX session.
-type DescendantTracker interface {
-	TrackDescendant(context.Context, int, int) error
-}
-
 // ProcessScopeNotConvergedError means process scope termination could not be proven.
 type ProcessScopeNotConvergedError struct {
 	Cause error

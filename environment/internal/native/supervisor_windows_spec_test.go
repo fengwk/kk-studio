@@ -34,19 +34,3 @@ func TestWindowsSupervisor_PreCancelledStartDoesNotLaunch(t *testing.T) {
 		t.Fatal("Start succeeded with a pre-cancelled context")
 	}
 }
-
-// TestWindowsSupervisor_RejectsUnknownDescendantRoot verifies tracking cannot target an unmanaged process.
-func TestWindowsSupervisor_RejectsUnknownDescendantRoot(t *testing.T) {
-	supervisor, err := NewSupervisor()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer supervisor.Close(context.Background())
-	tracker, ok := supervisor.(DescendantTracker)
-	if !ok {
-		t.Fatal("Windows supervisor does not expose descendant tracking")
-	}
-	if err := tracker.TrackDescendant(context.Background(), 123456, 123457); err == nil {
-		t.Fatal("tracking accepted an unknown root process")
-	}
-}

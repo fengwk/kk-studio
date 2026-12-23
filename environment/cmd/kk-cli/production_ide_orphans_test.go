@@ -50,8 +50,8 @@ func TestProductionRuntimeReportsAndPreservesUnprovenIDEOrphans(t *testing.T) {
 	err = (productionRuntime{}).run(context.Background(), cfg, func(*error) (native.UpdateSupervisor, func(), error) {
 		return inertSupervisor{}, func() {}, nil
 	})
-	if err == nil || !strings.Contains(err.Error(), "descendant tracking") {
-		t.Fatalf("expected startup to stop at the missing descendant tracker, got %v", err)
+	if err == nil {
+		t.Fatal("the incomplete fixture configuration must stop startup after the orphan probe")
 	}
 	if err := lock.Close(); err != nil {
 		t.Fatal(err)

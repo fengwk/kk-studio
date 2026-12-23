@@ -22,7 +22,7 @@
 
 ## 控制协议与管理 API
 
-- **9 类 Protobuf 命令**（定义于 [`ide.proto`](../../../server/platform/daemon-server/src/main/protocol/ide.proto)）：`OPEN_VIEW`、`CHANGE_DIRECTORY`、`FOCUS_TERMINAL`、`OPEN_ATTACHMENT`、`COLLAPSE_MOBILE`、`CLOSE_VIEW`、`RELEASE_CONNECTION`、`REVOKE_VIEW_ACCESS`、`LIST_VIEWS`。
+- **8 类 Protobuf 命令**（定义于 [`ide.proto`](../../../server/platform/daemon-server/src/main/protocol/ide.proto)）：`OPEN_VIEW`、`CHANGE_DIRECTORY`、`OPEN_ATTACHMENT`、`COLLAPSE_MOBILE`、`CLOSE_VIEW`、`RELEASE_CONNECTION`、`REVOKE_VIEW_ACCESS`、`LIST_VIEWS`。
 - **路径口径**：三端统一校验非空合法 Unicode、≤ **4096 码点**、禁止 C0 / DEL / C1 控制字符。
 - **扩展桥接协议**：凭 `(viewId, bindingEpoch, hostId)` 鉴权。旧 epoch 及同 epoch 最近 **256** 个退役 host 重连均返回 **`410 stale_epoch`**。单体上限 `bridgeMaxBodyBytes = 8 MiB`、`bridgeMaxSnapshotDocuments = 256`。
 
@@ -33,7 +33,6 @@
 | `GET`（无后缀） | 只读列出当前用户已确认归属的窗口摘要（`viewId`、`directoryName`、`state`、`releaseDeferred`），不启动 code-server |
 | `PUT /{viewId}` | `action: create / resume / recover`；确认 `OPEN` 可进入后签发一次性 bootstrap 票据与 `ide-data` grant |
 | `PUT /{viewId}/directory` | 切换受管目录（`bridgeCommandTimeout = 20s`）；新 host 确认后落盘 `.code-workspace` |
-| `POST /{viewId}/focus-terminal` | 聚焦或创建视图内终端 |
 | `POST /{viewId}/attachments/{sessionId}/{resourceId}` | 校验空间成员、Session Blob 持有边与正引用后，以只读虚拟文档打开 UTF-8 文本（`text/*`、JSON/XML/YAML，≤ **64 KiB**），返 204 |
 | `POST /{viewId}/apply-mobile-layout` | 折叠原生侧栏与面板（不改用户设置） |
 | `POST /{viewId}/close` | `discard=false` 走原生保存确认；`discard=true` 经确认强制关闭 |
@@ -76,7 +75,7 @@
 
 ## 跨节点 RPC 与测试入口
 
-- **7 个视图命令 RPC**（发往 Owner 节点）：`ide.open-view`、`ide.change-directory`、`ide.list-windows`、`ide.focus-terminal`、`ide.open-attachment`、`ide.collapse-mobile`、`ide.close-view`。
+- **6 个视图命令 RPC**（发往 Owner 节点）：`ide.open-view`、`ide.change-directory`、`ide.list-windows`、`ide.open-attachment`、`ide.collapse-mobile`、`ide.close-view`。
 - **3 个使用证明查询 RPC**（发往事件节点）：`ide.browser-use.claim-open-intent`、`ide.browser-use.find-exact-intent`、`ide.browser-use.active-bound-proofs`。
 - **测试入口**：应用层测试位于 [`server/apps/ide/src/test`](../../../server/apps/ide/src/test/java/fun/fengwk/kkstudio/ide)，Web 控制器测试位于 [`server/web/src/test/.../web/ide`](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/ide)，跨节点与真实 code-server 端到端验收位于 [`server/web/src/test/.../web/environment/ide`](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/environment/ide)，扩展宿主测试见 [`extension.test.cjs`](../../../environment/ide-extension/extension.test.cjs)。
 

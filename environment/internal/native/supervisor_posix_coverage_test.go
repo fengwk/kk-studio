@@ -99,16 +99,15 @@ func posixTestProcess(t *testing.T) *posixProcess {
 		t.Fatal(err)
 	}
 	return &posixProcess{
-		supervisor:      &PosixSupervisor{processes: make(map[int]*posixProcess)},
-		pid:             os.Getpid(),
-		sid:             os.Getpid(),
-		stateDir:        stateTestDir(t),
-		owner:           owner,
-		stdin:           testErrorWriteCloser{},
-		stdout:          io.NopCloser(strings.NewReader("")),
-		stderr:          io.NopCloser(strings.NewReader("")),
-		trackedSessions: make(map[int]trackedSession),
-		done:            make(chan struct{}),
+		supervisor: &PosixSupervisor{processes: make(map[int]*posixProcess)},
+		pid:        os.Getpid(),
+		sid:        os.Getpid(),
+		stateDir:   stateTestDir(t),
+		owner:      owner,
+		stdin:      testErrorWriteCloser{},
+		stdout:     io.NopCloser(strings.NewReader("")),
+		stderr:     io.NopCloser(strings.NewReader("")),
+		done:       make(chan struct{}),
 	}
 }
 
@@ -155,33 +154,6 @@ func TestPOSIXTerminateInjectedFailures(t *testing.T) {
 		err := p.Terminate(ctx, 0)
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("Terminate error = %v, want cancellation", err)
-		}
-		_ = p.owner.Close()
-	})
-
-	t.Run("tracked session identity changed", func(t *testing.T) {
-		p := posixTestProcess(t)
-		close(p.done)
-		p.convergeScope = func(context.Context, int, time.Duration) error { return nil }
-		members, err := allProcessMembers()
-		if err != nil {
-			t.Fatal(err)
-		}
-		var own sessionMember
-		for _, member := range members {
-			if member.PID == os.Getpid() {
-				own = member
-				break
-			}
-		}
-		if own.PID == 0 || own.Identity == "" {
-			t.Fatal("current process identity was not present in its session")
-		}
-		p.trackedSessions[own.Session] = trackedSession{ChildPID: own.PID, Session: own.Session, Identity: "reused-pid"}
-		err = p.Terminate(context.Background(), 0)
-		var scopeErr *ProcessScopeNotConvergedError
-		if !errors.As(err, &scopeErr) || !strings.Contains(scopeErr.Cause.Error(), "tracked process identity changed") {
-			t.Fatalf("Terminate error = %v, want tracked identity failure", err)
 		}
 		_ = p.owner.Close()
 	})

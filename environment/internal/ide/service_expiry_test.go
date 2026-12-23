@@ -54,7 +54,7 @@ func newExpiryFixtureWithQuota(t *testing.T, recoveryQuota int64) *expiryFixture
 		manager: &fakeCodeServerManager{}, clock: newFakeIdeScheduler(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)),
 		events: make(chan IdeServiceEvent, 8),
 	}
-	f.service, err = NewService(f.cfg, nil, nil, ServiceOptions{
+	f.service, err = NewService(f.cfg, nil, ServiceOptions{
 		DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: f.manager,
 		Scheduler: f.clock, RecoveryQuotaBytes: recoveryQuota, OnEvent: func(event IdeServiceEvent) {
 			select {

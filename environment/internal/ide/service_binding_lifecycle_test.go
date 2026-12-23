@@ -24,7 +24,7 @@ func TestReleaseConnectionPreservesViewAndAllowsSameScopeResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	manager := &fakeCodeServerManager{}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{
 		DaemonInstanceID: daemonID, Bridge: bridge, Manager: manager,
 	})
 	if err != nil {
@@ -361,7 +361,7 @@ func TestResumeRequiresSameChatSpaceScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{
 		DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: &fakeCodeServerManager{},
 	})
 	if err != nil {

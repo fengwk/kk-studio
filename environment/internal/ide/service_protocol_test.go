@@ -25,7 +25,7 @@ func TestLiveRepliesProtocol(t *testing.T) {
 	}
 	defer bridge.Close(context.Background())
 	manager := &fakeCodeServerManager{}
-	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{
 		DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager,
 	})
 	if err != nil {

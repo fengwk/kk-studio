@@ -344,7 +344,7 @@ func TestPOSIXState_EmptySessionProof(t *testing.T) {
 	close(p.done)
 	snapshotCalls := 0
 	p.convergeScope = func(ctx context.Context, sid int, grace time.Duration) error {
-		return convergeSessionFencedWithAPI(ctx, sid, grace, 0, nil, posixConvergenceAPI{
+		return convergeSessionWithAPI(ctx, sid, grace, 0, posixConvergenceAPI{
 			members: func(int) ([]sessionMember, error) {
 				snapshotCalls++
 				return nil, nil

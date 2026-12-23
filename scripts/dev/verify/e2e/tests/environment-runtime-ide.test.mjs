@@ -117,7 +117,7 @@ test('IDE view case checks no-READY-owner rejection for canonical view commands'
   )
   assert.ok(runtimePrecondition, 'IDE case must verify no READY runtime before owner requests')
   const ideCalls = calls.filter((call) => call.path.includes('/api/ide/environments/'))
-  assert.equal(ideCalls.length, 8, `IDE case must exercise eight IDE requests: ${JSON.stringify(ideCalls)}`)
+  assert.equal(ideCalls.length, 7, `IDE case must exercise seven IDE requests: ${JSON.stringify(ideCalls)}`)
   assert.ok(
     calls.indexOf(runtimePrecondition) < calls.indexOf(ideCalls[0]),
     'ownerless runtime precondition must be verified before IDE requests',
@@ -154,10 +154,6 @@ test('IDE view case checks no-READY-owner rejection for canonical view commands'
   assert.ok(
     ideCalls.some((call) => call.method === 'PUT' && call.path.endsWith('/directory')),
     'IDE case must attempt a directory change',
-  )
-  assert.ok(
-    ideCalls.some((call) => call.method === 'POST' && call.path.endsWith('/focus-terminal')),
-    'IDE case must attempt a terminal focus',
   )
   assert.ok(
     ideCalls.some((call) => call.method === 'POST' && call.path.endsWith('/apply-mobile-layout')),

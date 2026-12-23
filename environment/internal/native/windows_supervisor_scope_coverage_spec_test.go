@@ -40,28 +40,17 @@ func TestWindowsSupervisor_StartReportsChildLaunchFailure(t *testing.T) {
 	}
 }
 
-// TestWindowsSupervisor_StartAndTrackRejectInvalidRequests verifies pure input and cancellation guards.
-func TestWindowsSupervisor_StartAndTrackRejectInvalidRequests(t *testing.T) {
+// TestWindowsSupervisor_StartRejectsInvalidRequests verifies pure input guards.
+func TestWindowsSupervisor_StartRejectsInvalidRequests(t *testing.T) {
 	supervisor, err := NewSupervisor()
 	if err != nil {
 		t.Fatal(err)
 	}
-	concreteSupervisor := supervisor.(*windowsSupervisor)
 	if _, err := supervisor.Start(context.Background(), ProcessSpec{}); err == nil || !strings.Contains(err.Error(), "must not be empty") {
 		t.Fatalf("empty executable error = %v", err)
 	}
 	if _, err := supervisor.Start(context.Background(), ProcessSpec{Executable: "tool", Args: []string{"bad\x00arg"}}); err == nil || !strings.Contains(err.Error(), "NUL") {
 		t.Fatalf("NUL argument error = %v", err)
-	}
-	process := newWindowsCoverageProcess(t)
-	concreteSupervisor.processes[process.pid] = process
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if err := concreteSupervisor.TrackDescendant(ctx, process.pid, 456); !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancelled descendant tracking error = %v", err)
-	}
-	if err := concreteSupervisor.TrackDescendant(context.Background(), process.pid, -1); err == nil {
-		t.Fatal("tracking an unopenable child process succeeded")
 	}
 }
 

@@ -94,7 +94,7 @@ func TestPOSIXConvergence_RealBudgetExpires(t *testing.T) {
 	started := time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), scopeConvergeBudget+time.Second)
 	defer cancel()
-	err := convergeSessionFencedWithAPI(ctx, 42, 0, 0, nil, api)
+	err := convergeSessionWithAPI(ctx, 42, 0, 0, api)
 	elapsed := time.Since(started)
 	if err == nil || !strings.Contains(err.Error(), "did not converge within its deadline") {
 		t.Fatalf("convergence result = %v, want budget expiration", err)
@@ -149,7 +149,7 @@ func TestPOSIXConvergence_FiveSecondGraceEscalatesToSIGKILLWithForceBudget(t *te
 			return nil
 		},
 	}
-	if err := convergeSessionFencedWithAPI(context.Background(), 42, fiveSecondGrace, 0, nil, api); err != nil {
+	if err := convergeSessionWithAPI(context.Background(), 42, fiveSecondGrace, 0, api); err != nil {
 		t.Fatalf("5s grace convergence failed: %v", err)
 	}
 	if !killed {

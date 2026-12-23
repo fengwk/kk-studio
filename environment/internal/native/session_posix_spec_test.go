@@ -58,28 +58,6 @@ func TestPOSIXSession_UnknownIsEmpty(t *testing.T) {
 	}
 }
 
-// Verifies descendant traversal against a real multi-generation process tree.
-func TestPOSIXSession_RealDescendant(t *testing.T) {
-	pidFile := filepath.Join(t.TempDir(), "child.pid")
-	command := exec.Command("/bin/sh", "-c", "sleep 30 & echo $! > "+strconv.Quote(pidFile)+"; wait")
-	if err := command.Start(); err != nil {
-		t.Fatal(err)
-	}
-	childPID := waitPIDFile(t, pidFile)
-	defer func() {
-		_ = unix.Kill(childPID, syscall.SIGKILL)
-		_ = command.Process.Kill()
-		_ = command.Wait()
-	}()
-	members, err := allProcessMembers()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !isDescendantOf(members, childPID, command.Process.Pid) {
-		t.Fatalf("PID %d was not recognized as a descendant of %d: %+v", childPID, command.Process.Pid, members)
-	}
-}
-
 type foreignOwnerFileInfo struct {
 	mode os.FileMode
 	uid  uint32
@@ -146,7 +124,7 @@ func TestDirectoryLock_PrivatePermissions(t *testing.T) {
 	}
 }
 
-// Verifies a tracked session with no members is already converged.
+// Verifies a session with no members is already converged.
 func TestPOSIXState_OldSessionEmpty(t *testing.T) {
 	calls := 0
 	api := posixConvergenceAPI{
@@ -158,9 +136,8 @@ func TestPOSIXState_OldSessionEmpty(t *testing.T) {
 		now:  func() time.Time { return time.Unix(1, 0) },
 		wait: func(context.Context, time.Duration) error { t.Fatal("empty session waited"); return nil },
 	}
-	anchor := &trackedSession{ChildPID: 42, Session: 42, Identity: "old-start-time"}
-	if err := convergeSessionFencedWithAPI(context.Background(), 42, 0, 0, anchor, api); err != nil {
-		t.Fatalf("empty tracked session convergence = %v", err)
+	if err := convergeSessionWithAPI(context.Background(), 42, 0, 0, api); err != nil {
+		t.Fatalf("empty session convergence = %v", err)
 	}
 	if calls != 1 {
 		t.Fatalf("session snapshots = %d, want one empty snapshot", calls)

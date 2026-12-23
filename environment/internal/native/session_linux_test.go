@@ -242,33 +242,6 @@ func TestLinuxSession_NoAdoptedChildren(t *testing.T) {
 	}
 }
 
-// Verify explicitly tracked escaped sessions converge on terminate.
-func TestLinuxSupervisor_ConvergesTrackedEscapedSession(t *testing.T) {
-	supervisor, err := NewSupervisor()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer supervisor.Close(context.Background())
-	pidFile := filepath.Join(t.TempDir(), "escaped.pid")
-	process, err := supervisor.Start(context.Background(), ProcessSpec{
-		Executable: "/bin/sh",
-		Args:       []string{"-c", "setsid /bin/sleep 30 & echo $! > " + strconv.Quote(pidFile) + "; wait"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	childPID := waitPIDFile(t, pidFile)
-	if err := supervisor.(DescendantTracker).TrackDescendant(context.Background(), process.PID(), childPID); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	defer cancel()
-	if err := process.Terminate(ctx, 10*time.Millisecond); err != nil {
-		t.Fatal(err)
-	}
-	waitPIDGone(t, childPID, time.Second)
-}
-
 func TestLinuxSupervisor_ConvergesAdoptedSessionAfterNaturalExit(t *testing.T) {
 	supervisor, err := NewSupervisor()
 	if err != nil {

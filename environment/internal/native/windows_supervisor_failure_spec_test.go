@@ -175,16 +175,6 @@ func (survivingWindowsProcessAPI) AwaitJobEmpty(context.Context, windows.Handle,
 }
 func (survivingWindowsProcessAPI) CloseHandle(windows.Handle) error { return nil }
 
-// Verifies descendant membership fails closed when a managed state has no open Job.
-func TestWindowsSupervisor_TrackDescendantWithoutJob(t *testing.T) {
-	process := newWindowsScopeTestProcess(t)
-	process.supervisor.processes[process.pid] = process
-	err := process.supervisor.TrackDescendant(context.Background(), process.pid, 42)
-	if err == nil || !strings.Contains(err.Error(), "job object is not open") {
-		t.Fatalf("track without Job = %v", err)
-	}
-}
-
 // Verifies pre-scope termination targets only the known helper process.
 func TestWindowsSupervisor_TerminateBeforeScopeKillsHelper(t *testing.T) {
 	cmd := exec.Command(os.Args[0], "__native-fixture", "hold")

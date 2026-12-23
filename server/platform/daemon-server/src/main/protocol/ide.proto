@@ -10,7 +10,8 @@ enum IdeAction {
   IDE_ACTION_UNSPECIFIED = 0;
   OPEN_VIEW = 1;
   CHANGE_DIRECTORY = 2;
-  FOCUS_TERMINAL = 3;
+  reserved 3;
+  reserved "FOCUS_TERMINAL";
   CLOSE_VIEW = 4;
   reserved 5;
   reserved "DETACH_VIEW";

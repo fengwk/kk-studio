@@ -3,7 +3,7 @@
 /**
  * Command handlers for one bridge host.
  *
- * The host owns the control channel and the terminal list; this module owns what each daemon
+ * The host owns the control channel; this module owns what each daemon
  * command does to the window. Every handler replies exactly once unless the host has already been
  * disposed or retired, in which case the reply is abandoned because no channel remains.
  */
@@ -26,23 +26,8 @@ const DIRECTORY_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/
 const DIRECTORY_RELOAD_COMMAND = 'workbench.action.reloadWindow'
 
 function createHostActions(host) {
-  const { vscode, post, reply, retire, isInactive, folderPaths, workspacePath, viewId, bindingEpoch, hostId } = host
+  const { vscode, reply, retire, isInactive, folderPaths } = host
   let directoryChange = null
-
-  let terminal = null
-  const terminals = []
-
-  const disposeTerminals = () => {
-    terminal = null
-    while (terminals.length > 0) {
-      const item = terminals.pop()
-      try {
-        item.dispose()
-      } catch {
-        // terminal already gone
-      }
-    }
-  }
 
   const refreshExplorer = async (message) => {
     await vscode.commands.executeCommand('kk-studio.refreshExplorer')
@@ -224,49 +209,6 @@ function createHostActions(host) {
     finishDirectoryChange()
   }
 
-  const ensureTerminal = () => {
-    const live = vscode.window.terminals || []
-    if (terminal && live.indexOf(terminal) !== -1) {
-      return terminal
-    }
-    const folders = vscode.workspace.workspaceFolders || []
-    const cwd = folders.length > 0 ? folders[0].uri.fsPath : undefined
-    terminal = vscode.window.createTerminal({ name: 'kk-studio', cwd })
-    terminals.push(terminal)
-    return terminal
-  }
-
-  const focusTerminal = async (message) => {
-    const current = ensureTerminal()
-    current.show()
-    let pid
-    try {
-      pid = await current.processId
-    } catch {
-      pid = undefined
-    }
-    if (isInactive()) {
-      return
-    }
-    const path = workspacePath()
-    // A shell that cannot be handed to the daemon for supervision must not be left running.
-    if (!(typeof pid === 'number' && pid > 0) || !path) {
-      disposeTerminals()
-      await reply(message.id, { ok: false, message: 'terminal supervision is unavailable' })
-      return
-    }
-    const status = await post('/bridge/pty', { viewId, bindingEpoch, hostId, pid })
-    if (isInactive()) {
-      return
-    }
-    if (status >= 400 || status === 0) {
-      disposeTerminals()
-      await reply(message.id, { ok: false, message: 'terminal supervision failed' })
-      return
-    }
-    await reply(message.id, { ok: true })
-  }
-
   const attachmentDocuments = new Map()
   const attachmentProvider = {
     provideTextDocumentContent(uri) {
@@ -346,18 +288,12 @@ function createHostActions(host) {
         return
       }
     }
-    // A normal result may arrive after the daemon lost its controlling connection.
-    // The managed view owns terminals and disposes them only once close is committed.
-    if (message.discard === true) {
-      disposeTerminals()
-    }
     await reply(message.id, { ok: true })
   }
 
   const handlers = {
     refreshExplorer,
     changeDirectory,
-    focusTerminal,
     openAttachment,
     closeView,
     collapseMobile,
@@ -373,7 +309,7 @@ function createHostActions(host) {
     await handler(message)
   }
 
-  return { execute, disposeTerminals, disposeAttachments, onWorkspaceFoldersChanged }
+  return { execute, disposeAttachments, onWorkspaceFoldersChanged }
 }
 
 module.exports = { createHostActions }

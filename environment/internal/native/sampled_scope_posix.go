@@ -69,7 +69,7 @@ func (s *sampledScope) members(_ int) ([]sessionMember, error) {
 func (s *sampledScope) converge(ctx context.Context, grace time.Duration, api posixConvergenceAPI) error {
 	api.members = s.members
 	api.allowDetached = true
-	return convergeSessionFencedWithAPI(ctx, s.sid, grace, s.sid, nil, api)
+	return convergeSessionWithAPI(ctx, s.sid, grace, s.sid, api)
 }
 
 func helperWaitTrackedCommand(command *exec.Cmd, ownerClosed <-chan struct{}) (error, error) {

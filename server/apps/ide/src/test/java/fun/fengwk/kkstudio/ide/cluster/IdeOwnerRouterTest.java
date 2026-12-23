@@ -140,7 +140,6 @@ class IdeOwnerRouterTest {
     EnvironmentIdeCloseViewDTO close = new EnvironmentIdeCloseViewDTO();
 
     service.changeDirectory(ENV, VIEW, directory, PRINCIPAL);
-    service.focusTerminal(ENV, VIEW, binding, PRINCIPAL);
     service.openAttachment(
         ENV,
         VIEW,
@@ -152,7 +151,6 @@ class IdeOwnerRouterTest {
     service.closeView(ENV, VIEW, close, PRINCIPAL);
 
     verify(delegate).changeDirectory(ENV, VIEW, directory, PRINCIPAL);
-    verify(delegate).focusTerminal(ENV, VIEW, binding, PRINCIPAL);
     verify(delegate)
         .openAttachment(
             ENV,
@@ -273,12 +271,10 @@ class IdeOwnerRouterTest {
     directory.setDirectory("/tmp");
 
     service.changeDirectory(ENV, VIEW, directory, PRINCIPAL);
-    service.focusTerminal(ENV, VIEW, binding, PRINCIPAL);
     service.collapseMobile(ENV, VIEW, binding, PRINCIPAL);
     service.closeView(ENV, VIEW, close, PRINCIPAL);
 
-    assertEquals(
-        List.of("changeDirectory", "focusTerminal", "collapseMobile", "closeView"), client.calls);
+    assertEquals(List.of("changeDirectory", "collapseMobile", "closeView"), client.calls);
   }
 
   private static EnvironmentIdeOpenViewDTO openViewRequest() {
@@ -351,16 +347,6 @@ class IdeOwnerRouterTest {
         StudioPrincipal principal) {
       calls.add("changeDirectory");
       return view;
-    }
-
-    @Override
-    public void focusTerminal(
-        EnvironmentId environmentId,
-        ClusterOwnerRoute owner,
-        String viewId,
-        EnvironmentIdeViewBindingDTO request,
-        StudioPrincipal principal) {
-      calls.add("focusTerminal");
     }
 
     @Override

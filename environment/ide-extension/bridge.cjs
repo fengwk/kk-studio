@@ -7,7 +7,7 @@
  * per-service secret delivered through the code-server process environment (never the browser)
  * using an `Authorization: Bearer` header, registers the exact assigned workspace file plus its
  * live folders, receives commands over a long-lived NDJSON stream and uses only public VS Code
- * APIs for workspace changes, opened-file watching, native tab closing and terminal supervision.
+ * APIs for workspace changes, opened-file watching, and native tab closing.
  * The managed `.code-workspace` file is persisted by the daemon.
  *
  * The mobile layout uses public workbench commands; no private SDK or DOM hacks are used.
@@ -95,14 +95,6 @@ function createBridgeHost(vscode, options) {
   const folderPaths = () => {
     const folders = vscode.workspace.workspaceFolders || []
     return folders.map((folder) => folder.uri.fsPath).filter((path) => typeof path === 'string' && path.length > 0)
-  }
-
-  const workspacePath = () => {
-    const file = vscode.workspace.workspaceFile
-    if (file) {
-      return file.fsPath || file.path
-    }
-    return folderPaths()[0]
   }
 
   const isInactive = () => disposed || retired
@@ -210,18 +202,7 @@ function createBridgeHost(vscode, options) {
     actions.disposeAttachments()
   }
 
-  const actions = createHostActions({
-    vscode,
-    post,
-    reply,
-    retire,
-    isInactive,
-    folderPaths,
-    workspacePath,
-    viewId,
-    bindingEpoch,
-    hostId,
-  })
+  const actions = createHostActions({ vscode, reply, retire, isInactive, folderPaths })
 
   const folderSubscription = vscode.workspace.onDidChangeWorkspaceFolders(() => {
     if (!isInactive() && !actions.onWorkspaceFoldersChanged()) {
@@ -352,11 +333,6 @@ function createBridgeHost(vscode, options) {
       clearReconnectTimer()
       destroyStreamRequest()
       destroyPendingPosts()
-      // The managed code-server scope owns terminals; retirement must not tear them down,
-      // including when VS Code subsequently deactivates this superseded extension host.
-      if (!retired) {
-        actions.disposeTerminals()
-      }
     },
   }
 }
