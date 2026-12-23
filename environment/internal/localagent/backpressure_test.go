@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
@@ -14,27 +15,30 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
 
+// The fake clock only advances while the producer waits, so slow disks cannot look like a second wait.
 func TestOfflineBackpressureWaitsOnce(t *testing.T) {
-	s, err := NewService(t.Context(), nil, t.TempDir(), "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 1 })
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { s.StopAdmission(); s.Wait() }()
-	id := uuid.New()
-	r := &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: uuid.New()}, State: running, Epoch: "epoch", Requests: map[string]localjournal.Receipt{}, Expires: time.Now().Add(journalWindow)}
-	s.records[id] = r
-	raw := json.RawMessage(`{"type":"text","text":"` + strings.Repeat("x", bodyBudget/2) + `"}`)
-	start := time.Now()
-	for i := 0; i < 4; i++ {
-		s.observe(id, r, Event{Type: "text", StreamEpoch: "epoch", Raw: raw})
-	}
-	elapsed := time.Since(start)
-	if elapsed > bodyBackpressureGrace+time.Second {
-		t.Fatalf("offline producer waited repeatedly: %s", elapsed)
-	}
-	if r.Floor == 0 {
-		t.Fatal("offline history was not trimmed")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		s, err := NewService(t.Context(), nil, t.TempDir(), "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 1 })
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { s.StopAdmission(); s.Wait() }()
+		id := uuid.New()
+		r := &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: uuid.New()}, State: running, Epoch: "epoch", Requests: map[string]localjournal.Receipt{}, Expires: time.Now().Add(journalWindow)}
+		s.records[id] = r
+		raw := json.RawMessage(`{"type":"text","text":"` + strings.Repeat("x", bodyBudget/2) + `"}`)
+		start := time.Now()
+		for i := 0; i < 4; i++ {
+			s.observe(id, r, Event{Type: "text", StreamEpoch: "epoch", Raw: raw})
+		}
+		elapsed := time.Since(start)
+		if elapsed != bodyBackpressureGrace {
+			t.Fatalf("offline producer must wait exactly once, waited %s", elapsed)
+		}
+		if r.Floor == 0 {
+			t.Fatal("offline history was not trimmed")
+		}
+	})
 }
 
 // Every frame is fsynced, which takes milliseconds on some disks; three times the body budget
