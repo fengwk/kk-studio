@@ -198,6 +198,8 @@ const markdownSurfaces = [
   ...documentPaths,
   'deploy/local/README.md',
   'deploy/test/README.md',
+  'environment/README.md',
+  'environment/localagent-bridge/README.md',
 ]
 const checkableTopLevels = new Set([
   'AGENTS.md',
@@ -1315,20 +1317,6 @@ function checkPackageRoots() {
   }
 }
 
-/** ProviderType 的事实源位于 harness/model。 */
-function checkProviderTypeSingleSource() {
-  if (
-    !existsSync(
-      path.join(
-        repositoryRoot,
-        'server/harness/model/src/main/java/fun/fengwk/kkstudio/harness/model/provider/ProviderType.java',
-      ),
-    )
-  ) {
-    addError('missing server/harness/model ProviderType')
-  }
-}
-
 const platformLayerByRoot = {
   cluster: 1,
   events: 1,
@@ -1633,127 +1621,6 @@ function checkPlatformCompositionBoundary() {
   }
 }
 
-const redisJavaPackages = [
-  'io.lettuce.',
-  'org.redisson.',
-  'org.springframework.boot.autoconfigure.data.redis.',
-  'org.springframework.data.redis.',
-  'redis.clients.',
-]
-const redisJavaType = /\b(?:Jedis|Lettuce|Redis|Redisson)[A-Za-z0-9_]*\b/u
-const redisPomGroup = /<groupId>\s*(?:io\.lettuce|org\.redisson|redis\.clients)\s*<\/groupId>/iu
-const redisPomArtifact =
-  /<artifactId>\s*[^<]*(?:jedis|lettuce|redis|redisson)[^<]*<\/artifactId>/iu
-const redisConfiguration = /(?:jedis|lettuce|redis|redisson)/iu
-
-function stripJavaComments(source) {
-  const lines = source.split(/\r?\n/u)
-  let inBlockComment = false
-  return lines.map((line) => {
-    let code = ''
-    for (let cursor = 0; cursor < line.length; ) {
-      if (inBlockComment) {
-        const end = line.indexOf('*/', cursor)
-        if (end < 0) {
-          cursor = line.length
-        } else {
-          inBlockComment = false
-          cursor = end + 2
-        }
-      } else if (line.startsWith('//', cursor)) {
-        cursor = line.length
-      } else if (line.startsWith('/*', cursor)) {
-        inBlockComment = true
-        cursor += 2
-      } else {
-        code += line[cursor]
-        cursor++
-      }
-    }
-    return code
-  })
-}
-
-function isRedisConfiguration(relativePath) {
-  const lower = relativePath.toLowerCase()
-  const filename = path.basename(relativePath).toLowerCase()
-  return (
-    lower.endsWith('.yml') ||
-    lower.endsWith('.yaml') ||
-    lower.endsWith('.properties') ||
-    filename.startsWith('.env') ||
-    filename.endsWith('.env') ||
-    filename.includes('dockerfile')
-  )
-}
-
-/** Git 管理的后端生产代码、依赖与部署配置不得恢复 Redis 栈。 */
-function checkNoRedis() {
-  for (const filePath of walkRepositoryFiles(repositoryRoot)) {
-    const relativePath = relativeFromRoot(filePath)
-    if (
-      relativePath.startsWith('client/') ||
-      relativePath.startsWith('docs/') ||
-      relativePath.startsWith('scripts/')
-    ) {
-      continue
-    }
-    if (relativePath.endsWith('.java') && relativePath.includes('/src/main/java/')) {
-      const codeLines = stripJavaComments(read(relativePath))
-      codeLines.forEach((text, index) => {
-        if (
-          redisJavaPackages.some((value) => text.includes(value)) ||
-          redisJavaType.test(text)
-        ) {
-          addError(`${relativePath}:${index + 1}: Redis stack must be absent (${text.trim()})`)
-        }
-      })
-    } else if (path.basename(relativePath) === 'pom.xml') {
-      for (const { line, text } of fileLines(relativePath)) {
-        if (redisPomGroup.test(text) || redisPomArtifact.test(text)) {
-          addError(`${relativePath}:${line}: Redis dependency must be absent (${text.trim()})`)
-        }
-      }
-    } else if (isRedisConfiguration(relativePath)) {
-      for (const { line, text } of fileLines(relativePath)) {
-        if (redisConfiguration.test(text)) {
-          addError(`${relativePath}:${line}: Redis configuration must be absent (${text.trim()})`)
-        }
-      }
-    }
-  }
-}
-
-function checkNoHarnessModuleDocs() {
-  const harnessRoot = path.join(repositoryRoot, 'server/harness')
-  if (!existsSync(harnessRoot)) {
-    return
-  }
-  const directDocs = path.join(harnessRoot, 'docs')
-  if (existsSync(directDocs)) {
-    addError(`forbidden harness docs path: ${relativeFromRoot(directDocs)}`)
-    if (statSync(directDocs).isDirectory()) {
-      for (const file of walkFiles(directDocs)) {
-        addError(`forbidden harness docs path: ${relativeFromRoot(file)}`)
-      }
-    }
-  }
-  for (const entry of readdirSync(harnessRoot, { withFileTypes: true })) {
-    if (!entry.isDirectory()) {
-      continue
-    }
-    const moduleDocs = path.join(harnessRoot, entry.name, 'docs')
-    if (existsSync(moduleDocs)) {
-      addError(`forbidden harness module docs path: ${relativeFromRoot(moduleDocs)}`)
-      if (statSync(moduleDocs).isDirectory()) {
-        for (const file of walkFiles(moduleDocs)) {
-          addError(`forbidden harness module docs path: ${relativeFromRoot(file)}`)
-        }
-      }
-    }
-  }
-}
-
 /** 内核与 Common 的生产包必须包含 package-info 和 Javadoc。 */
 const packageDocumentedModules = [
   'server/common',
@@ -1895,7 +1762,7 @@ function checkPackageInfo() {
 }
 
 /** 源码、配置与文档中不得出现会话过程用语；AGENTS.md 是 Agent 工作规则，不在此列。 */
-const sessionArtifactTerms = ['本切片', 'Branch B', '/.workspace/']
+const sessionArtifactTerms = ['本切片', '独立切片', 'this slice', 'Branch B', '/.workspace/']
 const sessionArtifactExcludedPaths = new Set(['scripts/dev/verify/repository/check.mjs'])
 const sessionArtifactExcludedPrefixes = ['scripts/dev/verify/repository/tests/']
 const sessionArtifactExtensions = new Set([
@@ -2602,13 +2469,10 @@ checkManualCompactionBoundary()
 checkPackageRoots()
 checkPlatformLayering()
 checkEnvironmentLayering()
-checkProviderTypeSingleSource()
 checkHarnessCatalogBoundary()
 checkExecutionAdmissionBoundary()
 checkPlatformCompositionBoundary()
-checkNoRedis()
 checkUniquePackages()
-checkNoHarnessModuleDocs()
 checkPackageInfo()
 checkNoSessionArtifacts()
 

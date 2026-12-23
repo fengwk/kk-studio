@@ -45,7 +45,6 @@ env:
   POSTGRES_VERSION: '17'
 
 jobs:
-  # 首批 20 个作业：预检、10 个 Java 分片、发行包验证、前端覆盖率和 7 个 Daemon 作业。
   # dev 也执行版本、文档、敏感数据与能力 Schema 检查。
   preflight:
     name: version and repository preflight
@@ -529,7 +528,7 @@ jobs:
           overwrite: true
 
   # Daemon 发行归档在 main 门禁中构建并逐平台烟测；tag 发布只核对并原样发布同一提交的这份 artifact，
-  # 不再重新构建。依赖 preflight 的版本与敏感数据检查，也使单次 run 开始时同时运行的 job 不超过 20 个。
+  # 不再重新构建。依赖 preflight 的版本与敏感数据检查。
   daemon_release_stage:
     name: stage daemon release
     needs: preflight

@@ -12,8 +12,8 @@
  *   reports/e2e/latest/report.md
  *
  * npm：
- *   npm --prefix frontend run e2e
- *   npm --prefix frontend run e2e:matrix
+ *   npm --prefix client/web run e2e
+ *   npm --prefix client/web run e2e:matrix
  */
 
 import { execFileSync } from 'node:child_process'

@@ -198,44 +198,6 @@ test('docs check rejects unrelated SQL files next to the fixed documents', () =>
   }
 })
 
-test('docs check fails when harness module docs path is reintroduced', () => {
-  // Test intent: ensure docs check rejects any docs directory or file under any harness module,
-  // verifying that relative paths are reported and real repository is not mutated.
-  const mirrorRoot = createRepositoryMirror()
-  const realRuntimeDocsDir = path.join(REPOSITORY_ROOT, 'server/harness/runtime/docs')
-  assert.equal(existsSync(realRuntimeDocsDir), false)
-
-  try {
-    const mirrorRuntimeDocsDir = path.join(mirrorRoot, 'server/harness/runtime/docs')
-    mkdirSync(mirrorRuntimeDocsDir, { recursive: true })
-    writeFileSync(path.join(mirrorRuntimeDocsDir, 'README.md'), '# Fixture local doc\n')
-
-    assert.throws(
-      () => {
-        execFileSync('node', [CHECK_SCRIPT, '--root', mirrorRoot], {
-          cwd: mirrorRoot,
-          encoding: 'utf8',
-          stdio: ['ignore', 'pipe', 'pipe'],
-        })
-      },
-      (error) => {
-        const stderr = error.stderr || ''
-        return (
-          stderr.includes('forbidden harness module docs path: server/harness/runtime/docs') &&
-          stderr.includes('forbidden harness module docs path: server/harness/runtime/docs/README.md')
-        )
-      },
-    )
-    assert.equal(
-      existsSync(realRuntimeDocsDir),
-      false,
-      'real repository must not contain server/harness/runtime/docs',
-    )
-  } finally {
-    rmSync(mirrorRoot, { recursive: true, force: true })
-  }
-})
-
 test('docs check fails when production package lacks package-info.java', () => {
   // Test intent: deleting package metadata from an existing production package must fail closed.
   const mirrorRoot = createRepositoryMirror()

@@ -20,6 +20,7 @@ environment/.kk-cli-stage.*/
 
 # Local reports and artifacts (never required for build)
 reports/
+client/web/.reports/
 **/test-results/
 **/playwright-report/
 

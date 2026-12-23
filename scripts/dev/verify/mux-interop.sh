@@ -2,7 +2,7 @@
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
-export JAVA_HOME=${JAVA_HOME:-/usr/local/opt/jdk21}
+: "${JAVA_HOME:?JDK 21 is required}"
 
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT

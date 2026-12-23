@@ -66,6 +66,7 @@ block-beta
     B4["toolcli"]:::ok
     B5["textcodec"]:::ok
     B6["uuid"]:::ok
+    B7["skillset"]:::ok
   end
 
   L4 --> l3

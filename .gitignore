@@ -20,6 +20,7 @@ test-results/
 # Local runtime, reports, and workspaces
 /runtime/
 reports/
+environment/.kk-cli-stage.*/
 .workspace/
 .kkstudio/
 

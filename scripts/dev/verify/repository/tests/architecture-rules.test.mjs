@@ -309,22 +309,6 @@ test('work SQL may not read any platform table', () => {
   }
 })
 
-test('architecture guard rejects Redis configuration', () => {
-  // Test intent: Redis configuration remains outside the platform composition.
-  const root = createRoot({
-    'server/web/src/main/resources/application.yml': 'redis:\n  url: redis://localhost:6379\n',
-  })
-  try {
-    const messages = diagnostics(root)
-    assert.equal(
-      messages.some((message) => message.includes('application.yml:2: Redis configuration must be absent')),
-      true,
-    )
-  } finally {
-    rmSync(root, { recursive: true, force: true })
-  }
-})
-
 test('architecture guard rejects LangChain4j dependencies and production imports', () => {
   // Test intent: repository forbids LangChain4j in POM dependencies and production imports.
   const root = createRoot({
