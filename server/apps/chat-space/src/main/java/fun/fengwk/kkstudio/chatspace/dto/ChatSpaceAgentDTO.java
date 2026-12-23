@@ -14,5 +14,4 @@ public record ChatSpaceAgentDTO(
     @Nullable String runtime,
     @Nullable UUID environmentId,
     @Nullable String environmentName,
-    @Nullable Boolean environmentReady,
-    @Nullable String lastModel) {}
+    @Nullable Boolean environmentReady) {}

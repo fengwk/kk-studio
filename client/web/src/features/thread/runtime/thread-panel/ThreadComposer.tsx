@@ -114,7 +114,6 @@ export function ThreadComposer({
     editorApiRef.current?.removeAttachmentPills([err.localId])
   }, [showToast, t])
 
-  const modelName = settings?.modelSelection?.modelName
   const {
     uploads,
     addFiles,
@@ -123,10 +122,9 @@ export function ThreadComposer({
     markDetached,
     updateImageTier,
     loadImageInputSettings,
-  } = useAttachmentUploads({ storageService, hashFile, onError: handleUploadError, scope, parts, modelName, tempUpload })
+  } = useAttachmentUploads({ storageService, hashFile, onError: handleUploadError, scope, parts, tempUpload })
   const imageCount = settings?.showImageTiers === false ? 0 : countKnownImages(parts, uploads)
-  const [imageBudget, setImageBudget] = useState<{ modelName?: string; limit: number }>()
-  const imageLimit = imageBudget?.modelName === modelName ? imageBudget?.limit : undefined
+  const [imageLimit, setImageLimit] = useState<number>()
 
   useEffect(() => {
     if (!active || imageCount === 0) {
@@ -135,16 +133,16 @@ export function ThreadComposer({
     let current = true
     void loadImageInputSettings().then(({ maxImagesPerRequest }) => {
       if (current) {
-        setImageBudget({ modelName, limit: maxImagesPerRequest })
+        setImageLimit(maxImagesPerRequest)
       }
     }, () => {
       // 无法读取预算时不报估计值；发送后的结果仍由服务端决定。
       if (current) {
-        setImageBudget(undefined)
+        setImageLimit(undefined)
       }
     })
     return () => { current = false }
-  }, [active, imageCount, loadImageInputSettings, modelName])
+  }, [active, imageCount, loadImageInputSettings])
 
   const { handleTierChange } = useAttachmentImageTiers({
     parts,

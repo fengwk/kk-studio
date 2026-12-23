@@ -18,9 +18,6 @@ public class AgentDTO {
   private @Nullable String environmentName;
   private @Nullable Boolean environmentReady;
 
-  /** 暂恒为 null；由本地投影的 AssistantMessageMetadata.nativeStep.model 填充。 */
-  private @Nullable String lastModel;
-
   private @Nullable String systemPrompt;
   private @Nullable UUID defaultModelId;
   private @Nullable String variant;

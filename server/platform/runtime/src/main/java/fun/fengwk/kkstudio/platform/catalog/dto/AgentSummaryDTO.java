@@ -12,5 +12,4 @@ public record AgentSummaryDTO(
     String id,
     @Nullable String environmentId,
     @Nullable String environmentName,
-    @Nullable Boolean environmentReady,
-    @Nullable String lastModel) {}
+    @Nullable Boolean environmentReady) {}

@@ -65,7 +65,6 @@ export function AgentResourceCard({
     ])
   }
   if (agent.runtime) rows.push([t('ai.catalog.form.agentRuntime'), agent.runtime])
-  if (agent.driver === 'local' && agent.lastModel) rows.push([t('ai.catalog.card.lastModel'), agent.lastModel])
   if (agent.tools.length) rows.push({ label: t('ai.catalog.form.agentTools'), tags: agent.tools, limit: 2 })
   if (agent.skills.length) rows.push({ label: t('ai.catalog.form.agentSkills'), tags: agent.skills, limit: 2 })
   if (agent.subagentIds.length) rows.push({ label: t('ai.catalog.form.agentSubagents'), tags: agent.subagentIds.map(id => agentNames?.get(id) ?? id), limit: 2 })

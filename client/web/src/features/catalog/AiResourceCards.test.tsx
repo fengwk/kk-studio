@@ -104,18 +104,13 @@ describe('AI resource cards', () => {
     await user.click(screen.getByRole('button', { name: 'Close sharing' }))
     expect(screen.queryByRole('button', { name: 'Close sharing' })).not.toBeInTheDocument()
   })
-  it('shows runtime default and only reports a last model when present for local agents', () => {
+  it('shows the configured runtime model or the runtime default for local agents', () => {
     const props = { onEdit: vi.fn(), onDelete: vi.fn(), deletePending: false }
-    const { rerender } = render(<AgentResourceCard {...props} agent={agent({ driver: 'local', model: null, lastModel: null })} />)
+    const { rerender } = render(<AgentResourceCard {...props} agent={agent({ driver: 'local', model: null })} />)
     expect(screen.getByText('运行时默认')).toBeInTheDocument()
-    expect(screen.queryByText('最近模型')).not.toBeInTheDocument()
-    rerender(<AgentResourceCard {...props} agent={agent({ driver: 'local', model: null, lastModel: 'observed-model' })} />)
-    expect(screen.getByText('运行时默认')).toBeInTheDocument()
-    expect(screen.getByText('observed-model')).toBeInTheDocument()
-    rerender(<AgentResourceCard {...props} agent={agent({ driver: 'local', model: 'configured-model', lastModel: null })} />)
+    rerender(<AgentResourceCard {...props} agent={agent({ driver: 'local', model: 'configured-model' })} />)
     expect(screen.getByText('configured-model')).toBeInTheDocument()
     expect(screen.queryByText('运行时默认')).not.toBeInTheDocument()
-    expect(screen.queryByText('最近模型')).not.toBeInTheDocument()
   })
   it('shows the flat driver and reports an unconfigured default Model', () => {
     render(<AgentResourceCard agent={agent({ driver: 'future', defaultModelId: null })}

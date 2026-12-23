@@ -47,8 +47,7 @@ public class CatalogSummaryController {
                     agent.getId().toString(),
                     agent.getEnvironmentId() == null ? null : agent.getEnvironmentId().toString(),
                     agent.getEnvironmentName(),
-                    agent.getEnvironmentReady(),
-                    agent.getLastModel()))
+                    agent.getEnvironmentReady()))
         .toList();
   }
 

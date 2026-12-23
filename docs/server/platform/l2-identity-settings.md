@@ -22,7 +22,7 @@ KK Studio 在 PostgreSQL 中维护内置账号（`studio_user`）与登录会话
 
 ## 全局系统设置与出站安全策略（`settings`）
 
-全局设置持久化在单行 `system_setting` 表中，通过 `/api/platform/settings` 提供读取、前端编辑 Schema（`GET /schema`）、图片输入有效预算（`GET /image-input`）及基于 `expectedVersion` 的全量乐观锁更新（仅 `ADMIN` 可写）：
+全局设置持久化在单行 `system_setting` 表中，通过 `/api/platform/settings` 提供读取、前端编辑 Schema（`GET /schema`）、单条消息的图片数量上限（`GET /image-input`）及基于 `expectedVersion` 的全量乐观锁更新（仅 `ADMIN` 可写）：
 
 | 分组 | 核心配置项 |
 | --- | --- |

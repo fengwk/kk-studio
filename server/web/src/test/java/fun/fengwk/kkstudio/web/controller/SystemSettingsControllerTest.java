@@ -84,21 +84,16 @@ public class SystemSettingsControllerTest extends WebPostgresTestSupport {
             put("/api/platform/settings").contentType(MediaType.APPLICATION_JSON).content(body))
         .andExpect(status().isOk());
 
-    for (String uri :
-        List.of(
-            "/api/platform/settings/image-input",
-            "/api/platform/settings/image-input?modelName=unknown-model")) {
-      JsonNode imageInput =
-          objectMapper.readTree(
-              mockMvc
-                  .perform(get(uri))
-                  .andExpect(status().isOk())
-                  .andReturn()
-                  .getResponse()
-                  .getContentAsString());
-      assertEquals(1, imageInput.size());
-      assertEquals(8, imageInput.path("maxImagesPerRequest").asInt());
-    }
+    JsonNode imageInput =
+        objectMapper.readTree(
+            mockMvc
+                .perform(get("/api/platform/settings/image-input"))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString());
+    assertEquals(1, imageInput.size());
+    assertEquals(8, imageInput.path("maxImagesPerRequest").asInt());
   }
 
   @Test

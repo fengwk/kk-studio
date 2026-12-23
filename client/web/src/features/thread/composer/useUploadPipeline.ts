@@ -21,11 +21,10 @@ export interface UploadPipelineOptions {
   service?: StorageService
   hashFile: HashFile
   keepRetryableFailures: boolean
-  modelName?: string
 }
 
-function fetchImageInputSettings(modelName: string | undefined) {
-  return request('GET /api/platform/settings/image-input', { query: { modelName } })
+function fetchImageInputSettings() {
+  return request('GET /api/platform/settings/image-input', {})
 }
 
 interface CompleteReservationOptions {
@@ -132,7 +131,7 @@ async function completeReservation({
  * 每个异步步骤之后都重新核对“这条上传是否仍然有效”；失效就不再写回状态。
  * complete 的结果是否未知决定句柄能否丢弃：未知时保留同一 uploadId 供幂等重试。
  */
-export function useUploadPipeline({ registry, service, hashFile, keepRetryableFailures, modelName }: UploadPipelineOptions) {
+export function useUploadPipeline({ registry, service, hashFile, keepRetryableFailures }: UploadPipelineOptions) {
   const {
     uploadsRef,
     previewUrlsRef,
@@ -147,17 +146,13 @@ export function useUploadPipeline({ registry, service, hashFile, keepRetryableFa
     dropUpload,
   } = registry
   // 同批上传与预算提示共用请求；下一批新图片仍读取当前系统设置。
-  const pendingImageSettings = useRef(new Map<string | undefined, ReturnType<typeof fetchImageInputSettings>>())
+  const pendingImageSettings = useRef<ReturnType<typeof fetchImageInputSettings> | null>(null)
   const loadImageInputSettings = useCallback(() => {
-    const requests = pendingImageSettings.current
-    const pending = requests.get(modelName)
-    if (pending) {
-      return pending
-    }
-    const request = fetchImageInputSettings(modelName).finally(() => requests.delete(modelName))
-    requests.set(modelName, request)
-    return request
-  }, [modelName])
+    pendingImageSettings.current ??= fetchImageInputSettings().finally(() => {
+      pendingImageSettings.current = null
+    })
+    return pendingImageSettings.current
+  }, [])
 
   const runPipeline = useCallback(
     async (record: AttachmentUpload, file: File) => {

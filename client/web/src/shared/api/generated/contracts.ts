@@ -34,7 +34,6 @@ export interface AgentDTO {
   environmentId?: string | null
   environmentName?: string | null
   environmentReady?: boolean | null
-  lastModel?: string | null
   systemPrompt?: string | null
   defaultModelId?: string | null
   variant?: string | null
@@ -63,7 +62,6 @@ export interface AgentSummaryDTO {
   environmentId?: string | null
   environmentName?: string | null
   environmentReady?: boolean | null
-  lastModel?: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO */
@@ -555,7 +553,6 @@ export interface ChatSpaceAgentDTO {
   environmentId?: string | null
   environmentName?: string | null
   environmentReady?: boolean | null
-  lastModel?: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceArchiveDTO */
@@ -3486,7 +3483,6 @@ export interface ApiRoutes {
     response: SystemSettingsDTO
   }
   'GET /api/platform/settings/image-input': {
-    query: { modelName?: string }
     response: ImageInputSettingsDTO
   }
   'GET /api/platform/settings/schema': {

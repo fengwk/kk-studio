@@ -5,10 +5,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import fun.fengwk.kkstudio.platform.settings.ImageCountLimit;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSchemaProvider;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
@@ -33,11 +31,9 @@ public class SystemSettingsController {
   }
 
   @GetMapping("/image-input")
-  public ImageInputSettingsDTO imageInput(@RequestParam(required = false) String modelName) {
-    var storageMedia = systemSettingsSnapshot.get().storageMedia();
-    int maxImagesPerRequest =
-        ImageCountLimit.effectiveLimit(storageMedia.maxImagesPerRequest(), null);
-    return new ImageInputSettingsDTO(maxImagesPerRequest);
+  public ImageInputSettingsDTO imageInput() {
+    return new ImageInputSettingsDTO(
+        systemSettingsSnapshot.get().storageMedia().maxImagesPerRequest());
   }
 
   @GetMapping("/schema")

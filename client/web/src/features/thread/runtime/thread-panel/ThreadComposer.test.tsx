@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEffect, useState } from 'react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 vi.mock('@/shared/lib/image-metadata', () => ({
   readOriginalImageMetadata: vi.fn(async () => ({
@@ -11,14 +11,14 @@ vi.mock('@/shared/lib/image-metadata', () => ({
     storedHeight: 480,
   })),
 }))
+const imageInput = vi.hoisted(() => ({ maxImagesPerRequest: 20 }))
 vi.mock('@/shared/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/shared/api/client')>()
   return {
     ...actual,
-    request: vi.fn((route: string, options?: { query?: { modelName?: string } }) => {
+    request: vi.fn((route: string) => {
       if (route === 'GET /api/platform/settings/image-input') {
-        const maxImagesPerRequest = options?.query?.modelName === 'limited-test' ? 1 : 20
-        return Promise.resolve({ maxImagesPerRequest })
+        return Promise.resolve({ ...imageInput })
       }
       return actual.request(route as never, {} as never)
     }),
@@ -2720,14 +2720,15 @@ describe('ThreadComposer attachment pills', () => {
     expect(document.querySelector('.composer-pill')?.getAttribute('data-upload-id')).toBe(localUploadId)
   })
 
-  it('warns at the effective image limit without trimming the draft or the submitted parts', async () => {
+  it('warns at the configured image limit without trimming the draft or the submitted parts', async () => {
     // 已冻结图片和新上传计入同一预算；PDF 不占图片名额，省略由服务端裁决。
+    imageInput.maxImagesPerRequest = 1
+    onTestFinished(() => { imageInput.maxImagesPerRequest = 20 })
     const { service } = fakeStorage()
     const onSubmit = vi.fn()
-    const settings = { ...MODEL_SETTINGS, modelSelection: { modelName: 'limited-test' } }
     const initialParts = [createResourcePart('00000000-0000-0000-0000-000000000001', 'existing', undefined, 'ORIGINAL')]
     const props = { service, onSubmit, initialParts }
-    const { rerender } = render(<Harness {...props} settings={settings} />)
+    render(<Harness {...props} settings={MODEL_SETTINGS} />)
     const editor = editorOf()
     const warning = '这条消息最多可包含 1 张图片。发送时将省略超出的图片。'
     const paste = (file: File) => fireEvent.paste(editor, {
@@ -2747,9 +2748,6 @@ describe('ThreadComposer attachment pills', () => {
       expect.objectContaining({ type: 'attachment', filename: 'new.png' }),
       expect.objectContaining({ type: 'attachment', filename: 'doc.pdf' }),
     ]))
-
-    rerender(<Harness {...props} settings={{ ...settings, modelSelection: { modelName: 'unknown-test' } }} />)
-    expect(screen.queryByText(warning)).not.toBeInTheDocument()
   })
 
   it('offers server image tiers and keeps an explicit choice in payload and draft', async () => {

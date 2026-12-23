@@ -42,7 +42,6 @@ export function useAttachmentUploads(options?: {
   onError?: (error: AttachmentUploadError) => void
   scope?: string
   parts?: ComposerPart[]
-  modelName?: string
   tempUpload?: TempAttachmentUpload | null
 }) {
   const { t } = useI18n()
@@ -58,7 +57,7 @@ export function useAttachmentUploads(options?: {
   })
   const reportDraft = useContext(AttachmentDraftContext)
   const { runPipeline, retryComplete, loadImageInputSettings } = useUploadPipeline({
-    registry, service, hashFile, keepRetryableFailures: reportDraft != null, modelName: options?.modelName,
+    registry, service, hashFile, keepRetryableFailures: reportDraft != null,
   })
   const {
     uploads,
