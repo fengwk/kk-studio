@@ -17,7 +17,7 @@ interface EnvironmentIdentity {
 }
 
 export function groupAgents<T extends AgentIdentity>(
-  agents: T[], environments: EnvironmentIdentity[], searching = false,
+  agents: T[], environments: EnvironmentIdentity[],
 ) {
   const sorted = [...agents].sort((a, b) => naturalNameCompare(a.name, b.name))
   const known = new Map(environments.map(e => [e.id, e]))
@@ -41,7 +41,7 @@ export function groupAgents<T extends AgentIdentity>(
       agents: sorted.filter(a => a.driver === 'local' && !known.has(a.environmentId ?? '')),
     },
   ]
-  return groups.filter(g => g.agents.length > 0 || (!searching && (g.id === 'builtin' || g.ready === true)))
+  return groups.filter(g => g.agents.length > 0)
 }
 
 export function agentSelectOptions<T extends AgentIdentity>(
@@ -49,7 +49,7 @@ export function agentSelectOptions<T extends AgentIdentity>(
   environments: EnvironmentIdentity[],
   labels: { builtin: string; unavailable: string; ownership: (agent: T) => string },
 ): SelectOption[] {
-  return groupAgents(agents, environments, true).flatMap(group => group.agents.map(agent => {
+  return groupAgents(agents, environments).flatMap(group => group.agents.map(agent => {
     const duplicate = group.agents.filter(other => other.name === agent.name).length > 1
     return {
       value: agent.id,

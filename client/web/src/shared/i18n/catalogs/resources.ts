@@ -8,6 +8,8 @@ export const resourcesCatalog = {
   'ai.catalog.permission.native': { 'en-US': 'Uses local settings', 'zh-CN': '沿用本机设置' },
   'ai.catalog.subagent.self': { 'en-US': 'Cannot select this Agent itself', 'zh-CN': '不能选择自己' },
   'ai.catalog.subagent.duplicate': { 'en-US': 'An Agent with this name is already selected', 'zh-CN': '已选择同名 Agent' },
+  'ai.catalog.emptyAgent': { 'en-US': 'Create your first Agent', 'zh-CN': '新建第一个 Agent' },
+  'ai.catalog.emptyAgentHint': { 'en-US': 'Use a built-in Agent with your models, or a local Agent running in an environment.', 'zh-CN': '使用已配置模型的内置 Agent，或在环境中运行的本地 Agent。' },
   'ai.catalog.emptyProvider': { 'en-US': 'Connect your first provider', 'zh-CN': '连接第一个提供商' },
   'ai.catalog.emptyProviderHint': { 'en-US': 'Add the API endpoint and credentials your models will use.', 'zh-CN': '配置模型服务的 API 地址和凭据，供模型调用使用。' },
   'ai.catalog.emptyModel': { 'en-US': 'Add your first model', 'zh-CN': '添加第一个模型' },

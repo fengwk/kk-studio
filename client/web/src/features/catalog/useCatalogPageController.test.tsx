@@ -112,6 +112,18 @@ describe('useCatalogPageController', () => {
     expect(await screen.findByRole('dialog', { name: '创建 ' + title })).toBeVisible()
   })
 
+  it('offers a single create entry with grouped agents and with none', async () => {
+    const page = render(<CatalogPage scope="agents" />, { wrapper: queryWrapper(new QueryClient(queryClientOptions)) })
+    expect(await screen.findByRole('heading', { name: agent().name })).toBeVisible()
+    expect(screen.getAllByRole('button', { name: '新建 Agent' })).toHaveLength(1)
+    page.unmount()
+
+    vi.mocked(agentService.listAgents).mockResolvedValueOnce([])
+    render(<CatalogPage scope="agents" />, { wrapper: queryWrapper(new QueryClient(queryClientOptions)) })
+    expect(await screen.findByRole('heading', { name: '新建第一个 Agent' })).toBeVisible()
+    expect(screen.getAllByRole('button', { name: '新建 Agent' })).toHaveLength(1)
+  })
+
   it('distinguishes an unread catalog from a cached empty list during a temporary outage', async () => {
     const client = new QueryClient(queryClientOptions)
     const read = vi.mocked(agentService.listAgents)

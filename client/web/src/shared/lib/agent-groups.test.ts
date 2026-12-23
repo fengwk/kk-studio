@@ -6,14 +6,13 @@ const agent = (id: string, environmentId?: string) => ({ id, name: id, driver: e
 
 describe('groupAgents', () => {
   it('orders built-in, online, offline and unavailable groups and sorts names', () => {
-    const groups = groupAgents([agent('z'), agent('a'), agent('local', 'offline'), agent('lost', 'deleted')], [environment('offline', false), environment('z', true), environment('a', true), environment('empty', false)])
+    const groups = groupAgents([agent('z'), agent('a'), agent('one', 'z'), agent('two', 'a'), agent('local', 'offline'), agent('lost', 'deleted')], [environment('offline', false), environment('z', true), environment('a', true), environment('empty', false)])
     expect(groups.map(g => g.id)).toEqual(['builtin', 'a', 'z', 'offline', 'unavailable'])
     expect(groups[0].agents.map(a => a.name)).toEqual(['a', 'z'])
     expect(groups.at(-1)?.agents.map(a => a.id)).toEqual(['lost'])
   })
-  it('hides every empty group during search', () => {
-    expect(groupAgents([], [environment('online', true)], true)).toEqual([])
-    expect(groupAgents([], []) .map(g => g.id)).toEqual(['builtin'])
+  it('omits groups without agents', () => {
+    expect(groupAgents([agent('local', 'a')], [environment('a', true), environment('b', true)]).map(g => g.id)).toEqual(['a'])
   })
 })
 

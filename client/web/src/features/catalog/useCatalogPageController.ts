@@ -86,7 +86,6 @@ export function useCatalogPageController(scope: CatalogPageScope) {
     mutationError,
     agentPanelProps: {
       agents,
-      searching: Boolean(deferredSearch),
       agentNames: new Map(resources.agents.map(agent => [agent.id, formatAgentLabel(agent.name, agent.environmentName)])),
       models: resources.models,
       environments: resources.environments,

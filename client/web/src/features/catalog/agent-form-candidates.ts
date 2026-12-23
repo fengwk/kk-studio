@@ -41,7 +41,7 @@ export function agentCapabilityCandidates(input: {
   const selectedTools = draft.tools.filter((id) => visibleToolValues.has(id.trim()))
 
   const selected = agents.filter(agent => draft.subagentIds.includes(agent.id))
-  const subagentCatalog = groupAgents(agents, [], true).flatMap(group =>
+  const subagentCatalog = groupAgents(agents, []).flatMap(group =>
     buildSubagentCandidates(group.agents).map(candidate => {
       const agent = agents.find(agent => agent.id === candidate.value)!
       const issue = subagentSelectionIssue(agent, selected, input.parentId)

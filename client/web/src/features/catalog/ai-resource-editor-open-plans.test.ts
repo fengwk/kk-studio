@@ -105,16 +105,11 @@ describe('ai-resource-editor-open-plans', () => {
     expect(plan.modal).toMatchObject({ mode: 'edit', resourceKind: 'MODEL', name: 'MiniMax', expectedVersion: '1' })
   })
 
-  it('prefills the driver and environment when creating inside a group', () => {
-    expect(createAgentEditorPlan('archlinux').agentDraft).toMatchObject({ driver: 'local', environmentId: 'archlinux' })
-    expect(createAgentEditorPlan().agentDraft).toMatchObject({ driver: 'builtin', environmentId: '' })
-  })
-
-  it('leaves the new agent plan unbound to a model', () => {
+  it('starts a new agent as built-in without a model', () => {
     const plan = createAgentEditorPlan()
     expect(plan.kind).toBe('agent')
     if (plan.kind !== 'agent') return
-    expect(plan.agentDraft.defaultModelId).toBe('')
+    expect(plan.agentDraft).toMatchObject({ driver: 'builtin', environmentId: '', defaultModelId: '' })
   })
 
   it('builds edit plan when the agent exists', () => {

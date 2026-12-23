@@ -40,7 +40,7 @@ export function useResourceEditorNavigation() {
     createModel: () => open(createModelEditorPlan()),
     editModel: (models: ModelDTO[], modelName: string) =>
       open(editModelEditorPlan(models, modelName)),
-    createAgent: (environmentId?: string) => open(createAgentEditorPlan(environmentId)),
+    createAgent: () => open(createAgentEditorPlan()),
     editAgent: (agents: AgentDTO[], agentName: string) =>
       open(editAgentEditorPlan(agents, agentName)),
   }

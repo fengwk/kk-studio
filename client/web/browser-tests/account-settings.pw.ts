@@ -176,7 +176,7 @@ for (const width of [1440, 390]) {
     await dialog.getByRole('button', { name: '取消' }).click()
 
     await category('Agent')
-    await page.getByLabel('内置', { exact: true }).getByRole('button', { name: '新建 Agent', exact: true }).click()
+    await page.getByRole('button', { name: '新建 Agent', exact: true }).click()
     await dialog.getByRole('textbox', { name: '名称', exact: true }).fill('Local Assistant')
     await dialog.getByRole('button', { name: '驱动', exact: true }).click()
     await page.getByRole('option', { name: '本地运行时' }).click()
