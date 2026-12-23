@@ -133,10 +133,6 @@ final class ProviderInlineMediaReader {
       this.maxChars = maxChars;
     }
 
-    private long remaining() {
-      return maxChars - usedChars;
-    }
-
     private void reserve(long chars) {
       if (chars > maxChars - usedChars) {
         throw new IllegalArgumentException(
