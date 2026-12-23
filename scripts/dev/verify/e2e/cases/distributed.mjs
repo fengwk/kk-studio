@@ -829,11 +829,10 @@ async function cleanupDistributedHarness(ctx, { agent, model, provider }) {
   if (agent?.name) {
     for (const node of ['a', 'b']) {
       try {
-        const path = `/api/platform/agents/${encodeURIComponent(agent.name)}`
         const { json: listed } = await ctx.callNode(node, 'GET', '/api/platform/agents')
         const current = listed.find((item) => item.name === agent.name)
         if (!current) break
-        await ctx.callNode(node, 'DELETE', `${path}?expectedVersion=${encodeURIComponent(current.version)}`)
+        await ctx.callNode(node, 'DELETE', `/api/platform/agents/${current.id}?expectedVersion=${encodeURIComponent(current.version)}`)
         break
       } catch {
         // Retry on the other node; both nodes share the same database.

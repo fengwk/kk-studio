@@ -121,11 +121,11 @@ export async function resolveCatalogTarget(apiCtx) {
 
 export async function deleteCatalogResource(apiCtx, requestPath) {
   if (requestPath.startsWith('/api/platform/agents/')) {
-    const name = decodeURIComponent(requestPath.slice('/api/platform/agents/'.length).split('?')[0])
+    const id = requestPath.slice('/api/platform/agents/'.length).split('?')[0]
     const listed = await apiCtx.call('GET', '/api/platform/agents')
-    const agent = (Array.isArray(listed.json) ? listed.json : []).find((item) => item.name === name)
+    const agent = (Array.isArray(listed.json) ? listed.json : []).find((item) => item.id === id)
     if (agent) {
-      requestPath = `/api/platform/agents/${encodeURIComponent(name)}?expectedVersion=${encodeURIComponent(agent.version)}`
+      requestPath = `/api/platform/agents/${id}?expectedVersion=${encodeURIComponent(agent.version)}`
     }
   } else if (requestPath.startsWith('/api/platform/environments/')) {
     const id = decodeURIComponent(requestPath.slice('/api/platform/environments/'.length).split('?')[0])
@@ -184,11 +184,11 @@ export async function cleanupChatSpaceFixtureState(state) {
   }
   const agents = [...(state.agents ?? []), ...(state.parentAgent ? [state.parentAgent] : []), ...(state.childAgent ? [state.childAgent] : []), ...(state.agent ? [state.agent] : [])]
   for (const agent of agents) {
-    if (!agent?.name) continue
+    if (!agent?.id) continue
     await cleanupStep(errors, `agent ${agent.name}`, async () => {
       await deleteCatalogResource(
         state.apiCtx,
-        `/api/platform/agents/${encodeURIComponent(agent.name)}`
+        `/api/platform/agents/${agent.id}`
           + `?expectedVersion=${encodeURIComponent(agent.version)}`,
       )
     })

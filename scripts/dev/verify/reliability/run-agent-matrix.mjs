@@ -238,38 +238,39 @@ async function validatePreflight(ctx, daemonEnv) {
 async function createTemporaryAgent(ctx, model, systemPrompt, runId) {
   const suffix = runId.replace(/[^a-z0-9]/g, '').slice(-12)
   const name = `reliability-${model.key}-${suffix}`
+  const { json: models } = await ctx.call('GET', '/api/platform/models')
+  const catalogModel = models.find((candidate) => candidate.name === model.modelName)
+  assert(catalogModel, `Model ${model.modelName} is not in the Catalog`)
   const body = {
     name,
     description: 'Temporary Docker reliability matrix agent.',
     systemPrompt,
-    execution: { driver: 'builtin', settings: { modelName: model.modelName, variant: VARIANT } },
-    config: {
-      tools: [...TOOL_NAMES],
-      skills: [],
-      subagents: [],
-    },
+    driver: 'builtin',
+    defaultModelId: catalogModel.id,
+    variant: VARIANT,
+    tools: [...TOOL_NAMES],
+    skills: [],
+    subagentIds: [],
+    launchArgs: [],
   }
   const { status, json } = await ctx.call('POST', '/api/platform/agents', body)
   assert(status === 201, `create Agent status ${status}`)
   const agent = json
   assert(agent?.name === name, `created Agent identity mismatch: ${JSON.stringify(agent)}`)
   assert(agent.systemPrompt === systemPrompt, 'created Agent systemPrompt mismatch')
-  assert(
-    agent.execution?.driver === 'builtin' && agent.execution.settings?.modelName === model.modelName
-      && agent.execution.settings?.variant === VARIANT,
-    'created Agent model mismatch',
-  )
-  assert(
-    JSON.stringify(agent.config) === JSON.stringify(body.config),
-    `created Agent config mismatch: ${JSON.stringify(agent.config)}`,
-  )
+  for (const field of ['driver', 'defaultModelId', 'variant', 'tools', 'skills', 'subagentIds', 'launchArgs']) {
+    assert(
+      JSON.stringify(agent[field]) === JSON.stringify(body[field]),
+      `created Agent ${field} mismatch: ${JSON.stringify(agent[field])}`,
+    )
+  }
   return agent
 }
 
 async function deleteAgent(ctx, agent) {
   await ctx.call(
     'DELETE',
-    `/api/platform/agents/${encodeURIComponent(agent.name)}?expectedVersion=${encodeURIComponent(agent.version)}`,
+    `/api/platform/agents/${agent.id}?expectedVersion=${encodeURIComponent(agent.version)}`,
   )
 }
 

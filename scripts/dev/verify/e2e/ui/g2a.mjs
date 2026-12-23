@@ -386,7 +386,7 @@ export async function runG2a({
       if (!value?.name || value.version == null) continue
       try {
         await deleteCatalogResource(apiCtx,
-          `/api/platform/${kind}/${encodeURIComponent(value.name)}?expectedVersion=${encodeURIComponent(value.version)}`)
+          `/api/platform/${kind}/${kind === 'agents' ? value.id : encodeURIComponent(value.name)}?expectedVersion=${encodeURIComponent(value.version)}`)
       } catch (error) {
         cleanupErrors.push(`delete ${kind} ${value.name}: ${error.message}`)
       }

@@ -112,9 +112,9 @@ async function apiDeleteByName(backendUrl, resource, name) {
   }
   let hit = await findResource()
   if (!hit) return false
-  const tail = resource === 'models'
-    ? encodePathTail(hit.name)
-    : encodeURIComponent(hit.name)
+  const tail = resource === 'agents'
+    ? hit.id
+    : resource === 'models' ? encodePathTail(hit.name) : encodeURIComponent(hit.name)
   const deleted = await apiJson(
     backendUrl,
     'DELETE',

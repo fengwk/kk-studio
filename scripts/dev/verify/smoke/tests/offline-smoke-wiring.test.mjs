@@ -307,11 +307,12 @@ test('test intent: the smoke script lives outside the deploy runtime assets', ()
 test('test intent: the stub catalog uses the unified SecretUpdate credential and current model/agent DTOs', async () => {
   const requests = []
   const agentId = randomUUID()
+  const modelId = randomUUID()
   const jsonCall = async (method, requestPath, body = null) => {
     requests.push([method, requestPath, body])
     if (requestPath === '/api/platform/providers') return { credential: { configured: true } }
     if (requestPath === '/api/platform/agents') return { id: agentId }
-    return {}
+    return { id: modelId }
   }
 
   const createdAgent = await createStubCatalog({ jsonCall })
@@ -335,11 +336,18 @@ test('test intent: the stub catalog uses the unified SecretUpdate credential and
   assert.equal(model.config.pricing, null, 'offline smoke must model unpriced rather than an explicit zero price')
   assert.deepEqual(model.config.variants, [{ id: 'default', promptCacheRetention: 'NONE' }])
   const agent = requests[2][2]
-  assert.deepEqual(agent.execution, {
+  assert.deepEqual(agent, {
+    name: 'default-assistant',
+    description: 'offline smoke stub agent',
+    systemPrompt: 'You are the offline smoke assistant.',
     driver: 'builtin',
-    settings: { modelName: 'acceptance-stub', variant: 'default' },
+    defaultModelId: modelId,
+    variant: 'default',
+    tools: [],
+    skills: [],
+    subagentIds: [],
+    launchArgs: [],
   })
-  assert.deepEqual(agent.config, { tools: [], skills: [], subagents: [] })
 })
 
 test('test intent: Canvas Blob signing uses holder-scoped Blob routes, never resource IDs', () => {

@@ -215,7 +215,7 @@ export async function createStubCatalog({ jsonCall }) {
   })
   assert.equal(stub.credential?.configured, true, JSON.stringify(stub))
   // 显式 null 表示尚未配置价格；不同于完整定义中的真实零费率。
-  await jsonCall('POST', '/api/platform/models', {
+  const model = await jsonCall('POST', '/api/platform/models', {
     type: 'MODEL',
     providerName: 'stub',
     name: 'acceptance-stub',
@@ -233,8 +233,13 @@ export async function createStubCatalog({ jsonCall }) {
     name: 'default-assistant',
     description: 'offline smoke stub agent',
     systemPrompt: 'You are the offline smoke assistant.',
-    execution: { driver: 'builtin', settings: { modelName: 'acceptance-stub', variant: 'default' } },
-    config: { tools: [], skills: [], subagents: [] },
+    driver: 'builtin',
+    defaultModelId: canonicalUuid(model?.id, 'modelId'),
+    variant: 'default',
+    tools: [],
+    skills: [],
+    subagentIds: [],
+    launchArgs: [],
   })
   canonicalUuid(agent?.id, 'agentId')
   return agent

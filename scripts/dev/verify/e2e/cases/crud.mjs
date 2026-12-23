@@ -461,7 +461,7 @@ registerCase({
     assert(agent?.name === name && agent.driver === 'builtin' && agent.defaultModelId === model.id, JSON.stringify(agent))
     canonicalUuid(agent.id, 'Agent.id')
     const updated = (
-        await ctx.call('PUT', `/api/platform/agents/${encodeURIComponent(name)}`, {
+        await ctx.call('PUT', `/api/platform/agents/${agent.id}`, {
           description: 'updated',
           systemPrompt: 'updated prompt',
           driver: 'builtin',
@@ -484,13 +484,13 @@ registerCase({
     await expectHttpError(
       () => ctx.call(
         'DELETE',
-        `/api/platform/agents/${encodeURIComponent(name)}?expectedVersion=${encodeURIComponent(agent.version)}`,
+        `/api/platform/agents/${agent.id}?expectedVersion=${encodeURIComponent(agent.version)}`,
       ),
       { status: 409, code: 'version_conflict' },
     )
     await ctx.call(
       'DELETE',
-      `/api/platform/agents/${encodeURIComponent(name)}?expectedVersion=${encodeURIComponent(updated.version)}`,
+      `/api/platform/agents/${agent.id}?expectedVersion=${encodeURIComponent(updated.version)}`,
     )
     const agents = listResults(
       (await ctx.call('GET', '/api/platform/agents')).json,
@@ -523,7 +523,7 @@ registerCase({
     assert(relisted.some((candidate) => candidate.name === name), 'recreated Agent not listed')
     await ctx.call(
       'DELETE',
-      `/api/platform/agents/${encodeURIComponent(name)}?expectedVersion=${encodeURIComponent(recreated.version)}`,
+      `/api/platform/agents/${recreated.id}?expectedVersion=${encodeURIComponent(recreated.version)}`,
     )
   },
 })
@@ -589,14 +589,14 @@ registerCase({
         () =>
           ctx.call(
             'DELETE',
-            `/api/platform/agents/${encodeURIComponent(child.name)}?expectedVersion=${encodeURIComponent(child.version)}`,
+            `/api/platform/agents/${child.id}?expectedVersion=${encodeURIComponent(child.version)}`,
           ),
         { status: 409, code: 'in_use', messageIncludes: /referenced by another Agent as a subagent/i },
       )
       parent = (
           await ctx.call(
             'PUT',
-            `/api/platform/agents/${encodeURIComponent(parent.name)}`,
+            `/api/platform/agents/${parent.id}`,
             {
               description: parent.description,
               systemPrompt: parent.systemPrompt,

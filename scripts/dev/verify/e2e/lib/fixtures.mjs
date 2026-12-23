@@ -664,6 +664,6 @@ export async function deleteAgentFixture(ctx, agentName) {
   if (!agent) return
   await ctx.call(
     'DELETE',
-    `${base}/${encodeURIComponent(agentName)}?expectedVersion=${encodeURIComponent(String(agent.version))}`,
+    `${base}/${agent.id}?expectedVersion=${encodeURIComponent(String(agent.version))}`,
   )
 }

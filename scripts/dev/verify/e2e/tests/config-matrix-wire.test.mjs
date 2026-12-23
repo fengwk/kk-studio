@@ -120,6 +120,8 @@ test('agent matrix consumes resource and list bodies for setup and cleanup', asy
   const deletedAgents = new Set()
   const agents = new Map()
   const modelId = '00000000-0000-4000-8000-000000000001'
+  const leftoverId = '00000000-0000-4000-8000-000000000002'
+  const createdId = '00000000-0000-4000-8000-000000000003'
   const ctx = {
     vars: {},
     writeArtifact: () => {},
@@ -136,23 +138,22 @@ test('agent matrix consumes resource and list bodies for setup and cleanup', asy
         assert.equal(defaultModelId, modelId)
         assert.deepEqual(body.launchArgs, [])
         assert.ok(!('config' in body) && !('execution' in body))
-        const agent = { name, driver, defaultModelId, variant, tools, skills, subagentIds, version: '3', archived: false }
-        agents.set(name, agent)
+        const agent = { id: createdId, name, driver, defaultModelId, variant, tools, skills, subagentIds, version: '3', archived: false }
+        agents.set(agent.id, agent)
         return { status: 201, json: agent }
       }
       if (method === 'GET' && path === '/api/platform/agents') {
         return {
           status: 200,
           json: [
-            ...(!deletedAgents.has('ag-leftover') ? [{ name: 'ag-leftover', version: '4' }] : []),
-            ...[...agents.values()].filter((agent) => !deletedAgents.has(agent.name)),
+            ...(!deletedAgents.has(leftoverId) ? [{ id: leftoverId, name: 'ag-leftover', version: '4' }] : []),
+            ...[...agents.values()].filter((agent) => !deletedAgents.has(agent.id)),
           ],
         }
       }
       if (method === 'DELETE') {
         deletes.push(path)
-        const name = decodeURIComponent(path.slice('/api/platform/agents/'.length).split('?')[0])
-        deletedAgents.add(name)
+        deletedAgents.add(path.slice('/api/platform/agents/'.length).split('?')[0])
         return { status: 204, json: null }
       }
       throw new Error(`unexpected call ${method} ${path}`)
@@ -162,9 +163,9 @@ test('agent matrix consumes resource and list bodies for setup and cleanup', asy
   await run('config.agent.valid.empty_lists', ctx)
   await run('matrix.agent.teardown_model', ctx)
   assert.equal(archives.length, 0)
-  assert.match(deletes[0], /^\/api\/platform\/agents\/ag-valid\.empty_lists-.*\?expectedVersion=3$/)
-  assert.deepEqual(deletes.slice(1), [
-    '/api/platform/agents/ag-leftover?expectedVersion=4',
+  assert.deepEqual(deletes, [
+    `/api/platform/agents/${createdId}?expectedVersion=3`,
+    `/api/platform/agents/${leftoverId}?expectedVersion=4`,
     '/api/platform/models/model?expectedVersion=2',
     '/api/platform/providers/provider?expectedVersion=1',
   ])
