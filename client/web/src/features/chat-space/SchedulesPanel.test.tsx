@@ -11,10 +11,10 @@ const id = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')
 const spaceId = id(10), userId = id(11), agentId = id(12), environmentId = id(13)
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
-function renderPanel(tree: ChatSpaceTreeDTO) {
+function renderPanel(tree: ChatSpaceTreeDTO, onOpenThread = vi.fn()) {
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const panel = (id = spaceId, collapsed = false) => <MemoryRouter initialEntries={[`/spaces/${spaceId}`]}>
-    <QueryClientProvider client={query}><SchedulesPanel spaceId={id} userId={userId} tree={tree} collapsed={collapsed} drawerOpen={false} /></QueryClientProvider>
+    <QueryClientProvider client={query}><SchedulesPanel spaceId={id} userId={userId} tree={tree} collapsed={collapsed} drawerOpen={false} onOpenThread={onOpenThread} /></QueryClientProvider>
   </MemoryRouter>
   return { ...render(panel()), panel }
 }
@@ -366,7 +366,7 @@ describe('SchedulesPanel', () => {
     expect(screen.getByRole('button', { name: 'Source branch' })).toHaveAttribute('data-value', id(15))
   })
 
-  it('displays complete run records and loads older pages', async () => {
+  it('explains runs without internal codes, opens their session and loads older pages', async () => {
     const schedule = dailySchedule
     const fetchMock = vi.fn<typeof fetch>(async (input: RequestInfo | URL) => {
       const url = new URL(String(input), 'http://localhost')
@@ -381,18 +381,20 @@ describe('SchedulesPanel', () => {
       return json({}, 404)
     })
     vi.stubGlobal('fetch', fetchMock)
-    renderPanel({ treeVersion: '0', groups: [], items: [] })
+    const onOpenThread = vi.fn()
+    renderPanel({ treeVersion: '0', groups: [], items: [] }, onOpenThread)
 
     const history = await screen.findByRole('button', { name: 'History' })
     fireEvent.click(history)
-    const submitted = await screen.findByText('SUBMITTED')
-    expect(submitted.parentElement?.textContent).toContain(userId)
-    expect(submitted.parentElement?.textContent).toContain(id(21))
-    expect(submitted.parentElement?.textContent).toContain(id(23))
+    await screen.findByText('Submitted')
+    fireEvent.click(screen.getByRole('button', { name: 'Open session' }))
+    expect(onOpenThread).toHaveBeenCalledWith(id(23))
     fireEvent.click(screen.getByRole('button', { name: 'Older' }))
-    const skipped = await screen.findByText('SKIPPED')
-    expect(skipped.parentElement?.textContent).toContain(userId)
-    expect(skipped.parentElement?.textContent).toContain('BUSY')
+    const skipped = await screen.findByText('Skipped')
+    expect(skipped.parentElement).toHaveTextContent(/the session was still running$/)
+    for (const internal of [userId, id(21), id(22), id(23), 'BUSY', 'SKIPPED']) {
+      expect(screen.getByLabelText('Run records')).not.toHaveTextContent(internal)
+    }
     await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => new URL(String(input), 'http://localhost').searchParams.get('before') === 'older-cursor')).toBe(true))
   })
 

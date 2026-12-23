@@ -6,9 +6,10 @@ import { apiErrorDetail, isConflictError, isConflictReason, request } from '@/sh
 import { apiErrorCategoryKey } from '@/shared/lib/user-facing-error'
 import type {
   ChatSpaceMemberDTO, ChatSpaceScheduleDTO, ChatSpaceScheduleDraftDTO, ChatSpaceSchedulePatchDTO,
-  ChatSpaceTreeDTO,
+  ChatSpaceScheduleRunDTO, ChatSpaceTreeDTO,
 } from '@/shared/api/generated/contracts'
-import { useI18n } from '@/shared/i18n'
+import { useI18n, type TranslationKey } from '@/shared/i18n'
+import { formatBackendDate } from '@/shared/lib/date-format'
 import { Button } from '@/shared/ui/controls/Button'
 import { FieldError } from '@/shared/ui/controls/FieldError'
 import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
@@ -28,8 +29,9 @@ const RECHECK_SLACK_MS = 250
 const OVERDUE_RECHECK_MS = 5_000
 const MAX_TIMEOUT_MS = 2 ** 31 - 1
 
-export function SchedulesPanel({ spaceId, userId, tree, collapsed, drawerOpen }: {
+export function SchedulesPanel({ spaceId, userId, tree, collapsed, drawerOpen, onOpenThread }: {
   spaceId: string; userId: string; tree: ChatSpaceTreeDTO; collapsed: boolean; drawerOpen: boolean
+  onOpenThread: (threadId: string) => void
 }) {
   const { t } = useI18n()
   const client = useQueryClient()
@@ -225,7 +227,7 @@ export function SchedulesPanel({ spaceId, userId, tree, collapsed, drawerOpen }:
     {(schedules.isError || members.isError) && <FieldError role="alert">{t('shared.requestFailed')}</FieldError>}
     {schedules.isSuccess && schedules.data.length === 0 && <p className="chat-space-section-note">{t('chatSpace.scheduleEmpty')}</p>}
     {schedules.data?.map(item => <ScheduleRow key={item.id} item={item} isCreator={item.ownerUserId === userId} isSpaceOwner={isSpaceOwner} busy={busy} retryRun={pendingRuns?.has(item.id) ?? false}
-      onEdit={() => beginEdit(item)} onToggle={() => void toggle(item)} onDelete={() => void remove(item)} onRun={() => void run(item)} spaceId={spaceId} />)}
+      onEdit={() => beginEdit(item)} onToggle={() => void toggle(item)} onDelete={() => void remove(item)} onRun={() => void run(item)} spaceId={spaceId} onOpenThread={onOpenThread} />)}
     {error && !draft && <FieldError role="alert">{error}</FieldError>}
     {draft && <ScheduleEditor spaceId={spaceId} draft={draft} edit={Boolean(editing)} loading={resourcesLoading} unavailable={resourcesError}
       agents={placement.agents} environments={placement.environments} threadEnvironments={threadEnvironments}
@@ -233,8 +235,8 @@ export function SchedulesPanel({ spaceId, userId, tree, collapsed, drawerOpen }:
   </section>
 }
 
-function ScheduleRow({ item, isCreator, isSpaceOwner, busy, retryRun, onEdit, onToggle, onDelete, onRun, spaceId }: {
-  item: Schedule; isCreator: boolean; isSpaceOwner: boolean; busy: boolean; retryRun: boolean; onEdit: () => void; onToggle: () => void; onDelete: () => void; onRun: () => void; spaceId: string
+function ScheduleRow({ item, isCreator, isSpaceOwner, busy, retryRun, onEdit, onToggle, onDelete, onRun, spaceId, onOpenThread }: {
+  item: Schedule; isCreator: boolean; isSpaceOwner: boolean; busy: boolean; retryRun: boolean; onEdit: () => void; onToggle: () => void; onDelete: () => void; onRun: () => void; spaceId: string; onOpenThread: (threadId: string) => void
 }) {
   const { t } = useI18n()
   const [showHistory, setShowHistory] = useState(false)
@@ -245,7 +247,7 @@ function ScheduleRow({ item, isCreator, isSpaceOwner, busy, retryRun, onEdit, on
     }, { signal }), getNextPageParam: page => page.olderCursor ?? undefined,
   })
   return <article className="chat-space-schedule-row">
-    <div className="chat-space-space-asset"><strong>{item.title}</strong><span>{formatTrigger(item.trigger, t)} · {item.timeZone}</span><span>{item.nextDueAt != null ? `${t('chatSpace.scheduleNext')} ${new Date(item.nextDueAt).toLocaleString()}` : ''}</span><span>{t(item.enabled ? 'chatSpace.scheduleEnabled' : 'chatSpace.schedulePaused')}</span></div>
+    <div className="chat-space-space-asset"><strong>{item.title}</strong><span>{formatTrigger(item.trigger, t)} · {item.timeZone}</span><span>{item.nextDueAt != null ? `${t('chatSpace.scheduleNext')} ${formatBackendDate(item.nextDueAt)}` : ''}</span><span>{t(item.enabled ? 'chatSpace.scheduleEnabled' : 'chatSpace.schedulePaused')}</span></div>
     <div className="chat-space-space-actions">
       {isCreator && <Button variant="secondary" size="compact" disabled={busy} onClick={onEdit}>{t('chatSpace.scheduleEdit')}</Button>}
       {(isCreator || (isSpaceOwner && item.enabled)) && <Button variant="secondary" size="compact" disabled={busy} onClick={onToggle}>{t(item.enabled ? 'chatSpace.schedulePause' : 'chatSpace.scheduleEnable')}</Button>}
@@ -257,11 +259,36 @@ function ScheduleRow({ item, isCreator, isSpaceOwner, busy, retryRun, onEdit, on
       {runs.isPending && <LoadingIndicator label={t('chatSpace.loading')} />}
       {runs.isError && <FieldError role="alert">{t('shared.requestFailed')}</FieldError>}
       {runs.data?.pages.flatMap(page => page.items).length === 0 && <p>{t('chatSpace.scheduleNoRuns')}</p>}
-      <ul>{runs.data?.pages.flatMap(page => page.items).map(record => <li key={record.id}>
-        <strong>{record.result}</strong> · {record.id} · {t('chatSpace.scheduleRecordScheduled')} {new Date(record.scheduledAt).toLocaleString()} · {t('chatSpace.scheduleRecordStarted')} {record.startedAt != null ? new Date(record.startedAt).toLocaleString() : t('chatSpace.scheduleRecordNone')}
-        {' · '}{t('chatSpace.scheduleRecordZone')} {record.timeZone}{' · '}{t('chatSpace.scheduleRecordActor')} {record.actorUserId}{' · '}{t('chatSpace.scheduleRecordReason')} {record.reason ?? t('chatSpace.scheduleRecordNone')}{' · '}{t('chatSpace.scheduleRecordOutput')} {record.outputThreadId ?? t('chatSpace.scheduleRecordNone')}
-      </li>)}</ul>
+      <ul>{runs.data?.pages.flatMap(page => page.items).map(record => <ScheduleRunRow key={record.id} record={record} onOpenThread={onOpenThread} />)}</ul>
       {runs.hasNextPage && <Button variant="secondary" size="compact" loading={runs.isFetchingNextPage} onClick={() => void runs.fetchNextPage()}>{t('chatSpace.scheduleOlder')}</Button>}
     </div>}
   </article>
+}
+
+function ScheduleRunRow({ record, onOpenThread }: { record: ChatSpaceScheduleRunDTO; onOpenThread: (threadId: string) => void }) {
+  const { t } = useI18n()
+  const { outputThreadId } = record
+  const scheduled = formatBackendDate(record.scheduledAt)
+  const started = record.startedAt == null ? scheduled : formatBackendDate(record.startedAt)
+  return <li>
+    <strong>{t(`chatSpace.scheduleResult.${record.result}`)}</strong>
+    {' · '}{scheduled}
+    {started !== scheduled && ` · ${t('chatSpace.scheduleRunStarted', { time: started })}`}
+    {record.result !== 'SUBMITTED' && ` · ${t(runReasonKey(record.reason))}`}
+    {outputThreadId && <Button variant="secondary" size="compact" onClick={() => onOpenThread(outputThreadId)}>
+      {t('chatSpace.scheduleOpenThread')}
+    </Button>}
+  </li>
+}
+
+/** 服务端只记录原因码；未列出的原因都来自目标、Agent 或权限的变化。 */
+function runReasonKey(reason: string | null | undefined): TranslationKey {
+  switch (reason) {
+    case 'BUSY': return 'chatSpace.scheduleReason.busy'
+    case 'EXPIRED': return 'chatSpace.scheduleReason.expired'
+    case 'ENVIRONMENT_OFFLINE':
+    case 'ENVIRONMENT_UNAVAILABLE': return 'chatSpace.scheduleReason.environment'
+    case 'CWD_PROBE_FAILED': return 'chatSpace.scheduleReason.cwd'
+    default: return 'chatSpace.scheduleReason.changed'
+  }
 }

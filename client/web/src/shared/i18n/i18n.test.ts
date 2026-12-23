@@ -1,4 +1,4 @@
-import { EXECUTION_EXIT_KIND_VALUES, type JobStatus } from '@/shared/api/generated/contracts'
+import { CHAT_SPACE_SCHEDULE_RUN_RESULT_VALUES, EXECUTION_EXIT_KIND_VALUES, type JobStatus } from '@/shared/api/generated/contracts'
 import { LOCALIZED_TOOL_VERBS } from '@/shared/i18n/tool-verbs'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -111,6 +111,7 @@ const dynamicKeys = new Set([
   ...Object.values(SYSTEM_SECTION_LABELS).map(value => `ai.context.${value}`),
   ...jobStatuses.map(value => `ai.runtime.job.status.${value}`),
   ...EXECUTION_EXIT_KIND_VALUES.map(value => `ai.runtime.unconfirmedExecutions.kind.${value}`),
+  ...CHAT_SPACE_SCHEDULE_RUN_RESULT_VALUES.map(value => `chatSpace.scheduleResult.${value}`),
   ...['command', 'workdir', 'background', 'timeout_seconds', 'title'].map(value => `ai.runtime.shell.${value}`),
   ...LOCALIZED_TOOL_VERBS.map(value => `ai.runtime.tool.verb.${value}`),
   ...["basics", "limits", "pricing", "execution", "prompt", "capabilities"].map(value => `ai.catalog.section.${value}`),

@@ -8,6 +8,8 @@
 }
 .chat-space-schedule-row > div { min-width: 0; }
 .chat-space-schedule-row ul { padding-inline-start: var(--space-4); }
+.chat-space-schedule-row li + li { margin-block-start: var(--space-2); }
+.chat-space-schedule-row li > button { display: flex; margin-block-start: var(--space-1); }
 .chat-space-schedule-editor { width: min(36rem, 100%); }
 .chat-space-schedule-fields {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));

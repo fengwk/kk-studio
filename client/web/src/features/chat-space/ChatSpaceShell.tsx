@@ -399,7 +399,8 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
           rename={row => setRenaming(row)} remove={remove} move={move} />,
         status: <Status spaces={spaces} onOpenThread={openStatusThread} />,
         environments: <Environments paneLocation={panes.idePaneLocation} spaceId={space.id} userId={userId} open={open} />,
-        schedules: <SchedulesPanel spaceId={space.id} userId={userId} tree={tree} collapsed={collapsed} drawerOpen={drawer} />,
+        schedules: <SchedulesPanel spaceId={space.id} userId={userId} tree={tree} collapsed={collapsed} drawerOpen={drawer}
+          onOpenThread={threadId => openStatusThread(space.id, threadId)} />,
       }}
       account={() => account(panes.hasUnsentContent)} goToSettings={goToSettings} />
     <main className="chat-space-main" data-recovery-failed={realtime.snapshotRecoveryFailed || undefined} inert={drawer || undefined}>
