@@ -13,7 +13,7 @@ export interface EnvironmentConfigurationSectionProps {
   environment: EnvironmentDTO
 }
 
-/** 管理面配置摘要：与连接状态分开，并展示当前 owner 运行快照的已应用版本与失败规则。 */
+/** 管理面配置摘要：与连接状态分开，并展示当前运行快照的应用状态、代理与失败规则。 */
 export function EnvironmentConfigurationSection({
   environment,
 }: EnvironmentConfigurationSectionProps) {
@@ -34,14 +34,6 @@ export function EnvironmentConfigurationSection({
       </div>
 
       <div className="env-host-grid">
-        <div className="env-host-meta-card">
-          <span className="lbl">{t('ai.environment.config.cardVersion')}</span>
-          <Mono className="val">{environment.version}</Mono>
-        </div>
-        <div className="env-host-meta-card">
-          <span className="lbl">{t('ai.environment.config.appliedVersion')}</span>
-          <Mono className="val">{view.appliedVersion ?? '—'}</Mono>
-        </div>
         <div className="env-host-meta-card">
           <span className="lbl">{t('ai.environment.config.proxy')}</span>
           <Mono className="val">{environmentProxyText(view, t('ai.environment.config.proxyDirect'))}</Mono>

@@ -147,9 +147,6 @@ function RuntimeRow({ environment, runtime }: RuntimeRowProps) {
                   setResult(null)
                 }}
               />
-              {cwdError ? (
-                <FieldError id={cwdErrorId} role="alert">{cwdError}</FieldError>
-              ) : null}
             </div>
             <div className="form-group">
               <FieldLabel htmlFor={kindId}>{t('ai.environment.runtimes.kind')}</FieldLabel>
@@ -175,6 +172,7 @@ function RuntimeRow({ environment, runtime }: RuntimeRowProps) {
               {t('ai.environment.runtimes.query')}
             </Button>
           </div>
+          {cwdError ? <FieldError id={cwdErrorId} role="alert">{cwdError}</FieldError> : null}
           {error ? <p className="env-resource-error" role="alert">{error}</p> : null}
           {result ? (
             <div className="env-runtime-inventory">

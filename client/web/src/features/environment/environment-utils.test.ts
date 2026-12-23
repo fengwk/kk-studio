@@ -89,7 +89,6 @@ describe('configuration status', () => {
   it('derives applied, pending, failed, unavailable and unknown from the runtime snapshot', () => {
     expect(presentEnvironmentConfig(testEnvironment({ version: '3' }), undefined)).toMatchObject({
       state: 'unknown',
-      appliedVersion: null,
       proxy: { known: false },
     })
     expect(
@@ -108,7 +107,6 @@ describe('configuration status', () => {
       ),
     ).toEqual({
       state: 'pendingConnect',
-      appliedVersion: null,
       proxy: { known: false },
       error: null,
     })
@@ -131,7 +129,6 @@ describe('configuration status', () => {
     )
     expect(applied).toEqual({
       state: 'applied',
-      appliedVersion: '3',
       proxy: { known: true, url: null },
       error: null,
     })
@@ -159,7 +156,6 @@ describe('configuration status', () => {
       ),
     ).toEqual({
       state: 'failed',
-      appliedVersion: '2',
       proxy: { known: true, url: null },
       error: { code: 'VALIDATION_FAILED', field: 'daemonConfig.proxyUrl' },
     })
@@ -173,7 +169,6 @@ describe('configuration status', () => {
       ),
     ).toMatchObject({
       state: 'pendingApply',
-      appliedVersion: null,
       proxy: { known: false },
       error: null,
     })

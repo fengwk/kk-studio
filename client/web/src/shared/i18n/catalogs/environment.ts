@@ -501,14 +501,6 @@ export const environmentCatalog = {
     'en-US': 'Configuration status',
     'zh-CN': '配置状态',
   },
-  'ai.environment.config.cardVersion': {
-    'en-US': 'Card version',
-    'zh-CN': '卡片版本',
-  },
-  'ai.environment.config.appliedVersion': {
-    'en-US': 'Applied version',
-    'zh-CN': '已应用版本',
-  },
   'ai.environment.config.proxy': {
     'en-US': 'Daemon proxy',
     'zh-CN': 'Daemon 代理',

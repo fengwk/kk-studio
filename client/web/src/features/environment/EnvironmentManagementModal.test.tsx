@@ -197,10 +197,10 @@ describe('EnvironmentManagementModal', () => {
     expect(screen.getByText(/2026-07-20 \d{2}:\d{2}/)).toBeInTheDocument()
     expect(screen.queryByText('2026-07-20T02:00:00.000Z')).toBeNull()
 
-    // 配置摘要：状态徽标 + 卡片版本/已应用版本/代理，不把 READY 当成配置已应用。
+    // 配置摘要：状态徽标 + 代理，不展示内部版本号，也不把 READY 当成配置已应用。
     expect(screen.getByText('配置')).toBeInTheDocument()
     expect(await screen.findByText('已应用')).toBeInTheDocument()
-    expect(screen.getByText('已应用版本')).toBeInTheDocument()
+    expect(screen.queryByText('已应用版本')).toBeNull()
     expect(screen.getByText('直连')).toBeInTheDocument()
 
     expect(screen.queryByText('异步操作记录')).toBeNull()
@@ -265,8 +265,8 @@ describe('EnvironmentManagementModal', () => {
 
     const configSection = screen.getByRole('region', { name: '配置' })
     expect(within(configSection).getByText('待连接')).toBeInTheDocument()
-    // 已应用版本与代理都未知：代理不能把卡片上的直连意图当成已生效。
-    expect(within(configSection).getAllByText('—')).toHaveLength(2)
+    // 代理未知：不能把卡片上的直连意图当成已生效。
+    expect(within(configSection).getAllByText('—')).toHaveLength(1)
     expect(within(configSection).queryByText('直连')).toBeNull()
     expect(environmentService.getEnvironmentRuntime).not.toHaveBeenCalled()
   })

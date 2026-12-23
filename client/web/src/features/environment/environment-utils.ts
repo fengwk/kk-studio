@@ -141,7 +141,6 @@ type EnvironmentProxyView =
 
 export interface EnvironmentConfigView {
   state: EnvironmentConfigState
-  appliedVersion: string | null
   proxy: EnvironmentProxyView
   error: { code: string; field: string | null } | null
 }
@@ -149,7 +148,6 @@ export interface EnvironmentConfigView {
 function unknownConfigView(): EnvironmentConfigView {
   return {
     state: 'unknown',
-    appliedVersion: null,
     proxy: { known: false },
     error: null,
   }
@@ -185,20 +183,20 @@ export function presentEnvironmentConfig(
   const error = currentConfigError(configuration.error ?? null, environment.version)
 
   if (error != null) {
-    return { state: 'failed', appliedVersion, proxy, error }
+    return { state: 'failed', proxy, error }
   }
   if (appliedVersion == null) {
-    return { state: 'pendingApply', appliedVersion, proxy, error: null }
+    return { state: 'pendingApply', proxy, error: null }
   }
 
   const order = compareDecimal(appliedVersion, environment.version)
   if (order === 0) {
-    return { state: 'applied', appliedVersion, proxy, error: null }
+    return { state: 'applied', proxy, error: null }
   }
   if (order === -1) {
-    return { state: 'pendingApply', appliedVersion, proxy, error: null }
+    return { state: 'pendingApply', proxy, error: null }
   }
-  return { ...unknownConfigView(), appliedVersion, proxy }
+  return { ...unknownConfigView(), proxy }
 }
 
 /** 代理只在当前进程确有已应用快照时展示；否则保持未知，不能把卡片直连意图当作已生效。 */

@@ -30,7 +30,6 @@ const environmentPageCopy = {
     unavailable: '不可用',
     searchLabel: '搜索环境',
     searchPlaceholder: '搜索环境名称或 ID',
-    // 卡片版本行在所有兄弟卡片上共用同一标签，不按版本来源改名。
     daemonVersionRow: 'Daemon 版本',
     noMatch: '暂无匹配环境',
     refreshFailed: '刷新失败',
@@ -807,7 +806,6 @@ test('shows event history and config details directly in management', async ({
   const configSection = modal.locator('.env-mgmt-section[aria-label="配置"]')
   await expect(configSection.getByText('已应用', { exact: true })).toBeVisible()
   const configCells = configSection.locator('.env-host-meta-card')
-  await expect(configCells.filter({ hasText: '已应用版本' }).locator('.val')).toHaveText('3')
   await expect(configCells.filter({ hasText: 'Daemon 代理' }).locator('.val')).toHaveText('直连')
   const events = modal.locator('.env-mgmt-section[aria-label="事件记录"]')
   await expect(events.getByText('Daemon 连接已断开。')).toBeVisible()
@@ -1097,7 +1095,6 @@ test('one failed runtime read masks only that card and stops presenting its cach
   const configSection = modal.locator('.env-mgmt-section[aria-label="配置"]')
   await expect(configSection.getByText('已应用', { exact: true })).toBeVisible()
   const betaCells = modal.locator('.env-host-meta-card')
-  await expect(betaCells.filter({ hasText: '已应用版本' }).locator('.val')).toHaveText('4')
   await expect(betaCells.filter({ hasText: 'Daemon 代理' }).locator('.val')).toHaveText('直连')
   await page.screenshot({ path: testInfo.outputPath('runtime-isolated-before.png'), fullPage: true })
   await modal.getByRole('button', { name: '关闭', exact: true }).last().click()
@@ -1107,7 +1104,6 @@ test('one failed runtime read masks only that card and stops presenting its cach
   const failedConfig = reopened.locator('.env-mgmt-section[aria-label="配置"]')
   await expect(failedConfig.getByRole('status')).toHaveText('运行状态读取失败', { timeout: 15000 })
   const failedCells = reopened.locator('.env-host-meta-card')
-  await expect(failedCells.filter({ hasText: '已应用版本' }).locator('.val')).toHaveText('—')
   await expect(failedCells.filter({ hasText: 'Daemon 代理' }).locator('.val')).toHaveText('—')
   // 读不到当前快照就不能宣称已应用。
   await expect(failedConfig.getByText('已应用', { exact: true })).toHaveCount(0)

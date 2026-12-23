@@ -305,7 +305,7 @@ textarea::placeholder {
   border-color: var(--danger);
 }
 
-div.is-error {
+div.is-error:not(.form-group) {
   border: 1px solid var(--danger);
   border-radius: var(--radius-md);
   padding: 10px 12px;
