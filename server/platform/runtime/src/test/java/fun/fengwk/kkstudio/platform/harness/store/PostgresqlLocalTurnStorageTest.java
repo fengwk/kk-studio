@@ -66,7 +66,7 @@ import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO.LocalQuestion.AnswerStatus;
 import fun.fengwk.kkstudio.platform.harness.local.LocalAnswerReceiptDTO;
 import fun.fengwk.kkstudio.platform.harness.local.LocalAnswerReceiptDTO.Status;

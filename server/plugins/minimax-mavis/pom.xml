@@ -78,7 +78,7 @@
                                         <include>fun.fengwk.kkstudio.plugin.minimaxmavis.MavisStatus</include>
                                         <include>fun.fengwk.kkstudio.plugin.minimaxmavis.MiniMaxMavisInstance</include>
                                         <include>fun.fengwk.kkstudio.plugin.minimaxmavis.MiniMaxMavisPlugin</include>
-                                        <include>fun.fengwk.kkstudio.plugin.minimaxmavis.tool.MavisToolDefinitions</include>
+                                        <include>fun.fengwk.kkstudio.plugin.minimaxmavis.MavisToolDefinitions</include>
                                     </includes>
                                     <limits>
                                         <limit>

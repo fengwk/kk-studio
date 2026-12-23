@@ -26,7 +26,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.canvas.http.CanvasHttpAutoConfiguration;
 import fun.fengwk.kkstudio.canvas.infra.CanvasInfraAutoConfiguration;
-import fun.fengwk.kkstudio.canvas.infra.platform.CanvasPlatformAutoConfiguration;
+import fun.fengwk.kkstudio.canvas.infra.CanvasPlatformAutoConfiguration;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.codec.RealtimeEventJsonCodec;
 import fun.fengwk.kkstudio.ide.IdeAutoConfiguration;
@@ -36,7 +36,7 @@ import fun.fengwk.kkstudio.mux.MuxException;
 import fun.fengwk.kkstudio.platform.PlatformAutoConfiguration;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;

@@ -1,10 +1,5 @@
 package fun.fengwk.kkstudio.ide.cluster;
 
-import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
-import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
-import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseIntentQuery;
-import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseIntentReply;
-import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeManagedWindowDTO;
@@ -16,14 +11,11 @@ import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 import java.util.List;
 import java.util.UUID;
 
-/** Typed IDE commands and browser-use proof operations carried by authenticated node RPC. */
+/** Typed IDE commands carried by authenticated node RPC. */
 public final class IdeNodeRpc {
 
-  private static final int METADATA_REQUEST_BYTES = IdeNodeRpcLimits.MAX_METADATA_REQUEST_BYTES;
-  private static final int METADATA_RESPONSE_BYTES = IdeNodeRpcLimits.MAX_METADATA_RESPONSE_BYTES;
-  private static final int PROOF_REQUEST_BYTES = IdeNodeRpcLimits.MAX_PROOF_REQUEST_BYTES;
-  private static final int PROOF_RESPONSE_BYTES = IdeNodeRpcLimits.MAX_PROOF_RESPONSE_BYTES;
-  private static final int ADMISSION_REQUEST_BYTES = IdeNodeRpcLimits.MAX_ADMISSION_REQUEST_BYTES;
+  private static final int METADATA_REQUEST_BYTES = 16 * 1024;
+  private static final int METADATA_RESPONSE_BYTES = 64 * 1024;
 
   public static final NodeRpc.Procedure<OpenView, EnvironmentIdeViewDTO> OPEN_VIEW =
       new NodeRpc.Procedure<>(
@@ -75,30 +67,6 @@ public final class IdeNodeRpc {
           METADATA_REQUEST_BYTES,
           METADATA_RESPONSE_BYTES);
 
-  public static final NodeRpc.Procedure<IdeOpenAdmission.Request, IdeOpenAdmission.Result>
-      CLAIM_OPEN_INTENT =
-          new NodeRpc.Procedure<>(
-              "ide.browser-use.claim-open-intent",
-              IdeOpenAdmission.Request.class,
-              IdeOpenAdmission.Result.class,
-              ADMISSION_REQUEST_BYTES,
-              PROOF_RESPONSE_BYTES);
-  public static final NodeRpc.Procedure<IdeBrowserUseIntentQuery, IdeBrowserUseIntentReply>
-      FIND_EXACT_INTENT =
-          new NodeRpc.Procedure<>(
-              "ide.browser-use.find-exact-intent",
-              IdeBrowserUseIntentQuery.class,
-              IdeBrowserUseIntentReply.class,
-              PROOF_REQUEST_BYTES,
-              PROOF_RESPONSE_BYTES);
-  public static final NodeRpc.Procedure<ProofQuery, ProofReply> ACTIVE_BOUND_PROOFS =
-      new NodeRpc.Procedure<>(
-          "ide.browser-use.active-bound-proofs",
-          ProofQuery.class,
-          ProofReply.class,
-          PROOF_REQUEST_BYTES,
-          PROOF_RESPONSE_BYTES);
-
   private IdeNodeRpc() {}
 
   public record OpenView(
@@ -135,13 +103,4 @@ public final class IdeNodeRpc {
       StudioPrincipal principal) {}
 
   public record Empty() {}
-
-  public record ProofQuery(ConnectionIdentity identity, UUID browserSessionId) {}
-
-  public record ProofReply(
-      boolean present,
-      ConnectionIdentity identity,
-      UUID browserSessionId,
-      UUID userId,
-      IdeBrowserUse usage) {}
 }

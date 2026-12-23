@@ -5,8 +5,6 @@ import org.springframework.util.Assert;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.HeadBucketRequest;
 
-import fun.fengwk.kkstudio.platform.storage.configuration.S3StorageProperties;
-
 import java.time.Duration;
 import java.util.Objects;
 

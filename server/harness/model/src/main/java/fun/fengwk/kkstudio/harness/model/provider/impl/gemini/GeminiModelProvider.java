@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.model.provider.impl.gemini;
 
-import fun.fengwk.kkstudio.harness.model.limits.RequestLimitsPresets;
 import fun.fengwk.kkstudio.harness.model.provider.ModelProvider;
 import fun.fengwk.kkstudio.harness.model.provider.PreparedProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
@@ -9,6 +8,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderProtocolEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
+import fun.fengwk.kkstudio.harness.model.provider.RequestLimitsPresets;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderSseCall;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderStreamBridge;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;

@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.harness.builtin.port.store;
 
 import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
-import fun.fengwk.kkstudio.harness.builtin.model.ModelRequestMaterializer;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
@@ -24,8 +23,8 @@ import java.util.Set;
  * {@code systemInstruction} / bindings 是本次调用的唯一 durable 契约。 {@code outputTokens} 是本次请求唯一的输出预算（普通
  * turn 由 Model 级 {@code limit.output} 与剩余上下文计算，压缩 turn 由压缩阶段预算决定），Provider 请求必须原样携带该预算。完整对话历史、可由
  * {@code toolBindings} 派生的 Provider tools、顶层 Environment、YOLO、contextWindow 与压缩元数据（压缩调用由 basis
- * EntryPath 末尾 owned TURN_START.compaction 识别）都不进入本对象；每次 attempt 由 {@link ModelRequestMaterializer}
- * 从 EntryPath 重建内存 {@code ProviderRequest}。
+ * EntryPath 末尾 owned TURN_START.compaction 识别）都不进入本对象；每次 attempt 都从 EntryPath 重建内存 {@code
+ * ProviderRequest}。
  */
 public record ModelRequestSpec(
     ProviderType providerType,

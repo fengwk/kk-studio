@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.RestController;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncSystemSettingsSync;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncExportDTO;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSystemSettingsImportRequestDTO;

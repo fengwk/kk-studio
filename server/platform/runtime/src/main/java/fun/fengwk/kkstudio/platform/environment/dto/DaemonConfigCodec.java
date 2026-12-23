@@ -16,7 +16,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolValidator;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvironmentConfig;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
-import fun.fengwk.kkstudio.platform.environment.server.DaemonConfigProtocolMapper;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
 import java.net.URI;

@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.canvas.infra.postgresql;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import fun.fengwk.kkstudio.canvas.notification.CanvasVersionNotifications;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 
 import java.util.Objects;

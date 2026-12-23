@@ -12,9 +12,9 @@ import org.junit.jupiter.api.Timeout;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxException;
 import fun.fengwk.kkstudio.mux.MuxStream;
+import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamOpen;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamResponse;
-import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 
 import java.io.EOFException;
 import java.io.IOException;

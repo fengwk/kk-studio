@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.platform.environment.registry.RegistrationTokens;
+
 /** Generated registration credentials differ from their digests. */
 class EnvironmentRepositoryContractTest {
 

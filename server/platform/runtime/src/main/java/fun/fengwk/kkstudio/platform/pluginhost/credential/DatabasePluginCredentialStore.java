@@ -5,11 +5,11 @@ import tools.jackson.databind.JsonNode;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStore;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableReason;
-import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
-import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialStore;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginCredentialRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginCredentialRow;
 

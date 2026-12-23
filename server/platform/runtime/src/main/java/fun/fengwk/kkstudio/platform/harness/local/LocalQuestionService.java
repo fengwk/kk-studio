@@ -19,7 +19,7 @@ import fun.fengwk.kkstudio.harness.local.LocalTurnStore;
 import fun.fengwk.kkstudio.harness.local.LocalTurnWorker;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
-import fun.fengwk.kkstudio.harness.runtime.ThreadTreeLocks;
+import fun.fengwk.kkstudio.harness.runtime.thread.ThreadTreeLocks;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;

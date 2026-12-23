@@ -3,11 +3,11 @@ package fun.fengwk.kkstudio.platform.pluginhost.service;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
-import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
-import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialStore;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStore;
+import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
-import fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceGateway;
 
 import java.util.Objects;
 import java.util.Optional;

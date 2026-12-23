@@ -11,6 +11,7 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionResourceStream;
 import fun.fengwk.kkstudio.canvas.infra.platform.CanvasBlobResourceMaterializer;
 import fun.fengwk.kkstudio.canvas.infra.platform.PlatformCanvasFunctionBlobAccess;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.ClaimedRun;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionRunRepository;
 
 import java.io.InputStream;

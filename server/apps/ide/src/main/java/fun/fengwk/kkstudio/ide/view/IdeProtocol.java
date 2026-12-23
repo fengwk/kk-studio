@@ -4,9 +4,9 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeManagedWindowDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewState;
+import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
-import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 
 import java.util.List;
 import java.util.UUID;

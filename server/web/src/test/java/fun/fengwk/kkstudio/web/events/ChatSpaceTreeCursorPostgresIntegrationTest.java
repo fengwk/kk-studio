@@ -22,7 +22,7 @@ import tools.jackson.databind.ObjectMapper;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
 import fun.fengwk.kkstudio.web.StudioAccountFilter;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 

@@ -20,7 +20,7 @@ import fun.fengwk.kkstudio.platform.account.AssetAccessState;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
-import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalInventoryItem;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalInventoryResult;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;

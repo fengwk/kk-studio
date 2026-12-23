@@ -27,11 +27,11 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
+import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseAccess;
+import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseClient;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
-import fun.fengwk.kkstudio.ide.cluster.IdeBrowserUseClient;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
@@ -41,17 +41,15 @@ import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewState;
-import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
-import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketTestAccess;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
+import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
+import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
-import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
@@ -366,7 +364,7 @@ class IdeViewServiceTest {
     assertTrue(dto.getEntryUrl().contains("?token="));
     assertFalse(dto.isRequiresResume());
     assertNotNull(dto.getEntryExpiresAt());
-    assertEquals(1, IdeBootstrapTicketTestAccess.pendingCount(tickets));
+    assertEquals(1, tickets.pendingCount());
 
     IdeCommand command = transport.commands.get(0);
     assertEquals(IdeAction.OPEN_VIEW, command.getAction());
@@ -449,7 +447,7 @@ class IdeViewServiceTest {
     assertFalse(dto.isRequiresResume());
     assertNotNull(dto.getEntryUrl());
     assertNotNull(dto.getEntryExpiresAt());
-    assertEquals(1, IdeBootstrapTicketTestAccess.pendingCount(tickets));
+    assertEquals(1, tickets.pendingCount());
   }
 
   /** 旧 epoch 尚未变化并不能证明在途 resume 没有执行。 */
@@ -465,7 +463,7 @@ class IdeViewServiceTest {
 
     assertEquals("IDE_OUTCOME_UNKNOWN", error.reason());
     assertEquals(List.of(IdeAction.LIST_VIEWS), actions());
-    assertEquals(0, IdeBootstrapTicketTestAccess.pendingCount(tickets));
+    assertEquals(0, tickets.pendingCount());
   }
 
   @Test
@@ -481,7 +479,7 @@ class IdeViewServiceTest {
     assertEquals("STALE_BINDING", error.reason());
     assertEquals(List.of(IdeAction.LIST_VIEWS), actions());
     assertEquals(1, browserUse.admissions.size());
-    assertEquals(0, IdeBootstrapTicketTestAccess.pendingCount(tickets));
+    assertEquals(0, tickets.pendingCount());
   }
 
   @Test
@@ -566,7 +564,7 @@ class IdeViewServiceTest {
     assertEquals(CONNECTION.toString(), dto.getConnectionId());
     assertNull(dto.getEntryUrl());
     assertNull(dto.getEntryExpiresAt());
-    assertEquals(0, IdeBootstrapTicketTestAccess.pendingCount(tickets));
+    assertEquals(0, tickets.pendingCount());
   }
 
   @Test
@@ -579,7 +577,7 @@ class IdeViewServiceTest {
     assertNull(dto.getDirectory());
     assertEquals("/daemon/ws", dto.getWorkspacePath());
     assertEquals(List.of(IdeAction.OPEN_VIEW, IdeAction.LIST_VIEWS), actions());
-    assertEquals(1, IdeBootstrapTicketTestAccess.pendingCount(tickets));
+    assertEquals(1, tickets.pendingCount());
   }
 
   /** workspacePath 与 epoch 是绑定必备事实：零根只能用空目录表示，不能用缺失 workspace 表示。 */
@@ -593,7 +591,7 @@ class IdeViewServiceTest {
             DomainException.class, () -> openView(VIEW.toString(), createRequest(null), PRINCIPAL));
 
     assertEquals("IDE_PROTOCOL_ERROR", error.reason());
-    assertEquals(0, IdeBootstrapTicketTestAccess.pendingCount(tickets));
+    assertEquals(0, tickets.pendingCount());
   }
 
   @Test
@@ -696,7 +694,7 @@ class IdeViewServiceTest {
             .code());
 
     assertEquals(before, transport.commands.size());
-    assertEquals(1, IdeBootstrapTicketTestAccess.pendingCount(tickets));
+    assertEquals(1, tickets.pendingCount());
   }
 
   @Test
@@ -708,7 +706,7 @@ class IdeViewServiceTest {
 
     assertEquals(7L, dto.getBindingEpoch());
     assertEquals(List.of(IdeAction.OPEN_VIEW, IdeAction.LIST_VIEWS), actions());
-    assertEquals(1, IdeBootstrapTicketTestAccess.pendingCount(tickets));
+    assertEquals(1, tickets.pendingCount());
   }
 
   @Test
@@ -736,7 +734,7 @@ class IdeViewServiceTest {
             DomainException.class, () -> openView(VIEW.toString(), createRequest(null), PRINCIPAL));
 
     assertEquals("STALE_BINDING", error.reason());
-    assertEquals(0, IdeBootstrapTicketTestAccess.pendingCount(tickets));
+    assertEquals(0, tickets.pendingCount());
   }
 
   @Test
@@ -1020,19 +1018,19 @@ class IdeViewServiceTest {
     assertEquals(7L, closed.getBindingEpoch());
     assertEquals(DAEMON_INSTANCE, closed.getExpectedDaemonInstanceId());
     verify(ideDataGrants).revokeView(new DaemonConnectionIdentity(ENV, DAEMON_INSTANCE), VIEW, 7L);
-    assertEquals(0, IdeBootstrapTicketTestAccess.pendingCount(tickets));
+    assertEquals(0, tickets.pendingCount());
   }
 
   @Test
   void listManagedWindowsRevokesReplacedEpochTicket() {
     transport.replies.add(openSnapshot(5L, 7L));
     openView(VIEW.toString(), createRequest(null), PRINCIPAL);
-    assertEquals(1, IdeBootstrapTicketTestAccess.pendingCount(tickets));
+    assertEquals(1, tickets.pendingCount());
     transport.replies.add(snapshot(6L, summary(8L, CLAIM)));
 
     assertTrue(service.listManagedWindows(ENV, USER_ID).isEmpty());
     assertEquals(8L, snapshot().find(VIEW).orElseThrow().bindingEpoch());
-    assertEquals(0, IdeBootstrapTicketTestAccess.pendingCount(tickets));
+    assertEquals(0, tickets.pendingCount());
   }
 
   @Test
@@ -1116,7 +1114,7 @@ class IdeViewServiceTest {
     assertEquals("IDE_OUTCOME_UNKNOWN", error.reason());
     assertEquals(List.of(IdeAction.OPEN_VIEW, IdeAction.LIST_VIEWS), actions());
     assertEquals(2, transport.abandoned.get());
-    assertEquals(0, IdeBootstrapTicketTestAccess.pendingCount(tickets));
+    assertEquals(0, tickets.pendingCount());
   }
 
   @Test
@@ -1218,10 +1216,7 @@ class IdeViewServiceTest {
     assertEquals("IDE_CLOSE_CANCELLED", error.reason());
     assertEquals("validation", error.code().code());
     assertTrue(snapshot().find(VIEW).isPresent());
-    assertEquals(
-        1,
-        IdeBootstrapTicketTestAccess.pendingCount(tickets),
-        "a cancelled close keeps the current entry ticket");
+    assertEquals(1, tickets.pendingCount(), "a cancelled close keeps the current entry ticket");
   }
 
   /** 目录切换被用户取消：只映射为可重试的 validation，绑定、入口票据与租约来源快照都不变，同一 epoch 仍可重试。 */
@@ -1249,10 +1244,7 @@ class IdeViewServiceTest {
     assertEquals("IDE_CLOSE_CANCELLED", error.reason());
     assertEquals("validation", error.code().code());
     assertEquals("/daemon/dir", snapshot().find(VIEW).orElseThrow().directory());
-    assertEquals(
-        1,
-        IdeBootstrapTicketTestAccess.pendingCount(tickets),
-        "a cancelled change keeps the current entry ticket");
+    assertEquals(1, tickets.pendingCount(), "a cancelled change keeps the current entry ticket");
 
     // 续租读取的权威快照仍包含同一 epoch 的 OPEN 视图，旧目录没有被取消结果修改。
     transport.replies.add(snapshot(5L, summary(7L, CLAIM, "/daemon/dir")));
@@ -1289,7 +1281,7 @@ class IdeViewServiceTest {
 
     assertEquals("STALE_BINDING", error.reason());
     assertTrue(transport.commands.isEmpty());
-    assertEquals(0, IdeBootstrapTicketTestAccess.pendingCount(tickets));
+    assertEquals(0, tickets.pendingCount());
     assertEquals(1, browserUse.admissions.size());
   }
 
@@ -1299,7 +1291,7 @@ class IdeViewServiceTest {
     openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     int before = transport.commands.size();
     assertTrue(snapshot().find(VIEW).isPresent());
-    assertEquals(1, IdeBootstrapTicketTestAccess.pendingCount(tickets));
+    assertEquals(1, tickets.pendingCount());
 
     browserUse.matched = false;
     DomainException error =
@@ -1310,7 +1302,7 @@ class IdeViewServiceTest {
     assertEquals("STALE_BINDING", error.reason());
     assertEquals(before, transport.commands.size());
     assertTrue(snapshot().find(VIEW).isPresent());
-    assertEquals(1, IdeBootstrapTicketTestAccess.pendingCount(tickets));
+    assertEquals(1, tickets.pendingCount());
   }
 
   @Test
@@ -1323,7 +1315,7 @@ class IdeViewServiceTest {
             DomainException.class, () -> openView(VIEW.toString(), createRequest(null), PRINCIPAL));
 
     assertEquals("STALE_BINDING", error.reason());
-    assertEquals(0, IdeBootstrapTicketTestAccess.pendingCount(tickets));
+    assertEquals(0, tickets.pendingCount());
     assertTrue(snapshotIfPresent().isEmpty());
   }
 
@@ -1339,7 +1331,7 @@ class IdeViewServiceTest {
 
     assertEquals("VIEW_GONE", error.reason());
     assertEquals(List.of(IdeAction.OPEN_VIEW), actions());
-    assertEquals(0, IdeBootstrapTicketTestAccess.pendingCount(tickets));
+    assertEquals(0, tickets.pendingCount());
   }
 
   @Test
@@ -1356,7 +1348,7 @@ class IdeViewServiceTest {
 
     assertEquals("VIEW_GONE", error.reason());
     verify(ideDataGrants).revokeView(new DaemonConnectionIdentity(ENV, DAEMON_INSTANCE), VIEW, 7L);
-    assertEquals(0, IdeBootstrapTicketTestAccess.pendingCount(tickets));
+    assertEquals(0, tickets.pendingCount());
   }
 
   @Test
@@ -1477,7 +1469,7 @@ class IdeViewServiceTest {
         opened.toBuilder().setViewId(unknownViewId.toString()).setBindingEpoch(8L).build();
     transport.replies.add(snapshot(9L, opened, unknown));
     openView(VIEW.toString(), createRequest(null), PRINCIPAL);
-    int ticketCount = IdeBootstrapTicketTestAccess.pendingCount(tickets);
+    int ticketCount = tickets.pendingCount();
     IdeViewSummary deferred =
         opened.toBuilder().setDirectory("C:\\private\\project\\").setReleaseDeferred(true).build();
     transport.replies.add(snapshot(10L, deferred, unknown));
@@ -1488,7 +1480,7 @@ class IdeViewServiceTest {
         service.listManagedWindows(ENV, USER_ID));
     transport.replies.add(snapshot(10L, deferred, unknown));
     assertTrue(service.listManagedWindows(ENV, otherUser).isEmpty());
-    assertEquals(ticketCount, IdeBootstrapTicketTestAccess.pendingCount(tickets));
+    assertEquals(ticketCount, tickets.pendingCount());
     IdeViewSummary replacement =
         unknown.toBuilder().setViewId(VIEW.toString()).setBindingEpoch(11L).build();
     transport.replies.add(snapshot(12L, replacement, unknown));
@@ -1604,7 +1596,7 @@ class IdeViewServiceTest {
                 () -> service.focusTerminal(ENV, VIEW.toString(), binding(7L), PRINCIPAL))
             .reason());
     assertEquals(0, service.trackedUserBindingCount());
-    assertEquals(0, IdeBootstrapTicketTestAccess.pendingCount(tickets));
+    assertEquals(0, tickets.pendingCount());
     assertEquals(List.of(IdeAction.LIST_VIEWS), actions());
 
     // 新建独立视图无需认领或删除旧视图。

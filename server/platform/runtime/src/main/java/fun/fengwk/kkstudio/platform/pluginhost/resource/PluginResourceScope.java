@@ -1,6 +1,6 @@
 package fun.fengwk.kkstudio.platform.pluginhost.resource;
 
-import fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceUnavailableException;
+import fun.fengwk.kkstudio.platform.plugin.PluginResourceUnavailableException;
 
 import java.util.LinkedHashSet;
 import java.util.Set;

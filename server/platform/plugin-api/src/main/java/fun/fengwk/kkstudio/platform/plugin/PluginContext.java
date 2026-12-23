@@ -1,9 +1,7 @@
 package fun.fengwk.kkstudio.platform.plugin;
 
-import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
-import fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceGateway;
 
 import java.util.Objects;
 import java.util.Optional;

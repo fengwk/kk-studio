@@ -4,12 +4,11 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.daemon.IdeCall;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandCaller;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
-import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
+import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
-import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 
 import java.util.Objects;
 import java.util.Optional;

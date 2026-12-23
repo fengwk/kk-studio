@@ -25,7 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceLock;
 
-import fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceUnavailableException;
+import fun.fengwk.kkstudio.platform.plugin.PluginResourceUnavailableException;
 import fun.fengwk.kkstudio.platform.pluginhost.resource.testfixtures.LocalConnectProxy;
 import fun.fengwk.kkstudio.platform.settings.OutboundDestinationPolicy;
 import fun.fengwk.kkstudio.platform.settings.OutboundDestinationResolver;

@@ -1,7 +1,7 @@
 package fun.fengwk.kkstudio.harness.builtin.port;
 
 import fun.fengwk.kkstudio.common.time.MillisecondTime;
-import fun.fengwk.kkstudio.harness.model.ModelInvocationError;
+import fun.fengwk.kkstudio.harness.model.provider.ModelInvocationError;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;

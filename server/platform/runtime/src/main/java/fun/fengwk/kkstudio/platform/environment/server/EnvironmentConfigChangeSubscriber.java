@@ -5,7 +5,7 @@ import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
-import fun.fengwk.kkstudio.platform.environment.EnvironmentChangeNotifications;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentChangeNotifications;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
 
 /**

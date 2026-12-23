@@ -20,7 +20,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
-import fun.fengwk.kkstudio.platform.environment.EnvironmentChangeNotifier;
 
 import java.time.Clock;
 import java.util.List;

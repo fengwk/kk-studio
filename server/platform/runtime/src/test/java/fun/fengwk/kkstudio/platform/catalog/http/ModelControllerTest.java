@@ -16,7 +16,7 @@ import fun.fengwk.kkstudio.harness.model.cache.PromptCacheState;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
-import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelCapabilitiesDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.PromptCacheOptionDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelPricingPreviewService;

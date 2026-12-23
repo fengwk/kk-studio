@@ -2870,7 +2870,7 @@ export interface StudioPasswordRequestDTO {
   newPassword: string
 }
 
-/** Java：fun.fengwk.kkstudio.platform.account.StudioRole */
+/** Java：fun.fengwk.kkstudio.platform.account.dto.StudioRole */
 export type StudioRole =
   | 'ADMIN'
   | 'USER'

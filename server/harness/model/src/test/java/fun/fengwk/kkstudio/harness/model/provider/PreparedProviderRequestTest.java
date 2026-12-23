@@ -15,7 +15,6 @@ import fun.fengwk.kkstudio.harness.model.limits.AudioRequestLimits;
 import fun.fengwk.kkstudio.harness.model.limits.DocumentRequestLimits;
 import fun.fengwk.kkstudio.harness.model.limits.ImageRequestLimits;
 import fun.fengwk.kkstudio.harness.model.limits.RequestLimits;
-import fun.fengwk.kkstudio.harness.model.limits.RequestLimitsPresets;
 import fun.fengwk.kkstudio.harness.model.limits.VideoRequestLimits;
 
 import java.nio.charset.StandardCharsets;

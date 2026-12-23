@@ -10,10 +10,10 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginTool;
-import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
 
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;

@@ -44,6 +44,7 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentServerSettings;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
 import fun.fengwk.kkstudio.platform.daemon.server.ExecutionExitReceiptLookup;
 import fun.fengwk.kkstudio.platform.daemon.server.LeaseBindResult;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentChangeNotifier;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;

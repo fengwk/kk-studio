@@ -1,6 +1,6 @@
 package fun.fengwk.kkstudio.platform.pluginhost.resource;
 
-import fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceUnavailableException;
+import fun.fengwk.kkstudio.platform.plugin.PluginResourceUnavailableException;
 
 import java.net.URI;
 import java.net.URISyntaxException;

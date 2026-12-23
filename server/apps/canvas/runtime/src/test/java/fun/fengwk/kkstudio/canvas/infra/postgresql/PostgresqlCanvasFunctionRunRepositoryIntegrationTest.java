@@ -9,7 +9,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import fun.fengwk.kkstudio.canvas.CanvasFunctionRun;
 import fun.fengwk.kkstudio.canvas.CanvasFunctionRunStatus;
 import fun.fengwk.kkstudio.canvas.NodeRecord;
-import fun.fengwk.kkstudio.canvas.infra.function.ClaimedRun;
 
 import java.time.Duration;
 import java.time.Instant;

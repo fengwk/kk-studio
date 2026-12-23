@@ -14,7 +14,7 @@
  * 本模块内实现。
  *
  * <p>进程内执行治理（所有权校验、准入与 execution 登记、租约 margin、取消 / 关闭、活跃执行查询）组合复用 Runtime 公开的 {@link
- * fun.fengwk.kkstudio.harness.spi.work.ClaimedExecutionSupport}，本包不重复实现同构骨架；事务内最终所有权 围栏失败抛唯一的
+ * fun.fengwk.kkstudio.harness.spi.store.ClaimedExecutionSupport}，本包不重复实现同构骨架；事务内最终所有权 围栏失败抛唯一的
  * {@link fun.fengwk.kkstudio.harness.spi.work.ClaimLostSignal}。历史 Entry 的推进与 Work 请求 / complete 仍由
  * Runtime 掌握。
  */

@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.ide.gateway;
 import jakarta.servlet.http.HttpServletRequest;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.ide.view.IdeGatewayConstants;
 
 import java.net.URI;
 import java.util.Locale;

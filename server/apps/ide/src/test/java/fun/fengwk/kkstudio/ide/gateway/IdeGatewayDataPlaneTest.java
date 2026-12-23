@@ -21,19 +21,20 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.ide.view.IdeGatewayConstants;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
+import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
+import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
 import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStreams;
 import fun.fengwk.kkstudio.platform.daemon.ide.testing.FakeEnvironmentIdeStream;
 import fun.fengwk.kkstudio.platform.daemon.ide.testing.FakeEnvironmentIdeStreams;
 import fun.fengwk.kkstudio.platform.daemon.ide.testing.FakeIdeExchange;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamOpen;
-import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;

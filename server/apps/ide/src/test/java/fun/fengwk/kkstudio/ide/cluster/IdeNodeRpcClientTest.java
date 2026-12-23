@@ -14,7 +14,9 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
+import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseClient;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
+import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRpc;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
@@ -65,7 +67,7 @@ class IdeNodeRpcClientTest {
     IOException transportFailure = new IOException("connection lost");
     when(rpc.call(
             EVENT_NODE,
-            IdeNodeRpc.CLAIM_OPEN_INTENT,
+            IdeBrowserUseRpc.CLAIM_OPEN_INTENT,
             request,
             IdeBrowserUseClient.DEFAULT_REQUEST_TIMEOUT))
         .thenThrow(transportFailure);
@@ -78,7 +80,7 @@ class IdeNodeRpcClientTest {
     verify(rpc, times(1))
         .call(
             EVENT_NODE,
-            IdeNodeRpc.CLAIM_OPEN_INTENT,
+            IdeBrowserUseRpc.CLAIM_OPEN_INTENT,
             request,
             IdeBrowserUseClient.DEFAULT_REQUEST_TIMEOUT);
   }
@@ -92,11 +94,12 @@ class IdeNodeRpcClientTest {
         new IdeBrowserUseClient(rpc, nodes, mock(IdeBrowserUseRegistry.class), LOCAL_NODE);
     ConnectionIdentity identity = new ConnectionIdentity(EVENT_NODE, CONNECTION);
     IdeBrowserUse usage = new IdeBrowserUse(SESSION, 1, List.of(), "A".repeat(43), LOGIN_SESSION);
-    IdeNodeRpc.ProofQuery query = new IdeNodeRpc.ProofQuery(identity, SESSION);
-    IdeNodeRpc.ProofReply reply = new IdeNodeRpc.ProofReply(true, identity, SESSION, USER, usage);
+    IdeBrowserUseRpc.ProofQuery query = new IdeBrowserUseRpc.ProofQuery(identity, SESSION);
+    IdeBrowserUseRpc.ProofReply reply =
+        new IdeBrowserUseRpc.ProofReply(true, identity, SESSION, USER, usage);
     when(rpc.call(
             EVENT_NODE,
-            IdeNodeRpc.ACTIVE_BOUND_PROOFS,
+            IdeBrowserUseRpc.ACTIVE_BOUND_PROOFS,
             query,
             IdeBrowserUseClient.DEFAULT_REQUEST_TIMEOUT))
         .thenReturn(reply);
@@ -108,7 +111,7 @@ class IdeNodeRpcClientTest {
     verify(rpc, times(2))
         .call(
             EVENT_NODE,
-            IdeNodeRpc.ACTIVE_BOUND_PROOFS,
+            IdeBrowserUseRpc.ACTIVE_BOUND_PROOFS,
             query,
             IdeBrowserUseClient.DEFAULT_REQUEST_TIMEOUT);
 
@@ -128,13 +131,13 @@ class IdeNodeRpcClientTest {
         new IdeBrowserUseClient(rpc, nodes, mock(IdeBrowserUseRegistry.class), LOCAL_NODE);
     ConnectionIdentity identity = new ConnectionIdentity(EVENT_NODE, CONNECTION);
     IdeBrowserUse usage = new IdeBrowserUse(SESSION, 1, List.of(), "A".repeat(43));
-    IdeNodeRpc.ProofQuery query = new IdeNodeRpc.ProofQuery(identity, SESSION);
+    IdeBrowserUseRpc.ProofQuery query = new IdeBrowserUseRpc.ProofQuery(identity, SESSION);
     when(rpc.call(
             EVENT_NODE,
-            IdeNodeRpc.ACTIVE_BOUND_PROOFS,
+            IdeBrowserUseRpc.ACTIVE_BOUND_PROOFS,
             query,
             IdeBrowserUseClient.DEFAULT_REQUEST_TIMEOUT))
-        .thenReturn(new IdeNodeRpc.ProofReply(true, identity, SESSION, USER, usage));
+        .thenReturn(new IdeBrowserUseRpc.ProofReply(true, identity, SESSION, USER, usage));
 
     DomainException failure =
         assertThrows(

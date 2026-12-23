@@ -1,8 +1,8 @@
 package fun.fengwk.kkstudio.platform.pluginhost.credential;
 
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
-import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
-import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialStore;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStore;
 
 import java.util.Objects;
 import java.util.UUID;

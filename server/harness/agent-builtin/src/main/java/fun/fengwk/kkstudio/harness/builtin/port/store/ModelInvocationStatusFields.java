@@ -1,6 +1,6 @@
 package fun.fengwk.kkstudio.harness.builtin.port.store;
 
-import fun.fengwk.kkstudio.harness.model.ModelInvocationError;
+import fun.fengwk.kkstudio.harness.model.provider.ModelInvocationError;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 
 import java.util.List;

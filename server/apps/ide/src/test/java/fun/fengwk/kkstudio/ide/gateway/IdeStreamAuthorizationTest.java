@@ -20,7 +20,7 @@ import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream.Exchange;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamOpen;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamResponse;
 import fun.fengwk.kkstudio.platform.daemon.transport.MuxIdeStream;
-import fun.fengwk.kkstudio.platform.environment.EnvironmentChangeNotifier;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentChangeNotifier;
 
 import java.io.IOException;
 import java.io.InputStream;

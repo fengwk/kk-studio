@@ -4,6 +4,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.SqlArrayValue;
 import org.springframework.stereotype.Repository;
 
+import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;

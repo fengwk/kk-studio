@@ -9,7 +9,8 @@ import org.junit.jupiter.api.function.Executable;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
+import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
+import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 
 import java.util.List;
 
@@ -23,15 +24,16 @@ class IdeInputsTest {
 
   @Test
   void directoryAllowsAbsenceButRejectsBlankOversizeAndControlCharacters() {
-    assertNull(IdeInputs.requireDirectory(null));
-    assertEquals("/workspace", IdeInputs.requireDirectory("/workspace"));
+    assertNull(IdeOpenIntent.requireDirectory(null));
+    assertEquals("/workspace", IdeOpenIntent.requireDirectory("/workspace"));
     assertValidation(
-        "directory must not be blank when present", () -> IdeInputs.requireDirectory(" "));
+        "directory must not be blank when present", () -> IdeOpenIntent.requireDirectory(" "));
     assertValidation(
         "directory exceeds 4096 characters",
-        () -> IdeInputs.requireDirectory("/" + "a".repeat(4096)));
+        () -> IdeOpenIntent.requireDirectory("/" + "a".repeat(4096)));
     assertValidation(
-        "directory must not contain control characters", () -> IdeInputs.requireDirectory("/a\tb"));
+        "directory must not contain control characters",
+        () -> IdeOpenIntent.requireDirectory("/a\tb"));
   }
 
   /** 与 Daemon 侧同一控制字符集合（C0、DEL 与 C1）和同一码点计长，保证 Studio 放行的值 Daemon 不会拒绝。 */
@@ -39,13 +41,14 @@ class IdeInputsTest {
   void directoryRejectsC1AndCountsCodePointsLikeDaemonProtocol() {
     for (String c1 : List.of("/a\u0080", "/a\u0085b", "/a\u009f")) {
       assertValidation(
-          "directory must not contain control characters", () -> IdeInputs.requireDirectory(c1));
+          "directory must not contain control characters",
+          () -> IdeOpenIntent.requireDirectory(c1));
     }
     String supplementary = "\ud83d\ude00".repeat(4096);
-    assertEquals(supplementary, IdeInputs.requireDirectory(supplementary));
+    assertEquals(supplementary, IdeOpenIntent.requireDirectory(supplementary));
     assertValidation(
         "directory exceeds 4096 characters",
-        () -> IdeInputs.requireDirectory(supplementary + "\ud83d\ude00"));
+        () -> IdeOpenIntent.requireDirectory(supplementary + "\ud83d\ude00"));
   }
 
   @Test

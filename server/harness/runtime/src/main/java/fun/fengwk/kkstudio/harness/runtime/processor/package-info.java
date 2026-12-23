@@ -3,10 +3,10 @@
  * fun.fengwk.kkstudio.harness.spi.work.ClaimedWork}，实施所有权围栏并驱动单次 target execution 的持久化生命周期。
  *
  * <p><b>Driver SPI：</b>Work SPI 向 Kernel 之外的 Driver 暴露最小的已认领执行骨架 {@link
- * fun.fengwk.kkstudio.harness.spi.work.ClaimedExecutionSupport}：Work-only 所有权校验、按 invocation 的准入与
+ * fun.fengwk.kkstudio.harness.spi.store.ClaimedExecutionSupport}：Work-only 所有权校验、按 invocation 的准入与
  * execution 登记、派发前的租约 margin、本地取消 / 关闭与活跃执行查询。Driver 的 Processor 以组合方式复用它，自己只负责请求 物化、Gateway
  * 准入与终态提交；事务内最终所有权围栏失败一律抛出唯一的 {@link fun.fengwk.kkstudio.harness.spi.work.ClaimLostSignal}
- * 使事务整体回滚。阻塞执行期间的心跳由 {@link fun.fengwk.kkstudio.harness.spi.work.WorkHeartbeat} 续租，参数见 {@link
+ * 使事务整体回滚。阻塞执行期间的心跳由 {@link fun.fengwk.kkstudio.harness.spi.store.WorkHeartbeat} 续租，参数见 {@link
  * fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig}。骨架不解析请求、不写 invocation 状态；只有准入检查会开启
  * Work-only 短事务，其余写入使用调用方事务，不提供基类或模板方法。
  *
@@ -17,9 +17,9 @@
  * 在副作用之前持久化 READY -&gt; RUNNING，取消即对执行线程 interrupt，资源只在终态决议与执行体返回之后释放。
  *
  * <p>admission 前先用 Work-only 短事务验证 claim 真实 owned（{@link
- * fun.fengwk.kkstudio.harness.spi.work.ClaimedExecutionSupport#admit}），再进入同时充当 execution registry 的
- * per-invocation guard（{@link fun.fengwk.kkstudio.harness.spi.work.ClaimAdmissionGuard}）：ticket 覆盖
- * prepare 到 execution 登记，guard 在原子计算内再次复核 DB ownership；同一 claim（同 lease token）重复 / 并发投递拒绝准入，不同有效
+ * fun.fengwk.kkstudio.harness.spi.store.ClaimedExecutionSupport#admit}），再进入同时充当 execution registry
+ * 的 per-invocation guard（{@link fun.fengwk.kkstudio.harness.spi.store.ClaimAdmissionGuard}）：ticket
+ * 覆盖 prepare 到 execution 登记，guard 在原子计算内再次复核 DB ownership；同一 claim（同 lease token）重复 / 并发投递拒绝准入，不同有效
  * token 若存在旧 entry，则标记 superseded、捕获旧 execution 并在原子计算外 abandon（伪造 / 错误 token 一律 LOST no-op，绝不
  * cancel 合法 active execution）；prepare 与外部调用均在准入锁外执行，持久化仍须复核所有权。READY dispatch 前若 claim lease
  * 剩余不足会在首个 heartbeat 前 renew 出完整 margin。Tool preflight 在事务外执行（期间 heartbeat 维持 lease），提交前二次校验 claim

@@ -9,7 +9,7 @@ import software.amazon.awssdk.services.s3.S3Client;
 
 import fun.fengwk.kkstudio.platform.settings.HttpProxySelector;
 import fun.fengwk.kkstudio.platform.storage.configuration.S3StorageConfiguration;
-import fun.fengwk.kkstudio.platform.storage.configuration.S3StorageProperties;
+import fun.fengwk.kkstudio.platform.storage.s3.S3StorageProperties;
 
 import java.net.InetSocketAddress;
 import java.net.ProxySelector;

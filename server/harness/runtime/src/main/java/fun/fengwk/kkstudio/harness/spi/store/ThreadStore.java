@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.harness.spi.store;
 
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.spi.driver.DriverThreadDeletion;
 
 import java.util.List;
 import java.util.Optional;

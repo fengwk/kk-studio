@@ -10,6 +10,9 @@ import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseIntentQuery;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseIntentReply;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
+import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRpc;
+import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRpc.ProofQuery;
+import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRpc.ProofReply;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
 import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.AttachmentCommand;
 import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.BindingCommand;
@@ -18,8 +21,6 @@ import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.CloseView;
 import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.Empty;
 import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.ListWindows;
 import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.OpenView;
-import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.ProofQuery;
-import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.ProofReply;
 import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.WindowList;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.ide.view.IdeViewService;
@@ -56,9 +57,9 @@ public class IdeNodeRpcHandlers {
     rpc.register(IdeNodeRpc.OPEN_ATTACHMENT, this::openAttachment);
     rpc.register(IdeNodeRpc.COLLAPSE_MOBILE, this::collapseMobile);
     rpc.register(IdeNodeRpc.CLOSE_VIEW, this::closeView);
-    rpc.register(IdeNodeRpc.CLAIM_OPEN_INTENT, this::claimOpenIntent);
-    rpc.register(IdeNodeRpc.FIND_EXACT_INTENT, this::findExactIntent);
-    rpc.register(IdeNodeRpc.ACTIVE_BOUND_PROOFS, this::activeBoundProofs);
+    rpc.register(IdeBrowserUseRpc.CLAIM_OPEN_INTENT, this::claimOpenIntent);
+    rpc.register(IdeBrowserUseRpc.FIND_EXACT_INTENT, this::findExactIntent);
+    rpc.register(IdeBrowserUseRpc.ACTIVE_BOUND_PROOFS, this::activeBoundProofs);
   }
 
   private EnvironmentIdeViewDTO openView(UUID peer, OpenView request) throws IOException {

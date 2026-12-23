@@ -10,7 +10,7 @@ import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream.Exchange;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamResponse;
-import fun.fengwk.kkstudio.platform.environment.EnvironmentChangeNotifier;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentChangeNotifier;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;

@@ -1,10 +1,8 @@
 package fun.fengwk.kkstudio.ide.daemon;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.view.IdeCurrentGeneration;
-import fun.fengwk.kkstudio.ide.view.IdeGenerationState;
+import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
-import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonIdeCall;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 

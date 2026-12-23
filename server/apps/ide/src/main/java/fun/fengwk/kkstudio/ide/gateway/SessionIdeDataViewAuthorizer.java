@@ -4,7 +4,8 @@ import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
-import fun.fengwk.kkstudio.ide.view.IdeGenerationState;
+import fun.fengwk.kkstudio.ide.daemon.IdeGenerationState;
+import fun.fengwk.kkstudio.ide.view.IdeGatewayConstants;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;

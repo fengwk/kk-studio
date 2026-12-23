@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.daemon.server;
 
+import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 
 import java.util.Objects;

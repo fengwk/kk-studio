@@ -2,7 +2,7 @@ package fun.fengwk.kkstudio.plugin.opencli;
 
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 
 import java.io.IOException;

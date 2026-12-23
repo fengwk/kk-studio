@@ -2,12 +2,12 @@ package fun.fengwk.kkstudio.platform.daemon.transport;
 
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityRegistry;
 import fun.fengwk.kkstudio.mux.MuxSession;
+import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
 import fun.fengwk.kkstudio.platform.daemon.localturn.AgentTurnSubscription;
 import fun.fengwk.kkstudio.platform.daemon.localturn.EnvironmentAgentTurnStreams;
 import fun.fengwk.kkstudio.platform.daemon.protocol.AgentTurnOpen;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamOpen;
-import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonSession;
 
 import java.io.IOException;

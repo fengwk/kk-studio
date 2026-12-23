@@ -12,7 +12,6 @@ import fun.fengwk.kkstudio.platform.storage.error.StorageReadInterruptedExceptio
 import fun.fengwk.kkstudio.platform.storage.error.StorageReadTimeoutException;
 import fun.fengwk.kkstudio.platform.storage.s3.S3ObjectMetadata;
 import fun.fengwk.kkstudio.platform.storage.s3.S3StorageService;
-import fun.fengwk.kkstudio.platform.storage.service.DeadlineBoundedBlobStream;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageMediaFacts;
 
 import java.io.BufferedInputStream;

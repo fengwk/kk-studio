@@ -27,7 +27,6 @@ import software.amazon.awssdk.services.s3.model.S3Exception;
 
 import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
 import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
-import fun.fengwk.kkstudio.platform.storage.configuration.S3StorageProperties;
 import fun.fengwk.kkstudio.platform.storage.error.StorageReadTimeoutException;
 
 import java.io.ByteArrayInputStream;

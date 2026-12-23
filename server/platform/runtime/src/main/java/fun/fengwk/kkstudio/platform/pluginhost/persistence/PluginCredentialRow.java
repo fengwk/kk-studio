@@ -1,7 +1,7 @@
 package fun.fengwk.kkstudio.platform.pluginhost.persistence;
 
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialProjection;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStatus;
-import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialProjection;
 
 import java.time.Instant;
 import java.util.Objects;

@@ -8,6 +8,7 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonArchitecture;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateArtifact;
 import fun.fengwk.kkstudio.platform.daemon.OfficialReleaseHttp;
+import fun.fengwk.kkstudio.platform.environment.PlatformBuildInfo;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;

@@ -3,8 +3,6 @@ package fun.fengwk.kkstudio.plugin.minimaxmavis;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginTool;
-import fun.fengwk.kkstudio.plugin.minimaxmavis.tool.MavisToolDefinitions;
-import fun.fengwk.kkstudio.plugin.minimaxmavis.tool.MiniMaxMavisTool;
 
 import java.util.ArrayList;
 import java.util.List;

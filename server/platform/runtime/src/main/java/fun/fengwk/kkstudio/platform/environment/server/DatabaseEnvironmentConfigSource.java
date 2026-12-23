@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentConfigSnapshot;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentConfigSource;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigProtocolMapper;
 
 import java.util.Objects;
 import java.util.Optional;

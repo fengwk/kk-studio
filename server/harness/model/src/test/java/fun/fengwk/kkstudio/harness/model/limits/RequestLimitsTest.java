@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.model.provider.RequestLimitsPresets;
 
 /**
  * 测试意图：锁定 RequestLimits 值类型的口径不变量（未知即缺省、正值校验）与预设按协议与官方域名匹配（Claude 直连、OpenAI 官方、Gemini

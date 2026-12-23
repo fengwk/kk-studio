@@ -140,7 +140,7 @@
                                 <rule>
                                     <element>CLASS</element>
                                     <includes>
-                                        <include>fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunStateCodec</include>
+                                        <include>fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasFunctionRunStateCodec</include>
                                         <include>fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunTransactions</include>
                                         <include>fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunPersistence</include>
                                         <include>fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunPlan</include>

@@ -19,7 +19,7 @@ import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiRe
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpRequestSender;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
-import fun.fengwk.kkstudio.platform.harness.configuration.HarnessExecutionAdmissionProperties;
+import fun.fengwk.kkstudio.platform.harness.admission.HarnessExecutionAdmissionProperties;
 import fun.fengwk.kkstudio.platform.settings.OutboundHttpConfiguration;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 

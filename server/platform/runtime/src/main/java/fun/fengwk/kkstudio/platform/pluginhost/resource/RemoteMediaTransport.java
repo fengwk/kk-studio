@@ -21,7 +21,7 @@ interface RemoteMediaTransport extends AutoCloseable {
   /**
    * 发起一次 GET：实现必须让地址准入作用于真正建连使用的地址（校验通过的那批地址必须就是连接使用的地址），禁止自动重定向（3xx 必须作为普通响应返回给调用方判定），并使用给定的期限。
    *
-   * @throws fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceUnavailableException
+   * @throws fun.fengwk.kkstudio.platform.plugin.PluginResourceUnavailableException
    *     地址不可用、连接失败、超时或响应无法读取
    */
   MediaResponse get(URI uri, Duration timeout);
@@ -31,8 +31,7 @@ interface RemoteMediaTransport extends AutoCloseable {
    * 必须用校验通过的解析结果建连。自动重定向禁止；如响应包含 Location，传输可校验其目标但不得跟随。
    *
    * @return HTTP 状态码；2xx 之外由调用方判定失败
-   * @throws fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceUnavailableException
-   *     连接失败、超时或上传无法完成
+   * @throws fun.fengwk.kkstudio.platform.plugin.PluginResourceUnavailableException 连接失败、超时或上传无法完成
    */
   int put(URI uri, Map<String, String> headers, Path file, Duration timeout);
 

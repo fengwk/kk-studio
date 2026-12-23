@@ -4,7 +4,6 @@ import org.springframework.stereotype.Repository;
 
 import fun.fengwk.kkstudio.canvas.CanvasFunctionResourcePin;
 import fun.fengwk.kkstudio.canvas.CanvasResource;
-import fun.fengwk.kkstudio.canvas.infra.platform.CanvasBlobReleaser;
 
 import java.util.ArrayList;
 import java.util.Collection;

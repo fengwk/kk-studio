@@ -23,6 +23,7 @@ import org.springframework.dao.DuplicateKeyException;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 
 import java.nio.charset.StandardCharsets;

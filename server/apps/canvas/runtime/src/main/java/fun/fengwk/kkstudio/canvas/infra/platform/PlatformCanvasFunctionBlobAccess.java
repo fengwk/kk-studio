@@ -4,8 +4,8 @@ import fun.fengwk.kkstudio.canvas.BlobFacts;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionResourceStream;
 import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
 import fun.fengwk.kkstudio.platform.storage.StorageObjectKeys;
+import fun.fengwk.kkstudio.platform.storage.media.DeadlineBoundedBlobStream;
 import fun.fengwk.kkstudio.platform.storage.s3.S3StorageService;
-import fun.fengwk.kkstudio.platform.storage.service.DeadlineBoundedBlobStream;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 

@@ -1,8 +1,8 @@
 package fun.fengwk.kkstudio.platform.pluginhost.resource;
 
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
+import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
 import fun.fengwk.kkstudio.platform.plugin.resource.PluginMediaFamily;
-import fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceGateway;
 import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
 import fun.fengwk.kkstudio.platform.settings.OutboundDestinationResolver;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
@@ -22,8 +22,8 @@ import java.util.UUID;
  * socket 目标时执行，宿主授权检查在每一次真正出网前执行，下载受整体期限与字节上限约束，媒体类型由 magic 特征判定并复核调用方声明的族。
  *
  * <p>本类是组合根：签发票据、远端暂存与关闭传输分别由同包协作者承担，失败语义（收敛为 {@link
- * fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceUnavailableException}，凭据不可用异常原样传播，
- * 临时文件与已 reserve 的上传必被清理）由协作者保证。
+ * fun.fengwk.kkstudio.platform.plugin.PluginResourceUnavailableException}，凭据不可用异常原样传播， 临时文件与已
+ * reserve 的上传必被清理）由协作者保证。
  */
 public final class StoragePluginResourceGateway implements PluginResourceGateway, AutoCloseable {
 

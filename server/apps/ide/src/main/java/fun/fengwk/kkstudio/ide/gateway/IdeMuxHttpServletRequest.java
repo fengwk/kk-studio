@@ -6,6 +6,8 @@ import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 
+import fun.fengwk.kkstudio.ide.view.IdeGatewayConstants;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Proxy;

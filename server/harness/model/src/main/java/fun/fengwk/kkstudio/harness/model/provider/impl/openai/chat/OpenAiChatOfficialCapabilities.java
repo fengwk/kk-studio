@@ -1,7 +1,7 @@
 package fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat;
 
+import fun.fengwk.kkstudio.harness.model.provider.OpenAiBackendCapabilities;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
-import fun.fengwk.kkstudio.harness.model.provider.impl.openai.OpenAiBackendCapabilities;
 
 /**
  * Narrow OpenAI-native capabilities; compatible endpoints do not inherit them by model name alone.

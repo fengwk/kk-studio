@@ -6,7 +6,7 @@ import java.time.Duration;
  * 本地执行的物理生命周期端口：唯一负责执行开始前的持久登记、物理句柄、取消请求、退出证明、当前进程排空与上一进程日志的恢复。
  *
  * <p>平台只通过本端口编排物理生命周期，不访问 Driver 私有表。Work 准入与 lease 所有权仍归 {@link
- * fun.fengwk.kkstudio.harness.spi.work.ClaimAdmissionGuard}；取消、失权与从准入表移除都不释放物理句柄。
+ * fun.fengwk.kkstudio.harness.spi.store.ClaimAdmissionGuard}；取消、失权与从准入表移除都不释放物理句柄。
  */
 public interface LocalExecutionLifecycle extends AutoCloseable {
 

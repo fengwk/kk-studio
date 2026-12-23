@@ -19,7 +19,6 @@ import software.amazon.awssdk.services.s3.model.NoSuchBucketException;
 
 import fun.fengwk.kkstudio.platform.settings.HttpProxySelector;
 import fun.fengwk.kkstudio.platform.storage.configuration.S3StorageConfiguration;
-import fun.fengwk.kkstudio.platform.storage.configuration.S3StorageProperties;
 
 /** S3 基础设施 Readiness Probe 测试：验证必配连接参数缺失在构造期拦截、headBucket 成功时正常就绪，以及 bucket 异常时 fail-fast。 */
 class S3ReadinessProbeTest {

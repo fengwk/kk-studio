@@ -9,7 +9,7 @@ org.springframework.boot.transaction.autoconfigure.TransactionManagerCustomizati
 fun.fengwk.kkstudio.ide.IdeAutoConfiguration
 fun.fengwk.kkstudio.canvas.http.CanvasHttpAutoConfiguration
 fun.fengwk.kkstudio.canvas.infra.CanvasInfraAutoConfiguration
-fun.fengwk.kkstudio.canvas.infra.platform.CanvasPlatformAutoConfiguration
+fun.fengwk.kkstudio.canvas.infra.CanvasPlatformAutoConfiguration
 fun.fengwk.kkstudio.plugin.comfyui.ComfyuiAutoConfiguration
 fun.fengwk.kkstudio.plugin.opencli.OpenCliAutoConfiguration
 fun.fengwk.kkstudio.plugin.media.MediaAutoConfiguration

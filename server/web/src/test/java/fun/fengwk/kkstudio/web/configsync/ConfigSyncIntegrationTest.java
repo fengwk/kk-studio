@@ -21,7 +21,7 @@ import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
-import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncYaml;
 
 import java.util.List;

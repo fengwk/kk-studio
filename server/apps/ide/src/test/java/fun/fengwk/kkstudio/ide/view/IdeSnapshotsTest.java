@@ -15,15 +15,13 @@ import fun.fengwk.kkstudio.ide.daemon.IdeCall;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandCaller;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
-import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
-import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketTestAccess;
 import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
+import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
-import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 
 import java.time.Duration;
@@ -183,7 +181,7 @@ class IdeSnapshotsTest {
         new StudioSessionDigest("a".repeat(64)),
         "https://studio.example.com",
         "https://ide.example.com");
-    assertEquals(2, IdeBootstrapTicketTestAccess.pendingCount(tickets));
+    assertEquals(2, tickets.pendingCount());
 
     transport.replies.add(snapshot(1L, summary(7L, "/dir")));
     snapshots.refresh(ENV, IDENTITY);
@@ -191,7 +189,7 @@ class IdeSnapshotsTest {
     snapshots.refresh(ENV, IDENTITY);
 
     // 只有被替换的旧 epoch 被撤销；已接受的当前 epoch 票据不被更早快照的清理删除。
-    assertEquals(1, IdeBootstrapTicketTestAccess.pendingCount(tickets));
+    assertEquals(1, tickets.pendingCount());
   }
 
   @Test

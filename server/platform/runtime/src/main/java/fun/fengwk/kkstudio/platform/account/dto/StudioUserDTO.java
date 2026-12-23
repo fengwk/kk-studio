@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.platform.account.dto;
 
-import fun.fengwk.kkstudio.platform.account.StudioRole;
-
 import java.time.Instant;
 import java.util.UUID;
 
