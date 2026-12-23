@@ -46,7 +46,6 @@ function makeReadyView(overrides: Partial<IdeViewState> = {}): IdeViewState {
     iframeLoaded: true,
     workbenchReady: true,
     cookieStatus: 'idle',
-    pendingShell: false,
     ...overrides,
   }
 }

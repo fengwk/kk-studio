@@ -54,8 +54,7 @@
 
 .ide-panel-warning-banner,
 .ide-panel-recovery-banner,
-.ide-panel-error-banner,
-.ide-panel-terminal-error {
+.ide-panel-error-banner {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -66,7 +65,6 @@
   background: var(--warning-soft);
 }
 
-.ide-panel-error-banner,
-.ide-panel-terminal-error {
+.ide-panel-error-banner {
   background: var(--danger-soft);
 }

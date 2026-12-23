@@ -19,7 +19,7 @@ type IdeWorkspace = {
   canOpenAttachment: (environmentId: string) => boolean
   openAttachment: (environmentId: string, sessionId: string, resourceId: string) => Promise<void>
   viewsRef?: ReturnType<typeof useIdeClaimReconciliation>['viewsRef']
-} & Pick<ReturnType<typeof useIdeClaimReconciliation>, 'views' | 'ensureView' | 'releaseFrame' | 'closeEnvironment' | 'changeDirectory' | 'handleIframeLoaded' | 'handleIframeError' | 'handleWorkbenchReady' | 'reprobeSession' | 'retryClaim' | 'dismissCloseError' | 'setPendingShell' | 'maybeRunPendingShell'>
+} & Pick<ReturnType<typeof useIdeClaimReconciliation>, 'views' | 'ensureView' | 'releaseFrame' | 'closeEnvironment' | 'changeDirectory' | 'handleIframeLoaded' | 'handleIframeError' | 'handleWorkbenchReady' | 'reprobeSession' | 'retryClaim' | 'dismissCloseError'>
 
 export const IdeBrowserContext = createContext<{
   session: IdeBrowserSessionState

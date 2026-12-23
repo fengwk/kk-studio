@@ -63,7 +63,6 @@ function makeView(overrides: Partial<IdeViewState> = {}): IdeViewState {
     iframeLoaded: false,
     workbenchReady: false,
     cookieStatus: 'idle',
-    pendingShell: false,
     ...overrides,
   }
 }
@@ -90,8 +89,6 @@ function mockWorkspace(
     reprobeSession: vi.fn(),
     retryClaim: vi.fn(),
     dismissCloseError: vi.fn(),
-    setPendingShell: vi.fn(),
-    maybeRunPendingShell: vi.fn(),
     resolveTarget: vi.fn(() => ({ kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_B })),
     canOpenAttachment: vi.fn(() => false),
     openAttachment: vi.fn(async () => {}),

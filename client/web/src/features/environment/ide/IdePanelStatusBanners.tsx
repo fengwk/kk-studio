@@ -52,7 +52,6 @@ interface IdePanelStatusBannersProps {
   selectedEnvironmentId: string | null
   viewBusy: boolean
   claimError: string | undefined
-  terminalError: string | undefined
   capabilityAction?: ReactNode
   onOpenNewView?: () => void
   onRetryClaim: (environmentId: string) => void
@@ -76,7 +75,6 @@ export function IdePanelStatusBanners({
   selectedEnvironmentId,
   viewBusy,
   claimError,
-  terminalError,
   capabilityAction,
   onOpenNewView,
   onRetryClaim,
@@ -205,11 +203,6 @@ export function IdePanelStatusBanners({
           >
             {t('ai.ide.dismiss')}
           </Button>
-        </div>
-      ) : null}
-      {terminalError ? (
-        <div className="ide-panel-terminal-error" role="alert" data-testid="ide-terminal-error">
-          {commandMessage(terminalError, 'ai.ide.terminalFailed')}
         </div>
       ) : null}
     </>

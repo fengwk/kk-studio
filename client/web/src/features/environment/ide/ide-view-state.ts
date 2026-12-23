@@ -80,10 +80,8 @@ export interface IdeViewState {
   cookieStatus?: IdeCookieSessionStatus
   sessionExpiresAt?: number | null
   timing?: IdeViewTiming
-  pendingShell: boolean
   closeInFlight?: boolean
   closeError?: string
-  terminalError?: string
   errorMessage?: string
 }
 
@@ -135,7 +133,6 @@ export function initialViews(
       iframeLoaded: false,
       workbenchReady: false,
       cookieStatus: 'idle',
-      pendingShell: false,
     }
   }
   return views

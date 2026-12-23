@@ -178,10 +178,6 @@ export const environmentCatalog = {
     'en-US': 'Failed to change directory',
     'zh-CN': '切换目录失败',
   },
-  'ai.ide.terminalFailed': {
-    'en-US': 'Failed to create terminal',
-    'zh-CN': '创建终端失败',
-  },
   'ai.environment.ide.listLabel': {
     'en-US': 'Environments',
     'zh-CN': '环境列表',

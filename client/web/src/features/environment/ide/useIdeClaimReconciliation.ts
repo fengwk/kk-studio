@@ -27,9 +27,7 @@ import {
 import { compareDecimal } from '@/shared/lib/decimal'
 import { useIdeViewStore } from '@/features/environment/ide/useIdeViewStore'
 import { useIdeOperationQueue } from '@/features/environment/ide/useIdeOperationQueue'
-import { useIdePendingShellIntent } from '@/features/environment/ide/useIdePendingShellIntent'
 import { useIdeCloseCommands } from '@/features/environment/ide/useIdeCloseCommands'
-import { useIdeTerminalCommands } from '@/features/environment/ide/useIdeTerminalCommands'
 import { useIdeDirectoryCommand } from '@/features/environment/ide/useIdeDirectoryCommand'
 import {
   useIdeSessionWriter,
@@ -248,10 +246,6 @@ export function useIdeClaimReconciliation({
   }
 
   const { runExclusive, invalidateOperations } = useIdeOperationQueue(identityRef, mountedRef)
-  const {
-    remember: rememberPendingShellIntent,
-    take: takePendingShellIntent,
-  } = useIdePendingShellIntent()
   const { writeSession } = useIdeSessionWriter({
     userId,
     chatSpaceId,
@@ -343,14 +337,6 @@ export function useIdeClaimReconciliation({
     }
     return result
   }
-  const { setPendingShell, maybeRunPendingShell } = useIdeTerminalCommands({
-    viewsRef,
-    sessionRef,
-    identityRef,
-    updateView,
-    registerUsageNow,
-    rememberPendingShellIntent,
-  })
   const { changeDirectory } = useIdeDirectoryCommand({
     viewsRef,
     sessionRef,
@@ -890,7 +876,6 @@ export function useIdeClaimReconciliation({
         validated.claimId,
         validated.bindingEpoch,
       ))
-      maybeRunPendingShell(viewId)
     } catch (error) {
       if (mountedRef.current) {
         await settleFailure(viewId, attempt, error, 'open', pendingWithRevision, currentIdentity, options)
@@ -928,7 +913,6 @@ export function useIdeClaimReconciliation({
         iframeLoaded: false,
         workbenchReady: false,
         cookieStatus: 'idle',
-        pendingShell: takePendingShellIntent(viewId),
       })
     }
     const view = getView(viewId)
@@ -1008,7 +992,6 @@ export function useIdeClaimReconciliation({
         currentIdentity.connectionId,
       )) {
         registerUsageQuiet()
-        maybeRunPendingShell(viewId)
         return
       }
       const claimId = createUuid()
@@ -1228,7 +1211,6 @@ export function useIdeClaimReconciliation({
         }
       })()
     }
-    maybeRunPendingShell(viewId)
   }
 
   // load 与工作台原生 ready 独立到达；收到后一个事件时只记录一次完整阶段。
@@ -1380,8 +1362,6 @@ export function useIdeClaimReconciliation({
     closeEnvironment,
     dismissCloseError,
     changeDirectory,
-    setPendingShell: (viewId: string) => setPendingShell(viewId, viewId),
-    maybeRunPendingShell,
     handleIframeLoaded,
     handleIframeError,
     handleWorkbenchReady,

@@ -36,7 +36,6 @@ function view(viewId: string, claimId: string, daemonInstanceId: string): IdeVie
     bindingEpoch: '2',
     iframeLoaded: true,
     workbenchReady: true,
-    pendingShell: false,
     entryUrl: `/ide/${ENV}/${viewId}`,
   }
 }

@@ -24,8 +24,6 @@ import './vscode-pane.css'
 
 const COMMAND_MESSAGES: Record<string, TranslationKey> = {
   'view-not-ready': 'ai.ide.viewNotReady',
-  'terminal-result-unknown': 'ai.ide.commandResultUnknown',
-  'terminal-failed': 'ai.ide.terminalFailed',
   'directory-result-unknown': 'ai.ide.commandResultUnknown',
   'directory-failed': 'ai.ide.changeDirectoryFailed',
   'binding-changed': 'ai.ide.bindingChanged',
@@ -397,7 +395,6 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
         selectedEnvironmentId={environmentId}
         viewBusy={busy}
         claimError={capabilityDisabled ? IDE_CAPABILITY_DISABLED : view?.errorMessage}
-        terminalError={view?.terminalError}
         capabilityAction={capabilityDisabled && isOwner && environment ? <DaemonUpgradeButton environmentId={environmentId} name={environment.name} /> : undefined}
         onOpenNewView={environment?.ready ? () => {
           const next = latest.current.resolveTarget(environmentId, view?.status === 'waiting-release' ? view.directory : undefined)

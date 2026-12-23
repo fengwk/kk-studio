@@ -92,7 +92,6 @@ describe('EnvironmentList', () => {
           daemonInstanceId: 'daemon-1',
           bindingEpoch: '2',
           iframeLoaded: false,
-          pendingShell: false,
         },
       },
     } as never)

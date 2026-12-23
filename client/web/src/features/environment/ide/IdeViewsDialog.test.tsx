@@ -46,7 +46,6 @@ const localView = (overrides: Partial<IdeViewState> = {}): IdeViewState => ({
   iframeLoaded: true,
   workbenchReady: true,
   cookieStatus: 'idle',
-  pendingShell: false,
   ...overrides,
 })
 

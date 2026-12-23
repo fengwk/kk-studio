@@ -67,17 +67,6 @@ export function changeIdeViewDirectory(
   })
 }
 
-export function focusIdeTerminal(
-  environmentId: string,
-  viewId: string,
-  body: EnvironmentIdeViewBindingDTO,
-): Promise<void> {
-  return request('POST /api/ide/environments/{environmentId}/views/{viewId}/focus-terminal', {
-    path: { environmentId, viewId },
-    body,
-  })
-}
-
 export function applyIdeMobileLayout(
   environmentId: string,
   viewId: string,

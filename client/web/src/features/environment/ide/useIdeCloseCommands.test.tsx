@@ -31,7 +31,6 @@ function readyView(viewId = VIEW_ID, daemonInstanceId = DAEMON_ID, claimId = CLA
     bindingEpoch: '7',
     iframeLoaded: true,
     workbenchReady: true,
-    pendingShell: false,
   }
 }
 
