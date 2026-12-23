@@ -357,7 +357,7 @@ function createStopCaseContext({ exitConverges = true } = {}) {
           skills: [],
           subagentIds: [],
         })
-        agentRecord = { id: agentId, name: body.name, version: '0', archived: false }
+        agentRecord = { id: agentId, name: body.name, version: '0' }
         return { status: 201, json: agentRecord }
       }
       if (method === 'GET' && url === `/api/harness/threads/${threadId}`) {

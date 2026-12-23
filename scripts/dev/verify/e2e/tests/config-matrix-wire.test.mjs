@@ -138,7 +138,7 @@ test('agent matrix consumes resource and list bodies for setup and cleanup', asy
         assert.equal(defaultModelId, modelId)
         assert.deepEqual(body.launchArgs, [])
         assert.ok(!('config' in body) && !('execution' in body))
-        const agent = { id: createdId, name, driver, defaultModelId, variant, tools, skills, subagentIds, version: '3', archived: false }
+        const agent = { id: createdId, name, driver, defaultModelId, variant, tools, skills, subagentIds, version: '3' }
         agents.set(agent.id, agent)
         return { status: 201, json: agent }
       }

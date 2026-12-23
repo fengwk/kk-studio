@@ -125,12 +125,12 @@ registerCase({
     assert(agent, 'missing default-assistant seed Agent')
     assertExactFields(agent, [
       'id', 'name', 'description', 'systemPrompt', 'driver', 'defaultModelId', 'variant',
-      'tools', 'skills', 'subagentIds', 'launchArgs', 'archived', 'sharedSpaceCount',
+      'tools', 'skills', 'subagentIds', 'launchArgs', 'sharedSpaceCount',
       'version', 'createdAt', 'updatedAt',
     ], 'AgentDTO')
     canonicalUuid(agent.id, 'AgentDTO.id')
     canonicalUuid(agent.defaultModelId, 'AgentDTO.defaultModelId')
-    assert(agent.driver === 'builtin' && !agent.archived && agent.sharedSpaceCount === 0, JSON.stringify(agent))
+    assert(agent.driver === 'builtin' && agent.sharedSpaceCount === 0, JSON.stringify(agent))
     for (const field of ['tools', 'skills', 'subagentIds', 'launchArgs']) {
       assert(isDeepStrictEqual(agent[field], []), `seed Agent ${field} must be empty`)
     }
