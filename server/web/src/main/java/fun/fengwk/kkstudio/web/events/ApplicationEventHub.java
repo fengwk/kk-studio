@@ -198,7 +198,10 @@ final class ApplicationEventHub implements AutoCloseable {
   /** 关闭标记：仅在 {@link #lifecycleFence} 内由 false 转为 true；之后不得再发布新状态。 */
   private volatile boolean closed;
 
-  /** 单订阅待发缓冲与建立期 early 缓冲的最大信号数（每次创建订阅时读取当前配置）；溢出折叠为单个 {@link Signal.Resync}，保证可恢复且内存有界。 */
+  /**
+   * @param maxBufferedSignals 单订阅待发缓冲与建立期 early 缓冲的最大信号数（每次创建订阅时读取当前配置）；溢出折叠为单个 {@link
+   *     Signal.Resync}， 保证可恢复且内存有界
+   */
   ApplicationEventHub(
       HarnessChangeSubscriptions harnessChanges,
       RealtimeEventSource realtimeSource,
