@@ -43,7 +43,7 @@ class TextReadWindowFormatTest {
   private static String format(
       String content, Integer offset, Integer limit, Integer columnOffset) {
     return TextReadWindow.format(
-        content.getBytes(StandardCharsets.UTF_8),
+        new ByteArrayInputStream(content.getBytes(StandardCharsets.UTF_8)),
         offset,
         limit,
         columnOffset,
@@ -57,7 +57,14 @@ class TextReadWindowFormatTest {
   void emptyInputReportsEmptyRange() {
     assertEquals(
         String.join("\n", "path: test.txt", "ends_with_newline: no", "range: empty"),
-        TextReadWindow.format(new byte[0], 1, 200, null, "test.txt", "unsupported", deadline()));
+        TextReadWindow.format(
+            new ByteArrayInputStream(new byte[0]),
+            1,
+            200,
+            null,
+            "test.txt",
+            "unsupported",
+            deadline()));
   }
 
   /** 分页窗口：offset/limit 生效，未到 EOF 时给出 line_limit 截断与下一行位置。 */
@@ -226,7 +233,13 @@ class TextReadWindowFormatTest {
   void byteOrderMarkIsStrippedOnlyAtTheVeryStart() {
     assertTrue(
         TextReadWindow.format(
-                withLeadingBom("bom-text\n"), 1, 200, null, "test.txt", "unsupported", deadline())
+                new ByteArrayInputStream(withLeadingBom("bom-text\n")),
+                1,
+                200,
+                null,
+                "test.txt",
+                "unsupported",
+                deadline())
             .contains("range: 1:1-1:8"));
 
     String afterNewline = format("\n\uFEFFx", 1, 200, null);
@@ -263,7 +276,13 @@ class TextReadWindowFormatTest {
             PlatformReadException.class,
             () ->
                 TextReadWindow.format(
-                    new byte[] {'a', 0, 'b'}, 1, 200, null, "test.bin", "unsupported", deadline()));
+                    new ByteArrayInputStream(new byte[] {'a', 0, 'b'}),
+                    1,
+                    200,
+                    null,
+                    "test.bin",
+                    "unsupported",
+                    deadline()));
     assertEquals(
         "test.bin is a binary file (it contains NUL bytes); read supports text files, directories"
             + " and supported media.",
@@ -271,7 +290,7 @@ class TextReadWindowFormatTest {
 
     String replaced =
         TextReadWindow.format(
-            new byte[] {(byte) 0xC0, (byte) 0xAF},
+            new ByteArrayInputStream(new byte[] {(byte) 0xC0, (byte) 0xAF}),
             1,
             200,
             null,
@@ -288,7 +307,7 @@ class TextReadWindowFormatTest {
         "\uFFFDA",
         body(
             TextReadWindow.format(
-                new byte[] {(byte) 0xE4, (byte) 0xB8, 0x41},
+                new ByteArrayInputStream(new byte[] {(byte) 0xE4, (byte) 0xB8, 0x41}),
                 1,
                 200,
                 null,
@@ -299,7 +318,7 @@ class TextReadWindowFormatTest {
         "\uFFFD\uFFFD\uFFFD",
         body(
             TextReadWindow.format(
-                new byte[] {(byte) 0xED, (byte) 0xA0, (byte) 0x80},
+                new ByteArrayInputStream(new byte[] {(byte) 0xED, (byte) 0xA0, (byte) 0x80}),
                 1,
                 200,
                 null,
@@ -310,7 +329,7 @@ class TextReadWindowFormatTest {
         "\uFFFD\uFFFD",
         body(
             TextReadWindow.format(
-                new byte[] {(byte) 0xC0, (byte) 0xAF},
+                new ByteArrayInputStream(new byte[] {(byte) 0xC0, (byte) 0xAF}),
                 1,
                 200,
                 null,
@@ -322,7 +341,7 @@ class TextReadWindowFormatTest {
         "\uFFFD",
         body(
             TextReadWindow.format(
-                new byte[] {(byte) 0xE4, (byte) 0xB8},
+                new ByteArrayInputStream(new byte[] {(byte) 0xE4, (byte) 0xB8}),
                 1,
                 200,
                 null,
@@ -350,7 +369,8 @@ class TextReadWindowFormatTest {
         };
 
     String whole =
-        TextReadWindow.format(bytes, 1, 200, null, "test.txt", "unsupported", deadline());
+        TextReadWindow.format(
+            new ByteArrayInputStream(bytes), 1, 200, null, "test.txt", "unsupported", deadline());
     String streamed =
         TextReadWindow.format(
             chunkedBytes(bytes, 1), 1, 200, null, "test.txt", "unsupported", deadline());
@@ -367,7 +387,14 @@ class TextReadWindowFormatTest {
     text[7999] = (byte) 0x80;
     text[8000] = 0;
     assertTrue(
-        TextReadWindow.format(text, 1, 200, null, "probe.txt", "unsupported", deadline())
+        TextReadWindow.format(
+                new ByteArrayInputStream(text),
+                1,
+                200,
+                null,
+                "probe.txt",
+                "unsupported",
+                deadline())
             .contains("\u0000"));
 
     byte[] binary = new byte[8001];
@@ -379,7 +406,13 @@ class TextReadWindowFormatTest {
             PlatformReadException.class,
             () ->
                 TextReadWindow.format(
-                    binary, 1, 200, null, "probe.bin", "unsupported", deadline()));
+                    new ByteArrayInputStream(binary),
+                    1,
+                    200,
+                    null,
+                    "probe.bin",
+                    "unsupported",
+                    deadline()));
     assertTrue(failure.getMessage().contains("it contains NUL bytes"), failure.getMessage());
   }
 
@@ -427,7 +460,13 @@ class TextReadWindowFormatTest {
   void byteOrderMarkKeepsWorking() {
     String output =
         TextReadWindow.format(
-            withLeadingBom("bom-text\n"), 1, 200, null, "test.txt", "unsupported", deadline());
+            new ByteArrayInputStream(withLeadingBom("bom-text\n")),
+            1,
+            200,
+            null,
+            "test.txt",
+            "unsupported",
+            deadline());
     assertTrue(output.contains("range: 1:1-1:8"), output);
     assertTrue(output.contains("1|bom-text"), output);
 
@@ -439,7 +478,13 @@ class TextReadWindowFormatTest {
             PlatformReadException.class,
             () ->
                 TextReadWindow.format(
-                    bomThenNul, 1, 200, null, "test.bin", "unsupported", deadline()));
+                    new ByteArrayInputStream(bomThenNul),
+                    1,
+                    200,
+                    null,
+                    "test.bin",
+                    "unsupported",
+                    deadline()));
     assertTrue(failure.getMessage().contains("it contains NUL bytes"), failure.getMessage());
   }
 
@@ -449,7 +494,14 @@ class TextReadWindowFormatTest {
         assertThrows(
             PlatformReadException.class,
             () ->
-                TextReadWindow.format(bytes, 1, 200, null, "probe.bin", "unsupported", deadline()),
+                TextReadWindow.format(
+                    new ByteArrayInputStream(bytes),
+                    1,
+                    200,
+                    null,
+                    "probe.bin",
+                    "unsupported",
+                    deadline()),
             label);
     assertTrue(failure.getMessage().contains("is a binary file (it contains NUL bytes)"), label);
   }
@@ -457,7 +509,8 @@ class TextReadWindowFormatTest {
   private static void assertText(String label, int prefixLength) {
     byte[] bytes = withNulAt(prefixLength);
     String output =
-        TextReadWindow.format(bytes, 1, 2000, null, "probe.txt", "unsupported", deadline());
+        TextReadWindow.format(
+            new ByteArrayInputStream(bytes), 1, 2000, null, "probe.txt", "unsupported", deadline());
     assertTrue(output.contains("\u0000"), label);
   }
 
@@ -483,7 +536,7 @@ class TextReadWindowFormatTest {
   void lspStatusIsLastHeaderLineAndOmittedWhenUnsupported() {
     String supported =
         TextReadWindow.format(
-            "class App {}\n".getBytes(StandardCharsets.UTF_8),
+            new ByteArrayInputStream("class App {}\n".getBytes(StandardCharsets.UTF_8)),
             1,
             200,
             null,
@@ -497,7 +550,7 @@ class TextReadWindowFormatTest {
 
     String unsupported =
         TextReadWindow.format(
-            "class App {}\n".getBytes(StandardCharsets.UTF_8),
+            new ByteArrayInputStream("class App {}\n".getBytes(StandardCharsets.UTF_8)),
             1,
             200,
             null,
@@ -567,7 +620,7 @@ class TextReadWindowFormatTest {
             PlatformReadException.class,
             () ->
                 TextReadWindow.format(
-                    "hello\n".getBytes(StandardCharsets.UTF_8),
+                    new ByteArrayInputStream("hello\n".getBytes(StandardCharsets.UTF_8)),
                     1,
                     200,
                     null,
@@ -628,7 +681,7 @@ class TextReadWindowFormatTest {
     while (true) {
       String output =
           TextReadWindow.format(
-              source.getBytes(StandardCharsets.UTF_8),
+              new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8)),
               offset,
               2000,
               columnOffset,

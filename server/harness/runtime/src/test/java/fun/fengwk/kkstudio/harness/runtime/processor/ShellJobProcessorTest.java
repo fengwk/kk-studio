@@ -4,6 +4,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
@@ -533,7 +534,13 @@ public class ShellJobProcessorTest {
     var confirmer =
         new ExecutionExitConfirmer(
             store, journal, Clock.systemUTC(), () -> mock(DriverRegistry.class));
-    var reconciler = new RemoteExitReconciler(store, remote, confirmer, Runnable::run);
+    var reconciler =
+        new RemoteExitReconciler(
+            store,
+            remote,
+            confirmer,
+            Runnable::run,
+            mock(RemoteExitReconciler.EnvironmentOperations.class));
     reconciler.onEnvironmentReady(ENV);
     assertEquals(0, remote.attaches);
     remote.result(0, "EXITED");

@@ -58,7 +58,7 @@ func (r *Runtime) handleUpdate(ctx context.Context, envelope *protocol.Envelope)
 		statusErr := r.sendStatus()
 		acceptedErr := r.sendUpdateReceipt(*decision.Receipt)
 		r.wg.Add(1)
-		go r.executeUpdate(updateCtx, cancel, command, configuration)
+		go r.runUpdate(updateCtx, cancel, command, configuration)
 		return firstError(statusErr, acceptedErr)
 	default:
 		r.admissionMu.Unlock()
@@ -83,10 +83,6 @@ func (r *Runtime) updateBusyReason() string {
 		return "IDE views, cleanup or data streams are active"
 	}
 	return ""
-}
-
-func (r *Runtime) executeUpdate(ctx context.Context, cancel context.CancelFunc, command update.Command, configuration config.DaemonConfig) {
-	r.runUpdate(ctx, cancel, command, configuration)
 }
 
 // runUpdate drives one admitted server-sent UPDATE and publishes its receipts.

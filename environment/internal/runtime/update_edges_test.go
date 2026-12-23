@@ -73,7 +73,7 @@ func TestRuntimeExecuteUpdateFailureBranches(t *testing.T) {
 			}
 			ctx, cancel := context.WithCancel(context.Background())
 			r.wg.Add(1)
-			go r.executeUpdate(ctx, cancel, command, config.DaemonConfig{EnvironmentID: "env"})
+			go r.runUpdate(ctx, cancel, command, config.DaemonConfig{EnvironmentID: "env"})
 			r.wg.Wait()
 			frames := connection.frames()
 			var message string

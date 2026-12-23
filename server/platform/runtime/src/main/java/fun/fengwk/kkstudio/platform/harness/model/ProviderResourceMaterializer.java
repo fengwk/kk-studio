@@ -76,27 +76,13 @@ public final class ProviderResourceMaterializer {
   public ProviderResourceMaterializer(
       StorageBlobManager blobManager,
       StorageBlobContentService blobContentService,
-      Supplier<ImageInputTier> defaultImageTier) {
-    this(
-        blobManager,
-        blobContentService,
-        defaultImageTier,
-        null,
-        ProviderInlineBlobReader.Limits.DEFAULT,
-        Ticker.systemTicker(),
-        MAX_REQUEST_INLINE_CHARS);
-  }
-
-  public ProviderResourceMaterializer(
-      StorageBlobManager blobManager,
-      StorageBlobContentService blobContentService,
       Supplier<ImageInputTier> defaultImageTier,
       ProviderImageModelViewService imageModelViewService) {
     this(
         blobManager,
         blobContentService,
         defaultImageTier,
-        Objects.requireNonNull(imageModelViewService, "imageModelViewService"),
+        imageModelViewService,
         ProviderInlineBlobReader.Limits.DEFAULT,
         Ticker.systemTicker(),
         MAX_REQUEST_INLINE_CHARS);
@@ -104,23 +90,6 @@ public final class ProviderResourceMaterializer {
 
   /** 测试注入入口：以内联读取器上限、ticker 与 request 内联字符预算覆盖边界。 */
   ProviderResourceMaterializer(
-      StorageBlobManager blobManager,
-      StorageBlobContentService blobContentService,
-      Supplier<ImageInputTier> defaultImageTier,
-      ProviderInlineBlobReader.Limits limits,
-      Ticker ticker,
-      long maxRequestInlineChars) {
-    this(
-        blobManager,
-        blobContentService,
-        defaultImageTier,
-        null,
-        limits,
-        ticker,
-        maxRequestInlineChars);
-  }
-
-  private ProviderResourceMaterializer(
       StorageBlobManager blobManager,
       StorageBlobContentService blobContentService,
       Supplier<ImageInputTier> defaultImageTier,

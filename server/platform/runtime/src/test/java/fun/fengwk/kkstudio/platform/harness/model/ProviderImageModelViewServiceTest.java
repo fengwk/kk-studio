@@ -130,5 +130,10 @@ class ProviderImageModelViewServiceTest {
     verify(uploadService, never())
         .stage(anyString(), eq("image/png"), any(InputStream.class), anyLong());
     verify(blobRepository, never()).insertImageModelView(any());
+    // 同一不可变图片再次解析时不再下载源字节。
+    assertEquals(
+        result,
+        service.resolve(sourceBlobId, "image/png", sourceBytes.length, ImageInputTier.P720));
+    verify(contentService).readBlobContent(eq(sourceBlobId), anyLong(), any());
   }
 }

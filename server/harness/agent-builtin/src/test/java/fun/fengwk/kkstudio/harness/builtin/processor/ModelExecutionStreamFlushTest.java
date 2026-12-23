@@ -952,6 +952,7 @@ class ModelExecutionStreamFlushTest {
             Runnable::run,
             Runnable::run,
             e -> {},
+            System::nanoTime,
             TestExecutionLifecycle.create(store, Clock.fixed(NOW, ZoneOffset.UTC)));
 
     assertTrue(execution.markRunning());
@@ -1032,6 +1033,7 @@ class ModelExecutionStreamFlushTest {
             Runnable::run,
             Runnable::run,
             e -> {},
+            System::nanoTime,
             TestExecutionLifecycle.create(store, Clock.fixed(NOW, ZoneOffset.UTC)));
 
     assertTrue(execution.markRunning());
@@ -1101,6 +1103,7 @@ class ModelExecutionStreamFlushTest {
             Runnable::run,
             Runnable::run,
             e -> {},
+            System::nanoTime,
             TestExecutionLifecycle.create(store, Clock.fixed(NOW, ZoneOffset.UTC)));
 
     assertTrue(execution.markRunning());
@@ -1313,6 +1316,7 @@ class ModelExecutionStreamFlushTest {
             Runnable::run,
             flushExecutor,
             ignored -> {},
+            System::nanoTime,
             TestExecutionLifecycle.create(store, Clock.fixed(NOW, ZoneOffset.UTC)));
     return new Fixture(store, baseline, invocationId, sink, execution, flushConfig);
   }

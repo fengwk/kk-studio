@@ -150,7 +150,6 @@ final class InMemoryThreadStore implements ThreadStore {
     ThreadState.validateTransition(stored, thread);
     tx.requireExistingEntry(thread.headEntryId());
     requireThreadHeadInSession(thread);
-    requireUniqueRootThreadName(thread);
     state.threads.put(thread.id(), thread);
   }
 

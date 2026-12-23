@@ -6,6 +6,7 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.StoreCal
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.ArraySchema;
@@ -58,6 +59,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
+import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
@@ -174,7 +176,7 @@ public final class HarnessRuntimeTestSupport {
 
   public static BuiltinAgentDriver driver(HarnessStore store, TurnResolver resolver) {
     Objects.requireNonNull(store, "store");
-    return new BuiltinAgentDriver(resolver);
+    return new BuiltinAgentDriver(resolver, mock(ModelProcessor.class));
   }
 
   /** 测试时钟驱动内存 store 的事务时间（生产实现取数据库时钟）。 */

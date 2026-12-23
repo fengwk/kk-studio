@@ -19,7 +19,6 @@ import fun.fengwk.kkstudio.harness.spi.work.ClaimLostSignal;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessResult;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessorExceptions;
-import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.time.Clock;
@@ -66,12 +65,8 @@ public final class ToolProcessor implements AutoCloseable {
   private final Executor heartbeatWorker;
   private final ToolResultHistoryMaterializer toolResultHistoryMaterializer;
   private final ClaimedExecutionSupport<ToolExecution> executions;
-  private final ThreadLocal<ProcessorDelaySnapshot> currentDelays = new ThreadLocal<>();
   private final ToolPrepare toolPrepare;
   private final ToolWorkWrites workWrites;
-
-  private record ProcessorDelaySnapshot(
-      ProcessorLeaseConfig leaseConfig, Duration preflightFailure, Duration admitFailure) {}
 
   public ToolProcessor(
       HarnessStore store,
@@ -109,36 +104,6 @@ public final class ToolProcessor implements AutoCloseable {
    * @return 启动为 STARTED，重排为 RESCHEDULED，已收敛为 TERMINATED，失权或重复投递为 LOST_OWNERSHIP
    */
   public ProcessResult process(ClaimedWork claim) {
-    ProcessorDelaySnapshot previous = currentDelays.get();
-    currentDelays.set(
-        new ProcessorDelaySnapshot(
-            config.leaseConfigProvider().get(),
-            config.preflightFailureDelayProvider().get(),
-            config.admitFailureDelayProvider().get()));
-    try {
-      return processClaimedWork(claim);
-    } finally {
-      if (previous == null) {
-        currentDelays.remove();
-      } else {
-        currentDelays.set(previous);
-      }
-    }
-  }
-
-  private Duration preflightFailureDelay() {
-    ProcessorDelaySnapshot snapshot = currentDelays.get();
-    return snapshot == null
-        ? config.preflightFailureDelayProvider().get()
-        : snapshot.preflightFailure();
-  }
-
-  private Duration admitFailureDelay() {
-    ProcessorDelaySnapshot snapshot = currentDelays.get();
-    return snapshot == null ? config.admitFailureDelayProvider().get() : snapshot.admitFailure();
-  }
-
-  private ProcessResult processClaimedWork(ClaimedWork claim) {
     ClaimAdmissionGuard.Ticket<ToolExecution> ticket = executions.admit(claim);
     if (ticket == null) {
       return ProcessResult.LOST_OWNERSHIP;
@@ -148,7 +113,7 @@ public final class ToolProcessor implements AutoCloseable {
       try {
         prepare =
             store.transaction(
-                tx -> toolPrepare.prepare(tx, claim, tx.now(), currentDelays.get().leaseConfig()));
+                tx -> toolPrepare.prepare(tx, claim, tx.now(), config.leaseConfigProvider().get()));
       } catch (ToolPrepare.ExecutionScopeReadFailure failure) {
         // 事务已完整回滚：工具未执行、也没有任何外部副作用，按 admission 失败路径有界重排。
         return rescheduleScopeReadFailure(claim, failure);
@@ -238,7 +203,7 @@ public final class ToolProcessor implements AutoCloseable {
     if (execution != null) {
       if (executions.isClosed() || execution.abandoned() || ticket.isSuperseded()) {
         // Allow 意图提交后 close / cancel 获胜：不 admit，保持 READY 并重排。
-        return rescheduleResult(claim, dispatched, admitFailureDelay());
+        return rescheduleResult(claim, dispatched, config.admitFailureDelayProvider().get());
       }
       return admitAndRun(claim, dispatched, execution, ticket);
     }
@@ -332,7 +297,10 @@ public final class ToolProcessor implements AutoCloseable {
   private ProcessResult bouncePreflight(ClaimedWork claim, ToolPrepare.Step.Preflight preflight) {
     return rescheduleResult(
         workWrites.rescheduleReady(
-            claim, preflight.scope().threadId(), preflight.attempt(), preflightFailureDelay()));
+            claim,
+            preflight.scope().threadId(),
+            preflight.attempt(),
+            config.preflightFailureDelayProvider().get()));
   }
 
   /** 已提交的 durable 决策映射为处理器结果：写入成立即 TERMINATED，否则视为失权。 */
@@ -359,7 +327,10 @@ public final class ToolProcessor implements AutoCloseable {
         ProcessorExceptions.describe(failure.getCause()));
     return rescheduleResult(
         workWrites.rescheduleReady(
-            claim, failure.threadId(), failure.attempt(), admitFailureDelay()));
+            claim,
+            failure.threadId(),
+            failure.attempt(),
+            config.admitFailureDelayProvider().get()));
   }
 
   /**
@@ -387,7 +358,7 @@ public final class ToolProcessor implements AutoCloseable {
     if (!ticket.attach(execution)) {
       execution.abandon();
       return executions.isClosed()
-          ? rescheduleResult(claim, dispatched, admitFailureDelay())
+          ? rescheduleResult(claim, dispatched, config.admitFailureDelayProvider().get())
           : ProcessResult.LOST_OWNERSHIP;
     }
     boolean started = false;
@@ -396,7 +367,7 @@ public final class ToolProcessor implements AutoCloseable {
           || !execution.startHeartbeat()
           || execution.abandoned()
           || ticket.isSuperseded()) {
-        return rescheduleResult(claim, dispatched, admitFailureDelay());
+        return rescheduleResult(claim, dispatched, config.admitFailureDelayProvider().get());
       }
       ProcessResult outcome = admitAndRun(claim, dispatched, execution, ticket);
       if (outcome == ProcessResult.STARTED) {
@@ -433,12 +404,12 @@ public final class ToolProcessor implements AutoCloseable {
           "tool admission failed for invocation {}: {}",
           invocationId,
           ProcessorExceptions.describe(failure));
-      return rescheduleResult(claim, dispatched, admitFailureDelay());
+      return rescheduleResult(claim, dispatched, config.admitFailureDelayProvider().get());
     }
     if (admission == null) {
       // 契约违反：admission 结果未知但无副作用，按 admitFailureDelay 重排。
       log.warn("tool admission returned null for invocation {}", invocationId);
-      return rescheduleResult(claim, dispatched, admitFailureDelay());
+      return rescheduleResult(claim, dispatched, config.admitFailureDelayProvider().get());
     }
     return switch (admission) {
       case ToolGateway.Admitted admitted -> {
@@ -449,7 +420,7 @@ public final class ToolProcessor implements AutoCloseable {
           } catch (RuntimeException failure) {
             log.warn("cannot release tool run resources for {}", invocationId, failure);
           }
-          yield rescheduleResult(claim, dispatched, admitFailureDelay());
+          yield rescheduleResult(claim, dispatched, config.admitFailureDelayProvider().get());
         }
         yield execution.start(admitted.run());
       }
@@ -481,7 +452,7 @@ public final class ToolProcessor implements AutoCloseable {
     if (!ticket.attach(execution)) {
       execution.abandon();
       return executions.isClosed()
-          ? rescheduleReattachResult(claim, reattach, admitFailureDelay())
+          ? rescheduleReattachResult(claim, reattach, config.admitFailureDelayProvider().get())
           : ProcessResult.LOST_OWNERSHIP;
     }
     boolean started = false;
@@ -490,7 +461,7 @@ public final class ToolProcessor implements AutoCloseable {
           || !execution.startHeartbeat()
           || execution.abandoned()
           || ticket.isSuperseded()) {
-        return rescheduleReattachResult(claim, reattach, admitFailureDelay());
+        return rescheduleReattachResult(claim, reattach, config.admitFailureDelayProvider().get());
       }
       ProcessResult outcome = reattachAndRun(claim, reattach, execution, ticket);
       if (outcome == ProcessResult.STARTED) {
@@ -528,13 +499,13 @@ public final class ToolProcessor implements AutoCloseable {
           "tool reattach unavailable for invocation {}: {}",
           invocationId,
           ProcessorExceptions.describe(unavailable));
-      return rescheduleReattachResult(claim, reattach, admitFailureDelay());
+      return rescheduleReattachResult(claim, reattach, config.admitFailureDelayProvider().get());
     } catch (RuntimeException failure) {
       log.warn(
           "tool reattach failed for invocation {}: {}",
           invocationId,
           ProcessorExceptions.describe(failure));
-      return rescheduleReattachResult(claim, reattach, admitFailureDelay());
+      return rescheduleReattachResult(claim, reattach, config.admitFailureDelayProvider().get());
     }
     if (execution.abandoned() || ticket.isSuperseded()) {
       try {
@@ -542,7 +513,7 @@ public final class ToolProcessor implements AutoCloseable {
       } catch (RuntimeException failure) {
         log.warn("cannot release tool run resources for {}", invocationId, failure);
       }
-      return rescheduleReattachResult(claim, reattach, admitFailureDelay());
+      return rescheduleReattachResult(claim, reattach, config.admitFailureDelayProvider().get());
     }
     return execution.startReattach(run, reattach.remoteFact());
   }
@@ -552,17 +523,6 @@ public final class ToolProcessor implements AutoCloseable {
     return workWrites.rescheduleRunning(claim, reattach.threadId(), reattach.attempt(), delay)
         ? ProcessResult.RESCHEDULED
         : ProcessResult.LOST_OWNERSHIP;
-  }
-
-  private ToolProcessorConfig executionConfig() {
-    ProcessorDelaySnapshot snapshot =
-        Objects.requireNonNull(currentDelays.get(), "processor settings snapshot");
-    return new ToolProcessorConfig(
-        () -> snapshot.leaseConfig(),
-        config.retryPolicyProvider(),
-        config.preflightFailureDelayProvider(),
-        config.admitFailureDelayProvider(),
-        config.reattachWindow());
   }
 
   private ToolExecution newExecution(
@@ -579,7 +539,7 @@ public final class ToolProcessor implements AutoCloseable {
         attempt,
         turnStartEntryId,
         request,
-        executionConfig(),
+        config,
         clock,
         scheduler,
         heartbeatWorker,

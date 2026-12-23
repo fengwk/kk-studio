@@ -4,13 +4,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.postgresql.Driver;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 
@@ -73,7 +76,9 @@ class StudioAccountRepositoryIntegrationTest {
     repository.session(HexFormat.of().parseHex("ef".repeat(32)), disabled);
     repository.save(disabled, "disabled", null, StudioRole.USER, false);
     repository.session(HexFormat.of().parseHex("12".repeat(32)), nonBrowser);
-    var accounts = new StudioAccountService(repository);
+    var accounts =
+        new StudioAccountService(
+            repository, mock(NotificationBus.class), mock(ApplicationEventPublisher.class));
 
     var actual =
         accounts.grantEligibility(
@@ -276,7 +281,9 @@ class StudioAccountRepositoryIntegrationTest {
       statement.setString(1, HexFormat.of().formatHex(expiredHash));
       statement.executeUpdate();
     }
-    StudioAccountService service = new StudioAccountService(repository);
+    StudioAccountService service =
+        new StudioAccountService(
+            repository, mock(NotificationBus.class), mock(ApplicationEventPublisher.class));
 
     assertEquals(
         Set.of(new StudioSessionDigest(HexFormat.of().formatHex(activeHash)).loginSessionId()),

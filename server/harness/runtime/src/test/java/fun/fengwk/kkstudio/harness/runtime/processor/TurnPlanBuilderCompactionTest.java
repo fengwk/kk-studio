@@ -256,7 +256,9 @@ class TurnPlanBuilderCompactionTest {
                 ids(9600),
                 NOW,
                 null,
-                false);
+                false,
+                List.of(),
+                null);
     assertEquals(
         identity, ((TurnStartPayload) resumed.candidateEntries().getFirst().payload()).identity());
   }
@@ -277,7 +279,9 @@ class TurnPlanBuilderCompactionTest {
             ids(8_000L),
             NOW,
             preparation,
-            false);
+            false,
+            List.of(),
+            null);
   }
 
   /** 确定性 id 分配器：planner 为 TURN_START 与每个冻结 Entry 各取一个新 id。 */

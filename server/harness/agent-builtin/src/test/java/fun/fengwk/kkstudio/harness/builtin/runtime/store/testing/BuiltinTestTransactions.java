@@ -1,10 +1,13 @@
 package fun.fengwk.kkstudio.harness.builtin.runtime.store.testing;
 
+import static org.mockito.Mockito.mock;
+
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinAgentDriver;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupCooldowns;
+import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -34,7 +37,7 @@ public final class BuiltinTestTransactions {
 
   public static BuiltinAgentDriver builtinDriver(HarnessStore store, TurnResolver resolver) {
     Objects.requireNonNull(store, "store");
-    return new BuiltinAgentDriver(resolver);
+    return new BuiltinAgentDriver(resolver, mock(ModelProcessor.class));
   }
 
   public static DriverRegistry builtinRegistry(HarnessStore store, TurnResolver resolver) {

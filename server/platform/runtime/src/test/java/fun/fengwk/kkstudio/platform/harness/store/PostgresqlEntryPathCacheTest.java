@@ -124,9 +124,9 @@ class PostgresqlEntryPathCacheTest {
         });
   }
 
-  /** 测试意图：deleteEntries 驱逐本事务缓存，同事务后续再读已删 head 失败。 */
+  /** 测试意图：delete 驱逐本事务缓存，同事务后续再读已删 head 失败。 */
   @Test
-  void deleteEntriesEvictsSessionCache() {
+  void deleteEvictsSessionCache() {
     UUID sessionId = UUID.randomUUID();
     UUID rootId = UUID.randomUUID();
     store.transaction(

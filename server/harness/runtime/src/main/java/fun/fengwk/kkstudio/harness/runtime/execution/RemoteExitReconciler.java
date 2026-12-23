@@ -52,17 +52,9 @@ public final class RemoteExitReconciler {
       HarnessStore store,
       EnvironmentCapabilityTransport transport,
       ExecutionExitConfirmer exitConfirmer,
-      Executor executor) {
-    this(store, transport, exitConfirmer, executor, null);
-  }
-
-  public RemoteExitReconciler(
-      HarnessStore store,
-      EnvironmentCapabilityTransport transport,
-      ExecutionExitConfirmer exitConfirmer,
       Executor executor,
       EnvironmentOperations envOperations) {
-    this.envOperations = envOperations;
+    this.envOperations = Objects.requireNonNull(envOperations, "envOperations");
     this.store = Objects.requireNonNull(store, "store");
     this.transport = Objects.requireNonNull(transport, "transport");
     this.exitConfirmer = Objects.requireNonNull(exitConfirmer, "exitConfirmer");
@@ -110,13 +102,10 @@ public final class RemoteExitReconciler {
   }
 
   private void reconcileEnvironmentOperations(EnvironmentId ready) {
-    if (envOperations != null) {
-      try {
-        envOperations.reconcile(ready);
-      } catch (RuntimeException failure) {
-        log.warn(
-            "env operation exit reconciliation failed: {}", failure.getClass().getSimpleName());
-      }
+    try {
+      envOperations.reconcile(ready);
+    } catch (RuntimeException failure) {
+      log.warn("env operation exit reconciliation failed: {}", failure.getClass().getSimpleName());
     }
   }
 
@@ -134,8 +123,7 @@ public final class RemoteExitReconciler {
                 List<ExecutionExitFact> attachable = new ArrayList<>();
                 Map<UUID, Boolean> runningByInvocationId = new HashMap<>();
                 for (ExecutionExitFact fact : unconfirmed) {
-                  if (fact.capability() == null
-                      || (envOperations != null && envOperations.includes(fact.executionId()))) {
+                  if (fact.capability() == null || envOperations.includes(fact.executionId())) {
                     continue;
                   }
                   if (fact.kind() == ExecutionExitKind.JOB) {

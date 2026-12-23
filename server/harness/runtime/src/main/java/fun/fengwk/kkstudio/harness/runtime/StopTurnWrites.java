@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
@@ -18,13 +17,13 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.runtime.history.HistoryNormalization;
+import fun.fengwk.kkstudio.harness.runtime.thread.NotificationHistory;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContext;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverStopResult;
 import fun.fengwk.kkstudio.harness.spi.driver.ToolOutcomeAppender;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -91,6 +90,7 @@ final class StopTurnWrites {
           tx,
           thread,
           tx.entries().loadPath(notifications.headEntryId()),
+          TurnStartReason.STOP,
           stopRequestId,
           now,
           notifications.inputThroughSequence(),
@@ -112,7 +112,15 @@ final class StopTurnWrites {
       base = normalizeOpenTurn(tx, path, now);
     }
     return appendStopBoundaryTurn(
-        tx, thread, base, stopRequestId, now, thread.inputThroughSequence(), identity, reason);
+        tx,
+        thread,
+        base,
+        TurnStartReason.STOP,
+        stopRequestId,
+        now,
+        thread.inputThroughSequence(),
+        identity,
+        reason);
   }
 
   /** 本 Thread 拥有、且无 live Invocation 的 open Turn：在其内部收尾，绝不新增 TURN_START。 */
@@ -130,18 +138,15 @@ final class StopTurnWrites {
     if (close == HistoryNormalization.StopClose.APPEND_CANCEL_BARRIER) {
       parentId = insertCancelBarrier(tx, sessionId, parentId, now, reason);
     }
-    UUID turnEndId = tx.nextId();
-    tx.entries()
-        .insert(
-            new Entry(
-                turnEndId,
-                sessionId,
-                parentId,
-                stoppedTurnEnd(openTurn.id(), stopRequestId, reason),
-                now));
-    ThreadState stopped = advanceStopped(thread, turnEndId, now);
-    tx.threads().update(stopped);
-    return new NodeStop(stopped, turnEndId);
+    return closeStopped(
+        tx,
+        thread,
+        parentId,
+        openTurn.id(),
+        stopRequestId,
+        now,
+        thread.inputThroughSequence(),
+        reason);
   }
 
   /** 按既有 history cut 语义收尾当前分支的 open Turn，并返回收尾后的 EntryPath。 */
@@ -155,13 +160,14 @@ final class StopTurnWrites {
   }
 
   /**
-   * STOP boundary Turn：TURN_START({@code STOP}) → ASSISTANT_ERROR(CANCELLED) → TURN_END(STOPPED,
-   * closeRequestId)。
+   * 停止边界 Turn：TURN_START（{@code STOP} 或待续作的 {@code CONTINUATION}）→ ASSISTANT_ERROR(CANCELLED) →
+   * TURN_END(STOPPED, closeRequestId)。
    */
   private static NodeStop appendStopBoundaryTurn(
       HarnessStore.Transaction tx,
       ThreadState thread,
       EntryPath path,
+      TurnStartReason startReason,
       UUID stopRequestId,
       Instant now,
       long inputThroughSequence,
@@ -176,7 +182,7 @@ final class StopTurnWrites {
                 sessionId,
                 path.head().id(),
                 new TurnStartPayload(
-                    TurnStartReason.STOP,
+                    startReason,
                     path.baseSettings(),
                     thread.id(),
                     null,
@@ -187,14 +193,29 @@ final class StopTurnWrites {
                     identity),
                 now));
     UUID barrierId = insertCancelBarrier(tx, sessionId, turnStartId, now, reason);
+    return closeStopped(
+        tx, thread, barrierId, turnStartId, stopRequestId, now, inputThroughSequence, reason);
+  }
+
+  /** 以 TURN_END(STOPPED) 关闭指定 Turn，并把 Thread 推进到该边界。 */
+  private static NodeStop closeStopped(
+      HarnessStore.Transaction tx,
+      ThreadState thread,
+      UUID parentId,
+      UUID turnStartEntryId,
+      UUID stopRequestId,
+      Instant now,
+      long inputThroughSequence,
+      TurnEndReason reason) {
     UUID turnEndId = tx.nextId();
     tx.entries()
         .insert(
             new Entry(
                 turnEndId,
-                sessionId,
-                barrierId,
-                stoppedTurnEnd(turnStartId, stopRequestId, reason),
+                thread.sessionId(),
+                parentId,
+                new TurnEndPayload(
+                    turnStartEntryId, TurnEndOutcome.STOPPED, false, reason, stopRequestId),
                 now));
     ThreadState stopped = advanceStopped(thread, turnEndId, inputThroughSequence, now);
     tx.threads().update(stopped);
@@ -249,47 +270,16 @@ final class StopTurnWrites {
       Instant now,
       TurnIdentity identity,
       TurnEndReason reason) {
-    UUID sessionId = path.root().sessionId();
-    UUID turnStartId = tx.nextId();
-    tx.entries()
-        .insert(
-            new Entry(
-                turnStartId,
-                sessionId,
-                path.head().id(),
-                new TurnStartPayload(
-                    TurnStartReason.CONTINUATION,
-                    path.baseSettings(),
-                    thread.id(),
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    identity),
-                now));
-    UUID barrierId = tx.nextId();
-    tx.entries()
-        .insert(
-            new Entry(
-                barrierId,
-                sessionId,
-                turnStartId,
-                new AssistantErrorPayload(
-                    new AssistantError("CANCELLED", cancelMessage(reason)), null),
-                now));
-    UUID turnEndId = tx.nextId();
-    tx.entries()
-        .insert(
-            new Entry(
-                turnEndId,
-                sessionId,
-                barrierId,
-                stoppedTurnEnd(turnStartId, stopRequestId, reason),
-                now));
-    ThreadState stopped = advanceStopped(thread, turnEndId, now);
-    tx.threads().update(stopped);
-    return new NodeStop(stopped, turnEndId);
+    return appendStopBoundaryTurn(
+        tx,
+        thread,
+        path,
+        TurnStartReason.CONTINUATION,
+        stopRequestId,
+        now,
+        thread.inputThroughSequence(),
+        identity,
+        reason);
   }
 
   /** 活动 generation 的停止边界：由 Driver 提供 barrier，缺失时只允许复用已有 assistant 结果。 */
@@ -314,18 +304,15 @@ final class StopTurnWrites {
       }
       barrierId = path.head().id();
     }
-    UUID turnEndId = tx.nextId();
-    tx.entries()
-        .insert(
-            new Entry(
-                turnEndId,
-                path.root().sessionId(),
-                barrierId,
-                stoppedTurnEnd(turn.id(), stopRequestId, reason),
-                now));
-    ThreadState stopped = advanceStopped(thread, turnEndId, now);
-    tx.threads().update(stopped);
-    return new NodeStop(stopped, turnEndId);
+    return closeStopped(
+        tx,
+        thread,
+        barrierId,
+        turn.id(),
+        stopRequestId,
+        now,
+        thread.inputThroughSequence(),
+        reason);
   }
 
   /** 活动 Tool batch 的结果收敛：每个 sibling 落成终态 ToolResult，并删除 child 行。 */
@@ -371,18 +358,15 @@ final class StopTurnWrites {
         path.openTurnStart()
             .orElseThrow(() -> new IllegalStateException("tool stop requires an open TURN_START"))
             .id();
-    UUID turnEndId = tx.nextId();
-    tx.entries()
-        .insert(
-            new Entry(
-                turnEndId,
-                path.root().sessionId(),
-                parentId,
-                stoppedTurnEnd(turnStartEntryId, stopRequestId, reason),
-                now));
-    ThreadState stopped = advanceStopped(thread, turnEndId, now);
-    tx.threads().update(stopped);
-    return new NodeStop(stopped, turnEndId);
+    return closeStopped(
+        tx,
+        thread,
+        parentId,
+        turnStartEntryId,
+        stopRequestId,
+        now,
+        thread.inputThroughSequence(),
+        reason);
   }
 
   /** 把 Thread 置为 STOPPED 并推进 head；输入水位、nextCommandSequence 不变，version 严格 +1。 */
@@ -442,41 +426,14 @@ final class StopTurnWrites {
       UUID head,
       List<ThreadCommand> notifications,
       Instant now) {
-    long inputThroughSequence = thread.inputThroughSequence();
-    List<ThreadCommand> applied = new ArrayList<>(notifications.size());
-    for (ThreadCommand command : notifications) {
-      NotificationCommandPayload payload = (NotificationCommandPayload) command.payload();
-      UUID entryId = tx.nextId();
-      tx.entries()
-          .insert(
-              new Entry(
-                  entryId,
-                  thread.sessionId(),
-                  head,
-                  new NotificationPayload(
-                      payload.notificationId(),
-                      payload.kind(),
-                      payload.sourceThreadId(),
-                      payload.message(),
-                      payload.job()),
-                  now));
-      applied.add(command.markApplied(entryId));
-      head = entryId;
-      inputThroughSequence = Math.max(inputThroughSequence, command.sequence());
-    }
-    if (!applied.isEmpty()) {
-      tx.commands().update(applied);
-    }
-    return new MaterializedNotifications(head, inputThroughSequence);
+    long inputThroughSequence =
+        Math.max(thread.inputThroughSequence(), notifications.getLast().sequence());
+    return new MaterializedNotifications(
+        NotificationHistory.append(tx, thread.sessionId(), head, notifications, now),
+        inputThroughSequence);
   }
 
   private static String cancelMessage(TurnEndReason reason) {
     return reason == TurnEndReason.ACCESS_REVOKED ? "Access revoked" : CANCELLED_MESSAGE;
-  }
-
-  private static TurnEndPayload stoppedTurnEnd(
-      UUID turnStartEntryId, UUID stopRequestId, TurnEndReason reason) {
-    return new TurnEndPayload(
-        turnStartEntryId, TurnEndOutcome.STOPPED, false, reason, stopRequestId);
   }
 }

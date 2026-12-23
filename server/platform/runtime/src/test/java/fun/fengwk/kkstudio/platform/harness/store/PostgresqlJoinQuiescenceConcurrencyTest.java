@@ -578,7 +578,7 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
     ThreadState bBefore = runtime.getThreadSnapshot(tree.threadB()).thread();
     ThreadJoin bcBefore = join(tree.joinBC());
     List<Entry> entriesBefore =
-        store.transaction(tx -> tx.entries().loadBySession(tree.sessionId()));
+        store.transaction(tx -> tx.entries().loadPageBySession(tree.sessionId(), null, 1000));
     var workBefore = store.transaction(tx -> tx.work().find(childClaim.target()).orElseThrow());
 
     CountDownLatch matched = new CountDownLatch(1);
@@ -602,7 +602,8 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
       assertEquals(cBefore, runtime.getThreadSnapshot(tree.threadC()));
       assertEquals(bBefore, runtime.getThreadSnapshot(tree.threadB()).thread());
       assertEquals(
-          entriesBefore, store.transaction(tx -> tx.entries().loadBySession(tree.sessionId())));
+          entriesBefore,
+          store.transaction(tx -> tx.entries().loadPageBySession(tree.sessionId(), null, 1000)));
       assertEquals(
           workBefore, store.transaction(tx -> tx.work().find(childClaim.target()).orElseThrow()));
       assertTrue(queuedOf(tree.threadB()).isEmpty(), "no parent notification may survive rollback");

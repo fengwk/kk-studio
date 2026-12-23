@@ -514,6 +514,7 @@ class ModelExecutionFailureConvergenceTest {
           Runnable::run,
           Runnable::run,
           ownerRelease,
+          System::nanoTime,
           lifecycle);
     }
 

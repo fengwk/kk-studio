@@ -534,24 +534,6 @@ final class PostgresqlEntryStore implements EntryStore {
   }
 
   @Override
-  public List<Entry> loadBySession(UUID sessionId) {
-    tx.checkOpen();
-    Objects.requireNonNull(sessionId, "sessionId");
-    if (tx.sessions().find(sessionId).isEmpty()) {
-      throw new IllegalArgumentException("session " + sessionId + " does not exist");
-    }
-    return tx.queryList(
-        """
-        select *
-        from harness_entry
-        where session_id = ?
-        order by sequence
-        """,
-        PostgresqlHarnessRows.ENTRY,
-        sessionId);
-  }
-
-  @Override
   public List<Entry> loadPageBySession(UUID sessionId, UUID afterEntryId, int limit) {
     tx.checkOpen();
     Objects.requireNonNull(sessionId, "sessionId");
@@ -621,16 +603,6 @@ final class PostgresqlEntryStore implements EntryStore {
         PostgresqlHarnessRows.ENTRY,
         sessionId,
         invocationId.toString());
-  }
-
-  @Override
-  public void deleteEntries(List<UUID> entryIds) {
-    tx.checkOpen();
-    tx.entryPathCache().clear();
-    for (UUID id : entryIds) {
-      tx.requireSingleUpdate(
-          tx.updateJdbc("delete from harness_entry where id = ?", id), "entry", id);
-    }
   }
 
   /** 删除指定 Session 下的全部 Entry 节点（叶子优先逐层删除），并同步驱逐事务内缓存。 */

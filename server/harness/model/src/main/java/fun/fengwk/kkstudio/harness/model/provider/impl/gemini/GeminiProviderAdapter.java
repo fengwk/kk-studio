@@ -20,10 +20,6 @@ public final class GeminiProviderAdapter implements ProviderAdapter {
     this.apiKey = apiKey;
   }
 
-  public GeminiProviderAdapter(JdkHttpSseTransport transport) {
-    this(transport, null);
-  }
-
   @Override
   public ProviderType providerType() {
     return ProviderType.GOOGLE;

@@ -151,6 +151,7 @@ class ExecutionTreeLockRegressionTest {
             Runnable::run,
             Runnable::run,
             ignored -> {},
+            System::nanoTime,
             ToolProcessorTestSupport.testLifecycle(
                 recordingStore, Clock.fixed(NOW, ZoneOffset.UTC)));
 
@@ -264,6 +265,7 @@ class ExecutionTreeLockRegressionTest {
             Runnable::run,
             Runnable::run,
             ignored -> {},
+            System::nanoTime,
             ToolProcessorTestSupport.testLifecycle(
                 recordingStore, Clock.fixed(NOW, ZoneOffset.UTC)));
 

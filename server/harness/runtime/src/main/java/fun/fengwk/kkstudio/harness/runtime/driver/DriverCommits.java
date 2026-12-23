@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime.driver;
 
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
@@ -35,7 +36,7 @@ public final class DriverCommits {
     List<DriverWorkRequest> requests =
         List.copyOf(
             Objects.requireNonNull(
-                accepted.install(of(tx, driver.id(), threadId), threadId, startId, headId),
+                accepted.install(of(tx, driver.id()), threadId, startId, headId),
                 "Accepted.install result"));
     List<WorkTargetType> declaredWorkTypes = List.copyOf(driver.workTypes());
     for (DriverWorkRequest request : requests) {
@@ -78,8 +79,24 @@ public final class DriverCommits {
     };
   }
 
-  public static DriverCommit of(HarnessStore.Transaction tx, String driverId, UUID threadId) {
+  public static DriverCommit of(HarnessStore.Transaction tx, String driverId) {
     return new Commit(tx, driverId);
+  }
+
+  /** 采用 Driver 声明的新 head：公共 Assistant 追加器可能已在同一事务内推进，此时只接受精确相同的 head，不能覆盖其版本。 */
+  public static ThreadState adoptHead(
+      HarnessStore.Transaction tx, ThreadState thread, UUID head, Instant now) {
+    ThreadState current = tx.threads().find(thread.id()).orElseThrow();
+    if (current.headEntryId().equals(head)) {
+      return current;
+    }
+    if (!current.equals(thread)) {
+      throw new IllegalStateException(
+          "driver changed the thread without applying its declared head");
+    }
+    ThreadState advanced = thread.advanceHead(head, now);
+    tx.threads().update(advanced);
+    return advanced;
   }
 
   /** Returns the caller-owned transaction for atomic multi-step history writers. */

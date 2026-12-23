@@ -330,44 +330,30 @@ class HarnessContractTest {
   }
 
   /**
-   * 验证 ToolExecutionRequest 参数静默归一化，以及 timeout 是已解析值原样保存、不做二次回落。
+   * 验证 ToolExecutionRequest 原样保存调用与已解析的 timeout，不做二次回落。
    *
    * <p>默认 Tool 的 {@link Tool#resolveTimeout} 只返回 descriptor.defaultTimeout()，因此 0 与显式值都按原样进入请求。
    */
   @Test
-  void toolExecutionRequestAcceptsNormalizedCallAndKeepsResolvedTimeout() {
-    ToolCall rawCall =
-        new ToolCall("call-1", "test_tool", "{\"offset\":\"20\",\"path\":\"README.md\"}");
-    ToolExecutionRequest request =
-        new ToolExecutionRequest(DESCRIPTOR, rawCall.validateFor(DESCRIPTOR), Duration.ZERO);
+  void toolExecutionRequestKeepsTheCallAndResolvedTimeout() {
+    ToolCall call = new ToolCall("call-1", "test_tool", "{\"offset\":20,\"path\":\"README.md\"}");
+    ToolExecutionRequest request = new ToolExecutionRequest(DESCRIPTOR, call, Duration.ZERO);
 
-    // 校验 call 已被归一化：整数字符串转为 integer
-    assertEquals("{\"offset\":20,\"path\":\"README.md\"}", request.call().argumentsJson());
-    // strict Provider 为原可选字段填入 null 时，执行请求把它等价为缺省。
-    ToolExecutionRequest nullOptionalRequest =
-        new ToolExecutionRequest(
-            DESCRIPTOR,
-            new ToolCall("call-2", "test_tool", "{\"offset\":null,\"path\":\"README.md\"}")
-                .validateFor(DESCRIPTOR),
-            Duration.ZERO);
-    assertEquals("{\"path\":\"README.md\"}", nullOptionalRequest.call().argumentsJson());
+    assertEquals(call, request.call());
     // timeout 是执行前解析完成的唯一结果：请求原样保存，0 表示没有 deadline。
     assertEquals(Duration.ZERO, request.timeout());
     assertEquals(
         Duration.ofSeconds(5),
-        new ToolExecutionRequest(DESCRIPTOR, rawCall.validateFor(DESCRIPTOR), Duration.ofSeconds(5))
-            .timeout());
+        new ToolExecutionRequest(DESCRIPTOR, call, Duration.ofSeconds(5)).timeout());
 
     // 默认 resolveTimeout 只返回 definition 默认值，不读取 arguments。
     Tool defaultTimeoutTool = tool(DESCRIPTOR, ToolRequirements.none());
-    assertEquals(Duration.ofSeconds(30), defaultTimeoutTool.resolveTimeout(rawCall));
+    assertEquals(Duration.ofSeconds(30), defaultTimeoutTool.resolveTimeout(call));
 
     // 拒绝负数超时
     assertThrows(
         IllegalArgumentException.class,
-        () ->
-            new ToolExecutionRequest(
-                DESCRIPTOR, rawCall.validateFor(DESCRIPTOR), Duration.ofSeconds(-1)));
+        () -> new ToolExecutionRequest(DESCRIPTOR, call, Duration.ofSeconds(-1)));
   }
 
   /** 构造仅覆盖 descriptor/requirements 的匿名 Tool，用于验证默认 SPI 行为。 */

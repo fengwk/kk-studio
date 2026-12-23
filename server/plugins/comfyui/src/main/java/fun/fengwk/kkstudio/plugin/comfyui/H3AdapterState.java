@@ -53,10 +53,6 @@ public record H3AdapterState(
     outputs = outputs == null ? null : List.copyOf(outputs);
   }
 
-  public static H3AdapterState empty() {
-    return new H3AdapterState(null, null, null, Map.of(), null, null);
-  }
-
   public static H3AdapterState decode(Map<String, Object> raw) {
     Objects.requireNonNull(raw, "raw");
     ObjectNode root = MAPPER.valueToTree(raw);

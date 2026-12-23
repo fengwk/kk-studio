@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime.thread;
 
-import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -26,14 +25,10 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
-import java.util.TreeSet;
 import java.util.UUID;
 
 /**
@@ -47,8 +42,7 @@ public final class ThreadLifecycleCoordinator {
 
   public static final String DEFAULT_MAX_TURNS_REMINDER_TAG = "task-budget";
 
-  /** 无状态协调器：所有操作都以显式事务句柄与显式时钟驱动。 */
-  public ThreadLifecycleCoordinator() {}
+  private ThreadLifecycleCoordinator() {}
 
   /**
    * 获取指定 Thread 所在执行树的根锁，并按规范锁序锁定该 Thread 与其直接父 Thread 的 Session（KEY SHARE）和 Thread（FOR UPDATE）。
@@ -239,28 +233,8 @@ public final class ThreadLifecycleCoordinator {
   /** 已停止父 Thread：把交付通知按序列顺序直接追加为历史 NOTIFICATION Entry 并标记命令已应用（不唤醒模型）。 */
   private static void materializeNotifications(
       HarnessStore.Transaction tx, ThreadState parent, List<ThreadCommand> commands, Instant now) {
-    List<ThreadCommand> applied = new ArrayList<>(commands.size());
-    UUID head = parent.headEntryId();
-    for (ThreadCommand command : commands) {
-      NotificationCommandPayload payload = (NotificationCommandPayload) command.payload();
-      UUID entryId = tx.nextId();
-      tx.entries()
-          .insert(
-              new Entry(
-                  entryId,
-                  parent.sessionId(),
-                  head,
-                  new NotificationPayload(
-                      payload.notificationId(),
-                      payload.kind(),
-                      payload.sourceThreadId(),
-                      payload.message(),
-                      payload.job()),
-                  now));
-      applied.add(command.markApplied(entryId));
-      head = entryId;
-    }
-    tx.commands().update(applied);
+    UUID head =
+        NotificationHistory.append(tx, parent.sessionId(), parent.headEntryId(), commands, now);
     long watermark = parent.nextCommandSequence() + commands.size() - 1L;
     ThreadState advanced =
         parent.reserveCommandSequencesAdvanceHeadAndInput(commands.size(), head, watermark, now);
@@ -268,44 +242,29 @@ public final class ThreadLifecycleCoordinator {
   }
 
   /**
-   * 对一批刚冻结的结算型 Join 唤醒父侧交付 Work：Owner-turn 请求父 THREAD，task 请求 invocation 对应的 TOOL。结果只冻结 receipt，不构造
-   * JOB_RESULT 通知、不分配父序列。STOPPED 父不恢复执行，仅当前维护压缩的匹配票据可以请求结算 Work。
+   * 对一批刚冻结的 Owner-turn Join 请求父 THREAD Work：结果只冻结 receipt，不构造 JOB_RESULT 通知、不分配父序列。STOPPED
+   * 父不恢复执行，仅当前维护压缩的匹配票据可以请求结算 Work。
    */
   private static void wakeSettleParents(
       HarnessStore.Transaction tx, List<ThreadJoin> settleMatches) {
-    Set<UUID> parents = new LinkedHashSet<>();
-    for (ThreadJoin join : settleMatches) {
-      if (join.parentThreadId() != null) {
-        parents.add(join.parentThreadId());
-      }
-    }
-    Set<UUID> threadParents = new LinkedHashSet<>();
-    for (ThreadJoin join : settleMatches) {
-      if (join.delivery() == JoinDelivery.SETTLE_OWNER_TURN) {
-        threadParents.add(join.parentThreadId());
-      }
-    }
-    Set<UUID> stoppedParents = new LinkedHashSet<>();
-    Set<WorkTarget> targets =
-        new TreeSet<>(
-            Comparator.comparingInt((WorkTarget target) -> target.type().rank())
-                .thenComparing(target -> target.type().value())
-                .thenComparing(WorkTarget::id, UuidOrder.COMPARATOR));
+    List<UUID> parents =
+        settleMatches.stream()
+            .map(ThreadJoin::parentThreadId)
+            .distinct()
+            .sorted(UuidOrder.COMPARATOR)
+            .toList();
+    List<UUID> woken = new ArrayList<>(parents.size());
     for (UUID parentId : parents) {
       ThreadState parent = tx.threads().lock(parentId).orElseThrow();
-      if (parent.executionControl().isStopped()) {
-        if (threadParents.contains(parentId) && settlesOpenMaintenance(tx, parent, settleMatches)) {
-          targets.add(new WorkTarget(WorkTargetType.THREAD, parentId));
-        } else {
-          tx.threads().update(parent.touchVersion(tx.now()));
-        }
-        stoppedParents.add(parentId);
-      } else if (threadParents.contains(parentId)) {
-        targets.add(new WorkTarget(WorkTargetType.THREAD, parentId));
+      if (!parent.executionControl().isStopped()
+          || settlesOpenMaintenance(tx, parent, settleMatches)) {
+        woken.add(parentId);
+      } else {
+        tx.threads().update(parent.touchVersion(tx.now()));
       }
     }
-    for (WorkTarget target : targets) {
-      tx.work().request(target);
+    for (UUID parentId : woken) {
+      tx.work().request(new WorkTarget(WorkTargetType.THREAD, parentId));
     }
   }
 
@@ -326,7 +285,7 @@ public final class ThreadLifecycleCoordinator {
   }
 
   /** 在已确定继续运行的边界把 max-turn 短预算提醒作为 NOTIFICATION 物化到历史（按 Join 与提醒步数幂等，不分配邮箱 sequence）。 */
-  public ThreadState remindSoftBudgetIfDue(
+  public static void remindSoftBudgetIfDue(
       HarnessStore.Transaction tx, ThreadState thread, EntryPath path, Instant now) {
     Objects.requireNonNull(tx, "tx");
     Objects.requireNonNull(thread, "thread");
@@ -335,7 +294,7 @@ public final class ThreadLifecycleCoordinator {
 
     List<ThreadJoin> joins = tx.joins().loadIncomplete(thread.id());
     if (joins.isEmpty()) {
-      return thread;
+      return;
     }
     ThreadState current = thread;
     EntryPath currentPath = path;
@@ -352,9 +311,6 @@ public final class ThreadLifecycleCoordinator {
           UUID.nameUUIDFromBytes(
               (DEFAULT_MAX_TURNS_REMINDER_TAG + ":" + join.invocationId() + ":" + actualTurns)
                   .getBytes(StandardCharsets.UTF_8));
-      if (containsNotification(currentPath, notificationId)) {
-        continue;
-      }
       UUID entryId = tx.nextId();
       Entry entry =
           new Entry(
@@ -383,17 +339,6 @@ public final class ThreadLifecycleCoordinator {
       currentPath = new EntryPath(extended);
       tx.joins().update(join.remind(actualTurns, now));
     }
-    return current;
-  }
-
-  private static boolean containsNotification(EntryPath path, UUID notificationId) {
-    for (Entry entry : path.entries()) {
-      if (entry.payload() instanceof NotificationPayload notification
-          && notification.notificationId().equals(notificationId)) {
-        return true;
-      }
-    }
-    return false;
   }
 
   /** 从 join 源命令的已应用 Entry 起计模型工作轮，忽略 COMPACTION / STOP。 */

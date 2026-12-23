@@ -10,7 +10,9 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.ArraySchema;
+import fun.fengwk.kkstudio.common.schema.InputNormalizer;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
+import fun.fengwk.kkstudio.common.schema.InputValidator;
 import fun.fengwk.kkstudio.common.schema.ObjectSchema;
 import fun.fengwk.kkstudio.common.schema.SchemaElement;
 import fun.fengwk.kkstudio.common.schema.SchemaJsonCodec;
@@ -143,9 +145,7 @@ class AskUserToolTest {
   @Test
   void executeNeverFabricatesAnAnswer() {
     AskUserTool tool = new AskUserTool();
-    ToolCall call =
-        new ToolCall("call-1", AskUserTool.NAME, FROZEN_QUESTIONNAIRE)
-            .validateFor(tool.descriptor());
+    ToolCall call = new ToolCall("call-1", AskUserTool.NAME, FROZEN_QUESTIONNAIRE);
     ToolOutcome outcome =
         tool.execute(
             new ToolExecutionRequest(tool.descriptor(), call, Duration.ZERO),
@@ -174,9 +174,9 @@ class AskUserToolTest {
   }
 
   private static String validate(AskUserTool tool, String argumentsJson) {
-    return new ToolCall("call-1", AskUserTool.NAME, argumentsJson)
-        .validateFor(tool.descriptor())
-        .argumentsJson();
+    String normalized = InputNormalizer.normalize(argumentsJson, tool.descriptor().inputSchema());
+    InputValidator.validate(normalized, tool.descriptor().inputSchema());
+    return normalized;
   }
 
   private static void assertRejected(AskUserTool tool, String argumentsJson) {

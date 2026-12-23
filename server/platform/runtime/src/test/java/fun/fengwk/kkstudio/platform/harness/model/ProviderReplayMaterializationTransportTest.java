@@ -175,7 +175,10 @@ class ProviderReplayMaterializationTransportTest {
     // 该回归只使用文本 Resource：内联能力保持 NONE，wire 上仍是确定性文本回退，与内联媒体能力无关。
     ProviderResourceMaterializer materializer =
         new ProviderResourceMaterializer(
-            blobManager, mock(StorageBlobContentService.class), () -> ImageInputTier.P720);
+            blobManager,
+            mock(StorageBlobContentService.class),
+            () -> ImageInputTier.P720,
+            TestImageModelViews.of(mock(StorageBlobContentService.class)));
     ProviderDescriptor descriptor = descriptor();
     ModelProvider provider = new OpenAiChatProviderAdapter(transport, "sk-test").create(descriptor);
 
@@ -247,7 +250,8 @@ class ProviderReplayMaterializationTransportTest {
             eq(BLOB_ID), eq(ProviderInlineBlobReader.Limits.DEFAULT.maxBlobBytes()), any()))
         .thenReturn(new StorageBlobContent(BLOB_ID, bytes, "application/pdf", bytes.length));
     ProviderResourceMaterializer materializer =
-        new ProviderResourceMaterializer(manager, content, () -> ImageInputTier.P720);
+        new ProviderResourceMaterializer(
+            manager, content, () -> ImageInputTier.P720, TestImageModelViews.of(content));
 
     AgentMessageJsonCodec messages = new AgentMessageJsonCodec();
     String durableUserJson =

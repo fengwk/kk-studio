@@ -205,91 +205,6 @@ final class ApplicationEventHub implements AutoCloseable {
       RealtimeSubscriptionService realtimeSubscriptions,
       CanvasVersionEventSource canvasVersionSource,
       NotificationInvalidationSource environmentChangeSource,
-      IntSupplier maxBufferedSignals) {
-    this(
-        harnessChanges,
-        realtimeSource,
-        realtimeSubscriptions,
-        canvasVersionSource,
-        environmentChangeSource,
-        maxBufferedSignals,
-        null);
-  }
-
-  ApplicationEventHub(
-      HarnessChangeSubscriptions harnessChanges,
-      RealtimeEventSource realtimeSource,
-      RealtimeSubscriptionService realtimeSubscriptions,
-      CanvasVersionEventSource canvasVersionSource,
-      NotificationInvalidationSource environmentChangeSource,
-      IntSupplier maxBufferedSignals,
-      ThreadSnapshotPublisher threadSnapshotPublisher) {
-    this(
-        harnessChanges,
-        realtimeSource,
-        realtimeSubscriptions,
-        canvasVersionSource,
-        environmentChangeSource,
-        maxBufferedSignals,
-        threadSnapshotPublisher,
-        null,
-        null);
-  }
-
-  ApplicationEventHub(
-      HarnessChangeSubscriptions harnessChanges,
-      RealtimeEventSource realtimeSource,
-      RealtimeSubscriptionService realtimeSubscriptions,
-      CanvasVersionEventSource canvasVersionSource,
-      NotificationInvalidationSource environmentChangeSource,
-      IntSupplier maxBufferedSignals,
-      ThreadSnapshotPublisher threadSnapshotPublisher,
-      Consumer<UUID> threadValidator,
-      Consumer<UUID> threadTreeValidator) {
-    this(
-        harnessChanges,
-        realtimeSource,
-        realtimeSubscriptions,
-        canvasVersionSource,
-        environmentChangeSource,
-        maxBufferedSignals,
-        threadSnapshotPublisher,
-        threadValidator,
-        threadTreeValidator,
-        new ChatSpaceNotifications());
-  }
-
-  ApplicationEventHub(
-      HarnessChangeSubscriptions harnessChanges,
-      RealtimeEventSource realtimeSource,
-      RealtimeSubscriptionService realtimeSubscriptions,
-      CanvasVersionEventSource canvasVersionSource,
-      NotificationInvalidationSource environmentChangeSource,
-      IntSupplier maxBufferedSignals,
-      ThreadSnapshotPublisher threadSnapshotPublisher,
-      Consumer<UUID> threadValidator,
-      Consumer<UUID> threadTreeValidator,
-      ChatSpaceNotifications chatSpaceNotifications) {
-    this(
-        harnessChanges,
-        realtimeSource,
-        realtimeSubscriptions,
-        canvasVersionSource,
-        environmentChangeSource,
-        maxBufferedSignals,
-        threadSnapshotPublisher,
-        threadValidator,
-        threadTreeValidator,
-        chatSpaceNotifications,
-        realtimeSubscriptions::unregister);
-  }
-
-  ApplicationEventHub(
-      HarnessChangeSubscriptions harnessChanges,
-      RealtimeEventSource realtimeSource,
-      RealtimeSubscriptionService realtimeSubscriptions,
-      CanvasVersionEventSource canvasVersionSource,
-      NotificationInvalidationSource environmentChangeSource,
       IntSupplier maxBufferedSignals,
       ThreadSnapshotPublisher threadSnapshotPublisher,
       Consumer<UUID> threadValidator,
@@ -306,9 +221,10 @@ final class ApplicationEventHub implements AutoCloseable {
     this.environmentChangeSource =
         Objects.requireNonNull(environmentChangeSource, "environmentChangeSource");
     this.maxBufferedSignals = Objects.requireNonNull(maxBufferedSignals, "maxBufferedSignals");
-    this.threadSnapshotPublisher = threadSnapshotPublisher;
-    this.threadValidator = threadValidator;
-    this.threadTreeValidator = threadTreeValidator;
+    this.threadSnapshotPublisher =
+        Objects.requireNonNull(threadSnapshotPublisher, "threadSnapshotPublisher");
+    this.threadValidator = Objects.requireNonNull(threadValidator, "threadValidator");
+    this.threadTreeValidator = Objects.requireNonNull(threadTreeValidator, "threadTreeValidator");
   }
 
   /**
@@ -330,10 +246,10 @@ final class ApplicationEventHub implements AutoCloseable {
     if (resource.kind() != ResourceKind.THREAD && afterEntryId != null) {
       throw new IllegalArgumentException("afterEntryId is only valid for threads");
     }
-    if (resource.kind() == ResourceKind.THREAD && threadValidator != null) {
+    if (resource.kind() == ResourceKind.THREAD) {
       threadValidator.accept(resource.id());
     }
-    if (resource.kind() == ResourceKind.THREAD_TREE && threadTreeValidator != null) {
+    if (resource.kind() == ResourceKind.THREAD_TREE) {
       threadTreeValidator.accept(resource.id());
     }
     while (true) {
@@ -382,7 +298,7 @@ final class ApplicationEventHub implements AutoCloseable {
                   }
                 });
         state.subscribers.add(subscription);
-        if (resource.kind() == ResourceKind.THREAD && threadSnapshotPublisher != null) {
+        if (resource.kind() == ResourceKind.THREAD) {
           threadHandle[0] =
               threadSnapshotPublisher.subscribe(
                   resource.id(),

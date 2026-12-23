@@ -7,6 +7,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
 
+import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -60,7 +61,7 @@ class SharedReadWindowTest {
 
   private static String format(String input, Integer limit, int column) {
     return TextReadWindow.format(
-        input.getBytes(StandardCharsets.UTF_8),
+        new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)),
         1,
         limit,
         column,

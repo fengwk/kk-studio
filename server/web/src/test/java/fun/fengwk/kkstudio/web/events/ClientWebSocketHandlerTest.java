@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.Mockito.RETURNS_MOCKS;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
@@ -169,10 +170,11 @@ class ClientWebSocketHandlerTest {
             canvasVersionSource,
             environmentChangeSource,
             () -> 512,
-            null,
-            null,
-            null,
-            chatSpaceNotifications);
+            mock(ThreadSnapshotPublisher.class, RETURNS_MOCKS),
+            ignored -> {},
+            ignored -> {},
+            chatSpaceNotifications,
+            realtimeSubscriptions::unregister);
     browserUseRegistry = new IdeBrowserUseRegistry((environmentId, identity) -> {});
     nowNanos = new AtomicLong(1_000_000_000L);
     rebuildHandler(DEFAULT_SENDER_CAPACITY);
@@ -303,7 +305,7 @@ class ClientWebSocketHandlerTest {
   }
 
   private void handleMessage(Object ignoredSession, String payload) {
-    connection.handle(payload);
+    connection.handle(payload, request -> {}, ignored -> {});
   }
 
   private static String textMessage(String payload) {
@@ -489,7 +491,9 @@ class ClientWebSocketHandlerTest {
                       """
           {"type":"subscribe","resource":{"kind":"canvas","id":"%s"}}
           """
-                          .formatted(CANVAS_KEY.id())));
+                          .formatted(CANVAS_KEY.id()),
+                      request -> {},
+                      ignored -> {}));
       assertTrue(draining.await(5, TimeUnit.SECONDS));
       var liveDelivery =
           new FutureTask<Void>(
@@ -554,8 +558,8 @@ class ClientWebSocketHandlerTest {
     ClientWebSocketHandler.ConnectionState healthy =
         openEvents("healthy-session", healthyPrincipal, healthyRecorder);
     ConnectionIdentity brokenIdentity = identity(brokenRecorder);
-    broken.handle(subscribeFrame(THREAD));
-    broken.handle(ideUseFrame(IDE_DOCUMENT, "1", IDE_CLAIM, 5L));
+    broken.handle(subscribeFrame(THREAD), request -> {}, ignored -> {});
+    broken.handle(ideUseFrame(IDE_DOCUMENT, "1", IDE_CLAIM, 5L), request -> {}, ignored -> {});
     assertTrue(browserUseRegistry.usage(brokenIdentity).isPresent());
 
     when(accounts.authenticate("broken-session"))
@@ -567,7 +571,7 @@ class ClientWebSocketHandlerTest {
     assertFalse(browserUseRegistry.usage(brokenIdentity).isPresent());
     assertTrue(brokenRecorder.failureFrame.contains("Authentication check failed"));
     assertTrue(healthyRecorder.sent.stream().anyMatch(frame -> frame.contains("heartbeat")));
-    healthy.handle(subscribeFrame(THREAD));
+    healthy.handle(subscribeFrame(THREAD), request -> {}, ignored -> {});
     healthyRecorder.complete(healthyRecorder.sent.size() - 1);
     assertTrue(healthyRecorder.sent.stream().anyMatch(frame -> frame.contains("subscribed")));
   }
@@ -934,11 +938,13 @@ class ClientWebSocketHandlerTest {
             canvasVersionSource,
             environmentChangeSource,
             () -> 512,
-            null,
-            null,
+            mock(ThreadSnapshotPublisher.class, RETURNS_MOCKS),
+            ignored -> {},
             ignored -> {
               throw new IllegalArgumentException("private execution tree");
-            });
+            },
+            new ChatSpaceNotifications(),
+            realtimeSubscriptions::unregister);
 
     rebuildHandler(DEFAULT_SENDER_CAPACITY);
     connection = openEvents();
@@ -1189,7 +1195,11 @@ class ClientWebSocketHandlerTest {
             canvasVersionSource,
             environmentChangeSource,
             () -> DEFAULT_SENDER_CAPACITY,
-            publisher);
+            publisher,
+            ignored -> {},
+            ignored -> {},
+            new ChatSpaceNotifications(),
+            realtimeSubscriptions::unregister);
     rebuildHandler(DEFAULT_SENDER_CAPACITY);
     connection = openEvents();
     String subscribe =
@@ -1492,13 +1502,15 @@ class ClientWebSocketHandlerTest {
 
     ExecutorService executor = Executors.newFixedThreadPool(2);
     try {
-      Future<?> first = executor.submit(() -> connection.handle(subscribeFrame(THREAD)));
+      Future<?> first =
+          executor.submit(
+              () -> connection.handle(subscribeFrame(THREAD), request -> {}, ignored -> {}));
       assertTrue(ackEnqueued.await(5, TimeUnit.SECONDS), "first subscribe must reach ack enqueue");
       Future<?> second =
           executor.submit(
               () -> {
                 secondTaskStarted.countDown();
-                connection.handle(subscribeFrame(THREAD));
+                connection.handle(subscribeFrame(THREAD), request -> {}, ignored -> {});
               });
       assertTrue(secondTaskStarted.await(5, TimeUnit.SECONDS), "second frame task must start");
       ackRelease.countDown();
@@ -1509,7 +1521,7 @@ class ClientWebSocketHandlerTest {
     }
 
     verify(threadSnapshotSource, times(1)).subscribe(any(), any());
-    connection.handle(unsubscribeFrame(THREAD));
+    connection.handle(unsubscribeFrame(THREAD), request -> {}, ignored -> {});
     verify(versionHandle).close();
   }
 
@@ -1576,7 +1588,11 @@ class ClientWebSocketHandlerTest {
         canvasVersionSource,
         environmentChangeSource,
         () -> DEFAULT_SENDER_CAPACITY,
-        publisher);
+        publisher,
+        ignored -> {},
+        ignored -> {},
+        new ChatSpaceNotifications(),
+        realtimeSubscriptions::unregister);
   }
 
   /** 最小可发送的 Thread 快照；名称决定单帧体积。 */

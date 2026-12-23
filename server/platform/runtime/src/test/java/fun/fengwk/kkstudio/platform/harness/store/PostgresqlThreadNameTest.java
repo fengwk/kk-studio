@@ -17,7 +17,6 @@ import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
-import fun.fengwk.kkstudio.harness.api.RenameThreadCommand;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -38,7 +37,7 @@ class PostgresqlThreadNameTest {
   private static final UUID ACTOR = new UUID(4, 1);
 
   @Test
-  void commandReplayAfterRenameIsIdempotentAndNameConflictHasNoWrites() {
+  void commandReplayIsIdempotentAndNameConflictHasNoWrites() {
     var store = PostgresqlHarnessStoreFixture.resetAndCreate();
     new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource())
         .update(
@@ -69,16 +68,14 @@ class PostgresqlThreadNameTest {
                 new NewThreadCommand(
                     new UserMessageCommandPayload(AgentMessage.user("hello")), UUID.randomUUID())));
     var accepted = runtime.acceptCommands(command, AcceptancePreflight.IDENTITY);
-    var renamed = runtime.renameThread(new RenameThreadCommand(createdId, "renamed"), null);
     var commandsAfterAcceptance = store.transaction(tx -> loadCommandsByThread(tx, createdId));
     var replay = runtime.acceptCommands(command, AcceptancePreflight.IDENTITY);
     assertTrue(replay.replayed());
-    assertEquals(renamed, replay.thread());
+    assertEquals(accepted.thread(), replay.thread());
     assertEquals(2, commandsAfterAcceptance.size());
     assertEquals(
         commandsAfterAcceptance, store.transaction(tx -> loadCommandsByThread(tx, createdId)));
     assertEquals(created.threadId(), accepted.thread().id());
-    assertEquals(created.threadId(), renamed.id());
     UUID rejectedId = UUID.randomUUID();
     var conflict =
         assertThrows(
@@ -89,7 +86,7 @@ class PostgresqlThreadNameTest {
                     cut,
                     null,
                     rejectedId,
-                    "renamed",
+                    "branch",
                     opening("rejected"),
                     AcceptancePreflight.IDENTITY));
     assertEquals(DomainErrorCode.CONFLICT, conflict.code());

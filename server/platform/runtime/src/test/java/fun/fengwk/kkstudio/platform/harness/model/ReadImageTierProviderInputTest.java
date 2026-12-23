@@ -191,7 +191,11 @@ class ReadImageTierProviderInputTest {
     StorageBlobContentService contentService = mock(StorageBlobContentService.class);
     when(contentService.readBlobContent(eq(BLOB_ID), anyLong(), any()))
         .thenReturn(new StorageBlobContent(BLOB_ID, image, PNG, image.length));
-    return new ProviderResourceMaterializer(blobManager, contentService, () -> ImageInputTier.P720);
+    return new ProviderResourceMaterializer(
+        blobManager,
+        contentService,
+        () -> ImageInputTier.P720,
+        TestImageModelViews.of(contentService));
   }
 
   private static ToolInvocation succeededInvocation(ToolBinding binding, byte[] image) {

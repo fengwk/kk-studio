@@ -150,7 +150,7 @@ public abstract class HarnessStoreShellJobContract {
           assertEquals(ShellJobStatus.READY, old.status());
           ShellJob running = old.start(T2);
           tx.shellJobs().update(running);
-          ShellJob finished = running.exited(1, false, "{}", T3);
+          ShellJob finished = running.finish(ShellJobStatus.FAILED, "{}", T3);
           tx.shellJobs().update(finished);
           assertEquals(ShellJobStatus.FAILED, tx.shellJobs().find(id).orElseThrow().status());
           assertThrows(IllegalArgumentException.class, () -> tx.shellJobs().update(running));

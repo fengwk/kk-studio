@@ -7,6 +7,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -139,7 +140,12 @@ class PostgresqlRemoteExitReconcilerTest {
     UUID deletedExecId = registerRemoteFact(turn.threadId(), deletedToolId, ENV_A);
 
     RemoteExitReconciler reconciler =
-        new RemoteExitReconciler(store, transport, confirmer, Runnable::run);
+        new RemoteExitReconciler(
+            store,
+            transport,
+            confirmer,
+            Runnable::run,
+            mock(RemoteExitReconciler.EnvironmentOperations.class));
     reconciler.onEnvironmentReady(ENV_A);
 
     // RUNNING 的 tool 事实必须跳过，非 RUNNING 和已删除的 tool 事实必须挂接

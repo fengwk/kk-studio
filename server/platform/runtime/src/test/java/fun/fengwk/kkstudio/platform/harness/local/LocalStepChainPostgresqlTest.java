@@ -559,8 +559,7 @@ class LocalStepChainPostgresqlTest {
             privateStore(tx).journal(runId, data.toString());
             var path = tx.entries().loadPath(thread.headEntryId());
             var reason = waiting ? TurnEndReason.ACCESS_REVOKED : TurnEndReason.USER_STOP;
-            driver.stop(
-                thread, path, null, DriverCommits.of(tx, "local", thread.id()), request, reason);
+            driver.stop(thread, path, null, DriverCommits.of(tx, "local"), request, reason);
             var ended = privateStore(tx).find(runId).orElseThrow();
             assertEquals("CANCELLED", ended.terminalStatus());
             assertTrue(

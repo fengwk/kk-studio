@@ -434,7 +434,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       UUID turnStartEntryId =
           store.readSnapshot(
               tx ->
-                  tx.entries().loadBySession(sessionId).stream()
+                  tx.entries().loadPageBySession(sessionId, null, 1000).stream()
                       .filter(
                           entry ->
                               entry.payload() instanceof TurnStartPayload start

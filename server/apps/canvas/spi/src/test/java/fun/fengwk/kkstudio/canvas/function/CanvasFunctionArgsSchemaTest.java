@@ -8,6 +8,8 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.canvas.function.CanvasJson.JsonObject;
 
+import java.util.Map;
+
 /** args schema 是插件声明与核心校验之间唯一契约：schema 本身与 args 都必须 fail closed。 */
 class CanvasFunctionArgsSchemaTest {
 
@@ -254,7 +256,7 @@ class CanvasFunctionArgsSchemaTest {
         NullPointerException.class, () -> CanvasFunctionArgsSchema.normalize(null, schema, "args"));
     assertThrows(
         IllegalArgumentException.class,
-        () -> CanvasFunctionArgsSchema.validate(JsonObject.empty()));
+        () -> CanvasFunctionArgsSchema.validate(new JsonObject(Map.of())));
   }
 
   /** 本轮新增能力：schema 可递归嵌套 object/array，resourceReference 可出现在任意深度，默认值在嵌套层同样补齐。 */

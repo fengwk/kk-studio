@@ -146,12 +146,5 @@ class DaemonConfigProtocolMapperTest {
     assertEquals("private-env", stdio.getStdio().getEnvMap().get("TOKEN"));
     assertEquals("https://mcp.example/api", http.getHttp().getUrl());
     assertEquals("private-header", http.getHttp().getHeadersMap().get("Authorization"));
-
-    McpConfiguration publicProtocol =
-        McpConfiguration.parseFrom(
-            DaemonConfigProtocolMapper.toCapabilityConfigs(DaemonConfigCodec.redact(config))
-                .get("mcp"));
-    assertFalse(publicProtocol.getServers(0).getHttp().containsHeaders("Authorization"));
-    assertFalse(publicProtocol.getServers(1).getStdio().containsEnv("TOKEN"));
   }
 }

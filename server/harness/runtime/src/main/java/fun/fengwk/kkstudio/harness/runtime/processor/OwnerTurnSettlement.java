@@ -51,8 +51,6 @@ final class OwnerTurnSettlement {
     this.driverRegistry = driverRegistry;
   }
 
-  private final ThreadLifecycleCoordinator coordinator = new ThreadLifecycleCoordinator();
-
   /**
    * 开放 Turn 的结算票据 id：只有 owner 自身持有的 COMPACTION Turn 携带 {@link JoinDelivery#SETTLE_OWNER_TURN} 票据（由
    * {@link CompactionStart#joinInvocationId()} 冻结）；其它 Turn 返回 null。
@@ -222,7 +220,7 @@ final class OwnerTurnSettlement {
         deferredSettings
             || (!compactionCancelled && ((hasQueuedDemand && !stopped) || mechanicalWake));
     if (mechanicalWake) {
-      coordinator.remindSoftBudgetIfDue(tx, advanced, endPath, now);
+      ThreadLifecycleCoordinator.remindSoftBudgetIfDue(tx, advanced, endPath, now);
     }
     if (outcome == TurnEndOutcome.FAILED && !requestThread) {
       ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(

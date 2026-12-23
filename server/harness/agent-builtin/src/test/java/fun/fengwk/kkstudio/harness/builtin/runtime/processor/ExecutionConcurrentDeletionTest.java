@@ -382,6 +382,7 @@ class ExecutionConcurrentDeletionTest {
               Runnable::run,
               Runnable::run,
               ignored -> releases.incrementAndGet(),
+              System::nanoTime,
               ToolProcessorTestSupport.testLifecycle(
                   store, Clock.fixed(ThreadProcessorTestSupport.NOW, ZoneOffset.UTC)));
     }

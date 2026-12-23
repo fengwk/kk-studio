@@ -64,9 +64,6 @@ public interface EntryStore {
   /** 读取指定 branch 的生效 settings 快照。 */
   BranchSettings loadBranchSettings(UUID headEntryId);
 
-  /** 读取 Session 全部 Entry，按存储追加顺序（创建顺序）升序；同一 Session 内父节点必先于子节点。 */
-  List<Entry> loadBySession(UUID sessionId);
-
   /**
    * 读取 Session 中游标之后的一页 Entry，按存储追加顺序（创建顺序）升序，至多 {@code limit} 条。
    *
@@ -80,7 +77,4 @@ public interface EntryStore {
 
   /** 删除 Session 全部 Entry 并返回行数；以叶子优先顺序删除。 */
   int delete(UUID sessionId);
-
-  /** 删除已验证不可达的历史，ID 必须按叶子优先排序。 */
-  void deleteEntries(List<UUID> entryIds);
 }

@@ -8,12 +8,10 @@ import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.ActiveExecution;
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
-import fun.fengwk.kkstudio.harness.api.EntryCleanup;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.RenameSessionCommand;
-import fun.fengwk.kkstudio.harness.api.RenameThreadCommand;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.ThreadTreeNode;
@@ -80,9 +78,8 @@ import java.util.function.Predicate;
  *
  * <p>本类实现 {@link #acceptCommands}（NEW_SESSION / NEW_THREAD / THREAD 单原语）、{@link #stopTurn}、{@link
  * #submitTurnToolInput}、{@link #decideTurnToolApproval}、{@link #setThreadYolo}、{@link
- * #renameThread}、{@link #renameSession}、{@link #manualCompactionAvailability}、{@link
- * #compactThread}、{@link #getThreadSnapshot}、 {@link #listThreadsBySession} 与 {@link
- * #listSessionEntryPage}。
+ * #renameSession}、{@link #manualCompactionAvailability}、{@link #compactThread}、{@link
+ * #getThreadSnapshot}、 {@link #listThreadsBySession} 与 {@link #listSessionEntryPage}。
  *
  * <p>Thread 控制请求值类型位于 {@code harness.api.thread}。
  */
@@ -394,18 +391,6 @@ public final class HarnessRuntime implements JobOperations {
         });
   }
 
-  /** 深删一个已结算的执行根及其后代，并在同一事务回收不可达历史。 */
-  public void deleteThread(UUID rootThreadId, Long expectedVersion, EntryCleanup cleanup) {
-    Objects.requireNonNull(rootThreadId, "rootThreadId");
-    Objects.requireNonNull(cleanup, "cleanup");
-    store.transaction(
-        tx -> {
-          SessionDeletion.deleteThread(
-              tx, rootThreadId, expectedVersion, cleanup, driverRegistry, driverRegistry);
-          return null;
-        });
-  }
-
   /** 用同一个不取领域锁的只读快照，读取目标 Thread 所属执行树的窄摘要。 */
   public List<ThreadTreeNode> getThreadTree(UUID threadId) {
     return treeProjector.project(threadId);
@@ -457,46 +442,6 @@ public final class HarnessRuntime implements JobOperations {
           }
           Session updated = session.rename(command.name());
           tx.sessions().update(updated);
-          return updated;
-        });
-  }
-
-  /**
-   * 在一个短 transaction 内直接重命名 Thread（isolated metadata mutation）。
-   *
-   * <p>只锁目标 Thread 自身：本操作仅改本行 name，不读写祖先、后代或其它 Thread，不需要执行树锁。锁 Thread 后先比较当前
-   * name：与规范化后的请求值相同即按原样返回当前 Thread（no-op，不触碰 version、不创建 Command/Entry/Work、不请求 Work、不唤醒
-   * processors）；否则仅替换 name 且 version 精确 +1、updatedAt 推进，复用 {@link
-   * HarnessStore.Transaction#updateThread} 的既有行迁移/校验路径。非空 expectedVersion 用于并发版本校验。
-   */
-  public ThreadState renameThread(RenameThreadCommand command, Long expectedVersion) {
-    Objects.requireNonNull(command, "command");
-    return store.transaction(
-        tx -> {
-          if (expectedVersion != null) {
-            var found =
-                tx.threads()
-                    .find(command.threadId())
-                    .orElseThrow(() -> DomainException.notFound("thread"));
-            tx.sessions()
-                .lockForUpdate(found.sessionId())
-                .orElseThrow(() -> DomainException.notFound("session"));
-          }
-          ThreadState thread =
-              tx.threads()
-                  .lock(command.threadId())
-                  .orElseThrow(
-                      () ->
-                          DomainException.notFound(
-                              "thread", "thread " + command.threadId() + " does not exist"));
-          if (expectedVersion != null && thread.version() != expectedVersion) {
-            throw DomainException.versionConflict("thread", expectedVersion, thread.version());
-          }
-          if (thread.name().equals(command.name())) {
-            return thread;
-          }
-          ThreadState updated = thread.renameThread(command.name(), tx.now());
-          tx.threads().update(updated);
           return updated;
         });
   }

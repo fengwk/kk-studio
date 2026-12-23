@@ -1886,7 +1886,9 @@ public abstract class HarnessStoreJoinContract {
     store.transaction(
         tx -> {
           assertTrue(tx.sessions().find(sessionA).isEmpty());
-          assertThrows(IllegalArgumentException.class, () -> tx.entries().loadBySession(sessionA));
+          assertThrows(
+              IllegalArgumentException.class,
+              () -> tx.entries().loadPageBySession(sessionA, null, 1000));
           assertTrue(tx.threads().find(rootA).isEmpty());
           assertTrue(tx.threads().find(childA1).isEmpty());
           assertTrue(tx.threads().find(childA2).isEmpty());

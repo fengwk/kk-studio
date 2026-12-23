@@ -69,10 +69,6 @@ public sealed interface CanvasJson
       }
       values = Collections.unmodifiableMap(ordered);
     }
-
-    public static JsonObject empty() {
-      return new JsonObject(Map.of());
-    }
   }
 
   /** JSON array。 */

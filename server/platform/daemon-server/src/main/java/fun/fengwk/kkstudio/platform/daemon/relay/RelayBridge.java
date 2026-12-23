@@ -16,6 +16,9 @@ public final class RelayBridge {
     try {
       reverse.join();
     } catch (InterruptedException interrupted) {
+      // 调用方被要求退出：关闭两端，反向泵才会结束并释放其流。
+      close(first);
+      close(second);
       Thread.currentThread().interrupt();
     }
   }

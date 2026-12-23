@@ -321,7 +321,7 @@ class DaemonWebSocketEndpointTest {
     assertTrue(leaseStore.acquired.await(5, TimeUnit.SECONDS));
 
     assertTrue(leaseStore.ready.await(5, TimeUnit.SECONDS), "Daemon never sent READY");
-    assertTrue(sessions.isReady(HINT));
+    assertTrue(sessions.connectionIdentity(HINT).isPresent());
     leaseStore.archive();
     sessions.environmentDeleted(HINT);
     awaitPeerExit();

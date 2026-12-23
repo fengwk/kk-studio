@@ -591,7 +591,11 @@ class ProviderResourceMaterializerTest {
             BLOB_ID, "scan.png", null, null, "tiny preview", null, null, null, null, null);
 
     ProviderResourceMaterializer materializer =
-        new ProviderResourceMaterializer(blobManager, contentService, () -> ImageInputTier.P1080);
+        new ProviderResourceMaterializer(
+            blobManager,
+            contentService,
+            () -> ImageInputTier.P1080,
+            TestImageModelViews.of(contentService));
 
     assertEquals(1920, materializedImageWidth(materializer, withoutTier));
   }
@@ -1320,10 +1324,20 @@ class ProviderResourceMaterializerTest {
     StorageBlobContentService contentService = mock(StorageBlobContentService.class);
     assertThrows(
         NullPointerException.class,
-        () -> new ProviderResourceMaterializer(null, contentService, () -> ImageInputTier.P720));
+        () ->
+            new ProviderResourceMaterializer(
+                null,
+                contentService,
+                () -> ImageInputTier.P720,
+                TestImageModelViews.of(contentService)));
     assertThrows(
         NullPointerException.class,
-        () -> new ProviderResourceMaterializer(blobManager, null, () -> ImageInputTier.P720));
+        () ->
+            new ProviderResourceMaterializer(
+                blobManager,
+                null,
+                () -> ImageInputTier.P720,
+                TestImageModelViews.of(mock(StorageBlobContentService.class))));
     assertThrows(
         NullPointerException.class,
         () ->
@@ -1331,6 +1345,7 @@ class ProviderResourceMaterializerTest {
                     blobManager,
                     contentService,
                     () -> ImageInputTier.P720,
+                    TestImageModelViews.of(contentService),
                     defaultReaderLimits(),
                     Ticker.systemTicker(),
                     1L)
@@ -1350,6 +1365,7 @@ class ProviderResourceMaterializerTest {
                 blobManager,
                 contentService,
                 () -> ImageInputTier.P720,
+                TestImageModelViews.of(contentService),
                 defaultReaderLimits(),
                 Ticker.systemTicker(),
                 0L));
@@ -1359,7 +1375,11 @@ class ProviderResourceMaterializerTest {
 
   private static ProviderResourceMaterializer materializer(
       StorageBlobManager blobManager, StorageBlobContentService contentService) {
-    return new ProviderResourceMaterializer(blobManager, contentService, () -> ImageInputTier.P720);
+    return new ProviderResourceMaterializer(
+        blobManager,
+        contentService,
+        () -> ImageInputTier.P720,
+        TestImageModelViews.of(contentService));
   }
 
   private static ProviderResourceMaterializer materializer(
@@ -1371,6 +1391,7 @@ class ProviderResourceMaterializerTest {
         blobManager,
         contentService,
         () -> ImageInputTier.P720,
+        TestImageModelViews.of(contentService),
         limits,
         Ticker.systemTicker(),
         maxRequestInlineChars);

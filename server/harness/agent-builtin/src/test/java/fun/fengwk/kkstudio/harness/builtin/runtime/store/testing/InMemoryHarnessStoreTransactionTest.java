@@ -190,7 +190,9 @@ class InMemoryHarnessStoreTransactionTest {
     assertThrows(IllegalStateException.class, () -> escaped.sessions().insert(session(sessionId)));
     assertThrows(IllegalStateException.class, () -> escaped.sessions().find(sessionId));
     assertThrows(IllegalStateException.class, () -> escaped.entries().loadPath(sessionId));
-    assertThrows(IllegalStateException.class, () -> escaped.entries().loadBySession(sessionId));
+    assertThrows(
+        IllegalStateException.class,
+        () -> escaped.entries().loadPageBySession(sessionId, null, 1000));
   }
 
   @Test

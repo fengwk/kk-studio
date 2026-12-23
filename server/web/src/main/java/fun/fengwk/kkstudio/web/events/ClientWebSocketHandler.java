@@ -725,10 +725,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       return closed;
     }
 
-    void handle(String payload) {
-      handle(payload, request -> {}, ignored -> {});
-    }
-
     void handle(
         String payload, Consumer<FileGrantFrame> fileGrantIssuer, Consumer<P2pOffer> p2pOffer) {
       if (closed) {

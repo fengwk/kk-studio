@@ -226,7 +226,7 @@ public final class LocalHistoryWriter {
 
     Batch(HarnessStore.Transaction tx, LocalTurnStore.Turn run, ThreadState thread) {
       this.run = run;
-      commit = DriverCommits.of(tx, LocalAgentDriver.ID, thread.id());
+      commit = DriverCommits.of(tx, LocalAgentDriver.ID);
       local = commit.privateStorage(LocalTurnStore.class);
       first = (TurnStartPayload) tx.entries().find(run.startEntryId()).orElseThrow().payload();
       head = thread.headEntryId();

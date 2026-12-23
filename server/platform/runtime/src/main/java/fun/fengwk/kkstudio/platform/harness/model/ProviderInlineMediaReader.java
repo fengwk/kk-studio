@@ -37,7 +37,8 @@ final class ProviderInlineMediaReader {
       Ticker ticker) {
     this.blobReader = new ProviderInlineBlobReader(blobContentService, limits, ticker);
     this.defaultImageTier = Objects.requireNonNull(defaultImageTier, "defaultImageTier");
-    this.imageModelViewService = imageModelViewService;
+    this.imageModelViewService =
+        Objects.requireNonNull(imageModelViewService, "imageModelViewService");
   }
 
   /** 一次 attempt 的独立字符预算。 */
@@ -82,10 +83,7 @@ final class ProviderInlineMediaReader {
     };
   }
 
-  /**
-   * 图片按冻结档位物化：{@link ImageInputTier#ORIGINAL} 与未指定档位的媒体一样保留原字节，字符数由声明事实确定，因此先记账再读取；
-   * 缩放档位的实际字节数只有读取完成后才知道，先把本次剩余预算交给读取器，再按实际 data URI 字符数记账。
-   */
+  /** 图片按冻结档位取得模型视图：先按视图的确定大小记账，再读取其字节；上传时已缩放的图片直接使用原字节。 */
   Projection image(ProviderResourceBlock resource, StorageBlob blob, Budget budget) {
     if (resource.displayWidth() != null) {
       long required =
@@ -107,51 +105,22 @@ final class ProviderInlineMediaReader {
     // 未指定图片档位的媒体按系统设置的默认档位；显式档位保持冻结值。
     ImageInputTier tier =
         resource.imageTier() == null ? defaultImageTier.get() : resource.imageTier();
-    if (imageModelViewService != null) {
-      ProviderImageModelViewService.ModelView view =
-          imageModelViewService.resolve(
-              resource.blobId(), blob.getMediaType(), blob.getSizeBytes(), tier);
-      long required =
-          ProviderInlineBlobReader.estimatedDataUriChars(view.mediaType(), view.sizeBytes());
-      budget.reserve(required);
-      String source =
-          blobReader.readDataUri(view.blobId(), view.mediaType(), view.sizeBytes(), required);
-      return new Projection(
-          new ProviderImageBlock(view.mediaType(), source),
-          new ProviderInlineBlobReader.ImageDimensions(
-              view.originalWidth(),
-              view.originalHeight(),
-              view.displayWidth(),
-              view.displayHeight(),
-              view.resized()));
-    }
-    boolean original = tier.isOriginal();
-    long allowedChars =
-        original
-            ? ProviderInlineBlobReader.estimatedDataUriChars(
-                blob.getMediaType(), blob.getSizeBytes())
-            : budget.remaining();
-    if (original) {
-      budget.reserve(allowedChars);
-    }
-    ProviderInlineBlobReader.InlineBlob inline =
-        blobReader.readImage(
-            resource.blobId(), blob.getMediaType(), blob.getSizeBytes(), tier, allowedChars);
-    if (!original) {
-      budget.reserve(inline.dataUri().length());
-    }
-    ProviderInlineBlobReader.ImageDimensions dimensions = inline.dimensions();
-    if (dimensions == null) {
-      if (blob.getWidth() == null || blob.getHeight() == null) {
-        throw new IllegalStateException(
-            "image dimensions are unavailable for " + resource.blobId());
-      }
-      int width = Math.toIntExact(blob.getWidth());
-      int height = Math.toIntExact(blob.getHeight());
-      dimensions =
-          new ProviderInlineBlobReader.ImageDimensions(width, height, width, height, false);
-    }
-    return new Projection(new ProviderImageBlock(inline.mediaType(), inline.dataUri()), dimensions);
+    ProviderImageModelViewService.ModelView view =
+        imageModelViewService.resolve(
+            resource.blobId(), blob.getMediaType(), blob.getSizeBytes(), tier);
+    long required =
+        ProviderInlineBlobReader.estimatedDataUriChars(view.mediaType(), view.sizeBytes());
+    budget.reserve(required);
+    String source =
+        blobReader.readDataUri(view.blobId(), view.mediaType(), view.sizeBytes(), required);
+    return new Projection(
+        new ProviderImageBlock(view.mediaType(), source),
+        new ProviderInlineBlobReader.ImageDimensions(
+            view.originalWidth(),
+            view.originalHeight(),
+            view.displayWidth(),
+            view.displayHeight(),
+            view.resized()));
   }
 
   /** 单次 attempt 的内联字符预算：重复与嵌套引用同样计入，attempt 结束后不残留。 */

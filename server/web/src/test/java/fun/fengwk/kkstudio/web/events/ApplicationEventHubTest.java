@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.RETURNS_MOCKS;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
@@ -99,7 +100,12 @@ class ApplicationEventHubTest {
             realtimeSubscriptions,
             canvasVersionSource,
             environmentChangeSource,
-            () -> BUFFER_CAPACITY);
+            () -> BUFFER_CAPACITY,
+            mock(ThreadSnapshotPublisher.class, RETURNS_MOCKS),
+            ignored -> {},
+            ignored -> {},
+            new ChatSpaceNotifications(),
+            realtimeSubscriptions::unregister);
   }
 
   /** 公开订阅句柄：release 收敛 handle 的 checked exception，便于断言上游真实关闭。 */
@@ -444,7 +450,12 @@ class ApplicationEventHubTest {
             realtimeSubscriptions,
             canvasVersionSource,
             environmentChangeSource,
-            () -> BUFFER_CAPACITY);
+            () -> BUFFER_CAPACITY,
+            mock(ThreadSnapshotPublisher.class, RETURNS_MOCKS),
+            ignored -> {},
+            ignored -> {},
+            new ChatSpaceNotifications(),
+            realtimeSubscriptions::unregister);
     List<Signal> signals = new ArrayList<>();
 
     Subscription subscription = treeHub.subscribe(THREAD_TREE_KEY, signals::add);
@@ -515,10 +526,11 @@ class ApplicationEventHubTest {
             canvasVersionSource,
             environmentChangeSource,
             () -> BUFFER_CAPACITY,
-            null,
-            null,
-            null,
-            notifications);
+            mock(ThreadSnapshotPublisher.class, RETURNS_MOCKS),
+            ignored -> {},
+            ignored -> {},
+            notifications,
+            realtimeSubscriptions::unregister);
     List<Signal> spaceSignals = new ArrayList<>();
     List<Signal> listSignals = new ArrayList<>();
     List<Signal> treeSignals = new ArrayList<>();

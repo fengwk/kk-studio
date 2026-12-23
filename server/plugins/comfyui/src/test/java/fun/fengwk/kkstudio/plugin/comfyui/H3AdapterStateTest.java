@@ -30,7 +30,7 @@ class H3AdapterStateTest {
   @Test
   void roundTripsCompleteStateAndImmutableUpdates() {
     H3AdapterState state =
-        H3AdapterState.empty()
+        H3AdapterState.decode(Map.of())
             .withSeed(0L)
             .withHarnessThreadId(new UUID(0L, 2L))
             .withEnhancedPrompt("增强提示")
@@ -68,7 +68,7 @@ class H3AdapterStateTest {
   /** 多次 checkpoint 往返必须无损恢复合法 Long seed（含超过 double 精度的 2^53+1）。 */
   @Test
   void restoresLongSeedExactlyAcrossRepeatedCheckpoints() {
-    H3AdapterState state = H3AdapterState.empty().withSeed(LONG_SEED_BEYOND_DOUBLE);
+    H3AdapterState state = H3AdapterState.decode(Map.of()).withSeed(LONG_SEED_BEYOND_DOUBLE);
     for (int index = 0; index < 3; index++) {
       state = H3AdapterState.decode(state.encode());
       assertEquals(LONG_SEED_BEYOND_DOUBLE, state.seed().longValue());
@@ -91,15 +91,18 @@ class H3AdapterStateTest {
         IllegalArgumentException.class,
         () -> H3AdapterState.decode(Map.of("harnessThreadId", "not-a-uuid")));
     assertThrows(
-        IllegalArgumentException.class, () -> H3AdapterState.empty().withEnhancedPrompt(" "));
+        IllegalArgumentException.class,
+        () -> H3AdapterState.decode(Map.of()).withEnhancedPrompt(" "));
     assertThrows(
         IllegalArgumentException.class,
         () ->
-            H3AdapterState.empty()
+            H3AdapterState.decode(Map.of())
                 .withEnhancedPrompt("界".repeat(H3AdapterState.MAX_ENHANCED_PROMPT_BYTES)));
     assertThrows(
         NullPointerException.class,
-        () -> H3AdapterState.empty().withUpload(null, new H3UploadedFile("a", "b", "input")));
+        () ->
+            H3AdapterState.decode(Map.of())
+                .withUpload(null, new H3UploadedFile("a", "b", "input")));
     assertThrows(
         IllegalArgumentException.class, () -> H3AdapterState.decode(Map.of("future", true)));
     assertThrows(IllegalArgumentException.class, () -> H3AdapterState.decode(Map.of("seed", -1)));

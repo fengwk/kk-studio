@@ -19,7 +19,6 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
-import fun.fengwk.kkstudio.harness.api.RenameThreadCommand;
 import fun.fengwk.kkstudio.harness.api.ToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -72,9 +71,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 
 /**
- * 验证控制面入口的锁边界：单实体 renameThread / setThreadYolo / decideToolApproval / getThreadSnapshot 只锁本
- * Thread（及本 Thread 的 Model/Tool），不取执行树锁；手动压缩可用性/结构提交与 getThreadTree 等跨 Thread 路径先取树根锁。
- * 压缩用例使用既有存储夹具和 fake resolver，只验证锁序与事务回滚，不证明生产摘要链。
+ * 验证控制面入口的锁边界：单实体 setThreadYolo / decideToolApproval / getThreadSnapshot 只锁本 Thread（及本 Thread 的
+ * Model/Tool），不取执行树锁；手动压缩可用性/结构提交与 getThreadTree 等跨 Thread 路径先取树根锁。 压缩用例使用既有存储夹具和 fake
+ * resolver，只验证锁序与事务回滚，不证明生产摘要链。
  */
 class HarnessRuntimeTreeLockTest {
 
@@ -217,28 +216,6 @@ class HarnessRuntimeTreeLockTest {
             "threads.lockTree:" + baseline.threadId(),
             "threads.find:" + baseline.threadId()),
         operations);
-  }
-
-  @Test
-  void renameThreadLocksOnlyItsOwnThread() {
-    // 测试意图：renameThread 只改本行元数据，仅锁目标 thread，不取 tree lock。
-    Baseline baseline = seedBaseline(store);
-    UUID childId =
-        createChildThread(
-            store,
-            baseline.threadId(),
-            baseline.sessionId(),
-            baseline.rootEntryId(),
-            baseline.threadId());
-
-    List<String> locks = new ArrayList<>();
-    HarnessRuntime recordingRuntime =
-        HarnessRuntimeTestSupport.runtime(recordingStore(store, locks), clock);
-
-    ThreadState renamed =
-        recordingRuntime.renameThread(new RenameThreadCommand(childId, "new-child-name"), null);
-    assertEquals("new-child-name", renamed.name());
-    assertEquals(List.of("threads.lock:" + childId), locks);
   }
 
   @Test
@@ -443,33 +420,6 @@ class HarnessRuntimeTreeLockTest {
         1,
         fixture.store.transaction(tx -> tx.threads().listBySession(baseline.sessionId())).size(),
         "failed tree-lock plan must not create the compaction child");
-  }
-
-  @Test
-  void threadLockFailureRollsBackSingleEntityRename() {
-    // 测试意图：单实体 rename 的行锁失败同样整体回滚，不留下任何修改。
-    Baseline baseline = seedBaseline(store);
-    HarnessStore sabotagedStore =
-        sabotagingStore(
-            store,
-            Map.of(
-                "threads.lock",
-                args -> {
-                  throw new IllegalStateException("simulated thread lock conflict");
-                }));
-
-    HarnessRuntime sabotagedRuntime = HarnessRuntimeTestSupport.runtime(sabotagedStore, clock);
-
-    assertThrows(
-        IllegalStateException.class,
-        () ->
-            sabotagedRuntime.renameThread(
-                new RenameThreadCommand(baseline.threadId(), "should-not-persist"), null));
-
-    // 确认未持久化
-    ThreadState stored =
-        store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow());
-    assertEquals("main", stored.name());
   }
 
   private static UUID createChildThread(

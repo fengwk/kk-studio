@@ -252,16 +252,6 @@ final class InMemoryEntryStore implements EntryStore {
   }
 
   @Override
-  public List<Entry> loadBySession(UUID sessionId) {
-    tx.checkOpen();
-    Objects.requireNonNull(sessionId, "sessionId");
-    if (!state.sessions.containsKey(sessionId)) {
-      throw new IllegalArgumentException("session " + sessionId + " does not exist");
-    }
-    return sessionEntriesInCreationOrder(sessionId);
-  }
-
-  @Override
   public List<Entry> loadPageBySession(UUID sessionId, UUID afterEntryId, int limit) {
     tx.checkOpen();
     Objects.requireNonNull(sessionId, "sessionId");
@@ -330,15 +320,6 @@ final class InMemoryEntryStore implements EntryStore {
       found = entry;
     }
     return Optional.ofNullable(found);
-  }
-
-  @Override
-  public void deleteEntries(List<UUID> entryIds) {
-    tx.checkOpen();
-    for (UUID id : entryIds) {
-      state.entries.remove(id);
-      state.entrySequences.remove(id);
-    }
   }
 
   @Override

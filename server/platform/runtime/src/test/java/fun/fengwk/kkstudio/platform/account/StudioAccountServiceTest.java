@@ -46,7 +46,9 @@ class StudioAccountServiceTest {
   @BeforeEach
   void setUp() {
     repository = mock(StudioAccountRepository.class);
-    service = new StudioAccountService(repository);
+    service =
+        new StudioAccountService(
+            repository, mock(NotificationBus.class), mock(ApplicationEventPublisher.class));
     hasher = new PasswordHasher();
   }
 
@@ -105,7 +107,8 @@ class StudioAccountServiceTest {
   @Test
   void logoutPublishesTheStableLoginSessionHintAfterDeletingItsDigest() {
     var notifications = mock(NotificationBus.class);
-    service = new StudioAccountService(repository, notifications);
+    service =
+        new StudioAccountService(repository, notifications, mock(ApplicationEventPublisher.class));
 
     service.logout("token");
 
@@ -172,7 +175,8 @@ class StudioAccountServiceTest {
   @Test
   void passwordChangePublishesDeletedSessionIdsButKeepsTheCurrentLogin() {
     var notifications = mock(NotificationBus.class);
-    service = new StudioAccountService(repository, notifications);
+    service =
+        new StudioAccountService(repository, notifications, mock(ApplicationEventPublisher.class));
     StudioPrincipal principal = new StudioPrincipal(USER_ID, "alice", StudioRole.USER);
     StudioAccountRepository.User user =
         user("alice", hasher.encode("old-password"), StudioRole.USER, true);
@@ -323,7 +327,8 @@ class StudioAccountServiceTest {
   @Test
   void accountStatusHintsPublishOnlyTheTokenSafeUserIdWithTheAccountWrite() {
     var notifications = mock(NotificationBus.class);
-    service = new StudioAccountService(repository, notifications);
+    service =
+        new StudioAccountService(repository, notifications, mock(ApplicationEventPublisher.class));
     StudioAccountRepository.User enabled = user("alice", "hash", StudioRole.USER, true);
     StudioAccountRepository.User disabled = user("alice", "hash", StudioRole.USER, false);
     when(repository.lockById(USER_ID)).thenReturn(Optional.of(enabled), Optional.of(disabled));
@@ -343,7 +348,8 @@ class StudioAccountServiceTest {
   @Test
   void administratorPasswordResetPublishesRevocationsForDeletedSessions() {
     var notifications = mock(NotificationBus.class);
-    service = new StudioAccountService(repository, notifications);
+    service =
+        new StudioAccountService(repository, notifications, mock(ApplicationEventPublisher.class));
     StudioAccountRepository.User user = user("alice", "old-hash", StudioRole.USER, true);
     byte[] revokedHash = new byte[32];
     revokedHash[0] = 5;
@@ -375,7 +381,8 @@ class StudioAccountServiceTest {
     when(repository.byId(USER_ID))
         .thenReturn(Optional.of(user("admin", "hash", StudioRole.USER, false)));
     ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
-    StudioAccountService withEvents = new StudioAccountService(repository, null, events);
+    StudioAccountService withEvents =
+        new StudioAccountService(repository, mock(NotificationBus.class), events);
 
     withEvents.update(USER_ID, null, null, null, false);
 

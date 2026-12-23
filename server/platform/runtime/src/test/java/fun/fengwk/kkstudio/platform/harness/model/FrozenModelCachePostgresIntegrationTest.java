@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.harness.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,6 +23,7 @@ import fun.fengwk.kkstudio.harness.builtin.model.ModelRequestMaterializer;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpecJsonCodec;
+import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
@@ -89,7 +91,7 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
     HarnessRuntime runtime =
         new HarnessRuntime(
             store,
-            new DriverRegistry(new BuiltinAgentDriver(resolver)),
+            new DriverRegistry(new BuiltinAgentDriver(resolver, mock(ModelProcessor.class))),
             () -> new CompactionConfig(20_000));
     EntryPath path = admit(runtime, store, session, thread, agentId, ownerUserId);
     ModelRequestSpec frozen =

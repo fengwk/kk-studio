@@ -80,6 +80,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinAgentDriver;
+import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
@@ -232,7 +233,8 @@ class ChatSpacePostgresIntegrationTest {
         new HarnessRuntime(
             harnessStore,
             new DriverRegistry(
-                new BuiltinAgentDriver((threadId, sessionId, path, preparation) -> null)),
+                new BuiltinAgentDriver(
+                    (threadId, sessionId, path, preparation) -> null, mock(ModelProcessor.class))),
             () -> new CompactionConfig(20_000));
     context.registerBean(HarnessRuntime.class, () -> harnessRuntime);
     context.registerBean(HarnessStore.class, () -> harnessStore);

@@ -101,27 +101,6 @@ class PostgresqlIdleExecutionIntegrationTest {
     List<UUID> sourcePathIds = sourcePath.entries().stream().map(entry -> entry.id()).toList();
     List<UUID> branchPathIds = branchPath.entries().stream().map(entry -> entry.id()).toList();
     assertEquals(sourcePathIds, branchPathIds.subList(0, sourcePathIds.size()));
-
-    runtime.deleteThread(
-        source.threadId(),
-        null,
-        (session, removed, retained) -> {
-          throw new AssertionError("branch protects the shared path");
-        });
-    assertFalse(runtime.findThreadSessionId(source.threadId()).isPresent());
-    assertEquals(
-        stoppedBranch.headEntryId(),
-        runtime.getThreadSnapshot(branch.id(), null).thread().headEntryId());
-    runtime.deleteThread(
-        branch.id(),
-        null,
-        (session, removed, retained) -> {
-          assertEquals(source.sessionId(), session);
-          assertEquals(branchPath.entries().size() - 1, removed.size());
-          assertEquals(List.of(source.rootEntryId()), retained.stream().map(e -> e.id()).toList());
-        });
-    assertEquals(
-        fork.headEntryId(), runtime.getThreadSnapshot(fork.id(), null).thread().headEntryId());
   }
 
   @Test
@@ -137,7 +116,7 @@ class PostgresqlIdleExecutionIntegrationTest {
     var fork =
         runtime.createForkedSession(
             forkSession, forkId, "fork", source.threadId(), cut, id -> {}, (id, entries) -> {});
-    runtime.deleteThread(source.threadId(), null, (id, removed, retained) -> {});
+    runtime.deleteSessions(List.of(source.sessionId()), ids -> {}, ids -> {});
 
     assertEquals(
         fork,
@@ -239,20 +218,11 @@ class PostgresqlIdleExecutionIntegrationTest {
   }
 
   @Test
-  void openTurnRejectsBothDeletionEntrypointsBeforeCleanup() {
+  void openTurnRejectsDeletionBeforeCleanup() {
     HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
     HarnessRuntime runtime =
         new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
     var source = seedTurnBaseline(store);
-    assertThrows(
-        DomainException.class,
-        () ->
-            runtime.deleteThread(
-                source.threadId(),
-                null,
-                (id, removed, retained) -> {
-                  throw new AssertionError();
-                }));
     assertThrows(
         DomainException.class,
         () ->
@@ -295,13 +265,13 @@ class PostgresqlIdleExecutionIntegrationTest {
             });
     assertThrows(
         DomainException.class,
-        () -> runtime.deleteThread(root.threadId(), null, (id, removed, retained) -> {}));
+        () -> runtime.deleteSessions(List.of(root.sessionId()), ids -> {}, ids -> {}));
     store.transaction(
         tx -> {
           tx.threads().lock(root.threadId()).orElseThrow();
           return tx.exits().confirm(exit, ExecutionExitState.STUDIO_EXITED, tx.now());
         });
-    runtime.deleteThread(root.threadId(), null, (id, removed, retained) -> {});
+    runtime.deleteSessions(List.of(root.sessionId()), ids -> {}, ids -> {});
     assertTrue(runtime.findThreadSessionId(root.threadId()).isEmpty());
   }
 
@@ -339,9 +309,6 @@ class PostgresqlIdleExecutionIntegrationTest {
     int abandonedCount = store.transaction(tx -> tx.exits().loadAbandoned(root.threadId()).size());
     assertFalse(hasUnconfirmed);
     assertEquals(1, abandonedCount);
-    assertThrows(
-        DomainException.class,
-        () -> runtime.deleteThread(root.threadId(), null, (id, removed, retained) -> {}));
     assertThrows(
         DomainException.class,
         () -> runtime.deleteSessions(List.of(root.sessionId()), ids -> {}, ids -> {}));

@@ -12,12 +12,7 @@ public interface LocalTurnStore {
 
   Optional<Turn> find(UUID threadId, UUID turnStartEntryId);
 
-  Optional<Turn> lock(UUID threadId, UUID turnStartEntryId);
-
   List<Turn> forThread(UUID threadId);
-
-  /** Whether the Thread has a turn without a recorded end Entry. */
-  boolean hasOpenTurn(UUID threadId);
 
   /** Turns without a recorded end Entry. */
   List<Turn> openTurns(UUID threadId);
@@ -27,8 +22,6 @@ public interface LocalTurnStore {
   void authorize(UUID id, UUID daemonInstanceId, UUID routeGeneration);
 
   void accept(UUID id);
-
-  void advance(UUID id, String epoch, long cursor, String nativeSessionId);
 
   void closeStep(UUID id, UUID endEntryId);
 

@@ -286,7 +286,11 @@ class ThreadSnapshotHubIntegrationTest {
         canvasVersions,
         environments,
         capacity,
-        publisher);
+        publisher,
+        ignored -> {},
+        ignored -> {},
+        new ChatSpaceNotifications(),
+        realtimeSubscriptions::unregister);
   }
 
   private static HarnessChangeSubscription subscribed(AutoCloseable closeable) {

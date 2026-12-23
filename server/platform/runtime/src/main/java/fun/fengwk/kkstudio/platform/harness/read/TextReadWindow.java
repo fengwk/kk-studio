@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.platform.harness.read;
 
 import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.Reader;
@@ -52,26 +51,6 @@ public final class TextReadWindow {
   private static final int BINARY_PROBE_BYTES = 8000;
 
   private TextReadWindow() {}
-
-  /** 格式化原始 UTF-8 字节；{@code bytes} 为空数组时表示空资源。 */
-  public static String format(
-      byte[] bytes,
-      Integer offset,
-      Integer limit,
-      Integer columnOffset,
-      String displayPath,
-      String lspStatus,
-      ReadDeadline deadline) {
-    Objects.requireNonNull(bytes, "bytes");
-    return format(
-        new ByteArrayInputStream(bytes),
-        offset,
-        limit,
-        columnOffset,
-        displayPath,
-        lspStatus,
-        deadline);
-  }
 
   /** 消费但不关闭输入流；调用方负责在解析成功或失败后关闭资源。 */
   public static String format(

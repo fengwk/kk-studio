@@ -108,12 +108,12 @@ final class ModelTerminalCommitter {
     ModelInvocationError failure =
         outcome instanceof ModelGateway.Unknown ? null : stream.eventFailure();
     if (failure != null) {
-      return finishFailure(failure, publishes);
+      return finishFailure(failure);
     }
     return switch (outcome) {
       case ModelGateway.Succeeded ignored -> finishSuccess(completion, successNanos, publishes);
-      case ModelGateway.Failed failed -> finishFailure(failed.error(), publishes);
-      case ModelGateway.Unknown unknown -> finishUnknown(unknown.error(), publishes);
+      case ModelGateway.Failed failed -> finishFailure(failed.error());
+      case ModelGateway.Unknown unknown -> finishUnknown(unknown.error());
     };
   }
 
@@ -125,16 +125,13 @@ final class ModelTerminalCommitter {
     // 仅在成功终态冻结 Harness 观测的生成计时；失败/重试/UNKNOWN/abandon 绝不虚构时长。
     Long decodeDurationMillis = stream.decodeDurationMillis(successNanos);
     if (response != null && response.stopReason() == GenerationStopReason.FILTERED) {
-      return finishFiltered(response, decodeDurationMillis, publishes);
+      return finishFiltered(response, decodeDurationMillis);
     }
     return finishCompleted(response, decodeDurationMillis, publishes);
   }
 
   /** FILTERED 是 provider 的明确撤回：只校验形状，不补齐流式 gap，也不当作摘要使用。 */
-  private Applied finishFiltered(
-      ProviderResponse response,
-      Long decodeDurationMillis,
-      List<ModelStreamPublisher.Publish> publishes) {
+  private Applied finishFiltered(ProviderResponse response, Long decodeDurationMillis) {
     ProviderResponse validatedResponse;
     try {
       validatedResponse = ModelResponseValidator.validate(response);
@@ -143,7 +140,7 @@ final class ModelTerminalCommitter {
           "invalid filtered provider response for invocation {}: {}",
           invocationId,
           ProcessorExceptions.describe(failure));
-      return finishFailure(invalidResponse(failure), publishes);
+      return finishFailure(invalidResponse(failure));
     }
     if (ownerSettledSummary) {
       // 过滤结果明确不可恢复：既不能当作摘要，也不无依据地重放同一请求（INVALID_REQUEST 不属于可重试 kind）。
@@ -151,8 +148,7 @@ final class ModelTerminalCommitter {
       return finishFailure(
           new ModelInvocationError(
               ProviderErrorKind.INVALID_REQUEST,
-              "compaction model response was filtered and cannot be used as a summary"),
-          publishes);
+              "compaction model response was filtered and cannot be used as a summary"));
     }
     ProviderResponse durableResponse =
         validatedResponse.withDecodeDurationMillis(decodeDurationMillis);
@@ -179,7 +175,7 @@ final class ModelTerminalCommitter {
           "invalid provider response for invocation {}: {}",
           invocationId,
           ProcessorExceptions.describe(failure));
-      return finishFailure(invalidResponse(failure), publishes);
+      return finishFailure(invalidResponse(failure));
     }
     ModelStreamPublisher.Completion accCompletion = stream.complete(prepared);
     ModelStreamPublisher.Snapshot snapshot = stream.snapshot();
@@ -192,8 +188,7 @@ final class ModelTerminalCommitter {
           invocationId,
           attempt,
           reason);
-      return finishFailure(
-          new ModelInvocationError(ProviderErrorKind.INVALID_RESPONSE, reason), publishes);
+      return finishFailure(new ModelInvocationError(ProviderErrorKind.INVALID_RESPONSE, reason));
     }
     ProviderResponse durableResponse =
         validatedResponse.withDecodeDurationMillis(decodeDurationMillis);
@@ -215,8 +210,7 @@ final class ModelTerminalCommitter {
         ModelStreamPublisher.providerFailureMessage(failure, INVALID_RESPONSE_FALLBACK));
   }
 
-  private Applied finishFailure(
-      ModelInvocationError error, List<ModelStreamPublisher.Publish> publishes) {
+  private Applied finishFailure(ModelInvocationError error) {
     Applied groupApplied = groupFailures.commit(error);
     if (groupApplied != null) {
       if (groupApplied != Applied.LOST) {
@@ -273,8 +267,7 @@ final class ModelTerminalCommitter {
         : "compaction model returned an empty summary";
   }
 
-  private Applied finishUnknown(
-      ModelInvocationError error, List<ModelStreamPublisher.Publish> publishes) {
+  private Applied finishUnknown(ModelInvocationError error) {
     boolean committed = safeTerminal(() -> commitTerminal(TerminalKind.UNKNOWN, error));
     if (committed) {
       stream.clearPublishes();

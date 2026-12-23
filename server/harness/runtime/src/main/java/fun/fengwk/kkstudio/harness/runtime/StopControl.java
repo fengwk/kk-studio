@@ -72,7 +72,7 @@ import java.util.stream.Stream;
 final class StopControl {
 
   private static final Comparator<WorkTarget> WORK_TARGET_ORDER =
-      Comparator.comparingInt((WorkTarget target) -> workTypeRank(target.type()))
+      Comparator.comparingInt((WorkTarget target) -> target.type().rank())
           .thenComparing(target -> target.type().value())
           .thenComparing(WorkTarget::id, UuidOrder.COMPARATOR);
   private static final ThreadContextClassifier CLASSIFIER = new ThreadContextClassifier();
@@ -127,14 +127,19 @@ final class StopControl {
     }
     var parent = tx.threads().find(parentThreadId).orElseThrow();
     TurnAdmission.requireActor(tx, parent, turnId, actorId, driverRegistry);
+    stopChild(tx, child, afterCommit);
+  }
+
+  /** 停止一个仍可运行的子任务及其后代；调用方已持有执行树锁。 */
+  private void stopChild(
+      HarnessStore.Transaction tx, ThreadState child, Consumer<Commit> afterCommit) {
     UUID stopId = tx.nextId();
     var tree = StopTreeCollector.collect(tx, child, stopId);
     var locked = lockSessionsAndThreads(tx, tree);
-    var command = new StopCommand(child.id(), stopId, locked.get(child.id()).version());
-    var candidates = requireUnusedStopIdentities(tx, tree, locked);
-    var contexts = lockStopRows(tx, candidates);
-    var commit =
-        converge(tx, command, locked.get(child.id()), contexts, null, TurnEndReason.USER_STOP);
+    var target = locked.get(child.id());
+    var command = new StopCommand(child.id(), stopId, target.version());
+    var contexts = lockStopRows(tx, requireUnusedStopIdentities(tx, tree, locked));
+    var commit = converge(tx, command, target, contexts, null, TurnEndReason.USER_STOP);
     store.afterCommit(() -> afterCommit.accept(commit));
   }
 
@@ -156,16 +161,7 @@ final class StopControl {
             }
             var child = tx.threads().find(join.childThreadId()).orElseThrow();
             if (!child.executionControl().isStopped()) {
-              UUID stopId = tx.nextId();
-              var tree = StopTreeCollector.collect(tx, child, stopId);
-              var locked = lockSessionsAndThreads(tx, tree);
-              var command = new StopCommand(child.id(), stopId, locked.get(child.id()).version());
-              var candidates = requireUnusedStopIdentities(tx, tree, locked);
-              var contexts = lockStopRows(tx, candidates);
-              var commit =
-                  converge(
-                      tx, command, locked.get(child.id()), contexts, null, TurnEndReason.USER_STOP);
-              store.afterCommit(() -> afterCommit.accept(commit));
+              stopChild(tx, child, afterCommit);
             }
             return "Cancellation requested.";
           }
@@ -240,7 +236,7 @@ final class StopControl {
       throw DomainException.notFound("job", "Job not found");
     }
     TurnAdmission.requireActor(tx, thread, turnId, actorId, driverRegistry);
-    var request = driver.cancelJob(thread, jobId, DriverCommits.of(tx, driver.id(), threadId));
+    var request = driver.cancelJob(thread, jobId, DriverCommits.of(tx, driver.id()));
     if (request == null) {
       throw DomainException.notFound("job", "Job not found");
     }
@@ -473,24 +469,19 @@ final class StopControl {
 
   private static void requireStopReplayTurn(
       HarnessStore.Transaction tx, StopCommand command, UUID actorId, UUID turnId) {
-    for (StoppedThreadReceipt receipt :
-        tx.stops().loadByRootRequest(command.threadId(), command.stopRequestId())) {
-      if (!receipt.threadId().equals(command.threadId())) {
-        continue;
-      }
-      if (receipt.stoppedTurnEndEntryId() != null) {
-        var end = tx.entries().find(receipt.stoppedTurnEndEntryId()).orElseThrow();
-        if (end.payload() instanceof TurnEndPayload closed) {
-          var anchor = tx.entries().find(closed.turnStartEntryId()).orElseThrow();
-          if (anchor.payload() instanceof TurnStartPayload start) {
-            if (matchesIdentity(start.identity(), actorId, turnId)) {
-              return;
-            }
-          }
-        }
-        break;
-      }
-      break;
+    boolean owned =
+        tx.stops().loadByRootRequest(command.threadId(), command.stopRequestId()).stream()
+            .filter(receipt -> receipt.threadId().equals(command.threadId()))
+            .map(StoppedThreadReceipt::stoppedTurnEndEntryId)
+            .filter(Objects::nonNull)
+            .map(id -> (TurnEndPayload) tx.entries().find(id).orElseThrow().payload())
+            .map(
+                end ->
+                    (TurnStartPayload)
+                        tx.entries().find(end.turnStartEntryId()).orElseThrow().payload())
+            .anyMatch(start -> matchesIdentity(start.identity(), actorId, turnId));
+    if (owned) {
+      return;
     }
     throw conflict(
         HarnessConflictReason.TURN_TARGET_INACTIVE,
@@ -750,10 +741,6 @@ final class StopControl {
       }
     }
     return null;
-  }
-
-  private static int workTypeRank(WorkTargetType type) {
-    return type.rank();
   }
 
   private static DomainException conflict(HarnessConflictReason reason, String message) {

@@ -64,9 +64,9 @@ public abstract class HarnessStoreEntryTreeContract {
 
   protected abstract HarnessStore createStore();
 
-  /** 两个实现都必须拒绝同名根；失败的插入和重命名不能留下事实或推进版本。 */
+  /** 两个实现都必须拒绝同名根；失败的插入不能留下事实。 */
   @Test
-  void rootNameConflictsRollbackInsertAndRenameButAllowSelfReplay() {
+  void rootNameConflictRollsBackTheInsert() {
     Baseline baseline = seedThreadBaseline(store);
     UUID duplicateId = TestIds.id(101);
     DomainException insert =
@@ -83,30 +83,6 @@ public abstract class HarnessStoreEntryTreeContract {
     assertEquals(DomainErrorCode.CONFLICT, insert.code());
     assertEquals(HarnessConflictReason.THREAD_NAME_CONFLICT.name(), insert.reason());
     assertTrue(store.transaction(tx -> tx.threads().find(duplicateId)).isEmpty());
-    UUID siblingId = TestIds.id(102);
-    inTransaction(
-        store,
-        tx ->
-            tx.threads()
-                .insert(
-                    StoreTestSupport.siblingRoot(
-                        siblingId, baseline.sessionId(), baseline.rootEntryId(), "branch")));
-    ThreadState before = store.transaction(tx -> tx.threads().find(siblingId).orElseThrow());
-    DomainException rename =
-        assertThrows(
-            DomainException.class,
-            () ->
-                inTransaction(
-                    store,
-                    tx -> {
-                      ThreadState locked = tx.threads().lock(siblingId).orElseThrow();
-                      tx.threads().update(locked.renameThread("main", T1));
-                    }));
-    assertEquals(DomainErrorCode.CONFLICT, rename.code());
-    assertEquals(HarnessConflictReason.THREAD_NAME_CONFLICT.name(), rename.reason());
-    assertEquals(before, store.transaction(tx -> tx.threads().find(siblingId).orElseThrow()));
-    inTransaction(store, tx -> tx.threads().update(tx.threads().lock(siblingId).orElseThrow()));
-    assertEquals(before, store.transaction(tx -> tx.threads().find(siblingId).orElseThrow()));
     // 非 name 约束（重复主键）不能误分类为名称冲突。
     assertThrows(
         IllegalArgumentException.class,
@@ -660,18 +636,22 @@ public abstract class HarnessStoreEntryTreeContract {
 
     store.transaction(
         tx -> {
-          List<Entry> entries = tx.entries().loadBySession(baseline.sessionId());
+          List<Entry> entries = tx.entries().loadPageBySession(baseline.sessionId(), null, 1000);
           assertEquals(
               List.of(baseline.rootEntryId(), laterTurnStartId, sameTimeLarge, sameTimeSmall),
               entries.stream().map(Entry::id).toList());
           assertThrows(UnsupportedOperationException.class, () -> entries.add(null));
           assertEquals(
-              1, tx.entries().loadBySession(otherSessionId).size(), "must filter by session");
+              1,
+              tx.entries().loadPageBySession(otherSessionId, null, 1000).size(),
+              "must filter by session");
           return null;
         });
     assertThrows(
         IllegalArgumentException.class,
-        () -> inTransaction(store, tx -> tx.entries().loadBySession(TestIds.id(999))));
+        () ->
+            inTransaction(
+                store, tx -> tx.entries().loadPageBySession(TestIds.id(999), null, 1000)));
   }
 
   @Test
@@ -837,32 +817,6 @@ public abstract class HarnessStoreEntryTreeContract {
   }
 
   @Test
-  void updateThreadWithRenameCommitsNameChangeBumpingVersionExactlyOnce() {
-    // 测试意图：rename 复用 updateThread 既有路径——仅 name 变化（version 精确 +1、updatedAt 推进）可落库；
-    // head / sequence / creationRequestHash / createdAt 不变；exact replay 被接受。
-    Baseline baseline = seedThreadBaseline(store);
-    ThreadState stored =
-        store.transaction(tx -> tx.threads().find(baseline.threadId())).orElseThrow();
-    ThreadState renamed = stored.renameThread("branch 分析", T2);
-    inTransaction(
-        store,
-        tx -> {
-          tx.threads().lock(baseline.threadId()).orElseThrow();
-          tx.threads().update(renamed);
-        });
-    ThreadState committed =
-        store.transaction(tx -> tx.threads().find(baseline.threadId())).orElseThrow();
-    assertEquals(renamed, committed);
-    assertEquals("branch 分析", committed.name());
-    assertEquals(stored.version() + 1L, committed.version());
-    assertEquals(T2, committed.updatedAt());
-    assertEquals(stored.headEntryId(), committed.headEntryId());
-    assertEquals(stored.creationRequestHash(), committed.creationRequestHash());
-    assertEquals(stored.nextCommandSequence(), committed.nextCommandSequence());
-    assertEquals(stored.createdAt(), committed.createdAt());
-  }
-
-  @Test
   void updateThreadRejectsChangedCreatedAt() {
     Baseline baseline = seedThreadBaseline(store);
     assertThrows(
@@ -887,9 +841,8 @@ public abstract class HarnessStoreEntryTreeContract {
   }
 
   @Test
-  void updateThreadRejectsNameRegressionWhenVersionNotBumped() {
+  void updateThreadRejectsChangedName() {
     Baseline baseline = seedThreadBaseline(store);
-    // 名称改变但 version 未 +1 的行直接构造会被共享校验拒绝（必须走 renameThread 转换）。
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -906,7 +859,7 @@ public abstract class HarnessStoreEntryTreeContract {
                               "branch 分析",
                               locked.yoloEnabled(),
                               locked.nextCommandSequence(),
-                              locked.version(),
+                              locked.version() + 1,
                               locked.createdAt(),
                               T2));
                 }));

@@ -203,34 +203,27 @@ final class PostgresqlThreadStore implements ThreadStore {
                 () -> new IllegalArgumentException("thread " + thread.id() + " does not exist"));
     ThreadState.validateTransition(stored, thread);
     requireThreadHeadInSession(thread);
-    int updated;
-    try {
-      updated =
-          tx.updateJdbc(
-              """
-              update harness_thread
-              set head_entry_id = ?,
-                  name = ?,
-                  yolo_enabled_by_user_id = ?,
-                  execution_control = ?,
-                  input_through_sequence = ?,
-                  next_command_sequence = ?,
-                  version = ?,
-                  updated_at = ?
-              where id = ?
-              """,
-              thread.headEntryId(),
-              thread.name(),
-              thread.yoloEnabledBy(),
-              thread.executionControl().name(),
-              thread.inputThroughSequence(),
-              thread.nextCommandSequence(),
-              thread.version(),
-              PostgresqlHarnessRows.timestamp(thread.updatedAt()),
-              thread.id());
-    } catch (IllegalArgumentException error) {
-      throw tx.translateThreadNameConflict(thread, error);
-    }
+    int updated =
+        tx.updateJdbc(
+            """
+            update harness_thread
+            set head_entry_id = ?,
+                yolo_enabled_by_user_id = ?,
+                execution_control = ?,
+                input_through_sequence = ?,
+                next_command_sequence = ?,
+                version = ?,
+                updated_at = ?
+            where id = ?
+            """,
+            thread.headEntryId(),
+            thread.yoloEnabledBy(),
+            thread.executionControl().name(),
+            thread.inputThroughSequence(),
+            thread.nextCommandSequence(),
+            thread.version(),
+            PostgresqlHarnessRows.timestamp(thread.updatedAt()),
+            thread.id());
     tx.requireSingleUpdate(updated, "thread", thread.id());
     if (stored.version() != thread.version()) {
       // 仅以写前事实（stored）与成功写后事实（thread）比较：同 version 写入（exact replay）保持静默。

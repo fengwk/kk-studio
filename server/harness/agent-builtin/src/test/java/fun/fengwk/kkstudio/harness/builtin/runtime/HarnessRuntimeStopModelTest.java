@@ -17,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -49,6 +50,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.store.StreamCheckpoint;
+import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
 import fun.fengwk.kkstudio.harness.model.provider.ModelInvocationError;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
@@ -163,7 +165,8 @@ class HarnessRuntimeStopModelTest {
     HarnessRuntimeTestSupport.ModelBaseline baseline =
         seedModel(store, ModelInvocationStatus.RUNNING);
     AgentDriver delegate =
-        new BuiltinAgentDriver((threadId, rootSessionId, path, preparation) -> null);
+        new BuiltinAgentDriver(
+            (threadId, rootSessionId, path, preparation) -> null, mock(ModelProcessor.class));
     AgentDriver driver =
         (AgentDriver)
             Proxy.newProxyInstance(
@@ -306,7 +309,8 @@ class HarnessRuntimeStopModelTest {
     UUID tool = baseline.toolIds().getFirst();
     HarnessRuntimeTestSupport.seedToolWork(store, tool);
     AgentDriver delegate =
-        new BuiltinAgentDriver((threadId, rootSessionId, path, preparation) -> null);
+        new BuiltinAgentDriver(
+            (threadId, rootSessionId, path, preparation) -> null, mock(ModelProcessor.class));
     AgentDriver failing =
         (AgentDriver)
             Proxy.newProxyInstance(
@@ -328,7 +332,7 @@ class HarnessRuntimeStopModelTest {
     ThreadState before =
         store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow());
     List<Entry> beforeEntries =
-        store.transaction(tx -> tx.entries().loadBySession(baseline.sessionId()));
+        store.transaction(tx -> tx.entries().loadPageBySession(baseline.sessionId(), null, 1000));
     assertThrows(
         IllegalStateException.class,
         () ->
@@ -339,7 +343,8 @@ class HarnessRuntimeStopModelTest {
     assertEquals(
         before, store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow()));
     assertEquals(
-        beforeEntries, store.transaction(tx -> tx.entries().loadBySession(baseline.sessionId())));
+        beforeEntries,
+        store.transaction(tx -> tx.entries().loadPageBySession(baseline.sessionId(), null, 1000)));
     assertTrue(store.transaction(tx -> tx.tools().find(tool)).isPresent());
     assertTrue(
         store

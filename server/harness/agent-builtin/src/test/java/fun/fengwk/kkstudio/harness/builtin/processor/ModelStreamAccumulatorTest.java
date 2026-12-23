@@ -64,7 +64,7 @@ class ModelStreamAccumulatorTest {
     accumulator.append(new ProviderStreamEvent.ThinkingDelta("thin"));
 
     ModelStreamAccumulator.Completion completion =
-        accumulator.complete(response("hello", "thinking", List.of()));
+        accumulator.prepareComplete(response("hello", "thinking", List.of())).apply();
 
     assertEquals("hello", completion.response().text());
     assertEquals("thinking", completion.response().thinking());
@@ -83,7 +83,7 @@ class ModelStreamAccumulatorTest {
     accumulator.append(new ProviderStreamEvent.ThinkingDelta("thin"));
 
     ModelStreamAccumulator.Completion completion =
-        accumulator.complete(response("", "", List.of()));
+        accumulator.prepareComplete(response("", "", List.of())).apply();
 
     assertEquals("thin", completion.response().thinking());
     assertEquals("", completion.response().text());
@@ -98,8 +98,10 @@ class ModelStreamAccumulatorTest {
     accumulator.append(new ProviderStreamEvent.ToolCallDelta(0, null, null, "{\"a\""));
 
     ModelStreamAccumulator.Completion completion =
-        accumulator.complete(
-            response("", "", List.of(new ProviderToolCall("call_1", "bash", "{\"a\":1}"))));
+        accumulator
+            .prepareComplete(
+                response("", "", List.of(new ProviderToolCall("call_1", "bash", "{\"a\":1}"))))
+            .apply();
 
     assertEquals(
         List.of(new ProviderStreamEvent.ToolCallDelta(0, "_1", "h", ":1}")), completion.gaps());
@@ -112,7 +114,8 @@ class ModelStreamAccumulatorTest {
     accumulator.append(new ProviderStreamEvent.ToolCallDelta(0, "call_1", "bash", "{}"));
 
     assertThrows(
-        IllegalArgumentException.class, () -> accumulator.complete(response("", "", List.of())));
+        IllegalArgumentException.class,
+        () -> accumulator.prepareComplete(response("", "", List.of())).apply());
   }
 
   /** final text 与 streamed text 冲突：拒绝。 */
@@ -123,7 +126,7 @@ class ModelStreamAccumulatorTest {
 
     assertThrows(
         IllegalArgumentException.class,
-        () -> accumulator.complete(response("world", "", List.of())));
+        () -> accumulator.prepareComplete(response("world", "", List.of())).apply());
   }
 
   /** tool-call identity 片段互相冲突：拒绝。 */
@@ -146,8 +149,10 @@ class ModelStreamAccumulatorTest {
     assertThrows(
         IllegalArgumentException.class,
         () ->
-            accumulator.complete(
-                response("", "", List.of(new ProviderToolCall("other", "bash", "{}")))));
+            accumulator
+                .prepareComplete(
+                    response("", "", List.of(new ProviderToolCall("other", "bash", "{}"))))
+                .apply());
   }
 
   /** reconcile 校验失败不得把尚未发布的 final text/thinking gap 混入用户已见 partial。 */
@@ -160,7 +165,7 @@ class ModelStreamAccumulatorTest {
 
     assertThrows(
         IllegalArgumentException.class,
-        () -> accumulator.complete(response("hello", "thinking", List.of())));
+        () -> accumulator.prepareComplete(response("hello", "thinking", List.of())).apply());
     assertEquals("hel", accumulator.text());
     assertEquals("thin", accumulator.thinking());
   }
@@ -175,22 +180,26 @@ class ModelStreamAccumulatorTest {
     assertThrows(
         IllegalArgumentException.class,
         () ->
-            accumulator.complete(
+            accumulator
+                .prepareComplete(
+                    response(
+                        "",
+                        "",
+                        List.of(
+                            new ProviderToolCall("call_1", "bash", "{\"a\":1}"),
+                            new ProviderToolCall("other", "bash", "{}"))))
+                .apply());
+
+    ModelStreamAccumulator.Completion completion =
+        accumulator
+            .prepareComplete(
                 response(
                     "",
                     "",
                     List.of(
                         new ProviderToolCall("call_1", "bash", "{\"a\":1}"),
-                        new ProviderToolCall("other", "bash", "{}")))));
-
-    ModelStreamAccumulator.Completion completion =
-        accumulator.complete(
-            response(
-                "",
-                "",
-                List.of(
-                    new ProviderToolCall("call_1", "bash", "{\"a\":1}"),
-                    new ProviderToolCall("call_2", "bash", "{}"))));
+                        new ProviderToolCall("call_2", "bash", "{}"))))
+            .apply();
     assertEquals(
         List.of(new ProviderStreamEvent.ToolCallDelta(0, "_1", "h", ":1}")), completion.gaps());
   }
@@ -204,22 +213,26 @@ class ModelStreamAccumulatorTest {
     assertThrows(
         IllegalArgumentException.class,
         () ->
-            accumulator.complete(
+            accumulator
+                .prepareComplete(
+                    response(
+                        "",
+                        "",
+                        List.of(
+                            new ProviderToolCall("ghost", "read", "{}"),
+                            new ProviderToolCall("other", "bash", "{}"))))
+                .apply());
+
+    ModelStreamAccumulator.Completion completion =
+        accumulator
+            .prepareComplete(
                 response(
                     "",
                     "",
                     List.of(
-                        new ProviderToolCall("ghost", "read", "{}"),
-                        new ProviderToolCall("other", "bash", "{}")))));
-
-    ModelStreamAccumulator.Completion completion =
-        accumulator.complete(
-            response(
-                "",
-                "",
-                List.of(
-                    new ProviderToolCall("real", "write", "{\"ok\":true}"),
-                    new ProviderToolCall("call_2", "bash", "{}"))));
+                        new ProviderToolCall("real", "write", "{\"ok\":true}"),
+                        new ProviderToolCall("call_2", "bash", "{}"))))
+            .apply();
     assertEquals(
         List.of(new ProviderStreamEvent.ToolCallDelta(0, "real", "write", "{\"ok\":true}")),
         completion.gaps());
@@ -246,7 +259,7 @@ class ModelStreamAccumulatorTest {
 
     assertThrows(
         IllegalArgumentException.class,
-        () -> accumulator.complete(response("", "thonk", List.of())));
+        () -> accumulator.prepareComplete(response("", "thonk", List.of())).apply());
   }
 
   /** final thinking 与 streamed thinking 等长：无 gap。 */
@@ -256,7 +269,7 @@ class ModelStreamAccumulatorTest {
     accumulator.append(new ProviderStreamEvent.ThinkingDelta("think"));
 
     ModelStreamAccumulator.Completion completion =
-        accumulator.complete(response("", "think", List.of()));
+        accumulator.prepareComplete(response("", "think", List.of())).apply();
 
     assertEquals(List.of(), completion.gaps());
   }
@@ -269,8 +282,10 @@ class ModelStreamAccumulatorTest {
     accumulator.append(new ProviderStreamEvent.ToolCallDelta(0, "call", null, null));
 
     ModelStreamAccumulator.Completion completion =
-        accumulator.complete(
-            response("", "", List.of(new ProviderToolCall("call_1", "bash", "{}"))));
+        accumulator
+            .prepareComplete(
+                response("", "", List.of(new ProviderToolCall("call_1", "bash", "{}"))))
+            .apply();
 
     assertEquals(
         List.of(new ProviderStreamEvent.ToolCallDelta(0, null, "bash", "{}")), completion.gaps());
@@ -284,8 +299,10 @@ class ModelStreamAccumulatorTest {
     accumulator.append(new ProviderStreamEvent.ToolCallDelta(0, "call_1", null, null));
 
     ModelStreamAccumulator.Completion completion =
-        accumulator.complete(
-            response("", "", List.of(new ProviderToolCall("call_1", "bash", "{}"))));
+        accumulator
+            .prepareComplete(
+                response("", "", List.of(new ProviderToolCall("call_1", "bash", "{}"))))
+            .apply();
 
     assertEquals(
         List.of(new ProviderStreamEvent.ToolCallDelta(0, null, "bash", "{}")), completion.gaps());
@@ -351,7 +368,7 @@ class ModelStreamAccumulatorTest {
     assertEquals("", accumulator.thinking());
 
     ModelStreamAccumulator.Completion completion =
-        accumulator.complete(response("hello", "", List.of()));
+        accumulator.prepareComplete(response("hello", "", List.of())).apply();
     assertEquals("hello", completion.response().text());
     assertEquals(List.of(), completion.gaps());
   }
@@ -386,7 +403,7 @@ class ModelStreamAccumulatorTest {
             "{}",
             List.of(diagnostic));
 
-    ModelStreamAccumulator.Completion completion = accumulator.complete(resp);
+    ModelStreamAccumulator.Completion completion = accumulator.prepareComplete(resp).apply();
     assertEquals(List.of(), completion.gaps());
     assertEquals(1, completion.response().toolCalls().size());
     assertEquals(1, completion.response().toolCallDiagnostics().size());
@@ -421,7 +438,7 @@ class ModelStreamAccumulatorTest {
             "{}",
             List.of(diagnostic));
 
-    ModelStreamAccumulator.Completion completion = accumulator.complete(resp);
+    ModelStreamAccumulator.Completion completion = accumulator.prepareComplete(resp).apply();
     assertEquals(1, completion.gaps().size());
     assertEquals(
         new ProviderStreamEvent.ToolCallDelta(1, null, null, "{\"expr\":\"1+1\"}"),
@@ -450,7 +467,7 @@ class ModelStreamAccumulatorTest {
             "{}",
             List.of(conflictArgs));
 
-    assertThrows(IllegalArgumentException.class, () -> accumulator.complete(resp));
+    assertThrows(IllegalArgumentException.class, () -> accumulator.prepareComplete(resp).apply());
   }
 
   /** 意图：验证 thinking 缺失补齐时，durable response 依然完整保留 toolCallDiagnostics。 */
@@ -475,7 +492,8 @@ class ModelStreamAccumulatorTest {
             "{}",
             List.of(diagnostic));
 
-    ModelStreamAccumulator.Completion completion = accumulator.complete(respWithoutThinking);
+    ModelStreamAccumulator.Completion completion =
+        accumulator.prepareComplete(respWithoutThinking).apply();
     assertEquals("deep thought", completion.response().thinking());
     assertEquals(1, completion.response().toolCallDiagnostics().size());
     assertEquals(diagnostic, completion.response().toolCallDiagnostics().get(0));
@@ -501,7 +519,8 @@ class ModelStreamAccumulatorTest {
             "{}",
             List.of());
 
-    ModelStreamAccumulator.Completion completion = accumulator.complete(filteredResp);
+    ModelStreamAccumulator.Completion completion =
+        accumulator.prepareComplete(filteredResp).apply();
     assertEquals(GenerationStopReason.FILTERED, completion.response().stopReason());
     assertEquals("I cannot proceed.", completion.response().text());
     assertTrue(completion.response().toolCalls().isEmpty());
@@ -575,7 +594,8 @@ class ModelStreamAccumulatorTest {
     ModelStreamAccumulator streamAccumulator = new ModelStreamAccumulator();
     streamAccumulator.append(new ProviderStreamEvent.ThinkingDelta("streamed summary "));
     streamAccumulator.append(new ProviderStreamEvent.TextDelta("Bounded fix."));
-    ModelStreamAccumulator.Completion completion = streamAccumulator.complete(terminal);
+    ModelStreamAccumulator.Completion completion =
+        streamAccumulator.prepareComplete(terminal).apply();
 
     assertEquals("streamed summary ", completion.response().thinking());
     assertEquals(3, completion.response().blocks().size());
@@ -717,7 +737,8 @@ class ModelStreamAccumulatorTest {
     streamAccumulator.append(new ProviderStreamEvent.TextDelta("Answer."));
     streamAccumulator.append(
         new ProviderStreamEvent.ToolCallDelta(0, "call_1", "lookup", "{\"q\":\"x\"}"));
-    ModelStreamAccumulator.Completion completion = streamAccumulator.complete(terminal);
+    ModelStreamAccumulator.Completion completion =
+        streamAccumulator.prepareComplete(terminal).apply();
 
     MessagePayload payload =
         new BuiltinHistoryPayloadMapper()

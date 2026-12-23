@@ -21,37 +21,11 @@ import java.util.Set;
 /** Tool schema、执行与结果契约测试。 */
 class ToolContractTest {
 
-  /** 调用身份必须完整且与 descriptor 对应，避免在参数归一化前接受无身份或错配调用。 */
+  /** 调用身份必须完整，避免在参数归一化前接受无身份调用。 */
   @Test
   void validatesToolCallIdentity() {
     assertThrows(IllegalArgumentException.class, () -> new ToolCall(" ", "search", "{}"));
     assertThrows(IllegalArgumentException.class, () -> new ToolCall("call-1", " ", "{}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new ToolCall("call-1", "other", "{}").validateFor(descriptor()));
-  }
-
-  /** 递归 schema 校验必须拒绝缺失 required、未知字段和不匹配的数组元素。 */
-  @Test
-  void validatesNestedArgumentsAgainstDescriptor() {
-    ToolDescriptor descriptor = descriptor();
-
-    new ToolCall("call-1", "search", "{\"query\":\"harness\",\"formats\":[\"text\"]}")
-        .validateFor(descriptor);
-
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new ToolCall("call-1", "search", "{\"formats\":[\"text\"]}").validateFor(descriptor));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new ToolCall("call-1", "search", "{\"query\":\"x\",\"extra\":true}")
-                .validateFor(descriptor));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new ToolCall("call-1", "search", "{\"query\":\"x\",\"formats\":[\"image\"]}")
-                .validateFor(descriptor));
   }
 
   /** 工具 name 与 rendererKey 必须显式稳定；name 是唯一模型可见身份且语法受限。 */

@@ -13,6 +13,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -28,6 +29,7 @@ import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinAgentDriver;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
+import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.TurnBaseline;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
@@ -138,7 +140,9 @@ class PostgresqlThreadDeletionLifecycleTest {
     DriverRegistry registry =
         new DriverRegistry(
             List.of(
-                new BuiltinAgentDriver((threadId, rootSessionId, path, preparation) -> null),
+                new BuiltinAgentDriver(
+                    (threadId, rootSessionId, path, preparation) -> null,
+                    mock(ModelProcessor.class)),
                 alpha,
                 beta));
     AtomicBoolean driverDeleteCalled = new AtomicBoolean();

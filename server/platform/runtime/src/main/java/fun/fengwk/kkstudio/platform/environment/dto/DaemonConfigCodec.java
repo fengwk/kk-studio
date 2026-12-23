@@ -739,17 +739,8 @@ public final class DaemonConfigCodec {
     }
   }
 
-  /** 移除所有 MCP 秘密，不保留键名或状态。 */
-  public static DaemonConfigDTO redact(DaemonConfigDTO config) {
-    return redact(config, false);
-  }
-
   /** 本人设置投影保留 MCP 秘密键名与配置状态，不返回值。 */
   public static DaemonConfigDTO redactForOwner(DaemonConfigDTO config) {
-    return redact(config, true);
-  }
-
-  private static DaemonConfigDTO redact(DaemonConfigDTO config, boolean includeStatus) {
     DaemonConfigDTO result = validate(config);
     if (result.getMcpServers() != null) {
       result
@@ -757,12 +748,10 @@ public final class DaemonConfigCodec {
           .values()
           .forEach(
               server -> {
-                if (includeStatus) {
-                  Map<String, Boolean> secretConfigured = new LinkedHashMap<>();
-                  addSecretStatus(secretConfigured, "env", server.getEnv());
-                  addSecretStatus(secretConfigured, "headers", server.getHeaders());
-                  server.setSecretConfigured(secretConfigured);
-                }
+                Map<String, Boolean> secretConfigured = new LinkedHashMap<>();
+                addSecretStatus(secretConfigured, "env", server.getEnv());
+                addSecretStatus(secretConfigured, "headers", server.getHeaders());
+                server.setSecretConfigured(secretConfigured);
                 server.setEnv(null);
                 server.setHeaders(null);
               });

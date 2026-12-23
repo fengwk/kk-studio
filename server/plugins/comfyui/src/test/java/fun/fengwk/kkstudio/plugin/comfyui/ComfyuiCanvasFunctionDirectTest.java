@@ -180,7 +180,7 @@ class ComfyuiCanvasFunctionDirectTest {
             adapter,
             CanvasFunctionSubmitState.SUBMITTED,
             "QUEUED",
-            H3AdapterState.empty().encode());
+            H3AdapterState.decode(Map.of()).encode());
 
     adapter.submit(submitContext, fresh);
 
@@ -259,7 +259,7 @@ class ComfyuiCanvasFunctionDirectTest {
                         adapter,
                         CanvasFunctionSubmitState.SUBMITTED,
                         "QUEUED",
-                        H3AdapterState.empty().encode())));
+                        H3AdapterState.decode(Map.of()).encode())));
 
     assertEquals("workflow argument is missing: flavour", failure.getMessage());
     // 纯校验：没有上传、没有提交、也没有任何 checkpoint。
@@ -286,7 +286,7 @@ class ComfyuiCanvasFunctionDirectTest {
             adapter,
             CanvasFunctionSubmitState.SUBMITTED,
             "QUEUED",
-            H3AdapterState.empty().encode(),
+            H3AdapterState.decode(Map.of()).encode(),
             List.of());
 
     ComfyuiRequestNotSentException failure =
@@ -342,7 +342,7 @@ class ComfyuiCanvasFunctionDirectTest {
             adapter,
             CanvasFunctionSubmitState.SUBMITTED,
             "QUEUED",
-            H3AdapterState.empty().encode()));
+            H3AdapterState.decode(Map.of()).encode()));
 
     assertEquals(1, uploads.get());
     assertEquals(1, promptPosts.get());
@@ -377,7 +377,7 @@ class ComfyuiCanvasFunctionDirectTest {
               adapter,
               CanvasFunctionSubmitState.SUBMITTED,
               "QUEUED",
-              H3AdapterState.empty().encode()));
+              H3AdapterState.decode(Map.of()).encode()));
       JsonNode graph = submittedPrompt.get().path("prompt");
       assertEquals("animate it", graph.path("2").path("inputs").path("value").asText());
       assertEquals(4, graph.size());
@@ -402,7 +402,7 @@ class ComfyuiCanvasFunctionDirectTest {
             adapter,
             CanvasFunctionSubmitState.SUBMITTED,
             ComfyuiCanvasFunctionAdapter.COMFY_SUBMITTING,
-            H3AdapterState.empty().encode());
+            H3AdapterState.decode(Map.of()).encode());
     assertThrows(
         CanvasFunctionUnknownException.class,
         () -> adapter.submit(new RecordingContext(), unknown));
@@ -410,7 +410,8 @@ class ComfyuiCanvasFunctionDirectTest {
     assertEquals(0, uploads.get());
 
     // 已有 handle 的 SUBMITTING 恢复只查询，不重提。
-    Map<String, Object> submitted = H3AdapterState.empty().withPromptId(PROMPT_ID).encode();
+    Map<String, Object> submitted =
+        H3AdapterState.decode(Map.of()).withPromptId(PROMPT_ID).encode();
     CanvasFunctionFrozenRun withHandle =
         run(
             adapter,
@@ -456,7 +457,7 @@ class ComfyuiCanvasFunctionDirectTest {
                     adapter,
                     CanvasFunctionSubmitState.SUBMITTED,
                     ComfyuiCanvasFunctionAdapter.COMFY_WAITING,
-                    H3AdapterState.empty().encode())));
+                    H3AdapterState.decode(Map.of()).encode())));
   }
 
   /** BEARER 模式每个受保护请求独立解析 scoped 快照；401 只作废本次快照，绝不降级为无认证。 */
@@ -475,7 +476,7 @@ class ComfyuiCanvasFunctionDirectTest {
             adapter,
             CanvasFunctionSubmitState.SUBMITTED,
             "QUEUED",
-            H3AdapterState.empty().encode()));
+            H3AdapterState.decode(Map.of()).encode()));
     adapter.execute(
         new RecordingContext(),
         run(
@@ -544,7 +545,7 @@ class ComfyuiCanvasFunctionDirectTest {
             adapter,
             CanvasFunctionSubmitState.SUBMITTED,
             "QUEUED",
-            H3AdapterState.empty().withSeed(7L).withEnhancedPrompt("enhanced").encode());
+            H3AdapterState.decode(Map.of()).withSeed(7L).withEnhancedPrompt("enhanced").encode());
     adapter.submit(context, frozen);
 
     ObjectNode submitted = capturedSubmit(client);

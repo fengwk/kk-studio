@@ -154,8 +154,6 @@ class PostgresqlLocalTurnStorageTest {
     assertEquals(plan, persisted.plan());
     assertTrue(HarnessJson.STRICT_DECIMAL.readTree(persisted.journal()).path("stop").asBoolean());
 
-    assertFalse(store.<Boolean>readSnapshot(tx -> privateStore(tx).hasOpenTurn(UUID.randomUUID())));
-    assertTrue(store.<Boolean>readSnapshot(tx -> privateStore(tx).hasOpenTurn(open.threadId())));
     assertEquals(
         List.of(openTurnId),
         store.readSnapshot(
@@ -163,7 +161,6 @@ class PostgresqlLocalTurnStorageTest {
                 privateStore(tx).openTurns(open.threadId()).stream()
                     .map(LocalTurnStore.Turn::id)
                     .toList()));
-    assertFalse(store.<Boolean>readSnapshot(tx -> privateStore(tx).hasOpenTurn(closed.threadId())));
     assertTrue(
         store.<Boolean>readSnapshot(tx -> privateStore(tx).openTurns(closed.threadId()).isEmpty()));
   }
@@ -208,19 +205,6 @@ class PostgresqlLocalTurnStorageTest {
           return null;
         });
     assertPlanUsesIndex(queryPlan, "idx_harness_thread_join_parent_pending");
-
-    queryPlan.set(null);
-    DataSource hasTurnDataSource =
-        PostgresqlEntrySliceProbe.probingDataSource(
-            target, queryPlan, "select exists(select 1 from local_turn_execution", 1);
-    HarnessStore hasTurnStore = createStore(hasTurnDataSource);
-    hasTurnStore.transaction(
-        tx -> {
-          new JdbcTemplate(hasTurnDataSource).execute("set local enable_seqscan = off");
-          assertTrue(privateStore(tx).hasOpenTurn(open.threadId()));
-          return null;
-        });
-    assertPlanUsesIndex(queryPlan, "idx_local_turn_execution_thread_open");
 
     queryPlan.set(null);
     DataSource turnDataSource =

@@ -38,7 +38,7 @@ class ShellJobTest {
     ShellJob running = ready.start(NOW);
     running.validateUpdateFrom(ready);
     assertEquals(JobStatus.RUNNING, running.toJobView().status());
-    ShellJob success = running.exited(0, false, "{}", NOW.plusSeconds(1));
+    ShellJob success = running.finish(ShellJobStatus.SUCCEEDED, "{}", NOW.plusSeconds(1));
     success.validateUpdateFrom(running);
     assertEquals(ShellJobStatus.SUCCEEDED, success.status());
     assertEquals(JobStatus.COMPLETED, success.toJobView().status());
@@ -61,10 +61,8 @@ class ShellJobTest {
   }
 
   @Test
-  void distinguishesNonzeroTimeoutAndUnknown() {
+  void projectsUnknownOutcome() {
     ShellJob running = ready().start(NOW);
-    assertEquals(ShellJobStatus.FAILED, running.exited(7, false, "{}", NOW).status());
-    assertEquals(ShellJobStatus.TIMED_OUT, running.exited(7, true, "{}", NOW).status());
     assertEquals(
         JobStatus.UNKNOWN, running.finish(ShellJobStatus.UNKNOWN, null, NOW).toJobView().status());
   }
@@ -81,8 +79,9 @@ class ShellJobTest {
     assertFalse(running.toJobView().stoppable());
     assertEquals(running.deadlineAt(), running.toJobView().deadlineAt());
     assertNull(running.toJobView().activity());
-    assertEquals(ShellJobStatus.CANCELLED, running.exited(0, false, "{}", NOW).status());
-    ShellJob completed = ready().start(NOW).exited(0, false, "{}", NOW);
+    assertEquals(
+        ShellJobStatus.CANCELLED, running.finish(ShellJobStatus.SUCCEEDED, "{}", NOW).status());
+    ShellJob completed = ready().start(NOW).finish(ShellJobStatus.SUCCEEDED, "{}", NOW);
     assertSame(completed, completed.requestCancellation(ShellJobCancelReason.USER, NOW));
   }
 

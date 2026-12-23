@@ -40,7 +40,7 @@ import java.util.function.Supplier;
  * <p>同一 execution 的确认在进程内按稳定 stripe 串行化，事实与 version 推进幂等，并始终复用待确认记录的第一次 canonical proof
  * 的身份、目标和确认时刻。首次 journal 写入失败时 proof 只保留在本进程内等待重试，不能宣称跨进程 durable。事实缺失或 canonical proof 与
  * journal/数据库的真实 identity/target 冲突只对该 execution 每 30 秒低频核对；被拒绝的新输入不改变原 proof。其它数据库或文件失败按 {@link
- * {@link FailureBackoff} 退避，成功后重置。
+ * FailureBackoff} 退避，成功后重置。
  */
 @Slf4j
 public final class ExecutionExitConfirmer {

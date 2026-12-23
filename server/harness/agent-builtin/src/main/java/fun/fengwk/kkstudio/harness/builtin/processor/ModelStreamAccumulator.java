@@ -163,14 +163,6 @@ final class ModelStreamAccumulator {
     }
   }
 
-  /**
-   * 用最终 response 收敛累积内容：返回可持久化的 response（streamed thinking 在 final 缺失时补入）与需要补发布的尾部 gap deltas。任何
-   * prefix 冲突、final 遗漏 streamed tool call 或 identity 冲突都抛 {@link IllegalArgumentException}。
-   */
-  Completion complete(ProviderResponse response) {
-    return prepareComplete(response).apply();
-  }
-
   private static ProviderResponse withThinking(ProviderResponse response, String thinking) {
     List<ProviderContentBlock> blocks = new ArrayList<>(response.blocks().size() + 1);
     blocks.add(new ProviderThinkingBlock(thinking));

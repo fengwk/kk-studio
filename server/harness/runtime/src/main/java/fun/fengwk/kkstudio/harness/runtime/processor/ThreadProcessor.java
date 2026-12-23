@@ -17,7 +17,6 @@ import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
-import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -29,7 +28,9 @@ import fun.fengwk.kkstudio.harness.runtime.ExecutionRootSession;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionHistory;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverCommits;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.driver.ToolBatchHistory;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
+import fun.fengwk.kkstudio.harness.runtime.thread.NotificationHistory;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContext;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContextProbe;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadInputDemand;
@@ -40,7 +41,6 @@ import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverActivity;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverApplied;
 import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
-import fun.fengwk.kkstudio.harness.spi.driver.ToolOutcomeAppender;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimLostSignal;
@@ -134,7 +134,6 @@ public final class ThreadProcessor {
   private final CommandHarvestReducer settingsReducer = new CommandHarvestReducer();
   private final ThreadAdmissionGuard admissionGuard = new ThreadAdmissionGuard();
   private final ThreadContextProbe threadContextProbe;
-  private final ThreadLifecycleCoordinator coordinator;
 
   public ThreadProcessor(
       HarnessStore store, DriverRegistry driverRegistry, ThreadProcessorConfig config) {
@@ -143,7 +142,6 @@ public final class ThreadProcessor {
     this.config = Objects.requireNonNull(config, "config");
     this.turnCommitter = new TurnCommitter(driverRegistry);
     this.threadContextProbe = new ThreadContextProbe(driverRegistry);
-    this.coordinator = new ThreadLifecycleCoordinator();
     this.compactionGate = new CompactionGate(config.compactionProvider());
     this.ownerTurnSettlement = new OwnerTurnSettlement(driverRegistry);
   }
@@ -418,28 +416,8 @@ public final class ThreadProcessor {
     if (receipts.isEmpty()) {
       return false;
     }
-    UUID head = thread.headEntryId();
-    List<ThreadCommand> applied = new ArrayList<>();
-    for (ThreadCommand command : receipts) {
-      var notification = (NotificationCommandPayload) command.payload();
-      UUID entryId = tx.nextId();
-      tx.entries()
-          .insert(
-              new Entry(
-                  entryId,
-                  thread.sessionId(),
-                  head,
-                  new NotificationPayload(
-                      notification.notificationId(),
-                      notification.kind(),
-                      notification.sourceThreadId(),
-                      notification.message(),
-                      notification.job()),
-                  now));
-      applied.add(command.markApplied(entryId));
-      head = entryId;
-    }
-    tx.commands().update(applied);
+    UUID head =
+        NotificationHistory.append(tx, thread.sessionId(), thread.headEntryId(), receipts, now);
     ThreadState advanced =
         thread.advanceHeadAndInputThroughSequence(head, receipts.getLast().sequence(), now);
     tx.threads().update(advanced);
@@ -472,27 +450,14 @@ public final class ThreadProcessor {
       boolean hasQueuedMessage,
       AgentDriver driver) {
     DriverApplied applied =
-        driver.applyResponse(
-            thread, path, driverState, DriverCommits.of(tx, driver.id(), thread.id()));
+        driver.applyResponse(thread, path, driverState, DriverCommits.of(tx, driver.id()));
     UUID head = applied.headEntryId();
     UUID finalAnswerEntryId = applied.finalAnswerEntryId();
     boolean terminal = applied.terminal();
     boolean continueModel = applied.continueModel();
     boolean toolPhase = applied.toolPhase();
     List<ToolInvocation> invocations = applied.toolInvocations();
-    // 公共 Assistant 追加器允许 Driver 在同一事务内推进 head；只接受精确的新 head，不能覆盖其版本。
-    ThreadState current = tx.threads().find(thread.id()).orElseThrow();
-    ThreadState advancedThread;
-    if (current.headEntryId().equals(head)) {
-      advancedThread = current;
-    } else {
-      if (!current.equals(thread)) {
-        throw new IllegalStateException(
-            "driver changed the thread without applying its declared head");
-      }
-      advancedThread = thread.advanceHead(head, now);
-      tx.threads().update(advancedThread);
-    }
+    ThreadState advancedThread = DriverCommits.adoptHead(tx, thread, head, now);
     boolean requestThread = false;
     if (!toolPhase) {
       EntryPath endPath = tx.entries().loadPath(head);
@@ -502,7 +467,7 @@ public final class ThreadProcessor {
       }
       requestThread = continueModel || hasQueuedMessage;
       if (continueModel) {
-        coordinator.remindSoftBudgetIfDue(tx, advancedThread, endPath, now);
+        ThreadLifecycleCoordinator.remindSoftBudgetIfDue(tx, advancedThread, endPath, now);
       }
       if (terminal) {
         ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
@@ -559,29 +524,10 @@ public final class ThreadProcessor {
             "tool siblings changed under lock for assistant entry " + assistant.id());
       }
     }
-    UUID parentId = path.head().id();
-    for (ToolInvocation sibling : siblings) {
-      parentId =
-          ToolOutcomeAppender.append(tx, path.root().sessionId(), parentId, sibling, now)
-              .headEntryId();
-    }
-    UUID turnEndId = tx.nextId();
-    tx.entries()
-        .insert(
-            new Entry(
-                turnEndId,
-                path.root().sessionId(),
-                parentId,
-                new TurnEndPayload(turnStartEntryId, TurnEndOutcome.COMPLETED, true, null, null),
-                now));
-    tx.tools().deleteByIds(siblings.stream().map(ToolInvocation::id).toList());
-    ThreadState advanced = thread.advanceHead(turnEndId, now);
-    tx.threads().update(advanced);
-    // Driver 回调必须看到已提交的 Thread head，并用原 path 校验已挂接结果。
-    driver.completeToolBatch(
-        thread, path, driverState, siblings, DriverCommits.of(tx, driver.id(), thread.id()));
-    EntryPath updatedPath = tx.entries().loadPath(turnEndId);
-    coordinator.remindSoftBudgetIfDue(tx, advanced, updatedPath, now);
+    ThreadState advanced =
+        ToolBatchHistory.complete(tx, driver, thread, path, driverState, siblings, now);
+    EntryPath updatedPath = tx.entries().loadPath(advanced.headEntryId());
+    ThreadLifecycleCoordinator.remindSoftBudgetIfDue(tx, advanced, updatedPath, now);
     if (tx.work().lockClaimed(claim).isEmpty()) {
       throw new ClaimLostSignal();
     }

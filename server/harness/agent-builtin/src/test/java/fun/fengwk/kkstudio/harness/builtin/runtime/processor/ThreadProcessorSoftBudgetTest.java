@@ -384,8 +384,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
         tx -> {
           ThreadState locked = tx.threads().lock(childId).orElseThrow();
           EntryPath currentPath = tx.entries().loadPath(locked.headEntryId());
-          ThreadLifecycleCoordinator coordinator = new ThreadLifecycleCoordinator();
-          coordinator.remindSoftBudgetIfDue(tx, locked, currentPath, NOW);
+          ThreadLifecycleCoordinator.remindSoftBudgetIfDue(tx, locked, currentPath, NOW);
           return null;
         });
 
@@ -396,7 +395,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     assertEquals(1, countReminders(pathAfterRetry));
     assertEquals(firstReminder.id(), taskBudgetReminderEntry(pathAfterRetry).id());
     assertEquals(nextSeqBefore, thread(fixture.store, childId).nextCommandSequence());
-    // A new coordinator instance models retry/node replacement. Steps before the next five-step
+    // Repeating the call models retry/node replacement. Steps before the next five-step
     // boundary are not due;
     // that boundary emits a distinct, stable notification, and retry does not duplicate it.
     for (int turn = 2; turn <= 6; turn++) {
@@ -427,9 +426,8 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     fixture.store.transaction(
         tx -> {
           ThreadState current = tx.threads().lock(childId).orElseThrow();
-          new ThreadLifecycleCoordinator()
-              .remindSoftBudgetIfDue(
-                  tx, current, tx.entries().loadPath(current.headEntryId()), NOW);
+          ThreadLifecycleCoordinator.remindSoftBudgetIfDue(
+              tx, current, tx.entries().loadPath(current.headEntryId()), NOW);
           return null;
         });
     assertEquals(2, countReminders(path(fixture.store, childId)));

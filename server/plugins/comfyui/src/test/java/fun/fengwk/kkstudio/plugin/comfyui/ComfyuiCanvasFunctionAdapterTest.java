@@ -229,7 +229,7 @@ class ComfyuiCanvasFunctionAdapterTest {
     CanvasFunctionFrozenRun crashed =
         run(
             ComfyuiCanvasFunctionAdapter.PROMPT_SUBMITTING,
-            H3AdapterState.empty().withSeed(contextSeed(context)).encode());
+            H3AdapterState.decode(Map.of()).withSeed(contextSeed(context)).encode());
     assertThrows(
         CanvasFunctionUnknownException.class,
         () -> adapter.submit(new RecordingContext(), crashed));
@@ -270,7 +270,7 @@ class ComfyuiCanvasFunctionAdapterTest {
                     context,
                     run(
                         "QUEUED",
-                        H3AdapterState.empty()
+                        H3AdapterState.decode(Map.of())
                             .withSeed(1L)
                             .withEnhancedPrompt("enhanced")
                             .encode())));
@@ -458,7 +458,7 @@ class ComfyuiCanvasFunctionAdapterTest {
                     new RecordingContext(),
                     run(
                         ComfyuiCanvasFunctionAdapter.PROMPT_SUBMITTING,
-                        H3AdapterState.empty().withSeed(1L).encode())));
+                        H3AdapterState.decode(Map.of()).withSeed(1L).encode())));
     assertFalse(prompt.getMessage().isBlank());
     verify(promptTasks, never()).submit(any(), any(), anyString(), any());
 
@@ -470,7 +470,7 @@ class ComfyuiCanvasFunctionAdapterTest {
                     new RecordingContext(),
                     run(
                         ComfyuiCanvasFunctionAdapter.COMFY_SUBMITTING,
-                        H3AdapterState.empty()
+                        H3AdapterState.decode(Map.of())
                             .withSeed(1L)
                             .withEnhancedPrompt("enhanced")
                             .encode())));
@@ -482,7 +482,7 @@ class ComfyuiCanvasFunctionAdapterTest {
   void reusesCheckpointedUploadAndCancelsComfyOperation() {
     H3UploadedFile uploaded = new H3UploadedFile("11.png", "kk-studio/7", "input");
     H3AdapterState state =
-        H3AdapterState.empty()
+        H3AdapterState.decode(Map.of())
             .withSeed(1L)
             .withEnhancedPrompt("enhanced")
             .withUpload(RESOURCE, uploaded);
@@ -514,7 +514,7 @@ class ComfyuiCanvasFunctionAdapterTest {
             new RecordingContext(),
             run(
                 ComfyuiCanvasFunctionAdapter.COMPLETE,
-                H3AdapterState.empty().withSeed(1L).withPromptId("p1").encode())));
+                H3AdapterState.decode(Map.of()).withSeed(1L).withPromptId("p1").encode())));
   }
 
   @Test
@@ -522,7 +522,10 @@ class ComfyuiCanvasFunctionAdapterTest {
     assertDoesNotThrow(() -> adapter.preflight(run("QUEUED", Map.of())));
 
     H3AdapterState waiting =
-        H3AdapterState.empty().withSeed(1L).withEnhancedPrompt("enhanced").withPromptId("p1");
+        H3AdapterState.decode(Map.of())
+            .withSeed(1L)
+            .withEnhancedPrompt("enhanced")
+            .withPromptId("p1");
     when(comfy.history("p1")).thenReturn(H3ComfyHistory.error("remote boom"));
     assertThrows(
         IllegalStateException.class,
@@ -557,7 +560,10 @@ class ComfyuiCanvasFunctionAdapterTest {
         run(ComfyuiCanvasFunctionAdapter.COMFY_WAITING, Map.of("future", "unsupported")));
 
     H3AdapterState state =
-        H3AdapterState.empty().withSeed(1L).withHarnessThreadId(THREAD_ID).withPromptId("p1");
+        H3AdapterState.decode(Map.of())
+            .withSeed(1L)
+            .withHarnessThreadId(THREAD_ID)
+            .withPromptId("p1");
     doThrow(new IllegalStateException("delete failed")).when(comfy).cancelPending("p1");
     assertDoesNotThrow(
         () -> adapter.cancel(run(ComfyuiCanvasFunctionAdapter.COMFY_WAITING, state.encode())));

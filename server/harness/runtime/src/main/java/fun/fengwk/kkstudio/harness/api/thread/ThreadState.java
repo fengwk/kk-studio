@@ -114,6 +114,9 @@ public record ThreadState(
     if (!stored.creationRequestHash().equals(next.creationRequestHash())) {
       throw new IllegalArgumentException("thread creationRequestHash must not change");
     }
+    if (!stored.name().equals(next.name())) {
+      throw new IllegalArgumentException("thread name must not change");
+    }
     if (!stored.rootThreadId().equals(next.rootThreadId())) {
       throw new IllegalArgumentException("thread rootThreadId must not change");
     }
@@ -249,33 +252,6 @@ public record ThreadState(
             creationRequestHash,
             name,
             id,
-            yoloEnabledBy,
-            kind,
-            constraints,
-            executionControl,
-            inputThroughSequence,
-            nextCommandSequence,
-            Math.addExact(version, 1L),
-            createdAt,
-            now);
-    validateTransition(this, next);
-    return next;
-  }
-
-  /**
-   * 直接控制面重命名 Thread：head / 水位 / nextCommandSequence / YOLO 开关不变，{@code name} 被规范化替换且 {@code
-   * version} 严格 +1。调用方负责在锁内先做「同名即 no-op」判断。
-   */
-  public ThreadState renameThread(String newName, Instant now) {
-    ThreadState next =
-        new ThreadState(
-            id,
-            sessionId,
-            parentThreadId,
-            headEntryId,
-            creationRequestHash,
-            newName,
-            rootThreadId,
             yoloEnabledBy,
             kind,
             constraints,

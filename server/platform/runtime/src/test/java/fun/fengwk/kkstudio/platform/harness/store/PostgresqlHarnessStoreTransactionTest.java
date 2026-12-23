@@ -142,7 +142,8 @@ class PostgresqlHarnessStoreTransactionTest {
     assertThrows(IllegalStateException.class, () -> escaped.sessions().insert(session(id(1L))));
     assertThrows(IllegalStateException.class, () -> escaped.sessions().find(id(1L)));
     assertThrows(IllegalStateException.class, () -> escaped.entries().loadPath(id(1L)));
-    assertThrows(IllegalStateException.class, () -> escaped.entries().loadBySession(id(1L)));
+    assertThrows(
+        IllegalStateException.class, () -> escaped.entries().loadPageBySession(id(1L), null, 1000));
   }
 
   @Test

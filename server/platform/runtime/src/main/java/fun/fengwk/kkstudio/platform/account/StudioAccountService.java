@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.account;
 
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -42,13 +41,12 @@ public class StudioAccountService {
 
   private static final Pattern USERNAME = Pattern.compile("^[a-z0-9][a-z0-9._-]{0,31}$");
   private final StudioAccountRepository repository;
-  private final @Nullable NotificationBus notifications;
-  private final @Nullable ApplicationEventPublisher events;
+  private final NotificationBus notifications;
+  private final ApplicationEventPublisher events;
   private final PasswordHasher passwords = new PasswordHasher();
   private final SecureRandom random = new SecureRandom();
   private final String dummyPasswordHash = passwords.encode("dummy-password");
 
-  @Autowired
   public StudioAccountService(
       StudioAccountRepository repository,
       NotificationBus notifications,
@@ -56,17 +54,6 @@ public class StudioAccountService {
     this.repository = repository;
     this.notifications = notifications;
     this.events = events;
-  }
-
-  /** Constructor for isolated account tests which intentionally omit event delivery. */
-  public StudioAccountService(
-      StudioAccountRepository repository, @Nullable NotificationBus notifications) {
-    this(repository, notifications, null);
-  }
-
-  /** Constructor for isolated account tests which intentionally omit notifications and events. */
-  public StudioAccountService(StudioAccountRepository repository) {
-    this(repository, null, null);
   }
 
   @Transactional
@@ -162,9 +149,7 @@ public class StudioAccountService {
   @Transactional
   public void logout(String token) {
     repository.deleteSession(hash(token.getBytes(StandardCharsets.UTF_8)));
-    if (notifications != null) {
-      notifications.publish("studio_account_logout", loginSessionId(token).toString());
-    }
+    notifications.publish("studio_account_logout", loginSessionId(token).toString());
   }
 
   @Transactional
@@ -290,27 +275,17 @@ public class StudioAccountService {
         publishSessionRevocations(deletedSessions);
       }
     }
-    if (notifications != null) {
-      if (disabling) {
-        notifications.publish("studio_account_disabled", id.toString());
-      } else if (enabling) {
-        notifications.publish("studio_account_enabled", id.toString());
-      }
-    }
-    if (events != null) {
-      if (disabling) {
-        events.publishEvent(new PlatformAccessRevokedEvent.UserDisabled(id));
-      } else if (enabling) {
-        events.publishEvent(new PlatformAccountEnabledEvent(id));
-      }
+    if (disabling) {
+      notifications.publish("studio_account_disabled", id.toString());
+      events.publishEvent(new PlatformAccessRevokedEvent.UserDisabled(id));
+    } else if (enabling) {
+      notifications.publish("studio_account_enabled", id.toString());
+      events.publishEvent(new PlatformAccountEnabledEvent(id));
     }
     return view(repository.byId(id).orElseThrow());
   }
 
   private void publishSessionRevocations(List<byte[]> sessionHashes) {
-    if (notifications == null) {
-      return;
-    }
     notifications.publishAll(
         "studio_account_logout",
         sessionHashes.stream()

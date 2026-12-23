@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.model;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -24,6 +26,7 @@ import java.util.UUID;
 public final class ProviderImageModelViewService {
 
   private static final String IMAGE_VIEW_NAME_PREFIX = "model-view-";
+  private static final long MAX_UNSCALED_VIEWS = 10_000;
 
   private final StorageBlobContentService contentService;
   private final StorageBlobManager blobManager;
@@ -31,6 +34,10 @@ public final class ProviderImageModelViewService {
   private final StorageUploadService uploadService;
   private final TransactionTemplate transactionTemplate;
   private final long maxBlobBytes;
+
+  /** 无需缩放的结论没有持久行；源 Blob 不可变，缓存它可避免每次模型调用都重新下载整张图片。 */
+  private final Cache<UnscaledKey, ModelView> unscaledViews =
+      Caffeine.newBuilder().maximumSize(MAX_UNSCALED_VIEWS).build();
 
   public ProviderImageModelViewService(
       StorageBlobContentService contentService,
@@ -55,27 +62,33 @@ public final class ProviderImageModelViewService {
     Objects.requireNonNull(sourceBlobId, "sourceBlobId");
     Objects.requireNonNull(mediaType, "mediaType");
     Objects.requireNonNull(tier, "tier");
-    if (tier.isOriginal()) {
-      return scaleOriginal(sourceBlobId, mediaType, sizeBytes, tier);
+    UnscaledKey key = new UnscaledKey(sourceBlobId, mediaType, sizeBytes, tier);
+    ModelView unscaled = unscaledViews.getIfPresent(key);
+    if (unscaled != null) {
+      return unscaled;
     }
-
-    StorageBlobRepository.ImageModelView stored =
-        blobRepository.getImageModelView(sourceBlobId, tier);
-    if (stored != null) {
-      return storedView(stored);
+    if (!tier.isOriginal()) {
+      StorageBlobRepository.ImageModelView stored =
+          blobRepository.getImageModelView(sourceBlobId, tier);
+      if (stored != null) {
+        return storedView(stored);
+      }
     }
 
     ProviderImageScaler.Scaled scaled = scaleSource(sourceBlobId, mediaType, sizeBytes, tier);
     if (!scaled.resized()) {
-      return new ModelView(
-          sourceBlobId,
-          mediaType,
-          sizeBytes,
-          scaled.originalWidth(),
-          scaled.originalHeight(),
-          scaled.width(),
-          scaled.height(),
-          false);
+      ModelView view =
+          new ModelView(
+              sourceBlobId,
+              mediaType,
+              sizeBytes,
+              scaled.originalWidth(),
+              scaled.originalHeight(),
+              scaled.width(),
+              scaled.height(),
+              false);
+      unscaledViews.put(key, view);
+      return view;
     }
 
     String filename = filename(sourceBlobId, tier, scaled.mediaType());
@@ -93,20 +106,6 @@ public final class ProviderImageModelViewService {
       }
       throw failure;
     }
-  }
-
-  private ModelView scaleOriginal(
-      UUID sourceBlobId, String mediaType, long sizeBytes, ImageInputTier tier) {
-    ProviderImageScaler.Scaled scaled = scaleSource(sourceBlobId, mediaType, sizeBytes, tier);
-    return new ModelView(
-        sourceBlobId,
-        mediaType,
-        sizeBytes,
-        scaled.originalWidth(),
-        scaled.originalHeight(),
-        scaled.width(),
-        scaled.height(),
-        scaled.resized());
   }
 
   private ProviderImageScaler.Scaled scaleSource(
@@ -174,6 +173,9 @@ public final class ProviderImageModelViewService {
     String extension = "image/jpeg".equals(mediaType) ? ".jpg" : ".png";
     return IMAGE_VIEW_NAME_PREFIX + sourceBlobId + "-" + tier.wireName() + extension;
   }
+
+  private record UnscaledKey(
+      UUID sourceBlobId, String mediaType, long sizeBytes, ImageInputTier tier) {}
 
   public record ModelView(
       UUID blobId,

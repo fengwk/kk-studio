@@ -147,9 +147,6 @@ class GeminiSecurityTest {
     GeminiProviderAdapter adapter = new GeminiProviderAdapter(transport, "key");
     assertEquals(ProviderType.GOOGLE, adapter.providerType());
     assertEquals("GeminiProviderAdapter[providerType=GOOGLE]", adapter.toString());
-
-    GeminiProviderAdapter singleParamAdapter = new GeminiProviderAdapter(transport);
-    assertEquals(ProviderType.GOOGLE, singleParamAdapter.providerType());
   }
 
   private static ModelDescriptor dummyModel() {

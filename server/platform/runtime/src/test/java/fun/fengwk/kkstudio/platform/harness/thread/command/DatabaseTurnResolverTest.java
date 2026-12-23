@@ -136,6 +136,7 @@ import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;
 import fun.fengwk.kkstudio.platform.harness.model.DatabaseProviderResolutionService;
 import fun.fengwk.kkstudio.platform.harness.model.ProviderResolutionService.ResolvedExecution;
 import fun.fengwk.kkstudio.platform.harness.model.ProviderResourceMaterializer;
+import fun.fengwk.kkstudio.platform.harness.model.TestImageModelViews;
 import fun.fengwk.kkstudio.platform.harness.task.AgentPromptComposer;
 import fun.fengwk.kkstudio.platform.harness.tool.BuiltinFileToolsTestSupport;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
@@ -898,7 +899,8 @@ class DatabaseTurnResolverTest {
             fixture.providers,
             new ProviderConfigurationCodec(JsonMapper.builder().build()),
             Map.of(factory.providerType(), factory),
-            new ProviderResourceMaterializer(blobs, content, () -> ImageInputTier.P720));
+            new ProviderResourceMaterializer(
+                blobs, content, () -> ImageInputTier.P720, TestImageModelViews.of(content)));
     ResolvedExecution execution = resolution.resolve(spec.providerType(), request);
     assertEquals(request.cacheControl(), execution.effectiveRequest().cacheControl());
     Entry reply = assistantEntry(id(999), user.id(), "first reply");

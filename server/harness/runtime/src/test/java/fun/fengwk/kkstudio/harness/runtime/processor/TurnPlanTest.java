@@ -177,7 +177,9 @@ class TurnPlanTest {
                         ids(7_000L),
                         NOW,
                         null,
-                        false));
+                        false,
+                        List.of(),
+                        null));
 
     assertEquals("STOP turns are never planned by the processor", error.getMessage());
   }
@@ -206,7 +208,9 @@ class TurnPlanTest {
                 ids(7_100L),
                 NOW,
                 null,
-                false);
+                false,
+                List.of(),
+                null);
 
     assertEquals(List.of(custom), plan.consumedCommands());
     assertEquals(2, plan.candidateEntries().size());
@@ -280,7 +284,9 @@ class TurnPlanTest {
                 ids(7200),
                 NOW,
                 null,
-                false);
+                false,
+                List.of(),
+                null);
 
     assertEquals(List.of(first, sibling, later), plan.consumedCommands());
     assertEquals(later.sequence(), plan.cutoffSequence());

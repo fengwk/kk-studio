@@ -52,30 +52,6 @@ final class TurnPlanBuilder {
       Supplier<UUID> idAllocator,
       Instant now,
       CompactionPreparation preparation,
-      boolean pendingNotificationInput) {
-    return build(
-        threadId,
-        sourcePath,
-        reason,
-        plannedCommands,
-        cutoffSequence,
-        idAllocator,
-        now,
-        preparation,
-        pendingNotificationInput,
-        List.of(),
-        null);
-  }
-
-  TurnPlan build(
-      UUID threadId,
-      EntryPath sourcePath,
-      TurnStartReason reason,
-      List<ThreadCommand> plannedCommands,
-      long cutoffSequence,
-      Supplier<UUID> idAllocator,
-      Instant now,
-      CompactionPreparation preparation,
       boolean pendingNotificationInput,
       List<ThreadCommand> pendingAppliedNotifications,
       TurnIdentity inheritedIdentity) {

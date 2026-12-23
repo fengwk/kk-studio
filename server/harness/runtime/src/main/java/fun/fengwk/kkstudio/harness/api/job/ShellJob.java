@@ -110,16 +110,6 @@ public record ShellJob(
     return copy(terminal, cancelReason, result, startedAt, now, deadlineAt, now);
   }
 
-  /** 仅由真实进程终态调用；取消意图优先，非零退出码为 FAILED。 */
-  public ShellJob exited(int exitCode, boolean timedOut, String result, Instant now) {
-    return finish(
-        timedOut
-            ? ShellJobStatus.TIMED_OUT
-            : exitCode == 0 ? ShellJobStatus.SUCCEEDED : ShellJobStatus.FAILED,
-        result,
-        now);
-  }
-
   /** 终态回执已在同一事务投递给所属线程；只记录一次。 */
   public ShellJob delivered(long commandSequence, Instant now) {
     if (!status.terminal() || deliveryCommandSequence != null) {

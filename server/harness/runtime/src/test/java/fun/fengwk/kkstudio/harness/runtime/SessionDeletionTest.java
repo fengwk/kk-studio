@@ -15,7 +15,6 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
-import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
@@ -44,7 +43,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
-import java.util.stream.Collectors;
 
 /**
  * {@link SessionDeletion} 的直接行为契约：在内存参考 Store 上以真实事务驱动删除闭包本身。
@@ -103,9 +101,6 @@ class SessionDeletionTest {
     assertEquals(1, abandonedCount);
     HarnessRuntime runtime =
         HarnessRuntimeTestSupport.runtime(store, Clock.fixed(T0, ZoneOffset.UTC));
-    assertThrows(
-        DomainException.class,
-        () -> runtime.deleteThread(baseline.threadId(), null, (id, removed, retained) -> {}));
     assertThrows(
         DomainException.class,
         () -> runtime.deleteSessions(List.of(baseline.sessionId()), ids -> {}, ids -> {}));
@@ -440,57 +435,6 @@ class SessionDeletionTest {
         });
 
     assertEquals(0, store.transactionCount());
-  }
-
-  @Test
-  void deletingOnePublicThreadCleansOnlyDiscardedHistory() {
-    // 测试意图：成功删除带版本的 public root 时保留同 Session 的另一个 public root，并清理不在其历史链上的 Entry。
-    InMemoryHarnessStore store = new InMemoryHarnessStore();
-    Baseline target = HarnessRuntimeTestSupport.seedBaseline(store);
-    SessionThread survivor =
-        seedRootThreadIn(store, target.sessionId(), target.rootEntryId(), "survivor");
-    UUID discardedStartId = id(910L);
-    UUID discardedMessageId = id(911L);
-    store.transaction(
-        tx -> {
-          tx.entries()
-              .insert(
-                  HarnessRuntimeTestSupport.turnStartEntry(
-                      discardedStartId, target.sessionId(), target.rootEntryId(), T0));
-          tx.entries()
-              .insert(
-                  HarnessRuntimeTestSupport.userMessageEntry(
-                      discardedMessageId, target.sessionId(), discardedStartId, T0));
-          return null;
-        });
-
-    List<Entry> removedEntries = new ArrayList<>();
-    List<Entry> retainedEntries = new ArrayList<>();
-    store.transaction(
-        tx -> {
-          SessionDeletion.deleteThread(
-              tx,
-              target.threadId(),
-              0L,
-              (sessionId, removed, retained) -> {
-                assertEquals(target.sessionId(), sessionId);
-                removedEntries.addAll(removed);
-                retainedEntries.addAll(retained);
-              },
-              DriverThreadDeletion.NONE,
-              new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
-          return null;
-        });
-
-    assertFalse(threadExists(store, target.threadId()));
-    assertTrue(threadExists(store, survivor.threadId()));
-    assertTrue(entryExists(store, target.rootEntryId()));
-    assertFalse(entryExists(store, discardedStartId));
-    assertFalse(entryExists(store, discardedMessageId));
-    assertEquals(
-        Set.of(discardedStartId, discardedMessageId),
-        removedEntries.stream().map(Entry::id).collect(Collectors.toSet()));
-    assertEquals(List.of(target.rootEntryId()), retainedEntries.stream().map(Entry::id).toList());
   }
 
   // ---------- fixtures ----------

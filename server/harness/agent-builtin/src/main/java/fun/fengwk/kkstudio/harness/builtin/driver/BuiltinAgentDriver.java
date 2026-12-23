@@ -36,7 +36,6 @@ import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
-import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 
 import java.util.ArrayList;
@@ -57,34 +56,20 @@ public final class BuiltinAgentDriver implements AgentDriver {
   private final ModelProcessor processor;
   private final ModelOutcomeAppender appender = new ModelOutcomeAppender();
 
-  /** 仅供只验证规划与物化的测试构造；不注册 Work 处理器。 */
-  public BuiltinAgentDriver(TurnResolver resolver) {
-    this(resolver, null);
-  }
-
-  /** 生产装配：连同 Builtin 的 MODEL Work 处理器与本地取消一起注册。 */
+  /** 连同 Builtin 的 MODEL Work 处理器与本地取消一起注册。 */
   public BuiltinAgentDriver(TurnResolver resolver, ModelProcessor processor) {
     this.resolver = Objects.requireNonNull(resolver, "resolver");
-    this.processor = processor;
+    this.processor = Objects.requireNonNull(processor, "processor");
   }
 
   @Override
   public List<DriverWork> works() {
-    return processor == null
-        ? List.of()
-        : List.of(new DriverWork(BuiltinWorkType.MODEL, processor::process));
-  }
-
-  @Override
-  public List<WorkTargetType> workTypes() {
-    return List.of(BuiltinWorkType.MODEL);
+    return List.of(new DriverWork(BuiltinWorkType.MODEL, processor::process));
   }
 
   @Override
   public void cancelWork(UUID executionId) {
-    if (processor != null) {
-      processor.cancel(executionId);
-    }
+    processor.cancel(executionId);
   }
 
   @Override

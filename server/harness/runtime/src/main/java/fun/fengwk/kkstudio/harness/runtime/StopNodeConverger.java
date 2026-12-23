@@ -15,13 +15,13 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverCommits;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.driver.ToolBatchHistory;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContext;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContextClassifier;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverApplied;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverStopResult;
 import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
-import fun.fengwk.kkstudio.harness.spi.driver.ToolOutcomeAppender;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.time.Instant;
@@ -107,7 +107,7 @@ final class StopNodeConverger {
             facts.thread(),
             facts.path(),
             facts.driverState(),
-            DriverCommits.of(tx, driver.id(), facts.thread().id()),
+            DriverCommits.of(tx, driver.id()),
             original.stopRequestId(),
             reason);
 
@@ -168,7 +168,14 @@ final class StopNodeConverger {
       facts = relockedFacts(tx, materialized.thread(), true, driver);
     } else if (facts.context() instanceof ThreadContext.ToolTerminalPending pending) {
       ThreadState materialized =
-          materializeTerminalToolBatch(tx, facts, pending.siblings(), driver);
+          ToolBatchHistory.complete(
+              tx,
+              driver,
+              facts.thread(),
+              facts.path(),
+              facts.driverState(),
+              pending.siblings(),
+              tx.now());
       facts = relockedFacts(tx, materialized, false, driver);
     }
     if (facts.context() instanceof ThreadContext.GenerationTerminalPending
@@ -325,65 +332,11 @@ final class StopNodeConverger {
     Instant mutationNow = tx.now();
     DriverApplied applied =
         driver.applyResponse(
-            facts.thread(),
-            facts.path(),
-            generationState,
-            DriverCommits.of(tx, driver.id(), facts.thread().id()));
-    ThreadState current = tx.threads().find(facts.thread().id()).orElseThrow();
-    ThreadState advanced;
-    if (current.headEntryId().equals(applied.headEntryId())) {
-      advanced = current;
-    } else {
-      if (!current.equals(facts.thread())) {
-        throw new IllegalStateException(
-            "driver changed the thread without applying its declared head");
-      }
-      advanced = facts.thread().advanceHead(applied.headEntryId(), mutationNow);
-      tx.threads().update(advanced);
-    }
+            facts.thread(), facts.path(), generationState, DriverCommits.of(tx, driver.id()));
+    ThreadState advanced =
+        DriverCommits.adoptHead(tx, facts.thread(), applied.headEntryId(), mutationNow);
     return new Materialized(
         advanced, applied.terminal() ? applied.headEntryId() : null, applied.finalAnswerEntryId());
-  }
-
-  /** 全部 terminal 的 Tool sibling batch 物化：公共结果追加后由 Driver 完成附加校验与私有状态清理。 */
-  private ThreadState materializeTerminalToolBatch(
-      HarnessStore.Transaction tx,
-      NodeFacts facts,
-      List<ToolInvocation> siblings,
-      AgentDriver driver) {
-    Instant mutationNow = tx.now();
-    UUID turnStartEntryId =
-        facts
-            .path()
-            .openTurnStart()
-            .orElseThrow(() -> new IllegalStateException("tool batch requires an open TURN_START"))
-            .id();
-    UUID parentId = facts.path().head().id();
-    for (ToolInvocation sibling : siblings) {
-      parentId =
-          ToolOutcomeAppender.append(
-                  tx, facts.path().root().sessionId(), parentId, sibling, mutationNow)
-              .headEntryId();
-    }
-    UUID turnEndId = tx.nextId();
-    tx.entries()
-        .insert(
-            new Entry(
-                turnEndId,
-                facts.path().root().sessionId(),
-                parentId,
-                new TurnEndPayload(turnStartEntryId, TurnEndOutcome.COMPLETED, true, null, null),
-                mutationNow));
-    tx.tools().deleteByIds(siblings.stream().map(ToolInvocation::id).toList());
-    ThreadState advanced = facts.thread().advanceHead(turnEndId, mutationNow);
-    tx.threads().update(advanced);
-    driver.completeToolBatch(
-        facts.thread(),
-        facts.path(),
-        facts.driverState(),
-        siblings,
-        DriverCommits.of(tx, driver.id(), facts.thread().id()));
-    return advanced;
   }
 
   /** Assistant head 上属于本 Thread 的 Tool siblings；共享的 foreign turn 不得锁定原 owner 的工具。 */

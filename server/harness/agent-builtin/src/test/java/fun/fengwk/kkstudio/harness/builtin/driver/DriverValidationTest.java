@@ -11,6 +11,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
+import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 
 class DriverValidationTest {
@@ -18,7 +19,9 @@ class DriverValidationTest {
   /** 客户端选择不存在的 Driver 或无效 settings，必须在接受事务前返回校验错误。 */
   @Test
   void requestExecutionIsValidatedWithoutChangingStoredSettingsParser() {
-    DriverRegistry drivers = new DriverRegistry(new BuiltinAgentDriver(mock(TurnResolver.class)));
+    DriverRegistry drivers =
+        new DriverRegistry(
+            new BuiltinAgentDriver(mock(TurnResolver.class), mock(ModelProcessor.class)));
     assertEquals(
         DomainErrorCode.VALIDATION,
         assertThrows(

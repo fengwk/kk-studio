@@ -14,8 +14,8 @@ import java.util.TreeSet;
 /**
  * 纯工具声明规划器。
  *
- * <p>它只按冻结 binding 查找名称并用 {@link ToolCall#validateFor} 做 schema 兼容校验；返回的 {@link Declaration} 始终保留
- * Provider 原始 canonical arguments，绝不把归一化参数写回历史。未知工具没有 binding，只能形成 immediate FAILED 槽位。
+ * <p>它只按冻结 binding 查找名称并用 {@link ToolArgumentCanonicalizer} 做 schema 兼容校验；返回的 {@link Declaration}
+ * 始终保留 Provider 原始 canonical arguments，绝不把归一化参数写回历史。未知工具没有 binding，只能形成 immediate FAILED 槽位。
  */
 public final class ToolDeclarationPlanner {
 

@@ -18,17 +18,14 @@ import com.github.benmanes.caffeine.cache.Ticker;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
-import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.platform.storage.error.StorageReadTimeoutException;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobContent;
 
-import java.io.InputStream;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -51,7 +48,6 @@ import java.util.function.BiFunction;
  *   <li>读取上限、MIME 安全性、大小合法性与权威内容一致性都在读取路径上显式失败（绝不截断内容，错误信息不回显 URI）；
  *   <li>相同 Blob 事实的重复请求命中缓存，TTL 到期或权重淘汰后重新读取，超单条目上限的大对象永不缓存；
  *   <li>并发 miss 合并为一次读取；等待下载许可被中断时保留中断标志并失败，失败路径释放许可且不写入缓存；
- *   <li>图片档位读取按 blob 事实 + 档位隔离缓存（ORIGINAL 与原字节共用一条记录），缩放结果的字符预算在转化完成后校验，格式不支持时显式失败且不污染 原字节路径。
  * </ul>
  */
 @Timeout(15)
@@ -442,184 +438,6 @@ class ProviderInlineBlobReaderTest {
     assertThrows(
         NullPointerException.class,
         () -> new ProviderInlineBlobReader(contentService, null, Ticker.systemTicker()));
-  }
-
-  // ---------- 图片档位 ----------
-
-  /** 意图：档位产物是缓存条目的组成部分，任何档位都不会复用另一档位的结果，ORIGINAL 与原字节共用同一条记录。 */
-  @Test
-  void imageTierIsolationKeepsOneCacheEntryPerTier() {
-    byte[] png = TestImages.png(2000, 1000);
-    stub(BLOB_ID, png, "image/png");
-    ProviderInlineBlobReader reader = reader(testLimits(), Ticker.systemTicker());
-
-    ProviderInlineBlobReader.InlineBlob p720 =
-        reader.readImage(BLOB_ID, "image/png", png.length, ImageInputTier.P720, IMAGE_CHARS);
-    assertEquals("image/png", p720.mediaType());
-    assertEquals(1280, decodedWidth(p720));
-
-    assertEquals(
-        1280,
-        decodedWidth(
-            reader.readImage(BLOB_ID, "image/png", png.length, ImageInputTier.P720, IMAGE_CHARS)));
-    assertEquals(
-        1920,
-        decodedWidth(
-            reader.readImage(BLOB_ID, "image/png", png.length, ImageInputTier.P1080, IMAGE_CHARS)));
-    assertEquals(
-        1920,
-        decodedWidth(
-            reader.readImage(BLOB_ID, "image/png", png.length, ImageInputTier.P1080, IMAGE_CHARS)));
-    ProviderInlineBlobReader.InlineBlob original =
-        reader.readImage(BLOB_ID, "image/png", png.length, ImageInputTier.ORIGINAL, IMAGE_CHARS);
-    assertEquals(rawDataUri("image/png", png), original.dataUri());
-    assertEquals(
-        original.dataUri(),
-        reader
-            .readImage(BLOB_ID, "image/png", png.length, ImageInputTier.ORIGINAL, IMAGE_CHARS)
-            .dataUri());
-    // 未指定档位的原字节读取与 ORIGINAL 等价，必须命中同一条缓存记录。
-    assertEquals(
-        original.dataUri(), reader.readDataUri(BLOB_ID, "image/png", png.length, IMAGE_CHARS));
-
-    verify(contentService, times(3)).readBlobContent(eq(BLOB_ID), anyLong(), any());
-  }
-
-  /** 意图：缩放后的字符数只有读取完成才知道，因此预算在转化后校验；失败不得让调用方反复付出解码代价，也不得产生 URL。 */
-  @Test
-  void tieredReadEnforcesBudgetAfterTransformationAndCachesTheResult() {
-    byte[] png = TestImages.png(2000, 1000);
-    stub(BLOB_ID, png, "image/png");
-    ProviderInlineBlobReader reader = reader(testLimits(), Ticker.systemTicker());
-
-    IllegalArgumentException error =
-        assertThrows(
-            IllegalArgumentException.class,
-            () -> reader.readImage(BLOB_ID, "image/png", png.length, ImageInputTier.P720, 64L));
-    assertTrue(error.getMessage().contains("characters"), error.getMessage());
-    assertFalse(error.getMessage().contains("base64"), "错误信息不得包含内容或 URI");
-    assertFalse(error.getMessage().contains("data:"), "错误信息不得回显内联内容");
-
-    // 预算不足只是本次调用失败：同一档位的转化结果已缓存，第二次调用不再读取存储。
-    ProviderInlineBlobReader.InlineBlob p720 =
-        reader.readImage(BLOB_ID, "image/png", png.length, ImageInputTier.P720, IMAGE_CHARS);
-    assertFalse(p720.dataUri().contains("http"), "内联路径绝不产生任何 URL");
-    verify(contentService, times(1)).readBlobContent(eq(BLOB_ID), anyLong(), any());
-  }
-
-  /** 意图：声明的图片格式没有可用解码器时必须显式失败（绝不退化为原字节），且原字节路径仍然可用。 */
-  @Test
-  void unsupportedImageMediaTypeFailsExplicitlyWithoutPoisoningRawReads() {
-    byte[] png = TestImages.png(2000, 1000);
-    stub(BLOB_ID, png, "image/x-icon");
-    ProviderInlineBlobReader reader = reader(testLimits(), Ticker.systemTicker());
-
-    IllegalArgumentException error =
-        assertThrows(
-            IllegalArgumentException.class,
-            () ->
-                reader.readImage(
-                    BLOB_ID, "image/x-icon", png.length, ImageInputTier.P720, IMAGE_CHARS));
-    assertTrue(error.getMessage().contains("unsupported image media type"), error.getMessage());
-
-    assertEquals(
-        rawDataUri("image/x-icon", png),
-        reader.readDataUri(BLOB_ID, "image/x-icon", png.length, IMAGE_CHARS));
-  }
-
-  /** 意图：ORIGINAL 只做原字节直通（头校验通过后不重新编码），并且与未指定档位共用一条缓存记录。 */
-  @Test
-  void originalTierValidatesHeaderThenSharesRawCacheEntry() {
-    byte[] png = TestImages.png(2000, 1000);
-    stub(BLOB_ID, png, "image/png");
-    ProviderInlineBlobReader reader = reader(testLimits(), Ticker.systemTicker());
-
-    ProviderInlineBlobReader.InlineBlob original =
-        reader.readImage(BLOB_ID, "image/png", png.length, ImageInputTier.ORIGINAL, IMAGE_CHARS);
-
-    assertEquals(rawDataUri("image/png", png), original.dataUri());
-    assertEquals(
-        original.dataUri(), reader.readDataUri(BLOB_ID, "image/png", png.length, IMAGE_CHARS));
-    verify(contentService, times(1)).readBlobContent(eq(BLOB_ID), anyLong(), any());
-  }
-
-  /** 意图：WebP（TwelveMonkeys 解码）按档位缩小后正常内联，mediaType 与实际编码格式一致。 */
-  @Test
-  void webpIsDecodedScaledAndCachedPerTier() throws Exception {
-    byte[] webp = webpSample("images/red-2000x1000.webp");
-    stub(BLOB_ID, webp, "image/webp");
-    ProviderInlineBlobReader reader = reader(testLimits(), Ticker.systemTicker());
-
-    ProviderInlineBlobReader.InlineBlob scaled =
-        reader.readImage(BLOB_ID, "image/webp", webp.length, ImageInputTier.P720, IMAGE_CHARS);
-
-    assertEquals("image/png", scaled.mediaType(), "无 alpha 的 WebP 缩放后输出 PNG");
-    assertEquals(1280, decodedWidth(scaled));
-    // 同档位第二次读取命中缓存。
-    assertEquals(
-        scaled.dataUri(),
-        reader
-            .readImage(BLOB_ID, "image/webp", webp.length, ImageInputTier.P720, IMAGE_CHARS)
-            .dataUri());
-    verify(contentService, times(1)).readBlobContent(eq(BLOB_ID), anyLong(), any());
-  }
-
-  /** 意图：落在档位框内的 WebP 逐字节直通，不发生重编码。 */
-  @Test
-  void webpWithinTierBoxPassesThroughByteForByte() throws Exception {
-    byte[] webp = webpSample("images/red-1800x900.webp");
-    stub(BLOB_ID, webp, "image/webp");
-    ProviderInlineBlobReader reader = reader(testLimits(), Ticker.systemTicker());
-
-    ProviderInlineBlobReader.InlineBlob inline =
-        reader.readImage(BLOB_ID, "image/webp", webp.length, ImageInputTier.P1080, IMAGE_CHARS);
-
-    assertEquals(rawDataUri("image/webp", webp), inline.dataUri(), "框内图片必须保留原始 WebP 字节");
-    assertEquals("image/webp", inline.mediaType());
-  }
-
-  /** WebP 测试样例：真实 VP8 编码的资源文件。 */
-  private static byte[] webpSample(String name) throws Exception {
-    try (InputStream input = ProviderInlineBlobReaderTest.class.getResourceAsStream(name)) {
-      Objects.requireNonNull(input, "missing test resource " + name);
-      return input.readAllBytes();
-    }
-  }
-
-  /** 意图：转化后的实际大小超过单条目记账上限时不得长期占用缓存预算，但本次调用仍然成功返回产物。 */
-  @Test
-  void oversizedTransformedEntryIsNotRetainedInCache() {
-    byte[] png = TestImages.png(2000, 1000);
-    stub(BLOB_ID, png, "image/png");
-    ProviderInlineBlobReader reader =
-        reader(limits(builder().maxCacheEntryWeightBytes(1L)), Ticker.systemTicker());
-
-    assertEquals(
-        1280,
-        decodedWidth(
-            reader.readImage(BLOB_ID, "image/png", png.length, ImageInputTier.P720, IMAGE_CHARS)));
-
-    reader.readImage(BLOB_ID, "image/png", png.length, ImageInputTier.P720, IMAGE_CHARS);
-    verify(contentService, times(2)).readBlobContent(eq(BLOB_ID), anyLong(), any());
-  }
-
-  @Test
-  void rejectsNullTierBeforeReading() {
-    ProviderInlineBlobReader reader = reader(testLimits(), Ticker.systemTicker());
-
-    assertThrows(
-        NullPointerException.class,
-        () -> reader.readImage(BLOB_ID, MEDIA_TYPE, BYTES.length, null, IMAGE_CHARS));
-    verify(contentService, never()).readBlobContent(any(), anyLong(), any());
-  }
-
-  private static int decodedWidth(ProviderInlineBlobReader.InlineBlob inline) {
-    String encoded = inline.dataUri().substring(inline.dataUri().indexOf(";base64,") + 8);
-    return TestImages.decode(inline.mediaType(), Base64.getDecoder().decode(encoded)).getWidth();
-  }
-
-  private static String rawDataUri(String mediaType, byte[] bytes) {
-    return "data:" + mediaType + ";base64," + Base64.getEncoder().encodeToString(bytes);
   }
 
   private ProviderInlineBlobReader reader(ProviderInlineBlobReader.Limits limits, Ticker ticker) {

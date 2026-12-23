@@ -1,10 +1,8 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T0;
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -12,25 +10,16 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.RenameSessionCommand;
-import fun.fengwk.kkstudio.harness.api.RenameThreadCommand;
-import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.session.Session;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.Baseline;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestWorkTypes;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
-import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
-import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.time.Clock;
-import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.List;
 import java.util.UUID;
 
-/** renameSession / renameThread / getSession 的直接控制面语义（InMemory 之上）。 */
+/** renameSession / getSession 的直接控制面语义（InMemory 之上）。 */
 class HarnessRenameTest {
 
   private InMemoryHarnessStore store;
@@ -90,98 +79,17 @@ class HarnessRenameTest {
   }
 
   @Test
-  void renameThreadBumpsVersionByOneUpdatesUpdatedAtAndPreservesOtherFields() {
-    // Thread rename 复用 update/notify 路径：version 精确 +1、updatedAt 推进，其余字段不变。
-    HarnessRuntimeTestSupport.TestClock clock = new HarnessRuntimeTestSupport.TestClock(T0);
-    runtime = HarnessRuntimeTestSupport.runtime(store, clock);
-    Baseline baseline = HarnessRuntimeTestSupport.seedBaseline(store);
-    ThreadState before =
-        store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow());
-    assertEquals("main", before.name());
-    Instant beforeUpdatedAt = before.updatedAt();
-    clock.advance(T0.plusMillis(5));
-
-    ThreadState renamed =
-        runtime.renameThread(new RenameThreadCommand(baseline.threadId(), " new name "), null);
-    assertEquals("new name", renamed.name());
-    assertEquals(before.version() + 1L, renamed.version());
-    assertTrue(renamed.updatedAt().isAfter(beforeUpdatedAt));
-    assertEquals(before.id(), renamed.id());
-    assertEquals(before.sessionId(), renamed.sessionId());
-    assertEquals(before.headEntryId(), renamed.headEntryId());
-    assertEquals(before.creationRequestHash(), renamed.creationRequestHash());
-    assertEquals(before.nextCommandSequence(), renamed.nextCommandSequence());
-    assertEquals(before.createdAt(), renamed.createdAt());
-
-    ThreadState stored =
-        store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow());
-    assertEquals(renamed, stored);
-    // Thread rename 是 isolated metadata mutation：Command / Work / Entry tree 全部保持 rename 前状态。
-    assertTrue(store.transaction(tx -> loadCommandsByThread(tx, baseline.threadId())).isEmpty());
-    assertTrue(
-        store
-            .transaction(
-                tx -> tx.work().find(new WorkTarget(WorkTargetType.THREAD, baseline.threadId())))
-            .isEmpty());
-    assertTrue(
-        store
-            .transaction(tx -> tx.work().find(new WorkTarget(TestWorkTypes.MODEL, TestIds.id(1))))
-            .isEmpty());
-    List<Entry> entries = store.transaction(tx -> tx.entries().loadBySession(baseline.sessionId()));
-    assertEquals(1, entries.size());
-    assertEquals(baseline.rootEntryId(), entries.getFirst().id());
-    List<ThreadState> threads =
-        store.transaction(tx -> tx.threads().listBySession(baseline.sessionId()));
-    assertEquals(1, threads.size());
-    assertEquals(baseline.threadId(), threads.getFirst().id());
-    assertEquals("new name", threads.getFirst().name());
-  }
-
-  @Test
-  void renameThreadSameNameIsNoOpWithoutTouchingVersion() {
-    // 同名（规范化后相同）重命名必须 no-op：version / updatedAt 一律不动。
-    Baseline baseline = HarnessRuntimeTestSupport.seedBaseline(store);
-    ThreadState before =
-        store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow());
-    ThreadState again =
-        runtime.renameThread(new RenameThreadCommand(baseline.threadId(), "main"), null);
-    assertEquals(before, again);
-    assertEquals(before.version(), again.version());
-    assertEquals(before.updatedAt(), again.updatedAt());
-  }
-
-  @Test
-  void renameThreadMissingThreadThrowsNotFound() {
-    DomainException error =
-        assertThrows(
-            DomainException.class,
-            () -> runtime.renameThread(new RenameThreadCommand(TestIds.id(999), "x"), null));
-    assertEquals(DomainErrorCode.NOT_FOUND, error.code());
-    assertEquals("thread", error.resource());
-    assertEquals(
-        DomainErrorCode.NOT_FOUND,
-        assertThrows(
-                DomainException.class,
-                () -> runtime.setThreadYolo(TestIds.id(999), TestIds.id(700), true))
-            .code());
-  }
-
-  @Test
   void renameCommandsNormalizeButRejectBlankAndOverlongNames() {
     // 命令构造即规范化：空白拒绝；超过 256 码点抛 IllegalArgumentException（绝不截断）。
     assertThrows(
         IllegalArgumentException.class, () -> new RenameSessionCommand(TestIds.id(1), "   "));
-    assertThrows(
-        IllegalArgumentException.class, () -> new RenameThreadCommand(TestIds.id(1), "\t\n"));
     RenameSessionCommand padded = new RenameSessionCommand(TestIds.id(1), " a\t b ");
     assertEquals("a b", padded.name());
     String overLong = "长".repeat(300);
     assertThrows(
-        IllegalArgumentException.class, () -> new RenameThreadCommand(TestIds.id(1), overLong));
-    assertThrows(
         IllegalArgumentException.class, () -> new RenameSessionCommand(TestIds.id(1), overLong));
     // 恰好 256 码点可接受（与 Session/Thread 构造器同一共享工具）。
     String exactly256 = "长".repeat(256);
-    assertEquals(exactly256, new RenameThreadCommand(TestIds.id(1), exactly256).name());
+    assertEquals(exactly256, new RenameSessionCommand(TestIds.id(1), exactly256).name());
   }
 }

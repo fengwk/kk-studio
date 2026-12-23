@@ -7,6 +7,7 @@ import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seed
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.succeedTool;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -81,7 +82,12 @@ class RemoteExitReconcilerTest {
     UUID remoteExecId = registerRemoteFact(baseline.threadId(), baseline.toolId());
 
     RemoteExitReconciler reconciler =
-        new RemoteExitReconciler(store, transport, confirmer, Runnable::run);
+        new RemoteExitReconciler(
+            store,
+            transport,
+            confirmer,
+            Runnable::run,
+            mock(RemoteExitReconciler.EnvironmentOperations.class));
     reconciler.onEnvironmentReady(ENV_ID);
 
     assertTrue(transport.attachedInvocations.isEmpty(), "RUNNING tool fact must be skipped");
@@ -95,7 +101,12 @@ class RemoteExitReconcilerTest {
     UUID remoteExecId = registerDriverRemoteFact(baseline.threadId(), baseline.toolId());
 
     RemoteExitReconciler reconciler =
-        new RemoteExitReconciler(store, transport, confirmer, Runnable::run);
+        new RemoteExitReconciler(
+            store,
+            transport,
+            confirmer,
+            Runnable::run,
+            mock(RemoteExitReconciler.EnvironmentOperations.class));
     reconciler.onEnvironmentReady(ENV_ID);
 
     assertTrue(
@@ -128,7 +139,12 @@ class RemoteExitReconcilerTest {
     UUID deletedRemoteExecId = registerRemoteFact(baseline.threadId(), deletedToolId);
 
     RemoteExitReconciler reconciler =
-        new RemoteExitReconciler(store, transport, confirmer, Runnable::run);
+        new RemoteExitReconciler(
+            store,
+            transport,
+            confirmer,
+            Runnable::run,
+            mock(RemoteExitReconciler.EnvironmentOperations.class));
     reconciler.onEnvironmentReady(ENV_ID);
 
     assertEquals(2, transport.attachedInvocations.size());
@@ -145,7 +161,12 @@ class RemoteExitReconcilerTest {
     UUID remoteExecId = registerRemoteFact(baseline.threadId(), baseline.toolId());
 
     RemoteExitReconciler reconciler =
-        new RemoteExitReconciler(store, transport, confirmer, Runnable::run);
+        new RemoteExitReconciler(
+            store,
+            transport,
+            confirmer,
+            Runnable::run,
+            mock(RemoteExitReconciler.EnvironmentOperations.class));
     reconciler.onEnvironmentReady(ENV_ID);
 
     EnvironmentCapabilityExecutionListener listener =
@@ -171,7 +192,12 @@ class RemoteExitReconcilerTest {
     UUID remoteExecId = registerRemoteFact(baseline.threadId(), baseline.toolId());
 
     RemoteExitReconciler reconciler =
-        new RemoteExitReconciler(store, transport, confirmer, Runnable::run);
+        new RemoteExitReconciler(
+            store,
+            transport,
+            confirmer,
+            Runnable::run,
+            mock(RemoteExitReconciler.EnvironmentOperations.class));
     reconciler.onEnvironmentReady(ENV_ID);
 
     EnvironmentCapabilityExecutionListener listener =
@@ -202,7 +228,12 @@ class RemoteExitReconcilerTest {
         remoteExecId1, new IllegalArgumentException("already registered on this node"));
 
     RemoteExitReconciler reconciler =
-        new RemoteExitReconciler(store, transport, confirmer, Runnable::run);
+        new RemoteExitReconciler(
+            store,
+            transport,
+            confirmer,
+            Runnable::run,
+            mock(RemoteExitReconciler.EnvironmentOperations.class));
     reconciler.onEnvironmentReady(ENV_ID);
 
     assertEquals(1, transport.attachedInvocations.size());
@@ -235,7 +266,12 @@ class RemoteExitReconcilerTest {
         new EnvironmentCapabilityUnavailableException("original capability unavailable"));
 
     RemoteExitReconciler reconciler =
-        new RemoteExitReconciler(store, transport, confirmer, Runnable::run);
+        new RemoteExitReconciler(
+            store,
+            transport,
+            confirmer,
+            Runnable::run,
+            mock(RemoteExitReconciler.EnvironmentOperations.class));
     reconciler.onEnvironmentReady(ENV_ID);
 
     assertEquals(List.of(remoteExecId1, remoteExecId2), transport.attachAttempts);
@@ -251,7 +287,12 @@ class RemoteExitReconcilerTest {
     Executor queuingExecutor = queuedTasks::add;
 
     RemoteExitReconciler reconciler =
-        new RemoteExitReconciler(store, transport, confirmer, queuingExecutor);
+        new RemoteExitReconciler(
+            store,
+            transport,
+            confirmer,
+            queuingExecutor,
+            mock(RemoteExitReconciler.EnvironmentOperations.class));
 
     int beforeTxCount = store.transactionCount();
     reconciler.onEnvironmentReady(ENV_ID);

@@ -10,6 +10,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinAgentDriver;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
+import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
@@ -45,7 +46,8 @@ public class PlatformHarnessTestConfiguration {
   @Bean
   @ConditionalOnMissingBean(DriverRegistry.class)
   public DriverRegistry platformDriverRegistry() {
-    return new DriverRegistry(new BuiltinAgentDriver(mock(TurnResolver.class)));
+    return new DriverRegistry(
+        new BuiltinAgentDriver(mock(TurnResolver.class), mock(ModelProcessor.class)));
   }
 
   @Bean

@@ -831,7 +831,11 @@ class DatabaseProviderResolutionServiceTest {
         factories.stream()
             .collect(
                 Collectors.toUnmodifiableMap(ProviderFactory::providerType, Function.identity())),
-        new ProviderResourceMaterializer(blobManager, contentService, () -> ImageInputTier.P720));
+        new ProviderResourceMaterializer(
+            blobManager,
+            contentService,
+            () -> ImageInputTier.P720,
+            TestImageModelViews.of(contentService)));
   }
 
   private static ProviderFactory openAiFactory(PromptCacheRetention retention) {

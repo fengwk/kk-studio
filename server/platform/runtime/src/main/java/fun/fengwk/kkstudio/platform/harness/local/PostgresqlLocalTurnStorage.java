@@ -92,28 +92,11 @@ public final class PostgresqlLocalTurnStorage
   }
 
   @Override
-  public Optional<Turn> lock(UUID threadId, UUID turnStartEntryId) {
-    return find(threadId, turnStartEntryId).flatMap(turn -> lock(turn.id()));
-  }
-
-  @Override
   public List<Turn> forThread(UUID threadId) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
     return tx.queryList(
         "select * from local_turn_execution where thread_id = ? order by id", TURN, threadId);
-  }
-
-  @Override
-  public boolean hasOpenTurn(UUID threadId) {
-    tx.checkOpen();
-    Objects.requireNonNull(threadId, "threadId");
-    Boolean found =
-        tx.queryForObject(
-            "select exists(select 1 from local_turn_execution where thread_id = ? and terminal_status is null)",
-            Boolean.class,
-            threadId);
-    return Boolean.TRUE.equals(found);
   }
 
   @Override
@@ -200,32 +183,6 @@ public final class PostgresqlLocalTurnStorage
             set start_status = 'ACCEPTED', updated_at = current_timestamp
             where id = ? and start_status = 'STARTING'
             """,
-            id);
-    PostgresqlHarnessTransaction.requireSingleUpdate(updated, "local turn", id);
-  }
-
-  @Override
-  public void advance(UUID id, String epoch, long cursor, String nativeSessionId) {
-    tx.checkOpen();
-    Objects.requireNonNull(epoch, "epoch");
-    Turn turn = requireLockedTurn(id);
-    if (turn.epoch() != null && !turn.epoch().equals(epoch)) {
-      throw new IllegalStateException("local turn stream epoch is immutable");
-    }
-    if (cursor <= 0 || cursor - 1 != turn.cursor()) {
-      throw new IllegalArgumentException("local turn cursor must advance by exactly one");
-    }
-    int updated =
-        tx.updateJdbc(
-            """
-            update local_turn_execution
-            set stream_epoch = ?, event_cursor = ?, native_session_id = coalesce(?, native_session_id),
-                updated_at = current_timestamp
-            where id = ?
-            """,
-            epoch,
-            cursor,
-            nativeSessionId,
             id);
     PostgresqlHarnessTransaction.requireSingleUpdate(updated, "local turn", id);
   }

@@ -233,9 +233,8 @@ public final class ShellJobProcessor implements AutoCloseable {
     boolean launch = job.status() == ShellJobStatus.READY;
     if (launch && (job.cancelReason() != null || !job.deadlineAt().isAfter(tx.now()))) {
       job =
-          finish(
+          jobs.finish(
               tx,
-              claim,
               job,
               job.cancelReason() == null ? ShellJobStatus.TIMED_OUT : ShellJobStatus.CANCELLED,
               null);
@@ -275,15 +274,6 @@ public final class ShellJobProcessor implements AutoCloseable {
         fact,
         launch,
         remaining.isNegative() || remaining.isZero() ? Duration.ofMillis(1) : remaining);
-  }
-
-  private ShellJob finish(
-      HarnessStore.Transaction tx,
-      ClaimedWork claim,
-      ShellJob job,
-      ShellJobStatus status,
-      String result) {
-    return jobs.finish(tx, job, status, result);
   }
 
   public boolean cancel(UUID jobId) {
@@ -428,9 +418,8 @@ public final class ShellJobProcessor implements AutoCloseable {
                 && tx.work().lockClaimed(claim).isPresent()
                 && !job.status().terminal()) {
               if (!job.deadlineAt().plus(EXIT_GRACE).isAfter(tx.now())) {
-                finish(
+                jobs.finish(
                     tx,
-                    claim,
                     job,
                     ShellJobStatus.UNKNOWN,
                     ToolResultJsonCodec.encode(
@@ -512,7 +501,7 @@ public final class ShellJobProcessor implements AutoCloseable {
               if (job != null
                   && tx.work().lockClaimed(claim).isPresent()
                   && !job.status().terminal()) {
-                finish(tx, claim, recheck(tx, job), status, result);
+                jobs.finish(tx, recheck(tx, job), status, result);
               }
               return null;
             });

@@ -161,7 +161,10 @@ public abstract class HarnessStoreDeletionContract {
     assertTrue(store.transaction(tx -> tx.work().find(toolWork)).isEmpty());
     assertTrue(store.transaction(tx -> tx.sessions().find(baseline.sessionId())).isPresent());
     assertEquals(
-        4, store.transaction(tx -> tx.entries().loadBySession(baseline.sessionId())).size());
+        4,
+        store
+            .transaction(tx -> tx.entries().loadPageBySession(baseline.sessionId(), null, 1000))
+            .size());
   }
 
   @Test
