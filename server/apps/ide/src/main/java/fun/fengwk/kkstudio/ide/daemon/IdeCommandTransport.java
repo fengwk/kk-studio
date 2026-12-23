@@ -46,9 +46,9 @@ public class IdeCommandTransport implements IdeCurrentGeneration {
     return server.connectionIdentity(environmentId);
   }
 
-  /** 本节点当前所有 READY Daemon 连接的不可变身份快照。 */
-  public List<DaemonConnectionIdentity> readyConnectionIdentities() {
-    return server.readyConnectionIdentities();
+  /** 本节点当前 READY 且启用 IDE 的 Daemon 连接的不可变身份快照。 */
+  public List<DaemonConnectionIdentity> readyIdeIdentities() {
+    return server.readyIdeIdentities();
   }
 
   /** 供授权/路由登记在登记锁内复核身份使用，与方法 {@link #connectionIdentity} 同源。 */

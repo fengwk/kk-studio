@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.daemon.server;
 
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.CALL_ONE;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.CALL_TWO;
+import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.DAEMON_VERSION;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.ENVIRONMENT_ID;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.INSTANCE_ID;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.OTHER_ENVIRONMENT_ID;
@@ -9,6 +10,7 @@ import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.OTHER_TOKEN;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.TOKEN;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.capabilityRequest;
+import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.readyEnvelope;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.registration;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -24,6 +26,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityC
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCatalog;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
+import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeStatus;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.FakeControlChannel;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.Fixture;
@@ -31,6 +34,7 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSup
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -93,16 +97,21 @@ class EnvironmentDaemonServerRoutingTest {
   }
 
   @Test
-  void identitySnapshotIncludesOnlyReadySessions() {
-    // A connection opened but still waiting for READY must not be advertised.
+  void ideIdentitySnapshotSkipsConnectionsThatAreNotReadyOrHaveNoIde() {
     Fixture fixture = new Fixture();
-    FakeControlChannel connecting = fixture.openSession("connecting");
+    FakeControlChannel first = fixture.openSession("first");
     connectOtherReady(fixture);
+    var other = new DaemonConnectionIdentity(OTHER_ENVIRONMENT_ID, OTHER_INSTANCE_ID);
+    assertEquals(List.of(other), fixture.server.readyIdeIdentities());
 
-    assertFalse(connecting.closed());
-    assertEquals(
-        List.of(new DaemonConnectionIdentity(OTHER_ENVIRONMENT_ID, OTHER_INSTANCE_ID)),
-        fixture.server.readyConnectionIdentities());
+    // READY without the ide capability still serves other work, but has no views to review.
+    DaemonSession session = fixture.sessions.get(first);
+    session.receive(
+        readyEnvelope(ENVIRONMENT_ID, 1L, new DaemonRuntimeStatus(DAEMON_VERSION, null)));
+    assertTrue(session.applyCapabilities(first, Set.of("file", "exec")));
+
+    assertTrue(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
+    assertEquals(List.of(other), fixture.server.readyIdeIdentities());
   }
 
   @Test

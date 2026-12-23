@@ -139,9 +139,11 @@ public final class IdeLeaseCoordinator {
     List<DaemonConnectionIdentity> identities;
     try {
       identities =
-          environmentId == null
-              ? transport.readyConnectionIdentities()
-              : transport.connectionIdentity(environmentId).stream().toList();
+          transport.readyIdeIdentities().stream()
+              .filter(
+                  identity ->
+                      environmentId == null || identity.environmentId().equals(environmentId))
+              .toList();
     } catch (RuntimeException error) {
       log.warn("Unable to enumerate READY IDE environments for access recheck", error);
       return;

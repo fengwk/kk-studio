@@ -944,14 +944,14 @@ public final class EnvironmentDaemonServer
         : Optional.empty();
   }
 
-  /** Snapshot of identities for sessions that are READY at enumeration time. */
-  public List<DaemonConnectionIdentity> readyConnectionIdentities() {
+  /** Snapshot of identities whose sessions are READY and have IDE enabled at enumeration time. */
+  public List<DaemonConnectionIdentity> readyIdeIdentities() {
     List<DaemonConnectionSession> candidates;
     synchronized (inventory) {
       candidates = List.copyOf(sessions.values());
     }
     return candidates.stream()
-        .filter(DaemonConnectionSession::isReady)
+        .filter(session -> session.isReady() && session.supports("ide"))
         .map(DaemonConnectionSession::identity)
         .toList();
   }

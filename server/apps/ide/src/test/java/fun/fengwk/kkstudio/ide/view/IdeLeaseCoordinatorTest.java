@@ -116,6 +116,16 @@ class IdeLeaseCoordinatorTest {
     verify(fixture.ideDataGrants, never()).issue(DAEMON, USER, LOGIN_SESSION, VIEW, 7L, PUBLIC_KEY);
   }
 
+  @Test
+  void anEnvironmentWithoutIdeIsNotAskedForItsViews() {
+    Fixture fixture = new Fixture();
+    when(fixture.transport.readyIdeIdentities()).thenReturn(List.of());
+
+    fixture.coordinator.onEnvironmentReady(ENV);
+
+    verify(fixture.views, never()).leaseSnapshot(DAEMON);
+  }
+
   private static final class Fixture {
     private final IdeViewService views = mock(IdeViewService.class);
     private final IdeCommandTransport transport = mock(IdeCommandTransport.class);
@@ -141,6 +151,7 @@ class IdeLeaseCoordinatorTest {
 
     private Fixture() {
       when(transport.connectionIdentity(ENV)).thenReturn(Optional.of(DAEMON));
+      when(transport.readyIdeIdentities()).thenReturn(List.of(DAEMON));
       when(views.leaseSnapshot(DAEMON)).thenReturn(new Snapshot(DAEMON, 1L, List.of(view)));
       when(views.boundUser(DAEMON, VIEW, 7L)).thenReturn(USER);
       when(views.confirmProvenUser(DAEMON, view, USER)).thenReturn(view);
