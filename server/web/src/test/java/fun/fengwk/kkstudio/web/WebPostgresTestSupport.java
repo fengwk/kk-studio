@@ -339,6 +339,8 @@ public abstract class WebPostgresTestSupport {
 
   private static void resetAndMigrateDevDatabase(Connection conn) throws SQLException {
     try (Statement st = conn.createStatement()) {
+      // 未暂停的定时清扫可能与重建互相等锁；推迟本连接的死锁检测，让会重试的后台事务成为被中止的一方。
+      st.execute("set deadlock_timeout = '1min'");
       st.execute("drop schema public cascade");
       st.execute("create schema public");
     }
