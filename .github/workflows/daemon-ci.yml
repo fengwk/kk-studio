@@ -79,9 +79,12 @@ jobs:
           cache: false
       - name: Use the Azure Ubuntu mirror
         uses: ./.github/actions/ubuntu-mirror
+      # main、PR 与全量验证由 docker-publish 的 repository_tests 运行全部脚本测试，这里只覆盖独立触发的分支推送。
       - name: Set up PostgreSQL client tools
+        if: github.event_name == 'push' && github.ref_name != 'main'
         uses: ./.github/actions/postgres-client
       - name: Run repository script tests
+        if: github.event_name == 'push' && github.ref_name != 'main'
         uses: ./.github/actions/repository-script-tests
         with:
           globs: scripts/daemon/tests/*.test.mjs scripts/dev/verify/repository/tests/check-version-alignment.test.mjs scripts/dev/verify/repository/tests/daemon-ci-contract.test.mjs scripts/dev/verify/repository/tests/workflow-action-pins.test.mjs scripts/dev/verify/repository/tests/workflow-validation-gates.test.mjs scripts/dev/verify/reliability/tests/daemon-entrypoint-contracts.test.mjs scripts/dev/verify/supply-chain/tests/supply-chain.test.mjs
@@ -205,12 +208,89 @@ jobs:
             server/**/target/surefire-reports/
           if-no-files-found: warn
 
+  # 发行归档只在 main 与全量验证中构建，由 test 在各平台烟测；tag 发布只核对并原样发布同一提交的这份 artifact。
+  release_stage:
+    name: stage daemon release
+    if: github.ref_name == 'main' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.stage.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Set up Node 24.21
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24.21.0'
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: environment/go.mod
+          # 发行构建使用 -trimpath，不与 Daemon CI test 写入的 Linux x64 缓存共用编译结果，因此不读写缓存。
+          cache: false
+      - name: Stage release assets
+        id: stage
+        # 版本取自根 POM，tag 与仓库各处版本是否一致由 check-version-alignment 判定；
+        # 各平台使用独立的临时目录和输出目录，因此可以并发构建和校验。
+        env:
+          GO_BIN: go
+          RELEASE_PLATFORMS: linux-amd64 linux-arm64 macos-amd64 macos-arm64 windows-amd64
+        run: |
+          set -euo pipefail
+          version="$(node -e "const m = /<artifactId>kk-studio-parent<\/artifactId>\s*<version>([^<]+)<\/version>/.exec(require('node:fs').readFileSync('server/pom.xml', 'utf8')); if (!m) throw new Error('root POM version not found'); process.stdout.write(m[1])")"
+          tag="v${version}"
+          RELEASE_TAG="${tag}" node scripts/dev/verify/repository/check-version-alignment.mjs
+          pids=()
+          for platform in ${RELEASE_PLATFORMS}; do
+            (
+              scripts/daemon/prepare-release.sh "${tag}" "${platform%-*}" "${platform#*-}" &&
+                cd "environment/release/${platform}" &&
+                sha256sum --check "kk-cli-${tag}-${platform}.tar.gz.sha256"
+            ) &
+            pids+=("$!")
+          done
+          failed=0
+          for pid in "${pids[@]}"; do
+            wait "${pid}" || failed=1
+          done
+          if [ "${failed}" -ne 0 ]; then
+            exit 1
+          fi
+          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
+      - name: Upload staged release archives
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          # daemon-release 按 tag 提交的 SHA 从本 run 下载；保留 30 天，覆盖合入 main 后再打 tag 的间隔。
+          name: daemon-release-${{ github.sha }}
+          path: environment/release
+          retention-days: 30
+          if-no-files-found: error
+
+  # 每个平台只占用一台 runner：先测源码，再烟测同一提交的发行归档；前者失败时后者仍执行。
   test:
+    needs: release_stage
+    if: ${{ !cancelled() && (needs.release_stage.result == 'success' || needs.release_stage.result == 'skipped') }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15, macos-15-intel, windows-latest]
+        include:
+          - os: ubuntu-latest
+            platform: linux-amd64
+          - os: ubuntu-24.04-arm
+            platform: linux-arm64
+          - os: macos-15
+            platform: macos-arm64
+          - os: macos-15-intel
+            platform: macos-amd64
+          - os: windows-latest
+            platform: windows-amd64
     runs-on: ${{ matrix.os }}
+    env:
+      # code-server 的 MSAL native broker (microsoft-authentication/dist/msal-node-runtime.node)
+      # 链接 libmsalruntime.so，后者需要 WebKitGTK/libsecret 等宿主库；headless runner 默认缺少这些库。
+      # 这些只是烟测宿主的依赖，不是 Daemon 启动的通用要求，因此只在 linux-amd64 安装，
+      # 且不因此缩小 .node 加载断言。
+      NATIVE_BROKER_PACKAGES: libwebkit2gtk-4.1-0 libsecret-1-0
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -279,9 +359,52 @@ jobs:
         env:
           CGO_ENABLED: '1'
         run: go test -count=1 -race ./...
+      - name: Download staged archives
+        if: ${{ !cancelled() && needs.release_stage.result == 'success' }}
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: daemon-release-${{ github.sha }}
+          path: environment/release
+      - name: Update the Ubuntu package index
+        if: ${{ !cancelled() && needs.release_stage.result == 'success' && matrix.platform == 'linux-amd64' }}
+        run: sudo apt-get update
+      - name: Restore native broker host library packages
+        id: broker-debs
+        if: ${{ !cancelled() && needs.release_stage.result == 'success' && matrix.platform == 'linux-amd64' }}
+        uses: ./.github/actions/apt-package-cache
+        with:
+          name: native-broker-debs
+          packages: ${{ env.NATIVE_BROKER_PACKAGES }}
+      - name: Install Linux native broker host libraries
+        if: ${{ !cancelled() && needs.release_stage.result == 'success' && matrix.platform == 'linux-amd64' }}
+        env:
+          DEBS: ${{ steps.broker-debs.outputs.archives }}
+        run: |
+          set -euo pipefail
+          read -ra packages <<<"$NATIVE_BROKER_PACKAGES"
+          sudo apt-get install --yes --no-install-recommends -o Dir::Cache::Archives="$DEBS" "${packages[@]}"
+      - name: Smoke-test this host archive
+        if: ${{ !cancelled() && needs.release_stage.result == 'success' }}
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          RELEASE_TAG: ${{ needs.release_stage.outputs.tag }}
+        run: |
+          set -euo pipefail
+          archive="environment/release/${PLATFORM}/kk-cli-${RELEASE_TAG}-${PLATFORM}.tar.gz"
+          test -f "${archive}"
+          case "${PLATFORM}" in
+            windows-*)
+              powershell -NoProfile -NonInteractive -File scripts/daemon/smoke-archive.ps1 "${archive}"
+              ;;
+            *)
+              scripts/daemon/smoke-archive.sh "${archive}"
+              ;;
+          esac
 
   native-coverage:
     needs: test
+    if: ${{ !cancelled() && needs.test.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

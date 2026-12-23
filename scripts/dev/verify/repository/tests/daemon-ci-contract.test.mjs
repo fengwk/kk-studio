@@ -136,7 +136,7 @@ test('reusable Daemon CI exercises Java and Go Mux IDE interoperability', () => 
 })
 
 test('main CI stages release archives; release dispatch only verifies and cannot publish', () => {
-  const stage = docker.split('\n  daemon_release_stage:\n')[1]?.split(/\n {2}[\w-]+:\n/)[0]
+  const stage = daemonCi.split('\n  release_stage:\n')[1]?.split(/\n {2}[\w-]+:\n/)[0]
   assert.match(stage, /GO_BIN: go/)
   assert.match(stage, /scripts\/daemon\/prepare-release\.sh "\$\{tag\}"/)
   assert.match(release, /workflow_dispatch:/)

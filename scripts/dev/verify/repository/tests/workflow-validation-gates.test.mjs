@@ -13,6 +13,7 @@ const daemonCi = readFileSync(`${root}/.github/workflows/daemon-ci.yml`, 'utf8')
 const release = readFileSync(`${root}/.github/workflows/daemon-release.yml`, 'utf8')
 const docker = readFileSync(`${root}/.github/workflows/docker-publish.yml`, 'utf8')
 const dockerJob = (id) => docker.split(`\n  ${id}:\n`)[1]?.split(/\n  [\w-]+:\n/)[0]
+const daemonJob = (id) => daemonCi.split(`\n  ${id}:\n`)[1]?.split(/\n  [\w-]+:\n/)[0]
 
 test('Java jobs fall back to the newest Maven repository cache when any pom.xml changes', () => {
   // setup-java's own cache only hits the exact hash of every pom.xml, so each version bump started all Java jobs
@@ -317,7 +318,7 @@ test('apt package files come from a cache keyed by the exact files apt resolves'
   assert.match(shard, /Set up PostgreSQL client tools[\s\S]*- name: Restore storage media packages\n {8}id: media-debs\n(?: {8}#[^\n]*\n)? {8}uses: \.\/\.github\/actions\/apt-package-cache\n {8}with:\n {10}name: storage-media-debs\n {10}packages: \$\{\{ env\.STORAGE_MEDIA_PACKAGES \}\}\n {6}- name: Start installing storage media tools\n/)
   assert.match(shard, /DEBS: \$\{\{ steps\.media-debs\.outputs\.archives \}\}[\s\S]*sudo apt-get install --yes --no-install-recommends -o Dir::Cache::Archives="\$DEBS" "\$\{packages\[@\]\}"/)
   // The Linux archive smoke installs its native broker host libraries the same way, after a fresh index.
-  const smoke = dockerJob('daemon_release_smoke')
+  const smoke = daemonJob('test')
   assert.match(smoke, /- name: Update the Ubuntu package index\n[^\n]*\n        run: sudo apt-get update\n      - name: Restore native broker host library packages\n        id: broker-debs\n[^\n]*\n        uses: \.\/\.github\/actions\/apt-package-cache\n        with:\n          name: native-broker-debs\n          packages: \$\{\{ env\.NATIVE_BROKER_PACKAGES \}\}\n/)
   assert.match(smoke, /DEBS: \$\{\{ steps\.broker-debs\.outputs\.archives \}\}[\s\S]*sudo apt-get install --yes --no-install-recommends -o Dir::Cache::Archives="\$DEBS" "\$\{packages\[@\]\}"/)
 
@@ -392,7 +393,7 @@ test('jobs that use apt switch the regional EC2 Ubuntu archive to the Azure arch
   }
   assert.deepEqual(checked, [
     'docker-publish repository_tests', 'docker-publish java_shard', 'docker-publish validate', 'docker-publish validate_frontend', 'docker-publish frontend_browser',
-    'docker-publish daemon_release_smoke', 'daemon-ci quality', 'daemon-ci mux-interop', 'daemon-ci test',
+    'daemon-ci quality', 'daemon-ci mux-interop', 'daemon-ci test',
   ])
 })
 
@@ -424,14 +425,17 @@ test('the frontend quality gate and both Playwright shards run independently wit
 test('main CI stages and smokes the Daemon release; the tag release verifies and publishes that artifact', () => {
   // Staging moved out of the tag workflow: the tag run used to rebuild all five archives (about 5 minutes)
   // and smoke them again after main had already validated the same commit.
-  const stage = dockerJob('daemon_release_stage')
-  const smoke = dockerJob('daemon_release_smoke')
-  assert.match(stage, /^    name: stage daemon release\n    needs: preflight\n    if: github\.ref_name == 'main' \|\| \(github\.event_name == 'workflow_dispatch' && inputs\.validate_only\)\n/)
+  const stage = daemonJob('release_stage')
+  const smoke = daemonJob('test')
+  assert.match(stage, /^    name: stage daemon release\n    if: github\.ref_name == 'main' \|\| github\.event_name == 'workflow_dispatch'\n/)
   assert.match(stage, /RELEASE_TAG="\$\{tag\}" node scripts\/dev\/verify\/repository\/check-version-alignment\.mjs/)
   assert.match(stage, /prepare-release\.sh [^\n]* &&\n\s+cd [^\n]* &&\n\s+sha256sum --check/)
   assert.match(stage, /wait "\$\{pid\}" \|\| failed=1\n\s+done\n\s+if \[ "\$\{failed\}" -ne 0 \]; then\n\s+exit 1\n\s+fi\n\s+echo "tag=\$\{tag\}" >> "\$\{GITHUB_OUTPUT\}"/)
   assert.match(stage, /name: daemon-release-\$\{\{ github\.sha \}\}\n\s+path: environment\/release\n/)
-  assert.match(smoke, /^    name: smoke daemon archive \(\$\{\{ matrix\.platform \}\}\)\n    needs: daemon_release_stage\n/)
+  // One runner per platform tests the sources and then smokes the archive, even when the tests failed.
+  assert.match(smoke, /^    needs: release_stage\n    if: \$\{\{ !cancelled\(\) && \(needs\.release_stage\.result == 'success' \|\| needs\.release_stage\.result == 'skipped'\) \}\}\n/)
+  assert.match(smoke, /- name: Smoke-test this host archive\n        if: \$\{\{ !cancelled\(\) && needs\.release_stage\.result == 'success' \}\}\n/)
+  assert.doesNotMatch(docker, /smoke-archive|prepare-release/)
   assert.match(smoke, /name: daemon-release-\$\{\{ github\.sha \}\}\n\s+path: environment\/release\n/)
   // Staging, smoke and the release cover the same platforms.
   const platforms = (text) => text.match(/RELEASE_PLATFORMS: ([^\n]+)\n/)?.[1].split(' ').sort()

@@ -131,12 +131,12 @@ test('daemon CI owns the release script suite and is reusable', () => {
 })
 
 test('main CI stages the release with the configured Go and smokes every host including Windows', () => {
-  const docker = workflow('docker-publish.yml')
-  const stage = jobBlock(docker, 'daemon_release_stage')
+  const ci = workflow('daemon-ci.yml')
+  const stage = jobBlock(ci, 'release_stage')
   assert.ok(stage.includes('actions/setup-go'))
   assert.ok(stage.includes('GO_BIN: go'))
   assert.ok(stage.includes('scripts/daemon/prepare-release.sh'))
-  const smoke = jobBlock(docker, 'daemon_release_smoke')
+  const smoke = jobBlock(ci, 'test')
   assert.ok(smoke.includes('windows-latest'))
   assert.ok(smoke.includes('smoke-archive.ps1'))
   // The tag workflow publishes those verified archives; it neither rebuilds nor re-smokes them.

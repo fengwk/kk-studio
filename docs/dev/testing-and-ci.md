@@ -130,13 +130,13 @@ KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
 
 | 触发源 | 执行范围 | 产物 |
 | --- | --- | --- |
-| **`main` push** | preflight + 仓库脚本测试 + 10 个 Java 测试分片（[`plan-java-shards.mjs`](../../scripts/dev/ci/plan-java-shards.mjs)）+ 发行包门禁（`runtime/cache/ide-static` 缓存 + `package-distribution.sh --all-modules` + 合并覆盖率 + Fat JAR 启动烟测）+ Client Web + 2 Playwright 分片 + Daemon CI + 5 平台归档构建/烟测 + Docker 发布 | `:main` 与 commit SHA 镜像、应用归档（保留 1 天）与 Daemon 发布归档（保留 30 天） |
+| **`main` push** | preflight + 仓库脚本测试 + 10 个 Java 测试分片（[`plan-java-shards.mjs`](../../scripts/dev/ci/plan-java-shards.mjs)）+ 发行包门禁（`runtime/cache/ide-static` 缓存 + `package-distribution.sh --all-modules` + 合并覆盖率 + Fat JAR 启动烟测）+ Client Web + 2 Playwright 分片 + Daemon CI（含 5 平台归档构建与烟测）+ Docker 发布 | `:main` 与 commit SHA 镜像、应用归档（保留 1 天）与 Daemon 发布归档（保留 30 天） |
 | **PR → `main` / `dev`** | preflight + Java 分片 + 发行包门禁（不推送镜像或发布物） | 验证通过状态 |
 | **`dev` push** | 基础 preflight + 源码构建 `:dev`；手动触发全量：`gh workflow run docker-publish.yml --ref dev -f validate_only=true` | `:dev` 镜像 |
 
-`main` 首批并行启动基础检查、Java 分片、发行包验证、前端覆盖率和 Daemon CI。基础检查通过后，仓库脚本测试、前端静态检查与构建、浏览器测试和 Daemon 归档构建可同时执行。Java 分片按 CI 实测类耗时分配，全部成功后才合并覆盖率。
+`main` 首批并行启动基础检查、Java 分片、发行包验证、前端覆盖率和 Daemon CI。基础检查通过后，仓库脚本测试、前端静态检查与构建和浏览器测试可同时执行。Daemon CI 先构建发行归档，每个平台再用同一台 runner 依次完成源码测试和归档烟测。Java 分片按 CI 实测类耗时分配，全部成功后才合并覆盖率。
 
-[Daemon CI](../../.github/workflows/daemon-ci.yml) 还会在非 `main` 分支推送或 PR 命中指定路径时独立触发。`quality` 任务检查各 Action 是否固定到完整提交 SHA，并运行工作流验证测试。
+[Daemon CI](../../.github/workflows/daemon-ci.yml) 还会在非 `main` 分支推送或 PR 命中指定路径时独立触发。独立触发时不构建发行归档。`quality` 任务检查各 Action 是否固定到完整提交 SHA，并运行工作流验证测试。
 
 所有本地验证报告统一写入被 gitignore 的 `reports/`（含 `reports/e2e/`、`reports/reliability/`、`reports/performance/`、`reports/supply-chain/` 与离线文档 `reports/docs/`）。
 
