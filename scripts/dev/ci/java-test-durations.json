@@ -433,7 +433,6 @@
   "fun.fengwk.kkstudio.harness.tool.ToolContractTest": 0.625,
   "fun.fengwk.kkstudio.harness.tool.ToolDescriptorNameTest": 0.032,
   "fun.fengwk.kkstudio.harness.tool.ToolErrorGuidanceTest": 0.048,
-  "fun.fengwk.kkstudio.harness.tool.ToolExecutionNormalizationTest": 0.637,
   "fun.fengwk.kkstudio.harness.tool.ToolResultTest": 0.579,
   "fun.fengwk.kkstudio.harness.tool.codec.AgentToolDefinitionJsonCodecTest": 0.289,
   "fun.fengwk.kkstudio.harness.tool.codec.ToolDescriptorJsonCodecTest": 0.353,

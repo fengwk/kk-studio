@@ -1,18 +1,19 @@
 import { createServer } from 'node:http'
 
 import { assert, cid, sleep } from '../lib/http.mjs'
-import { deleteAgentFixture } from '../lib/fixtures.mjs'
 import {
   getThreadSnapshot,
-  listEnvironments,
   createChatSpaceSession,
-  deleteChatSpaceSession,
   submitTurn,
   waitForModelTextDeltaAfterEventSubscribed,
   waitForQuiescentThread,
 } from '../lib/harness.mjs'
-import { baseModelConfig, encodePathTail } from '../lib/fixtures.mjs'
-import { allowHostMockLoopback } from '../lib/host-mock-settings.mjs'
+import {
+  cleanupMockCatalog,
+  provisionMockCatalog,
+  requireReadyEnvironment,
+  sseFrame,
+} from '../lib/mock-catalog.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
 
 export const cases = []
@@ -42,9 +43,7 @@ registerCase({
       secondTurnText: SECOND_TURN_TEXT,
     })
 
-    let provider = null
-    let model = null
-    let agent = null
+    const catalog = {}
     let space = null
     let sessionId = null
     let threadId = null
@@ -53,72 +52,18 @@ registerCase({
     let firstFinalSnapshot = null
     let secondFinalSnapshot = null
     let primaryError = null
-    let restoreHostMockLoopback = null
     let activeFailurePromise = null
     let rejectActiveFailure
     const activeFailureGuard = new Promise((_, reject) => { rejectActiveFailure = reject })
     activeFailureGuard.catch(() => {})
     const activeFailureAbort = new AbortController()
-    const cleanupErrors = []
 
     try {
-      const environment = (await listEnvironments(ctx)).find(
-        (item) => item.ready && item.status === 'READY',
-      )
-      assert(environment, 'ChatSpace Session creation requires a READY Environment for cwd validation')
-      assert(
-        typeof environment.homeDirectory === 'string' && environment.homeDirectory.startsWith('/'),
-        'READY Environment must expose an absolute homeDirectory for cwd validation',
-      )
-      restoreHostMockLoopback = await allowHostMockLoopback(ctx)
-      await mock.start()
-
-      const providerResponse = await ctx.call('POST', '/api/platform/providers', {
-        name: `e2e-provider-attempt-${suffix}`,
-        description: 'Local OpenAI-compatible SSE mock for model attempt visibility.',
-        providerType: 'openai',
-        baseUrl: mock.baseUrl('/v1'),
-        credential: { operation: 'SET', value: `e2e-attempt-${suffix}` },
-        modelCallTimeoutMillis: '30000',
-        modelCallIdleTimeoutMillis: '10000',
-      })
-      provider = providerResponse.json
-      assert(provider?.name && provider?.version, JSON.stringify(providerResponse.json))
-
-      const modelResponse = await ctx.call('POST', '/api/platform/models', {
-        type: 'MODEL',
-        providerName: provider.name,
-        name: `e2e-model-attempt-${suffix}`,
-        modelId: `wire-attempt-${suffix}`,
-        description: 'Local model attempt visibility E2E model.',
-        config: baseModelConfig({
-          limit: { context: 4096, output: 128 },
-          abilities: {
-            tools: true,
-            reasoning: false,
-            inputModalities: ['TEXT'],
-          },
-          variants: [{ id: 'default', promptCacheRetention: 'NONE' }],
-        }),
-      })
-      model = modelResponse.json
-      assert(model?.providerName === provider.name && model?.id && model?.name, JSON.stringify(modelResponse.json))
-
-      const agentResponse = await ctx.call('POST', '/api/platform/agents', {
-        name: `e2e-agent-attempt-${suffix}`,
-        description: 'Local model attempt visibility E2E agent.',
+      const environment = await requireReadyEnvironment(ctx)
+      await provisionMockCatalog(ctx, catalog, mock, {
+        name: `attempt-${suffix}`,
         systemPrompt: 'Reply with the exact mock response. Do not call tools.',
-        driver: 'builtin',
-        defaultModelId: model.id,
-        variant: 'default',
-        tools: [],
-        skills: [],
-        subagentIds: [],
-        launchArgs: [],
       })
-      agent = agentResponse.json
-      assert(agent?.name && agent.driver === 'builtin' && agent.defaultModelId === model.id, JSON.stringify(agentResponse.json))
-
       space = { id: await ctx.createSpace(`e2e-attempt-visibility-${suffix}`) }
       // Start with an empty Session so no model turn runs before the failure/retry sequence is observed.
       const created = await createChatSpaceSession(ctx, space.id, {
@@ -126,7 +71,7 @@ registerCase({
         title: `e2e-attempt-visibility-${suffix}`,
         environmentId: environment.id,
         cwd: environment.homeDirectory,
-        agentId: agent.id,
+        agentId: catalog.agent.id,
       })
       sessionId = created.sessionId
       threadId = String(created.threadId)
@@ -150,7 +95,7 @@ registerCase({
           const receipt = await submitTurn(ctx, threadId, {
             idempotencyKey: cid(),
             expectedHeadEntryId: idleThread.headEntryId,
-            agentId: agent.id,
+            agentId: catalog.agent.id,
             contents: [{ type: 'TEXT', text: initialMarker }],
           })
           activeTurnId = receipt.turnId
@@ -204,7 +149,7 @@ registerCase({
       const secondStart = await submitTurn(ctx, threadId, {
         idempotencyKey: cid(),
         expectedHeadEntryId: firstFinalSnapshot.thread.headEntryId,
-        agentId: agent.id,
+        agentId: catalog.agent.id,
         contents: [{ type: 'TEXT', text: secondMarker }],
       })
       assert(
@@ -308,84 +253,27 @@ registerCase({
           // ignore aborted background poll
         }
       }
-      await cleanup('stop active thread', cleanupErrors, async () => {
-        if (!threadId) return
-        const snapshot = await getThreadSnapshot(ctx, threadId)
-        if (
-          snapshot.thread.status !== 'IDLE'
-          || snapshot.queuedCommands.length > 0
-          || snapshot.activeAssistantOutput !== null
-        ) {
-          assert(activeTurnId, 'active turn ID required to stop the thread')
-          const { status, json } = await ctx.call(
-            'POST',
-            `/api/harness/threads/${encodeURIComponent(threadId)}/stop`,
-            {
-              turnId: activeTurnId,
-              stopRequestId: cid(),
-              expectedVersion: snapshot.thread.version,
-            },
-          )
-          assert(status === 202, `stop status ${status}: ${JSON.stringify(json)}`)
-          await waitForQuiescentThread(ctx, threadId, { timeoutMs: 60_000, intervalMs: 100 })
-        }
+      const cleanupError = await cleanupMockCatalog(ctx, catalog, {
+        spaceId: space?.id,
+        sessionId,
+        threadId,
+        turnId: activeTurnId,
       })
-      await cleanup('mock server', cleanupErrors, () => mock.close())
-      await cleanup('ChatSpace Session', cleanupErrors, async () => {
-        if (space?.id && sessionId) {
-          await deleteChatSpaceSession(ctx, space.id, sessionId)
-        }
-      })
-      await cleanup('agent', cleanupErrors, async () => {
-        if (agent?.name) {
-          await deleteAgentFixture(ctx, agent.name)
-        }
-      })
-      await cleanup('model', cleanupErrors, async () => {
-        if (model?.name) {
-          await ctx.call(
-            'DELETE',
-            `/api/platform/models/${encodePathTail(model.name)}?expectedVersion=${encodeURIComponent(model.version)}`,
-          )
-        }
-      })
-      await cleanup('provider', cleanupErrors, async () => {
-        if (provider?.name) {
-          await ctx.call(
-            'DELETE',
-            `/api/platform/providers/${encodeURIComponent(provider.name)}?expectedVersion=${encodeURIComponent(provider.version)}`,
-          )
-        }
-      })
-      await cleanup('restore host-mock outbound allowlist', cleanupErrors, async () => {
-        if (restoreHostMockLoopback) await restoreHostMockLoopback()
-      })
-      await cleanup('write mock artifact', cleanupErrors, () => {
-        ctx.writeArtifact(
-          'provider-requests.json',
-          JSON.stringify(
-            {
-              partialText: PARTIAL_TEXT,
-              recoveredText: RECOVERED_TEXT,
-              secondTurnText: SECOND_TURN_TEXT,
-              requests: mock.requests,
-            },
-            null,
-            2,
-          ),
-        )
-      })
-      if (cleanupErrors.length > 0) {
-        const cleanupMessage = `E2E cleanup failed: ${cleanupErrors.join(' | ')}`
-        try {
-          ctx.writeArtifact('cleanup-errors.txt', `${cleanupMessage}\n`)
-        } catch {
-          // 保留原始 cleanup 错误，不能让 artifact 写入遮蔽它。
-        }
-        if (primaryError == null) primaryError = new Error(cleanupMessage)
-      }
+      primaryError ??= cleanupError
+      ctx.writeArtifact(
+        'provider-requests.json',
+        JSON.stringify(
+          {
+            partialText: PARTIAL_TEXT,
+            recoveredText: RECOVERED_TEXT,
+            secondTurnText: SECOND_TURN_TEXT,
+            requests: mock.requests,
+          },
+          null,
+          2,
+        ),
+      )
     }
-
     if (primaryError != null) throw primaryError
   },
 })
@@ -627,18 +515,6 @@ function payloadInstantMillis(value, field = 'payload instant') {
     `${field} must be a millisecond-precision ISO instant: ${JSON.stringify(value)}`,
   )
   return Date.parse(value)
-}
-
-async function cleanup(label, errors, action) {
-  try {
-    await action()
-  } catch (error) {
-    errors.push(`${label}: ${error?.message || String(error)}`)
-  }
-}
-
-function sseFrame(payload) {
-  return `data: ${JSON.stringify(payload)}\n\n`
 }
 
 class OpenAiAttemptMock {

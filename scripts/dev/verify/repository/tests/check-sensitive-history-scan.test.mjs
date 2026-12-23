@@ -106,17 +106,6 @@ test('test intent: broad generic hits are listed for review, never auto-cleared'
   })
 })
 
-test('test intent: a clean current tree is never presented as a clean history', () => {
-  withTempDir((directory) => {
-    initRepository(directory)
-    writeAndCommit(directory, { 'a.txt': 'x\n' }, 'a')
-    const markdown = history.renderMarkdown(scan(directory))
-    assert.ok(!markdown.includes('无需轮换'))
-    assert.ok(!markdown.includes('必须轮换'))
-    assert.ok(markdown.includes('待人工确认'))
-  })
-})
-
 // A cat-file record is "<oid> <type> <size>\n<body>\n"; each anomaly must be recorded.
 const readEntry = (bytes, issues) => history.readBatchEntry(new history.ByteReader(Buffer.from(bytes, 'latin1')), issues, history.DEFAULT_MAX_BLOB_BYTES)
 

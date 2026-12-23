@@ -68,19 +68,11 @@ const MAX_GROUP_LOCATIONS = 25
 const MAX_BINARY_OBJECTS = 50
 
 /** A git subprocess exited non-zero while the caller required success. */
-export class CalledProcessError extends Error {
+class CalledProcessError extends Error {
   constructor(args, status) {
     super(`git ${args[0]} exited with ${status}`)
     this.name = 'CalledProcessError'
     this.returncode = status
-  }
-}
-
-/** A caller supplied an invalid limit. */
-export class ValueError extends Error {
-  constructor(message) {
-    super(message)
-    this.name = 'ValueError'
   }
 }
 
@@ -186,10 +178,10 @@ function categoryConfidence(rule) {
 // Value-level grading states. Only a published example can be proven to be a
 // non-credential; everything else stays "pending-review" until a human decides,
 // and a personal path never implies key leakage.
-export const STATUS_PUBLIC_EXAMPLE = 'known-public-example'
+const STATUS_PUBLIC_EXAMPLE = 'known-public-example'
 export const STATUS_PENDING = 'pending-review'
 export const STATUS_PERSONAL_DATA = 'personal-data-exposure'
-export const STATUS_ENVIRONMENT = 'environment-identifier'
+const STATUS_ENVIRONMENT = 'environment-identifier'
 
 // Values published in vendor documentation; assembled so this file stays clean.
 const KNOWN_PUBLIC_EXAMPLES = new Set(['AKIA' + 'IOSFODNN7EXAMPLE'])
@@ -271,12 +263,12 @@ export class ScanIssues {
 }
 
 /** True when a rule is graded high confidence (still not a verdict). */
-export function isHigh(rule) {
+function isHigh(rule) {
   return categoryConfidence(rule)[1] === 'high'
 }
 
 /** True for hosts that are usually fixtures; used as a hint, not a filter. */
-export function isReservedHost(host) {
+function isReservedHost(host) {
   const colon = host.lastIndexOf(':')
   const bare = (colon >= 0 ? host.slice(0, colon) : host).replace(/^[[\]]+|[[\]]+$/g, '').toLowerCase()
   if (RESERVED_HOST_NAMES.has(bare)) {
@@ -299,7 +291,7 @@ function isAllowlisted(ruleName, match) {
 }
 
 /** Grade one matched value without ever exposing it: `[status, hint]`. */
-export function classifyValue(rule, value, hint = '') {
+function classifyValue(rule, value, hint = '') {
   if (rule === 'personal-path') {
     return [STATUS_PERSONAL_DATA, '']
   }
@@ -411,7 +403,7 @@ export class ValueGroups {
 }
 
 /** A redacted location for one sensitive-data match; carries no value. */
-export class HistoryFinding {
+class HistoryFinding {
   constructor(rule, object, commit, filePath, line) {
     this.rule = rule
     this.object = object
@@ -486,7 +478,7 @@ function isShallow(root) {
 }
 
 /** Resolve a ref/object to a commit id, or null for non-commit refs. */
-export function peelCommit(root, revision) {
+function peelCommit(root, revision) {
   const completed = git(root, ['rev-parse', '--verify', '--quiet', revision + '^{commit}'], { check: false })
   if (completed.returncode !== 0) {
     return null
@@ -527,7 +519,7 @@ function lineNumberAt(starts, offset) {
  * matched, so `ariaKey`/`labelKey` style matches can be triaged instead of
  * being filtered away automatically.
  */
-export function identifierBefore(content, index, limit = 32) {
+function identifierBefore(content, index, limit = 32) {
   let start = index
   while (start > 0 && /[\p{L}\p{N}_-]/u.test(content[start - 1])) {
     start -= 1
@@ -586,7 +578,7 @@ export function findingsInText(content, filePath, commit = '', object = '', grou
 }
 
 /** Reduce a binary blob to printable ASCII/UTF-16 runs for candidate checks. */
-export function extractStrings(content, limit) {
+function extractStrings(content, limit) {
   const raw = content.toString('latin1')
   const chunks = [...raw.matchAll(ASCII_RUN)].map((match) => match[0])
   chunks.push(...[...raw.matchAll(UTF16_RUN)].map((match) => Buffer.from(match[0], 'latin1').toString('utf16le')))
@@ -632,7 +624,7 @@ function sortedPairs(locations, oid) {
  * that points at a blob or a tree would make `git log` fail, and those
  * targets are enumerated separately by `refTargetBlobs`.
  */
-export function blobLocations(root, revisions) {
+function blobLocations(root, revisions) {
   const locations = new Map()
   if (revisions.length === 0) {
     return locations
@@ -1016,7 +1008,7 @@ function revList(root, ref) {
 }
 
 /** Scan all reachable content, messages, tag objects, paths and ref names. */
-export function scanHistory(root, refs, maxBlobBytes, stringLimit = DEFAULT_STRING_LIMIT) {
+function scanHistory(root, refs, maxBlobBytes, stringLimit = DEFAULT_STRING_LIMIT) {
   const issues = new ScanIssues()
   const commitRefs = refs.filter((ref) => peelCommit(root, ref.name)).map((ref) => ref.name)
   const locations = blobLocations(root, commitRefs)
@@ -1186,201 +1178,6 @@ function section(findings, groups) {
   }
 }
 
-/** Redacted markdown table over report dicts (rule/object/commit/path/line). */
-function table(findings) {
-  const rows = findings.map(
-    (finding) =>
-      `| ${finding.rule} | ${finding.category} | ${finding.object || '-'} | ${
-        finding.commit ? finding.commit.slice(0, 12) : '-'
-      } | ${finding.path} | ${finding.line} |`,
-  )
-  if (rows.length === 0) {
-    return '_no findings_'
-  }
-  return [
-    '| rule | category | object | commit | path | line |',
-    '| --- | --- | --- | --- | --- | --- |',
-    ...rows,
-  ].join('\n')
-}
-
-/** Compact (rule, status) aggregation used for the remote PR section. */
-function statusRollup(groups) {
-  const buckets = new Map()
-  for (const group of groups) {
-    const key = `${group.rule}\0${group.status}`
-    const entry = buckets.get(key) ?? { rule: group.rule, status: group.status, groups: 0, occurrences: 0 }
-    entry.groups += 1
-    entry.occurrences += group.count
-    buckets.set(key, entry)
-  }
-  return [...buckets.values()].sort((a, b) => compare(a.rule, b.rule) || compare(a.status, b.status))
-}
-
-function groupTable(groups) {
-  const rows = groups.map((group) => {
-    const location = group.locations.length > 0 ? group.locations[0] : { path: '-', line: '-' }
-    return `| ${group.rule} | ${group.status} | ${group.value_sha256_12} | ${group.count} | ${
-      group.hint || '-'
-    } | ${location.path}:${location.line} |`
-  })
-  if (rows.length === 0) {
-    return '_no value groups_'
-  }
-  return [
-    '| rule | status | value-sha256(12) | count | hint | first location |',
-    '| --- | --- | --- | --- | --- | --- |',
-    ...rows,
-  ].join('\n')
-}
-
-/** Number of distinct value groups in a (confidence, status) bucket. */
-function countGroups(sectionData, confidence, status) {
-  return sectionData.value_groups.filter(
-    (group) => group.confidence === confidence && group.status === status,
-  ).length
-}
-
-export function renderMarkdown(report) {
-  const { coverage, limits, history, worktree, degraded } = report
-  const remoteCheck = coverage.remote
-  const pending = history.value_groups.filter((group) => group.status === STATUS_PENDING)
-  const lines = [
-    '# 仓库敏感信息扫描（当前树 + 全历史）',
-    '',
-    '本报告由 `scripts/dev/verify/repository/check-sensitive-history.mjs` 生成，只记录',
-    '`rule/category/object/commit/path/line`、值哈希与统计；匹配到的值绝不写入报告，',
-    '文件名或引用名自身含匹配值时改存脱敏 Locator。报告写在私有 workspace，不进公开代码。',
-    '',
-    '## 结论（自动分级，非裁决）',
-    '',
-    '- 所有自动命中都是**待人工确认的候选**，不是结论。',
-    '- 仅当人工确认存在**真实凭据**时，才建议轮换该凭据，并在授权后清理历史；本工具不轮换、',
-    '  不改写、不推送。',
-    '- 个人绝对路径与内部环境标识属于信息暴露，**不能据此推断密钥泄漏**。',
-    `- 历史高置信度候选待核查值组：${countGroups(history, 'high', STATUS_PENDING)} 组；`,
-    `  已证明为公开示例：${countGroups(history, 'high', STATUS_PUBLIC_EXAMPLE)} 组。`,
-    `- 历史中置信度（通用/凭据 URL）待核查值组：${pending.length} 组，累计 ` +
-      `${pending.reduce((sum, group) => sum + group.count, 0)} 处（按唯一 blob/消息去重）；未证明为夹具的一律列在“值分级”中。`,
-    `- 扫描完整性：scan_incomplete=${titleBool(degraded.incomplete)}` +
-      `（未读全项 ${degraded.items.length}，省略 ${degraded.omitted}）；` +
-      'incomplete=true 时不得视为“已覆盖全部内容”。',
-    '',
-    '## 覆盖范围（coverage）',
-    '',
-    `- shallow 仓库：${titleBool(coverage.shallow)}`,
-    `- refs 总数：${coverage.refs_total}` +
-      `（heads=${coverage.refs_heads}, remotes=${coverage.refs_remotes},` +
-      ` tags=${coverage.refs_tags}, other=${coverage.refs_other}）`,
-    `- 本地 origin 跟踪 refs：${remoteCheck.tracking_refs}` +
-      `；远端覆盖核对：${remoteCheck.status}` +
-      `（heads=${remoteCheck.heads}, tags=${remoteCheck.tags},` +
-      ` 本地缺失=${remoteCheck.absent_locally}, OID 不一致=${remoteCheck.oid_mismatch}）`,
-    `- HEAD commit：\`${coverage.head_commit}\``,
-    `- 可达 commit 数：${coverage.commits}`,
-    `- 唯一可达 blob 数：${coverage.unique_blobs}` +
-      `（文本 ${coverage.blobs_scanned}，二进制 ${coverage.blobs_binary}` +
-      `（${coverage.binary_bytes} bytes，已做 strings 候选扫描 ${coverage.binary_strings_scanned}），` +
-      `超大 ${coverage.blobs_too_large}，LFS 指针 ${coverage.blobs_lfs}）`,
-    `- 扫描 commit message 数：${coverage.commit_messages}；annotated tag message 数：${coverage.tag_messages}`,
-    `- 非 commit 目标的 ref 数：${coverage.non_commit_refs}（tag 指向 blob/tree 时按可达对象扫描）`,
-    `- 扫描路径数：${coverage.paths}；扫描 ref 名数：${coverage.refnames}`,
-    `- 扫描耗时：${coverage.duration_seconds.toFixed(2)}s`,
-  ]
-  const remote = report.remote_pr_refs
-  if (remote) {
-    lines.push(
-      `- 公开 PR refs：status=${remote.status}，refs=${remote.refs ?? 0}，` +
-        `命中=${remote.findings ?? '-'}`,
-    )
-  }
-  lines.push(
-    '',
-    '## 扫描完整性（degraded）',
-    '',
-    '以下每一项都表示“这块内容没有被完整读取”，因此本次扫描不能宣称覆盖它。',
-    '',
-  )
-  if (degraded.items.length > 0) {
-    lines.push('| surface | detail | object |', '| --- | --- | --- |')
-    for (const item of degraded.items) {
-      lines.push(`| ${item.surface} | ${item.detail} | ${item.object || '-'} |`)
-    }
-    if (degraded.omitted) {
-      lines.push(`\n_另有 ${degraded.omitted} 项未列出（上限 ${ScanIssues.MAX_ITEMS}）。_`)
-    }
-  } else {
-    lines.push('_本次没有未读全项（不代表内容干净）。_')
-  }
-  lines.push(
-    '',
-    '## 限制（limits）',
-    '',
-    `- 单一 blob 上限：${limits.max_blob_bytes} bytes（超出只计数、不扫描内容）`,
-    '- 二进制判定：内容含 NUL 字节；仅对提取出的 ASCII/UTF-16 字符串做候选扫描，',
-    '  **不宣称覆盖全部二进制内容**',
-    '- LFS 指针不追内容；Git LFS 对象不在本地对象库里，本次未下载',
-    '- 值分级只保存 sha256 前 12 位与脱敏位置，不保存原值',
-    '',
-    '## 边界（out of scope）',
-    '',
-    ...report.boundaries.map((item) => `- ${item}`),
-    '',
-    '## 值分级（待核查证据，按值去重，不含原值）',
-    '',
-    groupTable(history.value_groups),
-    '',
-    '## 二进制对象（本次）',
-    '',
-  )
-  if (report.binary_objects.length > 0) {
-    lines.push('| object | size | first path | strings 已扫描 |', '| --- | --- | --- | --- |')
-    for (const item of report.binary_objects) {
-      const first = item.paths.length > 0 ? item.paths[0] : '-'
-      lines.push(`| ${item.object.slice(0, 12)} | ${item.size} | ${first} | yes |`)
-    }
-  } else {
-    lines.push('_no binary blobs_')
-  }
-  if (remote && remote.status === 'scanned') {
-    lines.push(
-      '',
-      '## 公开 PR refs 值分级（汇总）',
-      '',
-      '| rule | status | value groups | occurrences |',
-      '| --- | --- | --- | --- |',
-    )
-    for (const entry of statusRollup(remote.value_groups ?? [])) {
-      lines.push(`| ${entry.rule} | ${entry.status} | ${entry.groups} | ${entry.occurrences} |`)
-    }
-    lines.push('', '## 公开 PR refs findings（明细）', '', table(remote.findings_detail ?? []))
-  }
-  lines.push(
-    '',
-    '## 当前树 findings',
-    '',
-    table(worktree.findings),
-    '',
-    '## 历史 findings',
-    '',
-    table(history.findings),
-    '',
-    '## 需要的用户动作',
-    '',
-    '- 逐项核查“值分级”中 status=pending-review 的组；确认是真实凭据才轮换，并在授权后清理历史；',
-    '  确认是夹具则记录理由，不能因为文件在测试目录就默认安全。',
-    '- personal-data-exposure / environment-identifier 组不是凭据，但属信息暴露，是否清理历史需授权。',
-    '- 若扫描完整性为 incomplete，先处理 degraded 明细再采信覆盖范围。',
-    '- 本工具只读且不上传：不推送代码、不联网校验密钥。',
-  )
-  return lines.join('\n') + '\n'
-}
-
-/** The report text keeps its historical capitalized `True`/`False` spelling. */
-function titleBool(value) {
-  return value ? 'True' : 'False'
-}
-
 function coverageStats(root, refs, stats, duration, remote) {
   const named = (prefix) => refs.filter((ref) => ref.name.startsWith(prefix))
   const heads = named('refs/heads/')
@@ -1476,7 +1273,7 @@ export function remoteCoverage(root, refs) {
   return result
 }
 
-export const BOUNDARIES = [
+const BOUNDARIES = [
   'reflog 条目（`git reflog`）与未写入 refs 的悬空对象不在可达 refs 内，本次不扫描。',
   '远端 Pull Request refs 需显式开启 `--remote-pr`；未开启时 `refs/pull/*` 不在本报告的本地 refs 内。',
   'Git submodule 的内容不在父仓对象库里，本次只扫描 gitlink 指针本身。',
@@ -1494,7 +1291,7 @@ export const BOUNDARIES = [
  * carries the per-finding rows, not just group counts, so the caller can gate
  * on the same evidence it would get from the local history.
  */
-export function scanRemotePrRefs(root, maxBlobBytes, stringLimit = DEFAULT_STRING_LIMIT) {
+export function scanRemotePrRefs(root, maxBlobBytes = DEFAULT_MAX_BLOB_BYTES, stringLimit = DEFAULT_STRING_LIMIT) {
   const listed = git(root, ['remote', 'get-url', 'origin'], { check: false })
   if (listed.returncode !== 0 || !text(listed.stdout).trim()) {
     return { status: 'no-origin', remote: 'origin' }
@@ -1542,36 +1339,12 @@ export function scanRemotePrRefs(root, maxBlobBytes, stringLimit = DEFAULT_STRIN
   }
 }
 
-/** `%Y-%m-%dT%H:%M:%S%z` in local time, matching the report's historical format. */
-function localTimestamp(date = new Date()) {
-  const pad = (value) => String(value).padStart(2, '0')
-  const offset = -date.getTimezoneOffset()
-  const sign = offset < 0 ? '-' : '+'
-  const absolute = Math.abs(offset)
-  return (
-    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
-    `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}` +
-    `${sign}${pad(Math.floor(absolute / 60))}${pad(absolute % 60)}`
-  )
-}
-
 export function run(
   root,
   maxBlobBytes = DEFAULT_MAX_BLOB_BYTES,
-  { includeWorktree = true, fetch = false, stringLimit = DEFAULT_STRING_LIMIT } = {},
+  { includeWorktree = true, stringLimit = DEFAULT_STRING_LIMIT } = {},
 ) {
-  if (maxBlobBytes < 0 || stringLimit < 0) {
-    throw new ValueError('blob byte and string limits must not be negative')
-  }
   const resolvedRoot = path.resolve(root)
-  let fetchResult = null
-  if (fetch) {
-    const fetched = git(resolvedRoot, ['fetch', '--tags', 'origin'], { check: false })
-    fetchResult = fetched.returncode === 0 ? 'ok' : 'failed'
-    if (fetchResult === 'failed') {
-      process.stderr.write('git-fetch-failed\n')
-    }
-  }
   const start = Date.now()
   const refs = listRefs(resolvedRoot)
   const history = scanHistory(resolvedRoot, refs, maxBlobBytes, stringLimit)
@@ -1591,12 +1364,9 @@ export function run(
     issues.add('remote', 'remote-coverage:' + remote.status)
   }
   const coverage = coverageStats(resolvedRoot, refs, history.stats, duration, remote)
-  if (fetchResult !== null) {
-    coverage.fetch = fetchResult
-  }
   return {
     repository: 'kk-studio',
-    generated_at: localTimestamp(),
+    generated_at: new Date().toISOString(),
     coverage,
     limits: { max_blob_bytes: maxBlobBytes, binary_string_limit: stringLimit },
     boundaries: [...BOUNDARIES],
@@ -1609,14 +1379,14 @@ export function run(
 }
 
 /** Every high-confidence finding row the report holds, across all surfaces. */
-export function highConfidenceFindings(report) {
+function highConfidenceFindings(report) {
   const remote = report.remote_pr_refs ?? {}
   const rows = [...report.history.findings, ...report.worktree.findings, ...(remote.findings_detail ?? [])]
   return rows.filter((row) => isHigh(row.rule))
 }
 
 /** Ids of every commit, tree, blob and tag object that `revision` reaches. */
-export function reachableObjects(root, revision) {
+function reachableObjects(root, revision) {
   const listed = text(git(root, ['rev-list', '--objects', '--end-of-options', revision]).stdout)
   return new Set(
     listed
@@ -1627,7 +1397,7 @@ export function reachableObjects(root, revision) {
 }
 
 /** Record a failed PR audit as a degraded item instead of a silent success. */
-export function markRemotePrDegraded(report) {
+function markRemotePrDegraded(report) {
   const remote = report.remote_pr_refs ?? {}
   if (['ls-remote-failed', 'fetch-failed'].includes(remote.status)) {
     report.degraded.items.push({ surface: 'remote-pr', detail: 'status:' + remote.status, object: 'origin' })
@@ -1641,55 +1411,23 @@ export function markRemotePrDegraded(report) {
 }
 
 const USAGE =
-  'usage: check-sensitive-history.mjs [-h] [--root ROOT] [--json JSON] [--markdown MARKDOWN]\n' +
-  '                                   [--max-blob-bytes N] [--string-limit N] [--no-worktree]\n' +
-  '                                   [--fetch] [--remote-pr] [--fail-on-high] [--baseline REV]\n'
-
-/** Join `--option -1` into `--option=-1`: parseArgs rejects a dash-led value otherwise. */
-function joinNegativeValues(argv) {
-  return argv.reduce((result, arg, index) => {
-    if (/^-\d+$/.test(arg) && /^--[a-z-]+$/.test(argv[index - 1] ?? '')) {
-      result[result.length - 1] += `=${arg}`
-    } else {
-      result.push(arg)
-    }
-    return result
-  }, [])
-}
-
-function parseInteger(name, value, fallback) {
-  if (value === undefined) {
-    return fallback
-  }
-  if (!/^[-+]?\d+$/.test(value)) {
-    throw new TypeError(`argument ${name}: invalid int value: '${value}'`)
-  }
-  return Number.parseInt(value, 10)
-}
+  'usage: check-sensitive-history.mjs [-h] [--root ROOT] [--json JSON]\n' +
+  '                                   [--remote-pr] [--fail-on-high] [--baseline REV]\n'
 
 export function main(argv = process.argv.slice(2)) {
   let values
-  let maxBlobBytes
-  let stringLimit
   try {
     ;({ values } = parseArgs({
-      args: joinNegativeValues(argv),
+      args: argv,
       options: {
         root: { type: 'string' },
         json: { type: 'string' },
-        markdown: { type: 'string' },
-        'max-blob-bytes': { type: 'string' },
-        'string-limit': { type: 'string' },
-        'no-worktree': { type: 'boolean' },
-        fetch: { type: 'boolean' },
         'remote-pr': { type: 'boolean' },
         'fail-on-high': { type: 'boolean' },
         baseline: { type: 'string' },
         help: { type: 'boolean', short: 'h' },
       },
     }))
-    maxBlobBytes = parseInteger('--max-blob-bytes', values['max-blob-bytes'], DEFAULT_MAX_BLOB_BYTES)
-    stringLimit = parseInteger('--string-limit', values['string-limit'], DEFAULT_STRING_LIMIT)
   } catch (error) {
     process.stderr.write(`${USAGE}check-sensitive-history: error: ${error.message}\n`)
     return 2
@@ -1700,10 +1438,6 @@ export function main(argv = process.argv.slice(2)) {
     )
     return 0
   }
-  if (maxBlobBytes < 0 || stringLimit < 0) {
-    process.stderr.write('invalid-arguments: limits must not be negative\n')
-    return 2
-  }
 
   const root = values.root ?? REPOSITORY_ROOT
   let report
@@ -1713,17 +1447,13 @@ export function main(argv = process.argv.slice(2)) {
     if (values.baseline !== undefined) {
       released = reachableObjects(root, values.baseline)
     }
-    report = run(root, maxBlobBytes, {
-      includeWorktree: !values['no-worktree'],
-      fetch: values.fetch,
-      stringLimit,
-    })
+    report = run(root)
     if (values['remote-pr']) {
-      report.remote_pr_refs = scanRemotePrRefs(root, maxBlobBytes, stringLimit)
+      report.remote_pr_refs = scanRemotePrRefs(root)
       markRemotePrDegraded(report)
     }
   } catch (error) {
-    if (error instanceof CalledProcessError || error instanceof ValueError || typeof error.code === 'string') {
+    if (error instanceof CalledProcessError || typeof error.code === 'string') {
       const name = error instanceof Error && error.name !== 'Error' ? error.name : readErrorName(error)
       process.stderr.write(`scan-error ${name}\n`)
       return 2
@@ -1733,9 +1463,6 @@ export function main(argv = process.argv.slice(2)) {
 
   if (values.json) {
     writeFileSync(values.json, JSON.stringify(report, null, 2) + '\n', 'utf8')
-  }
-  if (values.markdown) {
-    writeFileSync(values.markdown, renderMarkdown(report), 'utf8')
   }
 
   const { coverage } = report

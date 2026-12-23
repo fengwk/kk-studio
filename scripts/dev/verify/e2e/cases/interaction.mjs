@@ -8,17 +8,18 @@
 import { createServer } from 'node:http'
 
 import { assert, assertExactFields, cid, expectHttpError, sleep } from '../lib/http.mjs'
-import { deleteAgentFixture } from '../lib/fixtures.mjs'
 import {
   createChatSpaceSession,
-  deleteChatSpaceSession,
   getThreadSnapshot,
-  listEnvironments,
   submitTurn,
   waitForQuiescentThread,
 } from '../lib/harness.mjs'
-import { baseModelConfig, encodePathTail } from '../lib/fixtures.mjs'
-import { allowHostMockLoopback } from '../lib/host-mock-settings.mjs'
+import {
+  cleanupMockCatalog,
+  provisionMockCatalog,
+  requireReadyEnvironment,
+  sseFrame,
+} from '../lib/mock-catalog.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
 
 export const cases = []
@@ -251,79 +252,21 @@ registerCase({
     const finalText = `E2E_INTERACTION_ANSWERED ${suffix}`
     const mock = new AskUserMock({ marker, questionnaire, finalText })
 
-    let provider = null
-    let model = null
-    let agent = null
+    const catalog = {}
     let space = null
     let sessionId = null
     let threadId = null
     let activeTurnId = null
     let primaryError = null
-    let restoreHostMockLoopback = null
-    const cleanupErrors = []
-    const cleanup = async (label, action) => {
-      try {
-        await action()
-      } catch (error) {
-        cleanupErrors.push(`${label}: ${error?.message || String(error)}`)
-      }
-    }
-
     try {
-      const environment = (await listEnvironments(ctx)).find(
-        (item) => item.ready && item.status === 'READY',
-      )
-      assert(environment, 'ChatSpace Session creation requires a READY Environment for cwd validation')
-      assert(
-        typeof environment.homeDirectory === 'string' && environment.homeDirectory.startsWith('/'),
-        'READY Environment must expose an absolute homeDirectory for cwd validation',
-      )
-      restoreHostMockLoopback = await allowHostMockLoopback(ctx)
-      await mock.start()
-      const providerResponse = await ctx.call('POST', '/api/platform/providers', {
-        name: `e2e-provider-interaction-${suffix}`,
-        description: 'Local OpenAI-compatible SSE mock for the pending input contract.',
-        providerType: 'openai',
-        baseUrl: mock.baseUrl('/v1'),
-        credential: { operation: 'SET', value: `e2e-interaction-${suffix}` },
-        modelCallTimeoutMillis: '30000',
-        modelCallIdleTimeoutMillis: '10000',
-      })
-      provider = providerResponse.json
-      assert(provider?.name && provider?.version, JSON.stringify(providerResponse.json))
-
-      const modelResponse = await ctx.call('POST', '/api/platform/models', {
-        type: 'MODEL',
-        providerName: provider.name,
-        name: `e2e-model-interaction-${suffix}`,
-        modelId: `wire-interaction-${suffix}`,
-        description: 'Local pending input E2E model.',
-        config: baseModelConfig({
-          limit: { context: 4096, output: 256 },
-          abilities: { tools: true, reasoning: false, inputModalities: ['TEXT'] },
-          variants: [{ id: 'default', promptCacheRetention: 'NONE' }],
-        }),
-      })
-      model = modelResponse.json
-      assert(model?.providerName === provider.name && model?.id, JSON.stringify(modelResponse.json))
-
-      const agentResponse = await ctx.call('POST', '/api/platform/agents', {
-        name: `e2e-agent-interaction-${suffix}`,
-        description: 'Local pending input E2E agent.',
+      const environment = await requireReadyEnvironment(ctx)
+      await provisionMockCatalog(ctx, catalog, mock, {
+        name: `interaction-${suffix}`,
         systemPrompt: 'Ask the user with ask_user, then report the accepted answer.',
-        driver: 'builtin',
-        defaultModelId: model.id,
-        variant: 'default',
         // ask_user 是内置 SELECTABLE 工具：只有显式声明的 Agent 才把问卷工具暴露给模型。
         tools: ['ask_user'],
-        skills: [],
-        subagentIds: [],
-        launchArgs: [],
+        outputLimit: 256,
       })
-      agent = agentResponse.json
-      assert(agent?.name, JSON.stringify(agentResponse.json))
-
-      const title = `e2e-interaction-${suffix}`
       space = { id: await ctx.createSpace(title), title }
 
       // 分页参数边界：limit 必须落在 [1,100]，cursor 必须是服务端给出的 keyset。
@@ -339,7 +282,7 @@ registerCase({
         title,
         environmentId: environment.id,
         cwd: environment.homeDirectory,
-        agentId: agent.id,
+        agentId: catalog.agent.id,
         contents: null,
       })
       sessionId = created.sessionId
@@ -348,7 +291,7 @@ registerCase({
       const startReceipt = await submitTurn(ctx, threadId, {
         idempotencyKey: cid(),
         expectedHeadEntryId: emptyThread.thread.headEntryId,
-        agentId: agent.id,
+        agentId: catalog.agent.id,
         contents: [{ type: 'TEXT', text: marker }],
       })
       activeTurnId = startReceipt.turnId
@@ -596,76 +539,17 @@ registerCase({
     } catch (error) {
       primaryError = error
     } finally {
-      await cleanup('stop thread', async () => {
-        if (!threadId) return
-        const snapshot = await getThreadSnapshot(ctx, threadId)
-        if (
-          snapshot.thread.status !== 'IDLE'
-          || snapshot.queuedCommands.length > 0
-          || snapshot.activeAssistantOutput !== null
-        ) {
-          assert(activeTurnId, 'active turn ID required to stop the thread')
-          const { status, json } = await ctx.call(
-            'POST',
-            `/api/harness/threads/${encodeURIComponent(threadId)}/stop`,
-            {
-              turnId: activeTurnId,
-              stopRequestId: cid(),
-              expectedVersion: snapshot.thread.version,
-            },
-          )
-          assert(status === 202, `stop status ${status}: ${JSON.stringify(json)}`)
-          await waitForQuiescentThread(ctx, threadId, { timeoutMs: 60_000, intervalMs: 100 })
-        }
+      const cleanupError = await cleanupMockCatalog(ctx, catalog, {
+        spaceId: space?.id,
+        sessionId,
+        threadId,
+        turnId: activeTurnId,
       })
-      await cleanup('mock server', () => mock.close())
-      await cleanup('ChatSpace Session', async () => {
-        if (space?.id && sessionId) {
-          await deleteChatSpaceSession(ctx, space.id, sessionId)
-        }
-      })
-      await cleanup('agent', async () => {
-        if (agent?.name) {
-          await deleteAgentFixture(ctx, agent.name)
-        }
-      })
-      await cleanup('model', async () => {
-        if (model?.name) {
-          await ctx.call(
-            'DELETE',
-            `/api/platform/models/${encodePathTail(model.name)}?expectedVersion=${encodeURIComponent(model.version)}`,
-          )
-        }
-      })
-      await cleanup('provider', async () => {
-        if (provider?.name) {
-          await ctx.call(
-            'DELETE',
-            `/api/platform/providers/${encodeURIComponent(provider.name)}?expectedVersion=${encodeURIComponent(provider.version)}`,
-          )
-        }
-      })
-      await cleanup('restore host-mock outbound allowlist', async () => {
-        if (restoreHostMockLoopback) await restoreHostMockLoopback()
-      })
-      if (cleanupErrors.length > 0) {
-        const message = `E2E cleanup failed: ${cleanupErrors.join(' | ')}`
-        try {
-          ctx.writeArtifact('cleanup-errors.txt', `${message}\n`)
-        } catch {
-          // 诊断写入失败不得遮蔽主错误。
-        }
-        if (primaryError == null) primaryError = new Error(message)
-      }
+      primaryError ??= cleanupError
     }
-
     if (primaryError != null) throw primaryError
   },
 })
-
-function sseFrame(payload) {
-  return `data: ${JSON.stringify(payload)}\n\n`
-}
 
 /** 只在本 case 生命周期内监听 127.0.0.1 的 OpenAI chat-completions SSE mock：先回 ask_user ToolCall，再回终态文本。 */
 class AskUserMock {

@@ -8,22 +8,18 @@
 import { createServer } from 'node:http'
 
 import { assert, cid, sleep } from '../lib/http.mjs'
-import { deleteAgentFixture } from '../lib/fixtures.mjs'
 import {
   assertExactKeys,
   takeFrame,
   waitForSocketOpen,
 } from './app-events.mjs'
+import { getThreadSnapshot, createChatSpaceSession, submitTurn } from '../lib/harness.mjs'
 import {
-  getThreadSnapshot,
-  listEnvironments,
-  createChatSpaceSession,
-  deleteChatSpaceSession,
-  submitTurn,
-  waitForQuiescentThread,
-} from '../lib/harness.mjs'
-import { baseModelConfig, encodePathTail } from '../lib/fixtures.mjs'
-import { allowHostMockLoopback } from '../lib/host-mock-settings.mjs'
+  cleanupMockCatalog,
+  provisionMockCatalog,
+  requireReadyEnvironment,
+  sseFrame,
+} from '../lib/mock-catalog.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
 
 export const cases = []
@@ -54,21 +50,17 @@ registerCase({
       initialReply,
       batchedReply,
     })
-    let provider = null
-    let model = null
-    let agent = null
+    const catalog = {}
     let space = null
     let sessionId = null
     let threadId = null
     let activeTurnId = null
-    let restoreHostMockLoopback = null
     let socket = null
     let socketListener = null
     const socketFrames = []
     let initialHeadEntryId = null
     let finalSnapshot = null
     let primaryError = null
-    const cleanupErrors = []
     const writeFailureArtifact = () => {
       try {
         ctx.writeArtifact(
@@ -90,68 +82,18 @@ registerCase({
       }
     }
     try {
-      const environment = (await listEnvironments(ctx)).find(
-        (item) => item.ready && item.status === 'READY',
-      )
-      assert(environment, 'ChatSpace Session creation requires a READY Environment for cwd validation')
-      assert(
-        typeof environment.homeDirectory === 'string' && environment.homeDirectory.startsWith('/'),
-        'READY Environment must expose an absolute homeDirectory for cwd validation',
-      )
-      restoreHostMockLoopback = await allowHostMockLoopback(ctx)
-      await mock.start()
-      const providerResponse = await ctx.call('POST', '/api/platform/providers', {
-        name: `e2e-provider-queue-${suffix}`,
-        description: 'Local controlled hold mock for queued command batch E2E.',
-        providerType: 'openai',
-        baseUrl: mock.baseUrl('/v1'),
-        credential: { operation: 'SET', value: `e2e-queue-${suffix}` },
-        modelCallTimeoutMillis: '30000',
-        modelCallIdleTimeoutMillis: '10000',
-      })
-      provider = providerResponse.json
-      assert(provider?.name && provider?.version, JSON.stringify(providerResponse.json))
-      const modelResponse = await ctx.call('POST', '/api/platform/models', {
-        type: 'MODEL',
-        providerName: provider.name,
-        name: `e2e-model-queue-${suffix}`,
-        modelId: `wire-queue-${suffix}`,
-        description: 'Local queued command batch E2E model.',
-        config: baseModelConfig({
-          limit: { context: 4096, output: 128 },
-          abilities: { tools: true, reasoning: false, inputModalities: ['TEXT'] },
-          variants: [{ id: 'default', promptCacheRetention: 'NONE' }],
-        }),
-      })
-      model = modelResponse.json
-      assert(
-        model?.providerName === provider.name && model?.id && model?.name,
-        JSON.stringify(modelResponse.json),
-      )
-      const agentResponse = await ctx.call('POST', '/api/platform/agents', {
-        name: `e2e-agent-queue-${suffix}`,
-        description: 'Local queued command batch E2E agent.',
+      const environment = await requireReadyEnvironment(ctx)
+      await provisionMockCatalog(ctx, catalog, mock, {
+        name: `queue-${suffix}`,
         systemPrompt: 'Reply with the exact mock response. Do not call tools.',
-        driver: 'builtin',
-        defaultModelId: model.id,
-        variant: 'default',
-        tools: [],
-        skills: [],
-        subagentIds: [],
-        launchArgs: [],
       })
-      agent = agentResponse.json
-      assert(
-        agent?.name && agent.driver === 'builtin' && agent.defaultModelId === model.id,
-        JSON.stringify(agentResponse.json),
-      )
       space = { id: await ctx.createSpace(`e2e-queue-batch-${suffix}`) }
       const created = await createChatSpaceSession(ctx, space.id, {
         idempotencyKey: cid(),
         title: `e2e-queue-batch-${suffix}`,
         environmentId: environment.id,
         cwd: environment.homeDirectory,
-        agentId: agent.id,
+        agentId: catalog.agent.id,
         contents: null,
       })
       sessionId = created.sessionId
@@ -194,7 +136,7 @@ registerCase({
       const started = await submitTurn(ctx, threadId, {
         idempotencyKey: cid(),
         expectedHeadEntryId: initialHeadEntryId,
-        agentId: agent.id,
+        agentId: catalog.agent.id,
         contents: [{ type: 'TEXT', text: initialPrompt }],
       })
       activeTurnId = started.turnId
@@ -389,71 +331,13 @@ registerCase({
         if (socketListener) socket.removeEventListener('message', socketListener)
         socket.close(1000, 'E2E complete')
       }
-      await cleanup('stop active thread', cleanupErrors, async () => {
-        if (!threadId) return
-        const snapshot = await getThreadSnapshot(ctx, threadId)
-        if (
-          snapshot.thread.status !== 'IDLE'
-          || snapshot.queuedCommands.length > 0
-          || snapshot.activeAssistantOutput !== null
-        ) {
-          assert(activeTurnId, 'active turn ID required to stop the thread')
-          const { status, json } = await ctx.call(
-            'POST',
-            `/api/harness/threads/${encodeURIComponent(threadId)}/stop`,
-            {
-              turnId: activeTurnId,
-              stopRequestId: cid(),
-              expectedVersion: snapshot.thread.version,
-            },
-          )
-          assert(status === 202, `stop status ${status}: ${JSON.stringify(json)}`)
-          await waitForQuiescentThread(ctx, threadId, { timeoutMs: 60_000, intervalMs: 100 })
-        }
+      const cleanupError = await cleanupMockCatalog(ctx, catalog, {
+        spaceId: space?.id,
+        sessionId,
+        threadId,
+        turnId: activeTurnId,
       })
-      await cleanup('mock server', cleanupErrors, () => mock.close())
-      await cleanup('ChatSpace Session', cleanupErrors, async () => {
-        if (space?.id && sessionId) {
-          await deleteChatSpaceSession(ctx, space.id, sessionId)
-        }
-      })
-      await cleanup('agent', cleanupErrors, async () => {
-        if (agent?.name) {
-          await deleteAgentFixture(ctx, agent.name)
-        }
-      })
-      await cleanup('model', cleanupErrors, async () => {
-        if (model?.name) {
-          await ctx.call(
-            'DELETE',
-            `/api/platform/models/${encodePathTail(model.name)}?expectedVersion=${encodeURIComponent(
-              model.version,
-            )}`,
-          )
-        }
-      })
-      await cleanup('provider', cleanupErrors, async () => {
-        if (provider?.name) {
-          await ctx.call(
-            'DELETE',
-            `/api/platform/providers/${encodeURIComponent(
-              provider.name,
-            )}?expectedVersion=${encodeURIComponent(provider.version)}`,
-          )
-        }
-      })
-      await cleanup('restore host-mock outbound allowlist', cleanupErrors, async () => {
-        if (restoreHostMockLoopback) await restoreHostMockLoopback()
-      })
-      if (cleanupErrors.length > 0) {
-        const cleanupMessage = `E2E cleanup failed: ${cleanupErrors.join(' | ')}`
-        try {
-          ctx.writeArtifact('cleanup-errors.txt', `${cleanupMessage}\n`)
-        } catch {
-          // 保留原始错误。
-        }
-        if (primaryError == null) primaryError = new Error(cleanupMessage)
-      }
+      primaryError ??= cleanupError
     }
     if (primaryError != null) throw primaryError
   },
@@ -488,18 +372,6 @@ async function waitForQueuedCommandCount(ctx, threadId, count, { timeoutMs = 15_
       lastThread: last?.thread,
     })}`,
   )
-}
-
-async function cleanup(label, errors, action) {
-  try {
-    await action()
-  } catch (error) {
-    errors.push(`${label}: ${error?.message || String(error)}`)
-  }
-}
-
-function sseFrame(payload) {
-  return `data: ${JSON.stringify(payload)}\n\n`
 }
 
 function sendCompletionsSuccess(response, body, text, requestIndex) {

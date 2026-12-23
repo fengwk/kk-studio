@@ -23,24 +23,20 @@ test('test intent: the CLI writes redacted reports and fails on a high-confidenc
     initRepository(directory)
     writeAndCommit(directory, { 'secret.txt': 'key=' + sampleToken() + '\n' }, 'add')
     const jsonPath = `${directory}-scan.json`
-    const markdownPath = `${directory}-scan.md`
     try {
       const completed = spawnSync(
         process.execPath,
-        [HISTORY_SCANNER, '--root', directory, '--json', jsonPath, '--markdown', markdownPath, '--fail-on-high'],
+        [HISTORY_SCANNER, '--root', directory, '--json', jsonPath, '--fail-on-high'],
         { encoding: 'utf8' },
       )
       assert.equal(completed.status, 1)
       const payload = readFileSync(jsonPath, 'utf8')
-      const markdown = readFileSync(markdownPath, 'utf8')
       assert.ok(payload.includes('aws-access-key'))
-      assert.ok(markdown.includes('aws-access-key'))
-      for (const text of [payload, markdown, completed.stdout, completed.stderr]) {
+      for (const text of [payload, completed.stdout, completed.stderr]) {
         assert.ok(!text.includes(sampleToken()))
       }
     } finally {
       rmSync(jsonPath, { force: true })
-      rmSync(markdownPath, { force: true })
     }
   })
 })
@@ -112,18 +108,6 @@ test('test intent: an unknown baseline is a scan error, never a pass', () => {
     const completed = runCli(directory, '--fail-on-high', '--baseline', 'missing-release')
     assert.equal(completed.status, 2)
     assert.ok(completed.stderr.includes('scan-error'))
-  })
-})
-
-test('test intent: a negative limit is a caller error, never a silent full scan', () => {
-  withTempDir((directory) => {
-    initRepository(directory)
-    writeAndCommit(directory, { 'a.txt': 'x\n' }, 'a')
-
-    const completed = runCli(directory, '--max-blob-bytes', '-1')
-    assert.equal(completed.status, 2)
-    assert.ok(completed.stderr.includes('invalid-arguments'))
-    assert.throws(() => history.run(directory, -1), history.ValueError)
   })
 })
 
