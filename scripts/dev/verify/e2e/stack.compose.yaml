@@ -33,10 +33,8 @@ services:
       - minio-data:/data
 
   minio-init:
-    image: kk-studio-minio-client:RELEASE.2025-04-16T18-13-26Z
-    pull_policy: never
-    build:
-      context: ../../../../deploy/dependencies/minio-client
+    image: fengwk/minio@sha256:ea0a48a13c701cf2c4397b3a9c0fe9e10ed65b2f58f056bf07e2ce7308123535
+    platform: linux/amd64
     restart: "no"
     depends_on:
       minio:
@@ -45,8 +43,9 @@ services:
       MINIO_ROOT_USER: kk-studio
       MINIO_ROOT_PASSWORD: kk-studio
       MINIO_BUCKET: kk-studio-e2e-matrix
-      MINIO_ENDPOINT: http://minio:9000
-    entrypoint: ["/bin/sh", "/usr/local/bin/init-bucket.sh"]
+    entrypoint: ["/bin/sh", "/init-bucket.sh"]
+    volumes:
+      - ../../../../deploy/dependencies/minio/init-bucket.sh:/init-bucket.sh:ro
 
 volumes:
   postgres-data:

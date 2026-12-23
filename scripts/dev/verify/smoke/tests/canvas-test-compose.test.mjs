@@ -56,6 +56,7 @@ test('reliability profile preserves its isolated project and excludes smoke moun
   assert.ok(!('http-mock' in config.services))
   const allowedBindTargets = {
     daemon: ['/run/kk-studio-ca/ca.crt'],
+    'reliability-minio-init': ['/init-bucket.sh'],
     'daemon-ingress': [
       '/etc/nginx/conf.d/default.conf',
       '/run/kk-studio-tls/server.crt',

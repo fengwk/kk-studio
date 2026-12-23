@@ -179,9 +179,6 @@ cmd_up() {
     step "Skipping app/daemon image builds (--skip-build)"
   fi
 
-  if ! docker image inspect kk-studio-minio-client:RELEASE.2025-04-16T18-13-26Z >/dev/null 2>&1; then
-    compose build minio-init
-  fi
   stack_create_tls
   trap 'cleanup_failed_up $?' EXIT
   step "Starting apps and daemon ingress"

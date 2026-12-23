@@ -15,8 +15,8 @@ fallback；`postgres` 保存全部 durable 数据；`minio` 提供 S3 兼容对�
 - 首次构建需要拉取镜像并下载 Maven 与 npm 依赖。
 - 默认宿主端口 `8080`、`8081`、`5432`、`9000` 未被占用。
 
-MinIO server 的平台限制、mc 本地构建与源码许可见
-[开发栈 MinIO 依赖](../dependencies/minio-client/README.md)；ARM 宿主需要 amd64 模拟能力。
+MinIO 镜像的平台限制与源码许可见
+[开发栈 MinIO 依赖](../dependencies/minio/README.md)；ARM 宿主需要 amd64 模拟能力。
 
 ## 启动并验证
 

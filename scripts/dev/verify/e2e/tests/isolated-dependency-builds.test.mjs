@@ -26,11 +26,6 @@ const args = process.argv.slice(2)
 appendFileSync(process.env.FAKE_DOCKER_LOG, JSON.stringify(args) + '\\n')
 if (args[0] === 'context' && args[1] === 'inspect') console.log('unix:///var/run/docker.sock')
 if (args[0] === 'compose' && args[1] === 'version') process.exit(0)
-if (args[0] === 'compose' && args.includes('build')) {
-  const rest = args.slice(args.indexOf('build') + 1)
-  if (rest.length !== 1 || rest[0] !== 'minio-init') process.exit(91)
-  if (process.env.FAIL_MC_BUILD === 'true') process.exit(42)
-}
 if (args[0] === 'build' && process.env.FAIL_IMAGE_BUILD === 'true') process.exit(42)
 if (args[0] === 'compose' && args.includes('up') && process.env.FAIL_COMPOSE_START === 'true') process.exit(23)
 if (args[0] === 'compose' && args.includes('exec') && args.includes('postgres')) console.log('1')
@@ -73,7 +68,6 @@ function runEntrypoint(script, args, fail = false, failStart = false) {
       KK_STUDIO_REPO_ROOT: REPOSITORY_ROOT,
       FAKE_DOCKER_LOG: log,
       FAIL_IMAGE_BUILD: String(fail),
-      FAIL_MC_BUILD: String(fail),
       FAIL_COMPOSE_START: String(failStart),
     })
     if (script === 'e2e/distributed.sh') {
@@ -96,7 +90,7 @@ function runEntrypoint(script, args, fail = false, failStart = false) {
   }
 }
 
-test('test intent: distributed startup reuses MinIO and orders app, bind, and daemon phases', () => {
+test('test intent: distributed startup orders app, bind, and daemon phases', () => {
   for (const [script, args, sourceBuilds] of CASES.filter(([script]) => script === 'e2e/distributed.sh')) {
     const context = `${script} ${args.join(' ')}`
     const { result, calls } = runEntrypoint(script, args)
@@ -128,7 +122,6 @@ test('test intent: a failed distributed start diagnoses and removes only the new
 })
 
 test('test intent: skip-build help names source images only', () => {
-  // Public shell help must not promise to skip the dependency build.
   for (const script of ['performance/run.sh', 'e2e/distributed.sh']) {
     const result = spawnSync('bash', [path.join(REPOSITORY_ROOT, 'scripts/dev/verify', script), '--help'], {
       encoding: 'utf8',
@@ -137,7 +130,7 @@ test('test intent: skip-build help names source images only', () => {
     if (script === 'e2e/distributed.sh') {
       assert.ok(result.stdout.includes('--skip-build skips app/daemon image builds'), script)
     } else {
-      assert.ok(result.stdout.includes('shared MinIO client is still built'), script)
+      assert.ok(result.stdout.includes('--skip-build skips the application image build'), script)
     }
   }
 })

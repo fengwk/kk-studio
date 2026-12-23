@@ -26,7 +26,7 @@ services:
 
   minio: &minio
     profiles: ["canvas-test", "app"]
-    # Verified community fork; source/revision and platform: ../dependencies/minio-client/README.md.
+    # Verified community fork; source/revision and platform: ../dependencies/minio/README.md.
     image: fengwk/minio@sha256:ea0a48a13c701cf2c4397b3a9c0fe9e10ed65b2f58f056bf07e2ce7308123535
     platform: linux/amd64
     command: ["server", "/data", "--console-address", ":9001"]
@@ -50,10 +50,8 @@ services:
   # would reject the container the moment it exits.
   minio-init: &minio-init
     profiles: ["canvas-test", "app"]
-    build:
-      context: ../dependencies/minio-client
-    image: kk-studio-minio-client:RELEASE.2025-04-16T18-13-26Z
-    pull_policy: build
+    image: fengwk/minio@sha256:ea0a48a13c701cf2c4397b3a9c0fe9e10ed65b2f58f056bf07e2ce7308123535
+    platform: linux/amd64
     restart: "no"
     depends_on:
       minio:
@@ -62,7 +60,9 @@ services:
       MINIO_ROOT_USER: canvas-test
       MINIO_ROOT_PASSWORD: canvas-test-only
       MINIO_BUCKET: canvas-test
-    entrypoint: ["/bin/sh", "/usr/local/bin/init-bucket.sh"]
+    entrypoint: ["/bin/sh", "/init-bucket.sh"]
+    volumes:
+      - ../dependencies/minio/init-bucket.sh:/init-bucket.sh:ro
     networks:
       - canvas-test
 
@@ -181,7 +181,6 @@ services:
   reliability-minio-init:
     <<: *minio-init
     profiles: ["reliability"]
-    pull_policy: missing
     depends_on:
       reliability-minio:
         condition: service_healthy

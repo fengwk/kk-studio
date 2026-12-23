@@ -51,7 +51,7 @@ services:
       - kk-studio-postgres:/var/lib/postgresql/data
 
   minio:
-    # Verified community fork; source/revision and platform: ../dependencies/minio-client/README.md.
+    # Verified community fork; source/revision and platform: ../dependencies/minio/README.md.
     image: fengwk/minio@sha256:ea0a48a13c701cf2c4397b3a9c0fe9e10ed65b2f58f056bf07e2ce7308123535
     platform: linux/amd64
     command: ["server", "/data", "--console-address", ":9001"]
@@ -72,10 +72,8 @@ services:
   # healthcheck; consumers gate on `service_completed_successfully`, which is also
   # the only condition under which `up --wait` accepts a container that exits.
   minio-init:
-    build:
-      context: ../dependencies/minio-client
-    image: kk-studio-minio-client:RELEASE.2025-04-16T18-13-26Z
-    pull_policy: build
+    image: fengwk/minio@sha256:ea0a48a13c701cf2c4397b3a9c0fe9e10ed65b2f58f056bf07e2ce7308123535
+    platform: linux/amd64
     restart: "no"
     depends_on:
       minio:
@@ -84,8 +82,9 @@ services:
       MINIO_ROOT_USER: ${KK_STUDIO_S3_ACCESS_KEY:-kk-studio}
       MINIO_ROOT_PASSWORD: ${KK_STUDIO_S3_SECRET_KEY:-kk-studio}
       MINIO_BUCKET: ${KK_STUDIO_S3_BUCKET:-kk-studio}
-    # The command ships inside the image (../dependencies/minio-client/init-bucket.sh); no bind mount.
-    entrypoint: ["/bin/sh", "/usr/local/bin/init-bucket.sh"]
+    entrypoint: ["/bin/sh", "/init-bucket.sh"]
+    volumes:
+      - ../dependencies/minio/init-bucket.sh:/init-bucket.sh:ro
 
   app:
     build:

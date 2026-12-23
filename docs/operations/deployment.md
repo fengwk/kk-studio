@@ -53,7 +53,7 @@ flowchart TD
 | 类别 | 环境变量 | 要求与默认值 |
 | --- | --- | --- |
 | **数据库** | `KK_STUDIO_DB_URL`、`KK_STUDIO_DB_USER`、`KK_STUDIO_DB_PASSWORD` | 必填，PostgreSQL 17 |
-| **对象存储（S3）** | `KK_STUDIO_STORAGE_S3_`：`ENDPOINT` / `REGION` / `BUCKET` / `ACCESS_KEY` / `SECRET_KEY` | 必填；可选 `PUBLIC_ENDPOINT`（缺省回退服务端 endpoint） |
+| **对象存储（S3）** | `KK_STUDIO_STORAGE_S3_`：`ENDPOINT` / `REGION` / `BUCKET` / `ACCESS_KEY` / `SECRET_KEY` | 必填；桶须事先建好并保持私有，Studio 不会自动创建，启动时访问不到桶会直接失败；可选 `PUBLIC_ENDPOINT`（缺省回退服务端 endpoint） |
 | **首次管理员** | `KK_STUDIO_BOOTSTRAP_ADMIN_`：`PASSWORD` / `USERNAME` | 空库首次启动必填密码（8–128 字符，非全空白且禁止 `kkstudio`）；用户名默认 `kkstudio`（1–32 字符 `^[a-z0-9][a-z0-9._-]*$`）。仅唯一 Flyway owner 初始化 |
 | **IDE Origin** | `KK_STUDIO_IDE_ORIGIN`（`kk-studio.ide.origin`） | 必填 `scheme://host[:port]`（无路径）；不合法时开窗返回 `IDE_ORIGIN_UNAVAILABLE` |
 | **退出确认卷** | `KK_STUDIO_EXIT_CONFIRMATION_DIRECTORY` | 默认 `${user.dir}/.kkstudio/execution-exits`（镜像 `/app/execution-exits`），**每节点独占持久卷**，归 UID `10001` 所有（`0700` / `.lock` `0600`） |

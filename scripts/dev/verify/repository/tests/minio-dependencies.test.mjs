@@ -1,81 +1,90 @@
+/** Every Compose stack runs one pinned MinIO image and shares one bucket bootstrap script. */
+
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { fileURLToPath } from 'node:url'
 
-const root = path.resolve(fileURLToPath(new URL('../../../../..', import.meta.url)))
-const read = (name) => readFileSync(path.join(root, name), 'utf8')
-const client = 'deploy/dependencies/minio-client'
-const version = 'RELEASE.2025-04-16T18-13-26Z'
-const server = 'fengwk/minio@sha256:ea0a48a13c701cf2c4397b3a9c0fe9e10ed65b2f58f056bf07e2ce7308123535'
-const hashes = {
-  amd64: 'ac90da87a35641be5a0ac75d49de5161ddb47d629b5ba01261b0ae9e00aea15f',
-  arm64: '61bb88e7435919834478ddd4d405a6de6d2c227079da5e8ee9655147398819a0',
+import { repositoryRoot } from '../../../lib/repo-root.mjs'
+
+const ROOT = repositoryRoot()
+const SCRIPT = path.join(ROOT, 'deploy/dependencies/minio/init-bucket.sh')
+const IMAGE = 'fengwk/minio@sha256:ea0a48a13c701cf2c4397b3a9c0fe9e10ed65b2f58f056bf07e2ce7308123535'
+const STACKS = [
+  'deploy/local/compose.yaml',
+  'deploy/test/compose.yaml',
+  'deploy/distributed/compose.yaml',
+  'scripts/dev/verify/e2e/stack.compose.yaml',
+]
+const PASSWORD = 'init-password-value'
+
+test('all stacks share the pinned MinIO image and mount the shared bootstrap script', () => {
+  for (const stack of STACKS) {
+    const compose = readFileSync(path.join(ROOT, stack), 'utf8')
+    // The key line may carry a YAML anchor.
+    const service = (name) => compose.match(new RegExp(`^  ${name}:(?: &\\S+)?\\n([\\s\\S]*?)(?=^  \\S|^\\S|(?![\\s\\S]))`, 'm'))?.[1]
+    for (const name of ['minio', 'minio-init']) {
+      assert.deepEqual([...service(name).matchAll(/^\s+image: (.+)$/gm)].map((m) => m[1]), [IMAGE], `${stack} ${name}`)
+      assert.match(service(name), /^    platform: linux\/amd64$/m, `${stack} ${name}`)
+    }
+    const mount = service('minio-init').match(/^      - (\S+):\/init-bucket\.sh:ro$/m)
+    assert.equal(path.resolve(ROOT, path.dirname(stack), mount[1]), SCRIPT, stack)
+  }
+  assert.ok(readFileSync(path.join(ROOT, 'deploy/dependencies/minio/README.md'), 'utf8').includes(IMAGE))
+})
+
+/** Run the script with a fake curl that records its arguments and answers with the given status. */
+function runScript({ httpStatus = '200', exit = 0, unset } = {}) {
+  const directory = mkdtempSync(path.join(tmpdir(), 'kk-studio-minio-init-'))
+  try {
+    const log = path.join(directory, 'argv')
+    writeFileSync(
+      path.join(directory, 'curl'),
+      `#!/bin/sh\nprintf '%s\\n' "$@" > '${log}'\ncat > '${log}.stdin'\nprintf '%s' '${httpStatus}'\nexit ${exit}\n`,
+      { mode: 0o755 },
+    )
+    const env = {
+      ...process.env,
+      PATH: `${directory}:${process.env.PATH}`,
+      MINIO_ROOT_USER: 'init-user',
+      MINIO_ROOT_PASSWORD: PASSWORD,
+      MINIO_BUCKET: 'init-bucket',
+    }
+    delete env[unset]
+    const result = spawnSync('/bin/sh', [SCRIPT], { env, encoding: 'utf8' })
+    const read = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : null)
+    return { status: result.status, output: result.stdout + result.stderr, argv: read(log), stdin: read(`${log}.stdin`) }
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
 }
 
-test('all isolated stacks share the verified server pin and locally built client', () => {
-  // 意图：单独更新某套栈、回退已撤下仓库、隐藏架构限制或冒用官方 mc 名字均立即失败。
-  for (const stack of ['local', 'test', 'distributed']) {
-    const compose = read(`deploy/${stack}/compose.yaml`)
-    // deploy/test 的 MinIO 服务改由 YAML 锚点复用，键行因此可能带锚点名。
-    const service = (name) => compose.match(new RegExp(`^  ${name}:(?: &\\S+)?\\n([\\s\\S]*?)(?=^  \\S|^\\S|(?![\\s\\S]))`, 'm'))?.[1]
-    assert.ok(service('minio'), stack)
-    assert.deepEqual([...service('minio').matchAll(/^\s+image: (.+)$/gm)].map((m) => m[1]), [server])
-    assert.match(service('minio'), /^    platform: linux\/amd64$/m)
-    assert.match(service('minio-init'), /^    build:\n      context: \.\.\/dependencies\/minio-client$/m)
-    assert.match(service('minio-init'), new RegExp(`^    image: kk-studio-minio-client:${version}$`, 'm'))
-    // 本地构建或只用已构建镜像（distributed 由入口脚本先构建），都不会从镜像仓库拉取同名客户端。
-    assert.match(service('minio-init'), /^    pull_policy: (?:build|never)$/m)
-    assert.match(service('minio-init'), /entrypoint: \["\/bin\/sh", "\/usr\/local\/bin\/init-bucket\.sh"\]/)
-    assert.doesNotMatch(compose, /(?:minio\/minio|(?:quay\.io\/)?minio\/mc)(?=[:@])/)
+test('a created or already existing bucket succeeds and any other outcome fails', () => {
+  for (const [options, ok] of [
+    [{ httpStatus: '200' }, true],
+    [{ httpStatus: '409' }, true],
+    [{ httpStatus: '403' }, false],
+    [{ httpStatus: '503' }, false],
+    [{ httpStatus: '000', exit: 7 }, false],
+  ]) {
+    assert.equal(runScript(options).status === 0, ok, JSON.stringify(options))
   }
 })
 
-test('mc update guard fixes version, base index, offline checksums and licensing', () => {
-  // 意图：版本与信任锚需协同审核；下载 checksum、可覆盖版本参数或运行层 curl 不可悄然引入。
-  const dockerfile = read(`${client}/Dockerfile`)
-  const bases = [...dockerfile.matchAll(/^FROM (\S+)/gm)].map((m) => m[1])
-  assert.deepEqual(bases, Array(2).fill('alpine:3.22@sha256:5291449c3df73caf6ed85e649dec1b9e818b39a5d8c871e97afc13e9cd5e8fa8'))
-  assert.deepEqual([...dockerfile.matchAll(/^ARG (\S+)/gm)].map((m) => m[1]), ['TARGETARCH'])
-  assert.ok(dockerfile.includes(`https://github.com/minio/mc/releases/download/${version}/mc.linux-\${TARGETARCH}.${version}`))
-  assert.match(dockerfile, /printf .+ "\$\{sha256\}" \| sha256sum -c -/)
-  assert.doesNotMatch(dockerfile, /\.sha256sum/)
-  assert.match(dockerfile, /COPY LICENSE NOTICE \/usr\/share\/licenses\/minio-client\//)
-  assert.match(dockerfile, /COPY init-bucket\.sh \/usr\/local\/bin\/init-bucket\.sh/)
-  assert.match(dockerfile, /ENTRYPOINT \["mc"\]/)
-  assert.doesNotMatch(dockerfile.split(/^FROM /m)[2], /apk add|RUN /)
-  for (const [file, digest] of Object.entries({
-    LICENSE: '0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0',
-    NOTICE: '56635f1740e8c33231e76ba8fbe098e7e9cc95d28b7b4abb98fed6270405810e',
-  })) {
-    assert.equal(createHash('sha256').update(read(`${client}/${file}`)).digest('hex'), digest)
-  }
-  const readme = read(`${client}/README.md`)
-  for (const hash of Object.values(hashes)) {
-    assert.ok(readme.includes(hash))
-  }
-  assert.ok(readme.includes(server))
-  assert.ok(readme.includes('10d2f5bfeb6d3b0661a394a0017db67f44ad3c5d'))
-  assert.ok(readme.includes(`${version}.tar.gz`))
+test('credentials reach curl through stdin only', () => {
+  const run = runScript()
+  assert.ok(run.argv.split('\n').includes('http://minio:9000/init-bucket'))
+  assert.equal(run.stdin, `user = "init-user:${PASSWORD}"\n`)
+  assert.ok(!run.argv.includes(PASSWORD) && !run.output.includes(PASSWORD))
 })
 
-test('the Dockerfile architecture selector returns reviewed anchors and rejects unknown platforms', () => {
-  // 意图：执行实际 shell case，防止架构分支拼写或默认回退让错误二进制进入镜像。
-  const selector = read(`${client}/Dockerfile`).match(/case "\$\{TARGETARCH\}" in ([\s\S]*?)esac/)[0].replaceAll('\\\n', '\n')
-  for (const [arch, hash] of Object.entries(hashes)) {
-    const result = execFileSync('/bin/sh', ['-ec', `${selector}; printf '%s' "$sha256"`], {
-      env: { ...process.env, TARGETARCH: arch },
-      encoding: 'utf8',
-    })
-    assert.equal(result, hash)
-  }
-  for (const arch of ['386', 'riscv64', '']) {
-    assert.throws(() => execFileSync('/bin/sh', ['-ec', selector], {
-      env: { ...process.env, TARGETARCH: arch },
-      stdio: 'pipe',
-    }), (error) => error.status === 1 && error.stderr.toString().includes('Unsupported mc architecture'))
+test('a missing variable aborts before curl runs', () => {
+  for (const name of ['MINIO_ROOT_USER', 'MINIO_ROOT_PASSWORD', 'MINIO_BUCKET']) {
+    const run = runScript({ unset: name })
+    assert.notEqual(run.status, 0, name)
+    assert.ok(run.output.includes(name), name)
+    assert.equal(run.argv, null, name)
   }
 })

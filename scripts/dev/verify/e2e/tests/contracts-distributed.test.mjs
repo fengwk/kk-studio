@@ -108,7 +108,6 @@ case "$1 $2" in
         [[ "$3 $4" == '--format {{with index .Config "Labels"}}{{index . "org.opencontainers.image.revision"}}{{end}}' ]]
         if [[ "\${*: -1}" == fixture-app ]]; then echo "$FAKE_APP_REVISION"; else echo "$FAKE_DAEMON_REVISION"; fi
         ;;
-      kk-studio-minio-client:*) : ;;
       *) exit 99 ;;
     esac
     ;;
@@ -208,10 +207,8 @@ test('test intent: distributed lifecycle uses shared TLS and binding helpers in 
   assert.ok(!E2E_ENTRY.includes('CARD_ROOT'))
 })
 
-test('test intent: the project identity, MinIO reuse, and dynamic fault-injection targets are stable', () => {
+test('test intent: the project identity and dynamic fault-injection targets are stable', () => {
   assert.ok(COMPOSE.startsWith('name: z0-distributed-stack\n'))
-  // The entry script builds the MinIO client once; later runs reuse it and never pull a same-named image.
-  assert.match(COMPOSE, /minio-init:\n[\s\S]*?pull_policy: never/)
   assert.ok(RUN_SCRIPT.includes('compose ps -q app-a'))
   assert.ok(RUN_SCRIPT.includes('label=com.docker.compose.network=node-a-db'))
   assert.ok(!RUN_SCRIPT.includes('kk-studio-distributed_node-a-db'))

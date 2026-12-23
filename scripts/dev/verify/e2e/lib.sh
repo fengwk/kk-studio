@@ -162,11 +162,6 @@ start_owned_stack() {
   step "Starting isolated E2E dependencies (project=$STACK_PROJECT)"
   STACK_STARTED=true
   compose_stack up -d --wait postgres minio
-  local minio_client_image=kk-studio-minio-client:RELEASE.2025-04-16T18-13-26Z
-  if ! docker image inspect "$minio_client_image" >/dev/null 2>&1; then
-    step "Building missing MinIO init image $minio_client_image"
-    compose_stack build minio-init
-  fi
   compose_stack run --rm minio-init
   mapping=$(compose_stack port postgres 5432)
   DB_PORT=${mapping##*:}

@@ -19,8 +19,8 @@ smoke，`reliability` profile 由
 - Compose 中的账号都是固定、可丢弃的测试值，不要替换成生产凭据。默认流程不配置也不调用
   远端环境、真实模型或付费接口。
 
-MinIO server 的平台限制、mc 首次联网构建与源码许可见
-[开发栈 MinIO 依赖](../dependencies/minio-client/README.md)；ARM 宿主需要 amd64 模拟能力。
+MinIO 镜像的平台限制与源码许可见
+[开发栈 MinIO 依赖](../dependencies/minio/README.md)；ARM 宿主需要 amd64 模拟能力。
 
 ## Profiles 与 project
 
@@ -65,18 +65,17 @@ project 名：
 1. 以 `canvas-test` 和 `app` profile 分别校验 Compose 配置；
 2. 无确认提示地销毁同名隔离栈及其 PostgreSQL/MinIO volumes，从空数据启动；
 3. 用显式 `docker build` 构建当前应用 Dockerfile（不委托 Compose 构建），更新本机同名镜像 tag；
-4. `docker compose build minio-init` 构建共享 MinIO client 镜像；
-5. 启动依赖并等待 healthcheck（基础设施按服务名显式启动，app 走 `--profile app`）；
-6. 在应用 runtime image 中确认非 root `kkstudio` 用户以及 Canvas Resource 使用的 `ffmpeg` / `ffprobe` / `kk-studio-heif-probe`；
-7. 执行 PostgreSQL `SELECT 1`，检查 MinIO bucket 与 HTTP mock（health、确定性 OpenAI SSE）；
-8. 无论成功或失败，都执行 `down --volumes --remove-orphans`，失败时先输出 compose 诊断。
+4. 启动依赖并等待 healthcheck（基础设施按服务名显式启动，app 走 `--profile app`）；
+5. 在应用 runtime image 中确认非 root `kkstudio` 用户以及 Canvas Resource 使用的 `ffmpeg` / `ffprobe` / `kk-studio-heif-probe`；
+6. 执行 PostgreSQL `SELECT 1`，检查 MinIO bucket 与 HTTP mock（health、确定性 OpenAI SSE）；
+7. 无论成功或失败，都执行 `down --volumes --remove-orphans`，失败时先输出 compose 诊断。
 
 两种执行模式都会在开始和退出时删除 `kk-studio-canvas-test` project 的数据卷，
 不能用于保留中的开发数据，更不能把生产凭据或健康的共享 PG/S3 接入该栈。
 默认应用镜像 tag 为 `kk-studio-app:canvas-test`；同名旧镜像 tag 会被本次构建更新。
 脚本接受 `--with-app`、`--with-session` 与 `-h` / `--help`；`--with-session` 同时启用应用，并额外运行依赖 READY Environment 的会话 smoke；其它参数报错退出。
 
-`--with-app` 在步骤 7 之后用仓库内极小 PNG/MP4 fixture 检查应用契约：
+`--with-app` 在步骤 6 之后用仓库内极小 PNG/MP4 fixture 检查应用契约：
 
 - 全局 Blob `reserve -> checksummed create-only PUT -> complete`，验证首次写入成功、不同内容的
   重复写入被 MinIO 拒绝、original 字节不变、URL DTO 不暴露 bucket/key；
