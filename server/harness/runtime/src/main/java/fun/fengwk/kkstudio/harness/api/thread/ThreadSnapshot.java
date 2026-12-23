@@ -92,11 +92,6 @@ public record ThreadSnapshot(
     }
   }
 
-  /** 仅 UNCONFIRMED 事实阻塞收敛；ABANDONED 已由用户显式解除阻塞。 */
-  public boolean hasUnconfirmedExecution() {
-    return !unconfirmedExecutions.isEmpty();
-  }
-
   /** 当前 generation 尚未物化的 failed attempt 投影。 */
   public List<FailureProjection> generationFailures() {
     return generation == null ? List.of() : generation.failures();

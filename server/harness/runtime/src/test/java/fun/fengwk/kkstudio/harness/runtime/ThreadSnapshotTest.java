@@ -421,7 +421,6 @@ class ThreadSnapshotTest {
     registerUnconfirmedExecution(baseline.threadId(), TestIds.id(1));
     ThreadSnapshot snapshot = runtime.getThreadSnapshot(baseline.threadId());
     assertEquals(1, snapshot.unconfirmedExecutions().size());
-    assertTrue(snapshot.hasUnconfirmedExecution());
     assertEquals(ThreadRuntimeStatus.EXIT_PENDING, snapshot.runtimeStatus());
     assertNull(snapshot.outcome());
   }

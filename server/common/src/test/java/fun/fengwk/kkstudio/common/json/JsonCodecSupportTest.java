@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.common.json;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -85,20 +84,5 @@ class JsonCodecSupportTest {
                 JsonCodecSupport.requireFields(
                     object("{\"a\":1,\"c\":3}"), required, optional, "payload"));
     assertTrue(unknown.getMessage().startsWith("payload unexpected fields: [a, c]"));
-  }
-
-  /** replay/diagnostic 变体只在消息里报告数量与期望字段，绝不回显可能来自上游的实际字段名。 */
-  @Test
-  void requireFieldsWithoutEchoNeverRepeatsActualFieldNames() {
-    Set<String> expected = Set.of("a", "b");
-
-    IllegalArgumentException extra =
-        assertThrows(
-            IllegalArgumentException.class,
-            () ->
-                JsonCodecSupport.requireFieldsWithoutEcho(
-                    object("{\"a\":1,\"b\":2,\"SECRET_TOKEN_KEY\":3}"), expected, "payload"));
-    assertFalse(extra.getMessage().contains("SECRET_TOKEN_KEY"), extra.getMessage());
-    assertEquals("payload field count mismatch: expected 2 fields", extra.getMessage());
   }
 }

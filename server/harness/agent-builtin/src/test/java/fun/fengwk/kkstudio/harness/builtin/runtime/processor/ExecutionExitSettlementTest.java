@@ -117,7 +117,7 @@ class ExecutionExitSettlementTest {
             closed.head().payload() instanceof TurnEndPayload end && end.continueModel(),
             () -> "head=" + closed.head().payload().type() + " payload=" + closed.head().payload());
         assertFalse(runtime.findJoin(joinId).orElseThrow().matched());
-        assertTrue(runtime.getThreadSnapshot(leafId).hasUnconfirmedExecution());
+        assertEquals(1, runtime.getThreadSnapshot(leafId).unconfirmedExecutions().size());
         assertEquals(
             ThreadRuntimeStatus.EXIT_PENDING, runtime.getThreadSnapshot(leafId).runtimeStatus());
         UUID executionId =

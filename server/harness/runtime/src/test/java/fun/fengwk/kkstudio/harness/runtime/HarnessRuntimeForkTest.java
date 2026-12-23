@@ -416,8 +416,8 @@ class HarnessRuntimeForkTest {
     var baseline = HarnessRuntimeTestSupport.seedContinuationChain(store, true);
     store.transaction(
         tx -> {
-          ThreadCreations.validateBranchCut(tx, baseline.threadId(), baseline.turnEndEntryId());
-          return null;
+          ThreadState source = tx.threads().find(baseline.threadId()).orElseThrow();
+          return ThreadCreations.requireTurnEndCut(tx, source, baseline.turnEndEntryId());
         });
     var error =
         assertThrows(
@@ -425,9 +425,8 @@ class HarnessRuntimeForkTest {
             () ->
                 store.transaction(
                     tx -> {
-                      ThreadCreations.validateBranchCut(
-                          tx, baseline.threadId(), baseline.rootEntryId());
-                      return null;
+                      ThreadState source = tx.threads().find(baseline.threadId()).orElseThrow();
+                      return ThreadCreations.requireTurnEndCut(tx, source, baseline.rootEntryId());
                     }));
     assertEquals(HarnessConflictReason.INVALID_TURN_END.name(), error.reason());
   }

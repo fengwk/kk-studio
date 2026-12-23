@@ -101,9 +101,6 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
   /** 外部注入的 UUID 生成器。 */
   private final Supplier<UUID> idGenerator;
 
-  /** 创建本事务的 Store 身份 token；typed view 必须与当前 Store 精确同源。 */
-  private final Object storeToken;
-
   /** 事务内 EntryPath 正向局部缓存，避免重复递归 CTE 查询。 */
   private final Map<UUID, EntryPath> entryPathCache = new HashMap<>();
 
@@ -128,28 +125,17 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
   PostgresqlHarnessTransaction(
       JdbcTemplate jdbc,
       Supplier<UUID> idGenerator,
-      Object storeToken,
       Map<String, PostgresqlDriverStorageFactory> driverFactories,
       Map<WorkTargetType, String> workDrivers,
       PostgresqlHarnessLocks sharedLocks,
       NotificationBus notificationBus) {
     this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
     this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
-    this.storeToken = Objects.requireNonNull(storeToken, "storeToken");
     this.locks = sharedLocks == null ? new PostgresqlHarnessLocks(this) : sharedLocks;
     this.locks.bind(this);
     this.driverFactories = driverFactories;
     this.workDrivers = workDrivers;
     this.notificationBus = Objects.requireNonNull(notificationBus, "notificationBus");
-  }
-
-  /** 校验 typed view 来自当前 Store、仍在本回调生命周期内且由 owner thread 使用。 */
-  void requireView(Object expectedStoreToken) {
-    checkOpen();
-    if (storeToken != expectedStoreToken) {
-      throw new IllegalArgumentException(
-          "store view requires a transaction created by this PostgresqlHarnessStore");
-    }
   }
 
   /** 关闭事务 handle 并清空事务内 EntryPath 局部缓存。 */

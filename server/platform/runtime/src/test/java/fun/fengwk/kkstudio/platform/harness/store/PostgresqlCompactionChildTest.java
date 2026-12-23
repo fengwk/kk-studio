@@ -1603,7 +1603,7 @@ class PostgresqlCompactionChildTest {
           () -> assertTrue(stopInterruptedBody, "Stop must interrupt the held model body"),
           () -> assertEquals(1, unconfirmedHeld.size()),
           () -> assertEquals(ExecutionExitState.UNCONFIRMED, unconfirmedHeld.getFirst().state()),
-          () -> assertTrue(childHeld.hasUnconfirmedExecution()),
+          () -> assertEquals(1, childHeld.unconfirmedExecutions().size()),
           () ->
               assertEquals(
                   ThreadRuntimeStatus.EXIT_PENDING,

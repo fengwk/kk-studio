@@ -42,7 +42,6 @@ public abstract class PostgresqlHarnessStore implements HarnessStore {
   private final NotificationBus notificationBus;
   private final Map<String, PostgresqlDriverStorageFactory> driverFactories;
   private final Map<WorkTargetType, String> workDrivers;
-  private final Object transactionSource = new Object();
   private final LockLedgerKey lockLedgerKey;
 
   private record LockLedgerKey(DataSource dataSource) {}
@@ -160,7 +159,6 @@ public abstract class PostgresqlHarnessStore implements HarnessStore {
                     new PostgresqlHarnessTransaction(
                         jdbc,
                         idGenerator,
-                        transactionSource,
                         driverFactories,
                         workDrivers,
                         lockLedger,

@@ -17,8 +17,7 @@ import java.util.Set;
  * <p>本类是“节点必须是 object”与“字段集合精确/必填加可选”的唯一实现，harness、platform、web 与产品的 codec 都调用这里；各 codec
  * 只决定字段集合与上下文名称，不复制校验逻辑。值类型约束（文本、布尔、整数等）仍由调用方按业务语义校验。
  *
- * <p>字段集合有两个错误消息契约：{@link #requireFields} 回显实际与期望集合，供内部契约诊断； {@link #requireFieldsWithoutEcho}
- * 只回报数量与缺失的期望字段名，供异常会进入日志、字段名可能来自上游 opaque payload 的 replay / diagnostic codec。
+ * <p>{@link #requireFields} 的错误消息回显实际与期望字段名，因此只用于本系统定义的结构，不用于上游 opaque payload。
  */
 public final class JsonCodecSupport {
 
@@ -102,25 +101,6 @@ public final class JsonCodecSupport {
                   + ", optional "
                   + optional
                   + ")");
-    }
-  }
-
-  /**
-   * 字段集合必须与 expected 完全一致，但异常只回报期望字段数量与缺失的期望字段名。
-   *
-   * <p>replay / diagnostic codec 的异常会进入诊断与日志，字段名可能来自上游 opaque payload（例如把密钥写进字段名），因此本变体与 {@link
-   * #requireFields} 的唯一差别是绝不回显实际字段集合。
-   */
-  public static void requireFieldsWithoutEcho(
-      ObjectNode node, Set<String> expected, String context) {
-    if (node.size() != expected.size()) {
-      throw new IllegalArgumentException(
-          context + " field count mismatch: expected " + expected.size() + " fields");
-    }
-    for (String name : expected) {
-      if (!node.has(name)) {
-        throw new IllegalArgumentException(context + " missing required field: " + name);
-      }
     }
   }
 
