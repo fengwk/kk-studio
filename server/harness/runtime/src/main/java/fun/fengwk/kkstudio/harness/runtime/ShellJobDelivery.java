@@ -67,7 +67,10 @@ public final class ShellJobDelivery implements ShellJobs.TerminalListener {
     String report = null;
     String error;
     if (job.result() == null) {
-      error = "The command did not start.";
+      error =
+          job.status() == ShellJobStatus.UNKNOWN
+              ? "The command started, but its outcome is unknown."
+              : "The command did not start.";
     } else {
       ToolResult result = ToolResultJsonCodec.decode(job.result());
       String text =

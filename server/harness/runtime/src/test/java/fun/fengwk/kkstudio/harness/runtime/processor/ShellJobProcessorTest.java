@@ -9,15 +9,20 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.*;
+import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.*;
+import fun.fengwk.kkstudio.harness.runtime.ShellJobDelivery;
 import fun.fengwk.kkstudio.harness.runtime.ShellJobSweep;
 import fun.fengwk.kkstudio.harness.runtime.ShellJobs;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
@@ -572,6 +577,28 @@ public class ShellJobProcessorTest {
     assertEquals(
         ExecutionExitState.UNCONFIRMED,
         store.transaction(tx -> tx.exits().find(jobId).orElseThrow().state()));
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void sweptReceiptOnlyClaimsNotStartedWhenNothingRan(boolean started) {
+    Assumptions.assumeTrue(store instanceof InMemoryHarnessStore);
+    if (started) {
+      processor.process(claim());
+      processor.drain(Duration.ZERO);
+    }
+    ((InMemoryHarnessStore) store).setNow(job().deadlineAt().plusSeconds(120));
+    new ShellJobSweep(store, new ShellJobs(new ShellJobDelivery())).sweep();
+    var receipt =
+        store.transaction(
+            tx ->
+                ((NotificationCommandPayload)
+                        tx.commands().findByIdempotencyKey(threadId, jobId).orElseThrow().payload())
+                    .job());
+    assertEquals(started ? JobStatus.UNKNOWN : JobStatus.TIMED_OUT, receipt.status());
+    assertEquals(
+        started ? "The command started, but its outcome is unknown." : "The command did not start.",
+        receipt.error());
   }
 
   @Test
