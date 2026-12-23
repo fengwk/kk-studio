@@ -1999,6 +1999,117 @@ describe('useCanvasController real snapshot runtime', () => {
     expect(result.current.state.drafts[NODE_NOTE]).toBeUndefined()
   })
 
+  describe('rejected moves', () => {
+    const moved = { x: 700, y: 800, width: 320, height: 260 }
+    const groupMoved = { x: 5, y: 6, width: 800, height: 700 }
+
+    /** 一次拖拽同时移动节点与分组，整批因节点已在远端变化而被拒绝。 */
+    async function rejectMove() {
+      const { result } = renderHook(() => useCanvasController(CANVAS_ID, 0, USER_ID), { wrapper: Wrapper })
+      await waitFor(() => expect(result.current.snapshot?.document.id).toBe(CANVAS_ID))
+      current = {
+        ...current,
+        document: { ...current.document, revision: '1' },
+        nodes: current.nodes.map((node) => node.id === NODE_NOTE
+          ? { ...node, transform: { x: 90, y: 91, width: 400, height: 300 } } : node),
+      }
+      vi.mocked(postCanvasCommands).mockRejectedValueOnce(new ApiError('Conflict', 409, 'CANVAS_CONFLICT', {
+        conflicts: [{ type: 'STALE_NODE', nodeId: NODE_NOTE, group: 'LAYOUT', current: current.nodes[0] }],
+      }))
+      act(() => {
+        result.current.moveNodes([
+          { id: NODE_NOTE, kind: 'resource', transform: moved },
+          { id: `group:${GROUP_A}`, kind: 'group', transform: groupMoved },
+        ])
+        result.current.commitTransforms()
+      })
+      await waitFor(() => expect(result.current.state.drafts[NODE_NOTE]?.conflict?.kind).toBe('STALE_NODE'))
+      await waitFor(() => expect(result.current.snapshot?.document.revision).toBe('1'))
+      expect(commands).toEqual([])
+      return result
+    }
+
+    it('resubmits the position against the latest node, then sends the rest of the batch', async () => {
+      const result = await rejectMove()
+
+      await act(async () => { await result.current.retryDraft(NODE_NOTE) })
+
+      expect(commands[0].commands).toEqual([{
+        type: 'UPDATE_NODE_TRANSFORM',
+        nodeId: NODE_NOTE,
+        expectedTransform: { x: 90, y: 91, width: 400, height: 300 },
+        transform: { x: 700, y: 800, width: 400, height: 300 },
+      }])
+      expect(result.current.state.toast).toBe('重试成功')
+      expect(result.current.state.drafts[NODE_NOTE]).toBeUndefined()
+      await waitFor(() => expect(commands).toHaveLength(2))
+      expect(commands[1].commands).toMatchObject([{ type: 'UPDATE_GROUP_TRANSFORM', groupId: GROUP_A }])
+      await waitFor(() => expect(result.current.state.drafts).toEqual({}))
+    })
+
+    it('never resends a discarded move', async () => {
+      const result = await rejectMove()
+
+      act(() => result.current.dismissDraft(NODE_NOTE))
+
+      await waitFor(() => expect(commands).toHaveLength(1))
+      expect(commands[0].commands).toMatchObject([{ type: 'UPDATE_GROUP_TRANSFORM', groupId: GROUP_A }])
+      expect(current.nodes[0].transform).toMatchObject({ x: 90, y: 91 })
+    })
+
+    it('keeps the draft and reports no success when the retry is rejected again', async () => {
+      const result = await rejectMove()
+      vi.mocked(postCanvasCommands).mockRejectedValueOnce(new ApiError('offline', undefined, 'bad_request'))
+
+      await act(async () => { await result.current.retryDraft(NODE_NOTE) })
+
+      expect(result.current.state.drafts[NODE_NOTE]?.position).toEqual({ x: 700, y: 800 })
+      expect(result.current.state.toast).not.toBe('重试成功')
+    })
+  })
+
+  it('does not report a moved group as deleted while its save is in flight', async () => {
+    const { result } = renderHook(() => useCanvasController(CANVAS_ID, 0, USER_ID), { wrapper: Wrapper })
+    await waitFor(() => expect(result.current.snapshot?.document.id).toBe(CANVAS_ID))
+
+    act(() => result.current.moveNodes([{
+      id: `group:${GROUP_A}`, kind: 'group', transform: { x: 5, y: 6, width: 800, height: 700 },
+    }]))
+    current = { ...current, document: { ...current.document, revision: '1' } }
+    emitCanvasRevision('1')
+    await waitFor(() => expect(result.current.snapshot?.document.revision).toBe('1'))
+
+    expect(result.current.state.drafts[`group:${GROUP_A}`]).toMatchObject({ position: { x: 5, y: 6 } })
+    expect(result.current.state.drafts[`group:${GROUP_A}`].conflict).toBeUndefined()
+    expect(result.current.state.conflictMessage).toBeNull()
+  })
+
+  it('marks a rejected group on the group draft and retries it there', async () => {
+    const { result } = renderHook(() => useCanvasController(CANVAS_ID, 0, USER_ID), { wrapper: Wrapper })
+    await waitFor(() => expect(result.current.snapshot?.document.id).toBe(CANVAS_ID))
+    const draftId = `group:${GROUP_A}`
+    const remote = current.groups[0]
+    vi.mocked(postCanvasCommands).mockRejectedValueOnce(new ApiError('Conflict', 409, 'CANVAS_CONFLICT', {
+      conflicts: [{ type: 'STALE_GROUP', groupId: GROUP_A, current: remote }],
+    }))
+    act(() => {
+      result.current.moveNodes([{ id: draftId, kind: 'group', transform: { ...remote.transform, x: 5, y: 6 } }])
+      result.current.commitTransforms()
+    })
+    await waitFor(() => expect(result.current.state.drafts[draftId]?.conflict?.kind).toBe('STALE_GROUP'))
+    expect(result.current.state.drafts[GROUP_A]).toBeUndefined()
+
+    await act(async () => { await result.current.retryDraft(draftId) })
+
+    expect(commands[0].commands).toEqual([{
+      type: 'UPDATE_GROUP_TRANSFORM',
+      groupId: GROUP_A,
+      expectedTransform: remote.transform,
+      transform: { ...remote.transform, x: 5, y: 6 },
+    }])
+    expect(result.current.state.drafts[draftId]).toBeUndefined()
+  })
+
   it('keeps a rejected text draft in conflict when the snapshot refresh fails', async () => {
     const { result } = renderHook(() => useCanvasController(CANVAS_ID, 0, USER_ID), { wrapper: Wrapper })
     await waitFor(() => expect(result.current.snapshot?.document.id).toBe(CANVAS_ID))
@@ -2017,7 +2128,7 @@ describe('useCanvasController real snapshot runtime', () => {
     expect(result.current.state.snapshotRefreshFailed).toBe(true)
     expect(result.current.state.drafts[NODE_NOTE]).toMatchObject({
       text: { name: 'Conflict Note', markdown: 'local text' },
-      conflict: { kind: 'STALE_NODE', remoteValue: remoteNode },
+      conflict: { kind: 'STALE_NODE' },
     })
     expect(await loadCanvasOperations(CANVAS_ID, { userId: USER_ID, viewSlot: 0 })).toEqual([])
     expect(postCanvasCommands).toHaveBeenCalledTimes(1)

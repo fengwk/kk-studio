@@ -1,9 +1,11 @@
 import { useCallback } from 'react'
 import { currentCanvasSnapshot, type CanvasScope } from '@/features/canvas/canvas-controller-scope'
+import type { CanvasNodeDraft } from '@/features/canvas/canvas-drafts'
 import type { CanvasDraftAck } from '@/features/canvas/canvas-operation-storage'
 import { projectCanvasSnapshot, type ResourceNode } from '@/features/canvas/domain'
 import type { FunctionConfigSync } from '@/features/canvas/function-config'
 import { configToFunctionArgs, createDefaultFunctionConfig } from '@/features/canvas/generation'
+import { isNodeCompletelyOutsideGroup } from '@/features/canvas/group-membership'
 import {
   deleteGroupCommand,
   deleteNodeCommand,
@@ -11,6 +13,7 @@ import {
   groupBounds,
   groupMemberTransforms,
 } from '@/features/canvas/node-commands'
+import { groupIdFromFlowId } from '@/features/canvas/projection'
 import type { AddMenuAction, CanvasLocalState } from '@/features/canvas/types'
 import { useI18n } from '@/shared/i18n'
 import { createUuid } from '@/shared/lib/uuid'
@@ -37,6 +40,7 @@ interface NodeActionsInput {
   releaseNodeAlias: (alias: string) => void
   nextTransform: () => CanvasTransformDTO
   dismissDraft: (nodeId: string) => void
+  discardPendingMove: (flowId: string) => void
   createTextNode: () => void
 }
 
@@ -59,6 +63,7 @@ export function useCanvasNodeActions({
   releaseNodeAlias,
   nextTransform,
   dismissDraft,
+  discardPendingMove,
   createTextNode,
 }: NodeActionsInput) {
   const { setState } = scope
@@ -237,7 +242,7 @@ export function useCanvasNodeActions({
       type: 'CREATE_NODE',
       nodeId: newId,
       name: draft.text?.name ?? suggestNodeAlias(t('canvas.node.newAlias')),
-      transform: nextTransform(),
+      transform: { ...nextTransform(), ...draft.position },
       resources: text ? [{ type: 'TEXT', name: 'text', textContent: text }] : [],
     }]
     if (draft.function) {
@@ -252,53 +257,34 @@ export function useCanvasNodeActions({
     }
   }, [dismissDraft, drafts, executeCommands, nextTransform, setToast, suggestNodeAlias, t])
 
-  const retryDraft = useCallback(async (nodeId: string) => {
-    const draft = drafts[nodeId]
-    if (!draft) {
+  const retryDraft = useCallback(async (draftId: string) => {
+    const draft = drafts[draftId]
+    const latest = currentCanvasSnapshot(scope, snapshot)
+    if (!draft || !latest) {
       return
     }
-    const remoteNode = currentCanvasSnapshot(scope, snapshot)?.nodes.find((n) => n.id === nodeId)
-    if (!remoteNode) {
+    const commands = retryDraftCommands(latest, draftId, draft)
+    if (!commands) {
       setToast(t('canvas.toast.draftRemoteDeleted'))
       return
     }
-    const commands: CanvasCommandDTO[] = []
-    if (draft.text && draft.text.markdown !== undefined) {
-      commands.push({
-        type: 'SET_NODE_RESOURCES',
-        nodeId: nodeId,
-        expectedResourceIds: remoteNode.resources.map((r) => r.id),
-        resources: [{ type: 'TEXT', name: 'text', textContent: draft.text.markdown }],
-      })
-      if (draft.text.name && draft.text.name !== remoteNode.name) {
-        commands.push({
-          type: 'RENAME_NODE',
-          nodeId: nodeId,
-          expectedName: remoteNode.name,
-          name: draft.text.name,
-        })
-      }
+    if (commands.length === 0) {
+      return
     }
-    if (draft.function !== undefined) {
-      commands.push({
-        type: 'SET_NODE_FUNCTION',
-        nodeId: nodeId,
-        expectedFunction: remoteNode.function,
-        function: draft.function,
-      })
-    }
+    // 被拒绝的移动仍在待提交批次里且带着旧期望值，由本次重试取代。
+    discardPendingMove(draftId)
     try {
       await executeCommands(commands)
-      if (scope.draftsRef.current[nodeId]?.generation === draft.generation) {
-        dismissDraft(nodeId)
-        setState((current) => current.textEditor?.nodeId === nodeId
+      if (scope.draftsRef.current[draftId]?.generation === draft.generation) {
+        dismissDraft(draftId)
+        setState((current) => current.textEditor?.nodeId === draftId
           ? { ...current, textEditor: null } : current)
       }
       setToast(t('canvas.toast.draftRetrySucceeded'))
     } catch {
-      // 冲突处理分支会自动刷新草稿状态
+      // 命令队列已提示失败；草稿仍在，可再次重试。
     }
-  }, [dismissDraft, drafts, executeCommands, scope, setState, setToast, snapshot, t])
+  }, [discardPendingMove, dismissDraft, drafts, executeCommands, scope, setState, setToast, snapshot, t])
 
   return {
     renameNode,
@@ -313,4 +299,59 @@ export function useCanvasNodeActions({
     saveDraftAsNewNode,
     retryDraft,
   }
+}
+
+/** 以最新远端值为期望，把草稿的全部字段转成命令；目标已被删除时返回 null。 */
+function retryDraftCommands(
+  snapshot: CanvasSnapshotDTO,
+  draftId: string,
+  draft: CanvasNodeDraft,
+): CanvasCommandDTO[] | null {
+  const groupId = groupIdFromFlowId(draftId)
+  if (groupId) {
+    const group = snapshot.groups.find((item) => item.id === groupId)
+    if (!group) {
+      return null
+    }
+    return draft.position ? [{
+      type: 'UPDATE_GROUP_TRANSFORM',
+      groupId,
+      expectedTransform: group.transform,
+      transform: { ...group.transform, ...draft.position },
+    }] : []
+  }
+  const node = snapshot.nodes.find((item) => item.id === draftId)
+  if (!node) {
+    return null
+  }
+  const nodeId = node.id
+  const commands: CanvasCommandDTO[] = []
+  if (draft.position) {
+    const transform = { ...node.transform, ...draft.position }
+    commands.push({ type: 'UPDATE_NODE_TRANSFORM', nodeId, expectedTransform: node.transform, transform })
+    const group = snapshot.groups.find((item) => item.id === node.groupId)
+    if (group && isNodeCompletelyOutsideGroup(transform, group.transform)) {
+      commands.push({ type: 'SET_NODE_GROUP', nodeId, expectedGroupId: group.id, groupId: null })
+    }
+  }
+  if (draft.text) {
+    commands.push({
+      type: 'SET_NODE_RESOURCES',
+      nodeId,
+      expectedResourceIds: node.resources.map((resource) => resource.id),
+      resources: [{ type: 'TEXT', name: 'text', textContent: draft.text.markdown }],
+    })
+    if (draft.text.name && draft.text.name !== node.name) {
+      commands.push({ type: 'RENAME_NODE', nodeId, expectedName: node.name, name: draft.text.name })
+    }
+  }
+  if (draft.function !== undefined) {
+    commands.push({
+      type: 'SET_NODE_FUNCTION',
+      nodeId,
+      expectedFunction: node.function,
+      function: draft.function,
+    })
+  }
+  return commands
 }

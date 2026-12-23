@@ -6,6 +6,8 @@ import { CanvasRuntimeContext } from '@/features/canvas/CanvasRuntimeContext'
 import type { CanvasController } from '@/features/canvas/useCanvasController'
 import { setLocale } from '@/shared/i18n'
 
+const GROUP_ID = 'bbbbbbbb-0000-4000-8000-000000000004'
+
 function createFakeController(overrides?: Partial<CanvasController>): CanvasController {
   return {
     state: {
@@ -152,12 +154,12 @@ describe('CanvasOverlays localized text', () => {
             generation: 1,
             updatedAt: 1,
             text: { name: '故事板', markdown: 'x' },
-            conflict: { kind: 'TARGET_MISSING', type: 'remote_deleted' },
+            conflict: { kind: 'TARGET_MISSING' },
           },
           'node-stale': {
             generation: 1,
             updatedAt: 1,
-            conflict: { kind: 'STALE_NODE', remoteValue: {} },
+            conflict: { kind: 'STALE_NODE' },
           },
         },
       },
@@ -194,6 +196,7 @@ describe('CanvasOverlays localized text', () => {
     const base = createFakeController()
     const controller = createFakeController({
       retryDraftPersist,
+      snapshot: { nodes: [{ id: 'reference-source', name: 'Poster' }] } as CanvasController['snapshot'],
       state: {
         ...base.state,
         storageError: 'Local storage is unavailable; drafts stay in this tab only and are lost if you refresh or close it.',
@@ -202,15 +205,12 @@ describe('CanvasOverlays localized text', () => {
             generation: 1,
             updatedAt: 1,
             text: { name: 'Storyboard', markdown: 'x' },
-            conflict: { kind: 'TARGET_MISSING', type: 'remote_deleted' },
+            conflict: { kind: 'TARGET_MISSING' },
           },
           'node-referenced': {
             generation: 1,
             updatedAt: 1,
-            conflict: {
-              kind: 'NODE_REFERENCED',
-              conflicts: [{ type: 'NODE_REFERENCED', nodeId: 'node-referenced', referencingNodeIds: ['reference-source'] }],
-            },
+            conflict: { kind: 'NODE_REFERENCED', referencingNodeIds: ['reference-source'] },
           },
         },
       },
@@ -221,16 +221,39 @@ describe('CanvasOverlays localized text', () => {
       .toBeInTheDocument()
     expect(screen.getByText('The node “Storyboard” was deleted remotely; the unsaved draft is kept locally'))
       .toBeInTheDocument()
-    expect(screen.getByText('Other nodes reference this node. Remove those references first'))
-      .toHaveAttribute('title', 'Referencing node IDs: reference-source')
+    expect(screen.getByText('This node is referenced by: Poster. Remove those references first')).toBeInTheDocument()
     expect(view.container.textContent).not.toMatch(/[\u4e00-\u9fff]/u)
 
     await user.click(screen.getByRole('button', { name: 'Retry' }))
     expect(retryDraftPersist).toHaveBeenCalledTimes(1)
-    // 两个冲突草稿各有一个救援/放弃入口，另一个提供「使用最新版本重试」
-    expect(screen.getAllByRole('button', { name: 'Save as a new node' })).toHaveLength(2)
-    expect(screen.getAllByRole('button', { name: 'Discard draft' })).toHaveLength(2)
-    expect(screen.getByRole('button', { name: 'Retry with the latest version' })).toBeInTheDocument()
+    // 只有带内容的草稿可以另存或放弃；没有本地修改的拒绝只需关闭提示。
+    expect(screen.getAllByRole('button', { name: 'Save as a new node' })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: 'Discard draft' })).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Retry with the latest version' })).not.toBeInTheDocument()
+  })
+
+  it('explains each rejection and offers only actions that can work', () => {
+    setLocale('zh-CN')
+    const base = createFakeController()
+    const draft = { generation: 1, updatedAt: 1 }
+    renderOverlays(createFakeController({
+      snapshot: { nodes: [{ id: 'running', name: '海报' }] } as CanvasController['snapshot'],
+      state: {
+        ...base.state,
+        drafts: {
+          moved: { ...draft, position: { x: 1, y: 2 }, conflict: { kind: 'STALE_NODE' } },
+          running: { ...draft, conflict: { kind: 'NODE_RUNNING' } },
+          [`group:${GROUP_ID}`]: { ...draft, position: { x: 1, y: 2 }, conflict: { kind: 'TARGET_MISSING' } },
+        },
+      },
+    }))
+    const actions = (text: string) => [...screen.getByText(text).closest('.canvas-conflict-banner')!
+      .querySelectorAll('button')].map((button) => button.textContent)
+
+    expect(actions('节点在远端已被修改，请对比后决定。')).toEqual(['使用最新版本重试', '放弃草稿'])
+    expect(actions('节点「海报」正在运行或结果待核查，请先处理运行再修改。')).toEqual(['关闭'])
+    expect(actions('分组已在其他位置被删除。')).toEqual(['放弃草稿'])
   })
 
   it('shows the localized storage hint verbatim instead of a raw exception or message template', () => {

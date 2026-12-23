@@ -105,7 +105,7 @@ export function projectEdges(
   return edges
 }
 
-function groupFlowId(groupId: string): string {
+export function groupFlowId(groupId: string): string {
   return `group:${groupId}`
 }
 

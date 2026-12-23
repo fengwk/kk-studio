@@ -365,7 +365,7 @@ function applyAcksToDraft(draft: CanvasNodeDraft, acks: CanvasDraftAck[]): Canva
     if (next == null) {
       return null
     }
-    next = removeDraftField(next, ack.field === 'group' ? 'groupId' : ack.field, ack.generation)
+    next = removeDraftField(next, ack.field, ack.generation)
   }
   return next
 }
