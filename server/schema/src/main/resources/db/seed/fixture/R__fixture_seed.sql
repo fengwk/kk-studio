@@ -15,14 +15,15 @@ values (
 on conflict (id) do nothing;
 
 insert into provider (
-    id, owner_user_id, name, description, kind, base_url, credential, config,
+    id, owner_user_id, name, description, kind, base_url, credential,
+    model_call_timeout_millis, model_call_idle_timeout_millis, http_retry_status_codes,
     created_at, updated_at, version
 ) values (
     md5('kkstudio:fixture:provider:stub')::uuid,
     '00000000-0000-0000-0000-000000000001',
     'stub', 'Deterministic stub provider for offline dev profile.',
     'openai', 'http://stub.local:8080/v1', 'stub-key',
-    '{"modelCallTimeoutMillis":1800000,"modelCallIdleTimeoutMillis":120000}',
+    1800000, 120000, null,
     current_timestamp, current_timestamp, 0
 )
 on conflict (id) do update set
@@ -32,7 +33,9 @@ on conflict (id) do update set
     kind = excluded.kind,
     base_url = excluded.base_url,
     credential = excluded.credential,
-    config = excluded.config,
+    model_call_timeout_millis = excluded.model_call_timeout_millis,
+    model_call_idle_timeout_millis = excluded.model_call_idle_timeout_millis,
+    http_retry_status_codes = excluded.http_retry_status_codes,
     updated_at = current_timestamp;
 
 insert into model (

@@ -51,7 +51,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
-import fun.fengwk.kkstudio.platform.catalog.provider.ProviderConfigurationCodec;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
@@ -65,9 +64,9 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * {@link DatabaseProviderResolutionService} 的单元测试：不依赖 PostgreSQL，mock {@link ProviderRepository}
- * 并使用真实 {@link ProviderConfigurationCodec}，覆盖 resolve 全部分支——Provider 行缺失 / 类型非法 / factory 未注册 / 空白
- * endpoint / adapter 构造失败，opener 的 ModelProvider 构造失败，以及规划期冻结的 cache control 原样透传。
+ * {@link DatabaseProviderResolutionService} 的单元测试：不依赖 PostgreSQL，mock {@link ProviderRepository}，
+ * 覆盖 resolve 全部分支——Provider 行缺失 / 类型非法 / factory 未注册 / 空白 endpoint / adapter 构造失败， opener 的
+ * ModelProvider 构造失败，以及规划期冻结的 cache control 原样透传。
  */
 class DatabaseProviderResolutionServiceTest {
 
@@ -80,8 +79,6 @@ class DatabaseProviderResolutionServiceTest {
   private static final String MODEL_NAME = new FrozenModelIdentity(OWNER_ID, MODEL_ID).encode();
   private static final String ENDPOINT = "https://example/v1";
   private final ProviderRepository repository = mock(ProviderRepository.class);
-  private final ProviderConfigurationCodec configurationCodec =
-      new ProviderConfigurationCodec(JsonMapper.builder().build());
 
   // ---------- resolve 失败路径 ----------
 
@@ -200,29 +197,6 @@ class DatabaseProviderResolutionServiceTest {
             IllegalArgumentException.class,
             () -> resolution.resolve(ProviderType.OPENAI, request(ProviderCacheControl.none())));
     assertEquals("endpoint must not be blank", failure.getMessage());
-  }
-
-  @Test
-  void resolveWrapsPersistedConfigurationFailureWithoutUntrustedCause() {
-    // 意图：损坏的持久 Provider 配置可能含敏感内容；解析边界只暴露稳定定位信息，不保留原始
-    // Jackson cause 或配置片段。
-    Provider p =
-        provider(ProviderType.OPENAI, ENDPOINT).toBuilder()
-            .configJson("{\"credential\":\"sensitive-value\"")
-            .build();
-    when(repository.getById(OWNER_ID, PROVIDER_ID)).thenReturn(p);
-    DatabaseProviderResolutionService resolution =
-        resolution(openAiFactory(PromptCacheRetention.NONE));
-
-    IllegalArgumentException failure =
-        assertThrows(
-            IllegalArgumentException.class,
-            () -> resolution.resolve(ProviderType.OPENAI, request(ProviderCacheControl.none())));
-
-    assertEquals(
-        "cannot parse provider configuration for " + PROVIDER_DISPLAY_NAME, failure.getMessage());
-    assertFalse(failure.getMessage().contains("sensitive-value"));
-    assertNull(failure.getCause());
   }
 
   @Test
@@ -827,7 +801,6 @@ class DatabaseProviderResolutionServiceTest {
       List<ProviderFactory> factories) {
     return new DatabaseProviderResolutionService(
         repository,
-        configurationCodec,
         factories.stream()
             .collect(
                 Collectors.toUnmodifiableMap(ProviderFactory::providerType, Function.identity())),
@@ -876,7 +849,6 @@ class DatabaseProviderResolutionServiceTest {
         .providerType(type)
         .baseUrl(baseUrl)
         .credential("secret")
-        .configJson("{}")
         .build();
   }
 

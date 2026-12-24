@@ -34,7 +34,6 @@ import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionLifecycle;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
-import fun.fengwk.kkstudio.platform.catalog.provider.ProviderConfigurationCodec;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
@@ -79,16 +78,13 @@ public class HarnessProcessorConfiguration {
   /** 模型 HTTP 状态策略现读通道：每次带 HTTP 状态的失败 retry 判定点按冻结 Provider 身份解析，Provider 覆盖优先于系统名单。 */
   @Bean
   public Function<String, ModelHttpErrorPolicy> modelHttpErrorPolicyProvider(
-      SystemSettingsSnapshot systemSettingsSnapshot,
-      ProviderRepository agentProviderRepository,
-      ProviderConfigurationCodec providerConfigurationCodec) {
+      SystemSettingsSnapshot systemSettingsSnapshot, ProviderRepository agentProviderRepository) {
     return providerKey -> {
       SystemSettings.AiRuntime aiRuntime = systemSettingsSnapshot.get().aiRuntime();
       List<Integer> effective = aiRuntime.modelHttpRetryStatusCodes();
       Provider provider = agentProviderRepository.getByFrozenKey(providerKey);
       if (provider != null) {
-        List<Integer> override =
-            providerConfigurationCodec.readHttpRetryStatusCodes(provider.configJson());
+        List<Integer> override = provider.httpRetryStatusCodes();
         if (override != null) {
           effective = override;
         }

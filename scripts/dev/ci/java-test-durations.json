@@ -507,7 +507,6 @@
   "fun.fengwk.kkstudio.platform.catalog.modelcatalog.ModelCatalogServiceTest": 0.472,
   "fun.fengwk.kkstudio.platform.catalog.modelcatalog.ModelsDevCatalogParserTest": 0.112,
   "fun.fengwk.kkstudio.platform.catalog.modelcatalog.ModelsDevCatalogTransportTest": 2.58,
-  "fun.fengwk.kkstudio.platform.catalog.provider.ProviderConfigurationCodecTest": 0.32,
   "fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepositoryTest": 11.455,
   "fun.fengwk.kkstudio.platform.catalog.provider.ProviderServiceTest": 22.72,
   "fun.fengwk.kkstudio.platform.catalog.provider.ProviderServiceUnitTest": 0.305,

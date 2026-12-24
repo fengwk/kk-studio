@@ -90,7 +90,7 @@ class CatalogReferenceQueriesIntegrationTest {
   private void insertProvider(UUID id, String name) {
     fixture
         .sql(
-            "insert into provider (id, owner_user_id, name, kind, config) values (:id, :owner, :name, 'openai', '{}'::jsonb)")
+            "insert into provider (id, owner_user_id, name, kind) values (:id, :owner, :name, 'openai')")
         .param("id", id)
         .param("owner", ownerId)
         .param("name", name)

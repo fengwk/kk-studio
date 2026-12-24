@@ -1,7 +1,7 @@
 package fun.fengwk.kkstudio.platform.catalog.provider;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -19,13 +19,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DuplicateKeyException;
-import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderModelDiscovery;
+import fun.fengwk.kkstudio.platform.catalog.ProviderService;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderUpdateDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
@@ -35,6 +36,7 @@ import fun.fengwk.kkstudio.platform.catalog.support.AgentEditableSupport;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
@@ -50,20 +52,16 @@ public class ProviderServiceUnitTest {
 
   @BeforeEach
   void stubIdRead() {
-    lenient()
-        .when(repository.getById(eq(OWNER), any()))
-        .thenAnswer(ignored -> existing(null, "{}"));
+    lenient().when(repository.getById(eq(OWNER), any())).thenAnswer(ignored -> existing(null));
   }
 
   private ProviderService newService() {
-    ObjectMapper objectMapper = JsonMapper.builder().build();
     return new ProviderService(
         repository,
-        new ProviderConfigurationCodec(objectMapper),
         new AgentEditableSupport(),
         discovery,
         modelRepository,
-        new ModelRuntimeConfigParser(objectMapper));
+        new ModelRuntimeConfigParser(JsonMapper.builder().build()));
   }
 
   // ---- 创建与规范化 ----
@@ -111,6 +109,84 @@ public class ProviderServiceUnitTest {
   }
 
   @Test
+  public void storesUnsetTimeoutsAsNullAndReadsProductDefaults() {
+    Provider stored = created(provider("provider", null));
+
+    assertNull(stored.modelCallTimeoutMillis());
+    assertNull(stored.modelCallIdleTimeoutMillis());
+    assertEquals(ModelCallTimeoutPolicy.DEFAULT, stored.timeoutPolicy());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> existing(null).toBuilder().modelCallTimeoutMillis(0L).build());
+  }
+
+  @Test
+  public void distinguishesInheritedRetryFromEmptyOverride() {
+    Provider inherited = created(provider("provider", null));
+    assertNull(inherited.httpRetryPolicy());
+    assertNull(inherited.httpRetryStatusCodes());
+
+    ProviderCreateDTO disabledSpec = provider("provider", null);
+    disabledSpec.setModelHttpRetryStatusCodes(List.of());
+    Provider disabled = created(disabledSpec);
+    assertNotNull(disabled.httpRetryPolicy());
+    assertEquals(List.of(), disabled.httpRetryStatusCodes());
+
+    ProviderCreateDTO configuredSpec = provider("provider", null);
+    configuredSpec.setModelHttpRetryStatusCodes(List.of(408, 429));
+    assertEquals(List.of(408, 429), created(configuredSpec).httpRetryStatusCodes());
+  }
+
+  @Test
+  public void updateReplacesRetryOverrideAndClearsWithNull() {
+    ProviderUpdateDTO set = update(SecretUpdate.keep());
+    set.setModelHttpRetryStatusCodes(List.of(500, 503));
+    Provider configured = updated(existing("secret"), set);
+    assertEquals(List.of(500, 503), configured.httpRetryStatusCodes());
+
+    ProviderUpdateDTO clear = update(SecretUpdate.keep());
+    clear.setModelHttpRetryStatusCodes(null);
+    Provider cleared = updated(configured, clear);
+    assertNull(cleared.httpRetryPolicy());
+    assertNull(cleared.httpRetryStatusCodes());
+
+    ProviderUpdateDTO disable = update(SecretUpdate.keep());
+    disable.setModelHttpRetryStatusCodes(List.of());
+    Provider disabled = updated(cleared, disable);
+    assertNotNull(disabled.httpRetryPolicy());
+    assertEquals(List.of(), disabled.httpRetryStatusCodes());
+  }
+
+  @Test
+  public void rejectsInvalidTimeoutAndRetryStatusBoundaries() {
+    ProviderCreateDTO zeroTimeout = provider("provider", null);
+    zeroTimeout.setModelCallTimeoutMillis(0L);
+    assertThrows(DomainException.class, () -> service.createProvider(OWNER, zeroTimeout));
+
+    ProviderCreateDTO negativeIdle = provider("provider", null);
+    negativeIdle.setModelCallIdleTimeoutMillis(-1L);
+    assertThrows(DomainException.class, () -> service.createProvider(OWNER, negativeIdle));
+
+    ProviderCreateDTO outOfRange = provider("provider", null);
+    outOfRange.setModelHttpRetryStatusCodes(List.of(399));
+    assertThrows(DomainException.class, () -> service.createProvider(OWNER, outOfRange));
+
+    ProviderCreateDTO tooHigh = provider("provider", null);
+    tooHigh.setModelHttpRetryStatusCodes(List.of(600));
+    assertThrows(DomainException.class, () -> service.createProvider(OWNER, tooHigh));
+
+    ProviderCreateDTO duplicate = provider("provider", null);
+    duplicate.setModelHttpRetryStatusCodes(List.of(429, 429));
+    assertThrows(DomainException.class, () -> service.createProvider(OWNER, duplicate));
+
+    ProviderCreateDTO withNull = provider("provider", null);
+    withNull.setModelHttpRetryStatusCodes(Arrays.asList(429, null));
+    assertThrows(DomainException.class, () -> service.createProvider(OWNER, withNull));
+
+    verify(repository, never()).create(any());
+  }
+
+  @Test
   public void createKeepsMissingCredentialAbsent() {
     Provider created = created(provider("new-provider", "   "));
 
@@ -133,19 +209,18 @@ public class ProviderServiceUnitTest {
 
   @Test
   public void shouldRetainCredentialOnKeepAndClearItOnClear() {
-    Provider kept = updated(existing("initial-secret", "{}"), update(SecretUpdate.keep()));
+    Provider kept = updated(existing("initial-secret"), update(SecretUpdate.keep()));
     assertEquals("initial-secret", kept.credential());
-    assertEquals(
-        "{\"modelCallTimeoutMillis\":1800000,\"modelCallIdleTimeoutMillis\":120000}",
-        kept.configJson());
+    assertEquals(1_800_000L, kept.modelCallTimeoutMillis());
+    assertEquals(120_000L, kept.modelCallIdleTimeoutMillis());
+    assertNull(kept.httpRetryPolicy());
 
-    Provider cleared = updated(existing("initial-secret", "{}"), update(SecretUpdate.clear()));
+    Provider cleared = updated(existing("initial-secret"), update(SecretUpdate.clear()));
     assertNull(cleared.credential());
 
     Provider set =
         updated(
-            existing(null, "{}"),
-            update(new SecretUpdate(SecretUpdate.Operation.SET, "next-secret")));
+            existing(null), update(new SecretUpdate(SecretUpdate.Operation.SET, "next-secret")));
     assertEquals("next-secret", set.credential());
   }
 
@@ -154,32 +229,15 @@ public class ProviderServiceUnitTest {
     ProviderUpdateDTO update = update(SecretUpdate.keep());
     update.setModelCallTimeoutMillis(Duration.ofMinutes(2).toMillis());
     update.setModelCallIdleTimeoutMillis(Duration.ofSeconds(3).toMillis());
-    Provider first = updated(existing(null, "{}"), update);
+    Provider first = updated(existing(null), update);
 
     ProviderUpdateDTO next = update(SecretUpdate.keep());
     next.setModelCallTimeoutMillis(Duration.ofMinutes(3).toMillis());
     next.setModelCallIdleTimeoutMillis(Duration.ofSeconds(5).toMillis());
     Provider second = updated(first, next);
 
-    assertEquals(
-        "{\"modelCallTimeoutMillis\":180000,\"modelCallIdleTimeoutMillis\":5000}",
-        second.configJson());
-  }
-
-  @Test
-  public void shouldNotRetainMalformedExistingConfigurationCause() {
-    // 测试意图：更新路径读取损坏的持久配置时，不把可能携带原始配置的解析器 cause 暴露给
-    // Web 异常边界。
-    Provider provider = existing("initial-secret", "{\"credential\":\"sensitive-value\"");
-    when(repository.getByNameForUpdate(OWNER, "provider")).thenReturn(provider);
-
-    DomainException error =
-        assertThrows(
-            DomainException.class,
-            () -> service.updateProvider(OWNER, "provider", update(SecretUpdate.keep())));
-
-    assertFalse(error.getMessage().contains("sensitive-value"));
-    assertNull(error.getCause());
+    assertEquals(180_000L, second.modelCallTimeoutMillis());
+    assertEquals(5_000L, second.modelCallIdleTimeoutMillis());
   }
 
   @Test
@@ -188,7 +246,7 @@ public class ProviderServiceUnitTest {
         DomainException.class,
         () -> service.updateProvider(OWNER, "provider", new ProviderUpdateDTO()));
 
-    when(repository.getByNameForUpdate(OWNER, "provider")).thenReturn(existing(null, "{}", 1L));
+    when(repository.getByNameForUpdate(OWNER, "provider")).thenReturn(existing(null, null, 1L));
     assertThrows(
         DomainException.class,
         () ->
@@ -198,7 +256,7 @@ public class ProviderServiceUnitTest {
 
   @Test
   public void updateCasFailureDistinguishesMissingRowFromNewerVersion() {
-    when(repository.getByNameForUpdate(OWNER, "provider")).thenReturn(existing(null, "{}"));
+    when(repository.getByNameForUpdate(OWNER, "provider")).thenReturn(existing(null));
     when(repository.updateById(any(), eq(0L))).thenReturn(false);
     ProviderUpdateDTO update = versioned(update(SecretUpdate.keep()), 0L);
 
@@ -207,7 +265,7 @@ public class ProviderServiceUnitTest {
         assertThrows(DomainException.class, () -> service.updateProvider(OWNER, "provider", update))
             .code());
 
-    when(repository.getByName(OWNER, "provider")).thenReturn(existing(null, "{}", 5L));
+    when(repository.getByName(OWNER, "provider")).thenReturn(existing(null, null, 5L));
     assertEquals(
         DomainErrorCode.VERSION_CONFLICT,
         assertThrows(DomainException.class, () -> service.updateProvider(OWNER, "provider", update))
@@ -239,7 +297,7 @@ public class ProviderServiceUnitTest {
   public void deleteChecksVersionBeforeReferencesAndMapsCasFailure() {
     assertThrows(DomainException.class, () -> service.deleteProvider(OWNER, "provider", 0L));
 
-    Provider provider = existing(null, "{}", 1L);
+    Provider provider = existing(null, null, 1L);
     when(repository.getByNameForUpdate(OWNER, "provider")).thenReturn(provider);
     // 版本过期优先于引用检查。
     when(modelRepository.listByProvider(OWNER, provider.id()))
@@ -254,7 +312,7 @@ public class ProviderServiceUnitTest {
     when(repository.deleteById(OWNER, provider.id(), 1L)).thenReturn(false);
     when(repository.getByName(OWNER, "provider")).thenReturn(null);
     assertThrows(DomainException.class, () -> service.deleteProvider(OWNER, "provider", 1L));
-    when(repository.getByName(OWNER, "provider")).thenReturn(existing(null, "{}", 5L));
+    when(repository.getByName(OWNER, "provider")).thenReturn(existing(null, null, 5L));
     assertThrows(DomainException.class, () -> service.deleteProvider(OWNER, "provider", 1L));
   }
 
@@ -263,7 +321,7 @@ public class ProviderServiceUnitTest {
   /** 远端模型发现使用已保存的连接配置；地址错误与上游失败分别映射为校验与上游错误。 */
   @Test
   public void shouldListRemoteModelsWithSavedConnection() {
-    Provider provider = existing("k", "{}", "https://h/v1");
+    Provider provider = existing("k", "https://h/v1");
     when(repository.getByName(OWNER, "provider")).thenReturn(provider);
 
     when(discovery.listModelIds(ProviderType.OPENAI, "https://h/v1", "k"))
@@ -291,7 +349,7 @@ public class ProviderServiceUnitTest {
   /** 创建并返回传给仓库的实体。 */
   private Provider created(ProviderCreateDTO dto) {
     when(repository.create(any())).thenReturn(true);
-    when(repository.getById(eq(OWNER), any())).thenReturn(existing(null, "{}"));
+    when(repository.getById(eq(OWNER), any())).thenReturn(existing(null));
     service.createProvider(OWNER, dto);
     ArgumentCaptor<Provider> captor = ArgumentCaptor.forClass(Provider.class);
     verify(repository, atLeastOnce()).create(captor.capture());
@@ -344,31 +402,19 @@ public class ProviderServiceUnitTest {
     return properties;
   }
 
-  private static Provider existing(String credential, String configJson) {
-    return new Provider(
-        UUID.randomUUID(),
-        OWNER,
-        "provider",
-        null,
-        ProviderType.OPENAI,
-        null,
-        credential,
-        configJson,
-        0L,
-        null,
-        null);
+  private static Provider existing(String credential) {
+    return existing(credential, null, 0L);
   }
 
-  private static Provider existing(String credential, String configJson, long version) {
-    return existing(credential, configJson, null, version);
+  private static Provider existing(String credential, String baseUrl) {
+    return existing(credential, baseUrl, 0L);
   }
 
-  private static Provider existing(String credential, String configJson, String baseUrl) {
-    return existing(credential, configJson, baseUrl, 0L);
+  private static Provider existing(String credential, Long version) {
+    return existing(credential, null, version);
   }
 
-  private static Provider existing(
-      String credential, String configJson, String baseUrl, long version) {
+  private static Provider existing(String credential, String baseUrl, long version) {
     return new Provider(
         UUID.randomUUID(),
         OWNER,
@@ -377,7 +423,9 @@ public class ProviderServiceUnitTest {
         ProviderType.OPENAI,
         baseUrl,
         credential,
-        configJson,
+        null,
+        null,
+        null,
         version,
         null,
         null);

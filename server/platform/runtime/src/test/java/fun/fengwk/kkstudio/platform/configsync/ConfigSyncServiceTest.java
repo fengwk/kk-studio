@@ -52,7 +52,6 @@ class ConfigSyncServiceTest {
           ConfigSyncFixtures.GROUP_CONFIG_CODEC, ConfigSyncFixtures.agentDependencies());
   private final ConfigSyncExporter exporter =
       new ConfigSyncExporter(
-          ConfigSyncFixtures.PROVIDER_CONFIG_CODEC,
           ConfigSyncFixtures.MODEL_CONFIG_PARSER,
           ConfigSyncFixtures.GROUP_CONFIG_CODEC,
           yaml,
@@ -131,7 +130,6 @@ class ConfigSyncServiceTest {
     var testGraph = new ConfigSyncGraph(ConfigSyncFixtures.GROUP_CONFIG_CODEC, dependencies);
     var testExporter =
         new ConfigSyncExporter(
-            ConfigSyncFixtures.PROVIDER_CONFIG_CODEC,
             ConfigSyncFixtures.MODEL_CONFIG_PARSER,
             ConfigSyncFixtures.GROUP_CONFIG_CODEC,
             yaml,

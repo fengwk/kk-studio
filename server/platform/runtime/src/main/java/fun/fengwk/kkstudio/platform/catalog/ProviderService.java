@@ -1,10 +1,11 @@
-package fun.fengwk.kkstudio.platform.catalog.provider;
+package fun.fengwk.kkstudio.platform.catalog;
 
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderModelDiscovery;
@@ -14,6 +15,8 @@ import fun.fengwk.kkstudio.platform.catalog.dto.ProviderUpdateDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelService;
+import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
+import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.catalog.support.AgentEditableSupport;
 import fun.fengwk.kkstudio.platform.secret.SecretConfiguredDTO;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
@@ -38,7 +41,6 @@ public class ProviderService {
   private static final int CREDENTIAL_MAX_LENGTH = 512;
 
   private final ProviderRepository repository;
-  private final ProviderConfigurationCodec configurationCodec;
   private final AgentEditableSupport editableSupport;
   private final ProviderModelDiscovery modelDiscovery;
   private final ModelRepository modelRepository;
@@ -46,13 +48,11 @@ public class ProviderService {
 
   public ProviderService(
       ProviderRepository repository,
-      ProviderConfigurationCodec configurationCodec,
       AgentEditableSupport editableSupport,
       ProviderModelDiscovery modelDiscovery,
       ModelRepository modelRepository,
       ModelRuntimeConfigParser modelConfigParser) {
     this.repository = repository;
-    this.configurationCodec = configurationCodec;
     this.editableSupport = editableSupport;
     this.modelDiscovery = modelDiscovery;
     this.modelRepository = modelRepository;
@@ -158,7 +158,9 @@ public class ProviderService {
             .providerType(mutation.providerType())
             .baseUrl(mutation.baseUrl())
             .credential(normalizedCredential)
-            .configJson(mutation.configJson())
+            .modelCallTimeoutMillis(mutation.modelCallTimeoutMillis())
+            .modelCallIdleTimeoutMillis(mutation.modelCallIdleTimeoutMillis())
+            .httpRetryPolicy(mutation.httpRetryPolicy())
             .build();
     try {
       if (!repository.create(provider)) {
@@ -207,7 +209,9 @@ public class ProviderService {
         .description(mutation.description())
         .baseUrl(mutation.baseUrl())
         .credential(credential)
-        .configJson(mutation.configJson())
+        .modelCallTimeoutMillis(mutation.modelCallTimeoutMillis())
+        .modelCallIdleTimeoutMillis(mutation.modelCallIdleTimeoutMillis())
+        .httpRetryPolicy(mutation.httpRetryPolicy())
         .build();
   }
 
@@ -288,12 +292,19 @@ public class ProviderService {
     String baseUrl = editableSupport.trimToNull(rawBaseUrl);
     editableSupport.validateMaxLength(RESOURCE, "baseUrl", baseUrl, BASE_URL_MAX_LENGTH);
     try {
-      String configJson =
-          configurationCodec.mergeTimeoutPolicy(
-              null, modelCallTimeoutMillis, modelCallIdleTimeoutMillis);
-      configJson =
-          configurationCodec.mergeHttpRetryStatusCodes(configJson, modelHttpRetryStatusCodes);
-      return new Mutation(name, description, providerType, baseUrl, configJson);
+      Provider.resolveTimeoutPolicy(modelCallTimeoutMillis, modelCallIdleTimeoutMillis);
+      ModelHttpErrorPolicy httpRetryPolicy =
+          modelHttpRetryStatusCodes == null
+              ? null
+              : new ModelHttpErrorPolicy(modelHttpRetryStatusCodes);
+      return new Mutation(
+          name,
+          description,
+          providerType,
+          baseUrl,
+          modelCallTimeoutMillis,
+          modelCallIdleTimeoutMillis,
+          httpRetryPolicy);
     } catch (IllegalArgumentException error) {
       throw DomainException.validation(RESOURCE, error.getMessage());
     }
@@ -328,11 +339,10 @@ public class ProviderService {
     dto.setBaseUrl(provider.baseUrl());
     dto.setCredential(
         SecretConfiguredDTO.of(provider.credential() != null && !provider.credential().isBlank()));
-    var timeoutPolicy = configurationCodec.readTimeoutPolicy(provider.configJson());
+    var timeoutPolicy = provider.timeoutPolicy();
     dto.setModelCallTimeoutMillis(timeoutPolicy.modelCallTimeout().toMillis());
     dto.setModelCallIdleTimeoutMillis(timeoutPolicy.modelCallIdleTimeout().toMillis());
-    dto.setModelHttpRetryStatusCodes(
-        configurationCodec.readHttpRetryStatusCodes(provider.configJson()));
+    dto.setModelHttpRetryStatusCodes(provider.httpRetryStatusCodes());
     dto.setPromptCacheRetentions(
         provider.providerType().promptCacheRetentions().stream()
             .sorted(Comparator.comparingInt(PromptCacheRetention::ordinal))
@@ -348,5 +358,7 @@ public class ProviderService {
       String description,
       ProviderType providerType,
       String baseUrl,
-      String configJson) {}
+      Long modelCallTimeoutMillis,
+      Long modelCallIdleTimeoutMillis,
+      ModelHttpErrorPolicy httpRetryPolicy) {}
 }

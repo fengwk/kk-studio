@@ -975,8 +975,8 @@ class AgentServicePostgresIntegrationTest {
     UUID modelId = UUID.randomUUID();
     jdbcClient
         .sql(
-            "insert into provider(id,owner_user_id,name,kind,config) values"
-                + " (:id,:owner,'builtin-provider','openai','{}'::jsonb)")
+            "insert into provider(id,owner_user_id,name,kind) values"
+                + " (:id,:owner,'builtin-provider','openai')")
         .param("id", providerId)
         .param("owner", owner)
         .update();
@@ -998,8 +998,8 @@ class AgentServicePostgresIntegrationTest {
     UUID id = UUID.randomUUID();
     jdbcClient
         .sql(
-            "insert into provider(id,owner_user_id,name,kind,config) values"
-                + " (:id,:owner,:name,'openai','{}'::jsonb)")
+            "insert into provider(id,owner_user_id,name,kind) values"
+                + " (:id,:owner,:name,'openai')")
         .param("id", id)
         .param("owner", ownerId)
         .param("name", name)

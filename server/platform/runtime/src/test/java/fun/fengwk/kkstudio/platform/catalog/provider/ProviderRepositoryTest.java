@@ -5,16 +5,20 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -53,7 +57,9 @@ public class ProviderRepositoryTest extends PostgresSpringTestSupport {
     assertEquals(
         "openai",
         jdbc.queryForObject("select kind from provider where name = ?", String.class, name));
-    assertEquals("{}", stored.configJson());
+    assertNull(stored.modelCallTimeoutMillis());
+    assertNull(stored.modelCallIdleTimeoutMillis());
+    assertNull(stored.httpRetryPolicy());
     assertNotNull(stored.createdAt());
     assertNotNull(stored.updatedAt());
     assertTrue(
@@ -96,7 +102,9 @@ public class ProviderRepositoryTest extends PostgresSpringTestSupport {
             ProviderType.OPENAI,
             null,
             null,
-            "{}",
+            null,
+            null,
+            null,
             null,
             null,
             null);
@@ -156,6 +164,76 @@ public class ProviderRepositoryTest extends PostgresSpringTestSupport {
     }
   }
 
+  @Test
+  public void shouldRoundTripNullableTimeoutsAndRetryOverrideShape() {
+    String name = "roundtrip-provider-" + System.nanoTime();
+    Provider initial = provider(name);
+    assertTrue(agentProviderRepository.create(initial));
+
+    Provider storedInitial = agentProviderRepository.getByName(OWNER, name);
+    assertNull(storedInitial.modelCallTimeoutMillis());
+    assertNull(storedInitial.modelCallIdleTimeoutMillis());
+    assertNull(storedInitial.httpRetryPolicy());
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            "select count(*) from provider where id = ? and model_call_timeout_millis is null"
+                + " and model_call_idle_timeout_millis is null and http_retry_status_codes is null",
+            Integer.class,
+            initial.id()));
+
+    Provider disabled =
+        storedInitial.toBuilder().httpRetryPolicy(new ModelHttpErrorPolicy(List.of())).build();
+    assertTrue(agentProviderRepository.updateById(disabled, 0L));
+    Provider storedDisabled = agentProviderRepository.getByName(OWNER, name);
+    assertNotNull(storedDisabled.httpRetryPolicy());
+    assertEquals(List.of(), storedDisabled.httpRetryStatusCodes());
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            "select count(*) from provider where id = ? and http_retry_status_codes is not null"
+                + " and cardinality(http_retry_status_codes) = 0",
+            Integer.class,
+            initial.id()));
+
+    Provider valued =
+        storedDisabled.toBuilder()
+            .modelCallTimeoutMillis(120_000L)
+            .modelCallIdleTimeoutMillis(3_000L)
+            .httpRetryPolicy(new ModelHttpErrorPolicy(List.of(408, 429)))
+            .build();
+    assertTrue(agentProviderRepository.updateById(valued, 1L));
+    Provider storedValued = agentProviderRepository.getByName(OWNER, name);
+    assertEquals(Long.valueOf(120_000L), storedValued.modelCallTimeoutMillis());
+    assertEquals(Long.valueOf(3_000L), storedValued.modelCallIdleTimeoutMillis());
+    assertEquals(List.of(408, 429), storedValued.httpRetryStatusCodes());
+  }
+
+  @Test
+  public void shouldRejectInvalidProviderColumnValuesAtDatabaseChecks() {
+    String name = "checked-provider-" + System.nanoTime();
+    Provider provider = provider(name);
+    assertTrue(agentProviderRepository.create(provider));
+
+    assertThrows(
+        DataIntegrityViolationException.class,
+        () ->
+            jdbc.update(
+                "update provider set model_call_timeout_millis = 0 where id = ?", provider.id()));
+    assertThrows(
+        DataIntegrityViolationException.class,
+        () ->
+            jdbc.update(
+                "update provider set model_call_idle_timeout_millis = -1 where id = ?",
+                provider.id()));
+    assertThrows(
+        DataIntegrityViolationException.class,
+        () ->
+            jdbc.update(
+                "update provider set http_retry_status_codes = array[429, null]::integer[] where id = ?",
+                provider.id()));
+  }
+
   private Provider provider(String name) {
     return new Provider(
         UUID.randomUUID(),
@@ -165,24 +243,15 @@ public class ProviderRepositoryTest extends PostgresSpringTestSupport {
         ProviderType.OPENAI,
         null,
         null,
-        "{}",
+        null,
+        null,
+        null,
         null,
         null,
         null);
   }
 
   private static Provider withDescription(Provider source, String description) {
-    return new Provider(
-        source.id(),
-        source.ownerUserId(),
-        source.name(),
-        description,
-        source.providerType(),
-        source.baseUrl(),
-        source.credential(),
-        source.configJson(),
-        source.version(),
-        source.createdAt(),
-        source.updatedAt());
+    return source.toBuilder().description(description).build();
   }
 }
