@@ -1,11 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
 import org.springframework.jdbc.core.RowMapper;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.node.JsonNodeFactory;
-import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.common.time.MillisecondTime;
@@ -32,7 +27,6 @@ import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.codec.ToolApprovalJsonCodec;
 import fun.fengwk.kkstudio.harness.codec.ToolBindingJsonCodec;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.spi.store.EnvironmentToolWaitRow;
 import fun.fengwk.kkstudio.harness.spi.store.PendingEnvironmentWaitRow;
 import fun.fengwk.kkstudio.harness.spi.store.PendingToolInvocationRow;
@@ -90,49 +84,15 @@ final class PostgresqlHarnessRows {
               uuid(resultSet, "root_thread_id"),
               nullableUuid(resultSet, "yolo_enabled_by_user_id"),
               ThreadKind.valueOf(resultSet.getString("kind")),
-              decodeConstraints(resultSet.getString("constraints")),
+              new ThreadConstraints(
+                  resultSet.getObject("max_output_tokens", Integer.class),
+                  resultSet.getBoolean("allow_auto_compaction")),
               ThreadExecutionControl.valueOf(resultSet.getString("execution_control")),
               resultSet.getLong("input_through_sequence"),
               resultSet.getLong("next_command_sequence"),
               resultSet.getLong("version"),
               instant(resultSet, "created_at"),
               instant(resultSet, "updated_at"));
-
-  /** {@code harness_thread.constraints} 的本模块自有持久协议：固定两个键的 JSON 对象。 */
-  static String encodeConstraints(ThreadConstraints constraints) {
-    ObjectNode node = NODES.objectNode();
-    if (constraints.maxOutputTokens() == null) {
-      node.putNull("maxOutputTokens");
-    } else {
-      node.put("maxOutputTokens", constraints.maxOutputTokens());
-    }
-    node.put("allowAutoCompaction", constraints.allowAutoCompaction());
-    return node.toString();
-  }
-
-  static ThreadConstraints decodeConstraints(String json) {
-    if (json == null) {
-      throw new IllegalArgumentException("thread constraints must not be null");
-    }
-    try {
-      JsonNode node = MAPPER.readTree(json);
-      if (node == null || !node.isObject() || node.size() != 2) {
-        throw new IllegalArgumentException("thread constraints must contain exactly two fields");
-      }
-      JsonNode cap = node.get("maxOutputTokens");
-      JsonNode autoCompaction = node.get("allowAutoCompaction");
-      if (cap == null
-          || (!cap.isNull() && (!cap.isIntegralNumber() || !cap.canConvertToInt()))
-          || autoCompaction == null
-          || !autoCompaction.isBoolean()) {
-        throw new IllegalArgumentException("invalid thread constraints fields");
-      }
-      return new ThreadConstraints(
-          cap.isNull() ? null : cap.intValue(), autoCompaction.booleanValue());
-    } catch (JacksonException error) {
-      throw new IllegalArgumentException("malformed thread constraints JSON", error);
-    }
-  }
 
   static final RowMapper<ThreadCommand> COMMAND =
       (resultSet, rowNumber) -> {
@@ -170,11 +130,6 @@ final class PostgresqlHarnessRows {
               JoinDelivery.valueOf(resultSet.getString("delivery")),
               resultSet.getString("title"),
               resultSet.getString("tool_call_id"));
-
-  /** 本模块自有 JSON 列统一严格读取；{@code ObjectMapper} 同时服务 constraints 与自由 payload。 */
-  private static final ObjectMapper MAPPER = HarnessJson.STRICT_DECIMAL;
-
-  private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
 
   static final RowMapper<ToolInvocation> TOOL_INVOCATION =
       (resultSet, rowNumber) ->
