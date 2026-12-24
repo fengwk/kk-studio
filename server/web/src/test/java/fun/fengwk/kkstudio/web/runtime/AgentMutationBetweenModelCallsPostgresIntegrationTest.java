@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.web.runtime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -14,6 +15,7 @@ import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -39,14 +41,18 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryBackoffStrategy;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
+import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.SingleModelGateway;
 import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
+import fun.fengwk.kkstudio.harness.model.provider.ModelInvocationError;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
@@ -68,6 +74,8 @@ import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
+import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsUpdateDTO;
 import fun.fengwk.kkstudio.web.StudioAccountFilter;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
@@ -123,6 +131,7 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
   @Autowired private AgentService agents;
   @Autowired private EnvironmentHostQueries hostQueries;
   @Autowired private ControlledGateway gateway;
+  @Autowired private SystemSettingsService settings;
 
   private MockMvc mvc;
   private Cookie actorCookie;
@@ -351,6 +360,76 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
         gateway.requests().stream().map(request -> request.model().modelName()).toList());
   }
 
+  @Test
+  void transientRetryUsesFrozenRequestSpecWhileNextCallUsesUpdatedAgent() throws Exception {
+    var currentSettings = settings.get();
+    var updateSettings = new SystemSettingsUpdateDTO();
+    BeanUtils.copyProperties(currentSettings, updateSettings);
+    updateSettings.setExpectedVersion(currentSettings.getVersion());
+    updateSettings.getAiRuntime().setRetryMaxRetries(1);
+    updateSettings.getAiRuntime().setRetryBackoffStrategy(InvocationRetryBackoffStrategy.FIXED);
+    updateSettings.getAiRuntime().setRetryBaseDelayMillis(1L);
+    updateSettings.getAiRuntime().setRetryMaxDelayMillis(1L);
+    settings.update(updateSettings);
+
+    UUID smallModelId = createSmallContextModel();
+    UUID agentId = createBuiltinAgent("retry-frozen-request", List.of("shell"), "initial prompt");
+    UUID threadId = createThread(agentId);
+    gateway.reset();
+    gateway.scriptFailure(ProviderErrorKind.TRANSIENT, "transient failure");
+    gateway.scriptToolCall("call-job-list", "job_list", "{}");
+    gateway.scriptText("updated agent answer");
+    CountDownLatch retryClaimed = new CountDownLatch(1);
+    CountDownLatch allowRetry = new CountDownLatch(1);
+    AtomicBoolean gated = new AtomicBoolean(false);
+    startDispatcher(
+        threadProcessor::process,
+        claim -> {
+          if (gateway.calls() >= 1 && gated.compareAndSet(false, true)) {
+            retryClaimed.countDown();
+            awaitLatch(allowRetry, "Agent mutation release");
+          }
+          modelProcessor.process(claim);
+        });
+
+    submit(threadId, agentId, "start the retried turn");
+    assertTrue(
+        retryClaimed.await(AWAIT_SECONDS, TimeUnit.SECONDS),
+        () -> "retry claim never reached; calls=" + gateway.calls() + describeHistory(threadId));
+    assertEquals(1, gateway.calls());
+
+    AgentDTO current = agents.getAgent(actorId, agentId);
+    AgentUpdateDTO update = new AgentUpdateDTO();
+    update.setExpectedVersion(current.getVersion());
+    update.setDriver("builtin");
+    update.setDefaultModelId(smallModelId);
+    update.setVariant("default");
+    update.setSystemPrompt("updated prompt");
+    update.setTools(List.of("shell"));
+    update.setSkillIds(List.of());
+    update.setSubagentIds(List.of());
+    agents.updateAgent(actorId, agentId, update);
+    allowRetry.countDown();
+
+    await(() -> gateway.calls() >= 3, "retry and next model call", threadId);
+    await(
+        () -> runtime.getThreadSnapshot(threadId).runtimeStatus() == ThreadRuntimeStatus.IDLE,
+        "idle after retried turn",
+        threadId);
+    assertLastTurnEnd(threadId, TurnEndOutcome.COMPLETED);
+    assertEquals(3, gateway.calls());
+    List<ProviderRequest> requests = gateway.requests();
+    String large = new FrozenModelIdentity(actorId, modelId).encode();
+    String small = new FrozenModelIdentity(actorId, smallModelId).encode();
+    assertEquals(large, requests.get(0).model().modelName());
+    assertTrue(requests.get(0).systemInstruction().contains("initial prompt"));
+    assertEquals(large, requests.get(1).model().modelName());
+    assertTrue(requests.get(1).systemInstruction().contains("initial prompt"));
+    assertFalse(requests.get(1).systemInstruction().contains("updated prompt"));
+    assertEquals(small, requests.get(2).model().modelName());
+    assertTrue(requests.get(2).systemInstruction().contains("updated prompt"));
+  }
+
   private UUID createSmallContextModel() {
     UUID smallModelId = UUID.randomUUID();
     jdbc.update(
@@ -376,11 +455,16 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
   }
 
   private UUID createBuiltinAgent(String name, List<String> tools) {
+    return createBuiltinAgent(name, tools, null);
+  }
+
+  private UUID createBuiltinAgent(String name, List<String> tools, String systemPrompt) {
     AgentCreateDTO dto = new AgentCreateDTO();
     dto.setName(name + "-" + UUID.randomUUID());
     dto.setDriver("builtin");
     dto.setDefaultModelId(modelId);
     dto.setVariant("default");
+    dto.setSystemPrompt(systemPrompt);
     dto.setTools(tools);
     dto.setSkillIds(List.of());
     dto.setSubagentIds(List.of());
@@ -425,6 +509,11 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
   }
 
   private void startDispatcher(Consumer<ClaimedWork> threadHandler) {
+    startDispatcher(threadHandler, modelProcessor::process);
+  }
+
+  private void startDispatcher(
+      Consumer<ClaimedWork> threadHandler, Consumer<ClaimedWork> modelHandler) {
     Duration lease = Duration.ofSeconds(30);
     HarnessWorkDispatcherConfig config =
         new HarnessWorkDispatcherConfig(lease, Duration.ofMillis(20), Duration.ofMillis(20), 32);
@@ -454,7 +543,7 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
             Map.of(
                 WorkTargetType.THREAD, threadHandler,
                 WorkTargetType.TOOL, toolProcessor::process,
-                BuiltinWorkType.MODEL, modelProcessor::process));
+                BuiltinWorkType.MODEL, modelHandler));
     dispatcher.start();
   }
 
@@ -596,7 +685,7 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
 
   static final class ControlledGateway extends SingleModelGateway {
     private final AtomicInteger calls = new AtomicInteger();
-    private final Deque<ProviderResponse> scripted = new ArrayDeque<>();
+    private final Deque<ModelGateway.Outcome> scripted = new ArrayDeque<>();
     private final List<ProviderRequest> requests = new ArrayList<>();
     private volatile String text = "scripted answer";
 
@@ -613,11 +702,18 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
     }
 
     synchronized void scriptText(String value) {
-      scripted.add(response(value, List.of()));
+      scripted.add(new Succeeded(new ProviderCompletion(response(value, List.of()))));
     }
 
     synchronized void scriptToolCall(String callId, String toolName, String argumentsJson) {
-      scripted.add(response(null, List.of(new ProviderToolCall(callId, toolName, argumentsJson))));
+      scripted.add(
+          new Succeeded(
+              new ProviderCompletion(
+                  response(null, List.of(new ProviderToolCall(callId, toolName, argumentsJson))))));
+    }
+
+    synchronized void scriptFailure(ProviderErrorKind kind, String message) {
+      scripted.add(new Failed(new ModelInvocationError(kind, message)));
     }
 
     synchronized void reset() {
@@ -630,23 +726,24 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
     @Override
     public Admission admit(Execution execution) {
       int call;
-      ProviderResponse response;
+      ModelGateway.Outcome outcome;
       synchronized (this) {
         requests.add(execution.request());
         call = calls.incrementAndGet();
-        response = scripted.poll();
-        if (response == null) {
-          response =
+        outcome = scripted.poll();
+        if (outcome == null) {
+          ProviderResponse response =
               call == 1
                   ? response(null, List.of(new ProviderToolCall("call-job-list", "job_list", "{}")))
                   : response(text, List.of());
+          outcome = new Succeeded(new ProviderCompletion(response));
         }
       }
-      ProviderResponse selected = response;
+      ModelGateway.Outcome selected = outcome;
       return new Admitted() {
         @Override
         public Outcome run(Sink sink) {
-          return new Succeeded(new ProviderCompletion(selected));
+          return selected;
         }
 
         @Override
