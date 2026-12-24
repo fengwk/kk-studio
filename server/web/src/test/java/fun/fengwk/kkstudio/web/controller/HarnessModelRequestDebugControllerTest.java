@@ -57,7 +57,7 @@ class HarnessModelRequestDebugControllerTest extends HarnessThreadControllerTest
         .andExpect(jsonPath("$.subagents[0].name").value("coder"))
         .andExpect(jsonPath("$.subagents[0].tools[0]").value("read"))
         .andExpect(jsonPath("$.subagents[0].subagents[0]").value("nested"))
-        .andExpect(jsonPath("$.subagents[0].configuration.tools[0]").value("read"))
+        .andExpect(jsonPath("$.subagents[0].configuration").doesNotExist())
         .andExpect(jsonPath("$.tools[0].inputSchema.type").value("object"))
         .andExpect(jsonPath("$.cacheControl.retention").value("NONE"))
         .andExpect(jsonPath("$.cacheControl.key").value(nullValue()))
@@ -181,7 +181,6 @@ class HarnessModelRequestDebugControllerTest extends HarnessThreadControllerTest
     subagent.setDescription("Codes solutions.");
     subagent.setTools(List.of("read"));
     subagent.setSubagents(List.of("nested"));
-    subagent.setConfiguration(JsonValues.readTree("{\"tools\":[\"read\"]}"));
 
     HarnessModelRequestDebugDTO.CacheControlDTO cacheControl =
         new HarnessModelRequestDebugDTO.CacheControlDTO();

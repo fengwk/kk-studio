@@ -31,6 +31,7 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
@@ -60,6 +61,7 @@ import fun.fengwk.kkstudio.harness.contributor.api.Tool;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolRequirements;
 import fun.fengwk.kkstudio.harness.contributor.builtin.BuiltinHarnessContributor;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
@@ -88,6 +90,7 @@ import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupMemberDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser.ParsedAgentModelConfig;
 import fun.fengwk.kkstudio.platform.catalog.tool.TestRuntimeToolCatalogSource;
@@ -293,6 +296,7 @@ class DatabaseTurnResolverTest {
         new DatabaseTurnResolver(
             fixture.runtimes,
             fixture.access,
+            fixture.modelRepository,
             fixture.parser,
             fixture.groupCodec,
             fixture.factories,
@@ -375,12 +379,9 @@ class DatabaseTurnResolverTest {
             TurnResolver.Rejected.class,
             fixture.resolver.resolveCompactionBranch(THREAD_ID, SESSION_ID, path));
     assertEquals(DatabaseTurnResolver.REJECTION_CODE, rejected.error().code());
-    assertTrue(
-        rejected
-            .error()
-            .message()
-            .startsWith("remaining context leaves no positive output budget: contextWindow=128"),
-        rejected.error()::message);
+    assertEquals(
+        "current model context is too small for compaction and no model is available for compaction",
+        rejected.error().message());
   }
 
   @Test
@@ -804,6 +805,230 @@ class DatabaseTurnResolverTest {
   }
 
   @Test
+  void returnsCompactionRequiredAtEveryContextBoundary() {
+    Fixture fixture = new Fixture(List.of());
+    EntryPath path = fixture.pathWithUser("word ".repeat(200));
+    ModelRequestSpec baseline = fixture.resolved(path);
+    long estimated =
+        TokenEstimator.estimateRequestTokens(path, List.of(baseline.systemInstruction()));
+    long maxOutput = 64;
+    for (long window : List.of(estimated + maxOutput - 1, estimated, estimated - 1)) {
+      fixture.setLimits(window, maxOutput);
+      TurnResolver.CompactionRequired required =
+          assertInstanceOf(
+              TurnResolver.CompactionRequired.class,
+              fixture.resolver.resolve(THREAD_ID, SESSION_ID, path, null, null));
+      assertEquals(window, required.conversationContextWindow());
+    }
+  }
+
+  @Test
+  void compactionBranchFallsBackToLastAssistantModelWhenCurrentModelDoesNotFit() {
+    Fixture fixture = new Fixture(List.of());
+    fixture.addModel(
+        MODEL_ID,
+        PROVIDER_ID,
+        "wire-large",
+        "large-config",
+        parsed(
+            4096,
+            1024,
+            Set.of(ModelInputModality.TEXT),
+            true,
+            true,
+            false,
+            PromptCacheRetention.NONE));
+    fixture.addModel(
+        SECOND_MODEL_ID,
+        SECOND_PROVIDER_ID,
+        "wire-small",
+        "small-config",
+        parsed(
+            128,
+            64,
+            Set.of(ModelInputModality.TEXT),
+            true,
+            true,
+            false,
+            PromptCacheRetention.NONE));
+    fixture.setModel(SECOND_MODEL_ID, SECOND_PROVIDER_ID, "wire-small", "small-config");
+    ModelSelection previous =
+        ModelSelection.model(new FrozenModelIdentity(OWNER_ID, MODEL_ID).encode(), "default");
+    EntryPath path = compactionPath("word ".repeat(200), previous);
+
+    ModelRequestSpec spec =
+        assertInstanceOf(
+                TurnResolver.Resolved.class,
+                fixture.resolver.resolveCompactionBranch(THREAD_ID, SESSION_ID, path))
+            .spec();
+
+    assertEquals(OWNER_ID + ":" + MODEL_ID, spec.model().modelName());
+    assertEquals("wire-large", spec.model().modelId());
+    assertEquals("default", spec.variant().id());
+    assertTrue(spec.outputTokens() > 0);
+    assertNull(spec.groupExecution());
+  }
+
+  @Test
+  void compactionBranchRejectsWhenLastAssistantModelWasDeleted() {
+    Fixture fixture = new Fixture(List.of());
+    fixture.addModel(
+        MODEL_ID,
+        PROVIDER_ID,
+        "wire-large",
+        "large-config",
+        parsed(
+            4096,
+            1024,
+            Set.of(ModelInputModality.TEXT),
+            true,
+            true,
+            false,
+            PromptCacheRetention.NONE));
+    fixture.addModel(
+        SECOND_MODEL_ID,
+        SECOND_PROVIDER_ID,
+        "wire-small",
+        "small-config",
+        parsed(
+            128,
+            64,
+            Set.of(ModelInputModality.TEXT),
+            true,
+            true,
+            false,
+            PromptCacheRetention.NONE));
+    fixture.setModel(SECOND_MODEL_ID, SECOND_PROVIDER_ID, "wire-small", "small-config");
+    fixture.removeModel(MODEL_ID);
+    ModelSelection previous =
+        ModelSelection.model(new FrozenModelIdentity(OWNER_ID, MODEL_ID).encode(), "default");
+    EntryPath path = compactionPath("word ".repeat(200), previous);
+
+    TurnResolver.Rejected rejected =
+        assertInstanceOf(
+            TurnResolver.Rejected.class,
+            fixture.resolver.resolveCompactionBranch(THREAD_ID, SESSION_ID, path));
+    assertEquals(
+        "current model context is too small for compaction and no model is available for compaction",
+        rejected.error().message());
+  }
+
+  @Test
+  void compactionBranchRejectsWhenLastAssistantModelBelongsToAnotherOwner() {
+    Fixture fixture = new Fixture(List.of());
+    fixture.addModel(
+        MODEL_ID,
+        PROVIDER_ID,
+        "wire-large",
+        "large-config",
+        parsed(
+            4096,
+            1024,
+            Set.of(ModelInputModality.TEXT),
+            true,
+            true,
+            false,
+            PromptCacheRetention.NONE));
+    fixture.addModel(
+        SECOND_MODEL_ID,
+        SECOND_PROVIDER_ID,
+        "wire-small",
+        "small-config",
+        parsed(
+            128,
+            64,
+            Set.of(ModelInputModality.TEXT),
+            true,
+            true,
+            false,
+            PromptCacheRetention.NONE));
+    fixture.setModel(SECOND_MODEL_ID, SECOND_PROVIDER_ID, "wire-small", "small-config");
+    ModelSelection previous =
+        ModelSelection.model(
+            new FrozenModelIdentity(UUID.randomUUID(), MODEL_ID).encode(), "default");
+    EntryPath path = compactionPath("word ".repeat(200), previous);
+
+    TurnResolver.Rejected rejected =
+        assertInstanceOf(
+            TurnResolver.Rejected.class,
+            fixture.resolver.resolveCompactionBranch(THREAD_ID, SESSION_ID, path));
+    assertEquals(
+        "current model context is too small for compaction and no model is available for compaction",
+        rejected.error().message());
+  }
+
+  @Test
+  void groupKeepsHostSystemSectionsAcrossContinuationNotificationAndCompactionBaseline() {
+    List<EntryPath> paths =
+        List.of(
+            pathWithExistingHostSections(TurnStartReason.CONTINUATION),
+            pathWithExistingHostSections(TurnStartReason.INPUT),
+            pathWithExistingHostSectionsAfterCompaction());
+    for (EntryPath path : paths) {
+      Fixture single = new Fixture(List.of("read", "shell"));
+      Fixture group = new Fixture(List.of("read", "shell"));
+      group.setGroup(
+          List.of(
+              new GroupMemberReference(
+                  MODEL_ID,
+                  "model",
+                  "default",
+                  PROVIDER_ID,
+                  ProviderType.OPENAI.wireValue(),
+                  "wire-model",
+                  "model-config")),
+          Map.of(
+              "model-config",
+              parsed(
+                  4096,
+                  1024,
+                  Set.of(ModelInputModality.TEXT),
+                  true,
+                  true,
+                  false,
+                  PromptCacheRetention.NONE)));
+
+      ModelRequestSpec singleSpec =
+          assertInstanceOf(
+                  TurnResolver.Resolved.class,
+                  single.resolver.resolve(THREAD_ID, SESSION_ID, path, null, null))
+              .spec();
+      ModelRequestSpec groupSpec =
+          assertInstanceOf(
+                  TurnResolver.Resolved.class,
+                  group.resolver.resolve(THREAD_ID, SESSION_ID, path, null, null))
+              .spec();
+
+      assertEquals(singleSpec.systemSections(), groupSpec.systemSections());
+      assertTrue(groupSpec.systemSections().containsKey("6-host-rules"));
+      assertTrue(groupSpec.systemSections().containsKey("4-skills"));
+      assertTrue(groupSpec.systemSections().containsKey("3-kk-cli"));
+      assertTrue(groupSpec.systemInstruction().contains("existing rules"));
+      assertTrue(groupSpec.systemInstruction().contains("existing skills"));
+      assertTrue(groupSpec.systemInstruction().contains("existing cli MCP"));
+    }
+  }
+
+  @Test
+  void systemSectionsAreOrderedByStableNames() {
+    Fixture fixture = new Fixture(List.of("read", "shell"));
+    ModelRequestSpec spec =
+        assertInstanceOf(
+                TurnResolver.Resolved.class,
+                fixture.resolver.resolve(
+                    THREAD_ID,
+                    SESSION_ID,
+                    pathWithExistingHostSections(TurnStartReason.CONTINUATION),
+                    null,
+                    null))
+            .spec();
+
+    assertEquals(
+        List.of("1-role", "2-collaboration", "3-kk-cli", "4-skills", "6-host-rules"),
+        List.copyOf(spec.systemSections().keySet()));
+  }
+
+  @Test
   void resolvesGroupIntersectionMinimumBudgetAndFallbackExecution() {
     Fixture fixture = new Fixture(List.of("read"));
     fixture.setGroup(
@@ -1043,6 +1268,7 @@ class DatabaseTurnResolverTest {
         new DatabaseTurnResolver(
             base.runtimes,
             base.access,
+            base.modelRepository,
             base.parser,
             base.groupCodec,
             base.factories,
@@ -1431,6 +1657,152 @@ class DatabaseTurnResolverTest {
         NOW);
   }
 
+  private static EntryPath compactionPath(String text, ModelSelection previousModel) {
+    BranchSettings settings = new BranchSettings(AGENT_ID, null);
+    TurnIdentity identity =
+        new TurnIdentity(
+            id(99),
+            ACTOR_ID,
+            new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, BuiltinExecution.DRIVER),
+            new TurnIdentity.Placement(ENVIRONMENT_ID, CWD),
+            "{}",
+            id(1),
+            0);
+    Entry root = new Entry(id(1), SESSION_ID, null, new RootPayload(settings), NOW);
+    Entry start =
+        new Entry(
+            id(2),
+            SESSION_ID,
+            id(1),
+            new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, null, identity),
+            NOW.plusSeconds(1));
+    Entry user = user(id(3), id(2), text);
+    Entry assistant = assistantWithModel(id(4), id(3), "previous reply", previousModel);
+    Entry end = turnEnd(id(5), id(4), id(2));
+    Entry nextStart =
+        new Entry(
+            id(6),
+            SESSION_ID,
+            id(5),
+            new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, null, identity),
+            NOW.plusSeconds(2));
+    return new EntryPath(List.of(root, start, user, assistant, end, nextStart));
+  }
+
+  private static Entry assistantWithModel(UUID id, UUID parent, String text, ModelSelection model) {
+    return new Entry(
+        id,
+        SESSION_ID,
+        parent,
+        new MessagePayload(
+            new AgentMessage(AgentMessageRole.ASSISTANT, List.of(new TextMessageContent(text))),
+            new AssistantMessageMetadata(
+                GenerationStopReason.COMPLETE,
+                new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L),
+                null,
+                model,
+                NOW,
+                null),
+            null),
+        NOW);
+  }
+
+  private static EntryPath pathWithExistingHostSections(TurnStartReason reason) {
+    BranchSettings settings = new BranchSettings(AGENT_ID, null);
+    TurnIdentity identity =
+        new TurnIdentity(
+            id(99),
+            ACTOR_ID,
+            new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, BuiltinExecution.DRIVER),
+            new TurnIdentity.Placement(ENVIRONMENT_ID, CWD),
+            "{}",
+            id(1),
+            0);
+    return new EntryPath(
+        List.of(
+            new Entry(id(1), SESSION_ID, null, new RootPayload(settings), NOW),
+            new Entry(
+                id(2),
+                SESSION_ID,
+                id(1),
+                new SystemPayload(
+                    Map.of(
+                        "1-role", "existing role",
+                        "2-collaboration", "existing collab",
+                        "3-kk-cli", "existing cli MCP",
+                        "4-skills", "existing skills",
+                        "6-host-rules", "existing rules"),
+                    List.of(),
+                    List.of(),
+                    true),
+                NOW.plusSeconds(1)),
+            new Entry(
+                id(3),
+                SESSION_ID,
+                id(2),
+                new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, null, identity),
+                NOW.plusSeconds(2)),
+            user(id(4), id(3), "hello"),
+            assistant(id(5), id(4), "reply"),
+            turnEnd(id(6), id(5), id(3)),
+            new Entry(
+                id(7),
+                SESSION_ID,
+                id(6),
+                new TurnStartPayload(reason, settings, THREAD_ID, null, identity),
+                NOW.plusSeconds(3))));
+  }
+
+  private static EntryPath pathWithExistingHostSectionsAfterCompaction() {
+    BranchSettings settings = new BranchSettings(AGENT_ID, null);
+    TurnIdentity identity =
+        new TurnIdentity(
+            id(99),
+            ACTOR_ID,
+            new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, BuiltinExecution.DRIVER),
+            new TurnIdentity.Placement(ENVIRONMENT_ID, CWD),
+            "{}",
+            id(1),
+            0);
+    List<Entry> entries = new ArrayList<>();
+    entries.add(new Entry(id(1), SESSION_ID, null, new RootPayload(settings), NOW));
+    entries.add(
+        new Entry(
+            id(2),
+            SESSION_ID,
+            id(1),
+            new SystemPayload(
+                Map.of(
+                    "1-role", "existing role",
+                    "2-collaboration", "existing collab",
+                    "3-kk-cli", "existing cli MCP",
+                    "4-skills", "existing skills",
+                    "6-host-rules", "existing rules"),
+                List.of(),
+                List.of(),
+                true),
+            NOW.plusSeconds(1)));
+    entries.add(
+        new Entry(
+            id(3),
+            SESSION_ID,
+            id(2),
+            new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, null, identity),
+            NOW.plusSeconds(2)));
+    entries.add(user(id(4), id(3), "hello"));
+    entries.add(assistant(id(5), id(4), "reply"));
+    entries.add(turnEnd(id(6), id(5), id(3)));
+    addCompaction(entries, 7, id(6), settings, id(4), "summary", true);
+    entries.add(
+        new Entry(
+            id(10),
+            SESSION_ID,
+            id(9),
+            new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, null, identity),
+            NOW.plusSeconds(3)));
+    return new EntryPath(entries);
+  }
+
   private static Entry assistant(UUID id, UUID parent, String text) {
     return new Entry(
         id,
@@ -1555,10 +1927,12 @@ class DatabaseTurnResolverTest {
 
     private final AgentRuntimeReader runtimes = mock(AgentRuntimeReader.class);
     private final AgentAccessQuery access = mock(AgentAccessQuery.class);
+    private final ModelRepository modelRepository = mock(ModelRepository.class);
     private final ModelRuntimeConfigParser parser = mock(ModelRuntimeConfigParser.class);
     private final ModelGroupConfigCodec groupCodec = mock(ModelGroupConfigCodec.class);
     private final Map<String, ParsedAgentModelConfig> parsedByConfig = new HashMap<>();
     private final Map<UUID, String> providerKinds = new HashMap<>();
+    private final Map<UUID, Model> modelsById = new HashMap<>();
     private final Map<ProviderType, ProviderFactory> factories = new EnumMap<>(ProviderType.class);
     private final DatabaseAgentTurnContextResolver contextResolver;
     private final DatabaseTurnResolver resolver;
@@ -1621,6 +1995,26 @@ class DatabaseTurnResolverTest {
                 return kind;
               });
       when(access.groupMemberReferences(any(), any())).thenAnswer(invocation -> List.of());
+      when(modelRepository.getById(any(), any()))
+          .thenAnswer(
+              invocation -> {
+                UUID owner = invocation.getArgument(0);
+                UUID id = invocation.getArgument(1);
+                if (!OWNER_ID.equals(owner)) {
+                  return null;
+                }
+                Model registered = modelsById.get(id);
+                if (registered != null) {
+                  return registered;
+                }
+                if (currentModelId.equals(id) && groupModel == null) {
+                  return currentModel();
+                }
+                if (groupModel != null && GROUP_ID.equals(id)) {
+                  return groupModel;
+                }
+                return null;
+              });
       if (registerFactories) {
         for (ProviderType type : ProviderType.values()) {
           ProviderFactory factory = mock(ProviderFactory.class);
@@ -1639,6 +2033,7 @@ class DatabaseTurnResolverTest {
           new DatabaseTurnResolver(
               runtimes,
               access,
+              modelRepository,
               parser,
               groupCodec,
               factories,
@@ -1738,6 +2133,31 @@ class DatabaseTurnResolverTest {
       wireModelId = wire;
       modelConfig = config;
       providerKinds.put(providerId, ProviderType.OPENAI.wireValue());
+      modelsById.put(modelId, currentModel());
+      reload();
+    }
+
+    private void addModel(
+        UUID modelId, UUID providerId, String wire, String config, ParsedAgentModelConfig parsed) {
+      parsedByConfig.put(config, parsed);
+      providerKinds.put(providerId, ProviderType.OPENAI.wireValue());
+      modelsById.put(
+          modelId,
+          Model.builder()
+              .id(modelId)
+              .ownerUserId(OWNER_ID)
+              .name("model-" + modelId)
+              .kind(ModelKind.MODEL)
+              .providerId(providerId)
+              .modelId(wire)
+              .configJson(config)
+              .version(1L)
+              .build());
+      reload();
+    }
+
+    private void removeModel(UUID modelId) {
+      modelsById.remove(modelId);
       reload();
     }
 
@@ -1823,6 +2243,7 @@ class DatabaseTurnResolverTest {
               .groupConfigJson("group-config")
               .build();
       when(access.groupMemberReferences(OWNER_ID, GROUP_ID)).thenReturn(references);
+      modelsById.put(GROUP_ID, groupModel);
       ModelGroupConfigDTO config = new ModelGroupConfigDTO();
       List<ModelGroupMemberDTO> members = new ArrayList<>();
       for (GroupMemberReference reference : references) {
@@ -1913,6 +2334,29 @@ class DatabaseTurnResolverTest {
                   id(2),
                   new TurnStartPayload(reason, settings, THREAD_ID, null, identity),
                   NOW.plusSeconds(2))));
+    }
+
+    private EntryPath pathWithUser(String text) {
+      BranchSettings settings = new BranchSettings(AGENT_ID, null);
+      TurnIdentity identity =
+          new TurnIdentity(
+              id(99),
+              ACTOR_ID,
+              new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, BuiltinExecution.DRIVER),
+              new TurnIdentity.Placement(ENVIRONMENT_ID, CWD),
+              "{}",
+              id(1),
+              0);
+      return new EntryPath(
+          List.of(
+              new Entry(id(1), SESSION_ID, null, new RootPayload(settings), NOW),
+              new Entry(
+                  id(2),
+                  SESSION_ID,
+                  id(1),
+                  new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, null, identity),
+                  NOW.plusSeconds(1)),
+              user(id(3), id(2), text)));
     }
 
     private EntryPath pathWithSystemBaseline(String role) {

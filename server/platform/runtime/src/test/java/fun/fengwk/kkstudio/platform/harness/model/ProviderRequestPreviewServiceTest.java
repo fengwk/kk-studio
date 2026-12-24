@@ -23,10 +23,16 @@ import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
+import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.platform.catalog.model.Model;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.harness.builtin.query.ProviderRequestPreviewService;
 import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 
@@ -37,7 +43,8 @@ class ProviderRequestPreviewServiceTest {
   @Test
   void compactionOutputCanPreviewItsHistoricalRequest() {
     var runtime = mock(HarnessRuntime.class);
-    var service = new ProviderRequestPreviewService(runtime);
+    var modelRepository = mock(ModelRepository.class);
+    var service = new ProviderRequestPreviewService(runtime, modelRepository);
     Entry root = HarnessRuntimeTestFixtures.rootEntry();
     Entry userFixture = HarnessRuntimeTestFixtures.userMessageEntry();
     Entry assistantFixture = HarnessRuntimeTestFixtures.plainAssistantEntry();
@@ -130,6 +137,15 @@ class ProviderRequestPreviewServiceTest {
                 CompactionStart.pending(CompactionTrigger.MANUAL, normalEnd.id()),
                 compactionIdentity),
             root.createdAt());
+    var modelId = id(901);
+    when(modelRepository.getById(compactionOwner, modelId))
+        .thenReturn(
+            Model.builder()
+                .id(modelId)
+                .ownerUserId(compactionOwner)
+                .name("summary-model")
+                .kind(ModelKind.MODEL)
+                .build());
     var compressed =
         new Entry(
             id(149),
@@ -141,7 +157,8 @@ class ProviderRequestPreviewServiceTest {
                     GenerationStopReason.COMPLETE,
                     new ModelUsage(1, 2, 3, 4, Map.of(), null, null),
                     null,
-                    ModelSelection.group("summary-model"),
+                    ModelSelection.group(
+                        new FrozenModelIdentity(compactionOwner, modelId).encode()),
                     null,
                     null)),
             root.createdAt());
@@ -179,7 +196,7 @@ class ProviderRequestPreviewServiceTest {
   void onlyHistoricalConfigurationOwnerGetsAStructuralSummary() {
     // The authenticated actor executed a shared Agent, but only its frozen owner can inspect it.
     var runtime = mock(HarnessRuntime.class);
-    var service = new ProviderRequestPreviewService(runtime);
+    var service = new ProviderRequestPreviewService(runtime, mock(ModelRepository.class));
     Entry root = HarnessRuntimeTestFixtures.rootEntry();
     Entry user = HarnessRuntimeTestFixtures.userMessageEntry();
     Entry assistant = HarnessRuntimeTestFixtures.plainAssistantEntry();
@@ -227,5 +244,74 @@ class ProviderRequestPreviewServiceTest {
     var summary = service.previewHistorical(owner, root.sessionId(), output.id());
     assertEquals(user.id().toString(), summary.getSourceHeadEntryId());
     assertEquals("{\"messages\":[{\"role\":\"USER\",\"contentCount\":1}]}", summary.getBodyJson());
+  }
+
+  @Test
+  void assistantPreviewShowsCurrentModelNameAndEmptyAfterDeletion() {
+    var runtime = mock(HarnessRuntime.class);
+    var modelRepository = mock(ModelRepository.class);
+    var service = new ProviderRequestPreviewService(runtime, modelRepository);
+    Entry root = HarnessRuntimeTestFixtures.rootEntry();
+    var settings = HarnessRuntimeTestFixtures.settings();
+    var owner = id(61);
+    var modelId = id(62);
+    var identity =
+        new TurnIdentity(
+            id(63),
+            id(64),
+            new TurnIdentity.AgentRef(settings.agentId(), owner, "builtin"),
+            null,
+            "shared",
+            root.id(),
+            0);
+    var start =
+        new Entry(
+            id(65),
+            root.sessionId(),
+            root.id(),
+            new TurnStartPayload(TurnStartReason.INPUT, settings, id(1), null, identity),
+            root.createdAt());
+    var user =
+        new Entry(
+            id(66),
+            root.sessionId(),
+            start.id(),
+            HarnessRuntimeTestFixtures.userMessageEntry().payload(),
+            root.createdAt());
+    var answer =
+        new Entry(
+            id(67),
+            root.sessionId(),
+            user.id(),
+            new MessagePayload(
+                new AgentMessage(AgentMessageRole.ASSISTANT, List.of(new TextMessageContent("ok"))),
+                new AssistantMessageMetadata(
+                    GenerationStopReason.COMPLETE,
+                    new ModelUsage(1, 2, 3, 4, Map.of(), null, null),
+                    null,
+                    ModelSelection.model(
+                        new FrozenModelIdentity(owner, modelId).encode(), "default"),
+                    null,
+                    null),
+                null),
+            root.createdAt());
+    when(runtime.getSessionEntryPath(root.sessionId(), answer.id()))
+        .thenReturn(new EntryPath(List.of(root, start, user, answer)));
+    when(modelRepository.getById(owner, modelId))
+        .thenReturn(
+            Model.builder()
+                .id(modelId)
+                .ownerUserId(owner)
+                .name("Current Model")
+                .kind(ModelKind.MODEL)
+                .build());
+
+    assertEquals(
+        "Current Model",
+        service.previewHistorical(owner, root.sessionId(), answer.id()).getModelName());
+
+    when(modelRepository.getById(owner, modelId)).thenReturn(null);
+    assertEquals(
+        null, service.previewHistorical(owner, root.sessionId(), answer.id()).getModelName());
   }
 }

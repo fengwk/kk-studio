@@ -76,8 +76,8 @@ public class HarnessModelRequestDebugDTO {
   /**
    * subagent allowlist 元素：binding 事实（name/description）与目标 Agent 当前配置声明（tools/skills/subagents）。
    *
-   * <p>配置来自目标 Agent definition 的 canonical config，只陈述该 Agent 自己声明的能力，不递归展开其 {@code subagents}
-   * 指向的下一层 Agent，也不承载任何 credential。它描述的是配置声明，而不是尚未发生的一次子调用请求体。
+   * <p>只陈述该 Agent 自己声明的能力，不递归展开其 {@code subagents} 指向的下一层 Agent，也不承载任何
+   * credential。它描述的是配置声明，而不是尚未发生的一次子调用请求体。
    */
   @Data
   public static class SubagentDTO {
@@ -96,9 +96,6 @@ public class HarnessModelRequestDebugDTO {
 
     /** 目标 Agent 配置声明的 subagent 短名，按声明顺序；不递归展开。 */
     private List<String> subagents;
-
-    /** 目标 Agent 配置声明的 canonical config JSON（AgentConfigCodec 编码），不含任何凭据。 */
-    private JsonNode configuration;
   }
 
   /** Provider cache control 事实，与冻结的 {@code ProviderCacheControl} 一一对应。 */

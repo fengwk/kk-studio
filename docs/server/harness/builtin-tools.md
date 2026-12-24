@@ -114,6 +114,8 @@ block-beta
 | 已启动执行后的确定性业务或命令失败 | `The tool ran but failed; side effects may have occurred.` |
 | 超时、取消、提交不明或远端断连 | `Whether the tool took effect cannot be confirmed.`（`shell` 仍保留真实 `EXITED` / `TIMED_OUT` / `CANCELLED`） |
 
+`task` 执行阶段复核发现父 Agent 已不可用时属于派发前拒绝，使用 `The tool was not executed.`
+
 远端执行预算（`request.timeout`）与终态传输恢复窗（`terminalDeliveryGrace`）严格分离：Platform 仅等待一次 `request.timeout + terminalDeliveryGrace`（增量输出与重连均不续期），到期仍缺终态即标为 `UNKNOWN`、取消远端并禁止重放。
 
 ## 参考文档

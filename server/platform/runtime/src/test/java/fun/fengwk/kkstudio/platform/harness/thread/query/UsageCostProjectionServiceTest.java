@@ -361,9 +361,9 @@ class UsageCostProjectionServiceTest {
     verifyNoMoreInteractions(modelRepository);
   }
 
-  /** Without the frozen turn identity a mutable model name is insufficient for pricing. */
+  /** 每条回复按自身保存的模型信息计价，不依赖回合起止上下文。 */
   @Test
-  void doesNotPriceAnAssistantWithoutFrozenTurnIdentity() {
+  void pricesAssistantWithoutTurnContextByItsOwnModel() {
     stubModel("provider-a", "model-a", pricing(BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO));
 
     Map<UUID, HarnessUsageCostDTO> costs =
@@ -377,9 +377,11 @@ class UsageCostProjectionServiceTest {
                     MODEL_A,
                     new ModelUsage(1_000_000, 0, 0, 0, Map.of(), 0L, 1_000_000L))));
 
-    assertNull(costs.get(ASSISTANT_A_ID));
-    assertTrue(costs.isEmpty());
-    verifyNoInteractions(modelRepository);
+    assertEquals(1, costs.size());
+    assertEquals("1", costs.get(ASSISTANT_A_ID).getAmount());
+    assertFalse(costs.get(ASSISTANT_A_ID).isEstimated());
+    verify(modelRepository).getById(OWNER_ID, modelId("model-a"));
+    verifyNoMoreInteractions(modelRepository);
   }
 
   @Test
@@ -585,6 +587,9 @@ class UsageCostProjectionServiceTest {
     assertEquals("0.0123456789", nativeCost.getAmount());
     assertEquals("USD", nativeCost.getCurrency());
     assertTrue(nativeCost.isEstimated());
+    var nativeWithoutTurn = service.project(List.of(user, nativeResult)).get(ASSISTANT_A_ID);
+    assertEquals("0.0123456789", nativeWithoutTurn.getAmount());
+    assertTrue(nativeWithoutTurn.isEstimated());
     Entry unknownCost =
         new Entry(
             ASSISTANT_B_ID,
@@ -715,9 +720,9 @@ class UsageCostProjectionServiceTest {
     assertEquals(Map.of(ASSISTANT_A_ID, expected), service.project(delta, state));
   }
 
-  /** 增量跨入新回合时，新回合身份不能用于更早回合的 Entry；更早回合缺少身份，保持未计价。 */
+  /** 增量跨回合时，前一回合与当前回合的回复都按各自保存的实际模型计价。 */
   @Test
-  void doesNotApplyAnOpenTurnToEarlierEntriesInTheSlice() {
+  void pricesEarlierClosedTurnEntriesInCrossTurnIncrementalSliceByOwnMetadata() {
     stubModel("provider-a", "model-a", pricing(BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO));
     BranchSettings settings = settings("provider-a", "model-a");
     Entry assistantA = assistant(ASSISTANT_A_ID, USER_A_ID, MODEL_A, oneMillionInputTokens());
@@ -730,8 +735,8 @@ class UsageCostProjectionServiceTest {
     EntryCurrentState state = new EntryCurrentState(assistantB, assistantB, startB, null, settings);
 
     Map<UUID, HarnessUsageCostDTO> costs = service.project(delta, state);
-    assertEquals(1, costs.size());
-    assertFalse(costs.containsKey(ASSISTANT_A_ID));
+    assertEquals(2, costs.size());
+    assertEquals("1", costs.get(ASSISTANT_A_ID).getAmount());
     assertEquals("1", costs.get(ASSISTANT_B_ID).getAmount());
   }
 

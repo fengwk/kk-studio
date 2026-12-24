@@ -224,6 +224,21 @@ class TaskToolTest {
   }
 
   @Test
+  void rejectedTaskReportsNotExecutedInsteadOfUncertain() {
+    TaskTool tool =
+        taskTool(
+            request -> {
+              throw new SubagentTaskRejectedException("parent Agent is no longer available");
+            });
+
+    ToolResult result = execute(tool);
+
+    assertTrue(result.error());
+    assertTrue(text(result).contains("The tool was not executed."));
+    assertFalse(text(result).contains("Whether the tool took effect cannot be confirmed."));
+  }
+
+  @Test
   void reportsRunnerFailureWithCause() {
     TaskTool tool =
         taskTool(

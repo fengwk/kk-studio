@@ -8,6 +8,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentTaskRejectedException;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
@@ -106,7 +107,7 @@ public class SubagentTurnAdmission {
   }
 
   AgentRuntime currentAgent(UUID agentId, UUID ownerId) {
-    return transactions.execute(status -> agents.readCurrent(agentId, ownerId, null));
+    return transactions.execute(status -> agents.readCurrentAgent(agentId, ownerId));
   }
 
   UUID newThreadHead(UUID thread) {

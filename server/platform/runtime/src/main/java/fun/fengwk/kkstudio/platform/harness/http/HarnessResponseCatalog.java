@@ -7,16 +7,17 @@ import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.ModelAttemptFailurePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
-import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
@@ -185,12 +186,12 @@ public final class HarnessResponseCatalog {
       }
     }
     for (Entry entry : entries) {
-      AssistantMessageMetadata metadata = metadata(entry);
-      if (metadata == null || metadata.model() == null) {
+      ModelSelection selection = modelSelection(entry);
+      if (selection == null) {
         continue;
       }
       try {
-        modelIdentities.add(FrozenModelIdentity.decode(metadata.model().modelName()));
+        modelIdentities.add(FrozenModelIdentity.decode(selection.modelName()));
       } catch (IllegalArgumentException ignored) {
         // Malformed historical metadata has no current model display name.
       }
@@ -241,12 +242,15 @@ public final class HarnessResponseCatalog {
     return null;
   }
 
-  private static AssistantMessageMetadata metadata(Entry entry) {
+  private static ModelSelection modelSelection(Entry entry) {
     if (entry.payload() instanceof MessagePayload message) {
-      return message.assistantMetadata();
+      return message.assistantMetadata() == null ? null : message.assistantMetadata().model();
     }
     if (entry.payload() instanceof CompactionPayload compaction) {
-      return compaction.assistantMetadata();
+      return compaction.assistantMetadata() == null ? null : compaction.assistantMetadata().model();
+    }
+    if (entry.payload() instanceof ModelAttemptFailurePayload failure) {
+      return failure.model();
     }
     return null;
   }

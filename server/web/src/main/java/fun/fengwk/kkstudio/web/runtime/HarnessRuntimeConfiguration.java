@@ -34,6 +34,7 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.harness.admission.HarnessExecutionAdmissionProperties;
@@ -215,8 +216,9 @@ public class HarnessRuntimeConfiguration {
   }
 
   @Bean
-  public ProviderRequestPreviewService providerRequestPreviewService(HarnessRuntime runtime) {
-    return new ProviderRequestPreviewService(runtime);
+  public ProviderRequestPreviewService providerRequestPreviewService(
+      HarnessRuntime runtime, ModelRepository modelRepository) {
+    return new ProviderRequestPreviewService(runtime, modelRepository);
   }
 
   /** fail-fast 单线程 drain executor：串行执行 drain，拒绝时同步抛错。 */

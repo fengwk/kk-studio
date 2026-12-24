@@ -61,36 +61,31 @@ public class UsageCostProjectionService {
     Objects.requireNonNull(entries, "entries");
     Map<FrozenModelIdentity, ModelPricing> pricingByModel = new HashMap<>();
     Map<UUID, HarnessUsageCostDTO> costs = new HashMap<>();
+    // The driver only distinguishes Local usage without a catalog model from corrupted Builtin
+    // metadata; pricing itself depends solely on each reply's recorded model selection.
     String driver = null;
     for (Entry entry : entries) {
       if (entry.payload() instanceof TurnStartPayload turnStart) {
         driver = turnStart.identity() == null ? null : turnStart.identity().agent().driverId();
         continue;
       }
-      if (driver == null) {
-        continue;
-      }
       AssistantMessageMetadata metadata = recordedMetadata(entry);
       if (metadata == null) {
         continue;
       }
-      if ("local".equals(driver)) {
-        var nativeStep = metadata.nativeStep();
-        if (nativeStep != null && nativeStep.costAmount() != null) {
-          var dto = new HarnessUsageCostDTO();
-          dto.setAmount(nativeStep.costAmount().toPlainString());
-          dto.setCurrency(nativeStep.costCurrency());
-          dto.setEstimated(true);
-          costs.put(entry.id(), dto);
-        }
+      if (metadata.nativeStep() != null) {
+        priceNative(metadata, entry.id(), costs);
         continue;
       }
       if (metadata.usage() == null) {
         continue;
       }
       if (metadata.model() == null) {
-        throw new IllegalStateException(
-            "assistant metadata is missing the actual model selection: entry=" + entry.id());
+        if (driver != null && !"local".equals(driver)) {
+          throw new IllegalStateException(
+              "assistant metadata is missing the actual model selection: entry=" + entry.id());
+        }
+        continue;
       }
       FrozenModelIdentity identity;
       try {
@@ -113,6 +108,19 @@ public class UsageCostProjectionService {
       }
     }
     return Map.copyOf(costs);
+  }
+
+  private static void priceNative(
+      AssistantMessageMetadata metadata, UUID entryId, Map<UUID, HarnessUsageCostDTO> costs) {
+    var nativeStep = metadata.nativeStep();
+    if (nativeStep == null || nativeStep.costAmount() == null) {
+      return;
+    }
+    var dto = new HarnessUsageCostDTO();
+    dto.setAmount(nativeStep.costAmount().toPlainString());
+    dto.setCurrency(nativeStep.costCurrency());
+    dto.setEstimated(true);
+    costs.put(entryId, dto);
   }
 
   private static AssistantMessageMetadata recordedMetadata(Entry entry) {

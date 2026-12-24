@@ -29,6 +29,7 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionMode;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.generation.FailureProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
@@ -38,6 +39,8 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryType;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.ModelAttemptFailurePayload;
+import fun.fengwk.kkstudio.harness.api.history.ModelAttemptSnapshot;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -57,6 +60,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.codec.ToolApprovalJsonCodec;
+import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
@@ -170,6 +174,65 @@ class HarnessRuntimeResponseMapperSnapshotTest {
 
     assertTrue(userProjection.getPayload().toString().contains("request"));
     assertTrue(assistantProjection.getPayload().has("message"));
+  }
+
+  @Test
+  void publicPayloadReplacesFrozenModelIdentitiesWithCurrentNames() {
+    UUID owner = id(90);
+    UUID modelId = id(91);
+    String frozen = new FrozenModelIdentity(owner, modelId).encode();
+    Entry assistant =
+        new Entry(
+            id(82),
+            id(81),
+            id(80),
+            new MessagePayload(
+                new AgentMessage(
+                    AgentMessageRole.ASSISTANT, List.of(new TextMessageContent("answer"))),
+                new AssistantMessageMetadata(
+                    GenerationStopReason.COMPLETE,
+                    new ModelUsage(0, 0, 0, 0, Map.of(), null, null),
+                    null,
+                    ModelSelection.model(frozen, "default"),
+                    NOW,
+                    null),
+                null),
+            NOW);
+    Entry failure =
+        new Entry(
+            id(83),
+            id(81),
+            id(82),
+            new ModelAttemptFailurePayload(
+                new ModelAttemptSnapshot(1, 0, "partial", ""),
+                ModelSelection.model(frozen, "default"),
+                NOW,
+                new AssistantError("TRANSIENT", "failed"),
+                NOW),
+            NOW);
+    HarnessResponseCatalog.Lookup lookup =
+        new HarnessResponseCatalog.Lookup(
+            Map.of(), Map.of(frozen, "Current Model"), Map.of(), Map.of());
+
+    var assistantPayload =
+        HarnessRuntimeResponseMapper.toEntryDto(assistant, null, lookup).getPayload();
+    var failurePayload =
+        HarnessRuntimeResponseMapper.toEntryDto(failure, null, lookup).getPayload();
+
+    assertEquals("Current Model", assistantPayload.path("modelName").asString());
+    assertEquals(
+        "Current Model",
+        assistantPayload.path("assistantMetadata").path("model").path("modelName").asString());
+    assertEquals("Current Model", failurePayload.path("model").path("modelName").asString());
+    assertFalse(assistantPayload.toString().contains(frozen));
+    assertFalse(failurePayload.toString().contains(frozen));
+
+    var missing =
+        HarnessRuntimeResponseMapper.toEntryDto(
+                assistant, null, HarnessResponseCatalog.Lookup.empty())
+            .getPayload();
+    assertTrue(missing.path("modelName").isNull());
+    assertTrue(missing.path("assistantMetadata").path("model").path("modelName").isNull());
   }
 
   @Test

@@ -6,16 +6,21 @@ import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
+import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupMemberExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
+import fun.fengwk.kkstudio.harness.model.ModelInputModality;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderMediaCapabilities;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverActivity;
 import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
 import fun.fengwk.kkstudio.harness.spi.driver.NoDriverState;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 
+import java.util.LinkedHashSet;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -37,12 +42,29 @@ final class BuiltinState implements LockedDriverState {
     this.activity = activity;
     this.projection = BuiltinGenerationProjection.of(model);
     ModelRequestSpec spec = model.requestSpec();
+    ProviderMediaCapabilities protocol = protocolMediaCapabilities(spec);
     this.mediaCapabilities =
         new TurnMediaCapabilities(
             spec.model().inputModalities(),
-            spec.providerType().mediaCapabilities().userModalities(),
-            spec.providerType().mediaCapabilities().toolResultModalities());
+            protocol.userModalities(),
+            protocol.toolResultModalities());
     this.imageInputTier = spec.imageInputTier();
+  }
+
+  private static ProviderMediaCapabilities protocolMediaCapabilities(ModelRequestSpec spec) {
+    ProviderMediaCapabilities capabilities = spec.providerType().mediaCapabilities();
+    if (spec.groupExecution() == null) {
+      return capabilities;
+    }
+    Set<ModelInputModality> userModalities = new LinkedHashSet<>(capabilities.userModalities());
+    Set<ModelInputModality> toolResultModalities =
+        new LinkedHashSet<>(capabilities.toolResultModalities());
+    for (ModelGroupMemberExecution member : spec.groupExecution().members()) {
+      ProviderMediaCapabilities memberCapabilities = member.providerType().mediaCapabilities();
+      userModalities.retainAll(memberCapabilities.userModalities());
+      toolResultModalities.retainAll(memberCapabilities.toolResultModalities());
+    }
+    return new ProviderMediaCapabilities(userModalities, toolResultModalities);
   }
 
   /** 只读投影本 Thread 当前 open turn 的 generation；没有 open turn 或没有 generation 时为无状态。 */

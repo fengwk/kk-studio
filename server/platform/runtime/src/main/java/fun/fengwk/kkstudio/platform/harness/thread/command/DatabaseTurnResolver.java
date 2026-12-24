@@ -8,16 +8,21 @@ import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
+import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemContext;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupMemberExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
+import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
@@ -30,6 +35,7 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.harness.builtin.BuiltinModelBudget;
 import fun.fengwk.kkstudio.platform.harness.thread.command.TurnModelSelectionResolver.MemberRuntime;
@@ -55,10 +61,12 @@ public final class DatabaseTurnResolver implements TurnResolver {
   private final RequestTokenEstimator requestTokenEstimator;
   private final SystemSettingsSnapshot systemSettings;
   private final AgentRuntimeReader agentRuntimeReader;
+  private final ModelRepository modelRepository;
 
   public DatabaseTurnResolver(
       AgentRuntimeReader agentRuntimeReader,
       AgentAccessQuery access,
+      ModelRepository modelRepository,
       ModelRuntimeConfigParser modelConfigParser,
       ModelGroupConfigCodec groupConfigCodec,
       Map<ProviderType, ProviderFactory> providerFactories,
@@ -67,6 +75,7 @@ public final class DatabaseTurnResolver implements TurnResolver {
       RequestTokenEstimator requestTokenEstimator,
       SystemSettingsSnapshot systemSettings) {
     this.agentRuntimeReader = Objects.requireNonNull(agentRuntimeReader, "agentRuntimeReader");
+    this.modelRepository = Objects.requireNonNull(modelRepository, "modelRepository");
     this.selectionResolver =
         new TurnModelSelectionResolver(
             modelConfigParser, groupConfigCodec, providerFactories, access);
@@ -101,7 +110,17 @@ public final class DatabaseTurnResolver implements TurnResolver {
       if (request.estimatedInputTokens() + reserve > contextWindow) {
         return new CompactionRequired(contextWindow);
       }
-      return new TurnResolver.Resolved(request.spec());
+      int outputTokens =
+          request.resolved().members().stream()
+              .mapToInt(
+                  member ->
+                      TurnModelBudget.outputTokens(
+                          member.parsed(),
+                          TurnModelBudget.contextWindow(member.parsed()),
+                          request.estimatedInputTokens()))
+              .min()
+              .orElseThrow();
+      return new TurnResolver.Resolved(requestSpec(request, outputTokens));
     } catch (DomainException | TurnRejection | AgentTurnContextException rejection) {
       return rejected(rejection.getMessage());
     } catch (DataAccessException failure) {
@@ -144,10 +163,26 @@ public final class DatabaseTurnResolver implements TurnResolver {
   }
 
   private record RequestPlan(
-      ModelRequestSpec spec,
+      SelectionSnapshot resolved,
+      AgentTurnContext context,
       long estimatedInputTokens,
       long conversationMaxOutputTokens,
       int conversationContextWindow) {}
+
+  private ModelRequestSpec requestSpec(RequestPlan request, int outputTokens) {
+    MemberRuntime first = request.resolved().members().getFirst();
+    return new ModelRequestSpec(
+        first.providerType(),
+        request.resolved().descriptor(),
+        first.variant(),
+        outputTokens,
+        request.context().systemInstruction(),
+        request.context().toolBindings(),
+        request.context().subagentBindings(),
+        request.resolved().group(),
+        request.context().systemSections(),
+        systemSettings.get().storageMedia().imageTier());
+  }
 
   private AgentRuntime currentAgent(EntryPath path, TurnIdentity identity) {
     TurnStartPayload start = openStart(path);
@@ -177,53 +212,32 @@ public final class DatabaseTurnResolver implements TurnResolver {
     SelectionSnapshot resolved =
         selectionResolver.resolve(runtime.ownerId(), model, runtime.effectiveVariant());
     MemberRuntime first = resolved.members().getFirst();
-    EntryPath requestPath = VisibleHistory.forExecution(path, resolved.group() != null);
+    EntryPath sectionPath = VisibleHistory.forExecution(path, false);
+    EntryPath requestPath =
+        resolved.group() != null ? VisibleHistory.forExecution(path, true) : sectionPath;
     AgentTurnContext context =
         contextResolver.resolve(
-            threadId, rootSessionId, requestPath, identity, runtime, preparationJson);
+            threadId, rootSessionId, sectionPath, identity, runtime, preparationJson);
     for (MemberRuntime member : resolved.members()) {
       if (!context.toolBindings().isEmpty() && !member.parsed().tools()) {
         throw TurnRejection.of("model does not support tools: " + member.modelName());
       }
       requireReasoningSupport(member);
+      TurnModelBudget.outputTokens(member.parsed());
     }
-    String systemInstruction = context.systemInstruction();
     int contextWindow = resolved.contextWindow();
     List<String> requestSystemMessages =
         TurnSystemMessageProjector.project(
             requestPath, context, first.providerType(), resolved.descriptor());
     long estimatedInputTokens =
         requestTokenEstimator.estimateRequestTokens(requestPath, requestSystemMessages);
-    int outputTokens =
-        resolved.members().stream()
-            .mapToInt(
-                member ->
-                    TurnModelBudget.outputTokens(
-                        member.parsed(),
-                        TurnModelBudget.contextWindow(member.parsed()),
-                        estimatedInputTokens))
-            .min()
-            .orElseThrow();
     long conversationMaxOutputTokens =
         resolved.members().stream()
             .mapToLong(member -> member.parsed().maxOutputTokens())
             .min()
             .orElseThrow();
     return new RequestPlan(
-        new ModelRequestSpec(
-            first.providerType(),
-            resolved.descriptor(),
-            first.variant(),
-            outputTokens,
-            systemInstruction,
-            context.toolBindings(),
-            context.subagentBindings(),
-            resolved.group(),
-            context.systemSections(),
-            systemSettings.get().storageMedia().imageTier()),
-        estimatedInputTokens,
-        conversationMaxOutputTokens,
-        contextWindow);
+        resolved, context, estimatedInputTokens, conversationMaxOutputTokens, contextWindow);
   }
 
   private static void requireReasoningSupport(MemberRuntime member) {
@@ -269,8 +283,40 @@ public final class DatabaseTurnResolver implements TurnResolver {
     }
     SelectionSnapshot resolved =
         selectionResolver.resolve(runtime.ownerId(), model, runtime.effectiveVariant());
+    CompactionBranchPlan current = compactionBranchPlan(path, resolved);
+    if (current != null) {
+      return new TurnResolver.Resolved(compactionSpec(resolved, current));
+    }
+    ModelSelection previous = lastAssistantModelSelection(path);
+    if (previous != null) {
+      try {
+        FrozenModelIdentity previousIdentity = FrozenModelIdentity.decode(previous.modelName());
+        if (previousIdentity.ownerUserId().equals(runtime.ownerId())) {
+          Model previousModel =
+              modelRepository.getById(runtime.ownerId(), previousIdentity.assetId());
+          if (previousModel != null) {
+            SelectionSnapshot previousResolved =
+                selectionResolver.resolve(runtime.ownerId(), previousModel, previous.variant());
+            CompactionBranchPlan fallback = compactionBranchPlan(path, previousResolved);
+            if (fallback != null) {
+              return new TurnResolver.Resolved(compactionSpec(previousResolved, fallback));
+            }
+          }
+        }
+      } catch (TurnRejection | IllegalArgumentException unusable) {
+        // The previous reply's model is not a usable compaction fallback.
+      }
+    }
+    throw TurnRejection.of(
+        "current model context is too small for compaction and no model is available for compaction");
+  }
+
+  private record CompactionBranchPlan(SystemContext inherited, int outputTokens) {}
+
+  private CompactionBranchPlan compactionBranchPlan(EntryPath path, SelectionSnapshot resolved) {
     for (MemberRuntime member : resolved.members()) {
       requireReasoningSupport(member);
+      TurnModelBudget.outputTokens(member.parsed());
     }
     EntryPath requestPath = VisibleHistory.forExecution(path, resolved.group() != null);
     SystemContext inherited =
@@ -287,6 +333,9 @@ public final class DatabaseTurnResolver implements TurnResolver {
     String systemInstruction = inherited.systemInstruction();
     long estimatedInputTokens =
         requestTokenEstimator.estimateRequestTokens(requestPath, List.of(systemInstruction));
+    if (estimatedInputTokens >= resolved.contextWindow()) {
+      return null;
+    }
     int outputTokens =
         resolved.members().stream()
             .mapToInt(
@@ -297,6 +346,10 @@ public final class DatabaseTurnResolver implements TurnResolver {
                         estimatedInputTokens))
             .min()
             .orElseThrow();
+    return new CompactionBranchPlan(inherited, outputTokens);
+  }
+
+  private ModelRequestSpec compactionSpec(SelectionSnapshot resolved, CompactionBranchPlan plan) {
     MemberRuntime first = resolved.members().getFirst();
     ModelVariant requestVariant = first.variant();
     ModelGroupExecution group = resolved.group();
@@ -317,18 +370,31 @@ public final class DatabaseTurnResolver implements TurnResolver {
                 group.cooldownSeconds());
       }
     }
-    return new TurnResolver.Resolved(
-        new ModelRequestSpec(
-            first.providerType(),
-            resolved.descriptor(),
-            requestVariant,
-            outputTokens,
-            systemInstruction,
-            List.of(),
-            List.of(),
-            group,
-            inherited.sections(),
-            systemSettings.get().storageMedia().imageTier()));
+    return new ModelRequestSpec(
+        first.providerType(),
+        resolved.descriptor(),
+        requestVariant,
+        plan.outputTokens(),
+        plan.inherited().systemInstruction(),
+        List.of(),
+        List.of(),
+        group,
+        plan.inherited().sections(),
+        systemSettings.get().storageMedia().imageTier());
+  }
+
+  private static ModelSelection lastAssistantModelSelection(EntryPath path) {
+    List<Entry> entries = path.entries();
+    for (int index = entries.size() - 1; index >= 0; index--) {
+      EntryPayload payload = entries.get(index).payload();
+      if (payload instanceof MessagePayload message
+          && message.message().role() == AgentMessageRole.ASSISTANT
+          && message.assistantMetadata() != null
+          && message.assistantMetadata().model() != null) {
+        return message.assistantMetadata().model();
+      }
+    }
+    return null;
   }
 
   private static ModelVariant lowEffort(ModelVariant variant) {

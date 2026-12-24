@@ -47,6 +47,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
+import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
@@ -396,6 +397,68 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
   }
 
   @Test
+  void idleManualCompactionUsesBranchModelOverrideWhenDefaultModelIsUnavailable() throws Exception {
+    UUID defaultModelId =
+        jdbc.queryForObject(
+            "select id from model where name = 'acceptance-stub' and owner_user_id = ?",
+            UUID.class,
+            actorId);
+    String validConfig =
+        jdbc.queryForObject(
+            "select config::text from model where id = ?", String.class, defaultModelId);
+    UUID overrideModelId = UUID.randomUUID();
+    UUID providerId =
+        jdbc.queryForObject(
+            "select provider_id from model where id = ?", UUID.class, defaultModelId);
+    jdbc.update(
+        "insert into model (id, owner_user_id, name, kind, provider_id, upstream_model_id,"
+            + " description, config) values (?, ?, ?, 'MODEL', ?, ?, ?, ?::jsonb)",
+        overrideModelId,
+        actorId,
+        "override-" + overrideModelId,
+        providerId,
+        "acceptance-stub",
+        "branch override model",
+        validConfig);
+    var space = chatSpaces.create(actorId, "manual override " + UUID.randomUUID());
+    chatSpaceShares.share(actorId, space.id(), AssetKind.ENVIRONMENT, environmentId);
+    chatSpaceShares.share(actorId, space.id(), AssetKind.AGENT, agentId);
+    UUID threadId =
+        sessionCreation
+            .create(
+                actorId,
+                space.id(),
+                UUID.randomUUID(),
+                new ChatSpaceSessionCreateDTO(
+                    "manual override", null, environmentId, "/workspace", agentId, null))
+            .threadId();
+
+    startDispatcher(null);
+    submitTurn(threadId, "word ".repeat(8_000), overrideModelId);
+    await(() -> closedInputTurns(threadId) == 1, "first override source turn");
+    submitTurn(threadId, "word ".repeat(8_000), overrideModelId);
+    await(() -> closedInputTurns(threadId) == 2, "second override source turn");
+    stopDispatcherAndAwaitWork(threadId);
+    jdbc.update("update model set config = '{}'::jsonb where id = ?", defaultModelId);
+
+    UUID expectedHead = threadHead(threadId);
+    mvc.perform(
+            get("/api/harness/threads/{threadId}/compaction-availability", threadId)
+                .cookie(actorCookie))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.available").value(true));
+    mvc.perform(compact(threadId, expectedHead, actorCookie)).andExpect(status().isAccepted());
+    TurnStartPayload parentStart = openCompactionStart(threadId);
+    assertEquals(TurnStartReason.COMPACTION, parentStart.reason());
+    assertEquals(
+        overrideModelId, BuiltinExecution.parse(parentStart.settings().execution()).modelId());
+
+    startDispatcher(null);
+    await(() -> compactionEnd(threadId).isPresent(), "override manual summary settlement");
+    assertEquals(TurnEndOutcome.COMPLETED, compactionEnd(threadId).orElseThrow().outcome());
+  }
+
+  @Test
   void concurrentTurnAfterCompactionSelectionRejectsFreezeWithoutRollingBackOtherActor()
       throws Exception {
     var space = chatSpaces.create(actorId, "compaction interleave " + UUID.randomUUID());
@@ -630,18 +693,34 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
   }
 
   private void submitTurn(UUID threadId, String text) throws Exception {
+    submitTurnBody(
+        threadId,
+        Map.of(
+            "expectedHeadEntryId", threadHead(threadId).toString(),
+            "agentId", agentId.toString(),
+            "contents", List.of(Map.of("type", "TEXT", "text", text))));
+  }
+
+  private void submitTurn(UUID threadId, String text, UUID modelOverride) throws Exception {
+    submitTurnBody(
+        threadId,
+        Map.of(
+            "expectedHeadEntryId", threadHead(threadId).toString(),
+            "agentId", agentId.toString(),
+            "modelOverride",
+                Map.of(
+                    "type", "BUILTIN", "modelId", modelOverride.toString(), "variant", "default"),
+            "contents", List.of(Map.of("type", "TEXT", "text", text))));
+  }
+
+  private void submitTurnBody(UUID threadId, Map<String, Object> body) throws Exception {
     mvc.perform(
             post("/api/harness/threads/{threadId}/turns", threadId)
                 .cookie(actorCookie)
                 .header("Origin", ORIGIN)
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(
-                    mapper.writeValueAsString(
-                        Map.of(
-                            "expectedHeadEntryId", threadHead(threadId).toString(),
-                            "agentId", agentId.toString(),
-                            "contents", List.of(Map.of("type", "TEXT", "text", text))))))
+                .content(mapper.writeValueAsString(body)))
         .andExpect(status().isOk());
   }
 

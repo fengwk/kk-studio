@@ -59,12 +59,7 @@ final class TurnAdmission {
     var existing = tx.commands().findByIdempotencyKey(root.id(), command.idempotencyKey());
     if (existing.isPresent()) {
       var saved = existing.get();
-      if (!Objects.equals(saved.submittedBy(), command.actorId())
-          || !saved.requestHash().equals(digest)) {
-        throw conflict(
-            HarnessConflictReason.IDEMPOTENCY_KEY_REUSED,
-            "key does not match the accepted request");
-      }
+      requireMatchingRequest(saved, command.actorId(), digest);
       return receipt(tx, root, saved);
     }
 
@@ -193,11 +188,29 @@ final class TurnAdmission {
     String digest = requestDigest(append, new UserMessageCommandPayload(append.message()));
     return tx.commands()
         .findByIdempotencyKey(append.threadId(), append.idempotencyKey())
-        .filter(command -> append.actorId().equals(command.submittedBy()))
-        .filter(command -> command.requestHash().equals(digest))
+        .filter(command -> matchesRequest(command, append.actorId(), digest))
         .map(command -> CommandTurns.identity(tx, command))
         .filter(identity -> append.actorId().equals(identity.actorId()))
         .filter(identity -> append.turnId().equals(identity.turnId()));
+  }
+
+  /** Rejects an append whose idempotency key was already used by a different request or actor. */
+  static void rejectAppendKeyReuse(HarnessStore.Transaction tx, TurnCommand.Append append) {
+    String digest = requestDigest(append, new UserMessageCommandPayload(append.message()));
+    tx.commands()
+        .findByIdempotencyKey(append.threadId(), append.idempotencyKey())
+        .ifPresent(saved -> requireMatchingRequest(saved, append.actorId(), digest));
+  }
+
+  private static boolean matchesRequest(ThreadCommand saved, UUID actorId, String digest) {
+    return Objects.equals(saved.submittedBy(), actorId) && saved.requestHash().equals(digest);
+  }
+
+  private static void requireMatchingRequest(ThreadCommand saved, UUID actorId, String digest) {
+    if (!matchesRequest(saved, actorId, digest)) {
+      throw conflict(
+          HarnessConflictReason.IDEMPOTENCY_KEY_REUSED, "key does not match the accepted request");
+    }
   }
 
   static TurnIdentity current(

@@ -1685,7 +1685,6 @@ export interface HarnessModelRequestDebugSubagentDTO {
   tools: string[]
   skills: string[]
   subagents: string[]
-  configuration: unknown
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessModelRequestDebugDTO.ToolDTO */

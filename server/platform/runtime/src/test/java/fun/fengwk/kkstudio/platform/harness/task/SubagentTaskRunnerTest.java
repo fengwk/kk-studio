@@ -52,6 +52,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentConfig;
 import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentTaskAcceptance;
+import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentTaskRejectedException;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
@@ -193,6 +194,22 @@ class SubagentTaskRunnerTest {
                 new SubagentTurnAdmission.Selection(
                     null, childSnapshot, AUTHORIZATION_SOURCE, null),
                 null));
+  }
+
+  @Test
+  void missingParentAgentBecomesTypedTaskFailure() {
+    stubParent(List.of(AGENT));
+    DomainException missing = DomainException.notFound("agent", "gone");
+    doThrow(missing).when(admission).currentAgent(any(), any());
+
+    SubagentTaskRejectedException rejected =
+        assertThrows(
+            SubagentTaskRejectedException.class,
+            () -> acceptAsync(runner(config()), request(null, null)));
+
+    assertEquals("parent Agent is no longer available", rejected.getMessage());
+    assertSame(missing, rejected.getCause());
+    verify(runtime, never()).spawn(any(), any());
   }
 
   @Test
