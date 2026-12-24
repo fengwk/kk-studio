@@ -1259,21 +1259,29 @@ comment on index idx_temp_upload_archive_ref is '移除 Session Blob 引用时�
 -- 3. Personal catalog and plugin storage
 
 create table provider (
-    id             uuid            primary key,
-    owner_user_id  uuid            not null references studio_user (id) on delete restrict,
-    name           varchar(64)     not null,
-    name_key       text            generated always as (lower(btrim(normalize(name, NFKC)))) stored,
-    description    text,
-    kind           varchar(64)     not null,
-    base_url       varchar(512),
-    credential     varchar(512),
-    config         jsonb           not null,
-    version        bigint          not null default 0,
-    created_at     timestamptz(3)  not null default current_timestamp,
-    updated_at     timestamptz(3)  not null default current_timestamp,
+    id                            uuid            primary key,
+    owner_user_id                 uuid            not null references studio_user (id) on delete restrict,
+    name                          varchar(64)     not null,
+    name_key                      text            generated always as (lower(btrim(normalize(name, NFKC)))) stored,
+    description                   text,
+    kind                          varchar(64)     not null,
+    base_url                      varchar(512),
+    credential                    varchar(512),
+    model_call_timeout_millis     bigint,
+    model_call_idle_timeout_millis bigint,
+    http_retry_status_codes       integer[],
+    version                       bigint          not null default 0,
+    created_at                    timestamptz(3)  not null default current_timestamp,
+    updated_at                    timestamptz(3)  not null default current_timestamp,
     constraint uk_provider_owner_id unique (owner_user_id, id),
     constraint uk_provider_owner_name unique (owner_user_id, name_key),
-    constraint ck_provider_config check (jsonb_typeof(config) = 'object'),
+    constraint ck_provider_timeouts check (
+        (model_call_timeout_millis is null or model_call_timeout_millis > 0) and
+        (model_call_idle_timeout_millis is null or model_call_idle_timeout_millis > 0)
+    ),
+    constraint ck_provider_http_retry_status_codes check (
+        http_retry_status_codes is null or array_position(http_retry_status_codes, null) is null
+    ),
     constraint ck_provider_name check (
         name_key <> '' and
         name !~ '^[[:space:]]'
@@ -1296,7 +1304,9 @@ comment on column provider.description is '备注说明';
 comment on column provider.kind is '协议类型（openai / openai_responses / anthropic / google）';
 comment on column provider.base_url is '自定义接口地址';
 comment on column provider.credential is 'API 凭据（数据库字段隔离存储，接口与日志绝不回显明文）';
-comment on column provider.config is '超时、重试状态码等扩展配置';
+comment on column provider.model_call_timeout_millis is '模型调用总超时（毫秒）；空表示使用产品默认值';
+comment on column provider.model_call_idle_timeout_millis is '模型调用空闲超时（毫秒）；空表示使用产品默认值';
+comment on column provider.http_retry_status_codes is 'HTTP 重试状态码白名单；空表示继承系统名单，空数组表示不自动重试任何 HTTP 错误';
 comment on column provider.version is '乐观锁版本号（CAS）';
 comment on column provider.created_at is '创建时间';
 comment on column provider.updated_at is '最近修改时间';

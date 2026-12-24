@@ -135,15 +135,28 @@ select pg_temp.assert_true('authorization epochs are issued in order without cyc
 insert into studio_user (id, username, password_hash, role) values
     (pg_temp.uid(1), 'probe-owner', 'not-a-real-hash', 'USER'),
     (pg_temp.uid(2), 'probe-other', 'not-a-real-hash', 'USER');
-insert into provider (id, owner_user_id, name, kind, base_url, config) values
-    (pg_temp.uid(10), pg_temp.uid(1), 'primary', 'openai', 'https://provider.invalid', '{}'),
-    (pg_temp.uid(11), pg_temp.uid(2), 'primary', 'openai', 'https://provider.invalid', '{}');
+insert into provider (id, owner_user_id, name, kind, base_url) values
+    (pg_temp.uid(10), pg_temp.uid(1), 'primary', 'openai', 'https://provider.invalid'),
+    (pg_temp.uid(11), pg_temp.uid(2), 'primary', 'openai', 'https://provider.invalid');
 select pg_temp.assert_true('provider generated normalized name key',
     (select name_key = 'primary' from provider where id = pg_temp.uid(10)));
 select pg_temp.rejects('provider name is unique within owner',
-    $$insert into provider(id,owner_user_id,name,kind,config)
-      values(pg_temp.uid(12),pg_temp.uid(1),'PRIMARY','openai','{}')$$,
+    $$insert into provider(id,owner_user_id,name,kind)
+      values(pg_temp.uid(12),pg_temp.uid(1),'PRIMARY','openai')$$,
     '23505');
+select pg_temp.rejects('provider timeouts must be positive',
+    $$update provider set model_call_timeout_millis=0 where id=pg_temp.uid(10)$$,
+    '23514','ck_provider_timeouts');
+select pg_temp.rejects('provider idle timeout must be positive',
+    $$update provider set model_call_idle_timeout_millis=-1 where id=pg_temp.uid(10)$$,
+    '23514','ck_provider_timeouts');
+select pg_temp.rejects('provider retry status codes must not contain null',
+    $$update provider set http_retry_status_codes=array[429,null] where id=pg_temp.uid(10)$$,
+    '23514','ck_provider_http_retry_status_codes');
+update provider set http_retry_status_codes=array[]::integer[] where id=pg_temp.uid(10);
+select pg_temp.assert_true('provider empty retry status array stays distinct from null',
+    (select http_retry_status_codes = array[]::integer[] from provider where id=pg_temp.uid(10)));
+update provider set http_retry_status_codes=null where id=pg_temp.uid(10);
 insert into model (id, owner_user_id, name, kind, provider_id, upstream_model_id, config) values
     (pg_temp.uid(20), pg_temp.uid(1), 'text', 'MODEL', pg_temp.uid(10), 'wire:model / opaque', '{}'),
     (pg_temp.uid(21), pg_temp.uid(2), 'text', 'MODEL', pg_temp.uid(11), 'other-wire', '{}');

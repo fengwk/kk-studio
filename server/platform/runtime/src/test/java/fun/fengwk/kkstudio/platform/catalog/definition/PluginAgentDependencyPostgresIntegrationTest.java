@@ -231,8 +231,8 @@ class PluginAgentDependencyPostgresIntegrationTest {
   private void insertAgent(UUID owner) {
     jdbcClient
         .sql(
-            "insert into provider (id, owner_user_id, name, kind, config)"
-                + " values (:id, :owner, 'plugin-dependency-provider', 'openai', '{}'::jsonb)")
+            "insert into provider (id, owner_user_id, name, kind)"
+                + " values (:id, :owner, 'plugin-dependency-provider', 'openai')")
         .param("id", PROVIDER_ID)
         .param("owner", owner)
         .update();

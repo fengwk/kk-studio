@@ -119,6 +119,52 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     assertFalse(body(legacy).contains("providers: []"));
   }
 
+  /** Provider 导出保持默认超时与重试覆盖形状；导入未配置超时落空列，显式空数组保持禁用。 */
+  @Test
+  void providerExportAndImportKeepDefaultTimeoutAndRetryShape() throws Exception {
+    String defaulted = "sync_default_" + unique();
+    postData("/api/platform/providers", Map.of("name", defaulted, "providerType", "openai"));
+    Map<String, Object> defaultedDocument = parseYaml(exportYaml(null, defaulted));
+    @SuppressWarnings("unchecked")
+    Map<String, Object> defaultedEntry =
+        ((List<Map<String, Object>>) defaultedDocument.get("providers")).get(0);
+    assertEquals(1_800_000L, ((Number) defaultedEntry.get("modelCallTimeoutMillis")).longValue());
+    assertEquals(120_000L, ((Number) defaultedEntry.get("modelCallIdleTimeoutMillis")).longValue());
+    assertFalse(defaultedEntry.containsKey("modelHttpRetryStatusCodes"));
+
+    String disabled = "sync_disabled_" + unique();
+    postData(
+        "/api/platform/providers",
+        Map.of("name", disabled, "providerType", "openai", "modelHttpRetryStatusCodes", List.of()));
+    Map<String, Object> disabledDocument = parseYaml(exportYaml(null, disabled));
+    @SuppressWarnings("unchecked")
+    Map<String, Object> disabledEntry =
+        ((List<Map<String, Object>>) disabledDocument.get("providers")).get(0);
+    assertEquals(List.of(), disabledEntry.get("modelHttpRetryStatusCodes"));
+
+    String imported = "sync_imported_" + unique();
+    importYaml(
+        null,
+        "format: kk-studio-user-config-v1\nproviders:\n  - name: "
+            + imported
+            + "\n    providerType: openai\n    modelCallTimeoutMillis: 120000\n"
+            + "    modelCallIdleTimeoutMillis: 30000\n    modelHttpRetryStatusCodes: []\n");
+    JsonNode importedProvider = findProvider(null, imported);
+    assertEquals("120000", importedProvider.path("modelCallTimeoutMillis").asText());
+    assertEquals("30000", importedProvider.path("modelCallIdleTimeoutMillis").asText());
+    assertEquals(List.of(), listText(importedProvider.path("modelHttpRetryStatusCodes")));
+
+    String importedDefault = "sync_imported_default_" + unique();
+    importYaml(null, providerYaml(importedDefault));
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            "select count(*) from provider where name = ? and model_call_timeout_millis is null"
+                + " and model_call_idle_timeout_millis is null and http_retry_status_codes is null",
+            Integer.class,
+            importedDefault));
+  }
+
   @Test
   void conflictingImportRequiresExplicitKeepExistingAndNeverOverwrites() throws Exception {
     UserSession user = createUser("config-sync-conflict-user");

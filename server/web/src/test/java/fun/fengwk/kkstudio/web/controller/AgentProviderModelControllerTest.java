@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.controller;
 
+import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -150,6 +151,42 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body.toString()))
         .andExpect(status().isCreated());
+  }
+
+  /** Provider HTTP 输出在未配置与显式默认值下保持一致：超时回填默认值，重试覆盖保留 null 与空数组区别。 */
+  @Test
+  public void providerResponseFillsDefaultTimeoutsAndKeepsRetryOverrideShape() throws Exception {
+    String suffix = Long.toString(System.nanoTime());
+    String defaulted = "provider-defaults-" + suffix;
+    ObjectNode defaultedBody = objectMapper.createObjectNode();
+    defaultedBody.put("name", defaulted);
+    defaultedBody.put("providerType", "openai");
+    mockMvc
+        .perform(
+            post("/api/platform/providers")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(defaultedBody.toString()))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.modelCallTimeoutMillis").value("1800000"))
+        .andExpect(jsonPath("$.modelCallIdleTimeoutMillis").value("120000"))
+        .andExpect(jsonPath("$.modelHttpRetryStatusCodes").value(nullValue()));
+
+    String explicit = "provider-explicit-" + suffix;
+    ObjectNode explicitBody = objectMapper.createObjectNode();
+    explicitBody.put("name", explicit);
+    explicitBody.put("providerType", "openai");
+    explicitBody.put("modelCallTimeoutMillis", "1800000");
+    explicitBody.put("modelCallIdleTimeoutMillis", "120000");
+    explicitBody.putArray("modelHttpRetryStatusCodes");
+    mockMvc
+        .perform(
+            post("/api/platform/providers")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(explicitBody.toString()))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.modelCallTimeoutMillis").value("1800000"))
+        .andExpect(jsonPath("$.modelCallIdleTimeoutMillis").value("120000"))
+        .andExpect(jsonPath("$.modelHttpRetryStatusCodes").isEmpty());
   }
 
   @Test

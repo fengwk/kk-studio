@@ -105,8 +105,8 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
       assertEquals(
           1,
           st.executeUpdate(
-              "insert into provider (id, owner_user_id, name, kind, config)"
-                  + " select gen_random_uuid(), id, 'post-seed-provider', 'openai', '{}'::jsonb"
+              "insert into provider (id, owner_user_id, name, kind)"
+                  + " select gen_random_uuid(), id, 'post-seed-provider', 'openai'"
                   + " from studio_user where username = 'kkstudio'"));
     }
   }
@@ -133,12 +133,13 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
                 st,
                 "select name || ':' || kind from provider" + " where name = 'minimax-anthropic'"),
             "the real E2E credential synchronizer targets the minimax-anthropic provider name");
-        // 所有 Provider 都只能携带超时配置；缓存和原生 thinking 由 variant 定义。
+        // 所有 Provider 都携带超时列且不覆盖重试名单；缓存和原生 thinking 由 variant 定义。
         assertSingleLong(
             conn,
             "select count(*) from provider"
-                + " where config <> '{\"modelCallTimeoutMillis\":1800000,"
-                + "\"modelCallIdleTimeoutMillis\":120000}'::jsonb",
+                + " where model_call_timeout_millis is distinct from 1800000"
+                + " or model_call_idle_timeout_millis is distinct from 120000"
+                + " or http_retry_status_codes is not null",
             0L);
         assertEquals(
             "claude-fable-5-dd-3M-xaMiniM",
