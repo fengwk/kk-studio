@@ -13,6 +13,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -46,6 +47,17 @@ public class EnvironmentRepository {
   }
 
   /** 配置同步同时读取软删除环境，仅用于识别仍绑定该环境的 Agent。 */
+  public List<UUID> ownedActiveIds(Collection<UUID> owners) {
+    if (owners.isEmpty()) {
+      return List.of();
+    }
+    return jdbc.sql(
+            "select id from environment where owner_user_id in (:owners) and deleted_at is null")
+        .param("owners", owners)
+        .query(UUID.class)
+        .list();
+  }
+
   public List<Environment> listIncludingDeleted(UUID owner) {
     return jdbc.sql(SELECT + "where owner_user_id = :owner order by updated_at desc, id")
         .param("owner", owner)

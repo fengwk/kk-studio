@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.platform.orchestration.skill;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.annotation.Order;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -11,6 +10,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.skill.SkillLibraryChanged;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostRoutes;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentSkillSync;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
@@ -36,7 +36,7 @@ public class EnvironmentSkillRefresh {
 
   private final SpaceRelations spaces;
   private final AgentAccessQuery agents;
-  private final JdbcClient jdbc;
+  private final EnvironmentRepository environments;
   private final EnvironmentHostRoutes routes;
   private final EnvironmentSkillSync relay;
   // Slow uploads must not block the access revocation dispatcher or the Mux reader.
@@ -52,12 +52,12 @@ public class EnvironmentSkillRefresh {
   public EnvironmentSkillRefresh(
       SpaceRelations spaces,
       AgentAccessQuery agents,
-      JdbcClient jdbc,
+      EnvironmentRepository environments,
       EnvironmentHostRoutes routes,
       EnvironmentSkillSync relay) {
     this.spaces = spaces;
     this.agents = agents;
-    this.jdbc = jdbc;
+    this.environments = environments;
     this.routes = routes;
     this.relay = relay;
   }
@@ -135,12 +135,7 @@ public class EnvironmentSkillRefresh {
     if (owners.isEmpty()) {
       return Set.of();
     }
-    return new HashSet<>(
-        jdbc.sql(
-                "select id from environment where owner_user_id in (:owners) and deleted_at is null")
-            .param("owners", owners)
-            .query(UUID.class)
-            .list());
+    return new HashSet<>(environments.ownedActiveIds(owners));
   }
 
   /**
