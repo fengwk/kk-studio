@@ -8,7 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import fun.fengwk.kkstudio.harness.api.ActiveExecution;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
-import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization.AuthorizationSource;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;

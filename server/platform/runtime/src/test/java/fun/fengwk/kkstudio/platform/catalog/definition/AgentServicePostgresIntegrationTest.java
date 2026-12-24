@@ -20,7 +20,6 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
-import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.SkillTestData;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentDTO;

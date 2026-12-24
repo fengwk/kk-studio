@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.platform.catalog.definition;
+package fun.fengwk.kkstudio.platform.catalog.skill;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;

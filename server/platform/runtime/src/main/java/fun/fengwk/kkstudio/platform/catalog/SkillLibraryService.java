@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.platform.catalog.skill;
+package fun.fengwk.kkstudio.platform.catalog;
 
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -13,8 +13,13 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository.SkillAgentReference;
+import fun.fengwk.kkstudio.platform.catalog.skill.SkillLibraryChanged;
+import fun.fengwk.kkstudio.platform.catalog.skill.SkillLibraryStore;
+import fun.fengwk.kkstudio.platform.catalog.skill.SkillSource;
 import fun.fengwk.kkstudio.platform.catalog.skill.SkillSource.Candidate;
 import fun.fengwk.kkstudio.platform.catalog.skill.SkillSource.Snapshot;
+import fun.fengwk.kkstudio.platform.catalog.skill.StoredSkill;
+import fun.fengwk.kkstudio.platform.catalog.skill.StoredSkillRepository;
 import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillAgentDTO;
 import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillChange;
 import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillDTO;
@@ -65,7 +70,7 @@ public class SkillLibraryService {
   private final ApplicationEventPublisher events;
   private final TransactionTemplate transaction;
 
-  SkillLibraryService(
+  public SkillLibraryService(
       SkillSource source,
       SkillLibraryStore store,
       AgentRepository agentRepository,

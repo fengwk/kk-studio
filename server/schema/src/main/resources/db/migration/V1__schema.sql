@@ -1486,7 +1486,7 @@ create table agent (
     constraint ck_agent_driver_shape check (
         (deleted_at is not null and default_model_id is null)
         or (deleted_at is null and driver = 'builtin' and default_model_id is not null)
-        or (deleted_at is null and driver = 'local' and default_model_id is null and system_prompt is null)
+        or (deleted_at is null and driver = 'local' and default_model_id is null)
     ),
     constraint ck_agent_config_shape check (
         (driver = 'builtin'

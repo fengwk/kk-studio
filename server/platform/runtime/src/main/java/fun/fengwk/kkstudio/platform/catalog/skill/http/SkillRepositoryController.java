@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillLibraryService;
+import fun.fengwk.kkstudio.platform.catalog.SkillLibraryService;
 import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillRepositoryDTO;
 import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillRepositoryPreviewDTO;
 import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillRepositoryPreviewRequestDTO;

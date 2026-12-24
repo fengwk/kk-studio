@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.platform.catalog;
+package fun.fengwk.kkstudio.platform.catalog.definition;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
