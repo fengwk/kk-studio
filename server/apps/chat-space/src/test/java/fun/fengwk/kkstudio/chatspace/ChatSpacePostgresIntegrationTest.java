@@ -119,6 +119,7 @@ import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarne
 import fun.fengwk.kkstudio.platform.harness.local.LocalActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessAccountEligibility;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
+import fun.fengwk.kkstudio.platform.harness.store.LiveJobThreads;
 import fun.fengwk.kkstudio.platform.harness.task.HarnessAccessRevocationListener;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
@@ -194,6 +195,7 @@ class ChatSpacePostgresIntegrationTest {
         HarnessPlacementQuery.class,
         BuiltinActiveRoots.class,
         LocalActiveRoots.class,
+        LiveJobThreads.class,
         HarnessAccountEligibility.class,
         HarnessRevocationQuery.class,
         HarnessAccessRevocationListener.class,
