@@ -12,9 +12,9 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.skill.SkillLibraryChanged;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostRoutes;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentSkillSync;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
-import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 
 import java.util.Collection;
 import java.util.HashSet;
@@ -38,7 +38,7 @@ public class EnvironmentSkillRefresh {
   private final AgentAccessQuery agents;
   private final JdbcClient jdbc;
   private final EnvironmentHostRoutes routes;
-  private final SkillRelay relay;
+  private final EnvironmentSkillSync relay;
   // Slow uploads must not block the access revocation dispatcher or the Mux reader.
   private final ExecutorService executor =
       new ThreadPoolExecutor(
@@ -54,7 +54,7 @@ public class EnvironmentSkillRefresh {
       AgentAccessQuery agents,
       JdbcClient jdbc,
       EnvironmentHostRoutes routes,
-      SkillRelay relay) {
+      EnvironmentSkillSync relay) {
     this.spaces = spaces;
     this.agents = agents;
     this.jdbc = jdbc;

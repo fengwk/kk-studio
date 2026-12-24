@@ -35,6 +35,8 @@ import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostRoutes;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentSkillSync;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentSkillSync.Installed;
 import fun.fengwk.kkstudio.platform.environment.preparation.SkillPlanSource;
 import fun.fengwk.kkstudio.platform.environment.preparation.SkillPlanSource.Asset;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
@@ -74,10 +76,7 @@ import java.util.stream.Collectors;
  * request.
  */
 @Slf4j
-public class SkillRelay {
-
-  /** One complete installation reported by the Daemon. */
-  public record Installed(UUID id, String name, String sha256, long size) {}
+public class SkillRelay implements EnvironmentSkillSync {
 
   record Request(
       UUID environmentId, UUID daemonInstanceId, List<UUID> required, boolean refreshInstalled) {}
@@ -204,6 +203,7 @@ public class SkillRelay {
    * @param refreshInstalled also update skills that are already installed and still allowed
    * @return the final installations: only allowed skills, with every required one up to date
    */
+  @Override
   public List<Installed> sync(HostStamp stamp, List<UUID> required, boolean refreshInstalled) {
     Objects.requireNonNull(stamp, "stamp");
     List<UUID> requested = List.copyOf(required);
