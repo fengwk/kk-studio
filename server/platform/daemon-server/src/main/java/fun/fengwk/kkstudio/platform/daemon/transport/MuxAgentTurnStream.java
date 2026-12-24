@@ -18,6 +18,7 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.ReentrantLock;
 
 /** Length-prefixed AgentTurn event stream; received events are committed only by explicit ACK. */
 final class MuxAgentTurnStream implements AgentTurnSubscription {
@@ -28,8 +29,9 @@ final class MuxAgentTurnStream implements AgentTurnSubscription {
   private final DataInputStream input;
   private final String runId;
   private final String streamEpoch;
-  private final Object readLock = new Object();
-  private final Object writeLock = new Object();
+  // 读写都可能阻塞在 Mux I/O 上。
+  private final ReentrantLock readLock = new ReentrantLock();
+  private final ReentrantLock writeLock = new ReentrantLock();
   private final AtomicBoolean closed = new AtomicBoolean();
   private volatile long receivedCursor;
   private volatile long acknowledgedCursor;
@@ -68,7 +70,8 @@ final class MuxAgentTurnStream implements AgentTurnSubscription {
 
   /** Reads and verifies the next consecutive event without acknowledging it. */
   public AgentTurnEvent readEvent() throws IOException {
-    synchronized (readLock) {
+    readLock.lock();
+    try {
       ensureOpen();
       int length = input.readInt();
       if (length < 1 || length > MAX_MESSAGE_BYTES) {
@@ -95,12 +98,15 @@ final class MuxAgentTurnStream implements AgentTurnSubscription {
       ensureOpen();
       receivedCursor = event.getCursor();
       return event;
+    } finally {
+      readLock.unlock();
     }
   }
 
   /** Acknowledges an event only after the caller has durably committed it. */
   public void acknowledge(long committedCursor) throws IOException {
-    synchronized (writeLock) {
+    writeLock.lock();
+    try {
       ensureOpen();
       int ackOrder = Long.compareUnsigned(committedCursor, acknowledgedCursor);
       if (ackOrder < 0 || Long.compareUnsigned(committedCursor, receivedCursor) > 0) {
@@ -127,6 +133,8 @@ final class MuxAgentTurnStream implements AgentTurnSubscription {
       stream.output().write(framed.toByteArray());
       ensureOpen();
       acknowledgedCursor = committedCursor;
+    } finally {
+      writeLock.unlock();
     }
   }
 

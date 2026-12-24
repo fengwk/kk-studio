@@ -18,6 +18,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Backend 唯一接受的 Daemon IDE 完整视图快照。
@@ -106,7 +107,8 @@ public final class IdeViewSnapshotStore {
   }
 
   private final IdeCurrentGeneration currentGenerations;
-  private final Object lock = new Object();
+  // 锁内复核当前代际会读取 Daemon 会话状态，可能等待会话锁。
+  private final ReentrantLock lock = new ReentrantLock();
   private final Map<DaemonConnectionIdentity, Snapshot> snapshots = new HashMap<>();
 
   public IdeViewSnapshotStore(IdeCurrentGeneration currentGenerations) {
@@ -121,7 +123,8 @@ public final class IdeViewSnapshotStore {
   public Acceptance accept(DaemonConnectionIdentity identity, long revision, List<View> views) {
     Objects.requireNonNull(identity, "identity");
     Snapshot candidate = new Snapshot(identity, revision, canonical(views));
-    synchronized (lock) {
+    lock.lock();
+    try {
       requireCurrentGeneration(identity);
       discardOtherGenerations(identity);
       Snapshot current = snapshots.get(identity);
@@ -142,14 +145,19 @@ public final class IdeViewSnapshotStore {
       }
       snapshots.put(identity, candidate);
       return new Acceptance(Status.ACCEPTED, candidate, current);
+    } finally {
+      lock.unlock();
     }
   }
 
   /** 指定 Daemon 进程已接受的快照；不会跨 daemonInstanceId 比较 revision。 */
   public Optional<Snapshot> snapshot(DaemonConnectionIdentity identity) {
     Objects.requireNonNull(identity, "identity");
-    synchronized (lock) {
+    lock.lock();
+    try {
       return Optional.ofNullable(snapshots.get(identity));
+    } finally {
+      lock.unlock();
     }
   }
 
