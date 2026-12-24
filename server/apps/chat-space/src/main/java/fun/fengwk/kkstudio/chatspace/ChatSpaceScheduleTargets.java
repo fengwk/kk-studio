@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.chatspace;
 
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleTargetDTO;
@@ -32,16 +31,16 @@ class ChatSpaceScheduleTargets {
   private final ChatSpaceSessionCreation sessions;
   private final HarnessPlacementQuery placements;
   private final SpaceRelations relations;
-  private final ObjectProvider<AgentRuntimeReader> agentRuntimes;
-  private final ObjectProvider<HarnessRuntime> harness;
+  private final AgentRuntimeReader agentRuntimes;
+  private final HarnessRuntime harness;
 
   ChatSpaceScheduleTargets(
       HarnessTurnAuthorization authorization,
       ChatSpaceSessionCreation sessions,
       HarnessPlacementQuery placements,
       SpaceRelations relations,
-      ObjectProvider<AgentRuntimeReader> agentRuntimes,
-      ObjectProvider<HarnessRuntime> harness) {
+      AgentRuntimeReader agentRuntimes,
+      HarnessRuntime harness) {
     this.authorization = authorization;
     this.sessions = sessions;
     this.placements = placements;
@@ -51,7 +50,7 @@ class ChatSpaceScheduleTargets {
   }
 
   AgentRuntime resolveAgent(UUID agentId, Grant grant) {
-    AgentRuntime agent = agentRuntimes.getObject().resolve(agentId, null);
+    AgentRuntime agent = agentRuntimes.resolve(agentId, null);
     if (!agent.ownerId().equals(grant.agentOwnerId())) {
       throw DomainException.conflict("ASSET_OWNER_CHANGED", "Agent authorization changed");
     }
@@ -134,10 +133,7 @@ class ChatSpaceScheduleTargets {
       return null;
     }
     var state =
-        harness
-            .getObject()
-            .findThreadState(target.threadId())
-            .orElseThrow(ChatSpaceScheduleRules::notFound);
+        harness.findThreadState(target.threadId()).orElseThrow(ChatSpaceScheduleRules::notFound);
     requireContinueRoot(state, target.threadId());
     return state;
   }

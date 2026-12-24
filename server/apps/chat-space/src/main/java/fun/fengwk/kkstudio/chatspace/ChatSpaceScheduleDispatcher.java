@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.chatspace;
 
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -58,10 +57,10 @@ public class ChatSpaceScheduleDispatcher {
   private final SpaceAccess access;
   private final ChatSpaceScheduleTargets targets;
   private final ChatSpaceSessionCreation sessions;
-  private final ObjectProvider<TurnPreparation> turnPreparation;
-  private final ObjectProvider<HarnessRuntime> harness;
-  private final ObjectProvider<HarnessCommandAcceptanceOrchestrator> acceptance;
-  private final ObjectProvider<ModelImageCountLimitResolver> imageLimits;
+  private final TurnPreparation turnPreparation;
+  private final HarnessRuntime harness;
+  private final HarnessCommandAcceptanceOrchestrator acceptance;
+  private final ModelImageCountLimitResolver imageLimits;
   private final DurableWorkStore work;
   private final TransactionTemplate writes;
   private final TransactionTemplate runTransactions;
@@ -74,10 +73,10 @@ public class ChatSpaceScheduleDispatcher {
       SpaceAccess access,
       ChatSpaceScheduleTargets targets,
       ChatSpaceSessionCreation sessions,
-      ObjectProvider<TurnPreparation> turnPreparation,
-      ObjectProvider<HarnessRuntime> harness,
-      ObjectProvider<HarnessCommandAcceptanceOrchestrator> acceptance,
-      ObjectProvider<ModelImageCountLimitResolver> imageLimits,
+      TurnPreparation turnPreparation,
+      HarnessRuntime harness,
+      HarnessCommandAcceptanceOrchestrator acceptance,
+      ModelImageCountLimitResolver imageLimits,
       JdbcClient jdbc,
       PlatformTransactionManager transactions,
       NotificationBus notifications) {
@@ -182,9 +181,9 @@ public class ChatSpaceScheduleDispatcher {
       if (schedule.target().type() == Type.NEW_SESSION) {
         var cwdStamp =
             sessions.requireCwd(schedule.target().environmentId(), schedule.target().cwd());
-        prepared = turnPreparation.getObject().prepare(initial.selection(), cwdStamp);
+        prepared = turnPreparation.prepare(initial.selection(), cwdStamp);
       } else {
-        prepared = turnPreparation.getObject().prepare(initial.selection());
+        prepared = turnPreparation.prepare(initial.selection());
       }
     } catch (DomainException rejected) {
       return recordFailure(schedule, actor, occurrence, scheduledAt, rejected, claim);
@@ -236,16 +235,14 @@ public class ChatSpaceScheduleDispatcher {
                   "TURN_SELECTION_CHANGED", "Agent configuration changed");
             }
             var currentSelection =
-                turnPreparation
-                    .getObject()
-                    .select(
-                        Purpose.MESSAGE,
-                        actor,
-                        initial.target(),
-                        currentGrant.spaceId(),
-                        currentGrant.placement(),
-                        currentAgent);
-            String preparation = turnPreparation.getObject().freeze(prepared, currentSelection);
+                turnPreparation.select(
+                    Purpose.MESSAGE,
+                    actor,
+                    initial.target(),
+                    currentGrant.spaceId(),
+                    currentGrant.placement(),
+                    currentAgent);
+            String preparation = turnPreparation.freeze(prepared, currentSelection);
             UUID output = submit(actor, current, initial, currentAgent, preparation, currentGrant);
             Instant after = repository.now();
             Instant next = claim == null ? null : following(current, after);
@@ -304,7 +301,7 @@ public class ChatSpaceScheduleDispatcher {
             return null;
           }
           if (schedule.target().type() == Type.BRANCH
-              && !harness.getObject().isTreeConverged(schedule.target().threadId())) {
+              && !harness.isTreeConverged(schedule.target().threadId())) {
             throw DomainException.conflict("TURN_BUSY", "Source has an active turn");
           }
           AgentRuntime agent = targets.resolveAgent(schedule.agentId(), grant);
@@ -322,10 +319,8 @@ public class ChatSpaceScheduleDispatcher {
                   : schedule.target().threadId();
           var target = new Target(sessionTarget, threadTarget);
           var selection =
-              turnPreparation
-                  .getObject()
-                  .select(
-                      Purpose.MESSAGE, actor, target, grant.spaceId(), grant.placement(), agent);
+              turnPreparation.select(
+                  Purpose.MESSAGE, actor, target, grant.spaceId(), grant.placement(), agent);
           return new Preparation(sessionId, head, grant, agent, key, target, selection);
         });
   }
@@ -415,7 +410,6 @@ public class ChatSpaceScheduleDispatcher {
     if (schedule.target().type() != Type.NEW_SESSION) {
       environmentId =
           harness
-              .getObject()
               .findThreadState(schedule.target().threadId())
               .flatMap(state -> relations.placement(ItemKind.SESSION, state.sessionId()))
               .filter(placement -> schedule.chatSpaceId().equals(placement.spaceId()))
@@ -535,31 +529,28 @@ public class ChatSpaceScheduleDispatcher {
             grant.spaceId(),
             preparation);
     var target = schedule.target();
-    Integer limit = imageLimits.getObject().resolve(agent);
+    Integer limit = imageLimits.resolve(agent);
     UUID newThread = initial.target().threadId();
     return switch (target.type()) {
       case CONTINUE -> acceptance
-          .getObject()
           .submitTurn(opening.at(target.threadId(), initial.headEntryId()), limit, null)
           .threadId();
       case BRANCH -> {
-        boolean replay = harness.getObject().findThreadState(newThread).isPresent();
+        boolean replay = harness.findThreadState(newThread).isPresent();
         var receipt =
-            acceptance
-                .getObject()
-                .createExecutionBranch(
-                    target.threadId(),
-                    initial.headEntryId(),
-                    null,
-                    newThread,
-                    "Scheduled " + key,
-                    opening,
-                    limit);
+            acceptance.createExecutionBranch(
+                target.threadId(),
+                initial.headEntryId(),
+                null,
+                newThread,
+                "Scheduled " + key,
+                opening,
+                limit);
         if (!replay) {
           spaces.advanceTree(schedule.chatSpaceId());
         }
         // Branch admission still holds the source row lock. Pending input can leave head unchanged.
-        if (!harness.getObject().isTreeConverged(target.threadId())) {
+        if (!harness.isTreeConverged(target.threadId())) {
           throw DomainException.conflict("TURN_BUSY", "Source has pending execution");
         }
         yield receipt.threadId();
