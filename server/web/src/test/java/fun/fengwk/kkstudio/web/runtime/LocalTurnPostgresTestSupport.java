@@ -24,6 +24,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.chatspace.ChatSpaceScheduleDispatcher;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceSchedules;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceSessionCreation;
@@ -125,6 +126,7 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
   @Autowired AgentService agents;
   @Autowired ChatSpaceSessionCreation sessions;
   @Autowired ChatSpaceSchedules schedules;
+  @Autowired ChatSpaceScheduleDispatcher dispatcher;
   @Autowired ChatSpaceService spaces;
   @Autowired StudioAccountService accounts;
   @Autowired ThreadProcessor threadProcessor;
