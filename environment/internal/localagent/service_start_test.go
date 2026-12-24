@@ -3,6 +3,7 @@ package localagent
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"sync"
@@ -12,8 +13,10 @@ import (
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 	"github.com/fengwk/kk-studio/environment/internal/localjournal"
+	"github.com/fengwk/kk-studio/environment/internal/native"
 	p "github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
+	"google.golang.org/protobuf/proto"
 )
 
 type startTestHost struct {
@@ -91,6 +94,58 @@ func startTestService(t *testing.T, host LocalRuntimeHost, limit int) *Service {
 	}
 	t.Cleanup(func() { s.StopAdmission(); s.Wait() })
 	return s
+}
+
+type unlaunchableSupervisor struct{ fakeSupervisor }
+
+func (*unlaunchableSupervisor) Start(context.Context, native.ProcessSpec) (native.ManagedProcess, error) {
+	return nil, errors.New("node is not executable")
+}
+
+// A bridge that cannot be launched ends the run with an ordinary terminal frame and a confirmed exit.
+func TestBridgeLaunchFailureEndsTheRun(t *testing.T) {
+	cwd := t.TempDir()
+	host, err := New(new(unlaunchableSupervisor), filepath.Join(cwd, "node"), filepath.Join(cwd, "bridge.mjs"), cwd, func() string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := startTestService(t, host, 1)
+	route := Route{uuid.New(), uuid.New()}
+	start := startRequest(uuid.New(), cwd, route, time.Now(), false)
+	if got := service.Control(t.Context(), route, start, true); got.State != accepted {
+		t.Fatalf("start: %v", got)
+	}
+	service.work.Wait()
+
+	auth := start.GetStart().GetAuthorization()
+	got := service.Control(t.Context(), route, &p.LocalTurnControl{RunId: start.RunId, RequestId: "attach", Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: auth}}}, false)
+	terminal := `{"type":"ended","streamEpoch":"` + got.StreamEpoch + `","seq":1,"outcome":{"kind":"failed","code":"launch_failed","message":"could not launch the local bridge"}}`
+	if got.State != exited || got.StreamEpoch == "" || got.LastCursor != 2 || got.Terminal.GetEventJson() != terminal || got.Exit == nil || !got.Exit.Confirmed || got.Exit.Code != nil || got.Exit.Signal != nil {
+		t.Fatalf("attach: %v, want terminal %s", got, terminal)
+	}
+
+	stream, err := service.Subscribe(&p.AgentTurnOpen{RunId: start.RunId, ExecutionId: auth.ExecutionId, StreamEpoch: got.StreamEpoch})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var events []*p.AgentTurnEvent
+	for cursor := uint64(0); cursor < 2; cursor++ {
+		data, err := stream.Next(t.Context(), cursor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		event := new(p.AgentTurnEvent)
+		if err := proto.Unmarshal(data, event); err != nil {
+			t.Fatal(err)
+		}
+		events = append(events, event)
+	}
+	if events[0].Cursor != 1 || events[0].GetTerminal().GetEventJson() != terminal || events[1].Cursor != 2 || !proto.Equal(events[1].GetExit(), got.Exit) {
+		t.Fatalf("events: %v", events)
+	}
+	if _, err := stream.Next(t.Context(), 2); !errors.Is(err, io.EOF) {
+		t.Fatalf("stream must finish: %v", err)
+	}
 }
 
 func startRequest(turn, cwd string, route Route, issued time.Time, nativeAgent bool) *p.LocalTurnControl {

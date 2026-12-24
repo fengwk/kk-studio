@@ -33,8 +33,6 @@ type Event struct {
 	Outcome         json.RawMessage `json:"outcome,omitempty"`
 	RequestID       string          `json:"requestId,omitempty"`
 	Question        json.RawMessage `json:"question,omitempty"`
-	Code            string          `json:"code,omitempty"`
-	Message         string          `json:"message,omitempty"`
 }
 
 type ControlResult struct {

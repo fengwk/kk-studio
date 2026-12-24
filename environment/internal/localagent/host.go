@@ -276,7 +276,7 @@ func (h *host) start(ctx context.Context, operation string, plan Plan, observe f
 	spec.Env = append(spec.Env, "KK_IPC_ADDR="+plan.IPCAddr, "KK_EXECUTION_HANDLE="+plan.ExecutionHandle)
 	process, err := h.processes.Start(ctx, spec)
 	if err != nil {
-		turn.end(Event{Type: "error", StreamEpoch: turn.StreamEpoch(), Code: "launch_failed", Message: "could not launch the local bridge"})
+		turn.end(failedEvent(turn.StreamEpoch(), "launch_failed", "could not launch the local bridge"))
 		turn.settle(ScopeExit{Confirmed: !errors.Is(err, native.ErrScopeNotConverged), Err: err})
 		return turn, nil
 	}

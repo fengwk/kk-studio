@@ -235,7 +235,7 @@ func TestRuntimeFrameWaitsForSubscriptionAckBeforeTrim(t *testing.T) {
 	}
 	finished := make(chan struct{})
 	go func() {
-		s.observe(id, r, Event{Type: "message", StreamEpoch: epoch, Seq: 2, Message: strings.Repeat("y", 4096)})
+		s.observe(id, r, Event{Type: "text", StreamEpoch: epoch, Seq: 2, Raw: json.RawMessage(`{"type":"text","text":"` + strings.Repeat("y", 4096) + `"}`)})
 		close(finished)
 	}()
 	// Writes to a different record wake all subscribers, but are not ACK progress.
@@ -301,7 +301,7 @@ waitingForAck:
 	s.mu.Unlock()
 	stopped := make(chan struct{})
 	go func() {
-		s.observe(id, r, Event{Type: "message", StreamEpoch: epoch, Seq: 2, Message: strings.Repeat("y", 4096)})
+		s.observe(id, r, Event{Type: "text", StreamEpoch: epoch, Seq: 2, Raw: json.RawMessage(`{"type":"text","text":"` + strings.Repeat("y", 4096) + `"}`)})
 		close(stopped)
 	}()
 	select {
