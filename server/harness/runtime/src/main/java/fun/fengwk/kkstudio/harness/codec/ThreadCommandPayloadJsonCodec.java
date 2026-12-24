@@ -15,6 +15,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
@@ -189,7 +190,7 @@ public final class ThreadCommandPayloadJsonCodec {
             : null;
     return new UserMessageCommandPayload(
         MESSAGE_CODEC.decodeNode(node.get("message")),
-        node.has("identity") ? MAPPER.treeToValue(node.get("identity"), TurnIdentity.class) : null,
+        decodeIdentity(node, "USER_MESSAGE"),
         node.has("appendToTurnId") ? requiredUuid(node, "appendToTurnId", "USER_MESSAGE") : null,
         settings,
         preparationJson);
@@ -199,8 +200,14 @@ public final class ThreadCommandPayloadJsonCodec {
     ObjectNode node = object(value, "CUSTOM_MESSAGE");
     requireFields(node, orderedSet("message"), Set.of("identity"), "CUSTOM_MESSAGE");
     return new CustomMessageCommandPayload(
-        MESSAGE_CODEC.decodeNode(node.get("message")),
-        node.has("identity") ? MAPPER.treeToValue(node.get("identity"), TurnIdentity.class) : null);
+        MESSAGE_CODEC.decodeNode(node.get("message")), decodeIdentity(node, "CUSTOM_MESSAGE"));
+  }
+
+  private static TurnIdentity decodeIdentity(ObjectNode node, String context) {
+    return node.has("identity")
+        ? StrictJson.standard()
+            .read(node.get("identity"), TurnIdentity.class, context + ".identity")
+        : null;
   }
 
   private static SetExecutionCommandPayload decodeSetExecution(JsonNode value) {
