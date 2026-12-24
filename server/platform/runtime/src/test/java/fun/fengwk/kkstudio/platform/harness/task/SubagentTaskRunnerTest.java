@@ -60,7 +60,7 @@ import fun.fengwk.kkstudio.platform.agenttask.AgentTaskService;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
-import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;

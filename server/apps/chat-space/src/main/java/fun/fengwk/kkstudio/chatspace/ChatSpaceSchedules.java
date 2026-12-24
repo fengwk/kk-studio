@@ -16,8 +16,8 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
 import java.nio.charset.StandardCharsets;

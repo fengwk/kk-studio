@@ -18,12 +18,12 @@ import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.RuntimeProbe.Available;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentSkillSync;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
-import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStore;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
@@ -47,7 +47,7 @@ public class TurnPreparation {
   private final EnvironmentRepository environments;
   private final EnvironmentRegistry connections;
   private final EnvironmentHostQueries hostQueries;
-  private final SkillRelay skills;
+  private final EnvironmentSkillSync skills;
   private final LocalTurnPreparation local;
   private final PluginCatalogRuntime plugins;
   private final PluginRegistry registry;
@@ -59,7 +59,7 @@ public class TurnPreparation {
       EnvironmentRepository environments,
       EnvironmentRegistry connections,
       EnvironmentHostQueries hostQueries,
-      SkillRelay skills,
+      EnvironmentSkillSync skills,
       LocalTurnPreparation local,
       PluginCatalogRuntime plugins,
       PluginRegistry registry,

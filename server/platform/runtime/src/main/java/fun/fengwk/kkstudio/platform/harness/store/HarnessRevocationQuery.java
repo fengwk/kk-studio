@@ -8,7 +8,7 @@ import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
-import fun.fengwk.kkstudio.platform.orchestration.RevokedDependencies;
+import fun.fengwk.kkstudio.platform.harness.access.RevokedDependencies;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -28,7 +28,7 @@ public class HarnessRevocationQuery {
   // Both notification and sweep shortlists resolve the same identity as
   // TurnAdmission.currentForRevocation.
   // The caller supplies candidate_threads (id, root_thread_id, head_entry_id, execution_control).
-  static final String ACTIVE_TURNS =
+  private static final String ACTIVE_TURNS_SQL =
       """
       head_path as (
           select t.id as thread_id, e.parent_entry_id, e.kind, e.payload,
@@ -68,10 +68,13 @@ public class HarnessRevocationQuery {
                  or (p.kind = 'TURN_START' and p.payload ->> 'reason' = 'COMPACTION'))
             and (p.kind <> 'TURN_START' or p.payload ->> 'ownerThreadId' = t.id::text)
       )
-      """
-          .formatted(LiveJobThreads.SQL);
+      """;
 
-  static final String SELECT =
+  static String activeTurns(LiveJobThreads liveJobs) {
+    return ACTIVE_TURNS_SQL.formatted(liveJobs.sql());
+  }
+
+  private static final String SELECT_SQL =
       """
       with recursive matched_entries as materialized (
           select id, (payload ->> 'ownerThreadId')::uuid as thread_id, payload -> 'identity' as identity
@@ -118,10 +121,15 @@ public class HarnessRevocationQuery {
       from surviving s join harness_thread t on t.id = s.thread_id where s.identity is not null
       """;
 
+  final String activeTurns;
+  final String select;
   private final JdbcClient jdbc;
 
-  public HarnessRevocationQuery(JdbcClient jdbc) {
+  public HarnessRevocationQuery(JdbcClient jdbc, LiveJobThreads liveJobs) {
     this.jdbc = jdbc;
+    String liveJobSql = liveJobs.sql();
+    this.activeTurns = activeTurns(liveJobs);
+    this.select = SELECT_SQL.formatted(IDENTITY_MATCH, activeTurns, liveJobSql);
   }
 
   public record Selection(
@@ -182,7 +190,7 @@ public class HarnessRevocationQuery {
     Map<String, Object> parameters = new HashMap<>();
     parameters.put("remoteIds", new SqlArrayValue("uuid", environments.toArray(UUID[]::new)));
     parameters.put("patterns", new SqlArrayValue("jsonb", patterns.toArray()));
-    return jdbc.sql(SELECT.formatted(IDENTITY_MATCH, ACTIVE_TURNS, LiveJobThreads.SQL))
+    return jdbc.sql(select)
         .params(parameters)
         .query(
             rs -> {

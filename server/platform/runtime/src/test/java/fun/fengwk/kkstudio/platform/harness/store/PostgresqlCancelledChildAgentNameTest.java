@@ -29,8 +29,8 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
-import fun.fengwk.kkstudio.platform.harness.http.HarnessResponseCatalog;
-import fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapper;
+import fun.fengwk.kkstudio.platform.harness.response.HarnessResponseCatalog;
+import fun.fengwk.kkstudio.platform.harness.response.HarnessRuntimeResponseMapper;
 
 import java.util.List;
 import java.util.Map;

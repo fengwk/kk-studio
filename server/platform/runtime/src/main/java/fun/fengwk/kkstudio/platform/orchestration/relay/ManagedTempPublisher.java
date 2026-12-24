@@ -17,10 +17,10 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.FileReply;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayBridge;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.BrowserSource;
-import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
-import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher;
-import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher.Publication;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
+import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher;
+import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher.Publication;
+import fun.fengwk.kkstudio.platform.temp.TempExecutionTarget;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -64,7 +64,7 @@ final class ManagedTempPublisher implements ExecutionTempPublisher {
 
   @Override
   public Publication publish(
-      Execution execution,
+      TempExecutionTarget execution,
       String filename,
       InputStream content,
       long size,

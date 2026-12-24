@@ -15,7 +15,7 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
-import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 
 import java.util.List;
 import java.util.UUID;

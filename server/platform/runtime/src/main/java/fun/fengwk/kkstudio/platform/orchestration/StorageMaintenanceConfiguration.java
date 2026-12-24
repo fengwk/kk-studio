@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageMaintenanceProperties;
 import fun.fengwk.kkstudio.platform.storage.service.StorageObjectCleanupService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptRepository;
 
 @Configuration
 public class StorageMaintenanceConfiguration {

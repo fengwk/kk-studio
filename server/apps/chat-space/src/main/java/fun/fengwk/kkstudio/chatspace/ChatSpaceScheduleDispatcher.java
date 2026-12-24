@@ -20,15 +20,15 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelImageCountLimitResolver;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization.Grant;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Purpose;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Target;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
-import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization.Grant;
-import fun.fengwk.kkstudio.platform.orchestration.ModelImageCountLimitResolver;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 import fun.fengwk.kkstudio.work.WorkClaim;
 
@@ -529,7 +529,7 @@ public class ChatSpaceScheduleDispatcher {
             grant.spaceId(),
             preparation);
     var target = schedule.target();
-    Integer limit = imageLimits.resolve(agent);
+    Integer limit = imageLimits.resolve(agent.ownerId(), agent.model());
     UUID newThread = initial.target().threadId();
     return switch (target.type()) {
       case CONTINUE -> acceptance

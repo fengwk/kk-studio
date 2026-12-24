@@ -61,10 +61,10 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnJournal.Prepared;
 import fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.Seed;
-import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
-import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;

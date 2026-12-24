@@ -10,11 +10,8 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway;
 import fun.fengwk.kkstudio.harness.local.LocalTurnPlan.Input;
 import fun.fengwk.kkstudio.harness.local.LocalTurnPlan.InputType;
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.model.ProviderResourceMaterializer;
-import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
-import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher;
-import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt;
-import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceiptRepository;
 import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
 import fun.fengwk.kkstudio.platform.storage.error.StorageReadInterruptedException;
 import fun.fengwk.kkstudio.platform.storage.error.StorageReadTimeoutException;
@@ -23,6 +20,9 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
+import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptRepository;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -139,6 +139,7 @@ public final class LocalInputMaterializer {
       return;
     }
     String filename = "resource-" + blobId;
+    var target = execution.tempTarget();
     try {
       ExecutionTempPublisher.Publication publication =
           blobContents.withBlobStream(
@@ -150,7 +151,7 @@ public final class LocalInputMaterializer {
                   return null;
                 }
                 return temp.publish(
-                    execution,
+                    target,
                     filename,
                     stream,
                     blob.getSizeBytes(),

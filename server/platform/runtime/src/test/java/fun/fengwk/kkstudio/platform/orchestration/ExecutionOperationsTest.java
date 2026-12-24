@@ -26,10 +26,14 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentStatus;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSummaryStatus;
-import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessExecutionLookup;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 
 import java.util.List;
 import java.util.Map;

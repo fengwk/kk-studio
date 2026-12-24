@@ -9,10 +9,10 @@ import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessSystemSectionDTO;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessSystemSectionQuery;
 import fun.fengwk.kkstudio.platform.harness.task.SystemSection;
-import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 
 import java.util.UUID;
 

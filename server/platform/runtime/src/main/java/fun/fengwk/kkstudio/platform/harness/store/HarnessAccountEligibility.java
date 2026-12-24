@@ -11,8 +11,6 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
-import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
-import fun.fengwk.kkstudio.platform.harness.local.LocalActiveRoots;
 
 import java.util.HashSet;
 import java.util.List;
@@ -25,18 +23,21 @@ import java.util.stream.Stream;
 public class HarnessAccountEligibility {
   private final JdbcClient jdbc;
   private final StudioUserLock users;
-  private final BuiltinActiveRoots builtinRoots;
-  private final LocalActiveRoots localRoots;
+  private final List<DriverActivity> drivers;
+  private final String pageDependenciesSql;
+  private final String activeRootsSql;
 
   public HarnessAccountEligibility(
       JdbcClient jdbc,
       StudioUserLock users,
-      BuiltinActiveRoots builtinRoots,
-      LocalActiveRoots localRoots) {
+      List<DriverActivity> drivers,
+      LiveJobThreads liveJobs) {
     this.jdbc = jdbc;
     this.users = users;
-    this.builtinRoots = builtinRoots;
-    this.localRoots = localRoots;
+    this.drivers = List.copyOf(drivers);
+    this.pageDependenciesSql =
+        PAGE_DEPENDENCIES_SQL.formatted(HarnessRevocationQuery.activeTurns(liveJobs));
+    this.activeRootsSql = ACTIVE_ROOTS_SQL.formatted(liveJobs.sql());
   }
 
   public record Page(List<UUID> roots, Set<UUID> suspects) {}
@@ -49,7 +50,7 @@ public class HarnessAccountEligibility {
       return new Page(roots, Set.of());
     }
     var dependencies =
-        jdbc.sql(PAGE_DEPENDENCIES)
+        jdbc.sql(pageDependenciesSql)
             .param("roots", new SqlArrayValue("uuid", roots.toArray(UUID[]::new)))
             .query(
                 (rs, row) ->
@@ -78,7 +79,7 @@ public class HarnessAccountEligibility {
 
   // Follow only the page's head suffixes, stopping at the nearest turn boundary. Surviving
   // executions have their own immutable anchors, which can differ from the current head.
-  private static final String PAGE_DEPENDENCIES =
+  private static final String PAGE_DEPENDENCIES_SQL =
       """
       with recursive candidate_threads as materialized (
           select id, root_thread_id, head_entry_id, execution_control
@@ -106,14 +107,10 @@ public class HarnessAccountEligibility {
       ) accounts
       where i.identity is not null and accounts.account_id is not null
       group by i.root_thread_id, accounts.account_id
-      """
-          .formatted(HarnessRevocationQuery.ACTIVE_TURNS);
+      """;
 
-  /** Selects a page of roots from live scheduler, waiting, and exit evidence, not turn history. */
-  private List<UUID> activeRootsAfter(UUID after, int limit) {
-    List<UUID> sharedRoots =
-        jdbc.sql(
-                """
+  private static final String ACTIVE_ROOTS_SQL =
+      """
         select distinct t.root_thread_id
         from (
             select target_id as thread_id from durable_work where target_kind = 'THREAD'
@@ -138,13 +135,19 @@ public class HarnessAccountEligibility {
         ) live join harness_thread t on t.id = live.thread_id
         where t.root_thread_id > :after
         order by t.root_thread_id limit :limit
-        """
-                    .formatted(LiveJobThreads.SQL))
+        """;
+
+  /** Selects a page of roots from live scheduler, waiting, and exit evidence, not turn history. */
+  private List<UUID> activeRootsAfter(UUID after, int limit) {
+    List<UUID> sharedRoots =
+        jdbc.sql(activeRootsSql)
             .param("after", after)
             .param("limit", limit)
             .query(UUID.class)
             .list();
-    return Stream.of(sharedRoots, builtinRoots.after(after, limit), localRoots.after(after, limit))
+    return Stream.concat(
+            Stream.of(sharedRoots),
+            drivers.stream().map(driver -> driver.activeRootsAfter(after, limit)))
         .flatMap(List::stream)
         .distinct()
         .sorted(UuidOrder.COMPARATOR)

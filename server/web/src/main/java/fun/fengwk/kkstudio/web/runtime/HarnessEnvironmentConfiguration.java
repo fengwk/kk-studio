@@ -23,7 +23,7 @@ import fun.fengwk.kkstudio.platform.harness.store.EnvOperationExitQueries;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessAccountEligibility;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.harness.task.HarnessAccountEligibilitySweep;
-import fun.fengwk.kkstudio.platform.orchestration.EnvironmentSkillRefresh;
+import fun.fengwk.kkstudio.platform.orchestration.skill.EnvironmentSkillRefresh;
 
 import java.util.Set;
 import java.util.UUID;

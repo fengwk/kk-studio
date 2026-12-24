@@ -83,6 +83,23 @@ public class ModelRepository {
         .list();
   }
 
+  /** Ordered provider references of a group within the owner scope; provider may be unset. */
+  public List<UUID> groupMemberProviderIds(UUID ownerUserId, UUID groupId) {
+    return jdbcClient
+        .sql(
+            """
+            select m.provider_id
+            from model_group_member gm
+            join model m on m.owner_user_id = gm.owner_user_id and m.id = gm.member_model_id
+            where gm.owner_user_id = :owner and gm.group_model_id = :group
+            order by gm.position
+            """)
+        .param("owner", ownerUserId)
+        .param("group", groupId)
+        .query((rs, rowNum) -> rs.getObject("provider_id", UUID.class))
+        .list();
+  }
+
   /** Batched ordered group member facts for context-window projection. */
   public List<GroupMemberRow> listGroupMemberRows(Collection<UUID> groupIds) {
     if (groupIds.isEmpty()) {

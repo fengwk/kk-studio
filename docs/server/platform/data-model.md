@@ -6,7 +6,7 @@ Platform 独占 PostgreSQL 中的 **39 张业务表**（完整 DDL 定义在唯�
 
 ```mermaid
 ---
-title: Platform L2 与 L1 持久化表（23 表）
+title: Platform L2 与 L1 持久化表（25 表）
 ---
 block-beta
   columns 1
@@ -86,11 +86,6 @@ block-beta
     D3["local_turn_execution"]
   end
 
-  block:horc["L3 · 编排层临时上传（2 表）"]
-    columns 2
-    O1["temp_upload"]
-    O2["temp_upload_archive"]
-  end
 ```
 
 ## 表清单与关键约束
@@ -106,7 +101,7 @@ block-beta
 | **L1 集群**（1） | `cluster_node` | `id` 主键，仅登记合法 `https` 内部 origin 与数据库时钟 `lease_until` |
 | **L3 执行适配**（11） | `harness_session`、`harness_entry`、`harness_thread`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`harness_shell_job`、`realtime_subscription` | `harness_entry` 同 Session 父子复合外键与单 ROOT 唯一索引；`harness_entry` 与 `harness_thread_command` 各以单个回合身份 JSON GIN 部分索引快速定位撤权候选；两张退出表记录不可伪造的退出证据 |
 | **L3 Driver 私有**（3） | `builtin_model_invocation`、`local_thread_binding`、`local_turn_execution` | 由 Builtin 与 Local 各自私有存储适配器通过注册工厂隔离表结构访问，并与公共 Harness 共享同一数据库物理事务 |
-| **L3 编排临时上传**（2） | `temp_upload`、`temp_upload_archive` | 宿主临时文件回执与会话内归档；绑定会话的回执随会话级联删除，全部回执由过期扫描回收；归档随会话 Blob 引用删除 |
+| **L2 临时上传**（2，`platform.temp` 写入） | `temp_upload`、`temp_upload_archive` | 宿主临时文件回执与会话内归档；绑定会话的回执随会话级联删除，全部回执由过期扫描回收；归档随会话 Blob 引用删除 |
 
 ## 逐表字段结构（39 表）
 
@@ -718,7 +713,7 @@ block-beta
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近更新时间 |
 
-### L3 编排层临时上传（2 表）
+### 临时上传（2 表）
 
 #### `temp_upload`
 

@@ -9,11 +9,12 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Input;
 import fun.fengwk.kkstudio.harness.local.LocalTurnPlan;
-import fun.fengwk.kkstudio.platform.harness.HistoryTempMaterializer;
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnJournal.Prepared;
-import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
-import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher.Publication;
-import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
+import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher.Publication;
+import fun.fengwk.kkstudio.platform.temp.HistoryTempMaterializer;
+import fun.fengwk.kkstudio.platform.temp.TempExecutionTarget;
 
 import java.util.List;
 import java.util.UUID;
@@ -21,7 +22,14 @@ import java.util.UUID;
 class LocalLaunchPreparationTest {
   @Test
   void reusedSessionStillCarriesFreshFallbackHandoff() {
-    var execution = mock(Execution.class);
+    var turn = UUID.randomUUID();
+    var actor = UUID.randomUUID();
+    var session = UUID.randomUUID();
+    var root = UUID.randomUUID();
+    var space = UUID.randomUUID();
+    var environment = UUID.randomUUID();
+    var execution = new Execution(turn, actor, session, root, space, environment, "/workspace");
+    var target = new TempExecutionTarget(actor, space, session, environment, "/workspace");
     var inputs = mock(LocalInputMaterializer.class);
     var history = mock(HistoryTempMaterializer.class);
     var cut = UUID.randomUUID();
@@ -33,7 +41,7 @@ class LocalLaunchPreparationTest {
         .thenReturn(new Prepared<>(new Input("original user", List.of()), List.of()));
     when(inputs.materialize(execution, prior))
         .thenReturn(new Prepared<>(new Input("handoff attachment", List.of()), List.of()));
-    when(history.publishHandoff(execution, cut))
+    when(history.publishHandoff(target, cut))
         .thenReturn(new Publication(UUID.randomUUID(), "history.md", "/private/history.md"));
     var plan =
         new LocalTurnPlan(

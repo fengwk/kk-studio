@@ -32,8 +32,8 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.platform.catalog.dto.DecimalStringSerializer;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelPricingRuleDTOSerializer;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelRatePatchDTOSerializer;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
 
 import java.io.InputStream;
 import java.lang.annotation.Annotation;

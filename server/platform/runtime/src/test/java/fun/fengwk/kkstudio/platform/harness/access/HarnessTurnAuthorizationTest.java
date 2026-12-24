@@ -1,0 +1,253 @@
+package fun.fengwk.kkstudio.platform.harness.access;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadRoot;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Asset;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Qualification;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Source;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+class HarnessTurnAuthorizationTest {
+  private static final UUID ACTOR = new UUID(0, 1);
+  private static final UUID ROOT = new UUID(0, 2);
+  private static final UUID SESSION = new UUID(0, 3);
+  private static final UUID SPACE = new UUID(0, 4);
+  private static final UUID ENVIRONMENT = new UUID(0, 5);
+  private static final UUID AGENT = new UUID(0, 6);
+  private static final UUID AGENT_OWNER = new UUID(0, 7);
+  private static final Asset AGENT_ASSET = new Asset(AssetKind.AGENT, AGENT);
+  private static final Asset ENVIRONMENT_ASSET = new Asset(AssetKind.ENVIRONMENT, ENVIRONMENT);
+  private static final Placement PLACEMENT = new Placement(SPACE, ENVIRONMENT, "/test");
+
+  private final HarnessPlacementQuery harness = mock(HarnessPlacementQuery.class);
+  private final SpaceRelations relations = mock(SpaceRelations.class);
+  private final SpaceAccess access = mock(SpaceAccess.class);
+  private final HarnessTurnAuthorization authorization =
+      new HarnessTurnAuthorization(harness, relations, access);
+
+  @BeforeEach
+  void setUp() {
+    when(harness.threadRoots(List.of(ROOT)))
+        .thenReturn(List.of(new ThreadRoot(ROOT, ROOT, SESSION, ThreadKind.USER)));
+    when(relations.placement(ItemKind.SESSION, SESSION)).thenReturn(Optional.of(PLACEMENT));
+    when(relations.lockPlacement(SPACE, ItemKind.SESSION, SESSION))
+        .thenReturn(Optional.of(PLACEMENT));
+    when(access.lockUse(ACTOR, SPACE, List.of(ENVIRONMENT_ASSET, AGENT_ASSET), false))
+        .thenReturn(
+            List.of(
+                new Qualification(ENVIRONMENT_ASSET, ACTOR, Source.OWNED),
+                new Qualification(AGENT_ASSET, AGENT_OWNER, Source.SHARED)));
+  }
+
+  /** Both qualifications precede the placement lock; owner and placement come from locked facts. */
+  @Test
+  void locksAssetsBeforePlacement() {
+    var grant = authorization.lockStart(ACTOR, ROOT, AGENT);
+    var order = inOrder(relations, access);
+    order.verify(relations).placement(ItemKind.SESSION, SESSION);
+    order.verify(access).lockUse(ACTOR, SPACE, List.of(ENVIRONMENT_ASSET, AGENT_ASSET), false);
+    order.verify(relations).lockPlacement(SPACE, ItemKind.SESSION, SESSION);
+    assertEquals(AGENT_OWNER, grant.agentOwnerId());
+    assertEquals(SPACE, grant.spaceId());
+    assertEquals(new TurnIdentity.Placement(ENVIRONMENT, ACTOR, "/test"), grant.placement());
+  }
+
+  @Test
+  void threadScopedStartRequiresEnvironmentUseBeforeLockingPlacement() {
+    var denied = DomainException.notFound("environment");
+    when(access.lockUse(ACTOR, SPACE, List.of(ENVIRONMENT_ASSET), false)).thenThrow(denied);
+
+    assertEquals(
+        denied, assertThrows(DomainException.class, () -> authorization.lockStart(ACTOR, ROOT)));
+    var order = inOrder(relations, access);
+    order.verify(relations).placement(ItemKind.SESSION, SESSION);
+    order.verify(access).lockUse(ACTOR, SPACE, List.of(ENVIRONMENT_ASSET), false);
+    order.verifyNoMoreInteractions();
+  }
+
+  /** Branch admission takes the exclusive space guard before assets and placement. */
+  @Test
+  void branchStartLocksExclusiveSpaceBeforePlacement() {
+    when(access.lockUse(ACTOR, SPACE, List.of(ENVIRONMENT_ASSET, AGENT_ASSET), true))
+        .thenReturn(
+            List.of(
+                new Qualification(ENVIRONMENT_ASSET, ACTOR, Source.OWNED),
+                new Qualification(AGENT_ASSET, AGENT_OWNER, Source.SHARED)));
+
+    authorization.lockBranchStart(ACTOR, ROOT, AGENT, SPACE);
+
+    var order = inOrder(relations, access);
+    order.verify(relations).placement(ItemKind.SESSION, SESSION);
+    order.verify(access).lockUse(ACTOR, SPACE, List.of(ENVIRONMENT_ASSET, AGENT_ASSET), true);
+    order.verify(relations).lockPlacement(SPACE, ItemKind.SESSION, SESSION);
+  }
+
+  /**
+   * A placed session can execute without an Environment, while retaining its space and Agent grant.
+   */
+  @Test
+  void locksOnlyAgentWhenPlacementHasNoEnvironment() {
+    var placement = Optional.of(new Placement(SPACE, null, null));
+    when(relations.placement(ItemKind.SESSION, SESSION)).thenReturn(placement);
+    when(relations.lockPlacement(SPACE, ItemKind.SESSION, SESSION)).thenReturn(placement);
+    when(access.lockUse(ACTOR, SPACE, List.of(AGENT_ASSET), false))
+        .thenReturn(List.of(new Qualification(AGENT_ASSET, AGENT_OWNER, Source.SHARED)));
+    var grant = authorization.lockStart(ACTOR, ROOT, AGENT);
+    var order = inOrder(access, relations);
+    order.verify(access).lockUse(ACTOR, SPACE, List.of(AGENT_ASSET), false);
+    order.verify(relations).lockPlacement(SPACE, ItemKind.SESSION, SESSION);
+    assertEquals(AGENT_OWNER, grant.agentOwnerId());
+    assertNull(grant.placement());
+  }
+
+  /** A new share dependency must not replace the dependency frozen for the actor's turn. */
+  @Test
+  void rejectsAChangedGrantForTheSameAsset() {
+    var grant = authorization.lockStart(ACTOR, ROOT, AGENT);
+    var identity =
+        new TurnIdentity(
+            new UUID(0, 8),
+            ACTOR,
+            SPACE,
+            new TurnIdentity.AgentRef(AGENT, AGENT_OWNER, "builtin"),
+            grant.placement(),
+            List.of(),
+            new UUID(0, 9),
+            0);
+    authorization.lockActive(ACTOR, ROOT, identity);
+    when(access.lockUse(ACTOR, SPACE, List.of(ENVIRONMENT_ASSET, AGENT_ASSET), false))
+        .thenReturn(
+            List.of(
+                new Qualification(ENVIRONMENT_ASSET, ACTOR, Source.OWNED),
+                new Qualification(AGENT_ASSET, new UUID(0, 10), Source.SHARED)));
+    var error =
+        assertThrows(DomainException.class, () -> authorization.lockActive(ACTOR, ROOT, identity));
+    assertEquals("TURN_AUTHORIZATION_CHANGED", error.reason());
+  }
+
+  /** A changed placement cannot be accepted using the old set of asset locks. */
+  @Test
+  void rejectsPlacementChangeWithoutTakingAdditionalAssetLocks() {
+    when(relations.lockPlacement(SPACE, ItemKind.SESSION, SESSION))
+        .thenReturn(Optional.of(new Placement(SPACE, new UUID(0, 12), "/test")));
+    var error =
+        assertThrows(DomainException.class, () -> authorization.lockStart(ACTOR, ROOT, AGENT));
+    assertEquals("TURN_PLACEMENT_CHANGED", error.reason());
+  }
+
+  @Test
+  void rejectsChangedFrozenSpaceOrEnvironmentOwner() {
+    var grant = authorization.lockStart(ACTOR, ROOT, AGENT);
+    var changedSpace =
+        new TurnIdentity(
+            new UUID(0, 8),
+            ACTOR,
+            new UUID(0, 13),
+            new TurnIdentity.AgentRef(AGENT, AGENT_OWNER, "builtin"),
+            grant.placement(),
+            List.of(),
+            new UUID(0, 9),
+            0);
+    var changedOwner =
+        new TurnIdentity(
+            new UUID(0, 8),
+            ACTOR,
+            SPACE,
+            new TurnIdentity.AgentRef(AGENT, AGENT_OWNER, "builtin"),
+            new TurnIdentity.Placement(ENVIRONMENT, new UUID(0, 13), "/test"),
+            List.of(),
+            new UUID(0, 9),
+            0);
+    assertEquals(
+        "TURN_AUTHORIZATION_CHANGED",
+        assertThrows(
+                DomainException.class, () -> authorization.lockActive(ACTOR, ROOT, changedSpace))
+            .reason());
+    assertEquals(
+        "TURN_AUTHORIZATION_CHANGED",
+        assertThrows(
+                DomainException.class, () -> authorization.lockActive(ACTOR, ROOT, changedOwner))
+            .reason());
+  }
+
+  @Test
+  void delegatedActiveLocksRevalidateRootAgentAndEveryPathEdge() {
+    var rootAgent = new UUID(0, 20);
+    var parentAgent = new UUID(0, 21);
+    var childAgent = new UUID(0, 22);
+    var rootAsset = new Asset(AssetKind.AGENT, rootAgent);
+    var chain =
+        List.of(
+            new SpaceAccess.Delegation(AGENT_OWNER, rootAgent, parentAgent),
+            new SpaceAccess.Delegation(AGENT_OWNER, parentAgent, childAgent));
+    when(access.lockUse(ACTOR, SPACE, List.of(ENVIRONMENT_ASSET, rootAsset), false, chain))
+        .thenReturn(
+            List.of(
+                new Qualification(ENVIRONMENT_ASSET, ACTOR, Source.OWNED),
+                new Qualification(rootAsset, AGENT_OWNER, Source.SHARED)));
+    var target =
+        new TurnIdentity(
+            new UUID(0, 8),
+            ACTOR,
+            SPACE,
+            new TurnIdentity.AgentRef(childAgent, AGENT_OWNER, "builtin"),
+            new TurnIdentity.Placement(ENVIRONMENT, ACTOR, "/test"),
+            List.of(rootAgent, parentAgent),
+            new UUID(0, 9),
+            0);
+
+    authorization.lockActive(ACTOR, ROOT, target);
+
+    verify(access).lockUse(ACTOR, SPACE, List.of(ENVIRONMENT_ASSET, rootAsset), false, chain);
+  }
+
+  @Test
+  void delegationLockExtendsParentChainWithChildEdge() {
+    var rootAgent = new UUID(0, 20);
+    var parentAgent = new UUID(0, 21);
+    var childAgent = new UUID(0, 22);
+    var rootAsset = new Asset(AssetKind.AGENT, rootAgent);
+    var chain =
+        List.of(
+            new SpaceAccess.Delegation(AGENT_OWNER, rootAgent, parentAgent),
+            new SpaceAccess.Delegation(AGENT_OWNER, parentAgent, childAgent));
+    when(access.lockUse(ACTOR, SPACE, List.of(ENVIRONMENT_ASSET, rootAsset), false, chain))
+        .thenReturn(
+            List.of(
+                new Qualification(ENVIRONMENT_ASSET, ACTOR, Source.OWNED),
+                new Qualification(rootAsset, AGENT_OWNER, Source.SHARED)));
+    var parent =
+        new TurnIdentity(
+            new UUID(0, 8),
+            ACTOR,
+            SPACE,
+            new TurnIdentity.AgentRef(parentAgent, AGENT_OWNER, "builtin"),
+            new TurnIdentity.Placement(ENVIRONMENT, ACTOR, "/test"),
+            List.of(rootAgent),
+            new UUID(0, 9),
+            0);
+
+    authorization.lockDelegation(ROOT, parent, childAgent);
+
+    verify(access).lockUse(ACTOR, SPACE, List.of(ENVIRONMENT_ASSET, rootAsset), false, chain);
+  }
+}

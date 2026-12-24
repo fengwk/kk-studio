@@ -14,12 +14,13 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
-import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.storage.service.TempCreationBindingHash;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptService;
 
 import java.util.Objects;
 import java.util.Optional;

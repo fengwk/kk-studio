@@ -17,8 +17,8 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
-import fun.fengwk.kkstudio.platform.harness.http.HarnessResponseCatalog;
-import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.harness.response.HarnessResponseCatalog;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;

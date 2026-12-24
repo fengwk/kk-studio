@@ -44,7 +44,7 @@ import fun.fengwk.kkstudio.platform.daemon.ide.testing.FakeEnvironmentIdeStream;
 import fun.fengwk.kkstudio.platform.daemon.ide.testing.FakeEnvironmentIdeStreams;
 import fun.fengwk.kkstudio.platform.daemon.ide.testing.FakeIdeExchange;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamOpen;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;

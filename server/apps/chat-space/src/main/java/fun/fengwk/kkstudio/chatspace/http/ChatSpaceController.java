@@ -48,9 +48,9 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessTurnReceiptDTO;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
 
 import java.util.List;
 import java.util.Map;

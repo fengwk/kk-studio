@@ -40,12 +40,12 @@ import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillRepositorySaveRequest
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostRoutes;
-import fun.fengwk.kkstudio.platform.orchestration.EnvironmentSkillPlan;
-import fun.fengwk.kkstudio.platform.orchestration.EnvironmentSkillRefresh;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Role;
-import fun.fengwk.kkstudio.platform.orchestration.relay.SkillPlanSource;
+import fun.fengwk.kkstudio.platform.environment.preparation.SkillPlanSource;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
+import fun.fengwk.kkstudio.platform.orchestration.skill.EnvironmentSkillPlan;
+import fun.fengwk.kkstudio.platform.orchestration.skill.EnvironmentSkillRefresh;
 import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
 import fun.fengwk.kkstudio.platform.storage.s3.S3StorageService;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;

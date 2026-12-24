@@ -8,10 +8,10 @@ import fun.fengwk.kkstudio.harness.local.LocalHistoryHandoff;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Input;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.PreparedPlan;
 import fun.fengwk.kkstudio.harness.local.LocalTurnPlan;
-import fun.fengwk.kkstudio.platform.harness.HistoryTempMaterializer;
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnJournal.Prepared;
-import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
-import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
+import fun.fengwk.kkstudio.platform.temp.HistoryTempMaterializer;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -51,7 +51,7 @@ public final class LocalLaunchPreparation implements PostgresqlLocalTurnJournal.
     boolean reuse = !plan.nativeSessionId().isEmpty();
     String path;
     try {
-      path = historyTemp.publishHandoff(execution, cut).path();
+      path = historyTemp.publishHandoff(execution.tempTarget(), cut).path();
     } catch (DomainException failure) {
       if (!"TEMP_PUBLISH_REJECTED".equals(failure.reason())) {
         throw failure;

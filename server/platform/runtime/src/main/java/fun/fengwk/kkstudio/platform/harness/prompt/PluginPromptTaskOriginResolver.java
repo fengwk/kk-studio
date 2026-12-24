@@ -5,9 +5,9 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
-import fun.fengwk.kkstudio.platform.orchestration.PluginPromptTaskOriginAccess;
-import fun.fengwk.kkstudio.platform.orchestration.PluginPromptTaskOriginBinding;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
+import fun.fengwk.kkstudio.platform.harness.access.PluginPromptTaskOriginAccess;
+import fun.fengwk.kkstudio.platform.harness.access.PluginPromptTaskOriginBinding;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 
 import java.util.Objects;

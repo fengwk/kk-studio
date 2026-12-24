@@ -15,11 +15,11 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.FileReply;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayBridge;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.BrowserSource;
-import fun.fengwk.kkstudio.platform.orchestration.TempArchiveStager;
-import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Reference;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService.StagedUpload;
+import fun.fengwk.kkstudio.platform.temp.TempArchiveStager;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Reference;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;

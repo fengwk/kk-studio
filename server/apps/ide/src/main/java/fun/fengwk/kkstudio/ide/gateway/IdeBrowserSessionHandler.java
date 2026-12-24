@@ -19,7 +19,7 @@ import fun.fengwk.kkstudio.ide.view.IdeBootstrapTicketService;
 import fun.fengwk.kkstudio.ide.view.IdeGatewayConstants;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 
 import java.io.IOException;
 import java.util.Objects;

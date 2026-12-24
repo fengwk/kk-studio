@@ -11,10 +11,12 @@ import org.springframework.web.bind.annotation.RestController;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessSessionEntryPageDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessSystemSectionDTO;
+import fun.fengwk.kkstudio.platform.harness.response.HarnessResponseCatalog;
+import fun.fengwk.kkstudio.platform.harness.response.HarnessRuntimeResponseMapper;
 import fun.fengwk.kkstudio.platform.harness.thread.SystemSectionService;
-import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 
 import java.util.List;
 import java.util.UUID;

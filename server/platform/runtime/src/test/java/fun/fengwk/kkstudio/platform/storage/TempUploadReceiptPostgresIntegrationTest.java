@@ -18,17 +18,17 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.orchestration.StorageMaintenance;
-import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Binding;
-import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Reference;
-import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Registration;
-import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceiptRepository;
-import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceiptService;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageUploadRepository;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Reference;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Registration;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptRepository;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptService;
 
 import java.time.Duration;
 import java.time.Instant;

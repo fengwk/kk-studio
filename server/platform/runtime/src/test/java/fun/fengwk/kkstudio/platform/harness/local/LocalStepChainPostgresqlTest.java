@@ -32,12 +32,13 @@ import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
+import fun.fengwk.kkstudio.platform.harness.access.RevokedDependencies;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
-import fun.fengwk.kkstudio.platform.harness.http.HarnessResponseCatalog;
-import fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapper;
+import fun.fengwk.kkstudio.platform.harness.response.HarnessResponseCatalog;
+import fun.fengwk.kkstudio.platform.harness.response.HarnessRuntimeResponseMapper;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessAccountEligibility;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
-import fun.fengwk.kkstudio.platform.orchestration.RevokedDependencies;
+import fun.fengwk.kkstudio.platform.harness.store.LiveJobThreads;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -628,15 +629,13 @@ class LocalStepChainPostgresqlTest {
     var client = JdbcClient.create(jdbc);
     jdbc.update(
         "update studio_user set disabled_at = current_timestamp where id = ?", seed.actor());
+    var drivers = List.of(new BuiltinActiveRoots(client), new LocalActiveRoots(client));
+    var liveJobs = new LiveJobThreads(drivers);
     var accounts =
-        new HarnessAccountEligibility(
-            client,
-            new StudioUserLock(client),
-            new BuiltinActiveRoots(client),
-            new LocalActiveRoots(client));
+        new HarnessAccountEligibility(client, new StudioUserLock(client), drivers, liveJobs);
     assertTrue(accounts.pageAfter(new UUID(0, 0), 100).roots().contains(seed.threadId()));
     var selected =
-        new HarnessRevocationQuery(client)
+        new HarnessRevocationQuery(client, liveJobs)
             .select(RevokedDependencies.account(seed.actor(), List.of()));
     assertTrue(selected.roots().contains(seed.threadId()));
   }

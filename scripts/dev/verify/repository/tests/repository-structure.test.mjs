@@ -576,7 +576,7 @@ test('platform layer guard rejects L1 or L2 importing a higher layer in isolatio
         mirrorPlatform,
         'runtime/src/main/java/fun/fengwk/kkstudio/platform/settings/LayerGuardProbe.java',
       ),
-      'package fun.fengwk.kkstudio.platform.settings;\nimport fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;\nclass LayerGuardProbe {}\n',
+      'package fun.fengwk.kkstudio.platform.settings;\nimport fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;\nclass LayerGuardProbe {}\n',
     )
     assert.throws(
       () =>
@@ -587,7 +587,7 @@ test('platform layer guard rejects L1 or L2 importing a higher layer in isolatio
         }),
       (error) =>
         (error.stderr || '').includes(
-          'platform layer violation L2 (settings) must not import L3 (orchestration)',
+          'platform layer violation L2 (settings) must not import L3 (harness)',
         ),
     )
   } finally {
