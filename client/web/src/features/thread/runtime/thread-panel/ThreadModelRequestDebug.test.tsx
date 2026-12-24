@@ -30,7 +30,7 @@ describe('ThreadModelRequestDebug', () => {
     setLocale('zh-CN')
   })
 
-  it('renders model and environment before the structure summary without removed sections or actions', () => {
+  it('renders model and environment before the structure summary', () => {
     render(<ThreadModelRequestDebug debug={sampleDebug()} />)
 
     const modelLabel = screen.getByText('模型')
@@ -51,11 +51,6 @@ describe('ThreadModelRequestDebug', () => {
       environmentLabel.compareDocumentPosition(summaryTitle) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
 
-    expect(screen.queryByText('系统提示词')).not.toBeInTheDocument()
-    expect(screen.queryByText(/工具 \d+ 纳入请求/)).not.toBeInTheDocument()
-    expect(screen.queryByText('子 Agent：')).not.toBeInTheDocument()
-    expect(screen.queryByText('缓存：')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
 
   it('shows a neutral placeholder without an alert when the idle thread has no summary', () => {

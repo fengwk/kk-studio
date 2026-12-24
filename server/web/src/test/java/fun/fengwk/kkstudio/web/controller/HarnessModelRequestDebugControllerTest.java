@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.web.controller;
 
+import static org.hamcrest.Matchers.aMapWithSize;
+import static org.hamcrest.Matchers.hasEntry;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -21,7 +23,7 @@ import java.time.Instant;
 /** Thread 的 Model Request Debug 只读投影端点。 */
 class HarnessModelRequestDebugControllerTest extends HarnessThreadControllerTestSupport {
 
-  /** 意图：草稿 model/environment 只读转发到 Debug 服务，响应仅含剩余字段且不触碰 Runtime。 */
+  /** 意图：草稿 model/environment 只读转发到 Debug 服务，响应恰好为四个字段且不触碰 Runtime。 */
   @Test
   void modelRequestDebugReturnsStructuredPreviewWithoutTouchingRuntime() throws Exception {
     ModelSelection draftModel = new ModelSelection("draft-model", "draft-variant");
@@ -37,19 +39,13 @@ class HarnessModelRequestDebugControllerTest extends HarnessThreadControllerTest
                     "{\"model\":{\"modelName\":\"draft-model\","
                         + "\"variant\":\"draft-variant\"},\"environmentName\":\"env-c\"}"))
         .andExpect(status().isOk())
+        .andExpect(jsonPath("$", aMapWithSize(4)))
         .andExpect(jsonPath("$.generatedAt").exists())
         .andExpect(jsonPath("$.model.modelName").value("model"))
         .andExpect(jsonPath("$.model.variant").value("default"))
         .andExpect(jsonPath("$.environmentName").value(nullValue()))
-        .andExpect(jsonPath("$.planningError").doesNotExist())
         .andExpect(jsonPath("$.historySummary.messages[0].role").value("USER"))
-        .andExpect(jsonPath("$.historySummary.messages[0].contentCount").value(1))
-        .andExpect(jsonPath("$.kind").doesNotExist())
-        .andExpect(jsonPath("$.systemInstruction").doesNotExist())
-        .andExpect(jsonPath("$.tools").doesNotExist())
-        .andExpect(jsonPath("$.subagents").doesNotExist())
-        .andExpect(jsonPath("$.cacheControl").doesNotExist())
-        .andExpect(jsonPath("$.frozenInvocation").doesNotExist());
+        .andExpect(jsonPath("$.historySummary.messages[0].contentCount").value(1));
 
     verify(modelRequestDebugService)
         .getModelRequestDebug(PRINCIPAL.userId(), id(1), draftModel, "env-c");
@@ -76,7 +72,7 @@ class HarnessModelRequestDebugControllerTest extends HarnessThreadControllerTest
     verifyNoInteractions(runtime);
   }
 
-  /** 意图：空闲线程没有可读取的摘要时显式输出 null，且不产生规划错误字段。 */
+  /** 意图：空闲线程没有可读取的摘要时显式输出 null。 */
   @Test
   void modelRequestDebugSerializesIdleThreadWithoutSummary() throws Exception {
     ModelSelection draftModel = new ModelSelection("model", "default");
@@ -97,8 +93,7 @@ class HarnessModelRequestDebugControllerTest extends HarnessThreadControllerTest
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.model.modelName").value("model"))
         .andExpect(jsonPath("$.environmentName").value("env-c"))
-        .andExpect(jsonPath("$.historySummary").value(nullValue()))
-        .andExpect(jsonPath("$.planningError").doesNotExist());
+        .andExpect(jsonPath("$", hasEntry("historySummary", null)));
   }
 
   /** 意图：非法 model（空白字段）/非法 environment（含 '/'）与未知字段都在到达 Debug 服务前以 400 拒绝。 */

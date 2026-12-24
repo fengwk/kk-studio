@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.http;
 
+import static org.hamcrest.Matchers.aMapWithSize;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -94,17 +95,12 @@ class HarnessProviderRequestControllerTest {
                 SESSION_ID,
                 ENTRY_ID))
         .andExpect(status().isOk())
+        .andExpect(jsonPath("$", aMapWithSize(4)))
         .andExpect(jsonPath("$.recordedAt").exists())
         .andExpect(jsonPath("$.modelName").value("gpt-5"))
         .andExpect(jsonPath("$.historySummary.messages[0].role").value("USER"))
         .andExpect(jsonPath("$.historySummary.messages[0].contentCount").value(1))
-        .andExpect(jsonPath("$.sourceHeadEntryId").value(ENTRY_ID.toString()))
-        .andExpect(jsonPath("$.kind").doesNotExist())
-        .andExpect(jsonPath("$.providerType").doesNotExist())
-        .andExpect(jsonPath("$.bodyByteSize").doesNotExist())
-        .andExpect(jsonPath("$.bodyJson").doesNotExist())
-        .andExpect(jsonPath("$.notice").doesNotExist())
-        .andExpect(jsonPath("$.generatedAt").doesNotExist());
+        .andExpect(jsonPath("$.sourceHeadEntryId").value(ENTRY_ID.toString()));
 
     verify(visibility).requireSession(PRINCIPAL, SESSION_ID);
     verify(service).previewHistorical(PRINCIPAL.userId(), SESSION_ID, ENTRY_ID);
