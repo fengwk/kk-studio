@@ -44,6 +44,7 @@ import fun.fengwk.kkstudio.harness.builtin.model.ModelRequestMaterializer;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
+import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessage;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
@@ -101,7 +102,11 @@ class HarnessRuntimeForkTest {
             new AcceptCommandsTarget.Thread(
                 branch.id(), branch.headEntryId(), branch.nextCommandSequence()),
             List.of(
-                new NewThreadCommand(new SetExecutionCommandPayload(switched), TestIds.id(984)),
+                new NewThreadCommand(
+                    new SetExecutionCommandPayload(switched),
+                    TestIds.id(984),
+                    ThreadCommandPayloadJsonCodec.requestHash(
+                        new SetExecutionCommandPayload(switched))),
                 userMessageCommand(TestIds.id(985), "hello"))),
         AcceptancePreflight.IDENTITY);
     List<ThreadCommand> commands = store.transaction(tx -> loadCommandsByThread(tx, threadId));

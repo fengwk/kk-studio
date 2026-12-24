@@ -785,7 +785,10 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
                         + staged.blobId()
                         + ">")));
     NewThreadCommand rebuilt =
-        new NewThreadCommand(new CustomMessageCommandPayload(message), idempotencyKey);
+        new NewThreadCommand(
+            new CustomMessageCommandPayload(message),
+            idempotencyKey,
+            ThreadCommandPayloadJsonCodec.requestHash(new CustomMessageCommandPayload(message)));
     assertEquals(
         durableRequestHash,
         rebuilt.requestHash(),

@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.harness.codec;
+package fun.fengwk.kkstudio.harness.spi.driver;
 
 import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.common.result.JsonResultContent;

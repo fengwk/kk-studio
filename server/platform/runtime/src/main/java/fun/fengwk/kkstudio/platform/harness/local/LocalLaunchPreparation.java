@@ -3,7 +3,7 @@ package fun.fengwk.kkstudio.platform.harness.local;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.local.LocalHistoryHandoff;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Input;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.PreparedPlan;

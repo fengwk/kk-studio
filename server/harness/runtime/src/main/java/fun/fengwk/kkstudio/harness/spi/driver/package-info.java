@@ -9,7 +9,9 @@
  * fun.fengwk.kkstudio.harness.spi.driver.DriverCommit} 与 {@link
  * fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState} 等。{@link
  * fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState#projection()} 返回的 generation
- * 投影属于公开快照，定义在 {@code fun.fengwk.kkstudio.harness.api.generation}。注册与路由属于 Runtime 内部实现，见 {@code
+ * 投影属于公开快照，定义在 {@code fun.fengwk.kkstudio.harness.api.generation}。{@link
+ * fun.fengwk.kkstudio.harness.spi.driver.HistoryPayloadMapper} 把终态 ToolInvocation 与 history
+ * normalization 事实纯映射为 Entry payload，不做持久化决策。注册与路由属于 Runtime 内部实现，见 {@code
  * fun.fengwk.kkstudio.harness.runtime.driver}。
  */
 package fun.fengwk.kkstudio.harness.spi.driver;

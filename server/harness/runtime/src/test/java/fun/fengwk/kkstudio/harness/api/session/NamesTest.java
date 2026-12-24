@@ -1,12 +1,10 @@
-package fun.fengwk.kkstudio.harness.runtime;
+package fun.fengwk.kkstudio.harness.api.session;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
-
-import fun.fengwk.kkstudio.harness.api.Names;
 
 import java.util.UUID;
 

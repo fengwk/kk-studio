@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 
+import fun.fengwk.kkstudio.harness.api.tool.ToolArgumentCanonicalizer;
 import fun.fengwk.kkstudio.harness.contributor.api.BoundEnvironment;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolExecutionRequest;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -19,7 +20,6 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityT
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
 import fun.fengwk.kkstudio.harness.environment.capability.ExpectedFile;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
-import fun.fengwk.kkstudio.harness.tool.ToolArgumentCanonicalizer;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 
 import java.time.Duration;

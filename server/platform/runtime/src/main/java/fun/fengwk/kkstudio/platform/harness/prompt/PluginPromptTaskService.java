@@ -6,10 +6,10 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
-import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.harness.api.session.SystemReminder;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
+import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.HarnessThreadChangeSource;
 import fun.fengwk.kkstudio.platform.agenttask.AgentTaskRequest;
@@ -146,7 +147,11 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
     CustomMessageCommandPayload payload =
         new CustomMessageCommandPayload(placeholderMessage(systemText, contents));
     UUID taskId = taskId(origin);
-    NewThreadCommand command = new NewThreadCommand(payload, derivedId(taskId, "command"));
+    NewThreadCommand command =
+        new NewThreadCommand(
+            payload,
+            derivedId(taskId, "command"),
+            ThreadCommandPayloadJsonCodec.requestHash(payload));
     agentTasks.submit(
         new AgentTaskRequest(
             invocationId(taskId),

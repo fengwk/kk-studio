@@ -3,7 +3,7 @@ package fun.fengwk.kkstudio.platform.harness.local;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
-import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
 import fun.fengwk.kkstudio.harness.local.LocalRuntimeEvidence;

@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.contributor.api;
 
+import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
+
 import java.util.Objects;
 
 /**

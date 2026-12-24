@@ -44,6 +44,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Child;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Ticket;
@@ -80,7 +81,10 @@ class HarnessRuntimeJoinAcceptanceTest {
 
   private static NewThreadCommand setExecutionCommand(UUID idempotencyKey) {
     return new NewThreadCommand(
-        new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")), idempotencyKey);
+        new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")),
+        idempotencyKey,
+        ThreadCommandPayloadJsonCodec.requestHash(
+            new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}"))));
   }
 
   private static Ticket request(int invocation, UUID parent, UUID head) {
@@ -654,7 +658,11 @@ class HarnessRuntimeJoinAcceptanceTest {
     ThreadState stopped = caseStore.transaction(tx -> tx.threads().find(parentId).orElseThrow());
     List<NewThreadCommand> batch = new ArrayList<>();
     for (int i = 0; i < payloads.size(); i++) {
-      batch.add(new NewThreadCommand(payloads.get(i), TestIds.id(base + 6 + i)));
+      batch.add(
+          new NewThreadCommand(
+              payloads.get(i),
+              TestIds.id(base + 6 + i),
+              ThreadCommandPayloadJsonCodec.requestHash(payloads.get(i))));
     }
     caseRuntime.acceptCommands(
         new AcceptCommandsCommand(
@@ -1051,10 +1059,16 @@ class HarnessRuntimeJoinAcceptanceTest {
     NewThreadCommand second = userMessageCommand(TestIds.id(5002), "second");
     NewThreadCommand setting =
         new NewThreadCommand(
-            new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")), TestIds.id(5003));
+            new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")),
+            TestIds.id(5003),
+            ThreadCommandPayloadJsonCodec.requestHash(
+                new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}"))));
     NewThreadCommand setExecution =
         new NewThreadCommand(
-            new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")), TestIds.id(5004));
+            new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")),
+            TestIds.id(5004),
+            ThreadCommandPayloadJsonCodec.requestHash(
+                new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}"))));
 
     assertSpawnRejected(List.of(first, second));
     assertSpawnRejected(List.of(setting));
@@ -1064,7 +1078,9 @@ class HarnessRuntimeJoinAcceptanceTest {
             setting,
             new NewThreadCommand(
                 new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")),
-                TestIds.id(5005)),
+                TestIds.id(5005),
+                ThreadCommandPayloadJsonCodec.requestHash(
+                    new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")))),
             first));
     assertSpawnRejected(List.of(first, setting));
   }

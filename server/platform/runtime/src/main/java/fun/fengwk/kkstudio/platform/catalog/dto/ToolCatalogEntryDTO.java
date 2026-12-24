@@ -3,7 +3,7 @@ package fun.fengwk.kkstudio.platform.catalog.dto;
 import lombok.Data;
 import org.jspecify.annotations.Nullable;
 
-import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
+import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
 
 /** 可离线选择的工具 catalog 条目。 */
 @Data

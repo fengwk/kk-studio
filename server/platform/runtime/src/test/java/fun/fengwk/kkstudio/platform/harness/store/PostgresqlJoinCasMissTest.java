@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
@@ -146,7 +147,9 @@ class PostgresqlJoinCasMissTest {
             List.of(
                 new NewThreadCommand(
                     new UserMessageCommandPayload(AgentMessage.user("prompt")),
-                    UUID.randomUUID()))),
+                    UUID.randomUUID(),
+                    ThreadCommandPayloadJsonCodec.requestHash(
+                        new UserMessageCommandPayload(AgentMessage.user("prompt")))))),
         SpawnTestSupport.Ticket.task(
             invocationId,
             baseline.threadId(),

@@ -29,7 +29,6 @@ import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
-import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
@@ -64,6 +63,7 @@ import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
@@ -97,6 +97,7 @@ import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessorConfig;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelStreamConfig;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.SingleModelGateway;
+import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
@@ -936,7 +937,9 @@ class PostgresqlCompactionChildTest {
               List.of(
                   new NewThreadCommand(
                       new SetExecutionCommandPayload(branchSettings().execution()),
-                      UUID.randomUUID()))),
+                      UUID.randomUUID(),
+                      ThreadCommandPayloadJsonCodec.requestHash(
+                          new SetExecutionCommandPayload(branchSettings().execution()))))),
           AcceptancePreflight.IDENTITY);
       processNext(parentId);
       assertEquals(1, queuedCommandCount(parentId));
@@ -1476,7 +1479,10 @@ class PostgresqlCompactionChildTest {
           new NewThreadCommand(
               new UserMessageCommandPayload(
                   AgentMessage.user("outer task"), outer.identity(), null, null, null),
-              UUID.randomUUID());
+              UUID.randomUUID(),
+              ThreadCommandPayloadJsonCodec.requestHash(
+                  new UserMessageCommandPayload(
+                      AgentMessage.user("outer task"), outer.identity(), null, null, null)));
       stoppingRuntime.spawn(
           new SpawnRequest(
               ownerThreadId,
@@ -1530,7 +1536,10 @@ class PostgresqlCompactionChildTest {
 
       NewThreadCommand resumeCommand =
           new NewThreadCommand(
-              new UserMessageCommandPayload(AgentMessage.user("resume")), UUID.randomUUID());
+              new UserMessageCommandPayload(AgentMessage.user("resume")),
+              UUID.randomUUID(),
+              ThreadCommandPayloadJsonCodec.requestHash(
+                  new UserMessageCommandPayload(AgentMessage.user("resume"))));
       AcceptCommandsCommand resumeRequest =
           new AcceptCommandsCommand(
               new AcceptCommandsTarget.Thread(ownerThreadId), List.of(resumeCommand));
@@ -1547,7 +1556,10 @@ class PostgresqlCompactionChildTest {
       ThreadSnapshot ownerBeforeSettings = snapshot(ownerThreadId);
       NewThreadCommand settingsCommand =
           new NewThreadCommand(
-              new SetExecutionCommandPayload(branchSettings().execution()), UUID.randomUUID());
+              new SetExecutionCommandPayload(branchSettings().execution()),
+              UUID.randomUUID(),
+              ThreadCommandPayloadJsonCodec.requestHash(
+                  new SetExecutionCommandPayload(branchSettings().execution())));
       AcceptCommandsCommand settingsRequest =
           new AcceptCommandsCommand(
               new AcceptCommandsTarget.Thread(

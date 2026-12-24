@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
+import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
 
 /** Tool catalog 的 wire 契约：直接复用领域三态枚举，没有固定环境身份字段；provider 是嵌套对象。 */
 class ToolCatalogDtoContractTest {

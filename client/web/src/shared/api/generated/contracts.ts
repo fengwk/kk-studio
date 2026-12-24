@@ -1327,7 +1327,7 @@ export interface EnvironmentSummaryDTO {
   capabilities: EnvironmentCapabilityDTO[]
 }
 
-/** Java：fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport */
+/** Java：fun.fengwk.kkstudio.harness.tool.EnvironmentSupport */
 export type EnvironmentSupport =
   | 'NONE'
   | 'ROUTED'

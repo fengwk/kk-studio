@@ -20,12 +20,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
-import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
@@ -35,6 +35,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
+import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessResult;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
@@ -118,7 +119,10 @@ class PostgresqlJoinAcceptanceRollbackTest {
             new NewThreadCommand(
                 new UserMessageCommandPayload(
                     AgentMessage.user(prompt), identity, null, null, null),
-                UUID.randomUUID())));
+                UUID.randomUUID(),
+                ThreadCommandPayloadJsonCodec.requestHash(
+                    new UserMessageCommandPayload(
+                        AgentMessage.user(prompt), identity, null, null, null)))));
   }
 
   private static Ticket joinRequest(
@@ -575,7 +579,10 @@ class PostgresqlJoinAcceptanceRollbackTest {
         parentThreadId,
         List.of(
             new NewThreadCommand(
-                new UserMessageCommandPayload(AgentMessage.user(prompt)), commandKey)));
+                new UserMessageCommandPayload(AgentMessage.user(prompt)),
+                commandKey,
+                ThreadCommandPayloadJsonCodec.requestHash(
+                    new UserMessageCommandPayload(AgentMessage.user(prompt))))));
   }
 
   private static void awaitOrFail(CountDownLatch latch) {

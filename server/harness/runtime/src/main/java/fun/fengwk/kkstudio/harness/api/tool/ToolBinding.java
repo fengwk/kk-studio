@@ -1,8 +1,8 @@
 package fun.fengwk.kkstudio.harness.api.tool;
 
-import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
+import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.tool.LexicalTargetPath;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 

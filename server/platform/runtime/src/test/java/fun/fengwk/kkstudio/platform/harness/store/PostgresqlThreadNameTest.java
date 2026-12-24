@@ -17,13 +17,14 @@ import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
-import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -66,7 +67,10 @@ class PostgresqlThreadNameTest {
             new AcceptCommandsTarget.Thread(createdId),
             List.of(
                 new NewThreadCommand(
-                    new UserMessageCommandPayload(AgentMessage.user("hello")), UUID.randomUUID())));
+                    new UserMessageCommandPayload(AgentMessage.user("hello")),
+                    UUID.randomUUID(),
+                    ThreadCommandPayloadJsonCodec.requestHash(
+                        new UserMessageCommandPayload(AgentMessage.user("hello"))))));
     var accepted = runtime.acceptCommands(command, AcceptancePreflight.IDENTITY);
     var commandsAfterAcceptance = store.transaction(tx -> loadCommandsByThread(tx, createdId));
     var replay = runtime.acceptCommands(command, AcceptancePreflight.IDENTITY);

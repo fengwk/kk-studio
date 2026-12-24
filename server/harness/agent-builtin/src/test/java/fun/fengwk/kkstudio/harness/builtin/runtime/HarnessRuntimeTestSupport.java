@@ -14,8 +14,6 @@ import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.ObjectSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.harness.api.StopResult;
-import fun.fengwk.kkstudio.harness.api.StoppedThreadReceipt;
-import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
@@ -33,6 +31,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
@@ -43,6 +42,7 @@ import fun.fengwk.kkstudio.harness.api.session.SystemReminder;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
+import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
@@ -63,7 +63,6 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
-import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.ModelCost;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
@@ -87,6 +86,7 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
+import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
@@ -1259,7 +1259,8 @@ public final class HarnessRuntimeTestSupport {
   /** 使用给定的稳定 client id 与文本构造一条 USER_MESSAGE command。 */
   static NewThreadCommand userMessageCommand(UUID idempotencyKey, String text) {
     UserMessageCommandPayload payload = userMessagePayload(text);
-    return new NewThreadCommand(payload, idempotencyKey);
+    return new NewThreadCommand(
+        payload, idempotencyKey, ThreadCommandPayloadJsonCodec.requestHash(payload));
   }
 
   /** 使用给定的稳定 client id 与文本构造一条 USER role 的 CUSTOM_MESSAGE command。 */
@@ -1267,14 +1268,19 @@ public final class HarnessRuntimeTestSupport {
     return new NewThreadCommand(
         new CustomMessageCommandPayload(
             new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text)))),
-        idempotencyKey);
+        idempotencyKey,
+        ThreadCommandPayloadJsonCodec.requestHash(
+            new CustomMessageCommandPayload(
+                new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text))))));
   }
 
   /** 使用给定的稳定 client id 与文本构造一条运行时注入的 USER system-reminder CUSTOM_MESSAGE command。 */
   static NewThreadCommand systemReminderCommand(UUID idempotencyKey, String text) {
     return new NewThreadCommand(
         new CustomMessageCommandPayload(AgentMessage.user(SystemReminder.wrap(text))),
-        idempotencyKey);
+        idempotencyKey,
+        ThreadCommandPayloadJsonCodec.requestHash(
+            new CustomMessageCommandPayload(AgentMessage.user(SystemReminder.wrap(text)))));
   }
 
   static UserMessageCommandPayload userMessagePayload(String text) {

@@ -28,7 +28,6 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
-import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -42,6 +41,7 @@ import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
@@ -1338,7 +1338,10 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             new AcceptCommandsTarget.Thread(threadId),
             List.of(
                 new NewThreadCommand(
-                    new UserMessageCommandPayload(AgentMessage.user(userText)), commandId))),
+                    new UserMessageCommandPayload(AgentMessage.user(userText)),
+                    commandId,
+                    ThreadCommandPayloadJsonCodec.requestHash(
+                        new UserMessageCommandPayload(AgentMessage.user(userText)))))),
         AcceptancePreflight.IDENTITY);
     return threadId.toString();
   }

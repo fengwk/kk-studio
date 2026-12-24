@@ -1,9 +1,8 @@
 package fun.fengwk.kkstudio.harness.api.tool;
 
 import fun.fengwk.kkstudio.common.json.ToolArguments;
-import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.tool.ToolArgumentCanonicalizer;
+import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 

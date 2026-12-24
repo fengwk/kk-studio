@@ -26,6 +26,7 @@ import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.spi.ToolOutcomeMaterializationException;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
@@ -220,7 +221,12 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
                 new AgentMessage(
                     AgentMessageRole.USER,
                     List.of(new TextMessageContent("resource://files/" + staged.blobId())))),
-            UUID.randomUUID());
+            UUID.randomUUID(),
+            ThreadCommandPayloadJsonCodec.requestHash(
+                new UserMessageCommandPayload(
+                    new AgentMessage(
+                        AgentMessageRole.USER,
+                        List.of(new TextMessageContent("resource://files/" + staged.blobId()))))));
 
     assertThrows(
         DomainException.class,

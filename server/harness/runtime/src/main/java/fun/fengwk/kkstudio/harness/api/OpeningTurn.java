@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.api;
 
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 
 import java.util.Objects;

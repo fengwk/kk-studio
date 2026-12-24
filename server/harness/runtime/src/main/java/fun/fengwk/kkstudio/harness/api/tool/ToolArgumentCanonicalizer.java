@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.harness.tool;
+package fun.fengwk.kkstudio.harness.api.tool;
 
 import tools.jackson.databind.node.ObjectNode;
 
@@ -9,7 +9,8 @@ import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.InputValidator;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.harness.api.job.JobTitles;
-import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
+import fun.fengwk.kkstudio.harness.tool.LexicalTargetPath;
+import fun.fengwk.kkstudio.harness.tool.ToolCall;
 
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;

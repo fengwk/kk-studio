@@ -39,6 +39,7 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Ticket;
@@ -231,7 +232,14 @@ class HarnessRuntimeAcceptThreadTest {
                     List.of(
                         new AttachmentMessageContent(TestIds.id(77)),
                         new TextMessageContent("please summarize")))),
-            TestIds.id(1));
+            TestIds.id(1),
+            ThreadCommandPayloadJsonCodec.requestHash(
+                new UserMessageCommandPayload(
+                    new AgentMessage(
+                        AgentMessageRole.USER,
+                        List.of(
+                            new AttachmentMessageContent(TestIds.id(77)),
+                            new TextMessageContent("please summarize"))))));
     // 模拟 attachment 物化：ATTACHMENT -> RESOURCE，保留原始幂等键（下游 platform 应对 preflight 使用 withPayload）。
     NewThreadCommand durable =
         raw.withPayload(
@@ -526,7 +534,10 @@ class HarnessRuntimeAcceptThreadTest {
 
   private static NewThreadCommand setExecutionCommand(UUID idempotencyKey) {
     return new NewThreadCommand(
-        new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")), idempotencyKey);
+        new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")),
+        idempotencyKey,
+        ThreadCommandPayloadJsonCodec.requestHash(
+            new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}"))));
   }
 
   private static ThreadCommand durable(UUID threadId, long sequence, NewThreadCommand request) {
@@ -641,7 +652,10 @@ class HarnessRuntimeAcceptThreadTest {
                             new NewThreadCommand(
                                 new SetExecutionCommandPayload(
                                     new ExecutionSelection("builtin", "{}")),
-                                TestIds.id(1)),
+                                TestIds.id(1),
+                                ThreadCommandPayloadJsonCodec.requestHash(
+                                    new SetExecutionCommandPayload(
+                                        new ExecutionSelection("builtin", "{}")))),
                             userMessageCommand(TestIds.id(2), "hello"))),
                     AcceptancePreflight.IDENTITY));
     assertTrue(error.getMessage().contains("driver cannot be changed on an existing thread"));

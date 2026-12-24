@@ -26,6 +26,7 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
@@ -135,6 +136,9 @@ class PostgresqlAcceptCommandsRootQueryTest {
     return new NewThreadCommand(
         new UserMessageCommandPayload(
             new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text)))),
-        idempotencyKey);
+        idempotencyKey,
+        ThreadCommandPayloadJsonCodec.requestHash(
+            new UserMessageCommandPayload(
+                new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text))))));
   }
 }

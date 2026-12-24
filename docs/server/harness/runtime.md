@@ -154,7 +154,7 @@ Builtin 摘要压缩让后续模型请求读取摘要和保留段，原历史仍
 
 ## 内核边界与模块分工
 
-[运行时源码](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness) 以 `HarnessRuntime` 提供会话管理、命令、控制与查询，操作被拒时可查[冲突原因](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/HarnessConflictReason.java)。`api` 定义快照和事件，`codec` 负责严格 JSON 编解码。`runtime` 通过 `HarnessStore`、`WorkStore` 等接口使用平台存储与调度能力。`tool`、`contributor` 和 `prompt` 不得导入 `runtime.*`。
+[运行时源码](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness) 以 `HarnessRuntime` 提供会话管理、命令、控制与查询，操作被拒时可查[冲突原因](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/HarnessConflictReason.java)。`api` 定义快照和值对象，`tool` 放工具描述与参数归一化，`codec` 只依赖这些值类型做严格 JSON 编解码，`spi` 是 Runtime 对 Driver 与存储暴露的端口，`contributor.api` 与 `contributor.builtin` 在其之上，`runtime` 只通过 `HarnessCatalog` 使用内置工具。`runtime` 通过 `HarnessStore`、`WorkStore` 等接口使用平台存储与调度能力。`tool`、`contributor` 和 `prompt` 不得导入 `runtime.*`。
 
 本地 Driver 的未结束运行独占步骤规划：THREAD Work 检测到存活运行后完成本次 claim，不消费输入或设置，不创建续写步骤；运行结束后仍按物理退出围栏等待 Daemon 确认。
 
