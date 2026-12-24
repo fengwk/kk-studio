@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.function.IntSupplier;
 
@@ -193,7 +194,7 @@ final class ApplicationEventHub implements AutoCloseable {
    * 生命周期围栏：只串行化 {@link #subscribe} 的「检查 closed + 发布状态」与 {@link #close()} 的「设立 closed 边界」。
    * 排空已发布状态不持有此锁。
    */
-  private final Object lifecycleFence = new Object();
+  private final ReentrantLock lifecycleFence = new ReentrantLock();
 
   /** 关闭标记：仅在 {@link #lifecycleFence} 内由 false 转为 true；之后不得再发布新状态。 */
   private volatile boolean closed;
@@ -257,7 +258,8 @@ final class ApplicationEventHub implements AutoCloseable {
     }
     while (true) {
       ApplicationEventResourceState state;
-      synchronized (lifecycleFence) {
+      lifecycleFence.lock();
+      try {
         if (closed) {
           throw new IllegalStateException("hub is closed");
         }
@@ -266,10 +268,14 @@ final class ApplicationEventHub implements AutoCloseable {
                 resource,
                 (key, existing) ->
                     existing != null ? existing : new ApplicationEventResourceState(key));
+      } finally {
+        lifecycleFence.unlock();
       }
       ApplicationEventLocalSubscription subscription;
       ThreadSnapshotPublisher.Handle[] threadHandle = new ThreadSnapshotPublisher.Handle[1];
-      synchronized (state) {
+      RuntimeException establishmentFailure = null;
+      state.lock.lock();
+      try {
         if (state.retired) {
           // 状态已被并发最后释放/hub close 淘汰并移出 map：放弃，重取新状态，绝不在 detached state 上重建上游。
           continue;
@@ -281,43 +287,48 @@ final class ApplicationEventHub implements AutoCloseable {
         } catch (RuntimeException error) {
           state.retired = true;
           resources.remove(resource, state);
-          closeUpstreams(state);
-          throw error;
+          establishmentFailure = error;
         }
-        int maxSignals = maxBufferedSignals.getAsInt();
-        if (maxSignals <= 0) {
-          throw new IllegalStateException("application event queue capacity must be positive");
+        if (establishmentFailure == null) {
+          int maxSignals = maxBufferedSignals.getAsInt();
+          if (maxSignals <= 0) {
+            throw new IllegalStateException("application event queue capacity must be positive");
+          }
+          subscription =
+              new ApplicationEventLocalSubscription(
+                  resource,
+                  state.cursor,
+                  sink,
+                  maxSignals,
+                  this::release,
+                  () -> {
+                    if (threadHandle[0] != null) {
+                      threadHandle[0].activate();
+                    }
+                  });
+          state.subscribers.add(subscription);
+          if (resource.kind() == ResourceKind.THREAD) {
+            threadHandle[0] =
+                threadSnapshotPublisher.subscribe(
+                    resource.id(),
+                    afterEntryId,
+                    snapshot -> subscription.deliver(new Signal.ThreadSnapshot(snapshot)),
+                    () -> subscription.deliver(new Signal.ThreadSnapshotFailed()));
+            state.threadSnapshotHandles.put(subscription, threadHandle[0]);
+          }
+          // 回放建立上游期间暂存的信号（establish 回调早于第一个订阅者加入）；deliver 按 cursor 过滤并缓冲到激活。
+          for (Signal signal : state.early) {
+            subscription.deliver(signal);
+          }
+          state.early.clear();
+          state.earlyCollapsed = false;
+          return subscription;
         }
-        subscription =
-            new ApplicationEventLocalSubscription(
-                resource,
-                state.cursor,
-                sink,
-                maxSignals,
-                this::release,
-                () -> {
-                  if (threadHandle[0] != null) {
-                    threadHandle[0].activate();
-                  }
-                });
-        state.subscribers.add(subscription);
-        if (resource.kind() == ResourceKind.THREAD) {
-          threadHandle[0] =
-              threadSnapshotPublisher.subscribe(
-                  resource.id(),
-                  afterEntryId,
-                  snapshot -> subscription.deliver(new Signal.ThreadSnapshot(snapshot)),
-                  () -> subscription.deliver(new Signal.ThreadSnapshotFailed()));
-          state.threadSnapshotHandles.put(subscription, threadHandle[0]);
-        }
-        // 回放建立上游期间暂存的信号（establish 回调早于第一个订阅者加入）；deliver 按 cursor 过滤并缓冲到激活。
-        for (Signal signal : state.early) {
-          subscription.deliver(signal);
-        }
-        state.early.clear();
-        state.earlyCollapsed = false;
+      } finally {
+        state.lock.unlock();
       }
-      return subscription;
+      closeUpstreams(state);
+      throw establishmentFailure;
     }
   }
 
@@ -332,8 +343,11 @@ final class ApplicationEventHub implements AutoCloseable {
       return false;
     }
     ThreadSnapshotPublisher.Handle handle;
-    synchronized (state) {
+    state.lock.lock();
+    try {
       handle = state.retired ? null : state.threadSnapshotHandles.get(subscription);
+    } finally {
+      state.lock.unlock();
     }
     if (handle == null) {
       return false;
@@ -357,10 +371,13 @@ final class ApplicationEventHub implements AutoCloseable {
     if (state == null) {
       return false;
     }
-    synchronized (state) {
+    state.lock.lock();
+    try {
       if (state.retired || state.subscribers.isEmpty()) {
         return false;
       }
+    } finally {
+      state.lock.unlock();
     }
     fanout(state, signal);
     return true;
@@ -377,10 +394,13 @@ final class ApplicationEventHub implements AutoCloseable {
     if (state == null) {
       return false;
     }
-    synchronized (state) {
+    state.lock.lock();
+    try {
       if (state.retired || !state.subscribers.contains(local)) {
         return false;
       }
+    } finally {
+      state.lock.unlock();
     }
     local.deliver(new Signal.ThreadTreeRefreshRequested());
     return true;
@@ -392,15 +412,19 @@ final class ApplicationEventHub implements AutoCloseable {
    */
   @Override
   public void close() {
-    synchronized (lifecycleFence) {
+    lifecycleFence.lock();
+    try {
       if (closed) {
         return;
       }
       closed = true;
+    } finally {
+      lifecycleFence.unlock();
     }
     // Boundary is set: no state can be published after the map is drained.
     for (ApplicationEventResourceState state : List.copyOf(resources.values())) {
-      synchronized (state) {
+      state.lock.lock();
+      try {
         if (state.retired) {
           continue;
         }
@@ -410,6 +434,8 @@ final class ApplicationEventHub implements AutoCloseable {
           subscription.markClosed();
         }
         state.subscribers.clear();
+      } finally {
+        state.lock.unlock();
       }
       closeUpstreams(state);
       unregisterRealtimeSubscription(state);
@@ -485,11 +511,14 @@ final class ApplicationEventHub implements AutoCloseable {
   /** LISTEN reconnect lost hints, not delivered snapshots; keep each subscriber's known base. */
   private void requestThreadSnapshots(ApplicationEventResourceState state) {
     List<ThreadSnapshotPublisher.Handle> handles;
-    synchronized (state) {
+    state.lock.lock();
+    try {
       if (state.retired) {
         return;
       }
       handles = List.copyOf(state.threadSnapshotHandles.values());
+    } finally {
+      state.lock.unlock();
     }
     for (ThreadSnapshotPublisher.Handle handle : handles) {
       handle.request(false);
@@ -513,10 +542,13 @@ final class ApplicationEventHub implements AutoCloseable {
   /** 执行树按资源自带根 id 定点失效，事件本身不携带额外坐标。 */
   private void onExecutionTreeChange(
       ApplicationEventResourceState state, HarnessInvalidationChanges.Event event) {
-    synchronized (state) {
+    state.lock.lock();
+    try {
       if (state.retired) {
         return;
       }
+    } finally {
+      state.lock.unlock();
     }
     if (event instanceof HarnessInvalidationChanges.Event.Resync) {
       fanout(state, new Signal.Resync());
@@ -565,7 +597,8 @@ final class ApplicationEventHub implements AutoCloseable {
    */
   private void fanout(ApplicationEventResourceState state, Signal signal) {
     List<ApplicationEventLocalSubscription> recipients;
-    synchronized (state) {
+    state.lock.lock();
+    try {
       if (state.retired) {
         return;
       }
@@ -583,6 +616,8 @@ final class ApplicationEventHub implements AutoCloseable {
         return;
       }
       recipients = List.copyOf(state.subscribers);
+    } finally {
+      state.lock.unlock();
     }
     for (ApplicationEventLocalSubscription subscription : recipients) {
       subscription.deliver(signal);
@@ -596,7 +631,8 @@ final class ApplicationEventHub implements AutoCloseable {
     }
     ThreadSnapshotPublisher.Handle threadHandle;
     boolean last;
-    synchronized (state) {
+    state.lock.lock();
+    try {
       if (state.retired || !state.subscribers.remove(subscription)) {
         return;
       }
@@ -607,6 +643,8 @@ final class ApplicationEventHub implements AutoCloseable {
         state.retired = true;
         resources.remove(subscription.resource(), state);
       }
+    } finally {
+      state.lock.unlock();
     }
     closeQuietly(threadHandle);
     if (last) {

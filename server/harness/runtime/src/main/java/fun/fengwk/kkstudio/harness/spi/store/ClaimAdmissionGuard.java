@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.spi.store;
 
-import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 
 import java.util.ArrayList;
@@ -9,24 +8,26 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 
 /**
  * per-invocation atomic admission guard 与本地 execution registry。
  *
- * <p>以 {@link ConcurrentHashMap#compute} 提供 per-invocation 线性化准入：
+ * <p>以稳定 stripe 的 {@link ReentrantLock} 提供 per-invocation 线性化准入：
  *
  * <ul>
  *   <li>类级泛型：registry 路径与 execution 强类型绑定，内部无 unchecked 转换。
  *   <li>同 token 去重：同一 claim 的重复 / 并发投递直接拒绝准入，不 cancel、不 mutation。
- *   <li>内部复核 DB claim ownership：准入前在原子计算内复核 DB 所有权，确认当前 claim 为有效 owner。
+ *   <li>内部复核 DB claim ownership：准入前在 stripe 锁内复核 DB 所有权，确认当前 claim 为有效 owner。
  *   <li>失权无取消副作用：DB 复核失权时绝不取消或干扰正在运行的合法 execution。
  *   <li>代际替换：新 claim 证实持有 DB 所有权后，原子捕获旧 execution，并在锁外 abandon，使旧 claim 安全退场。
  *   <li>close 守卫：close 期间及关闭后的迟到准入不创建 slot、不执行 verifier，旧 ticket 拒绝 attach。
  * </ul>
  */
 public final class ClaimAdmissionGuard<E extends ClaimAdmissionGuard.GuardedExecution> {
+
+  private static final int LOCK_STRIPES = 64;
 
   /** 进程内 execution 的最小契约：绑定 claim，并可被本地放弃。 */
   public interface GuardedExecution {
@@ -79,9 +80,14 @@ public final class ClaimAdmissionGuard<E extends ClaimAdmissionGuard.GuardedExec
   }
 
   private final ConcurrentHashMap<UUID, Entry<E>> entries = new ConcurrentHashMap<>();
+  private final ReentrantLock[] locks = new ReentrantLock[LOCK_STRIPES];
   private volatile boolean closed;
 
-  ClaimAdmissionGuard() {}
+  ClaimAdmissionGuard() {
+    for (int i = 0; i < locks.length; i++) {
+      locks[i] = new ReentrantLock();
+    }
+  }
 
   Ticket<E> tryAdmit(ClaimedWork claim, BooleanSupplier claimVerifier) {
     Objects.requireNonNull(claim, "claim");
@@ -92,43 +98,39 @@ public final class ClaimAdmissionGuard<E extends ClaimAdmissionGuard.GuardedExec
       return new Ticket<>(this, invocationId, null);
     }
     UUID token = claim.leaseToken();
-    AtomicReference<Ticket<E>> ticketRef = new AtomicReference<>();
-    AtomicReference<E> oldExecution = new AtomicReference<>();
-
-    entries.compute(
-        invocationId,
-        (id, current) -> {
-          if (closed) {
-            return current;
-          }
-          if (current != null && token.equals(current.token)) {
-            return current;
-          }
-          if (!claimVerifier.getAsBoolean()) {
-            return current;
-          }
-          if (closed) {
-            return current;
-          }
-          if (current != null) {
-            current.superseded = true;
-            if (current.execution != null) {
-              oldExecution.set(current.execution);
-            }
-          }
-          Entry<E> next = new Entry<>(token);
-          ticketRef.set(new Ticket<>(this, invocationId, next));
-          return next;
-        });
-
-    E toAbandon = oldExecution.get();
+    E toAbandon = null;
+    Ticket<E> admitted;
+    ReentrantLock lock = lockFor(invocationId);
+    lock.lock();
+    try {
+      if (closed) {
+        return new Ticket<>(this, invocationId, null);
+      }
+      Entry<E> current = entries.get(invocationId);
+      if (current != null && token.equals(current.token)) {
+        return closed ? new Ticket<>(this, invocationId, null) : null;
+      }
+      boolean verified = claimVerifier.getAsBoolean();
+      if (closed) {
+        return new Ticket<>(this, invocationId, null);
+      }
+      if (!verified) {
+        return null;
+      }
+      if (current != null) {
+        current.superseded = true;
+        if (current.execution != null) {
+          toAbandon = current.execution;
+        }
+      }
+      Entry<E> next = new Entry<>(token);
+      entries.put(invocationId, next);
+      admitted = new Ticket<>(this, invocationId, next);
+    } finally {
+      lock.unlock();
+    }
     if (toAbandon != null) {
       toAbandon.abandon();
-    }
-    Ticket<E> admitted = ticketRef.get();
-    if (admitted == null && closed) {
-      // close 在原子计算内获胜：同样不留下 slot，交由调用方按 closed 路由收敛。
-      return new Ticket<>(this, invocationId, null);
     }
     return admitted;
   }
@@ -138,28 +140,34 @@ public final class ClaimAdmissionGuard<E extends ClaimAdmissionGuard.GuardedExec
     if (closed) {
       return false;
     }
-    AtomicBoolean attached = new AtomicBoolean();
-    entries.computeIfPresent(
-        ticket.invocationId,
-        (id, current) -> {
-          if (!closed && current == entry && !current.superseded) {
-            current.execution = execution;
-            attached.set(true);
-          }
-          return current;
-        });
-    return attached.get();
+    ReentrantLock lock = lockFor(ticket.invocationId);
+    lock.lock();
+    try {
+      if (closed) {
+        return false;
+      }
+      Entry<E> current = entries.get(ticket.invocationId);
+      if (current == entry && !current.superseded) {
+        current.execution = execution;
+        return true;
+      }
+      return false;
+    } finally {
+      lock.unlock();
+    }
   }
 
   private void releaseTicket(UUID invocationId, Entry<E> entry) {
-    entries.computeIfPresent(
-        invocationId,
-        (id, current) -> {
-          if (current == entry && current.execution == null && !current.superseded) {
-            return null;
-          }
-          return current;
-        });
+    ReentrantLock lock = lockFor(invocationId);
+    lock.lock();
+    try {
+      Entry<E> current = entries.get(invocationId);
+      if (current == entry && current.execution == null && !current.superseded) {
+        entries.remove(invocationId, entry);
+      }
+    } finally {
+      lock.unlock();
+    }
   }
 
   E getExecution(UUID invocationId) {
@@ -173,23 +181,26 @@ public final class ClaimAdmissionGuard<E extends ClaimAdmissionGuard.GuardedExec
 
   boolean cancel(UUID invocationId) {
     Objects.requireNonNull(invocationId, "invocationId");
-    AtomicReference<E> cancelledExecution = new AtomicReference<>();
-    AtomicBoolean cancelledEntry = new AtomicBoolean();
-    entries.computeIfPresent(
-        invocationId,
-        (id, current) -> {
-          cancelledEntry.set(true);
-          current.superseded = true;
-          if (current.execution != null) {
-            cancelledExecution.set(current.execution);
-          }
-          return null;
-        });
-    E execution = cancelledExecution.get();
+    E execution;
+    boolean cancelled;
+    ReentrantLock lock = lockFor(invocationId);
+    lock.lock();
+    try {
+      Entry<E> current = entries.get(invocationId);
+      if (current == null) {
+        return false;
+      }
+      current.superseded = true;
+      execution = current.execution;
+      entries.remove(invocationId, current);
+      cancelled = true;
+    } finally {
+      lock.unlock();
+    }
     if (execution != null) {
       execution.abandon();
     }
-    return cancelledEntry.get();
+    return cancelled;
   }
 
   void releaseExecution(E execution) {
@@ -197,14 +208,16 @@ public final class ClaimAdmissionGuard<E extends ClaimAdmissionGuard.GuardedExec
       return;
     }
     UUID invocationId = execution.claim().target().id();
-    entries.computeIfPresent(
-        invocationId,
-        (id, current) -> {
-          if (current.execution == execution) {
-            return null;
-          }
-          return current;
-        });
+    ReentrantLock lock = lockFor(invocationId);
+    lock.lock();
+    try {
+      Entry<E> current = entries.get(invocationId);
+      if (current != null && current.execution == execution) {
+        entries.remove(invocationId, current);
+      }
+    } finally {
+      lock.unlock();
+    }
   }
 
   boolean hasActiveExecution() {
@@ -235,18 +248,26 @@ public final class ClaimAdmissionGuard<E extends ClaimAdmissionGuard.GuardedExec
     closed = true;
     List<E> toAbandon = new ArrayList<>();
     for (UUID id : List.copyOf(entries.keySet())) {
-      entries.computeIfPresent(
-          id,
-          (key, current) -> {
-            current.superseded = true;
-            if (current.execution != null) {
-              toAbandon.add(current.execution);
-            }
-            return null;
-          });
+      ReentrantLock lock = lockFor(id);
+      lock.lock();
+      try {
+        Entry<E> current = entries.remove(id);
+        if (current != null) {
+          current.superseded = true;
+          if (current.execution != null) {
+            toAbandon.add(current.execution);
+          }
+        }
+      } finally {
+        lock.unlock();
+      }
     }
     for (E execution : toAbandon) {
       execution.abandon();
     }
+  }
+
+  private ReentrantLock lockFor(UUID invocationId) {
+    return locks[Math.floorMod(invocationId.hashCode(), locks.length)];
   }
 }

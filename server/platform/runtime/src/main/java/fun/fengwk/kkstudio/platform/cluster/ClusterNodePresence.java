@@ -5,6 +5,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.LongSupplier;
 
 /**
@@ -30,6 +31,7 @@ public final class ClusterNodePresence {
   private final UUID localNodeId;
   private final long cacheTtlNanos;
   private final LongSupplier nanoClock;
+  private final ReentrantLock lock = new ReentrantLock();
 
   private boolean cached;
   private boolean initialized;
@@ -53,21 +55,26 @@ public final class ClusterNodePresence {
   }
 
   /** 依据缓存快照判断除本节点外是否还有未过期注册行。 */
-  public synchronized boolean hasOtherActiveNodes() {
-    long now = nanoClock.getAsLong();
-    // nanoTime 的起点可以为负数，并且会回绕；只比较经过的时间，不把 0 当作尚未查询的 deadline。
-    if (initialized && now - refreshedAtNanos < cacheTtlNanos) {
+  public boolean hasOtherActiveNodes() {
+    lock.lock();
+    try {
+      long now = nanoClock.getAsLong();
+      // nanoTime 的起点可以为负数，并且会回绕；只比较经过的时间，不把 0 当作尚未查询的 deadline。
+      if (initialized && now - refreshedAtNanos < cacheTtlNanos) {
+        return cached;
+      }
+      Boolean active =
+          jdbcClient
+              .sql(HAS_OTHER_ACTIVE_NODES_SQL)
+              .param("localNodeId", localNodeId)
+              .query(Boolean.class)
+              .single();
+      cached = Boolean.TRUE.equals(active);
+      refreshedAtNanos = now;
+      initialized = true;
       return cached;
+    } finally {
+      lock.unlock();
     }
-    Boolean active =
-        jdbcClient
-            .sql(HAS_OTHER_ACTIVE_NODES_SQL)
-            .param("localNodeId", localNodeId)
-            .query(Boolean.class)
-            .single();
-    cached = Boolean.TRUE.equals(active);
-    refreshedAtNanos = now;
-    initialized = true;
-    return cached;
   }
 }

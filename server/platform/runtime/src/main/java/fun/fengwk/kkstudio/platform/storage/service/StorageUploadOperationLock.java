@@ -11,6 +11,7 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * 单个 upload 的「对象写入 + 绑定」与「后台清理」之间的互斥边界。
@@ -159,6 +160,7 @@ public class StorageUploadOperationLock {
 
     private final Connection connection;
     private final int key;
+    private final ReentrantLock closeLock = new ReentrantLock();
     private boolean closed;
 
     private SessionHandle(Connection connection, int key) {
@@ -167,18 +169,23 @@ public class StorageUploadOperationLock {
     }
 
     @Override
-    public synchronized void close() {
-      if (closed) {
-        return;
-      }
-      closed = true;
+    public void close() {
+      closeLock.lock();
       try {
-        callBoolean(connection, RELEASE_SQL, key);
-      } catch (SQLException error) {
-        // 显式解锁只是尽快让出；连接关闭本身就会结束会话并释放会话级锁。
-        log.warn("failed to release storage upload lock; closing the lock session releases it");
+        if (closed) {
+          return;
+        }
+        closed = true;
+        try {
+          callBoolean(connection, RELEASE_SQL, key);
+        } catch (SQLException error) {
+          // 显式解锁只是尽快让出；连接关闭本身就会结束会话并释放会话级锁。
+          log.warn("failed to release storage upload lock; closing the lock session releases it");
+        } finally {
+          closeQuietly(connection);
+        }
       } finally {
-        closeQuietly(connection);
+        closeLock.unlock();
       }
     }
   }

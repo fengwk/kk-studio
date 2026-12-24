@@ -15,12 +15,16 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
 /** Ordered binary WebSocket bytes with bounded receive buffering and one in-flight Mux write. */
 public final class ClusterMuxCarrier implements MuxTransport {
   public static final int MAX_BUFFER = 2 * 1024 * 1024;
+  private final ReentrantLock lock = new ReentrantLock();
+  private final Condition changed = lock.newCondition();
   private final ArrayDeque<ByteBuffer> received = new ArrayDeque<>();
   private final Function<ByteBuffer, CompletableFuture<?>> send;
   private final Runnable disconnect;
@@ -35,7 +39,9 @@ public final class ClusterMuxCarrier implements MuxTransport {
   }
 
   public boolean receive(ByteBuffer data) {
-    synchronized (this) {
+    boolean accepted = false;
+    lock.lock();
+    try {
       int size = data.remaining();
       if (closed) {
         return false;
@@ -46,9 +52,14 @@ public final class ClusterMuxCarrier implements MuxTransport {
       if (received.size() < 2048 && size <= MAX_BUFFER - buffered) {
         received.add(ByteBuffer.allocate(size).put(data.duplicate()).flip());
         buffered += size;
-        notifyAll();
-        return true;
+        changed.signalAll();
+        accepted = true;
       }
+    } finally {
+      lock.unlock();
+    }
+    if (accepted) {
+      return true;
     }
     close();
     return false;
@@ -66,13 +77,14 @@ public final class ClusterMuxCarrier implements MuxTransport {
       @Override
       public int read(byte[] bytes, int offset, int length) throws IOException {
         Objects.checkFromIndexSize(offset, length, bytes.length);
-        synchronized (ClusterMuxCarrier.this) {
+        lock.lock();
+        try {
           if (length == 0) {
             return 0;
           }
           while (!closed && received.isEmpty()) {
             try {
-              ClusterMuxCarrier.this.wait();
+              changed.await();
             } catch (InterruptedException e) {
               Thread.currentThread().interrupt();
               throw new InterruptedIOException("Interrupted reading cluster WebSocket");
@@ -88,6 +100,8 @@ public final class ClusterMuxCarrier implements MuxTransport {
             buffered -= received.removeFirst().capacity();
           }
           return size;
+        } finally {
+          lock.unlock();
         }
       }
     };
@@ -104,13 +118,16 @@ public final class ClusterMuxCarrier implements MuxTransport {
       @Override
       public void write(byte[] bytes, int offset, int length) throws IOException {
         CompletableFuture<?> sent;
-        synchronized (ClusterMuxCarrier.this) {
+        lock.lock();
+        try {
           if (closed) {
             throw new IOException("Cluster WebSocket closed");
           }
           // The socket may retain the buffer past a failed/timed-out write.
           sent = send.apply(ByteBuffer.allocate(length).put(bytes, offset, length).flip());
           writing = sent;
+        } finally {
+          lock.unlock();
         }
         try {
           sent.get(5, TimeUnit.SECONDS);
@@ -120,8 +137,11 @@ public final class ClusterMuxCarrier implements MuxTransport {
         } catch (ExecutionException | TimeoutException e) {
           throw new IOException("Cluster WebSocket write failed", e);
         } finally {
-          synchronized (ClusterMuxCarrier.this) {
+          lock.lock();
+          try {
             writing = null;
+          } finally {
+            lock.unlock();
           }
         }
       }
@@ -130,16 +150,21 @@ public final class ClusterMuxCarrier implements MuxTransport {
 
   @Override
   public void close() {
-    synchronized (this) {
+    CompletableFuture<?> pendingWrite = null;
+    lock.lock();
+    try {
       if (closed) {
         return;
       }
       closed = true;
       received.clear();
-      notifyAll();
-      if (writing != null) {
-        writing.completeExceptionally(new IOException("Cluster WebSocket closed"));
-      }
+      changed.signalAll();
+      pendingWrite = writing;
+    } finally {
+      lock.unlock();
+    }
+    if (pendingWrite != null) {
+      pendingWrite.completeExceptionally(new IOException("Cluster WebSocket closed"));
     }
     try {
       disconnect.run();

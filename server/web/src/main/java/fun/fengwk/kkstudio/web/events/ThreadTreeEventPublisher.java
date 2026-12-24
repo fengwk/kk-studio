@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.concurrent.locks.ReentrantLock;
 
 /** Builds actor-scoped, resumable execution-tree deltas from the authenticated HTTP projection. */
 @Component
@@ -51,6 +52,8 @@ final class ThreadTreeEventPublisher {
     private final UUID rootThreadId;
     private String cursor;
     private List<HarnessThreadTreeNodeDTO> nodes;
+
+    final ReentrantLock lock = new ReentrantLock();
 
     private State(
         StudioPrincipal actor,
