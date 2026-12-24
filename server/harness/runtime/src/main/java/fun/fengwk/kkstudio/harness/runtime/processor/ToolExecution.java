@@ -43,7 +43,6 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -96,7 +95,7 @@ public final class ToolExecution implements ClaimAdmissionGuard.GuardedExecution
 
   private final AtomicBoolean abandoned = new AtomicBoolean();
   private final AtomicBoolean heartbeatStarted = new AtomicBoolean();
-  private final ReentrantLock monitor = new ReentrantLock();
+  private final Object monitor = new Object();
 
   /** monitor 保护：执行线程正处于 {@code Run.execute} 内；只有此时 abandon 才会 interrupt。 */
   private boolean inBody;
@@ -429,8 +428,7 @@ public final class ToolExecution implements ClaimAdmissionGuard.GuardedExecution
 
   /** 声明执行体开始；已取消或取消早于 attach 时返回 false（工具绝不被调用）。 */
   private boolean enterBody() {
-    monitor.lock();
-    try {
+    synchronized (monitor) {
       LocalExecutionHandle handle = localHandle;
       if (abandoned.get() || handle == null || !handle.attachBody(Thread.currentThread())) {
         return false;
@@ -440,15 +438,12 @@ public final class ToolExecution implements ClaimAdmissionGuard.GuardedExecution
       bodyThread = Thread.currentThread();
       progressOpen = true;
       return true;
-    } finally {
-      monitor.unlock();
     }
   }
 
   /** 声明执行体退出，并清除可能已投递的 interrupt；此后 abandon 不会再打断本线程。 */
   private void exitBody() {
-    monitor.lock();
-    try {
+    synchronized (monitor) {
       inBody = false;
       progressOpen = false;
       bodyThread = null;
@@ -457,8 +452,6 @@ public final class ToolExecution implements ClaimAdmissionGuard.GuardedExecution
         handle.detachBody();
       }
       Thread.interrupted();
-    } finally {
-      monitor.unlock();
     }
   }
 
@@ -478,11 +471,8 @@ public final class ToolExecution implements ClaimAdmissionGuard.GuardedExecution
 
   /** 当前 JVM 本地执行体是否仍在等待远端结果：处于 body 内部、未被 abandon 且已登记远端事实。 */
   public boolean isAwaitingRemote() {
-    monitor.lock();
-    try {
+    synchronized (monitor) {
       return inBody && !abandoned.get() && !registeredRemotes.isEmpty();
-    } finally {
-      monitor.unlock();
     }
   }
 
@@ -499,14 +489,11 @@ public final class ToolExecution implements ClaimAdmissionGuard.GuardedExecution
     }
     long deadlineNanos = System.nanoTime() + remaining.toNanos();
     Thread targetThread;
-    monitor.lock();
-    try {
+    synchronized (monitor) {
       if (!inBody || abandoned.get() || registeredRemotes.isEmpty()) {
         return false;
       }
       targetThread = bodyThread;
-    } finally {
-      monitor.unlock();
     }
     abandon();
     if (targetThread != null && targetThread != Thread.currentThread()) {

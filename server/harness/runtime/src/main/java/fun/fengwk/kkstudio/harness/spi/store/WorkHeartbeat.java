@@ -110,6 +110,7 @@ public final class WorkHeartbeat {
   public void stop() {
     stoppedNormally.set(true);
     stopScheduled();
+    // 等待在途 renewal 结束；排队任务获锁后检测 stopped 立即退出。
     renewalLock.lock();
     renewalLock.unlock();
   }

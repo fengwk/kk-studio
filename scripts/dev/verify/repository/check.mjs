@@ -1535,96 +1535,12 @@ function checkHarnessCatalogBoundary() {
   }
 }
 
+/** 用等长空白替换 Java 注释与字面量，保留换行以维持行号。 */
 function stripJavaCommentsAndLiterals(source) {
-  const output = new Array(source.length)
-  let state = 'code'
-  for (let index = 0; index < source.length; index++) {
-    const char = source[index]
-    const next = source[index + 1]
-    if (state === 'code') {
-      if (char === '/' && next === '/') {
-        output[index] = ' '
-        output[index + 1] = ' '
-        index++
-        state = 'line'
-      } else if (char === '/' && next === '*') {
-        output[index] = ' '
-        output[index + 1] = ' '
-        index++
-        state = 'block'
-      } else if (char === '"' && source.startsWith('"""', index)) {
-        output[index] = ' '
-        output[index + 1] = ' '
-        output[index + 2] = ' '
-        index += 2
-        state = 'textblock'
-      } else if (char === '"') {
-        output[index] = ' '
-        state = 'string'
-      } else if (char === "'") {
-        output[index] = ' '
-        state = 'char'
-      } else {
-        output[index] = char
-      }
-      continue
-    }
-    if (state === 'line') {
-      if (char === '\n' || char === '\r') {
-        output[index] = char
-        state = 'code'
-      } else {
-        output[index] = ' '
-      }
-      continue
-    }
-    if (state === 'block') {
-      if (char === '*' && next === '/') {
-        output[index] = ' '
-        output[index + 1] = ' '
-        index++
-        state = 'code'
-      } else {
-        output[index] = char === '\n' || char === '\r' ? char : ' '
-      }
-      continue
-    }
-    if (state === 'string' || state === 'char') {
-      if (char === '\\') {
-        output[index] = ' '
-        if (index + 1 < source.length) {
-          const escaped = source[index + 1]
-          output[index + 1] = escaped === '\n' || escaped === '\r' ? escaped : ' '
-          index++
-        }
-      } else if ((state === 'string' && char === '"') || (state === 'char' && char === "'")) {
-        output[index] = ' '
-        state = 'code'
-      } else {
-        output[index] = char === '\n' || char === '\r' ? char : ' '
-      }
-      continue
-    }
-    if (state === 'textblock') {
-      if (char === '"' && source.startsWith('"""', index)) {
-        output[index] = ' '
-        output[index + 1] = ' '
-        output[index + 2] = ' '
-        index += 2
-        state = 'code'
-      } else if (char === '\\') {
-        output[index] = ' '
-        if (index + 1 < source.length) {
-          const escaped = source[index + 1]
-          output[index + 1] = escaped === '\n' || escaped === '\r' ? escaped : ' '
-          index++
-        }
-      } else {
-        output[index] = char === '\n' || char === '\r' ? char : ' '
-      }
-    }
-  }
-  return output.join('')
+  return source.replace(
+    /"""(?:\\.|[^\\])*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\/[^\n]*|\/\*[\s\S]*?\*\//gsu,
+    (token) => token.replace(/[^\n]/gu, ' '),
+  )
 }
 
 /** 服务端生产代码禁止 Object.wait/notify/notifyAll；虚拟线程等待统一使用 Condition。 */

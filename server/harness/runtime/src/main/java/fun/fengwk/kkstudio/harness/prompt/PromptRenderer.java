@@ -22,13 +22,9 @@ public final class PromptRenderer {
 
   public static String render(String resource, Map<String, ?> values) {
     Objects.requireNonNull(values, "values");
-    Template template = TEMPLATES.get(resource);
-    if (template == null) {
-      Template compiled = COMPILER.compile(read(resource));
-      Template existing = TEMPLATES.putIfAbsent(resource, compiled);
-      template = existing == null ? compiled : existing;
-    }
-    return template.execute(values);
+    return TEMPLATES
+        .computeIfAbsent(resource, name -> COMPILER.compile(read(name)))
+        .execute(values);
   }
 
   public static String read(String resource) {

@@ -509,14 +509,11 @@ class ClientWebSocketHandlerTest {
         // Without the caller lock, the live signal would enter the queue mid-drain.
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
         while (producer.getState() != Thread.State.WAITING
-            && producer.getState() != Thread.State.BLOCKED
             && !liveDelivery.isDone()
             && System.nanoTime() < deadline) {
           Thread.sleep(1);
         }
-        assertTrue(
-            producer.getState() == Thread.State.WAITING
-                || producer.getState() == Thread.State.BLOCKED);
+        assertEquals(Thread.State.WAITING, producer.getState());
       } finally {
         resume.countDown();
       }
@@ -816,7 +813,7 @@ class ClientWebSocketHandlerTest {
     verify(realtimeHandle).close();
   }
 
-  /** 刷新拒绝在持 closeLock 期间嵌套退订并因背压关闭连接；延迟到锁外释放时，一个订阅抛异常仍释放其余订阅， 且每个订阅恰好释放一次、异常原样传播。 */
+  /** 刷新拒绝时嵌套退订并因背压关闭连接：每个订阅恰好释放一次，其中一个抛异常不影响其余，异常原样传播。 */
   @Test
   void nestedRefreshReleaseIsolatesFailureAndReleasesEachSubscriptionOnce() throws Exception {
     AtomicInteger threadCloses = new AtomicInteger();

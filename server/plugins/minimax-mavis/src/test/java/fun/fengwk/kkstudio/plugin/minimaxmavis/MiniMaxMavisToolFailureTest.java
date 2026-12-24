@@ -629,7 +629,7 @@ class MiniMaxMavisToolFailureTest {
 
   private static void awaitBlocked(Thread worker) {
     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-    while (worker.getState() != Thread.State.WAITING && worker.getState() != Thread.State.BLOCKED) {
+    while (worker.getState() != Thread.State.WAITING) {
       if (System.nanoTime() > deadline) {
         fail("worker thread did not block on capability cache lock");
       }

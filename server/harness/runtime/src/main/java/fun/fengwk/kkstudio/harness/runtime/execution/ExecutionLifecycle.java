@@ -280,7 +280,7 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
 
     private final LocalExecutionIdentity identity;
     private final AtomicBoolean settled = new AtomicBoolean();
-    private final ReentrantLock bodyLock = new ReentrantLock();
+    private final Object bodyMonitor = new Object();
     private volatile ExecutionExitFact fact;
     private volatile boolean registered;
     private volatile RegistrationLookup registrationLookup = RegistrationLookup.undetermined();
@@ -304,38 +304,29 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
     @Override
     public boolean attachBody(Thread body) {
       Objects.requireNonNull(body, "body");
-      bodyLock.lock();
-      try {
+      synchronized (bodyMonitor) {
         // 取消在 attach 之前也必须生效：否则先 requestCancel 再 attach 会丢掉取消并放行 body。
         if (cancelRequested || settled.get() || !registered) {
           return false;
         }
         this.body = body;
         return true;
-      } finally {
-        bodyLock.unlock();
       }
     }
 
     @Override
     public void detachBody() {
-      bodyLock.lock();
-      try {
+      synchronized (bodyMonitor) {
         body = null;
-      } finally {
-        bodyLock.unlock();
       }
     }
 
     @Override
     public void requestCancel() {
       Thread target;
-      bodyLock.lock();
-      try {
+      synchronized (bodyMonitor) {
         cancelRequested = true;
         target = body;
-      } finally {
-        bodyLock.unlock();
       }
       if (target != null) {
         target.interrupt();
@@ -355,8 +346,7 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
                 + identity.executionId()
                 + " was not registered and cannot claim studio exit");
       }
-      bodyLock.lock();
-      try {
+      synchronized (bodyMonitor) {
         if (body != null && body.isAlive()) {
           throw new IllegalStateException(
               "execution "
@@ -367,8 +357,6 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
         if (!settled.compareAndSet(false, true)) {
           return;
         }
-      } finally {
-        bodyLock.unlock();
       }
       try {
         if (registered || fact != null) {
@@ -390,8 +378,7 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
     public void exitNotProven() {
       boolean liveBody;
       boolean settledHere;
-      bodyLock.lock();
-      try {
+      synchronized (bodyMonitor) {
         liveBody = body != null && body.isAlive();
         if (liveBody) {
           settledHere = false;
@@ -399,8 +386,6 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
           body = null;
           settledHere = settled.compareAndSet(false, true);
         }
-      } finally {
-        bodyLock.unlock();
       }
       if (liveBody) {
         // 物理 body 仍存活：保留引用和物理句柄，只保留目录锁，等待 body 自己结束或排空。
