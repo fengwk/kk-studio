@@ -78,6 +78,8 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
         assertTrue(backendNetwork.isObject());
         assertTrue(backendNetwork.path("proxyUrl").isMissingNode());
         assertEquals("localhost,127.*,::1", backendNetwork.path("noProxyHosts").asText());
+        assertTrue(backendNetwork.path("allowedPrivateDestinations").isString());
+        assertEquals("", backendNetwork.path("allowedPrivateDestinations").asText());
         assertEquals(
             SystemSettingsTestFixture.DEFAULT,
             new SystemSettingsCodec().decode(configJson),

@@ -49,9 +49,10 @@ final class PostgresqlThreadStore implements ThreadStore {
           """
           insert into harness_thread (
               id, session_id, parent_thread_id, head_entry_id, request_hash, name,
-              root_thread_id, yolo_enabled_by_user_id, kind, constraints, execution_control,
-              input_through_sequence, next_command_sequence, version, created_at, updated_at
-          ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, cast(? as jsonb), ?, ?, ?, ?, ?, ?)
+              root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens,
+              allow_auto_compaction, execution_control, input_through_sequence,
+              next_command_sequence, version, created_at, updated_at
+          ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           """,
           thread.id(),
           thread.sessionId(),
@@ -62,7 +63,8 @@ final class PostgresqlThreadStore implements ThreadStore {
           thread.rootThreadId(),
           thread.yoloEnabledBy(),
           thread.kind().name(),
-          PostgresqlHarnessRows.encodeConstraints(thread.constraints()),
+          thread.constraints().maxOutputTokens(),
+          thread.constraints().allowAutoCompaction(),
           thread.executionControl().name(),
           thread.inputThroughSequence(),
           thread.nextCommandSequence(),

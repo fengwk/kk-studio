@@ -312,9 +312,17 @@ select pg_temp.rejects('environment daemon config must be object',
 
 select pg_temp.assert_true('system defaults use the Cloudflare public STUN server',
     (select config #> '{mux,stunUrls}' = '["stun:stun.cloudflare.com:3478"]'::jsonb from system_setting where id=1));
+select pg_temp.assert_true('system defaults keep the private destination allowlist empty',
+    (select config #>> '{backendNetwork,allowedPrivateDestinations}' = '' from system_setting where id=1));
 select pg_temp.rejects('Noise static key must have 32 bytes',
     $$update system_setting set mux_static_key=decode(repeat('00',31),'hex') where id=1$$,
     '23514');
+insert into plugin_auth_attempt(owner_user_id,plugin_id,nonce_hash,config_version,region,expires_at)
+    values(pg_temp.uid(1),'probe.plugin',repeat('a',64),1,'CN',now()+interval '10 minutes');
+select pg_temp.rejects('plugin auth attempt plugin id uses plugin format',
+    $$insert into plugin_auth_attempt(owner_user_id,plugin_id,nonce_hash,config_version,region,expires_at)
+      values(pg_temp.uid(2),'Bad_Plugin',repeat('b',64),1,'CN',now()+interval '10 minutes')$$,
+    '23514','ck_plugin_auth_attempt_plugin_id');
 
 -- A shared asset is valid only when its owner is the member recorded as sharer.
 insert into chat_space(id,title,default_for_user_id) values(pg_temp.uid(50),'Probe space',pg_temp.uid(1));
@@ -445,16 +453,22 @@ insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_c
     path_tool_call_count,created_at) values
     (pg_temp.uid(80),pg_temp.uid(70),null,'ROOT','{}',0,0,now());
 insert into harness_thread(id,session_id,parent_thread_id,head_entry_id,request_hash,name,
-    root_thread_id,yolo_enabled_by_user_id,kind,constraints,execution_control,next_command_sequence,version,created_at,updated_at)
+    root_thread_id,yolo_enabled_by_user_id,kind,max_output_tokens,allow_auto_compaction,execution_control,next_command_sequence,version,created_at,updated_at)
     values(pg_temp.uid(81),pg_temp.uid(70),null,pg_temp.uid(80),repeat('a',64),'thread',
-        pg_temp.uid(81),null,'USER','{}','RUNNABLE',1,0,now(),now());
+        pg_temp.uid(81),null,'USER',null,true,'RUNNABLE',1,0,now(),now());
 insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_count,
     path_tool_call_count,created_at)
     values(pg_temp.uid(86),pg_temp.uid(76),null,'ROOT','{}',0,0,now());
 insert into harness_thread(id,session_id,parent_thread_id,head_entry_id,request_hash,name,
-    root_thread_id,yolo_enabled_by_user_id,kind,constraints,execution_control,next_command_sequence,version,created_at,updated_at)
+    root_thread_id,yolo_enabled_by_user_id,kind,max_output_tokens,allow_auto_compaction,execution_control,next_command_sequence,version,created_at,updated_at)
     values(pg_temp.uid(87),pg_temp.uid(76),null,pg_temp.uid(86),repeat('b',64),'other-space-thread',
-        pg_temp.uid(87),null,'USER','{}','RUNNABLE',1,0,now(),now());
+        pg_temp.uid(87),null,'USER',null,true,'RUNNABLE',1,0,now(),now());
+select pg_temp.rejects('thread max output tokens must be positive',
+    $$update harness_thread set max_output_tokens=0 where id=pg_temp.uid(81)$$,
+    '23514', 'ck_harness_thread_max_output_tokens');
+select pg_temp.rejects('thread auto compaction switch is required',
+    $$update harness_thread set allow_auto_compaction=null where id=pg_temp.uid(81)$$,
+    '23502');
 insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,owner_user_id,
     request_hash,target_kind,group_id,agent_id,environment_id,cwd)
     values(pg_temp.uid(50),pg_temp.uid(90),'new session','hello',true,'{}','UTC',
@@ -480,6 +494,12 @@ select pg_temp.rejects('CONTINUE cannot override session binding',
 select pg_temp.rejects('BRANCH requires a source session',
     $$update chat_space_schedule set session_id=null where id=pg_temp.uid(95)$$,
     '23514', 'ck_chat_space_schedule_target');
+select pg_temp.rejects('schedule trigger must be an object',
+    $$update chat_space_schedule set trigger='[]'::jsonb where id=pg_temp.uid(90)$$,
+    '23514', 'ck_chat_space_schedule_trigger_object');
+select pg_temp.rejects('schedule time zone must not be blank',
+    $$update chat_space_schedule set time_zone='   ' where id=pg_temp.uid(90)$$,
+    '23514', 'ck_chat_space_schedule_time_zone_nonblank');
 select pg_temp.rejects('schedule requires an agent',
     $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
       owner_user_id,request_hash,target_kind,environment_id,cwd)
@@ -625,6 +645,9 @@ select pg_temp.rejects('terminal local turn requires end entry',
       environment_id,plan,terminal_status)
       values(pg_temp.uid(85),pg_temp.uid(70),pg_temp.uid(81),pg_temp.uid(94),
         pg_temp.uid(40),'{}','SUCCEEDED')$$,
+    '23514', 'ck_local_turn_execution_terminal');
+select pg_temp.rejects('local turn terminal status rejects UNKNOWN',
+    $$update local_turn_execution set terminal_status='UNKNOWN' where id=pg_temp.uid(84)$$,
     '23514', 'ck_local_turn_execution_terminal');
 
 -- The mutable journal must retain its object shape.

@@ -488,7 +488,8 @@ block-beta
 | `root_thread_id` | `uuid` | `NOT NULL` | 不可变执行根 UUID（根 Thread 指向自身），供树锁与整树读取 |
 | `yolo_enabled_by_user_id` | `uuid` | 可空 | 启用执行根 YOLO 的用户 UUID；null 表示关闭，子 Thread 恒为 null，有效值取自执行根 |
 | `kind` | `varchar(24)` | `NOT NULL` | 不可变 Thread 用途：USER / SUBAGENT / COMPACTION / PLUGIN_TASK |
-| `constraints` | `jsonb` | `NOT NULL` | 不可变执行约束 JSON：maxOutputTokens（可空）、allowAutoCompaction；子 Thread 为请求约束与父约束合并后的有效值 |
+| `max_output_tokens` | `integer` | 可空 | 不可变输出 token 上限（可空，非空时大于 0）；子 Thread 为请求约束与父约束合并后的有效值 |
+| `allow_auto_compaction` | `boolean` | `NOT NULL` | 不可变自动压缩开关；子 Thread 为请求约束与父约束合并后的有效值 |
 | `execution_control` | `varchar(16)` | `NOT NULL` | 持久执行控制状态（RUNNABLE/STOPPED） |
 | `input_through_sequence` | `bigint` | `NOT NULL`，默认 `0` | 已被普通 INPUT 接纳或确定性拒绝的输入序号水位（>= 0，初值 0，< next_command_sequence） |
 | `next_command_sequence` | `bigint` | `NOT NULL` | 下一条 Command 的 sequence（从 1 递增） |

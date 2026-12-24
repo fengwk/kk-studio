@@ -1957,9 +1957,9 @@ class ChatSpacePostgresIntegrationTest {
     jdbc.sql(
             """
         insert into harness_thread(id, session_id, head_entry_id, request_hash, name,
-          root_thread_id, kind, constraints, execution_control, next_command_sequence, version, created_at, updated_at)
+          root_thread_id, kind, max_output_tokens, allow_auto_compaction, execution_control, next_command_sequence, version, created_at, updated_at)
         values (:private,:session,:head,repeat('1',64),'Private',:private,'PLUGIN_TASK',
-          '{"maxOutputTokens":null,"allowAutoCompaction":true}','RUNNABLE',1,0,current_timestamp,current_timestamp)
+          null, true,'RUNNABLE',1,0,current_timestamp,current_timestamp)
         """)
         .param("private", privateThread)
         .param("session", session)

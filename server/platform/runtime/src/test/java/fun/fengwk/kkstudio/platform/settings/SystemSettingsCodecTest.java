@@ -160,6 +160,12 @@ class SystemSettingsCodecTest {
     backendNetwork.remove("proxyUrl");
     backendNetwork.put("enabled", false);
     assertThrows(IllegalStateException.class, () -> codec.decode(root.toString()));
+    backendNetwork.remove("enabled");
+    backendNetwork.remove("allowedPrivateDestinations");
+    assertThrows(IllegalStateException.class, () -> codec.decode(root.toString()));
+    backendNetwork.put("noProxyHosts", "localhost,127.*,::1");
+    backendNetwork.put("allowedPrivateDestinations", "");
+    assertEquals(SystemSettingsTestFixture.DEFAULT, codec.decode(root.toString()));
     root.remove("backendNetwork");
     assertThrows(IllegalStateException.class, () -> codec.decode(root.toString()));
     root.putNull("backendNetwork");
