@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.platform.orchestration;
+package fun.fengwk.kkstudio.platform.catalog.model;
 
 import org.springframework.stereotype.Component;
 
@@ -6,8 +6,6 @@ import fun.fengwk.kkstudio.harness.model.limits.ImageRequestLimits;
 import fun.fengwk.kkstudio.harness.model.provider.RequestLimitsPresets;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
-import fun.fengwk.kkstudio.platform.catalog.model.Model;
-import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 
