@@ -739,6 +739,45 @@ class FileGrantsTest {
     }
   }
 
+  // 标记离开尚未写入注册表时，续期必须排在其后；否则元数据与注册表的在场状态会相反。
+  @Test
+  void renewalCannotInterleaveWithMarkingItsHolderAbsent() throws Exception {
+    var f = files();
+    when(f.grants.nowNanos()).thenReturn(0L);
+    String key = f.target.publicKey();
+    f.grants.issue(f.source, f.login, f.space, null, key, f.read);
+    CountDownLatch marking = new CountDownLatch(1);
+    CountDownLatch resume = new CountDownLatch(1);
+    doAnswer(
+            invocation -> {
+              marking.countDown();
+              assertTrue(resume.await(5, TimeUnit.SECONDS));
+              return null;
+            })
+        .when(f.registry)
+        .setHolderPresent(any(), eq(false));
+    when(f.grants.nowNanos()).thenReturn(Duration.ofSeconds(125).toNanos());
+    Thread expiring = Thread.ofPlatform().daemon().start(f.grants::expireDormantHolders);
+    assertTrue(marking.await(5, TimeUnit.SECONDS));
+
+    Thread renewing =
+        Thread.ofPlatform()
+            .daemon()
+            .start(() -> f.grants.issue(f.source, f.login, f.space, null, key, f.read));
+    try {
+      renewing.join(500);
+      assertTrue(renewing.isAlive(), "renewal overtook an unfinished absence update");
+      verify(f.registry, times(1)).upsert(any(), any(), any(), any());
+    } finally {
+      resume.countDown();
+    }
+    expiring.join(5_000);
+    renewing.join(5_000);
+    assertFalse(expiring.isAlive());
+    assertFalse(renewing.isAlive());
+    verify(f.registry, times(2)).upsert(any(), any(), any(), any());
+  }
+
   @Test
   void issuesStudioUploadWithoutRequiringABrowserLogin() {
     UUID user = UUID.randomUUID();

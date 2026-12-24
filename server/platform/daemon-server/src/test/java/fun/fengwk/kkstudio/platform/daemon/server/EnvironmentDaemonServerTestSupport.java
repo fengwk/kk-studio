@@ -752,6 +752,7 @@ final class EnvironmentDaemonServerTestSupport {
     final Map<EnvironmentId, UUID> activeLeaseTokens = new ConcurrentHashMap<>();
     Set<String> negotiatedCapabilities;
     List<DaemonCapabilityConfigurationStatus> persistedCapabilityStatuses = List.of();
+    volatile Runnable updateNegotiatedCapabilitiesHook;
     boolean acquired;
     boolean disconnected;
     boolean released;
@@ -834,6 +835,10 @@ final class EnvironmentDaemonServerTestSupport {
         EnvironmentId environmentId, UUID leaseToken, Set<String> enabledCapabilities) {
       if (databaseUnavailable) {
         throw new IllegalStateException("database unavailable");
+      }
+      Runnable hook = updateNegotiatedCapabilitiesHook;
+      if (hook != null) {
+        hook.run();
       }
       if (!holdsReadyLease || !leaseToken.equals(activeLeaseTokens.get(environmentId))) {
         return false;

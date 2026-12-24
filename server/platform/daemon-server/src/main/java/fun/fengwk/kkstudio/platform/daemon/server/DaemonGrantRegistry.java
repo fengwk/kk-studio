@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -31,6 +32,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -80,8 +82,10 @@ public final class DaemonGrantRegistry implements AutoCloseable {
   }
 
   private static final class InstanceState {
+    private final ReentrantLock lock = new ReentrantLock();
     private Sender sender;
     private long sequence;
+    private boolean retired;
     private final Map<GrantKey, Entry> entries = new HashMap<>();
     private final Map<GrantKey, Long> expiresAtNanos = new HashMap<>();
     // Count acknowledged streams and queued explicit upserts, never shared connections or renewals.
@@ -200,41 +204,38 @@ public final class DaemonGrantRegistry implements AutoCloseable {
     Objects.requireNonNull(environmentId, "environmentId");
     Objects.requireNonNull(daemonInstanceId, "daemonInstanceId");
     Objects.requireNonNull(sender, "sender");
-    InstanceKey key = new InstanceKey(environmentId, daemonInstanceId);
     List<Pending> failed = new ArrayList<>();
-    instances.compute(
-        key,
-        (ignored, existing) -> {
-          InstanceState state = existing == null ? new InstanceState(sender) : existing;
-          synchronized (state) {
-            state.sender = sender;
-            state.sequence = 0;
-            detachPending(state, failed);
-          }
-          return state;
-        });
+    InstanceState state = lockOrCreate(new InstanceKey(environmentId, daemonInstanceId), sender);
+    try {
+      state.sender = sender;
+      state.sequence = 0;
+      detachPending(state, failed);
+    } finally {
+      state.lock.unlock();
+    }
     failPending(failed, new IllegalStateException("control connection replaced"));
   }
 
   void unbind(EnvironmentId environmentId, String daemonInstanceId, Sender sender) {
     InstanceKey key = new InstanceKey(environmentId, daemonInstanceId);
     List<Pending> failed = new ArrayList<>();
-    instances.computeIfPresent(
-        key,
-        (ignored, state) -> {
-          synchronized (state) {
-            if (state.sender == sender) {
-              state.sender = null;
-              detachPending(state, failed);
-            }
-            pruneExpired(state);
-            if (isIdleUnbound(state)) {
-              state.presentOwners.clear();
-              return null;
-            }
-            return state;
-          }
-        });
+    InstanceState state = lockExisting(key);
+    if (state != null) {
+      try {
+        if (state.sender == sender) {
+          state.sender = null;
+          detachPending(state, failed);
+        }
+        pruneExpired(state);
+        if (isIdleUnbound(state)) {
+          state.presentOwners.clear();
+          state.retired = true;
+          instances.remove(key, state);
+        }
+      } finally {
+        state.lock.unlock();
+      }
+    }
     failPending(failed, new IllegalStateException("control connection closed"));
   }
 
@@ -245,8 +246,8 @@ public final class DaemonGrantRegistry implements AutoCloseable {
     Objects.requireNonNull(daemonInstanceId, "daemonInstanceId");
     Objects.requireNonNull(owner, "owner");
     Objects.requireNonNull(grant, "grant");
-    InstanceState state = requireInstance(environmentId, daemonInstanceId);
-    synchronized (state) {
+    InstanceState state = lockRequired(environmentId, daemonInstanceId);
+    try {
       if (state.sender == null) {
         throw new IllegalStateException("Daemon control connection is not available");
       }
@@ -283,6 +284,8 @@ public final class DaemonGrantRegistry implements AutoCloseable {
         }
       }
       return send(state, environmentId, update.build(), added, List.of(), true);
+    } finally {
+      state.lock.unlock();
     }
   }
 
@@ -295,15 +298,16 @@ public final class DaemonGrantRegistry implements AutoCloseable {
   public CompletionStage<Void> endExecutionOwner(
       EnvironmentId environmentId, String daemonInstanceId, Owner owner) {
     Objects.requireNonNull(owner, "owner");
-    InstanceState state = instances.get(new InstanceKey(environmentId, daemonInstanceId));
+    InstanceState state = lockExisting(new InstanceKey(environmentId, daemonInstanceId));
     if (state == null) {
       return CompletableFuture.completedFuture(null);
     }
-    synchronized (state) {
+    try {
       state.endedOwners.put(owner, System.nanoTime() + grantLease.toNanos());
       state.presentOwners.remove(owner);
       if (state.sender == null) {
-        List<Entry> removed = selectEntriesToRemove(state, entry -> entry.owner().equals(owner));
+        List<Entry> removed =
+            selectEntriesToRemove(state, entry -> entry.owner().equals(owner), false);
         removed.forEach(state::remove);
         if (!removed.isEmpty()) {
           notifyRevocationListeners(removed);
@@ -312,7 +316,11 @@ public final class DaemonGrantRegistry implements AutoCloseable {
         }
         return CompletableFuture.completedFuture(null);
       }
-      return revoke(environmentId, daemonInstanceId, entry -> entry.owner().equals(owner));
+      pruneExpired(state);
+      return revokeLocked(
+          environmentId, daemonInstanceId, state, entry -> entry.owner().equals(owner), false);
+    } finally {
+      state.lock.unlock();
     }
   }
 
@@ -320,10 +328,12 @@ public final class DaemonGrantRegistry implements AutoCloseable {
   public CompletionStage<Void> revoke(
       EnvironmentId environmentId, String daemonInstanceId, Predicate<Entry> predicate) {
     Objects.requireNonNull(predicate, "predicate");
-    InstanceState state = requireInstance(environmentId, daemonInstanceId);
-    synchronized (state) {
+    InstanceState state = lockRequired(environmentId, daemonInstanceId);
+    try {
       pruneExpired(state);
-      return revokeLocked(environmentId, daemonInstanceId, state, predicate);
+      return revokeLocked(environmentId, daemonInstanceId, state, predicate, true);
+    } finally {
+      state.lock.unlock();
     }
   }
 
@@ -333,19 +343,26 @@ public final class DaemonGrantRegistry implements AutoCloseable {
     disabledUsers.add(userId);
     instances.forEach(
         (key, state) -> {
-          synchronized (state) {
+          state.lock.lock();
+          try {
+            if (state.retired) {
+              return;
+            }
             pruneExpired(state);
             revokeLocked(
                     key.environmentId(),
                     key.daemonInstanceId(),
                     state,
-                    entry -> userId.equals(entry.owner().userId()))
+                    entry -> userId.equals(entry.owner().userId()),
+                    false)
                 .whenComplete(
                     (ignored, failure) -> {
                       if (failure != null) {
                         forgetUserEntries(state, userId);
                       }
                     });
+          } finally {
+            state.lock.unlock();
           }
         });
   }
@@ -356,13 +373,16 @@ public final class DaemonGrantRegistry implements AutoCloseable {
   }
 
   private void forgetUserEntries(InstanceState state, UUID userId) {
-    synchronized (state) {
+    state.lock.lock();
+    try {
       List<Entry> removed =
-          selectEntriesToRemove(state, entry -> userId.equals(entry.owner().userId()));
+          selectEntriesToRemove(state, entry -> userId.equals(entry.owner().userId()), false);
       removed.forEach(state::remove);
       if (!removed.isEmpty()) {
         notifyRevocationListeners(removed);
       }
+    } finally {
+      state.lock.unlock();
     }
   }
 
@@ -370,8 +390,9 @@ public final class DaemonGrantRegistry implements AutoCloseable {
       EnvironmentId environmentId,
       String daemonInstanceId,
       InstanceState state,
-      Predicate<Entry> predicate) {
-    List<Entry> removed = selectEntriesToRemove(state, predicate);
+      Predicate<Entry> predicate,
+      boolean includePending) {
+    List<Entry> removed = selectEntriesToRemove(state, predicate, includePending);
     if (removed.isEmpty()) {
       return CompletableFuture.completedFuture(null);
     }
@@ -383,9 +404,15 @@ public final class DaemonGrantRegistry implements AutoCloseable {
     return sendAggregate(state, environmentId, removed, false);
   }
 
-  private List<Entry> selectEntriesToRemove(InstanceState state, Predicate<Entry> predicate) {
+  // includePending 同时选中已发送、尚未确认的新增授权，撤销帧排在新增帧之后。
+  private List<Entry> selectEntriesToRemove(
+      InstanceState state, Predicate<Entry> predicate, boolean includePending) {
+    Set<GrantKey> keys = new LinkedHashSet<>(state.entries.keySet());
+    if (includePending) {
+      keys.addAll(state.changes.keySet());
+    }
     List<Entry> removed = new ArrayList<>();
-    for (GrantKey key : state.entries.keySet()) {
+    for (GrantKey key : keys) {
       Entry current = currentEntry(state, key);
       if (current != null && predicate.test(current)) {
         removed.add(current);
@@ -455,13 +482,15 @@ public final class DaemonGrantRegistry implements AutoCloseable {
 
   public Optional<Entry> find(
       EnvironmentId environmentId, String daemonInstanceId, Predicate<Entry> predicate) {
-    InstanceState state = instances.get(new InstanceKey(environmentId, daemonInstanceId));
+    InstanceState state = lockExisting(new InstanceKey(environmentId, daemonInstanceId));
     if (state == null) {
       return Optional.empty();
     }
-    synchronized (state) {
+    try {
       pruneExpired(state);
       return state.entries.values().stream().filter(predicate).findFirst();
+    } finally {
+      state.lock.unlock();
     }
   }
 
@@ -476,7 +505,11 @@ public final class DaemonGrantRegistry implements AutoCloseable {
       return;
     }
     for (InstanceState state : instances.values()) {
-      synchronized (state) {
+      state.lock.lock();
+      try {
+        if (state.retired) {
+          continue;
+        }
         var holders = state.streamCounts.keySet();
         var candidates = decisions.size() < holders.size() ? decisions.keySet() : holders;
         for (Owner owner : candidates) {
@@ -493,21 +526,25 @@ public final class DaemonGrantRegistry implements AutoCloseable {
             state.presentOwners.remove(owner);
           }
         }
+      } finally {
+        state.lock.unlock();
       }
     }
   }
 
   void resend(EnvironmentId environmentId, String daemonInstanceId, Sender sender) {
-    InstanceState state = instances.get(new InstanceKey(environmentId, daemonInstanceId));
+    InstanceState state = lockExisting(new InstanceKey(environmentId, daemonInstanceId));
     if (state == null) {
       return;
     }
-    synchronized (state) {
+    try {
       if (state.sender != sender) {
         return;
       }
       pruneExpired(state);
       renew(state, environmentId);
+    } finally {
+      state.lock.unlock();
     }
   }
 
@@ -515,9 +552,15 @@ public final class DaemonGrantRegistry implements AutoCloseable {
     List<Entry> snapshot = new ArrayList<>();
     instances.forEach(
         (key, state) -> {
-          synchronized (state) {
+          state.lock.lock();
+          try {
+            if (state.retired) {
+              return;
+            }
             pruneExpired(state);
             snapshot.addAll(state.entries.values());
+          } finally {
+            state.lock.unlock();
           }
         });
     return List.copyOf(snapshot);
@@ -528,7 +571,11 @@ public final class DaemonGrantRegistry implements AutoCloseable {
     List<Entry> entries = new ArrayList<>();
     Set<UUID> userIds = new HashSet<>(disabledUsers);
     for (InstanceState state : instances.values()) {
-      synchronized (state) {
+      state.lock.lock();
+      try {
+        if (state.retired) {
+          continue;
+        }
         pruneExpired(state);
         for (Entry entry : state.entries.values()) {
           entries.add(entry);
@@ -539,33 +586,37 @@ public final class DaemonGrantRegistry implements AutoCloseable {
             userIds.add(entry.owner().userId());
           }
         }
+      } finally {
+        state.lock.unlock();
       }
     }
     return new ReconcileSnapshot(entries, userIds);
   }
 
   public List<Entry> entries(EnvironmentId environmentId, String daemonInstanceId) {
-    InstanceState state = instances.get(new InstanceKey(environmentId, daemonInstanceId));
+    InstanceState state = lockExisting(new InstanceKey(environmentId, daemonInstanceId));
     if (state == null) {
       return List.of();
     }
-    synchronized (state) {
+    try {
       pruneExpired(state);
       return List.copyOf(state.entries.values());
+    } finally {
+      state.lock.unlock();
     }
   }
 
   /** Called by the bound control session for each GRANT_ACK. */
   void acknowledge(
       EnvironmentId environmentId, String daemonInstanceId, Sender sender, long sequence) {
-    InstanceState state = instances.get(new InstanceKey(environmentId, daemonInstanceId));
+    InstanceState state = lockExisting(new InstanceKey(environmentId, daemonInstanceId));
     if (state == null) {
       throw new IllegalStateException("grant acknowledgement has no registered daemon");
     }
     Pending pending;
     boolean notifyRevocation;
     List<Entry> invalidatedAdditions;
-    synchronized (state) {
+    try {
       if (state.sender == null || state.sender != sender) {
         throw new IllegalStateException("grant acknowledgement from inactive control connection");
       }
@@ -594,8 +645,18 @@ public final class DaemonGrantRegistry implements AutoCloseable {
             state.expiresAtNanos.put(key, expiresAt);
           }
         } else if (!pending.timedOut) {
-          if (state.endedOwners.containsKey(entry.owner())
-              || disabledUsers.contains(entry.owner().userId())) {
+          boolean invalidated =
+              state.endedOwners.containsKey(entry.owner())
+                  || disabledUsers.contains(entry.owner().userId());
+          Pending laterChange = state.changes.get(key);
+          if (laterChange != null && !laterChange.upsert) {
+            // A queued revocation supersedes this addition; never retain or renew it.
+            state.remove(entry);
+            state.release(entry);
+            if (invalidated) {
+              invalidatedAdditions.add(entry);
+            }
+          } else if (invalidated) {
             state.release(entry);
             invalidatedAdditions.add(entry);
           } else {
@@ -609,6 +670,8 @@ public final class DaemonGrantRegistry implements AutoCloseable {
       }
       notifyRevocation = !pending.revocationNotified && !pending.removed.isEmpty();
       pending.revocationNotified = true;
+    } finally {
+      state.lock.unlock();
     }
     TIMER.execute(
         () -> {
@@ -862,7 +925,8 @@ public final class DaemonGrantRegistry implements AutoCloseable {
 
   private void timeout(
       InstanceState state, EnvironmentId environmentId, long sequence, Pending pending) {
-    synchronized (state) {
+    state.lock.lock();
+    try {
       if (state.pending.get(sequence) != pending || pending.timedOut) {
         return;
       }
@@ -878,6 +942,8 @@ public final class DaemonGrantRegistry implements AutoCloseable {
         pending.added.forEach(state::release);
         compensate(state, environmentId, pending, pending.added);
       }
+    } finally {
+      state.lock.unlock();
     }
     pending.result.completeExceptionally(
         new TimeoutException(
@@ -911,12 +977,18 @@ public final class DaemonGrantRegistry implements AutoCloseable {
     for (Map.Entry<InstanceKey, InstanceState> item : instances.entrySet()) {
       InstanceState state = item.getValue();
       boolean unbound;
-      synchronized (state) {
+      state.lock.lock();
+      try {
+        if (state.retired) {
+          continue;
+        }
         pruneExpired(state);
         unbound = state.sender == null;
         if (!unbound && !state.entries.isEmpty()) {
           renew(state, item.getKey().environmentId());
         }
+      } finally {
+        state.lock.unlock();
       }
       if (unbound) {
         reclaimIdleUnbound(item.getKey(), state);
@@ -925,21 +997,23 @@ public final class DaemonGrantRegistry implements AutoCloseable {
   }
 
   private void reclaimIdleUnbound(InstanceKey key, InstanceState expected) {
-    instances.computeIfPresent(
-        key,
-        (ignored, state) -> {
-          if (state != expected) {
-            return state;
-          }
-          synchronized (state) {
-            pruneExpired(state);
-            if (isIdleUnbound(state)) {
-              state.presentOwners.clear();
-              return null;
-            }
-            return state;
-          }
-        });
+    if (instances.get(key) != expected) {
+      return;
+    }
+    expected.lock.lock();
+    try {
+      if (expected.retired) {
+        return;
+      }
+      pruneExpired(expected);
+      if (isIdleUnbound(expected)) {
+        expected.presentOwners.clear();
+        expected.retired = true;
+        instances.remove(key, expected);
+      }
+    } finally {
+      expected.lock.unlock();
+    }
   }
 
   private static boolean isIdleUnbound(InstanceState state) {
@@ -983,7 +1057,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
         .entrySet()
         .removeIf(
             expiry -> {
-              if (expiry.getValue() > now) {
+              if (!deadlinePassed(now, expiry.getValue())) {
                 return false;
               }
               state.release(state.entries.remove(expiry.getKey()));
@@ -994,7 +1068,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
         .entrySet()
         .removeIf(
             ended ->
-                ended.getValue() <= now
+                deadlinePassed(now, ended.getValue())
                     && state.entries.values().stream()
                         .noneMatch(entry -> entry.owner().equals(ended.getKey()))
                     && state.pending.values().stream()
@@ -1002,8 +1076,40 @@ public final class DaemonGrantRegistry implements AutoCloseable {
                         .noneMatch(entry -> entry.owner().equals(ended.getKey())));
   }
 
-  private InstanceState requireInstance(EnvironmentId environmentId, String daemonInstanceId) {
-    InstanceState state = instances.get(new InstanceKey(environmentId, daemonInstanceId));
+  static boolean deadlinePassed(long now, long deadline) {
+    return now - deadline >= 0;
+  }
+
+  /** 返回时已持有锁，调用方负责释放。 */
+  private InstanceState lockExisting(InstanceKey key) {
+    for (; ; ) {
+      InstanceState state = instances.get(key);
+      if (state == null) {
+        return null;
+      }
+      state.lock.lock();
+      if (!state.retired) {
+        return state;
+      }
+      state.lock.unlock();
+    }
+  }
+
+  /** 返回时已持有锁，调用方负责释放。 */
+  private InstanceState lockOrCreate(InstanceKey key, Sender sender) {
+    for (; ; ) {
+      InstanceState state = instances.computeIfAbsent(key, ignored -> new InstanceState(sender));
+      state.lock.lock();
+      if (!state.retired) {
+        return state;
+      }
+      state.lock.unlock();
+    }
+  }
+
+  /** 返回时已持有锁，调用方负责释放。 */
+  private InstanceState lockRequired(EnvironmentId environmentId, String daemonInstanceId) {
+    InstanceState state = lockExisting(new InstanceKey(environmentId, daemonInstanceId));
     if (state == null) {
       throw new IllegalStateException("Daemon control connection is not available");
     }
@@ -1051,8 +1157,14 @@ public final class DaemonGrantRegistry implements AutoCloseable {
         .values()
         .forEach(
             state -> {
-              synchronized (state) {
+              state.lock.lock();
+              try {
+                if (state.retired) {
+                  return;
+                }
                 detachPending(state, failed);
+              } finally {
+                state.lock.unlock();
               }
             });
     failPending(failed, new IllegalStateException("grant registry closed"));

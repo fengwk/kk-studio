@@ -71,7 +71,8 @@ final class DaemonTransferCoordinator {
             request.hasName() ? request.getName() : null,
             request.getSize(),
             request.getSha256());
-    synchronized (active) {
+    active.transfersLock.lock();
+    try {
       TransferBinding existing = active.transfers.get(transferId);
       if (existing != null) {
         if (!existing.request.equals(serviceRequest)) {
@@ -89,6 +90,8 @@ final class DaemonTransferCoordinator {
                 + " concurrent resource transfers");
       }
       active.transfers.put(transferId, new TransferBinding(serviceRequest));
+    } finally {
+      active.transfersLock.unlock();
     }
     return new PreparedTransfer(session, active, transferId, serviceRequest, null, null);
   }
@@ -97,13 +100,15 @@ final class DaemonTransferCoordinator {
       DaemonConnectionSession session, ActiveInvocation active, ResourceUploadCommit commit) {
     UUID transferId = UUID.fromString(commit.getTransferId());
     UUID commitUploadId = UUID.fromString(commit.getUploadId());
-    synchronized (active) {
+    active.transfersLock.lock();
+    try {
       TransferBinding existing = active.transfers.get(transferId);
       if (existing == null) {
         throw new ControlProtocolException(
             "resource upload commit references an unrequested transfer: " + transferId);
       }
-      synchronized (existing) {
+      existing.lock.lock();
+      try {
         if (existing.released) {
           throw new ControlProtocolException(
               "resource upload commit references a released transfer: " + transferId);
@@ -113,7 +118,11 @@ final class DaemonTransferCoordinator {
           throw new ControlProtocolException(
               "resource upload commit uploadId does not match the issued ticket: " + transferId);
         }
+      } finally {
+        existing.lock.unlock();
       }
+    } finally {
+      active.transfersLock.unlock();
     }
     return new PreparedTransfer(session, active, transferId, null, commitUploadId, null);
   }
@@ -132,16 +141,20 @@ final class DaemonTransferCoordinator {
     }
     UUID transferId = prepared.transferId();
     TransferBinding binding;
-    synchronized (active) {
+    active.transfersLock.lock();
+    try {
       binding = active.transfers.get(transferId);
-      if (binding == null) {
-        return;
-      }
+    } finally {
+      active.transfersLock.unlock();
+    }
+    if (binding == null) {
+      return;
     }
     boolean commit = prepared.commitUploadId() != null;
     DaemonResourceTicketService.Ticket ticket;
     UUID producedUploadId = null;
-    synchronized (binding) {
+    binding.lock.lock();
+    try {
       if (binding.released) {
         return;
       }
@@ -185,6 +198,8 @@ final class DaemonTransferCoordinator {
           binding.reserveTicket = ticket;
         }
       }
+    } finally {
+      binding.lock.unlock();
     }
     if (producedUploadId != null && !tracker.isActive(active)) {
       releaseBinding(active, binding, ticketService);
@@ -261,15 +276,21 @@ final class DaemonTransferCoordinator {
       return referenced;
     }
     List<TransferBinding> bindings;
-    synchronized (active) {
+    active.transfersLock.lock();
+    try {
       bindings = List.copyOf(active.transfers.values());
+    } finally {
+      active.transfersLock.unlock();
     }
     Map<UUID, TransferBinding> byUploadId = new HashMap<>();
     for (TransferBinding binding : bindings) {
-      synchronized (binding) {
+      binding.lock.lock();
+      try {
         if (binding.currentUploadId != null && !binding.released) {
           byUploadId.put(binding.currentUploadId, binding);
         }
+      } finally {
+        binding.lock.unlock();
       }
     }
     for (ResultContent content : result.contents()) {
@@ -291,13 +312,16 @@ final class DaemonTransferCoordinator {
   void releaseUnreferencedTransfers(
       ActiveInvocation active, Set<UUID> referenced, DaemonResourceTicketService ticketService) {
     List<TransferBinding> abandoned = new ArrayList<>();
-    synchronized (active) {
+    active.transfersLock.lock();
+    try {
       for (TransferBinding binding : active.transfers.values()) {
         if (binding.currentUploadId == null || !referenced.contains(binding.currentUploadId)) {
           abandoned.add(binding);
         }
       }
       abandoned.forEach(binding -> active.transfers.values().remove(binding));
+    } finally {
+      active.transfersLock.unlock();
     }
     for (TransferBinding binding : abandoned) {
       releaseBinding(active, binding, ticketService);
@@ -306,12 +330,15 @@ final class DaemonTransferCoordinator {
 
   void releaseAllTransfers(ActiveInvocation active, DaemonResourceTicketService ticketService) {
     List<TransferBinding> bindings;
-    synchronized (active) {
+    active.transfersLock.lock();
+    try {
       if (active.transfers.isEmpty()) {
         return;
       }
       bindings = List.copyOf(active.transfers.values());
       active.transfers.clear();
+    } finally {
+      active.transfersLock.unlock();
     }
     for (TransferBinding binding : bindings) {
       releaseBinding(active, binding, ticketService);
@@ -321,12 +348,15 @@ final class DaemonTransferCoordinator {
   private void releaseBinding(
       ActiveInvocation active, TransferBinding binding, DaemonResourceTicketService ticketService) {
     UUID uploadId;
-    synchronized (binding) {
+    binding.lock.lock();
+    try {
       if (binding.released) {
         return;
       }
       binding.released = true;
       uploadId = binding.currentUploadId;
+    } finally {
+      binding.lock.unlock();
     }
     if (uploadId == null) {
       return;
