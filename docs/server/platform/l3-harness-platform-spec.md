@@ -94,7 +94,7 @@
 
 ## 测试入口
 
-定向单测与 PostgreSQL 集成测试位于 [`server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform`](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform) 下的 `harness` 与 `orchestration` 子包。
+定向单测与 PostgreSQL 集成测试位于 [`server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform`](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform) 下的相关平台子包（`harness`、`orchestration`、`temp`、`catalog` 等）。
 
 ## SYSTEM 段落读取
 
