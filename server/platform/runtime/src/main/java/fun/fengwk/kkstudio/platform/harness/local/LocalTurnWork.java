@@ -1,0 +1,323 @@
+package fun.fengwk.kkstudio.platform.harness.local;
+
+import tools.jackson.databind.node.ObjectNode;
+
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
+import fun.fengwk.kkstudio.harness.local.LocalHistoryHandoff;
+import fun.fengwk.kkstudio.harness.local.LocalHistoryWriter;
+import fun.fengwk.kkstudio.harness.local.LocalRuntimeEvidence;
+import fun.fengwk.kkstudio.harness.local.LocalStepCheckpoint;
+import fun.fengwk.kkstudio.harness.local.LocalStepFrame;
+import fun.fengwk.kkstudio.harness.local.LocalStepProjector;
+import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Route;
+import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Snapshot;
+import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.State;
+import fun.fengwk.kkstudio.harness.local.LocalTurnPlan;
+import fun.fengwk.kkstudio.harness.local.LocalTurnStore;
+import fun.fengwk.kkstudio.harness.local.LocalTurnStore.Turn;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
+import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
+
+/** One Local turn's mutable view inside a fenced journal transaction. */
+final class LocalTurnWork {
+  final HarnessStore.Transaction tx;
+  final LocalTurnStore local;
+  Turn turn;
+  ThreadState thread;
+  final ExecutionExitFact fact;
+  final ObjectNode data;
+  final List<ThreadCommand> queued;
+  private final Supplier<DriverRegistry> drivers;
+
+  record StartPreparation(
+      Execution execution,
+      LocalTurnPlan plan,
+      UUID cut,
+      String summary,
+      List<LocalTurnPlan.Input> history) {}
+
+  LocalTurnWork(
+      HarnessStore.Transaction tx,
+      LocalTurnStore local,
+      Turn turn,
+      ThreadState thread,
+      List<ThreadCommand> queued,
+      Supplier<DriverRegistry> drivers) {
+    this.tx = tx;
+    this.local = local;
+    this.turn = turn;
+    this.thread = thread;
+    this.queued = queued;
+    this.drivers = drivers;
+    this.fact = tx.exits().find(turn.id()).orElse(null);
+    this.data = (ObjectNode) HarnessJson.STRICT_DECIMAL.readTree(turn.journal());
+  }
+
+  StartPreparation startPreparation(LocalTurnPlan plan) {
+    if (plan.compact()) {
+      return new StartPreparation(execution(), plan, null, "", List.of());
+    }
+    var cut =
+        LocalAgentDriver.runInputHead(
+            tx.entries().loadPath(turn.startEntryId()), turn.startEntryId());
+    if (tx.entries().find(cut).orElseThrow().payload() instanceof RootPayload) {
+      return new StartPreparation(execution(), plan, null, "", List.of());
+    }
+    var path = tx.entries().loadPath(cut);
+    var history =
+        path.entries().stream()
+            .map(Entry::payload)
+            .filter(MessagePayload.class::isInstance)
+            .map(MessagePayload.class::cast)
+            .filter(message -> message.message().role() == AgentMessageRole.USER)
+            .flatMap(message -> message.message().contents().stream())
+            .map(LocalTurnPlan::input)
+            .filter(Objects::nonNull)
+            .filter(input -> input.type() != LocalTurnPlan.InputType.TEXT)
+            .distinct()
+            .toList();
+    return new StartPreparation(
+        execution(), plan, cut, LocalHistoryHandoff.summarize(path), history);
+  }
+
+  Execution execution() {
+    var identity = identity();
+    var placement = identity.placement();
+    return new Execution(
+        identity.turnId(),
+        identity.actorId(),
+        turn.sessionId(),
+        thread.rootThreadId(),
+        identity.spaceId(),
+        placement.environmentId(),
+        placement.cwd());
+  }
+
+  LocalTurnPlan decodePlan() {
+    try {
+      return LocalAgentDriver.decodePlan(turn.plan());
+    } catch (IllegalStateException oldOrMalformedPlan) {
+      if (turn.endEntryId() == null && !stopped()) {
+        data.put("incompatiblePlan", true);
+        rejectAndWake("LOCAL_PLAN_INCOMPATIBLE");
+      }
+      return null;
+    }
+  }
+
+  TurnStartPayload start() {
+    return (TurnStartPayload) tx.entries().find(turn.startEntryId()).orElseThrow().payload();
+  }
+
+  TurnIdentity identity() {
+    return start().identity();
+  }
+
+  ThreadCommand steerCommand() {
+    if (queued.isEmpty() || stopped() || turn.endEntryId() != null) {
+      return null;
+    }
+    for (var command : queued) {
+      if (data.path("steerReceipts").has("steer:" + command.sequence())) {
+        continue;
+      }
+      return command.payload() instanceof UserMessageCommandPayload message
+              && identity().turnId().equals(message.appendToTurnId())
+          ? command
+          : null;
+    }
+    return null;
+  }
+
+  boolean pendingSteer(ThreadCommand command) {
+    return data.path("pendingSteer").asString().equals("steer:" + command.sequence());
+  }
+
+  boolean canSteer(Route route, Snapshot snapshot) {
+    var binding = local.binding(thread.id()).orElse(null);
+    return binding != null
+        && snapshot.state() == State.RUNNING
+        && route.instance().equals(turn.daemonInstanceId())
+        && LocalRuntimeEvidence.from(binding).steer(data.path("sessionCapabilities"));
+  }
+
+  boolean stopped() {
+    return thread.executionControl().isStopped()
+        || data.path("stop").asBoolean()
+        || fact != null && (fact.abandonedAt() != null || fact.accessRevokedAt() != null);
+  }
+
+  /** 本轮已结束或停止，且执行已确认退出（或从未启动过进程）。 */
+  boolean terminal() {
+    return (turn.endEntryId() != null || stopped()) && (fact == null || fact.state().confirmed());
+  }
+
+  LocalAnswerJournal answers() {
+    return new LocalAnswerJournal(data);
+  }
+
+  void save() {
+    local.journal(turn.id(), data.toString());
+  }
+
+  /** 拒绝回合并在同一事务唤醒线程：未登记执行的回合不会再有退出确认来推进排队输入与父级结算。 */
+  void rejectAndWake(String code) {
+    failRejected(code);
+    save();
+    tx.work().request(new WorkTarget(WorkTargetType.THREAD, thread.id()));
+  }
+
+  void failRejected(String code) {
+    String safeCode = code == null || code.isBlank() ? "LOCAL_TURN_REJECTED" : code;
+    String runtime =
+        local.binding(thread.id()).map(LocalTurnStore.Binding::runtime).orElse("unknown");
+    terminateWithoutPlan(safeCode, "The Local turn was rejected: " + safeCode, runtime);
+  }
+
+  LocalStepCheckpoint checkpoint() {
+    return data.has("checkpoint")
+        ? LocalStepCheckpoint.fromJson(data.path("checkpoint").asString())
+        : LocalStepCheckpoint.initial();
+  }
+
+  LocalStepProjector projector() {
+    return new LocalStepProjector(turn.id(), decodePlan().runtime());
+  }
+
+  void writeProjection(LocalStepProjector.Projection projection) {
+    writeProjection(projection, null);
+  }
+
+  void writeProjection(LocalStepProjector.Projection projection, String runtime) {
+    if (!projection.actions().isEmpty()) {
+      var result =
+          new LocalHistoryWriter()
+              .write(
+                  tx,
+                  turn,
+                  thread,
+                  projection.actions(),
+                  request ->
+                      queued.stream()
+                          .filter(command -> request.equals("steer:" + command.sequence()))
+                          .findFirst()
+                          .orElseThrow(),
+                  null,
+                  TurnEndReason.USER_STOP,
+                  runtime);
+      thread = result.thread();
+      turn = local.find(turn.id()).orElseThrow();
+    }
+    var liveIds =
+        projection.checkpoint().liveJobs().stream()
+            .map(job -> job.jobId())
+            .collect(Collectors.toSet());
+    if (data.has("jobStops")) {
+      var stops = (ObjectNode) data.path("jobStops");
+      for (String job : new ArrayList<>(stops.propertyNames())) {
+        if (!liveIds.contains(job)) {
+          stops.remove(job);
+        }
+      }
+    }
+    data.put("checkpoint", projection.checkpoint().toJson());
+    data.put("waiting", projection.checkpoint().waiting());
+    if (projection.checkpoint().ended()) {
+      data.remove("jobStops");
+      data.remove("jobStopAttempts");
+      answers().closeQuestion();
+    }
+  }
+
+  void terminate(String code, String message) {
+    terminateWithProjector(code, message, projector());
+  }
+
+  void terminateWithoutPlan(String code, String message, String runtime) {
+    terminateWithProjector(code, message, new LocalStepProjector(turn.id(), runtime), runtime);
+  }
+
+  private void terminateWithProjector(String code, String message, LocalStepProjector projector) {
+    terminateWithProjector(code, message, projector, null);
+  }
+
+  private void terminateWithProjector(
+      String code, String message, LocalStepProjector projector, String runtime) {
+    if (turn.endEntryId() != null || stopped()) {
+      return;
+    }
+    writeProjection(
+        projector.terminate(
+            projector.includePendingInputs(
+                checkpoint(), LocalStepProjector.pendingInputs(data, queued)),
+            new LocalStepFrame.Outcome("failed", code, message)),
+        runtime);
+    answers().closeQuestion();
+  }
+
+  void exit(ExecutionExitState evidence) {
+    var confirmation = ExecutionExitLedger.confirm(tx, fact, evidence, tx.now()).orElseThrow();
+    if (!confirmation.changed()) {
+      return;
+    }
+    var ended = local.find(turn.id()).orElseThrow();
+    if (!stopped()
+        && ended.endEntryId() != null
+        && ended.nativeSessionId() != null
+        && !ended.nativeSessionId().isBlank()
+        && "SUCCEEDED".equals(ended.terminalStatus())
+        && fact.abandonedAt() == null
+        && evidence == ExecutionExitState.REMOTE_ACKNOWLEDGED) {
+      var start = start();
+      local
+          .binding(thread.id())
+          .ifPresent(
+              binding -> {
+                if (start.reason() == TurnStartReason.COMPACTION) {
+                  // Compact never sends a reminder; retain the previous injection hash.
+                  if (binding.head() != null
+                      && binding
+                          .head()
+                          .equals(
+                              LocalAgentDriver.runInputHead(
+                                  tx.entries().loadPath(turn.startEntryId()), turn.startEntryId()))
+                      && ended.nativeSessionId().equals(binding.nativeSessionId())) {
+                    local.bind(binding.advanceHead(ended.lastStepEntryId()));
+                  }
+                } else {
+                  local.bind(
+                      binding.establishSession(ended.lastStepEntryId(), ended.nativeSessionId()));
+                }
+              });
+    }
+    ExecutionExitLedger.advanceAfterConfirmation(tx, thread.id(), confirmation, drivers.get());
+    if (!stopped()) {
+      tx.work().request(new WorkTarget(WorkTargetType.THREAD, thread.id()));
+    }
+  }
+}
