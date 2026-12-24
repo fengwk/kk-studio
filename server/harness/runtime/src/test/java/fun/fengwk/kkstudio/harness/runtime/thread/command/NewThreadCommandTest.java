@@ -6,8 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AttachmentMessageContent;
@@ -21,23 +24,40 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * NewThreadCommand 的 requestHash 语义：两参构造对 raw payload 计算；三参构造只校验 hash 格式（不重算）；{@code withPayload} 在
- * payload 被物化后保留原始 idempotencyKey / requestHash。
+ * NewThreadCommand 的 requestHash 语义：构造只校验 hash 格式（不重算）；{@code withPayload} 在 payload 被物化后保留原始
+ * idempotencyKey / requestHash；canonical request hash 逐字节固定。
  */
 class NewThreadCommandTest {
 
+  private static final UUID UPLOAD_ID = UUID.fromString("00112233-4455-6677-8899-aabbccddeeff");
+  private static final UUID BLOB_ID = UUID.fromString("00112233-4455-6677-8899-aabbccddee00");
+
+  /** 原始请求的 canonical 摘要逐字节固定：同一 raw 请求在任何实现下都必须命中同一幂等键。 */
   @Test
-  void twoArgConstructorComputesRawRequestHashFromPayload() {
-    UserMessageCommandPayload raw = userPayloadWithAttachment();
-    NewThreadCommand command = new NewThreadCommand(raw, TestIds.id(1));
-    assertEquals(ThreadCommandPayloadJsonCodec.requestHash(raw), command.requestHash());
+  void rawRequestHashValuesAreFixedBytes() {
+    assertEquals(
+        "7a19540b745ed8c80fa31ceaa5528a16dc0fd4d96f7f8ec616a2e8a698791b34",
+        ThreadCommandPayloadJsonCodec.requestHash(
+            userPayloadWithAttachmentTier(UPLOAD_ID, ImageInputTier.P720)));
+    assertEquals(
+        "ad3cc9596476e25b334bc51f17519afc1fc4b93b565cfd830d5dfebf8ccb98bb",
+        ThreadCommandPayloadJsonCodec.requestHash(userPayloadWithResource(BLOB_ID, "photo.png")));
+    assertEquals(
+        "db7757bb8c2563ed5fb21aaae55c4b139a51ea63fe2cb691ec49ff0d6d9ee601",
+        ThreadCommandPayloadJsonCodec.requestHash(
+            new CustomMessageCommandPayload(AgentMessage.user("compact now"))));
+    assertEquals(
+        "17d42f769d6fb77ffefe2d692db6dad2aa4463182007b34b2ffb6d86e922c703",
+        ThreadCommandPayloadJsonCodec.requestHash(
+            new SetExecutionCommandPayload(new ExecutionSelection("builtin", "{}"))));
   }
 
   /** preflight 把 ATTACHMENT 物化为 RESOURCE：幂等键保留，durable payload 自身 hash 与 raw 不同。 */
   @Test
   void withPayloadPreservesRawRequestHashWhilePayloadChanges() {
     UserMessageCommandPayload rawPayload = userPayloadWithAttachment();
-    NewThreadCommand raw = new NewThreadCommand(rawPayload, TestIds.id(1));
+    String rawHash = ThreadCommandPayloadJsonCodec.requestHash(rawPayload);
+    NewThreadCommand raw = new NewThreadCommand(rawPayload, TestIds.id(1), rawHash);
     UserMessageCommandPayload durablePayload = userPayloadWithResource();
     NewThreadCommand durable = raw.withPayload(durablePayload);
 
@@ -48,8 +68,6 @@ class NewThreadCommandTest {
     assertEquals(durablePayload, durable.payload());
     // durable payload 自身的 canonical request hash 与 raw hash 不同（内容变了，幂等键不变）。
     assertNotEquals(ThreadCommandPayloadJsonCodec.requestHash(durablePayload), raw.requestHash());
-    // 两参构造同样以 raw 形态计算 hash，与 withPayload 结果一致。
-    assertEquals(raw.requestHash(), new NewThreadCommand(rawPayload, TestIds.id(1)).requestHash());
   }
 
   /** 意图：图片输入档位是请求事实，同一 upload 的不同档位必须产生不同的原始请求 hash（幂等键不得吞掉档位差异）。 */
@@ -68,11 +86,14 @@ class NewThreadCommandTest {
     assertEquals(
         hashP720,
         new NewThreadCommand(
-                userPayloadWithAttachmentTier(uploadId, ImageInputTier.P720), TestIds.id(1))
+                userPayloadWithAttachmentTier(uploadId, ImageInputTier.P720),
+                TestIds.id(1),
+                ThreadCommandPayloadJsonCodec.requestHash(
+                    userPayloadWithAttachmentTier(uploadId, ImageInputTier.P720)))
             .requestHash());
   }
 
-  /** 三参构造只严格校验 hash 格式，不重算也不要求等于 payload 自身 hash（因此可承载已物化命令）。 */
+  /** 构造只严格校验 hash 格式，不重算也不要求等于 payload 自身 hash（因此可承载已物化命令）。 */
   @Test
   void canonicalConstructorValidatesOnlyHashFormat() {
     UserMessageCommandPayload durablePayload = userPayloadWithResource();
@@ -113,11 +134,15 @@ class NewThreadCommandTest {
   }
 
   private static UserMessageCommandPayload userPayloadWithResource() {
+    return userPayloadWithResource(TestIds.id(88), "photo.png");
+  }
+
+  private static UserMessageCommandPayload userPayloadWithResource(UUID blobId, String name) {
     return new UserMessageCommandPayload(
         new AgentMessage(
             AgentMessageRole.USER,
             List.of(
-                ResourceMessageContent.media(TestIds.id(88), "photo.png"),
+                ResourceMessageContent.media(blobId, name),
                 new TextMessageContent("please summarize"))));
   }
 }

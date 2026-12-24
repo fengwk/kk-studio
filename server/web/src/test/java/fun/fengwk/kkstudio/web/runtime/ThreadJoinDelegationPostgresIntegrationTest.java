@@ -2485,7 +2485,10 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
 
   private static NewThreadCommand promptCommand(UUID idempotencyKey, String prompt) {
     return new NewThreadCommand(
-        new UserMessageCommandPayload(AgentMessage.user(prompt)), idempotencyKey);
+        new UserMessageCommandPayload(AgentMessage.user(prompt)),
+        idempotencyKey,
+        ThreadCommandPayloadJsonCodec.requestHash(
+            new UserMessageCommandPayload(AgentMessage.user(prompt))));
   }
 
   /**

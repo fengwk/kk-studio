@@ -45,6 +45,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
+import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
@@ -325,7 +326,10 @@ class PostgresqlSubagentContinuationTest {
 
   private static NewThreadCommand prompt(String text) {
     return new NewThreadCommand(
-        new CustomMessageCommandPayload(AgentMessage.user(text)), UUID.randomUUID());
+        new CustomMessageCommandPayload(AgentMessage.user(text)),
+        UUID.randomUUID(),
+        ThreadCommandPayloadJsonCodec.requestHash(
+            new CustomMessageCommandPayload(AgentMessage.user(text))));
   }
 
   private static AcceptancePreflight subagentInputPreflight(TurnIdentity identity) {
@@ -350,7 +354,10 @@ class PostgresqlSubagentContinuationTest {
         new AcceptCommandsTarget.Thread(childId, child.headEntryId(), child.nextCommandSequence()),
         List.of(
             new NewThreadCommand(
-                new SetExecutionCommandPayload(settings.execution()), UUID.randomUUID()),
+                new SetExecutionCommandPayload(settings.execution()),
+                UUID.randomUUID(),
+                ThreadCommandPayloadJsonCodec.requestHash(
+                    new SetExecutionCommandPayload(settings.execution()))),
             prompt));
   }
 

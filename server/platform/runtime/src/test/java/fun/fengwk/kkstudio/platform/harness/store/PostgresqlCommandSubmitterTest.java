@@ -39,6 +39,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
+import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
@@ -721,6 +722,12 @@ class PostgresqlCommandSubmitterTest {
       AcceptCommandsTarget.Thread target, String text, UUID actor) {
     var message = new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text)));
     return new AcceptCommandsCommand(
-        target, List.of(new NewThreadCommand(new UserMessageCommandPayload(message), KEY)), actor);
+        target,
+        List.of(
+            new NewThreadCommand(
+                new UserMessageCommandPayload(message),
+                KEY,
+                ThreadCommandPayloadJsonCodec.requestHash(new UserMessageCommandPayload(message)))),
+        actor);
   }
 }

@@ -291,7 +291,10 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         new NewThreadCommand(
             new UserMessageCommandPayload(
                 AgentMessage.user("status"), frozenTurnIdentity(root), null, null, null),
-            UUID.randomUUID());
+            UUID.randomUUID(),
+            ThreadCommandPayloadJsonCodec.requestHash(
+                new UserMessageCommandPayload(
+                    AgentMessage.user("status"), frozenTurnIdentity(root), null, null, null)));
     try (var client = HttpClient.newHttpClient()) {
       var request =
           HttpRequest.newBuilder(
@@ -1446,7 +1449,10 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
 
   private static NewThreadCommand promptCommand(String prompt) {
     return new NewThreadCommand(
-        new UserMessageCommandPayload(AgentMessage.user(prompt)), UUID.randomUUID());
+        new UserMessageCommandPayload(AgentMessage.user(prompt)),
+        UUID.randomUUID(),
+        ThreadCommandPayloadJsonCodec.requestHash(
+            new UserMessageCommandPayload(AgentMessage.user(prompt))));
   }
 
   /** 为执行根 Session 建立真实 Workspace 归属和成员关系。 */

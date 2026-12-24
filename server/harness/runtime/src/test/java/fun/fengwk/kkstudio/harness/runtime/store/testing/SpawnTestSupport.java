@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 
@@ -96,7 +97,9 @@ public final class SpawnTestSupport {
         List.of(
             new NewThreadCommand(
                 new UserMessageCommandPayload(AgentMessage.user("prompt")),
-                TestIds.id(session + 1000))));
+                TestIds.id(session + 1000),
+                ThreadCommandPayloadJsonCodec.requestHash(
+                    new UserMessageCommandPayload(AgentMessage.user("prompt"))))));
   }
 
   private static BranchSettings defaultSettings() {

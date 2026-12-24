@@ -35,6 +35,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
+import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessResult;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
@@ -118,7 +119,10 @@ class PostgresqlJoinAcceptanceRollbackTest {
             new NewThreadCommand(
                 new UserMessageCommandPayload(
                     AgentMessage.user(prompt), identity, null, null, null),
-                UUID.randomUUID())));
+                UUID.randomUUID(),
+                ThreadCommandPayloadJsonCodec.requestHash(
+                    new UserMessageCommandPayload(
+                        AgentMessage.user(prompt), identity, null, null, null)))));
   }
 
   private static Ticket joinRequest(
@@ -575,7 +579,10 @@ class PostgresqlJoinAcceptanceRollbackTest {
         parentThreadId,
         List.of(
             new NewThreadCommand(
-                new UserMessageCommandPayload(AgentMessage.user(prompt)), commandKey)));
+                new UserMessageCommandPayload(AgentMessage.user(prompt)),
+                commandKey,
+                ThreadCommandPayloadJsonCodec.requestHash(
+                    new UserMessageCommandPayload(AgentMessage.user(prompt))))));
   }
 
   private static void awaitOrFail(CountDownLatch latch) {

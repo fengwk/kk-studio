@@ -31,6 +31,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApprovalDecision;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
+import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
@@ -332,7 +333,10 @@ class HarnessRuntimeStopConcurrencyTest {
 
   private static NewThreadCommand setExecutionCommand(UUID idempotencyKey) {
     return new NewThreadCommand(
-        new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")), idempotencyKey);
+        new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")),
+        idempotencyKey,
+        ThreadCommandPayloadJsonCodec.requestHash(
+            new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}"))));
   }
 
   private static HarnessRuntime runtime(InMemoryHarnessStore store) {

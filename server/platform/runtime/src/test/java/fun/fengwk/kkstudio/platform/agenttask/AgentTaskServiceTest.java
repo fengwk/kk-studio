@@ -31,6 +31,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
+import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 
@@ -163,7 +164,10 @@ class AgentTaskServiceTest {
   private AgentTaskRequest request(UUID parentId, UUID parentHead, SpawnRequest.Continuation cont) {
     NewThreadCommand command =
         new NewThreadCommand(
-            new CustomMessageCommandPayload(AgentMessage.user("work")), UUID.randomUUID());
+            new CustomMessageCommandPayload(AgentMessage.user("work")),
+            UUID.randomUUID(),
+            ThreadCommandPayloadJsonCodec.requestHash(
+                new CustomMessageCommandPayload(AgentMessage.user("work"))));
     return new AgentTaskRequest(
         UUID.randomUUID(),
         UUID.randomUUID(),

@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.history.EntryType;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Child;
@@ -79,7 +80,10 @@ class PostgresqlCancelledChildAgentNameTest {
         new NewThreadCommand(
             new UserMessageCommandPayload(
                 AgentMessage.user("child work"), identity, null, null, null),
-            UUID.randomUUID());
+            UUID.randomUUID(),
+            ThreadCommandPayloadJsonCodec.requestHash(
+                new UserMessageCommandPayload(
+                    AgentMessage.user("child work"), identity, null, null, null)));
     SpawnTestSupport.acceptAndJoin(
         runtime,
         new Child(UUID.randomUUID(), childThread, parent.threadId(), List.of(prompt)),

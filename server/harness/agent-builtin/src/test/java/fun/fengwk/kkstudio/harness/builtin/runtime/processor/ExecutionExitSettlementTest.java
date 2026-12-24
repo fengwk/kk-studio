@@ -46,6 +46,7 @@ import fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.FakeRun;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.Fixture;
 import fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions;
+import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionLifecycle;
@@ -401,7 +402,10 @@ class ExecutionExitSettlementTest {
               new AcceptCommandsTarget.Thread(parentId),
               List.of(
                   new NewThreadCommand(
-                      new UserMessageCommandPayload(AgentMessage.user("resume")), TestIds.id(91))));
+                      new UserMessageCommandPayload(AgentMessage.user("resume")),
+                      TestIds.id(91),
+                      ThreadCommandPayloadJsonCodec.requestHash(
+                          new UserMessageCommandPayload(AgentMessage.user("resume"))))));
       DomainException rejected =
           assertThrows(
               DomainException.class,
@@ -419,7 +423,13 @@ class ExecutionExitSettlementTest {
                           BuiltinExecution.of(
                               UUID.nameUUIDFromBytes("test-model".getBytes(StandardCharsets.UTF_8)),
                               "default")),
-                      TestIds.id(92)))),
+                      TestIds.id(92),
+                      ThreadCommandPayloadJsonCodec.requestHash(
+                          new SetExecutionCommandPayload(
+                              BuiltinExecution.of(
+                                  UUID.nameUUIDFromBytes(
+                                      "test-model".getBytes(StandardCharsets.UTF_8)),
+                                  "default")))))),
           AcceptancePreflight.IDENTITY);
       assertEquals(
           ThreadExecutionControl.STOPPED,

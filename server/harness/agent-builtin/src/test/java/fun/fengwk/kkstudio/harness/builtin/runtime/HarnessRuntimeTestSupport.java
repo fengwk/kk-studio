@@ -1259,7 +1259,8 @@ public final class HarnessRuntimeTestSupport {
   /** 使用给定的稳定 client id 与文本构造一条 USER_MESSAGE command。 */
   static NewThreadCommand userMessageCommand(UUID idempotencyKey, String text) {
     UserMessageCommandPayload payload = userMessagePayload(text);
-    return new NewThreadCommand(payload, idempotencyKey);
+    return new NewThreadCommand(
+        payload, idempotencyKey, ThreadCommandPayloadJsonCodec.requestHash(payload));
   }
 
   /** 使用给定的稳定 client id 与文本构造一条 USER role 的 CUSTOM_MESSAGE command。 */
@@ -1267,14 +1268,19 @@ public final class HarnessRuntimeTestSupport {
     return new NewThreadCommand(
         new CustomMessageCommandPayload(
             new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text)))),
-        idempotencyKey);
+        idempotencyKey,
+        ThreadCommandPayloadJsonCodec.requestHash(
+            new CustomMessageCommandPayload(
+                new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text))))));
   }
 
   /** 使用给定的稳定 client id 与文本构造一条运行时注入的 USER system-reminder CUSTOM_MESSAGE command。 */
   static NewThreadCommand systemReminderCommand(UUID idempotencyKey, String text) {
     return new NewThreadCommand(
         new CustomMessageCommandPayload(AgentMessage.user(SystemReminder.wrap(text))),
-        idempotencyKey);
+        idempotencyKey,
+        ThreadCommandPayloadJsonCodec.requestHash(
+            new CustomMessageCommandPayload(AgentMessage.user(SystemReminder.wrap(text)))));
   }
 
   static UserMessageCommandPayload userMessagePayload(String text) {

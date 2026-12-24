@@ -1338,7 +1338,10 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             new AcceptCommandsTarget.Thread(threadId),
             List.of(
                 new NewThreadCommand(
-                    new UserMessageCommandPayload(AgentMessage.user(userText)), commandId))),
+                    new UserMessageCommandPayload(AgentMessage.user(userText)),
+                    commandId,
+                    ThreadCommandPayloadJsonCodec.requestHash(
+                        new UserMessageCommandPayload(AgentMessage.user(userText)))))),
         AcceptancePreflight.IDENTITY);
     return threadId.toString();
   }

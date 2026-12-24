@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.harness.api.job.ShellJob;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
+import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
@@ -58,7 +59,10 @@ class OwnJobsPostgresIntegrationTest {
             parent.threadId(),
             List.of(
                 new NewThreadCommand(
-                    new UserMessageCommandPayload(AgentMessage.user("child")), UUID.randomUUID()))),
+                    new UserMessageCommandPayload(AgentMessage.user("child")),
+                    UUID.randomUUID(),
+                    ThreadCommandPayloadJsonCodec.requestHash(
+                        new UserMessageCommandPayload(AgentMessage.user("child")))))),
         Ticket.task(
             invocation,
             parent.threadId(),

@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.harness.api.session.SystemReminder;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
+import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.HarnessThreadChangeSource;
 import fun.fengwk.kkstudio.platform.agenttask.AgentTaskRequest;
@@ -146,7 +147,11 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
     CustomMessageCommandPayload payload =
         new CustomMessageCommandPayload(placeholderMessage(systemText, contents));
     UUID taskId = taskId(origin);
-    NewThreadCommand command = new NewThreadCommand(payload, derivedId(taskId, "command"));
+    NewThreadCommand command =
+        new NewThreadCommand(
+            payload,
+            derivedId(taskId, "command"),
+            ThreadCommandPayloadJsonCodec.requestHash(payload));
     agentTasks.submit(
         new AgentTaskRequest(
             invocationId(taskId),
