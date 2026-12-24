@@ -690,6 +690,9 @@ create table harness_thread_command (
 create index idx_harness_thread_command_queued
     on harness_thread_command (thread_id, sequence)
     where applied_entry_id is null and cancelled_at is null;
+create index idx_harness_thread_command_applied
+    on harness_thread_command (applied_entry_id)
+    where applied_entry_id is not null;
 create index idx_harness_thread_command_stop_request
     on harness_thread_command (thread_id, stop_request_id, sequence)
     where stop_request_id is not null;
@@ -722,6 +725,7 @@ comment on column harness_thread_command.cancelled_at is 'CANCELLED 时间';
 comment on column harness_thread_command.created_at is 'Command 创建时间（毫秒精度）';
 comment on column harness_thread_command.updated_at is '记录最后更新时间（毫秒精度）';
 comment on index idx_harness_thread_command_queued is '按 sequence 升序读取 QUEUED Command（for update 锁序）';
+comment on index idx_harness_thread_command_applied is '删除历史 Entry 时检查已应用 Command 的外键引用';
 comment on index idx_harness_thread_command_stop_request is 'Stop 幂等键：(thread_id, stop_request_id) 按 sequence 升序汇总被该 stopRequestId 取消的 Command';
 comment on index idx_harness_thread_command_actor is '按排队身份定位 Actor 仍在排队的 Command 活动（已应用由 TURN_START 覆盖）';
 
@@ -883,6 +887,17 @@ create index idx_harness_thread_join_child_pending
 create index idx_harness_thread_join_parent_pending
     on harness_thread_join (parent_thread_id)
     where terminal_entry_id is null;
+create index idx_harness_thread_join_child_thread
+    on harness_thread_join (child_thread_id);
+create index idx_harness_thread_join_parent_thread
+    on harness_thread_join (parent_thread_id)
+    where parent_thread_id is not null;
+create index idx_harness_thread_join_terminal_entry
+    on harness_thread_join (terminal_entry_id)
+    where terminal_entry_id is not null;
+create index idx_harness_thread_join_final_answer_entry
+    on harness_thread_join (final_answer_entry_id)
+    where final_answer_entry_id is not null;
 
 comment on table harness_thread_join is 'Thread Join 契约记录：以 invocation_id 为主键记录原子源 prompt 接受与 join 契约、子 Thread 终止边界、匹配的 terminal/final_answer Entry、以及交付给父 Thread 的命令序列；无独立状态枚举，无 prompt/report 冗余复制';
 comment on column harness_thread_join.invocation_id is '无外键：Tool 或 Ticket 多态调用身份；Join 的全局唯一 UUID（主键，与发起调用的 Tool/Ticket invocation 对齐）';
@@ -902,6 +917,10 @@ comment on column harness_thread_join.created_at is '创建时间（毫秒精度
 comment on column harness_thread_join.updated_at is '最后更新时间（毫秒精度）';
 comment on index idx_harness_thread_join_child_pending is '子 Thread 变为空闲或执行结束时检索等待匹配的 pending join';
 comment on index idx_harness_thread_join_parent_pending is '按父 Thread 检索尚未匹配且未被取代的 pending join';
+comment on index idx_harness_thread_join_child_thread is '删除子 Thread 或源命令时检查 Join 的外键引用';
+comment on index idx_harness_thread_join_parent_thread is '删除父 Thread 或投递命令时检查 Join 的外键引用';
+comment on index idx_harness_thread_join_terminal_entry is '删除历史 Entry 时检查冻结终态 Entry 的外键引用';
+comment on index idx_harness_thread_join_final_answer_entry is '删除历史 Entry 时检查最终回答 Entry 的外键引用';
 
 create table harness_thread_stop_receipt (
     thread_id                  uuid            not null,
@@ -921,6 +940,9 @@ create table harness_thread_stop_receipt (
 
 create index idx_harness_thread_stop_receipt_root_request
     on harness_thread_stop_receipt (root_thread_id, root_stop_request_id, thread_id);
+create index idx_harness_thread_stop_receipt_turn_end
+    on harness_thread_stop_receipt (stopped_turn_end_entry_id)
+    where stopped_turn_end_entry_id is not null;
 
 comment on table harness_thread_stop_receipt is 'Stop 回执：一次 Stop 在单个 Thread 上留下的持久身份与停止边界；集合按 (root_thread_id, root_stop_request_id) 归组，被取消的输入从 command 表读取';
 comment on column harness_thread_stop_receipt.thread_id is '所属 Thread';
@@ -930,6 +952,7 @@ comment on column harness_thread_stop_receipt.root_stop_request_id is '无外键
 comment on column harness_thread_stop_receipt.stopped_turn_end_entry_id is '本次 Stop 关闭活跃 turn 时产生的 TURN_END Entry（若有）';
 comment on column harness_thread_stop_receipt.created_at is '回执创建时间（毫秒精度）';
 comment on index idx_harness_thread_stop_receipt_root_request is '按 Stop 目标 Thread 和请求 ID 查找回执，按所属 Thread 排序';
+comment on index idx_harness_thread_stop_receipt_turn_end is '删除历史 Entry 时检查 Stop 边界 Entry 的外键引用';
 
 create table harness_shell_job (
     id                        uuid             primary key,
@@ -1067,6 +1090,12 @@ create index idx_harness_execution_exit_thread_unconfirmed
     where status = 'UNCONFIRMED';
 create index idx_harness_execution_exit_thread
     on harness_execution_exit (thread_id);
+create index idx_harness_execution_exit_environment
+    on harness_execution_exit (environment_id)
+    where environment_id is not null;
+create index idx_harness_execution_exit_turn_start
+    on harness_execution_exit (turn_start_entry_id)
+    where turn_start_entry_id is not null;
 create index idx_harness_execution_exit_parent
     on harness_execution_exit (parent_execution_id)
     where parent_execution_id is not null;
@@ -1099,6 +1128,8 @@ comment on column harness_execution_exit.created_at is '登记时间（毫秒精
 comment on column harness_execution_exit.updated_at is '记录最后更新时间（毫秒精度）';
 comment on index idx_harness_execution_exit_thread_unconfirmed is '按 Thread 读取尚未确认退出的执行代次';
 comment on index idx_harness_execution_exit_thread is 'Thread 深删按 thread_id 删除执行代次，并服务删除 Thread 时的外键检查';
+comment on index idx_harness_execution_exit_environment is '删除 Environment 时检查执行代次的外键引用';
+comment on index idx_harness_execution_exit_turn_start is '删除历史 Entry 时检查执行代次所属 TURN_START 的外键引用';
 comment on index idx_harness_execution_exit_parent is '按父执行代次索引子操作并服务外键检查';
 comment on index idx_harness_execution_exit_unconfirmed_remote is '按 Environment 读取尚未确认退出的 Daemon 受管执行代次';
 comment on index idx_harness_exit_revocation_environment is '撤权时按 Environment 查询尚未标记撤权的未确认或已放弃 REMOTE 执行代次';
@@ -1147,6 +1178,8 @@ create table harness_env_operation_exit (
 );
 
 create index idx_harness_env_operation_source on harness_env_operation_exit (source_execution_id);
+create index idx_harness_env_operation_exit_receipt_environment
+    on harness_env_operation_exit (receipt_environment_id);
 create index idx_harness_env_operation_exit_due
     on harness_env_operation_exit (receipt_environment_id, receipt_daemon_instance_id, next_probe_at, execution_id)
     where outcome is null;
@@ -1170,6 +1203,7 @@ comment on column harness_env_operation_exit.exit_code is '存在时仅为原生
 comment on column harness_env_operation_exit.created_at is '记录创建时间（毫秒精度）';
 comment on column harness_env_operation_exit.updated_at is '记录最后更新时间（毫秒精度）';
 comment on index idx_harness_env_operation_exit_due is '按目标实例扫描到期的未确认回执查询';
+comment on index idx_harness_env_operation_exit_receipt_environment is '删除 Environment 时检查操作回执环境的外键引用';
 comment on index idx_harness_env_operation_exit_copy_from is '撤权时按复制来源 Environment 查询依赖该环境的远程复制操作';
 
 create table session_blob_ref (
@@ -1764,6 +1798,10 @@ create unique index uk_builtin_model_invocation_result
 create index idx_builtin_model_invocation_thread_nonterminal
     on builtin_model_invocation (thread_id)
     where status in ('READY', 'RUNNING');
+create index idx_builtin_model_invocation_turn_start
+    on builtin_model_invocation (turn_start_entry_id);
+create index idx_builtin_model_invocation_request_head
+    on builtin_model_invocation (request_head_entry_id);
 
 comment on table builtin_model_invocation is 'ModelInvocation：一次 model turn 的 durable 生命周期记录（READY/RUNNING 与四个 terminal）';
 comment on column builtin_model_invocation.id is 'ModelInvocation 的全局唯一 UUID';
@@ -1783,6 +1821,8 @@ comment on column builtin_model_invocation.requested_at is '当前已确认 Prov
 comment on column builtin_model_invocation.created_at is '创建时间（毫秒精度）';
 comment on column builtin_model_invocation.updated_at is '最后更新时间（毫秒精度）';
 comment on index uk_builtin_model_invocation_result is 'resultEntryId 全局唯一（非 null 时）';
+comment on index idx_builtin_model_invocation_turn_start is '删除历史 Entry 时检查模型调用所属 TURN_START 的外键引用';
+comment on index idx_builtin_model_invocation_request_head is '删除历史 Entry 时检查请求头快照 Entry 的外键引用';
 
 create table local_thread_binding (
     thread_id           uuid            primary key,
@@ -1827,6 +1867,14 @@ comment on column local_thread_binding.last_head_entry_id is '上一轮结束时
 comment on column local_thread_binding.native_session_id is '无外键：原生运行时或路由身份不存储于数据库；宿主机原生 CLI 会话 ID（仅作复用指纹，不授权限）；与 last_head_entry_id 同时为空或同时非空';
 comment on column local_thread_binding.created_at is '创建时间';
 comment on column local_thread_binding.updated_at is '最近更新时间';
+create index idx_local_thread_binding_agent on local_thread_binding (agent_id);
+create index idx_local_thread_binding_environment on local_thread_binding (environment_id);
+create index idx_local_thread_binding_head
+    on local_thread_binding (last_head_entry_id)
+    where last_head_entry_id is not null;
+comment on index idx_local_thread_binding_agent is '删除 Agent 时检查本地线程绑定的外键引用';
+comment on index idx_local_thread_binding_environment is '删除 Environment 时检查本地线程绑定的外键引用';
+comment on index idx_local_thread_binding_head is '删除历史 Entry 时检查本地线程绑定历史头节点的外键引用';
 
 create table local_turn_execution (
     id                   uuid            primary key,
@@ -1872,6 +1920,16 @@ create table local_turn_execution (
 
 create index idx_local_turn_execution_thread_open
     on local_turn_execution (thread_id) where terminal_status is null;
+create index idx_local_turn_execution_environment
+    on local_turn_execution (environment_id);
+create index idx_local_turn_execution_start_entry
+    on local_turn_execution (turn_start_entry_id);
+create index idx_local_turn_execution_end_entry
+    on local_turn_execution (turn_end_entry_id)
+    where turn_end_entry_id is not null;
+create index idx_local_turn_execution_last_step_entry
+    on local_turn_execution (last_step_entry_id)
+    where last_step_entry_id is not null;
 
 comment on table local_turn_execution is '稳定 turnId 对应 durable_work(LOCAL_TURN, id)；开始准入、消费游标与逻辑终态分别持久化，实际退出另记账';
 comment on column local_turn_execution.id is 'Local 原生回合执行唯一标识';
@@ -1893,6 +1951,10 @@ comment on column local_turn_execution.terminal_status is '回合终态结论';
 comment on column local_turn_execution.created_at is '创建时间';
 comment on column local_turn_execution.updated_at is '最近更新时间';
 comment on index idx_local_turn_execution_thread_open is '按线程检索 terminal_status 为空的 Local 回合执行';
+comment on index idx_local_turn_execution_environment is '删除 Environment 时检查 Local 回合执行的外键引用';
+comment on index idx_local_turn_execution_start_entry is '删除历史 Entry 时检查 Local 回合起点节点的外键引用';
+comment on index idx_local_turn_execution_end_entry is '删除历史 Entry 时检查 Local 回合终点节点的外键引用';
+comment on index idx_local_turn_execution_last_step_entry is '删除历史 Entry 时检查 Local 最近步骤节点的外键引用';
 
 -- 5. Product tables: Canvas and ChatSpace
 
