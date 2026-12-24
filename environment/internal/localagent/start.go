@@ -21,7 +21,6 @@ type startAttempt struct {
 	frozen       [32]byte
 	compact      bool
 	allowLaunch  bool
-	gate         func(func(bool) *p.LocalTurnResult) *p.LocalTurnResult
 	id           string
 	matchesRoute bool
 	launchPlan   Plan
@@ -35,7 +34,7 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 	auth := start.GetAuthorization()
 	req := &startAttempt{
 		ctx: ctx, route: route, out: out, plan: start.GetPlan(), auth: auth,
-		frozen: digest(start), compact: compact, allowLaunch: allowLaunch, gate: gate,
+		frozen: digest(start), compact: compact, allowLaunch: allowLaunch,
 		id: out.RunId, matchesRoute: auth != nil && auth.DaemonInstanceId == route.Instance && auth.RouteGeneration == route.Generation,
 	}
 	if compact {
@@ -75,8 +74,8 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 	finalize := func(gateAllows bool) *p.LocalTurnResult {
 		return s.finalizeStart(req, gateAllows)
 	}
-	if req.gate != nil {
-		return req.gate(finalize)
+	if gate != nil {
+		return gate(finalize)
 	}
 	return finalize(allowLaunch)
 }
