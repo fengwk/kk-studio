@@ -69,7 +69,7 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
         "frozen-model-cache-" + ownerUserId.toString().substring(0, 8));
     jdbc.update(
         "insert into provider (id, owner_user_id, name, kind, base_url)"
-            + " values (?, ?, 'cache-provider', 'openai', 'https://example.invalid/v1)",
+            + " values (?, ?, 'cache-provider', 'openai', 'https://example.invalid/v1')",
         providerId,
         ownerUserId);
     jdbc.update(
