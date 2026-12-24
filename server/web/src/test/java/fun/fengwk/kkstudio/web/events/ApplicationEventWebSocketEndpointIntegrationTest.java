@@ -785,9 +785,9 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         new TurnIdentity(
             UUID.randomUUID(),
             actor,
-            new UUID(0L, 999L),
+            space,
             new TurnIdentity.AgentRef(deletedAgent, actor, "local"),
-            null,
+            new TurnIdentity.Placement(environment, actor, "/history"),
             List.of(),
             systemId,
             0);
@@ -795,9 +795,9 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         new TurnIdentity(
             UUID.randomUUID(),
             actor,
-            new UUID(0L, 999L),
+            space,
             new TurnIdentity.AgentRef(deletedAgent, actor, "local"),
-            null,
+            new TurnIdentity.Placement(environment, actor, "/history"),
             List.of(),
             endId,
             0);
