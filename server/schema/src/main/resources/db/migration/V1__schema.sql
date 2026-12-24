@@ -1693,6 +1693,9 @@ create table plugin_auth_attempt (
     created_at      timestamptz(3)  not null default current_timestamp,
     updated_at      timestamptz(3)  not null default current_timestamp,
     primary key (owner_user_id, plugin_id),
+    constraint ck_plugin_auth_attempt_plugin_id check (
+        plugin_id ~ '^[a-z0-9]+([.-][a-z0-9]+)*$'
+    ),
     constraint ck_plugin_auth_attempt_nonce_hash check (nonce_hash ~ '^[0-9a-f]{64}$'),
     constraint ck_plugin_auth_attempt_config_version check (config_version > 0),
     constraint ck_plugin_auth_attempt_region check (char_length(region) between 1 and 64)
@@ -2340,6 +2343,8 @@ create table chat_space_schedule (
     constraint fk_chat_space_schedule_thread foreign key (session_id, thread_id)
         references harness_thread (session_id, id) on delete restrict,
     constraint ck_chat_space_schedule_title check (btrim(title) <> ''),
+    constraint ck_chat_space_schedule_trigger_object check (jsonb_typeof(trigger) = 'object'),
+    constraint ck_chat_space_schedule_time_zone_nonblank check (btrim(time_zone) <> ''),
     constraint ck_chat_space_schedule_hash check (request_hash ~ '^[0-9a-f]{64}$'),
     constraint ck_chat_space_schedule_version check (version > 0),
     constraint ck_chat_space_schedule_target check (

@@ -304,6 +304,12 @@ select pg_temp.assert_true('system defaults keep the private destination allowli
 select pg_temp.rejects('Noise static key must have 32 bytes',
     $$update system_setting set mux_static_key=decode(repeat('00',31),'hex') where id=1$$,
     '23514');
+insert into plugin_auth_attempt(owner_user_id,plugin_id,nonce_hash,config_version,region,expires_at)
+    values(pg_temp.uid(1),'probe.plugin',repeat('a',64),1,'CN',now()+interval '10 minutes');
+select pg_temp.rejects('plugin auth attempt plugin id uses plugin format',
+    $$insert into plugin_auth_attempt(owner_user_id,plugin_id,nonce_hash,config_version,region,expires_at)
+      values(pg_temp.uid(2),'Bad_Plugin',repeat('b',64),1,'CN',now()+interval '10 minutes')$$,
+    '23514','ck_plugin_auth_attempt_plugin_id');
 
 -- A shared asset is valid only when its owner is the member recorded as sharer.
 insert into chat_space(id,title,default_for_user_id) values(pg_temp.uid(50),'Probe space',pg_temp.uid(1));
@@ -475,6 +481,12 @@ select pg_temp.rejects('CONTINUE cannot override session binding',
 select pg_temp.rejects('BRANCH requires a source session',
     $$update chat_space_schedule set session_id=null where id=pg_temp.uid(95)$$,
     '23514', 'ck_chat_space_schedule_target');
+select pg_temp.rejects('schedule trigger must be an object',
+    $$update chat_space_schedule set trigger='[]'::jsonb where id=pg_temp.uid(90)$$,
+    '23514', 'ck_chat_space_schedule_trigger_object');
+select pg_temp.rejects('schedule time zone must not be blank',
+    $$update chat_space_schedule set time_zone='   ' where id=pg_temp.uid(90)$$,
+    '23514', 'ck_chat_space_schedule_time_zone_nonblank');
 select pg_temp.rejects('schedule requires an agent',
     $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
       owner_user_id,request_hash,target_kind,environment_id,cwd)
