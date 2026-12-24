@@ -28,10 +28,10 @@ import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TempAttachmentDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TextDTO;
-import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher.Publication;
-import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Binding;
-import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Registration;
 import fun.fengwk.kkstudio.platform.storage.service.TempCreationBindingHash;
+import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher.Publication;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Registration;
 
 import java.net.URI;
 import java.net.http.HttpRequest;

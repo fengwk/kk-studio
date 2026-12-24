@@ -17,6 +17,9 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
+import fun.fengwk.kkstudio.platform.temp.TempArchiveStager;
+import fun.fengwk.kkstudio.platform.temp.TempUploadArchiveRepository;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptService;
 
 import java.util.List;
 import java.util.Objects;

@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.platform.orchestration;
+package fun.fengwk.kkstudio.platform.temp;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
@@ -7,10 +7,10 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Binding;
-import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Reference;
-import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Registration;
 import fun.fengwk.kkstudio.platform.storage.service.TempScopeAccessChecker;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Reference;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Registration;
 
 import java.util.Objects;
 import java.util.UUID;

@@ -1,7 +1,7 @@
-package fun.fengwk.kkstudio.platform.orchestration;
+package fun.fengwk.kkstudio.platform.temp;
 
-import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Reference;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService.StagedUpload;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Reference;
 
 import java.util.UUID;
 

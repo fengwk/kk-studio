@@ -1,11 +1,11 @@
-package fun.fengwk.kkstudio.platform.orchestration;
+package fun.fengwk.kkstudio.platform.temp;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
-import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Binding;
-import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Registration;
 import fun.fengwk.kkstudio.platform.persistence.PostgresJdbcTypes;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Registration;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
