@@ -105,9 +105,9 @@
 
 `SYSTEM` 保存当次系统上下文的命名段落正文；首次记录为基线，后续记录仅保存变化段落、移除段落及工具变化。它属于紧随其后的 `TURN_START`，不使用上一步的身份。
 
-快照与历史接口不返回 `TURN_START` 的冻结身份，只在 payload 中附带 `turnId`（步骤所属的执行）。HTTP 分支设置（线程快照 `branchSettings`、执行树节点与分页历史的 Entry `settings`）统一为 `{agentId, agentName, execution}`；`execution` 仅在用户另选模型时存在，形如 `{driver, settings, modelName}`，模型名为另选模型的当前名称（Builtin 按模型 ID 查目录，Local 取选择的模型）。线程快照、树节点与分支设置额外返回当前执行方式 `driver`（Agent 已删除且未另选模型时为 `null`）和实际生效模型的 `modelName` 与 `variant`：Builtin 取目录中的当前名称和变体（变体未设置时仅当规划会使用模型默认变体才返回），Local 取模型与 effort，未设置时为 `null`；历史 Entry 的 `settings` 不包含这些当前值，当时使用的模型看每条回复的 `MESSAGE.modelName`。助手消息按回复记录的模型 ID 查询当前模型目录并附带 `modelName`（模型已删除时为 `null`）。线程快照附带 `contextWindow`（当前分支执行设置对应模型的上下文窗口）。Agent 或模型只有被删除或不存在时才没有名称或上限；所有者账号停用不影响名称、模型名与上下文上限。压缩回合另附 `compaction.childThreadId`，压缩卡片据此打开执行过程。Builtin 执行设置与请求覆盖使用 `modelId`（UUID）与 `variant`，不按模型名称解析。
+快照与历史接口不返回 `TURN_START` 的冻结身份，只在 payload 中附带 `turnId`（步骤所属的执行）。HTTP 分支设置（线程快照 `branchSettings`、执行树节点与分页历史的 Entry `settings`）统一为 `{agentId, agentName, execution}`；`execution` 仅在用户另选模型时存在，形如 `{driver, settings, modelName}`，模型名为另选模型的当前名称（Builtin 按模型 ID 查目录，Local 取选择的模型）。线程快照、树节点与分支设置额外返回当前执行方式 `driver`（Agent 已删除且未另选模型时为 `null`）和实际生效模型的 `modelName` 与 `variant`：Builtin 取目录中的当前名称和变体（变体未设置时仅当规划会使用模型默认变体才返回），Local 取模型与 effort，未设置时为 `null`；历史 Entry 的 `settings` 不包含这些当前值，当时使用的模型看每条回复的 `MESSAGE.modelName`。助手消息、压缩结果与失败尝试记录的模型选择按记录的模型 ID 查询当前模型目录并附带 `modelName`（模型已删除时为 `null`），不返回所有者与模型 UUID 组合的内部身份。线程快照附带 `contextWindow`（当前分支执行设置对应模型的上下文窗口）。Agent 或模型只有被删除或不存在时才没有名称或上限；所有者账号停用不影响名称、模型名与上下文上限。压缩回合另附 `compaction.childThreadId`，压缩卡片据此打开执行过程。Builtin 执行设置与请求覆盖使用 `modelId`（UUID）与 `variant`，不按模型名称解析。
 
-HTTP 快照、分页历史与事件的 `payload.sections` 均为 `[{name, bytes}]`，`bytes` 是正文 UTF-8 字节数，所有者也不接收正文；保留 `baseline`、`removedSections` 与工具增删信息，其中新增工具只给名称，不含说明与参数结构。Markdown 历史导出和执行内的历史读取不输出 SYSTEM 正文。模型内部上下文重建不受此投影影响；模型请求诊断仅提供结构摘要。
+HTTP 快照、分页历史与事件的 `payload.sections` 均为 `[{name, bytes}]`，`bytes` 是正文 UTF-8 字节数，所有者也不接收正文；保留 `baseline`、`removedSections` 与工具增删信息，其中新增工具只给名称，不含说明与参数结构。Markdown 历史导出和执行内的历史读取不输出 SYSTEM 正文。模型内部上下文重建不受此投影影响；模型请求诊断仅提供结构摘要，subagent 只给名称、工具、技能与子 Agent 声明，不返回 canonical config。
 
 `GET /api/harness/sessions/{sessionId}/entries/{entryId}/system/{section}` 返回 `{text}`。服务先验证会话可见性、Entry 归属、SYSTEM 类型及段落存在性，不存在返回 404；再按该 Entry 对应执行的冻结来源授权，无权或无法确定所有者返回 403：
 

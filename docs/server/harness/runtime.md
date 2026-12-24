@@ -6,7 +6,7 @@
 
 会话（Session）保存一棵只追加的历史树，每个节点（Entry）通过 `parentEntryId` 指向父记录，只有 `ROOT` 没有父节点。对话分支（Thread）持有 `headEntryId`，从这个指针沿父链回到根，就能找到本分支的历史。追加记录只推进当前分支的指针。
 
-用户启动的回合（Turn）有自己的 `turnId`。它标识本次执行，记录发起人、Agent 身份引用、执行环境和工作目录；Agent 的模型、提示词、工具与子 Agent 在每次模型调用时按当前配置读取。历史里的 `TURN_START` 和 `TURN_END` 标记的是一次响应的起止，`TURN_END.turnStartEntryId` 指回对应的开始节点。**同一执行的全部响应原样复用冻结的 `TurnIdentity`**，追加输入不创建新执行身份；`acceptedHeadEntryId` 始终表示执行开始时的历史指针。输入回执按命令序号区分追加请求，幂等重放返回原回执。例如，下面一次请求包含三次响应：
+用户启动的回合（Turn）有自己的 `turnId`。它标识本次执行，记录发起人、Agent 身份引用、执行环境和工作目录；Agent 的模型、提示词、工具与子 Agent 在每次模型调用时按当前配置读取。历史里的 `TURN_START` 和 `TURN_END` 标记的是一次响应的起止，`TURN_END.turnStartEntryId` 指回对应的开始节点。**同一执行的全部响应原样复用冻结的 `TurnIdentity`**，追加输入不创建新执行身份；`acceptedHeadEntryId` 始终表示执行开始时的历史指针。输入回执按命令序号区分追加请求；追加重放先按原请求指纹和提交者返回原回执，不读取当前模型或设置，同键不同内容或提交者返回 `IDEMPOTENCY_KEY_REUSED`。例如，下面一次请求包含三次响应：
 
 | 响应 | 分支上依次追加的内容 | 后续动作 |
 | --- | --- | --- |
@@ -74,7 +74,7 @@ flowchart TD
 
 同一条助手回复可以请求多个工具。同批调用可并行，但同一环境中按词法路径判定为同一文件的 `write` / `edit` 串行。工具批结算后，Runtime 将结果写入历史，再决定是否续写。
 
-- **当前 Agent 复核**：实际执行前按当前 Agent 重新核对工具与子 Agent 是否仍被允许；工具或子 Agent 已移除、或 Agent 已删除时，该调用记为 `FAILED` 并把错误结果交回模型。读取权限状态遇到非确定性失败时只重排调用，不执行工具。
+- **当前 Agent 复核**：实际执行前按当前 Agent 重新核对工具与子 Agent 是否仍被允许；工具或子 Agent 已移除、或 Agent 已删除时，该调用记为 `FAILED` 并把错误结果交回模型。读取权限状态遇到非确定性失败时只重排调用，不执行工具。`task` 执行阶段复核父 Agent 不解析默认模型；父 Agent 已不可用时按派发前拒绝交回模型。
 - **审批**：需要审批的 `edit` 先只读生成差异，进入 `WAITING_APPROVAL` 并释放任务。批准只让该调用回到 `READY`；写入前还要核对文件是否变化。拒绝则记为 `FAILED` 并唤醒分支。子代理按执行根的免审批开关决定是否跳过工具预检。
 - **问卷**：`ask_user` 冻结问题并进入 `WAITING_INPUT`。提交时按原问卷校验，结果和回执一起保存；相同提交者用同一提交 ID 重交同一答案不会产生第二份结果。作答不授予工具权限。
 - **压缩中的任务身份**：云端压缩成功提交时，从尚未冻结结果的通知 Join 生成后台子任务清单并附在摘要后，保留 Job ID、标题、类型、Agent 与 `thread_id`。没有任务则不追加；后续结果回执仍按正常规则交付。本地原生压缩不参与。
@@ -148,7 +148,8 @@ Processor、取消入口与清扫共用 `ShellJobs.finish`。`ShellJobs` 实例�
 
 Builtin 摘要压缩让后续模型请求读取摘要和保留段，原历史仍可查。Local 的原生压缩由原生程序处理，`NATIVE_COMPACTION` 只记录这次操作，不充当 Builtin 摘要。
 
-- **预算规划**：按当前模型的上下文容量 `C` 计算 `effectiveKeep = min(keepRecentTokens, C/2)`、`effectiveReserve = min(16_384, maxOutputTokens)`、`outputBudget = floor(0.8 * effectiveReserve)`。模型在两次调用之间缩小上下文窗口时，下一次调用先触发压缩。压缩分支继承切点 `SYSTEM`；压缩后的新基线从同一执行最近的 `SYSTEM` 段落重建，保留规则与技能。
+- **预算规划**：按当前模型的上下文容量 `C` 计算 `effectiveKeep = min(keepRecentTokens, C/2)`、`effectiveReserve = min(16_384, maxOutputTokens)`、`outputBudget = floor(0.8 * effectiveReserve)`。模型在两次调用之间缩小上下文窗口时，下一次调用先触发压缩：请求估算加上预留预算超过 `C` 时直接返回 `CompactionRequired`，不先计算截断后的输出预算。压缩分支优先使用当前模型；当前模型放不下摘要请求时，回退到当前路径最近一条助手回复记录、且仍存在并属于同一所有者的模型；两者都不可用时拒绝并说明当前模型上下文不足以压缩且无可用压缩模型。压缩分支继承切点 `SYSTEM`；压缩后的新基线从同一执行最近的 `SYSTEM` 段落重建，保留规则与技能。
+- **空闲手动压缩**：按当前分支设置（含模型覆盖）解析当前 Agent 与上下文窗口；可用性查询与提交共用同一判定，不单独解析 Agent 默认模型。
 - **手动压缩不可用原因**：`THREAD_STOPPED`、`THREAD_BUSY`、`OWNERSHIP_BARRIER`、`NO_RESOLVED_CONTEXT`、`EXECUTION_UNSUPPORTED`、`EXECUTION_REJECTED`、`NOTHING_TO_COMPACT`。
 
 ## 内核边界与模块分工
@@ -193,7 +194,7 @@ Driver 可通过 `liveExecution` 返回运行 ID、首个 `TURN_START` 锚点、
 
 云端助手响应必须报告 `usage`；本地响应带 `nativeStep` 时允许 `usage=null`，表示没有原生用量事实，不折算为零，也不参与缓存复用推断或上下文压力判断。`nativeStep` 保存 runtime，以及可空的模型、思考强度、上下文 token 数、窗口与原生费用；金额和币种同时存在或同时缺省，金额以十进制字符串编码。
 
-费用读取按执行 Driver 区分：本地步骤直接投影 `nativeStep.costAmount/costCurrency`，标记 `estimated=true`，缺失时不返回费用；云端按实际用量与当前目录价计算，标记 `estimated=false`。本地费用读取不访问模型目录。
+费用读取按每条回复自身保存的 metadata 计价，不依赖回合起止上下文：带 `nativeStep` 的步骤直接投影 `nativeStep.costAmount/costCurrency`，标记 `estimated=true`，缺失时不返回费用；其余回复按记录的模型 ID 与当前目录价计算，标记 `estimated=false`。回合起点的 Driver 只用于区分 Local 缺失模型（不访问模型目录、不计价）与 Builtin 缺失实际模型（数据损坏，抛出异常）。
 
 ## 参考文档
 
