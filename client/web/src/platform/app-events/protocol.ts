@@ -97,7 +97,7 @@ import type {
 } from '@/shared/api/generated/contracts'
 import type { DaemonTarget } from '@/platform/mux/daemon-connections'
 import { isCanonicalUuid } from '@/shared/lib/uuid'
-import { isRecord } from '@/shared/lib/value'
+import { isRecord, hasExactKeys, nonBlank } from '@/shared/lib/value'
 
 type ApplicationEventResourceKind =
   | 'thread'
@@ -511,11 +511,11 @@ function parseDaemonTarget(value: unknown): DaemonTarget | null {
   return { environmentId: value.environmentId, daemonInstanceId: value.daemonInstanceId, daemonPublicKey: value.daemonPublicKey, p2p }
 }
 
-function isValidSdp(value: unknown): value is string {
+export function isValidSdp(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && new TextEncoder().encode(value).byteLength <= 16384
 }
 
-function isCanonicalPublicKey(value: unknown): value is string {
+export function isCanonicalPublicKey(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(value)
 }
 
@@ -749,18 +749,14 @@ function isExecutionSelectionDto(value: unknown): boolean {
   if (value.driver === 'builtin') {
     return hasExactFields(settings, ['modelId', 'variant'])
       && isCanonicalUuid(settings.modelId)
-      && (settings.variant === null || nonBlankString(settings.variant))
+      && (settings.variant === null || nonBlank(settings.variant))
   }
   if (value.driver === 'local') {
     const keys = Object.keys(settings)
     return keys.length > 0 && keys.every((key) => key === 'model' || key === 'effort')
-      && keys.every((key) => nonBlankString(settings[key]))
+      && keys.every((key) => nonBlank(settings[key]))
   }
   return true
-}
-
-function nonBlankString(value: unknown): value is string {
-  return typeof value === 'string' && value.trim().length > 0
 }
 
 function isBranchSettingsDto(value: unknown): boolean {
@@ -1206,7 +1202,7 @@ function parseCursor(value: unknown): ApplicationEventCursor | null {
 }
 
 /** revision 只接受正 canonical 十进制，且必须不超过有符号 64 位上限。 */
-function parseRevision(value: unknown): ApplicationEventRevision | null {
+export function parseRevision(value: unknown): ApplicationEventRevision | null {
   if (typeof value !== 'string' || !CANONICAL_POSITIVE_DECIMAL.test(value)) {
     return null
   }
@@ -1259,7 +1255,7 @@ function parseUuid(value: unknown): string | null {
 
 function hasExactFields(value: unknown, fields: readonly string[]): boolean {
   return (
-    isRecord(value) && Object.keys(value).length === fields.length && hasOnlyFields(value, fields)
+    isRecord(value) && hasExactKeys(value, fields)
   )
 }
 

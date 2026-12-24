@@ -5,7 +5,7 @@ import type { EnvironmentIdeManagedWindowDTO } from '@/shared/api/generated/cont
 import { useI18n, type TranslationKey } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
 import { Select } from '@/shared/ui/controls/Select'
-import type { SelectOption } from '@/shared/ui/controls/select-option'
+import type { SelectOption } from '@/shared/lib/select-option'
 import { Badge } from '@/shared/ui/data/Badge'
 import { Mono } from '@/shared/ui/data/Mono'
 import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'

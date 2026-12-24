@@ -9,6 +9,7 @@ import type {
   SystemSettingsSchemaFieldType,
 } from '@/shared/api/generated/contracts'
 import { isTranslationKey } from '@/shared/i18n'
+import { nonBlank } from '@/shared/lib/value'
 
 const FIELD_TYPES = new Set<SystemSettingsSchemaFieldType>([
   'BOOLEAN',
@@ -170,8 +171,4 @@ function matchesFieldType(type: SystemSettingsSchemaFieldType, value: unknown): 
 
 function sameSet(left: Set<string>, right: Set<string>): boolean {
   return left.size === right.size && [...left].every((value) => right.has(value))
-}
-
-function nonBlank(value: unknown): value is string {
-  return typeof value === 'string' && value.trim() !== ''
 }

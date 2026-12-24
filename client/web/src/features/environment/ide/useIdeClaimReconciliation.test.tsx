@@ -1051,4 +1051,23 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
     expect(result.current.views[VIEW]?.cookieStatus).toBe('active')
     expect(result.current.views[VIEW]?.entryUrl).toBe(entryUrl)
   })
+
+  // 环境从目录移除时，被丢弃视图的工作台超时与会话续期定时器一起清掉。
+  it('cancels the timers of a view evicted with its environment', async () => {
+    vi.useFakeTimers()
+    const { result, harness } = setupHook()
+    autoAckSocket(harness)
+    openIdeViewMock.mockImplementation(async (envId, viewId, body) => viewDto(envId, viewId, body))
+    probeSessionMock.mockResolvedValue({ serverTime: 1000, expiresAt: 1000 + 3600_000 })
+    const idle = vi.getTimerCount()
+    await act(async () => result.current.ensureView(ENV, VIEW, {}))
+    const entryUrl = result.current.views[VIEW]!.entryUrl!
+    await act(async () => result.current.handleIframeLoaded(VIEW, entryUrl))
+    expect(vi.getTimerCount()).toBeGreaterThan(idle)
+
+    await act(async () => result.current.reconcileEnvironments(new Set()))
+
+    expect(result.current.views[VIEW]).toBeUndefined()
+    expect(vi.getTimerCount()).toBe(idle)
+  })
 })

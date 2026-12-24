@@ -99,21 +99,30 @@ function scanDurableEntries(entries: readonly HarnessSessionEntryDTO[]): Durable
   let currentTurnStartEntryId: string | null = null
   let currentTurnNumber = 0
   let pendingUsage: TurnUsage | null = null
-  for (const entry of entries) {
+  let turnClosed = false
+  for (const [index, entry] of entries.entries()) {
     if (entry.entryType === 'TURN_START') {
       currentTurnStartEntryId = entry.entryId
       currentTurnNumber += 1
       scan.turnNumberByTurnStart.set(currentTurnStartEntryId, currentTurnNumber)
+      turnClosed = false
       // 新 turn 开始：丢弃上一 turn 未关闭的残留 usage。
       pendingUsage = null
     }
-    scan.turnStartByEntryId.set(entry.entryId, currentTurnStartEntryId)
+    // 回合之间写入的 SYSTEM 由下一个 TURN_START 生效；下一轮尚未开始时不归属任何回合。
+    const betweenTurns = entry.entryType === 'SYSTEM' && (turnClosed || currentTurnStartEntryId == null)
+    const upcoming = betweenTurns
+      ? entries.slice(index + 1).find(next => next.entryType === 'TURN_START')
+      : undefined
+    const turnStartEntryId = betweenTurns ? upcoming?.entryId ?? null : currentTurnStartEntryId
+    const turnNumber = betweenTurns ? (upcoming ? currentTurnNumber + 1 : 0) : currentTurnNumber
+    scan.turnStartByEntryId.set(entry.entryId, turnStartEntryId)
     const payload = asRecord(entry.payload)
     scan.records.push(
       withRawPayload(
         projectEntryRecord(entry, payload, {
-          turnStartEntryId: currentTurnStartEntryId,
-          turnNumber: currentTurnNumber,
+          turnStartEntryId,
+          turnNumber,
           pendingUsage,
         }),
         entry,
@@ -133,6 +142,7 @@ function scanDurableEntries(entries: readonly HarnessSessionEntryDTO[]): Durable
     if (entry.entryType === 'TURN_END') {
       // usage 已发射进 TURN_END 记录；防止后续重复 TURN_END 复用。
       pendingUsage = null
+      turnClosed = true
     }
   }
   return scan

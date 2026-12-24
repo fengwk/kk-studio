@@ -12,15 +12,21 @@ vi.mock('@/features/account/account-context', () => ({ useAccount: () => ({ user
 beforeEach(() => setLocale('en-US'))
 afterEach(() => vi.unstubAllGlobals())
 
-function openSharing({ shared = false, conflict = false, driver = 'local', from = '/spaces/room', skillIds = [] as string[] } = {}) {
-  const agent = { id: 'mine', name: 'Build helper', driver, skillIds }
+function openSharing({ shared = false, conflict = false, driver = 'local', from = '/spaces/room', skillIds = [] as string[], subagentSkillIds = [] as string[] } = {}) {
+  const agent = { id: 'mine', name: 'Build helper', driver, skillIds, subagentIds: ['child'] }
+  const child = { id: 'child', name: 'Child', driver, skillIds: subagentSkillIds, subagentIds: ['mine'] }
   const spaceAgent = { ...agent, ownerId: 'alex', sharedInSpace: shared }
   const spaces = [{ id: 'room', title: 'Research' }, { id: 'other', title: 'Other space' }]
   const writes = vi.fn()
+  const agentReads = vi.fn()
   const onClose = vi.fn()
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input)
     if (path === '/api/chat-spaces') return Response.json(spaces)
+    if (path === '/api/platform/agents') {
+      agentReads()
+      return Response.json([agent, child])
+    }
     if (path === '/api/chat-spaces/room/agents') return Response.json([spaceAgent])
     if (path === '/api/chat-spaces/other/agents') return Response.json([])
     if (path !== '/api/chat-spaces/room/agents/mine') throw new Error('Unexpected request: ' + path)
@@ -31,25 +37,27 @@ function openSharing({ shared = false, conflict = false, driver = 'local', from 
     return new Response(null, { status: 204 })
   })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  client.setQueryData(queryKeys.agents.list, [agent])
+  client.setQueryData(queryKeys.agents.list, [agent, child])
   render(<QueryClientProvider client={client}><ApplicationEventProvider enabled={false}>
     <MemoryRouter initialEntries={[{ pathname: '/settings/agents', state: { from } }]}>
       <AgentSpaceSharingDialog agent={agent} onClose={onClose} />
     </MemoryRouter>
   </ApplicationEventProvider></QueryClientProvider>)
-  return { writes, onClose, client }
+  return { writes, onClose, agentReads }
 }
 
 it('confirms Local Agent host access when the owned Agent is present but not shared', async () => {
-  const { writes, onClose, client } = openSharing({ from: '/spaces/room?pane=2#thread' })
+  const { writes, onClose, agentReads } = openSharing({ from: '/spaces/room?pane=2#thread' })
   const share = screen.getByRole('button', { name: 'Share' })
   await waitFor(() => expect(share).toBeEnabled())
   expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription('Space members can run this Local Agent on Environments they can use.')
   expect(writes).not.toHaveBeenCalled()
+  const readsBeforeShare = agentReads.mock.calls.length
   fireEvent.click(share)
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
   expect(writes).toHaveBeenCalledWith('PUT')
-  expect(client.getQueryState(queryKeys.agents.list)?.isInvalidated).toBe(true)
+  // 共享改变了 Agent 的共享空间数，个人目录随之重读。
+  expect(agentReads.mock.calls.length).toBeGreaterThan(readsBeforeShare)
 })
 
 it('shows the Builtin Agent consent for an owned Agent that is present but not shared', async () => {
@@ -81,5 +89,12 @@ it('keeps an unavailable-Agent conflict in the settings dialog', async () => {
 it('warns that the skills of a shared Agent are installed on the space Environments', async () => {
   openSharing({ skillIds: ['skill'] })
   await waitFor(() => expect(screen.getByRole('button', { name: 'Share' })).toBeEnabled())
-  expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription(/Its skills will be installed as needed on Environments shared in this space\.$/)
+  expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription(/Skills selected by it or its sub-Agents will be installed as needed on the environments space members use to run it, including environments not shared in this space\.$/)
+})
+
+// 子 Agent 选用的技能同样会安装到成员的环境。
+it('warns about skills selected only by a sub-Agent', async () => {
+  openSharing({ subagentSkillIds: ['skill'] })
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Share' })).toBeEnabled())
+  expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription(/including environments not shared in this space\.$/)
 })

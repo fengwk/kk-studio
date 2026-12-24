@@ -13,8 +13,8 @@ const featureDependencies = {
     'catalog/agent-capability-candidates',
   ],
   thread: ['account/account-context', 'catalog', 'environment/DaemonUpgradeButton', 'chat-space/pane-target', 'chat-space/queries', 'chat-space/chat-space-tree-query', 'chat-space/HostDirectoryField', 'chat-space/SidebarSection'],
-  catalog: ['environment/environment-service', 'environment/local-resources', 'account/account-context', 'chat-space/chat-space-api', 'chat-space/queries'],
-  environment: ['account/account-context', 'chat-space/pane-target', 'chat-space/chat-space-api', 'chat-space/queries', 'chat-space/SidebarSection', 'chat-space/useSpaceWrite'],
+  catalog: ['environment/environment-service', 'environment/local-resources', 'account/account-context', 'chat-space/chat-space-api', 'chat-space/queries', 'chat-space/useAgentSharingSkills'],
+  environment: ['account/account-context', 'chat-space/pane-target', 'chat-space/chat-space-api', 'chat-space/queries', 'chat-space/SidebarSection', 'chat-space/useSpaceWrite', 'chat-space/useAgentSharingSkills'],
 }
 
 function assertAcyclic(dependencies) {
@@ -30,6 +30,19 @@ function assertAcyclic(dependencies) {
   for (const feature of Object.keys(dependencies)) visit(feature, [])
 }
 assertAcyclic(featureDependencies)
+
+// Shared library code is the lowest layer: UI components consume it, never the reverse.
+const sharedOuterLayers = ['app', 'features', 'platform'].flatMap((layer) => [
+  `@/${layer}`, `@/${layer}/*`, `../${layer}`, `../${layer}/*`,
+  `../../${layer}`, `../../${layer}/*`, `../../../${layer}`, `../../../${layer}/*`,
+])
+
+/** Restrict imports from sibling slices of the thread runtime. */
+function runtimeSlices(...slices) {
+  return slices.flatMap((slice) => [
+    `@/features/thread/runtime/${slice}`, `@/features/thread/runtime/${slice}/*`, `../${slice}/*`,
+  ])
+}
 
 const srcRoot = path.resolve(import.meta.dirname, 'src')
 const featureRoot = path.join(srcRoot, 'features')
@@ -123,34 +136,64 @@ export default tseslint.config(
         {
           patterns: [
             {
-              group: [
-                '@/app',
-                '@/app/*',
-                '@/features',
-                '@/features/*',
-                '@/platform',
-                '@/platform/*',
-                '../app',
-                '../app/*',
-                '../features',
-                '../features/*',
-                '../platform',
-                '../platform/*',
-                '../../app',
-                '../../app/*',
-                '../../features',
-                '../../features/*',
-                '../../platform',
-                '../../platform/*',
-                '../../../app',
-                '../../../app/*',
-                '../../../features',
-                '../../../features/*',
-                '../../../platform',
-                '../../../platform/*',
-              ],
+              group: sharedOuterLayers,
               message:
                 'Shared layers must not depend on platform, feature, or app code.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/shared/lib/**/*.{ts,tsx}'],
+    ignores: ['src/shared/lib/**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: [...sharedOuterLayers, '@/shared/ui', '@/shared/ui/*', '../ui/*'],
+              message:
+                'Shared library code must not depend on UI components, platform, feature, or app code.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/features/thread/runtime/thread-timeline/**/*.{ts,tsx}'],
+    ignores: [
+      'src/features/thread/runtime/thread-timeline/thread-timeline-types.ts',
+      'src/features/thread/runtime/thread-timeline/**/*.test.{ts,tsx}',
+    ],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: runtimeSlices('thread-panel', 'panes', 'queries', 'controllers'),
+              message: 'Timeline projection must not depend on presentation, query, or controller code.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/features/thread/runtime/queries/**/*.{ts,tsx}'],
+    ignores: ['src/features/thread/runtime/queries/**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: runtimeSlices('controllers', 'panes', 'thread-draft'),
+              message: 'Queries only read; hooks that drive operations belong in controllers.',
             },
           ],
         },
@@ -185,6 +228,10 @@ export default tseslint.config(
               ],
               message:
                 'Portable thread presentation must not depend on query infrastructure or another feature presentation layer.',
+            },
+            {
+              group: runtimeSlices('queries', 'controllers'),
+              message: 'Portable thread panel receives query results and controller actions from the layer above.',
             },
             {
               group: [

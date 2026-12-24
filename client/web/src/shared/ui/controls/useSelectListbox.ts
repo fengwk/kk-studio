@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { RefObject } from 'react'
-import type { SelectOption } from './select-option'
+import type { SelectOption } from '@/shared/lib/select-option'
 
 interface UseSelectListboxInput {
   options: SelectOption[]

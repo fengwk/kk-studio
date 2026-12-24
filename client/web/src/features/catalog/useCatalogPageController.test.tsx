@@ -12,6 +12,7 @@ import { CatalogPage } from './CatalogPage'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { ApiError } from '@/shared/api/client'
 import { environmentService } from '@/features/environment/environment-service'
+import { skillLibraryService } from '@/shared/api/skill-library-service'
 import type {
   AgentDTO,
   ModelDTO,
@@ -34,6 +35,9 @@ vi.mock('@/shared/api/agent-service', () => ({
     updateAgent: vi.fn(),
     deleteAgent: vi.fn(),
   },
+}))
+vi.mock('@/shared/api/skill-library-service', () => ({
+  skillLibraryService: { list: vi.fn(async () => []) },
 }))
 vi.mock('@/features/environment/environment-service', () => ({
   environmentService: {
@@ -110,6 +114,17 @@ describe('useCatalogPageController', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(title + ' 1')
     fireEvent.click(screen.getByRole('button', { name: action }))
     expect(await screen.findByRole('dialog', { name: '创建 ' + title })).toBeVisible()
+  })
+
+  // 模型与技能目录读到之前只占位，卡片不展示内部 ID。
+  it('shows no internal ids while the model and skill catalogs load', async () => {
+    vi.mocked(agentService.listModels).mockReturnValue(new Promise(() => undefined))
+    vi.mocked(skillLibraryService.list).mockReturnValue(new Promise(() => undefined))
+    vi.mocked(agentService.listAgents).mockResolvedValue([{ ...agent(), defaultModelId: 'model-uuid', skillIds: ['skill-uuid'] }])
+    render(<CatalogPage scope="agents" />, { wrapper: queryWrapper(new QueryClient(queryClientOptions)) })
+    expect(await screen.findByRole('heading', { level: 1, name: 'Agent 1' })).toBeVisible()
+    expect(screen.getAllByText('…')).toHaveLength(2)
+    expect(screen.queryByText(/model-uuid|skill-uuid/)).not.toBeInTheDocument()
   })
 
   it('offers a single create entry with grouped agents and with none', async () => {

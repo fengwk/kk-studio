@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { formatModelLabel } from '@/features/catalog'
-import { useThreadLocalModels } from '@/features/thread/runtime/queries/useThreadLocalModels'
 import type { HarnessLocalModelsDTO } from '@/shared/api/generated/contracts'
 import { useI18n, type TranslationKey } from '@/shared/i18n'
 import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
@@ -15,6 +14,7 @@ import type {
   ThreadComposerControlMenu,
   ThreadComposerModelOption,
   ThreadComposerSettingsInput,
+  ThreadLocalModelCatalog,
 } from '@/features/thread/runtime/thread-panel/thread-composer-control-types'
 import {
   menuItems,
@@ -42,32 +42,12 @@ type ThreadComposerControlsProps = {
   onMenuChange: (menu: ThreadComposerControlMenu, restoreComposerFocus?: boolean) => void
 }
 
-export function ThreadComposerControls(props: ThreadComposerControlsProps) {
-  const localModel = props.settings.localModel
-  return localModel == null
-    ? <ThreadComposerControlsContent {...props} localModelsQuery={null} />
-    : <LocalModelThreadComposerControls {...props} localModel={localModel} />
-}
-
-function LocalModelThreadComposerControls({
-  localModel,
-  ...props
-}: ThreadComposerControlsProps & { localModel: NonNullable<ThreadComposerSettingsInput['localModel']> }) {
-  const localModelsQuery = useThreadLocalModels(
-    localModel.threadId,
-    localModel.agentId,
-    props.menu === 'model' || props.menu === 'variant',
-  )
-  return <ThreadComposerControlsContent {...props} localModelsQuery={localModelsQuery} />
-}
-
-function ThreadComposerControlsContent({
+export function ThreadComposerControls({
   settings,
   menu,
   disabled,
   onMenuChange,
-  localModelsQuery,
-}: ThreadComposerControlsProps & { localModelsQuery: ReturnType<typeof useThreadLocalModels> | null }) {
+}: ThreadComposerControlsProps) {
   const { t } = useI18n()
   const hostRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLUListElement>(null)
@@ -77,6 +57,7 @@ function ThreadComposerControlsContent({
   const [variantModel, setVariantModel] = useState<ThreadComposerModelOption | null>(null)
   const [localEffortTarget, setLocalEffortTarget] = useState<HarnessLocalModelsDTO['models'][number] | null>(null)
   const [previousMenu, setPreviousMenu] = useState<ThreadComposerControlMenu>(menu)
+  // 渲染期复位：切换菜单的首帧就不带上一个菜单的查询与二级目标。
   if (menu !== previousMenu) {
     setPreviousMenu(menu)
     if (menu == null || menu === 'agent' || (menu === 'model' && previousMenu === 'agent')) {
@@ -96,7 +77,12 @@ function ThreadComposerControlsContent({
     ? model.id === modelSelection.modelId
     : model.name === modelSelection?.modelName)
   const variantTarget = variantModel ?? currentModel ?? null
-  const localData = localModelsQuery?.data
+  const localData = localModel?.catalog.data
+  const browsing = menu === 'model' || menu === 'variant'
+  const onBrowseChange = localModel?.onBrowseChange
+  useEffect(() => {
+    onBrowseChange?.(browsing)
+  }, [browsing, onBrowseChange])
   const items = useMemo<SelectableItem[]>(() => {
     const agentDefault: SelectableItem[] = menu === 'model' && settings.onUseAgentDefault != null
       ? [{ id: AGENT_DEFAULT_ITEM_ID, label: t('ai.runtime.composer.agentDefault') }]
@@ -129,8 +115,6 @@ function ThreadComposerControlsContent({
     listRef,
     searchRef,
     setActiveId,
-    setQuery,
-    setVariantModel,
   })
 
   useEffect(() => {
@@ -149,7 +133,8 @@ function ThreadComposerControlsContent({
 
   // 查询过滤后游标可能落在不存在的行：回到第一项，避免 Enter 命中隐藏项。
   useEffect(() => {
-    if (menu !== 'model' && menu !== 'agent') {
+    // Local 目录读到之前保留当前选择的游标，避免回退到“Agent 默认”后被 Enter 误选。
+    if ((menu !== 'model' && menu !== 'agent') || (menu === 'model' && localModel != null && localData == null)) {
       return
     }
     setActiveId((current) => {
@@ -158,7 +143,7 @@ function ThreadComposerControlsContent({
       }
       return items.find((item) => !item.disabled)?.id ?? ''
     })
-  }, [activeId, items, menu])
+  }, [activeId, items, localData, localModel, menu])
 
   useEffect(() => {
     const active = listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')
@@ -360,8 +345,8 @@ function ThreadComposerControlsContent({
             onMenuChange('model')
           }}
           onKeyDown={handleKeyDown}
-          notice={localModel != null && menu === 'model' && localModelsQuery != null
-            ? localModelNotice(localModelsQuery, t, () => void localModelsQuery.refetch())
+          notice={localModel != null && menu === 'model'
+            ? localModelNotice(localModel.catalog, t, () => void localModel.catalog.refetch())
             : undefined}
         />
       )}
@@ -444,14 +429,7 @@ function localModelChoice(id: string): { model: string; effort: string | null } 
 }
 
 function localModelNotice(
-  query: {
-    isPending: boolean
-    isFetching: boolean
-    isError: boolean
-    error: Error | null
-    data: HarnessLocalModelsDTO | undefined
-    refetch: () => Promise<unknown>
-  },
+  query: ThreadLocalModelCatalog,
   t: (key: TranslationKey) => string,
   retry: () => void,
 ) {

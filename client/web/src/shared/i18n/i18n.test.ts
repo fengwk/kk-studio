@@ -171,3 +171,17 @@ describe('i18n catalog key usage', () => {
     }
   })
 })
+
+describe('user-facing guidance', () => {
+  // 仓库地址错误要列出服务端接受的全部格式；目录错误不写死 Daemon 版本号。
+  it('states the accepted repository forms and names no Daemon version', () => {
+    for (const locale of ['en-US', 'zh-CN'] as const) {
+      setLocale(locale)
+      const invalid = translate('skills.error.repositoryInvalid')
+      for (const form of ['owner/repo', 'HTTPS', 'git@host:owner/repo', 'ssh://git@host/']) {
+        expect(invalid).toContain(form)
+      }
+      expect(translate('chatSpace.directoryFailed')).not.toMatch(/\d+\.\d+/)
+    }
+  })
+})

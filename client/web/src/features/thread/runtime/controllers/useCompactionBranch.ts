@@ -15,10 +15,7 @@ import {
   useThreadStopOperation,
   type StopOperationPhase,
 } from '@/features/thread/runtime/thread-draft/useThreadStopOperation'
-import {
-  isExitPendingStatus,
-  isThreadActiveStatus,
-} from '@/features/thread/runtime/thread-panel/thread-status-format'
+import { isExitPendingStatus, isThreadActiveStatus } from '@/shared/lib/thread-execution-status'
 import { useI18n, type TranslationKey } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
 import {

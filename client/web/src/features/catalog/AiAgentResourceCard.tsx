@@ -11,6 +11,8 @@ import { formatModelLabel } from '@/features/catalog/model-labels'
 import { translate, useI18n } from '@/shared/i18n'
 import type { AgentDTO, EnvironmentDTO, ModelDTO } from '@/shared/api/generated/contracts'
 
+const PENDING_NAME = '…'
+
 function formatEffectiveModel(model: ModelDTO | undefined, modelId: string, variant: string | null): string {
   if (!modelId) return translate('ai.catalog.card.modelUnconfigured')
   const label = model?.name ?? modelId
@@ -35,8 +37,9 @@ export function AgentResourceCard({
 }: {
   agent: AgentDTO
   agentNames?: ReadonlyMap<string, string>
-  skillNames?: ReadonlyMap<string, string>
-  models?: ModelDTO[]
+  /** null 表示对应目录尚未读到：此时只占位，不展示内部 ID。 */
+  skillNames?: ReadonlyMap<string, string> | null
+  models?: ModelDTO[] | null
   environments?: EnvironmentDTO[]
   onEdit: () => void
   onDelete: () => void
@@ -44,7 +47,7 @@ export function AgentResourceCard({
 }) {
   const { t } = useI18n()
   const [sharing, setSharing] = useState(false)
-  const model = models.find((item) => item.id === agent.defaultModelId)
+  const model = models?.find((item) => item.id === agent.defaultModelId)
   const environmentId = agent.driver === 'local' ? agent.environmentId ?? null : null
   const environment = environmentId ? environments.find((item) => item.id === environmentId) : undefined
   const permission = useLocalPermissionMode(
@@ -57,6 +60,7 @@ export function AgentResourceCard({
     [t('ai.catalog.form.agentDriver'), agent.driver],
     [t('ai.catalog.card.effectiveModel'), agent.driver === 'local'
       ? agent.model || t('ai.runtime.composer.localRuntimeDefault')
+      : models == null && agent.defaultModelId ? PENDING_NAME
       : formatEffectiveModel(model, agent.defaultModelId ?? '', agent.variant ?? null)],
     [t('ai.catalog.card.sharedSpaces'), String(agent.sharedSpaceCount)],
   ]
@@ -68,7 +72,11 @@ export function AgentResourceCard({
   }
   if (agent.runtime) rows.push([t('ai.catalog.form.agentRuntime'), agent.runtime])
   if (agent.tools.length) rows.push({ label: t('ai.catalog.form.agentTools'), tags: agent.tools, limit: 2 })
-  if (agent.skillIds.length) rows.push({ label: t('ai.catalog.form.agentSkills'), tags: agent.skillIds.map(id => skillNames?.get(id) ?? id), limit: 2 })
+  if (agent.skillIds.length) {
+    rows.push(skillNames === null
+      ? [t('ai.catalog.form.agentSkills'), PENDING_NAME]
+      : { label: t('ai.catalog.form.agentSkills'), tags: agent.skillIds.map(id => skillNames?.get(id) ?? id), limit: 2 })
+  }
   if (agent.subagentIds.length) rows.push({ label: t('ai.catalog.form.agentSubagents'), tags: agent.subagentIds.map(id => agentNames?.get(id) ?? id), limit: 2 })
 
   return <>

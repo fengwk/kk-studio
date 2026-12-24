@@ -1,11 +1,8 @@
+import { aggregateEntryUsage } from '@/features/thread/runtime/thread-timeline/turn-usage'
+import type { HarnessSessionEntryDTO } from '@/shared/api/generated/contracts'
 import { describe, expect, it } from 'vitest'
-import {
-  buildThreadStatusModel,
-  formatThreadStatusLabel,
-  formatUsageDetails,
-  isExitPendingStatus,
-  isThreadActiveStatus,
-} from '@/features/thread/runtime/thread-panel/thread-status-format'
+import { buildThreadStatusModel, formatThreadStatusLabel, formatUsageDetails } from '@/features/thread/runtime/thread-panel/thread-status-format'
+import { isExitPendingStatus, isThreadActiveStatus } from '@/shared/lib/thread-execution-status'
 import type { UsageCost } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import { setLocale, translate as t } from '@/shared/i18n'
 
@@ -84,5 +81,26 @@ describe('usage details', () => {
   it('lists exact prices, their sources, missing steps and subtask exclusion', () => {
     const title = formatUsageDetails({ ...EMPTY_USAGE, costs: [{ currency: 'USD', amount: '0.000000001', estimated: true }, { currency: 'EUR', amount: '2' }], missingSteps: 2, excludesJobs: true, decodeTokens: 0, decodeDurationMillis: 1000 }, t)
     for (const text of ['0.000000001', '本机程序估算', '目录价计算', '2 个步骤没有用量', '不含子任务', '0 tok/s']) expect(title).toContain(text)
+  })
+})
+
+describe('status context limit', () => {
+  const text = (driver: string, contextWindow: number | null) => buildThreadStatusModel({
+    driver,
+    contextWindow,
+    branchUsage: aggregateEntryUsage([{
+      sessionId: 's', entryId: 'a', parentEntryId: null, entryType: 'MESSAGE', createdAt: 1, usageCost: null,
+      payload: {
+        message: { role: 'ASSISTANT', contents: [] },
+        assistantMetadata: { nativeStep: { contextTokens: 6000, contextWindow: 50000 } },
+      },
+    } as unknown as HarnessSessionEntryDTO]),
+  }).segments.find(segment => segment.key === 'usage')?.text
+
+  // Local Thread 没有服务端上限，占用比例取原生步骤上报的窗口；Builtin 模型已删除时不沿用历史窗口。
+  it('uses the Local step window for Local threads only', () => {
+    expect(text('local', null)).toContain('12%')
+    expect(text('builtin', null)).not.toContain('%')
+    expect(text('local', 10000)).toContain('60%')
   })
 })

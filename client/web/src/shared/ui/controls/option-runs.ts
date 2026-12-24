@@ -1,4 +1,4 @@
-import type { OptionGroupInfo } from './OptionGroup'
+import type { OptionGroupInfo } from '@/shared/lib/select-option'
 
 /** Preserve option indices: headings never enter keyboard navigation. */
 export function optionRuns<T extends { group?: OptionGroupInfo | null }>(options: readonly T[]) {

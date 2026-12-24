@@ -89,7 +89,9 @@ export function StringTagInput({
       || (candidate.description ?? '').toLowerCase().includes(search)
   })
   const effectiveActive = activeIndex >= 0 && activeIndex < visibleCandidates.length ? activeIndex : -1
-  const showListbox = hasCandidates && open && !disabled
+  // 达到上限后输入与候选一起关闭，已展开的列表不能继续添加。
+  const inputDisabled = disabled || (max != null && committed.length >= max)
+  const showListbox = hasCandidates && open && !inputDisabled
     && (visibleCandidates.length > 0 || search !== '' || candidates.length === 0)
 
   useEffect(() => {
@@ -188,7 +190,6 @@ export function StringTagInput({
     }
   }
 
-  const inputDisabled = disabled || (max != null && committed.length >= max)
   return (
     <div className="ui-string-tag-input">
       <TagInputField

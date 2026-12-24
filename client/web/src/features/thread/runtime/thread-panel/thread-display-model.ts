@@ -39,6 +39,7 @@ export function resolveDisplayModel({
   threadSettings,
   draft,
   selectedAgent,
+  selectedAgentResolved,
   models,
   agentDefaultLabel,
 }: {
@@ -46,12 +47,19 @@ export function resolveDisplayModel({
   threadSettings: HarnessBranchSettingsDTO | null | undefined
   draft: BranchDraft | null | undefined
   selectedAgent: ThreadAgentOption | null | undefined
-  models: readonly ThreadComposerModelOption[]
+  /** 所选 Agent 的归属与目录事实是否已经读到。 */
+  selectedAgentResolved: boolean
+  /** null 表示模型目录尚未读到。 */
+  models: readonly ThreadComposerModelOption[] | null
   agentDefaultLabel: string
 }): ThreadDisplayModel {
   const branch = branchDisplay(threadSettings, agentDefaultLabel)
   if (activeTurn) {
     return branch
+  }
+  // 归属未知时既可能是共享 Agent，也可能缺少默认模型：此时不展示任何模型名。
+  if (!selectedAgentResolved) {
+    return { ...branch, modelLabel: '', modelSelection: null, localModelSelection: null }
   }
   if (draft?.execution != null && selectedAgent?.owned === true) {
     const execution = draft.execution
@@ -62,12 +70,13 @@ export function resolveDisplayModel({
       ? local?.model
         ?? (sameThreadAgent ? threadSettings?.modelName ?? null : null)
         ?? (selectedAgent.model?.trim() || null)
-      : execution.modelName
+      : models == null
+        ? execution.modelName
+        : models.find((model) => model.id === builtin?.modelId)?.name ?? null
     const variant = builtin?.variant ?? local?.effort ?? null
-    const modelLabel = formatModelLabel(
-      modelName ?? (execution.driver === 'local' ? agentDefaultLabel : null),
-      variant,
-    )
+    const modelLabel = execution.driver === 'local'
+      ? formatModelLabel(modelName ?? agentDefaultLabel, variant)
+      : catalogModelLabel(modelName, variant, models)
     return {
       driver: execution.driver,
       overrideActive: true,
@@ -101,13 +110,13 @@ export function resolveDisplayModel({
   if (selectedAgent.driver === 'builtin') {
     const defaultModel = selectedAgent.defaultModelId == null
       ? undefined
-      : models.find((model) => model.id === selectedAgent.defaultModelId)
+      : models?.find((model) => model.id === selectedAgent.defaultModelId)
     const modelName = defaultModel?.name ?? null
     const variant = selectedAgent.variant?.trim() || defaultModel?.config?.defaultVariant || null
     return {
       driver: selectedAgent.driver,
       overrideActive: false,
-      modelLabel: formatModelLabel(modelName, variant),
+      modelLabel: catalogModelLabel(modelName, variant, models),
       modelSelection: modelName == null
         ? null
         : { modelId: defaultModel?.id ?? selectedAgent.defaultModelId, modelName, variant },
@@ -132,6 +141,15 @@ export function resolveDisplayModel({
     modelSelection: null,
     localModelSelection: null,
   }
+}
+
+/** 目录尚未读到时，未知名称不能当作“模型已删除”。 */
+function catalogModelLabel(
+  modelName: string | null,
+  variant: string | null,
+  models: readonly ThreadComposerModelOption[] | null,
+): string {
+  return models == null && modelName == null ? '' : formatModelLabel(modelName, variant)
 }
 
 function branchDisplay(

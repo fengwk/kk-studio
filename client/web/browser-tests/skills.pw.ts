@@ -7,6 +7,7 @@ import type { AgentDTO, SkillPreviewDTO, SkillRepositorySaveRequestDTO } from '@
 import { expect, test } from './fixture'
 
 const shotsDir = process.env.KK_SKILLS_SHOTS_DIR
+const MODEL_UUID = '00000000-0000-4000-8000-000000000301'
 const COMMIT = 'bbbbbbb2222222222222222222222222222222bb'
 const LONG_AGENT = 'release-coordinator-with-a-deliberately-long-agent-name'
 
@@ -15,14 +16,16 @@ const copy = {
     add: '添加仓库', address: /仓库地址/, token: '访问令牌', preview: '预览', update: '更新仓库',
     check: '检查更新：acme/skills', remove: '删除仓库：acme/skills', removal: '删除技能', confirm: '确认删除',
     changed: '受影响的 Agent 已变化，请核对后重新确认。', installed: '已安装技能', sync: '同步', manage: '管理 build-host',
-    sharing: '管理共享：Coder', sharingHint: '其技能会按需安装到此空间共享的环境中。',
+    sharing: '管理共享：Coder', sharingHint: '它及其子 Agent 选用的技能，会按需安装到空间成员运行它时使用的环境中，包括未共享到此空间的环境。',
+    invalidRepository: '请输入 GitHub 的 owner/repo、不含凭据的 HTTPS 地址、git@host:owner/repo.git 或 ssh://git@host/owner/repo.git。', turn: '回合',
     skills: '技能', project: '使用项目技能', turnSkills: '本轮技能', forbidden: '无权查看',
   },
   'en-US': {
     add: 'Add repository', address: /Repository/, token: 'Access token', preview: 'Preview', update: 'Update repository',
     check: 'Check for updates: acme/skills', remove: 'Delete repository: acme/skills', removal: 'Delete skills', confirm: 'Confirm deletion',
     changed: 'The affected Agents changed. Review the list and confirm again.', installed: 'Installed skills', sync: 'Sync', manage: 'Manage build-host',
-    sharing: 'Sharing: Coder', sharingHint: 'Its skills will be installed as needed on Environments shared in this space.',
+    sharing: 'Sharing: Coder', sharingHint: 'Skills selected by it or its sub-Agents will be installed as needed on the environments space members use to run it, including environments not shared in this space.',
+    invalidRepository: 'Enter GitHub owner/repo, an HTTPS Git URL without credentials, git@host:owner/repo.git or ssh://git@host/owner/repo.git.', turn: 'Turn',
     skills: 'Skills', project: 'Use project skills', turnSkills: 'Skills in this turn', forbidden: 'Not authorized',
   },
 } as const
@@ -145,6 +148,35 @@ for (const locale of ['zh-CN', 'en-US'] as const) for (const width of [1440, 390
       await shot(page, 'sharing')
     })
 
+    test('states the accepted repository forms when the address is rejected', async ({ page }) => {
+      await page.route('**/api/**', route => route.request().method() === 'GET'
+        ? route.fulfill({ json: [] })
+        : route.fulfill({ status: 400, contentType: 'application/problem+json', body: JSON.stringify({ code: 'validation_error', reason: 'SKILL_REPOSITORY_INVALID' }) }))
+      await page.goto(`/browser-tests/skills-harness.html?locale=${locale}`)
+      await page.getByRole('button', { name: text.add, exact: true }).first().click()
+      const add = page.getByRole('dialog', { name: text.add })
+      await add.getByLabel(text.address).fill('not a repository')
+      await add.getByRole('button', { name: text.preview, exact: true }).click()
+      await expect(add.getByText(text.invalidRepository)).toBeVisible()
+      await expectContained(page, width)
+      await shot(page, 'repository-invalid')
+    })
+
+    test('keeps internal ids off Agent cards while catalogs load', async ({ page }) => {
+      await page.route('**/api/**', route => {
+        const path = new URL(route.request().url()).pathname
+        // Model and skill catalogs stay pending for the whole test.
+        if (path === '/api/platform/models' || path === '/api/platform/skill-repositories') return
+        return route.fulfill({ json: path === '/api/platform/agents' ? [{ ...agent, defaultModelId: MODEL_UUID }] : [] })
+      })
+      await page.goto(`/browser-tests/skills-harness.html?locale=${locale}&section=agents`)
+      await expect(page.getByText('…', { exact: true })).toHaveCount(2)
+      await expect(page.getByText(SKILL_IDS.review)).toHaveCount(0)
+      await expect(page.getByText(MODEL_UUID)).toHaveCount(0)
+      await expectContained(page, width)
+      await shot(page, 'catalog-loading')
+    })
+
     test('lists and syncs installed Environment skills', async ({ page }) => {
       const environment = testEnvironment({ id: 'env', name: 'build-host', status: 'READY', ready: true })
       const installed = [{ id: SKILL_IDS.review, name: 'review', sha256: 'a'.repeat(64) }, { id: SKILL_IDS.release, name: 'release', sha256: 'c'.repeat(64) }]
@@ -183,6 +215,16 @@ for (const locale of ['zh-CN', 'en-US'] as const) for (const width of [1440, 390
       await project.locator('..').scrollIntoViewIfNeeded()
       await expectContained(page, width)
       await shot(page, 'agent')
+    })
+
+    test('shows the next turn and its skills for a SYSTEM entry written between turns', async ({ page }) => {
+      await page.goto(`/browser-tests/debug-harness.html?locale=${locale}&betweenTurns=1`)
+      if (width === 390) await page.getByRole('tab').nth(1).click()
+      await page.locator('.thread-event').nth(5).click()
+      await expect(page.getByRole('region', { name: text.turnSkills })).toBeVisible()
+      await expect(page.locator('.thread-event-detail')).toContainText(new RegExp(`${text.turn}\\s*2`))
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+      await shot(page, 'debug-between-turns')
     })
 
     test('shows the skills section of the selected turn and hides private text', async ({ page }) => {

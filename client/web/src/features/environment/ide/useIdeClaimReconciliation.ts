@@ -319,9 +319,7 @@ export function useIdeClaimReconciliation({
     updateView,
     commitViews,
     forgetView: (_daemonInstanceId, viewId) => {
-      clearWorkbenchTimeout(viewId)
-      clearViewSessionTimer(viewId)
-      timingRef.current.delete(viewId)
+      discardViewResources(viewId)
     },
     writeSession,
     registerUsageNow,
@@ -330,10 +328,7 @@ export function useIdeClaimReconciliation({
   const closeEnvironment: typeof closeEnvironmentRaw = async (viewId, discard) => {
     const result = await closeEnvironmentRaw(viewId, discard)
     if (result.ok) {
-      stopReleaseRetry(viewId)
-      clearWorkbenchTimeout(viewId)
-      clearViewSessionTimer(viewId)
-      timingRef.current.delete(viewId)
+      discardViewResources(viewId)
     }
     return result
   }
@@ -922,12 +917,17 @@ export function useIdeClaimReconciliation({
     }
   }
 
-  function releaseFrame(viewId: string): void {
+  /** 丢弃一个视图的本地运行记录：挂载标记、重试与超时定时器、计时轨迹。 */
+  function discardViewResources(viewId: string): void {
     stopReleaseRetry(viewId)
     mountedViews.current.delete(viewId)
     clearWorkbenchTimeout(viewId)
     clearViewSessionTimer(viewId)
     timingRef.current.delete(viewId)
+  }
+
+  function releaseFrame(viewId: string): void {
+    discardViewResources(viewId)
     const current = getView(viewId)
     if (current != null) {
       // The URL bootstraps a single document. The remote view remains claimable by ID.
@@ -1236,7 +1236,7 @@ export function useIdeClaimReconciliation({
     const retained = retainAvailableViews(viewsRef.current, available)
     if (retained != null) {
       for (const viewId of Object.keys(viewsRef.current)) {
-        if (!retained[viewId]) stopReleaseRetry(viewId)
+        if (!retained[viewId]) discardViewResources(viewId)
       }
       commitViews(retained)
       writeSession()

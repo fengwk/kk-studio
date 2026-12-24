@@ -5,6 +5,7 @@ import { matchPath, parsePath, useLocation } from 'react-router'
 import { useAccount } from '@/features/account/account-context'
 import { listChatSpaceAgents, listChatSpaces, shareChatSpaceAgent, unshareChatSpaceAgent } from '@/features/chat-space/chat-space-api'
 import { chatSpaceKeys } from '@/features/chat-space/queries'
+import { useAgentSharingSkills } from '@/features/chat-space/useAgentSharingSkills'
 import { isConflictReason } from '@/shared/api/client'
 import type { AgentDTO } from '@/shared/api/generated/contracts'
 import { useResourceSync } from '@/platform/app-events/useResourceSync'
@@ -19,7 +20,7 @@ import { Dialog } from '@/shared/ui/overlays/Dialog'
 
 /** Only personal Agent cards open this dialog; the destination must be a current membership. */
 export function AgentSpaceSharingDialog({ agent, environmentName, onClose }: {
-  agent: Pick<AgentDTO, 'id' | 'name' | 'driver' | 'skillIds'>; environmentName?: string | null; onClose: () => void
+  agent: Pick<AgentDTO, 'id' | 'name' | 'driver'>; environmentName?: string | null; onClose: () => void
 }) {
   const { t } = useI18n()
   const { user } = useAccount()
@@ -42,6 +43,7 @@ export function AgentSpaceSharingDialog({ agent, environmentName, onClose }: {
     sync: () => client.invalidateQueries({ queryKey: chatSpaceKeys.agents(selected) }), syncOn: name => name === 'changed',
   })
   const shared = Boolean(sharing.data?.some(item => item.id === agent.id && item.sharedInSpace))
+  const skills = useAgentSharingSkills(agent.id)
   const write = useMutation({
     mutationFn: ({ id, remove }: { id: string; remove: boolean }) =>
       remove ? unshareChatSpaceAgent(id, agent.id) : shareChatSpaceAgent(id, agent.id),
@@ -55,7 +57,10 @@ export function AgentSpaceSharingDialog({ agent, environmentName, onClose }: {
     },
   })
   const unavailable = !space || !spaces.isSuccess || !sharing.isSuccess || spaces.isFetching || sharing.isFetching
-  const readError = spaces.isError ? spaces : space && sharing.isError ? sharing : undefined
+    || (!shared && !skills.ready)
+  const retry = spaces.isError ? () => void spaces.refetch()
+    : space && sharing.isError ? () => void sharing.refetch()
+      : !shared && skills.failed ? skills.retry : undefined
   return <Dialog role="alertdialog" title={t('chatSpace.agentSharingTitle', { name: formatAgentLabel(agent.name, environmentName) })} ariaDescribedBy={promptId}
     initialFocusSelector="[data-autofocus]" pending={write.isPending} onClose={onClose}>
     <div className="modal-body">
@@ -67,10 +72,10 @@ export function AgentSpaceSharingDialog({ agent, environmentName, onClose }: {
       </div>
       <div id={promptId}>
         <p>{t(shared ? 'chatSpace.shared' : agent.driver === 'local' ? 'chatSpace.shareLocalAgentPrompt' : 'chatSpace.shareBuiltinAgentPrompt')}</p>
-        {!shared && agent.skillIds.length > 0 && <p>{t('chatSpace.shareAgentSkillsPrompt')}</p>}
+        {!shared && skills.installsSkills && <p>{t('chatSpace.shareAgentSkillsPrompt')}</p>}
       </div>
-      {readError && <StateBlock tone="danger" title={t('shared.requestFailed')}
-        action={<Button variant="secondary" size="compact" onClick={() => void readError.refetch()}>{t('shared.retry')}</Button>} />}
+      {retry && <StateBlock tone="danger" title={t('shared.requestFailed')}
+        action={<Button variant="secondary" size="compact" onClick={retry}>{t('shared.retry')}</Button>} />}
       {write.isError && <FieldError role="alert">{isConflictReason(write.error, 'ASSET_UNAVAILABLE')
         ? t('chatSpace.unavailable') : toUserFacingErrorMessage(write.error)}</FieldError>}
     </div>

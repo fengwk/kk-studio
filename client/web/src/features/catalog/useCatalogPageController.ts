@@ -88,8 +88,9 @@ export function useCatalogPageController(scope: CatalogPageScope) {
     agentPanelProps: {
       agents,
       agentNames: new Map(resources.agents.map(agent => [agent.id, formatAgentLabel(agent.name, agent.environmentName)])),
-      skillNames: new Map(resources.skillRepositories.flatMap(repository => repository.skills.map(skill => [skill.id, skill.name]))),
-      models: resources.models,
+      skillNames: queries.skills.data === undefined ? null
+        : new Map(resources.skillRepositories.flatMap(repository => repository.skills.map(skill => [skill.id, skill.name]))),
+      models: queries.models.data === undefined ? null : resources.models,
       environments: resources.environments,
       deletePending: deletePending.agent,
       onCreate: editorActions.createAgent,

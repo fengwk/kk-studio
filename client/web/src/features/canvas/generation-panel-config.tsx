@@ -1,7 +1,7 @@
 import { Button } from '@/shared/ui/controls/Button'
 import { NumberInput } from '@/shared/ui/controls/NumberInput'
 import { Select } from '@/shared/ui/controls/Select'
-import type { SelectOption } from '@/shared/ui/controls/select-option'
+import type { SelectOption } from '@/shared/lib/select-option'
 import { TextArea } from '@/shared/ui/controls/TextArea'
 import { useI18n, type TranslationKey } from '@/shared/i18n'
 import { useId } from 'react'

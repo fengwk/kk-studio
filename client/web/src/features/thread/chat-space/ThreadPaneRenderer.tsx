@@ -18,6 +18,7 @@ import { ThreadPane, type ThreadPaneEnvironment } from '@/features/thread/runtim
 import { ThreadNavigationContext, type ThreadNavigationOptions } from '@/features/thread/runtime/panes/thread-navigation-context'
 import { isDebugCloseEscape } from '@/features/thread/runtime/panes/thread-presentation'
 import { useActiveThreadTree } from '@/features/thread/runtime/queries/useActiveThreadTree'
+import { useThreadLocalModels } from '@/features/thread/runtime/queries/useThreadLocalModels'
 import { useCompactionAvailability } from '@/features/thread/runtime/root-thread/useCompactionAvailability'
 import { requestThreadSnapshotRefresh } from '@/features/thread/runtime/state/thread-snapshot-cache'
 import type { ThreadComposerHandle } from '@/features/thread/runtime/thread-panel/thread-composer-contract'
@@ -203,6 +204,7 @@ function RootPane({
   const views = useBoundThreadPanelViews(threadId, projection)
   const { user } = useAccount()
   const composerRef = useRef<ThreadComposerHandle>(null)
+  const [browsingLocalModels, setBrowsingLocalModels] = useState(false)
   const tree = useActiveThreadTree(threadId)
   const models = useComposerModels()
   const [branchCut, setBranchCut] = useState<BranchCut>()
@@ -225,7 +227,8 @@ function RootPane({
     threadSettings,
     draft,
     selectedAgent,
-    models: models.data ?? [],
+    selectedAgentResolved: settings.selectedAgentResolved,
+    models: models.data ?? null,
     agentDefaultLabel: t('ai.runtime.composer.agentDefault'),
   })
   // 输入控件跟随下一条消息的 Agent；压缩与交互作用于 Thread 已有的执行。
@@ -249,6 +252,7 @@ function RootPane({
   const canOverride = canStart && selectedAgent?.owned === true
   const canPickModel = canOverride && selectedAgent?.driver === 'builtin'
   const localAgent = canOverride && selectedAgent?.driver === 'local' ? selectedAgent : null
+  const localModels = useThreadLocalModels(threadId, localAgent?.id ?? '', browsingLocalModels && localAgent != null)
   const localAgentSendBlocked = localAgentCapabilityUnavailable && (localAgent != null || driver === 'local')
   const missingAgentWithChoices = !activeTurnId && draft != null && settings.agentOptionsLoaded
     && selectedAgent == null && settings.agentOptions.length > 0
@@ -305,12 +309,6 @@ function RootPane({
   if (placement && thread && projection.entries.some(entry => entry.entryId === thread.headEntryId && entry.entryType === 'TURN_END')) {
     commands.push({ id: 'branch', label: 'branch', descriptionKey: 'ai.runtime.branch.fromHead', description: '' })
   }
-  const combinedConflict = controller.conflict ?? settings.conflict
-  const dismissCombinedConflict = () => {
-    controller.dismissConflict()
-    settings.dismissConflict()
-  }
-
   useEffect(() => {
     if (!focusIntent) {
       return
@@ -384,11 +382,8 @@ function RootPane({
               } : undefined}
               activity={{
                 widgets: <ActiveThreadTree tree={tree} currentThreadId={threadId} />,
-                actionError: controller.actionError ?? controller.draftRestoreError ?? settings.settingsError,
-                onDismissActionError: () => {
-                  controller.dismissActionError()
-                  settings.dismissSettingsError()
-                },
+                actionError: controller.actionError ?? controller.draftRestoreError,
+                onDismissActionError: controller.dismissActionError,
                 onStop: activeTurnId || projection.unconfirmedExecutions.some(item => item.kind === 'LOCAL_TURN')
                   ? () => void controller.stopThread() : undefined,
                 stopPending: controller.stopPending,
@@ -439,7 +434,12 @@ function RootPane({
                     models: canPickModel ? models.data ?? [] : [],
                     modelSelection,
                     isLocal: driver === 'local',
-                    localModel: localAgent ? { threadId, agentId: localAgent.id, selection: localModelSelection, onChange: selectLocalModel } : undefined,
+                    localModel: localAgent ? {
+                      catalog: localModels,
+                      onBrowseChange: setBrowsingLocalModels,
+                      selection: localModelSelection,
+                      onChange: selectLocalModel,
+                    } : undefined,
                     overrideActive: displayModel.overrideActive,
                     onUseAgentDefault: canOverride ? clearModelOverride : undefined,
                     modelLabel,
@@ -480,9 +480,9 @@ function RootPane({
       }} />}
     <ConflictPresenter
       className="modal-touch-target"
-      conflict={combinedConflict}
+      conflict={controller.conflict}
       onRefresh={() => {
-        dismissCombinedConflict()
+        controller.dismissConflict()
         void requestThreadSnapshotRefresh(cache, applicationEvents, threadId)
         void cache.invalidateQueries({
           queryKey: queryKeys.threads.compactionAvailability(threadId),
@@ -490,11 +490,11 @@ function RootPane({
       }}
       onRetry={controller.pendingMessage?.unknownOutcome
         ? () => {
-            dismissCombinedConflict()
+            controller.dismissConflict()
             void controller.retryPendingMessage()
           }
         : undefined}
-      onClose={dismissCombinedConflict}
+      onClose={controller.dismissConflict}
     />
   </ThreadNavigationContext.Provider>
 }

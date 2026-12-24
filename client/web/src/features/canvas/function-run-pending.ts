@@ -3,6 +3,7 @@ import type {
   CanvasFunctionRunRequestDTO,
   CanvasFunctionVersionDTO,
 } from '@/shared/api/generated/contracts'
+import { hasExactKeys } from '@/shared/lib/value'
 
 /**
  * Function run 的本地未决记录持久化（localStorage）。
@@ -93,11 +94,6 @@ function isValidPendingRequest(value: unknown): value is CanvasFunctionRunReques
 /** 未决记录是严格存储对象：字段集合必须与 PendingFunctionRunAttempt 完全一致。 */
 const PENDING_ATTEMPT_FIELDS = ['canvasId', 'nodeId', 'request', 'basisRequestId', 'createdAt'] as const
 
-function hasExactFields(value: Record<string, unknown>, allowed: readonly string[]): boolean {
-  const keys = Object.keys(value)
-  return keys.length === allowed.length && allowed.every((field) => keys.includes(field))
-}
-
 export function loadPendingFunctionRun(
   userId: string,
   canvasId: string,
@@ -130,7 +126,7 @@ export function loadPendingFunctionRun(
     !parsed
     || typeof parsed !== 'object'
     || Array.isArray(parsed)
-    || !hasExactFields(parsed as Record<string, unknown>, PENDING_ATTEMPT_FIELDS)
+    || !hasExactKeys(parsed as Record<string, unknown>, PENDING_ATTEMPT_FIELDS)
     || !isCanonicalUuid((parsed as Partial<PendingFunctionRunAttempt>).canvasId)
     || (parsed as Partial<PendingFunctionRunAttempt>).canvasId !== canvasId
     || !isCanonicalUuid((parsed as Partial<PendingFunctionRunAttempt>).nodeId)
@@ -156,7 +152,7 @@ export function savePendingFunctionRun(userId: string, attempt: PendingFunctionR
     throw new Error('userId is required to persist pending function run attempt')
   }
   if (
-    !hasExactFields(attempt as unknown as Record<string, unknown>, PENDING_ATTEMPT_FIELDS)
+    !hasExactKeys(attempt as unknown as Record<string, unknown>, PENDING_ATTEMPT_FIELDS)
     || !isCanonicalUuid(attempt.canvasId)
     || !isCanonicalUuid(attempt.nodeId)
     || !isValidPendingRequest(attempt.request)

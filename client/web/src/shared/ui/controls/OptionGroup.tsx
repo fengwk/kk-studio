@@ -1,12 +1,7 @@
+import type { OptionGroupInfo } from '@/shared/lib/select-option'
 import { useId, type ReactNode } from 'react'
 import { useI18n } from '@/shared/i18n'
 import './OptionGroup.css'
-
-export interface OptionGroupInfo {
-  id: string
-  label: string
-  ready?: boolean | null
-}
 
 export function OptionGroup({ group, children, as: Tag = 'div' }: {
   group: OptionGroupInfo

@@ -1,6 +1,6 @@
 import { naturalNameCompare } from './search-utils'
 import { formatAgentLabel } from './agent-label'
-import type { SelectOption } from '@/shared/ui/controls/select-option'
+import type { SelectOption } from '@/shared/lib/select-option'
 
 interface AgentIdentity {
   id: string

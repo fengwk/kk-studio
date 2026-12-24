@@ -22,8 +22,8 @@ export function AgentsPanel({
 }: {
   agents: AgentDTO[]
   agentNames?: ReadonlyMap<string, string>
-  skillNames?: ReadonlyMap<string, string>
-  models?: ModelDTO[]
+  skillNames?: ReadonlyMap<string, string> | null
+  models?: ModelDTO[] | null
   environments?: EnvironmentDTO[]
   deletePending: boolean
   onCreate: () => void

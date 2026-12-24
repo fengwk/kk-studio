@@ -19,7 +19,7 @@ import { useLocalPendingRun, type LocalPendingRun } from '@/features/canvas/useL
 import { Button } from '@/shared/ui/controls/Button'
 import { IconButton } from '@/shared/ui/controls/IconButton'
 import { Select } from '@/shared/ui/controls/Select'
-import type { SelectOption } from '@/shared/ui/controls/select-option'
+import type { SelectOption } from '@/shared/lib/select-option'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
 import { useI18n } from '@/shared/i18n'

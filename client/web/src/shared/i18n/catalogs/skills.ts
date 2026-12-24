@@ -46,7 +46,7 @@ export const skillsCatalog = {
   },
   'skills.removal.confirm': { 'en-US': 'Confirm deletion', 'zh-CN': '确认删除' },
   'skills.error.addressRequired': { 'en-US': 'Enter a repository address.', 'zh-CN': '请输入仓库地址。' },
-  'skills.error.repositoryInvalid': { 'en-US': 'Enter a valid HTTPS repository address.', 'zh-CN': '请输入有效的 HTTPS 仓库地址。' },
+  'skills.error.repositoryInvalid': { 'en-US': 'Enter GitHub owner/repo, an HTTPS Git URL without credentials, git@host:owner/repo.git or ssh://git@host/owner/repo.git.', 'zh-CN': '请输入 GitHub 的 owner/repo、不含凭据的 HTTPS 地址、git@host:owner/repo.git 或 ssh://git@host/owner/repo.git。' },
   'skills.error.branchInvalid': { 'en-US': 'The branch name is invalid.', 'zh-CN': '分支名称无效。' },
   'skills.error.branchNotFound': { 'en-US': 'The branch was not found.', 'zh-CN': '未找到该分支。' },
   'skills.error.tokenInvalid': { 'en-US': 'The access token is invalid.', 'zh-CN': '访问令牌无效。' },

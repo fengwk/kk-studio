@@ -192,3 +192,16 @@ describe('useBoundThreadPanelViews view identity', () => {
     expect(result.current.debugSelection).toEqual({ type: 'preview', preview: PREVIEW })
   })
 })
+
+// Local 判定只看分支 Driver：未绑定环境名的 Local Thread 不请求 Builtin 预演。
+it('does not request a Builtin preview for a Local branch without an environment name', async () => {
+  vi.mocked(harnessService.getModelRequestDebug).mockClear()
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const controller = boundController()
+  controller.thread!.branchSettings = { ...controller.thread!.branchSettings, driver: 'local', execution: null }
+  const { result } = renderHook(() => useBoundThreadPanelViews('thread', controller), {
+    wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  })
+  await act(async () => result.current.switchMode('debug'))
+  expect(harnessService.getModelRequestDebug).not.toHaveBeenCalled()
+})

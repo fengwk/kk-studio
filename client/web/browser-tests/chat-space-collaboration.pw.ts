@@ -633,3 +633,54 @@ test('invites a member, shares an environment, and enforces member permissions a
     await memberContext.close()
   }
 })
+
+// Optional directory for reviewing the rendered states; unset in regular runs.
+const sharingShotsDir = process.env.KK_SHARING_SHOTS_DIR
+const sharingCopy = {
+  'zh-CN': { sidebar: '打开侧栏', environments: '环境', actions: `${OWNER_AGENT}的操作`, share: '共享', title: `共享 ${OWNER_AGENT}？`, hint: '包括未共享到此空间的环境',
+    cancel: '取消', retry: '重试', directory: '目录', newItem: '新建目录项', newSession: '新建会话', cwd: '工作目录',
+    directoryFailed: '无法浏览此目录。请确认宿主在线、Daemon 为最新版本，并检查目录读取权限。' },
+  'en-US': { sidebar: 'Open sidebar', environments: 'Environments', actions: `Actions for ${OWNER_AGENT}`, share: 'Share', title: `Share ${OWNER_AGENT}?`, hint: 'including environments not shared in this space',
+    cancel: 'Cancel', retry: 'Retry', directory: 'Directory', newItem: 'New item', newSession: 'New session', cwd: 'Working directory',
+    directoryFailed: 'Cannot browse this folder. Check that the host is online, the Daemon is up to date and you can read the folder.' },
+} as const
+
+for (const locale of ['zh-CN', 'en-US'] as const) for (const width of [1440, 390]) {
+  test(`warns about skill installation when sharing from the space list ${locale} ${width}`, async ({ page, context }) => {
+    const text = sharingCopy[locale]
+    await mockAccount(context, { id: OWNER_ID, username: OWNER_USERNAME }, { invited: false, shared: false, agentShared: false,
+      agentRequests: [], movedSession: false, emptyDirectory: false, emptyEnvironments: false, snapshotReadFailures: 0, shareFailures: 0, subscribers: [] })
+    await context.route('**/api/platform/agents', route => route.fulfill({ json: [{ id: OWNER_AGENT_ID, name: OWNER_AGENT,
+      driver: 'builtin', tools: [], skillIds: ['skill'], useProjectSkills: false, subagentIds: [], launchArgs: [],
+      sharedSpaceCount: 0, version: '1', createdAt: 1, updatedAt: 1 }] }))
+    await page.setViewportSize({ width, height: 844 })
+    await page.goto(`${HARNESS}?space=${SPACE_ID}&locale=${locale}`)
+    if (width === 390) await page.getByRole('button', { name: text.sidebar }).click()
+    await page.getByRole('tab', { name: text.environments }).click()
+    await page.getByRole('button', { name: text.actions }).click()
+    await page.getByRole('menuitem', { name: text.share, exact: true }).click()
+    const dialog = page.getByRole('alertdialog', { name: text.title })
+    await expect(dialog).toContainText(text.hint)
+    await expect(dialog.getByRole('button', { name: text.share, exact: true })).toBeEnabled()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    if (sharingShotsDir) await page.screenshot({ path: `${sharingShotsDir}/space-sharing-${locale}-${width}.png`, animations: 'disabled' })
+
+    // A host that cannot list folders is explained without pinning a Daemon version.
+    await dialog.getByRole('button', { name: text.cancel }).click()
+    await context.route('**/directories', route => route.fulfill({ status: 503, contentType: 'application/problem+json', json: { status: 503 } }))
+    await page.getByRole('tab', { name: text.directory }).click()
+    await page.getByRole('button', { name: text.newItem }).click()
+    await page.getByRole('menuitem', { name: text.newSession }).click()
+    const creation = page.getByRole('dialog', { name: text.newSession })
+    await creation.getByRole('combobox', { name: text.cwd }).click()
+    const failure = creation.getByRole('alert').filter({ hasText: text.directoryFailed })
+    await expect(failure).toBeVisible()
+    // The explanation takes the remaining width; the action label stays on one line.
+    expect(await failure.getByRole('button', { name: text.retry }).evaluate(button => {
+      const label = document.createRange()
+      label.selectNodeContents(button)
+      return new Set([...label.getClientRects()].map(rect => Math.round(rect.top))).size
+    })).toBe(1)
+    if (sharingShotsDir) await page.screenshot({ path: `${sharingShotsDir}/directory-failed-${locale}-${width}.png`, animations: 'disabled' })
+  })
+}

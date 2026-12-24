@@ -19,7 +19,8 @@ import type { ThreadProjection } from '@/features/thread/runtime/useThreadProjec
 import { resolveSessionBlobUrls } from '@/shared/api/resource-service'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
-import { isExitPendingStatus, type EnvironmentStatusIdentity } from '@/features/thread/runtime/thread-panel/thread-status-format'
+import { type EnvironmentStatusIdentity } from '@/features/thread/runtime/thread-panel/thread-status-format'
+import { isExitPendingStatus } from '@/shared/lib/thread-execution-status'
 import type { StopOperationPhase } from '@/features/thread/runtime/thread-draft/useThreadStopOperation'
 import { deriveThreadWorkPhase } from '@/features/thread/runtime/thread-timeline/thread-work-phase'
 import { ToolCapabilityUpgradeContext, type ToolCapabilityEnvironment } from '@/features/thread/runtime/thread-panel/messages/ToolCapabilityUpgradeContext'
@@ -204,6 +205,7 @@ export function ThreadPane({
                   environmentReady={environment?.online}
                   branchUsage={projection.branchUsage}
                   contextWindow={projection.contextWindow}
+                  driver={projection.thread?.branchSettings?.driver}
                   permission={permission}
                 />
               ),
