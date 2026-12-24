@@ -772,9 +772,10 @@ create table harness_tool_invocation (
     )
 );
 
-create index idx_harness_tool_invocation_thread_nonterminal
-    on harness_tool_invocation (thread_id)
-    where status in ('WAITING_APPROVAL', 'WAITING_INPUT', 'READY', 'RUNNING');
+create index idx_harness_tool_invocation_thread
+    on harness_tool_invocation (thread_id);
+create index idx_harness_tool_invocation_turn_start
+    on harness_tool_invocation (turn_start_entry_id);
 create index idx_harness_tool_invocation_pending
     on harness_tool_invocation (created_at, id)
     where status in ('WAITING_APPROVAL', 'WAITING_INPUT');
@@ -795,7 +796,8 @@ comment on column harness_tool_invocation.error is 'terminal 失败错误（JSON
 comment on column harness_tool_invocation.input_receipt is '交互回执（JSON object，可空）：submissionId/actor/acceptedAt 的存在与终态关联由应用维护';
 comment on column harness_tool_invocation.created_at is '创建时间（毫秒精度）';
 comment on column harness_tool_invocation.updated_at is '最后更新时间（毫秒精度）';
-comment on index idx_harness_tool_invocation_thread_nonterminal is '未收尾 ToolInvocation 按公共 Thread 归属的查找路径（已终态行在 batch apply 后物理删除，不需要覆盖）';
+comment on index idx_harness_tool_invocation_thread is '按 Thread 查找 ToolInvocation，并服务删除 Thread 时的外键检查';
+comment on index idx_harness_tool_invocation_turn_start is '删除历史 Entry 时检查工具调用所属 TURN_START 的外键引用';
 comment on index idx_harness_tool_invocation_pending is '待处理（审批与人工输入）统一按 (created_at, id) 稳定分页，不按状态拆成两次查询';
 
 create table durable_work (
@@ -881,6 +883,9 @@ create table harness_thread_join (
     )
 );
 
+create index idx_harness_thread_join_parent_pending
+    on harness_thread_join (parent_thread_id)
+    where terminal_entry_id is null;
 create index idx_harness_thread_join_child_thread
     on harness_thread_join (child_thread_id);
 create index idx_harness_thread_join_parent_thread
@@ -892,12 +897,6 @@ create index idx_harness_thread_join_terminal_entry
 create index idx_harness_thread_join_final_answer_entry
     on harness_thread_join (final_answer_entry_id)
     where final_answer_entry_id is not null;
-create index idx_harness_thread_join_child_pending
-    on harness_thread_join (child_thread_id)
-    where terminal_entry_id is null;
-create index idx_harness_thread_join_parent_pending
-    on harness_thread_join (parent_thread_id)
-    where terminal_entry_id is null;
 
 comment on table harness_thread_join is 'Thread Join 契约记录：以 invocation_id 为主键记录原子源 prompt 接受与 join 契约、子 Thread 终止边界、匹配的 terminal/final_answer Entry、以及交付给父 Thread 的命令序列；无独立状态枚举，无 prompt/report 冗余复制';
 comment on column harness_thread_join.invocation_id is '无外键：Tool 或 Ticket 多态调用身份；Join 的全局唯一 UUID（主键，与发起调用的 Tool/Ticket invocation 对齐）';
@@ -915,9 +914,8 @@ comment on column harness_thread_join.final_answer_entry_id is '可空的最终�
 comment on column harness_thread_join.delivery_command_sequence is '向父 Thread 投递结果 NOTIFICATION 的 command sequence（非空必须已 matched 且 parent_thread_id 非空）';
 comment on column harness_thread_join.created_at is '创建时间（毫秒精度）';
 comment on column harness_thread_join.updated_at is '最后更新时间（毫秒精度）';
-comment on index idx_harness_thread_join_child_pending is '子 Thread 变为空闲或执行结束时检索等待匹配的 pending join';
-comment on index idx_harness_thread_join_parent_pending is '按父 Thread 检索尚未匹配且未被取代的 pending join';
-comment on index idx_harness_thread_join_child_thread is '删除子 Thread 或源命令时检查 Join 的外键引用';
+comment on index idx_harness_thread_join_parent_pending is '按父 Thread 或全局枚举尚未冻结终态的 Join，不扫描已完成历史';
+comment on index idx_harness_thread_join_child_thread is '按子 Thread 检索 Join，并服务删除子 Thread 或源命令时的外键检查';
 comment on index idx_harness_thread_join_parent_thread is '删除父 Thread 或投递命令时检查 Join 的外键引用';
 comment on index idx_harness_thread_join_terminal_entry is '删除历史 Entry 时检查冻结终态 Entry 的外键引用';
 comment on index idx_harness_thread_join_final_answer_entry is '删除历史 Entry 时检查最终回答 Entry 的外键引用';
@@ -2144,6 +2142,7 @@ create table canvas_function_resource_pin (
 );
 
 create index idx_canvas_function_pin_resource on canvas_function_resource_pin (canvas_id, resource_id);
+create index idx_canvas_function_pin_run on canvas_function_resource_pin (node_id, request_id);
 
 comment on table canvas_function_resource_pin is 'Function Run 生命周期内对资源的 pin：INPUT 为启动时冻结的引用资源，OUTPUT 为预分配的目标资源；只保护生命周期，绝不参与 blob 引用计数';
 comment on column canvas_function_resource_pin.canvas_id is '所属 Canvas';

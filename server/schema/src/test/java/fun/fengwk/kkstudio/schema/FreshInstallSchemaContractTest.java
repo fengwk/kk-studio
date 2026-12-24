@@ -20,7 +20,6 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
 /**
  * 全新安装 Schema 契约：在测试自己拥有的临时 PostgreSQL 里经 Flyway（生产建库的同一条路径）执行全部版本迁移，再用 SQL 探针（{@code
@@ -80,13 +79,6 @@ class FreshInstallSchemaContractTest {
 
   @Test
   void everyForeignKeyToAPhysicallyDeletedParentHasALeadingIndex() throws SQLException {
-    // studio_user 只停用、不物理删除，指向它的外键不要求索引；其余父表默认要求。
-    Set<String> excludedParentTables = Set.of("studio_user");
-    // 运行期间存在、结束即删的小表：为它们维护全量外键索引的写入代价高于外键检查收益。
-    // harness_tool_invocation 的终态行在批次应用后物理删除，表只保留未收尾调用，规模随并发调用数而非历史增长；
-    // canvas_function_resource_pin 在 Function Run 结束时释放全部 pin，表只保留运行中的 pin。
-    Set<String> excludedChildTables =
-        Set.of("harness_tool_invocation", "canvas_function_resource_pin");
     List<String> missing = new ArrayList<>();
     try (Connection connection =
             DriverManager.getConnection(
@@ -127,7 +119,8 @@ class FreshInstallSchemaContractTest {
       while (rows.next()) {
         String child = rows.getString("child_table");
         String parent = rows.getString("parent_table");
-        if (excludedParentTables.contains(parent) || excludedChildTables.contains(child)) {
+        // studio_user 只停用、不物理删除，指向它的外键不要求索引。
+        if (parent.equals("studio_user")) {
           continue;
         }
         if (!rows.getBoolean("covered")) {

@@ -565,7 +565,6 @@ class PostgresqlHarnessSchemaTest {
             "idx_harness_thread_command_applied",
             "idx_harness_thread_command_queued",
             "idx_harness_thread_command_stop_request",
-            "idx_harness_thread_join_child_pending",
             "idx_harness_thread_join_child_thread",
             "idx_harness_thread_join_final_answer_entry",
             "idx_harness_thread_join_parent_pending",
@@ -578,7 +577,8 @@ class PostgresqlHarnessSchemaTest {
             "idx_harness_thread_stop_receipt_turn_end",
             "idx_harness_thread_yolo_user",
             "idx_harness_tool_invocation_pending",
-            "idx_harness_tool_invocation_thread_nonterminal",
+            "idx_harness_tool_invocation_thread",
+            "idx_harness_tool_invocation_turn_start",
             "pk_harness_env_operation_exit",
             "pk_harness_thread_stop_receipt",
             "uk_builtin_model_invocation_result",
@@ -609,9 +609,8 @@ class PostgresqlHarnessSchemaTest {
     assertTrue(
         indexDefinition("idx_harness_entry_session_sequence").contains("(session_id, sequence)"));
     String stopRequest = indexDefinition("idx_harness_thread_command_stop_request");
-    String childPending = indexDefinition("idx_harness_thread_join_child_pending");
+    String joinChild = indexDefinition("idx_harness_thread_join_child_thread");
     String parentPending = indexDefinition("idx_harness_thread_join_parent_pending");
-    String toolNonterminal = indexDefinition("idx_harness_tool_invocation_thread_nonterminal");
     // 索引必须保持既定形状；Work 的 claim 与过期扫描索引覆盖全部 target type。
     assertTrue(modelResult.contains("WHERE (result_entry_id IS NOT NULL)"));
     assertTrue(workAvailable.contains("(available_at, target_kind, target_id)"));
@@ -627,8 +626,7 @@ class PostgresqlHarnessSchemaTest {
     assertTrue(stopRequest.contains("(thread_id, stop_request_id, sequence)"));
     assertTrue(stopRequest.contains("WHERE (stop_request_id IS NOT NULL)"));
     // Join 未冻结结果查询使用 terminal_entry_id IS NULL 部分索引
-    assertTrue(childPending.contains("(child_thread_id)"));
-    assertTrue(childPending.contains("WHERE (terminal_entry_id IS NULL)"));
+    assertTrue(joinChild.endsWith("(child_thread_id)"));
     assertTrue(parentPending.contains("(parent_thread_id)"));
     assertTrue(parentPending.contains("WHERE (terminal_entry_id IS NULL)"));
     assertTrue(
@@ -646,15 +644,11 @@ class PostgresqlHarnessSchemaTest {
     assertTrue(
         indexDefinition("idx_harness_execution_exit_invocation")
             .contains("(invocation_id, attempt)"));
-    // 未收尾 ToolInvocation 的公共查找路径必须只覆盖全部非终态（含人工输入等待），且按 thread_id 建键。
-    assertTrue(toolNonterminal.contains("(thread_id)"));
-    assertEquals(
-        Set.of("WAITING_APPROVAL", "WAITING_INPUT", "READY", "RUNNING"),
-        Pattern.compile("'([^']+)'")
-            .matcher(toolNonterminal)
-            .results()
-            .map(match -> match.group(1))
-            .collect(Collectors.toSet()));
+    // 按 Thread 查找与删除 Thread、历史 Entry 时的外键检查共用全量索引。
+    assertTrue(indexDefinition("idx_harness_tool_invocation_thread").endsWith("(thread_id)"));
+    assertTrue(
+        indexDefinition("idx_harness_tool_invocation_turn_start")
+            .endsWith("(turn_start_entry_id)"));
     // 等待人工输入/审批的待处理分页必须按 (created_at, id) 稳定排序，且只覆盖两种等待状态。
     String pending = indexDefinition("idx_harness_tool_invocation_pending");
     assertTrue(pending.contains("(created_at, id)"));
