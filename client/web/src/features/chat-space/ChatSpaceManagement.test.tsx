@@ -255,6 +255,7 @@ it('renders owned and shared Agent metadata and manages an owned Agent share wit
   const confirm = screen.getByRole('alertdialog', { name: 'Share Build helper?' })
   expect(confirm).toHaveTextContent('Space members can run this Local Agent')
   expect(fetcher.mock.calls.some(([, request]) => request?.method === 'PUT')).toBe(false)
+  await waitFor(() => expect(within(confirm).getByRole('button', { name: 'Share' })).toBeEnabled())
   fireEvent.click(within(confirm).getByRole('button', { name: 'Share' }))
   await waitFor(() => expect(confirm).not.toBeInTheDocument())
   expect(fetcher).toHaveBeenCalledWith(`${base}/agents/mine`, expect.objectContaining({ method: 'PUT' }))
@@ -283,4 +284,19 @@ it('shows Agent unshare failures as an inline error', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Actions for Build helper' }))
   fireEvent.click(screen.getByRole('menuitem', { name: 'Stop sharing' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('The service is temporarily unavailable. Please try again later.')
+})
+
+// 空间入口与设置页使用同一技能提示：空间目录不含技能，结论来自个人 Agent 目录。
+it('warns about skill installation when sharing an Agent from the space list', async () => {
+  const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+    const path = String(input)
+    if (path === `${base}/agents`) return json([{ id: 'mine', name: 'Build helper', driver: 'builtin', ownerId: 'alex', sharedInSpace: false }])
+    if (path === '/api/platform/agents') return json([{ id: 'mine', name: 'Build helper', driver: 'builtin', skillIds: ['skill'], subagentIds: [] }])
+    return json([])
+  })
+  mount(<SpaceEnvironments spaceId="room" userId="alex" />, fetcher)
+  fireEvent.click(await screen.findByRole('button', { name: 'Actions for Build helper' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Share' }))
+  const confirm = screen.getByRole('alertdialog', { name: 'Share Build helper?' })
+  await waitFor(() => expect(confirm).toHaveAccessibleDescription(/Skills selected by it or its sub-Agents/))
 })

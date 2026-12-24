@@ -270,10 +270,11 @@ describe('buildThreadEventTimeline', () => {
       'completed',
       'completed',
     ])
-    // 线性扫描：ROOT 在第一个 TURN_START 之前 → turn 0；其余都在 turn 1。
+    // 线性扫描：ROOT 在第一个 TURN_START 之前 → turn 0；回合后的 SYSTEM 等下一轮，其余都在 turn 1。
     expect(events[0]!.turnNumber).toBe(0)
     expect(events[0]!.turnStartEntryId).toBeNull()
-    for (const event of events.slice(1)) {
+    expect(events[10]).toMatchObject({ turnNumber: 0, turnStartEntryId: null })
+    for (const event of events.slice(1).filter(({ id }) => id !== 'entry:system-1')) {
       expect(event.turnNumber).toBe(1)
       expect(event.turnStartEntryId).toBe('turn-1')
     }

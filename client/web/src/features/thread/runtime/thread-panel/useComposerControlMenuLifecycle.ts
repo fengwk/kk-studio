@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import { variantIds } from '@/features/thread/runtime/thread-panel/composer-control-menus'
 import type {
   ThreadComposerControlMenu,
@@ -17,8 +17,6 @@ export function useMenuOpenEffect({
   listRef,
   searchRef,
   setActiveId,
-  setQuery,
-  setVariantModel,
 }: {
   menu: ThreadComposerControlMenu
   settings: ThreadComposerSettingsInput
@@ -29,28 +27,14 @@ export function useMenuOpenEffect({
   listRef: React.RefObject<HTMLUListElement | null>
   searchRef: React.RefObject<HTMLInputElement | null>
   setActiveId: (id: string) => void
-  setQuery: (query: string) => void
-  setVariantModel: (model: ThreadComposerModelOption | null) => void
 }) {
-  const previousMenuRef = useRef<ThreadComposerControlMenu>(menu)
   useEffect(() => {
-    const previousMenu = previousMenuRef.current
-    previousMenuRef.current = menu
     if (menu == null) {
-      setVariantModel(null)
-      setQuery('')
       return
     }
     if (menu === 'agent') {
-      if (previousMenu !== 'agent') {
-        setVariantModel(null)
-        setQuery('')
-      }
       setActiveId(settings.agent?.value ?? '')
     } else if (menu === 'model') {
-      if (previousMenu === 'agent') {
-        setQuery('')
-      }
       const localSelected = settings.localModel?.selection?.model ?? ''
       const agentDefault = settings.onUseAgentDefault != null ? '__agent_default__' : ''
       setActiveId(
@@ -71,11 +55,8 @@ export function useMenuOpenEffect({
       setActiveId(selected && variants.includes(selected) ? selected : (variants[0] ?? ''))
     }
     const focusTimer = window.setTimeout(() => {
-      if (menu === 'model' || menu === 'agent') {
-        searchRef.current?.focus({ preventScroll: true })
-        return
-      }
-      listRef.current?.focus({ preventScroll: true })
+      // 二级菜单与 Local 模型菜单没有搜索框，焦点交给列表以接收方向键。
+      ;(searchRef.current ?? listRef.current)?.focus({ preventScroll: true })
     }, 0)
     return () => window.clearTimeout(focusTimer)
   }, [
@@ -91,8 +72,6 @@ export function useMenuOpenEffect({
     models,
     searchRef,
     setActiveId,
-    setQuery,
-    setVariantModel,
     settings.agent?.value,
     variantTarget,
   ])

@@ -123,3 +123,28 @@ it('leaves preparation-failed turns without skills instead of inheriting the pre
   expect(records.find(record => record.entryId === 'a1')?.turnSkills).toEqual(at('s1'))
   expect(records.find(record => record.entryId === 'a3')?.turnSkills).toEqual(at('s3'))
 })
+
+// 回合之间的 SYSTEM 展示下一轮的序号与技能；下一轮未开始时不算作上一轮。
+it('attributes a SYSTEM written between turns to the next turn only', () => {
+  const entries = [
+    system('s1', true, ['4-skills']),
+    turnStart('t1'), user('u1'), assistant('a1'), turnEnd('e1'),
+    system('s2', true, ['4-skills']),
+    turnStart('t2'), user('u2'), assistant('a2'), turnEnd('e2'),
+    system('s3', false, ['4-skills']),
+  ]
+  const records = Object.fromEntries(build(entries).map(record => [record.entryId, record]))
+  expect(records.s2).toMatchObject({ turnStartEntryId: 't2', turnNumber: 2, turnSkills: at('s2') })
+  expect(records.s1).toMatchObject({ turnStartEntryId: 't1', turnNumber: 1 })
+  expect(records.s3).toMatchObject({ turnStartEntryId: null, turnNumber: 0 })
+  expect(records.s3?.turnSkills).toBeUndefined()
+})
+
+// 中止的回答说明模型已经被调用。
+it('reports the skills of a turn whose answer was aborted', () => {
+  expect(skillsByTurn([
+    system('s1', true, ['4-skills']),
+    turnStart('t1'), user('u1'), entry('x1', 'ASSISTANT_ABORTED', { message: { role: 'ASSISTANT', contents: [] } }),
+    turnEnd('e1', 'CANCELLED'),
+  ])).toEqual({ t1: at('s1') })
+})

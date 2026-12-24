@@ -3,7 +3,6 @@ import { useQuery } from '@tanstack/react-query'
 import { useAccount } from '@/features/account/account-context'
 import {
   branchDraftFromThread,
-  branchDraftsEqual,
   type BranchDraft,
 } from '@/features/thread/thread-settings'
 import {
@@ -28,7 +27,6 @@ import { harnessService } from '@/shared/api/harness-service'
 import { errorDetailMessage } from '@/shared/lib/user-facing-error'
 import { translate, useI18n } from '@/shared/i18n'
 import { compareDecimal } from '@/shared/lib/decimal'
-import type { ConflictPresentation } from '@/shared/conflict/conflict-presenter'
 import type { HarnessThreadDTO } from '@/shared/api/generated/contracts'
 import type { ThreadAgentOption } from '@/features/thread/runtime/thread-panel/thread-display-model'
 
@@ -64,7 +62,7 @@ function errorMessage(error: unknown): string {
  *   重绑时以 generation 使旧 Thread 的迟到响应/错误整体失效。
  *
  * 重绑是 render-time fail-closed：只有 branch state 与 controller snapshot 都
- * 属于当前 `threadId` 时，才返回 draft/effectiveBase 并允许 build batch；否则
+ * 属于当前 `threadId` 时，才返回 draft 并允许 build batch；否则
  * 全部为 null（调用方的 composer disabled 门控生效），旧 Thread 的 draft 绝不
  * 会被发送到新 Thread。
  *
@@ -88,8 +86,6 @@ export function useBoundBranchPanel({
   const [branchState, setBranchState] = useState<BoundBranchState | null>(null)
   const [yoloError, setYoloError] = useState<string | null>(null)
   const [yoloPending, setYoloPending] = useState(false)
-  const [settingsError, setSettingsError] = useState<string | null>(null)
-  const [settingsConflict, setSettingsConflict] = useState<ConflictPresentation | null>(null)
   const boundThreadIdRef = useRef<string | null>(null)
   const { user } = useAccount()
   const agentIdentities = useQuery({
@@ -174,8 +170,6 @@ export function useBoundBranchPanel({
     setBranchState(null)
     setYoloError(null)
     setYoloPending(false)
-    setSettingsError(null)
-    setSettingsConflict(null)
   }, [threadId])
 
   // 从 Thread snapshot 初始化；head 移动时 draft 跟随该 head 的记录设置，同一 head 更新保留本地编辑。
@@ -224,7 +218,6 @@ export function useBoundBranchPanel({
     draftRef.current = boundBranchState?.draft ?? null
   }, [boundBranchState])
 
-  const effectiveBase = boundBranchState != null && boundThread != null ? boundBranchState.base : null
   const selectedAgent = boundBranchState == null
     ? undefined
     : agents.find(({ id }) => id === boundBranchState.draft.agentId)
@@ -274,12 +267,6 @@ export function useBoundBranchPanel({
     initialParts,
     buildBatch,
   )
-
-  const dirty =
-    boundBranchState != null
-    && boundThread != null
-    && effectiveBase != null
-    && !branchDraftsEqual(effectiveBase, boundBranchState.draft)
 
   /**
    * 同步更新本地 draft 的 state 与 ref 镜像：同一批次内连续选择（setState 尚未提交）也能
@@ -461,35 +448,13 @@ export function useBoundBranchPanel({
     applyDraft({ ...current, execution: null })
   }
 
-  /**
-   * 用权威 Thread DTO 完整重载 base + draft（base === draft，干净）。用于
-   * 接受外部刷新后的当前 Thread 快照（yolo 保留服务器值；settings 取自 DTO）。
-   * 非当前 Thread 的 DTO 会被拒绝，绝不写入。
-   */
-  function resetDraftFromThread(thread: HarnessThreadDTO) {
-    if (thread.threadId !== threadId) {
-      return
-    }
-    adoptAuthoritative(thread)
-    const snapshotDraft = branchDraftFromThread(thread)
-    setBranchState({ threadId, headEntryId: thread.headEntryId, base: snapshotDraft, draft: snapshotDraft })
-  }
-
   return {
     controller,
     branchState: boundBranchState,
-    effectiveBase,
     draft: boundBranchState?.draft,
-    dirty,
-    settingsError,
-    dismissSettingsError: () => setSettingsError(null),
-    settingsConflict,
-    dismissSettingsConflict: () => setSettingsConflict(null),
     yoloError,
     dismissYoloError: () => setYoloError(null),
     yoloPending,
-    conflict: settingsConflict,
-    dismissConflict: () => setSettingsConflict(null),
     setYoloEnabled,
     selectModel,
     selectLocalModel,
@@ -501,6 +466,8 @@ export function useBoundBranchPanel({
       applyDraft({ ...current, agentId: agent.id, execution: null })
     },
     selectedAgent,
+    // 自有目录决定归属与默认模型；不在其中的 Agent 还要等空间列表。
+    selectedAgentResolved: agentIdentities.isSuccess && (selectedAgent != null || spaceAgents.isSuccess),
     agentOptionsLoaded: agentIdentities.isSuccess && (spaceId == null || spaceAgents.isSuccess),
     agentOptions: agentSelectOptions(
       agents.filter((agent) => {
@@ -523,7 +490,6 @@ export function useBoundBranchPanel({
           disabled: agent.driver === 'local' && Boolean(environmentId) && Boolean(bound) && bound !== environmentId,
         }
       }),
-    resetDraftFromThread,
     buildBatch,
   }
 }

@@ -58,8 +58,8 @@ export const chatSpaceCatalog = {
     'zh-CN': '空间成员可以使用此 Builtin Agent。模型调用使用你的 Provider 凭据，并计入你的配额。成员无法查看其系统提示词或模型设置。',
   },
   'chatSpace.shareAgentSkillsPrompt': {
-    'en-US': 'Its skills will be installed as needed on Environments shared in this space.',
-    'zh-CN': '其技能会按需安装到此空间共享的环境中。',
+    'en-US': 'Skills selected by it or its sub-Agents will be installed as needed on the environments space members use to run it, including environments not shared in this space.',
+    'zh-CN': '它及其子 Agent 选用的技能，会按需安装到空间成员运行它时使用的环境中，包括未共享到此空间的环境。',
   },
   'chatSpace.shareLocalAgentPrompt': {
     'en-US': 'Space members can run this Local Agent on Environments they can use.',
@@ -126,7 +126,7 @@ export const chatSpaceCatalog = {
   'chatSpace.chooseDirectory': { 'en-US': 'Type or choose a folder', 'zh-CN': '输入路径或选择目录' },
   'chatSpace.noSubfolders': { 'en-US': 'No subfolders', 'zh-CN': '没有子目录' },
   'chatSpace.loadFolders': { 'en-US': 'More folders', 'zh-CN': '更多目录' },
-  'chatSpace.directoryFailed': { 'en-US': 'Folder browsing requires Daemon 3.0.4 or later. Check the host version and folder permissions.', 'zh-CN': '无法浏览此目录。请确认宿主在线、Daemon 版本至少为 3.0.4，并检查目录读取权限。' },
+  'chatSpace.directoryFailed': { 'en-US': 'Cannot browse this folder. Check that the host is online, the Daemon is up to date and you can read the folder.', 'zh-CN': '无法浏览此目录。请确认宿主在线、Daemon 为最新版本，并检查目录读取权限。' },
   'chatSpace.directoryNeedsHost': { 'en-US': 'Choose an online environment first', 'zh-CN': '先选择在线环境' },
   'chatSpace.sessionProbeFailed': { 'en-US': 'Could not check the working directory.', 'zh-CN': '无法检查工作目录。' },
   'chatSpace.sessionNoEnvironment': { 'en-US': 'No online environments are available.', 'zh-CN': '没有可用的在线环境。' },

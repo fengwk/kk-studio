@@ -37,8 +37,10 @@ export interface ThreadStatusModelInput {
   environmentReady?: boolean
   /** 当前 root-to-head 累计 usage；null 表示 branch 上没有模型调用。 */
   branchUsage?: TurnUsage | null
-  /** 当前模型上下文上限；null 表示模型或 Agent 已不存在。 */
+  /** Thread 的模型上下文上限；Local Thread 或模型、Agent 已不存在时为 null。 */
   contextWindow?: number | null
+  /** Thread 的执行 Driver。 */
+  driver?: string | null
 }
 
 /** 规范化空白占位字符串；对 null/undefined/'undefined'/'null'/'-' 返回 ""。 */
@@ -83,7 +85,9 @@ export function buildThreadStatusModel(
   if (!usage) return { segments }
 
   // 累计用量与回合摘要共用 U+00B7 统计项分隔；主行保持紧凑，hover 给完整数字与全称明细。
-  const text = formatTurnUsageText({ ...usage, contextWindow: input.contextWindow ?? null } as TurnUsage, t)
+  // Local 的上限只来自原生步骤自身；Builtin 只认 Thread 当前模型，不沿用历史步骤的上限。
+  const contextWindow = input.contextWindow ?? (input.driver === 'local' ? usage.contextWindow ?? null : null)
+  const text = formatTurnUsageText({ ...usage, contextWindow } as TurnUsage, t)
   const title = formatUsageDetails(usage, t)
   if (text) segments.push({ key: 'usage', text, title })
   else if (title) segments[segments.length - 1].title += `\n${title}`
@@ -134,14 +138,4 @@ export function formatThreadStatusLabel(
     default:
       return status
   }
-}
-
-/** EXIT_PENDING 是“等待执行退出确认”的显式事实，不等同空闲或普通运行中。 */
-export function isExitPendingStatus(status?: string | null): boolean {
-  return status === 'EXIT_PENDING'
-}
-
-/** 所有非 IDLE 状态都仍有工作/待收敛事实；新增非空闲状态不得被误当空闲。 */
-export function isThreadActiveStatus(status?: string | null): boolean {
-  return status != null && status !== 'IDLE'
 }

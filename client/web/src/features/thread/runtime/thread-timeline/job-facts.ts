@@ -1,5 +1,5 @@
 import { JOB_KIND_VALUES, JOB_STATUS_VALUES, type JobKind, type JobStatus } from '@/shared/api/generated/contracts'
-import { isRecord } from '@/shared/lib/value'
+import { isRecord, nonBlank } from '@/shared/lib/value'
 
 export interface JobReceipt {
   jobId: string
@@ -24,7 +24,6 @@ export interface JobStarted {
   threadId?: string
   deadlineAt?: number
 }
-const nonBlank = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0
 const nullableString = (value: unknown): value is string | null => value == null || typeof value === 'string'
 
 export function parseJobReceipt(value: unknown): JobReceipt | null {

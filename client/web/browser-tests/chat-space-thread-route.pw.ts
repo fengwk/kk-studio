@@ -1163,3 +1163,62 @@ test('production ChatSpace hides Local abandon action from a different Actor', a
   await expect(page.getByText(LOCAL_ASSISTANT_TEXT, { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: /Abandon waiting|放弃等待/ })).toHaveCount(0)
 })
+
+// Optional directory for reviewing the rendered states; unset in regular runs.
+const fixShotsDir = process.env.KK_THREAD_SHOTS_DIR
+
+for (const locale of ['zh-CN', 'en-US'] as const) for (const width of [1440, 390]) {
+  const shot = async (page: Page, name: string) => {
+    if (fixShotsDir) await page.screenshot({ path: `${fixShotsDir}/${name}-${locale}-${width}.png`, animations: 'disabled' })
+  }
+  async function open(page: Page) {
+    await page.addInitScript(value => localStorage.setItem('kk-studio.locale', value), locale)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(`/spaces/${SPACE_ID}`)
+    await openMainBranch(page)
+    await page.setViewportSize({ width, height: 900 })
+    return page.locator('.chat-space-thread-view')
+  }
+
+  test(`production Local Thread shows the context share of its native step ${locale} ${width}`, async ({ page, context }) => {
+    await mockChatSpace(context, { sharedLocalSnapshot: snapshot => {
+      const local = sharedLocalThread(snapshot)
+      return {
+        ...local,
+        thread: { ...local.thread, contextWindow: null },
+        entries: local.entries.map(entry => entry.entryId === LOCAL_ASSISTANT_ENTRY_ID ? { ...entry,
+          payload: { ...(entry.payload as object), assistantMetadata: { nativeStep: { contextTokens: 6000, contextWindow: 50000 } } },
+        } : entry),
+      }
+    } })
+    const pane = await open(page)
+    await expect(pane.locator('.thread-status-footer')).toContainText('12%')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    await shot(page, 'local-context')
+  })
+
+  test(`production Local model menu is operable from the keyboard ${locale} ${width}`, async ({ page, context }) => {
+    await mockChatSpace(context, { overrideAgents: true })
+    const pane = await open(page)
+    await pane.locator('.thread-composer-agent-control').click()
+    await page.getByRole('option', { name: /^local owner/ }).click()
+    const model = pane.locator('.thread-composer-model-control')
+    const list = pane.locator('.thread-composer-menu [role="listbox"]')
+    await model.click()
+    await expect(pane.getByRole('option', { name: /Sonnet/ })).toBeVisible()
+    await expect(list).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(pane.getByRole('option', { name: /Sonnet/ })).toHaveAttribute('aria-selected', 'true')
+    await shot(page, 'local-model-menu')
+    await page.keyboard.press('Enter')
+    await expect(pane.getByRole('option', { name: /^high/ })).toHaveAttribute('aria-selected', 'true')
+    await expect(list).toBeFocused()
+    await page.keyboard.press('ArrowUp')
+    await page.keyboard.press('Enter')
+    await expect(model).toHaveText('sonnet (medium)')
+    await model.click()
+    await expect(list).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(list).toHaveCount(0)
+  })
+}

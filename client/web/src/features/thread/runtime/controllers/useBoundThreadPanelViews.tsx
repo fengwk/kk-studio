@@ -34,9 +34,7 @@ export function useBoundThreadPanelViews(threadId: string, controller: BoundThre
   } = useThreadPanelViewState(viewKey, controller.bodyRef, controller.events)
 
   const branchSettings = controller.thread?.branchSettings
-  const debugLocal = branchSettings?.execution?.driver === 'local'
-    || (branchSettings?.execution == null
-      && Boolean(controller.thread?.agentEnvironmentName ?? branchSettings?.agentEnvironmentName))
+  const debugLocal = branchSettings?.driver === 'local'
   const debugModelName = !debugLocal ? branchSettings?.modelName ?? null : null
   const debugModelVariant = !debugLocal ? branchSettings?.variant ?? null : null
   const debugEnvironmentName = null

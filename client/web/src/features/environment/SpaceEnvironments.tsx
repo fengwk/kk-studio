@@ -19,6 +19,7 @@ import type { IdePaneLocation, PaneOpenTarget } from '@/features/chat-space/pane
 import { chatSpaceKeys } from '@/features/chat-space/queries'
 import { SidebarSection } from '@/features/chat-space/SidebarSection'
 import { useSpaceWrite } from '@/features/chat-space/useSpaceWrite'
+import { useAgentSharingSkills } from '@/features/chat-space/useAgentSharingSkills'
 import { listChatSpaceAgents, listChatSpaceEnvironments, shareChatSpaceAgent, shareChatSpaceEnvironment, unshareChatSpaceAgent, unshareChatSpaceEnvironment } from '@/features/chat-space/chat-space-api'
 
 export function SpaceEnvironments({ spaceId, userId, open, paneLocation }: {
@@ -38,6 +39,7 @@ export function SpaceEnvironments({ spaceId, userId, open, paneLocation }: {
   useResourceSync(open ? null : { kind: 'environments' }, {
     sync: () => client.invalidateQueries({ queryKey: environmentsKey }), syncOn: name => name === 'changed',
   })
+  const skills = useAgentSharingSkills(target?.kind === 'agent' ? target.id : undefined)
   const [receipt, setReceipt] = useState<{ name: string; shared: boolean }>()
   const change = useSpaceWrite(spaceId)
   const close = () => { setTarget(undefined); change.reset() }
@@ -91,13 +93,18 @@ export function SpaceEnvironments({ spaceId, userId, open, paneLocation }: {
     {target && <Dialog role="alertdialog" title={t('chatSpace.shareAsset', { name: target.name })}
       ariaDescribedBy={sharePromptId} initialFocusSelector="[data-autofocus]" pending={change.pending} onClose={close}>
       <div className="modal-body">
-        <p id={sharePromptId}>{target.kind === 'environment' ? t('chatSpace.shareEnvironmentPrompt')
-          : t(target.driver === 'builtin' ? 'chatSpace.shareBuiltinAgentPrompt' : 'chatSpace.shareLocalAgentPrompt')}</p>
+        <div id={sharePromptId}>
+          <p>{target.kind === 'environment' ? t('chatSpace.shareEnvironmentPrompt')
+            : t(target.driver === 'builtin' ? 'chatSpace.shareBuiltinAgentPrompt' : 'chatSpace.shareLocalAgentPrompt')}</p>
+          {skills.installsSkills && <p>{t('chatSpace.shareAgentSkillsPrompt')}</p>}
+        </div>
+        {target.kind === 'agent' && skills.failed && <StateBlock tone="danger" title={t('shared.requestFailed')}
+          action={<Button variant="secondary" size="compact" onClick={skills.retry}>{t('shared.retry')}</Button>} />}
         {Boolean(change.error) && <FieldError role="alert">{errorMessage(change.error, t)}</FieldError>}
       </div>
       <div className="modal-footer">
         <Button variant="secondary" data-autofocus disabled={change.pending} onClick={close}>{t('shared.cancel')}</Button>
-        <Button loading={change.pending} onClick={() => void change.run(
+        <Button loading={change.pending} disabled={target.kind === 'agent' && !skills.ready} onClick={() => void change.run(
           () => target.kind === 'environment' ? shareChatSpaceEnvironment(spaceId, target.id) : shareChatSpaceAgent(spaceId, target.id),
           () => { setReceipt({ name: target.name, shared: true }); setTarget(undefined) })}>{t('chatSpace.share')}</Button>
       </div>

@@ -1,5 +1,5 @@
 import { ChevronDown } from 'lucide-react'
-import type { SelectOption } from './select-option'
+import type { SelectOption } from '@/shared/lib/select-option'
 import { useId, useRef, useState } from 'react'
 import { useI18n } from '@/shared/i18n'
 import { SelectMenu } from './SelectMenu'

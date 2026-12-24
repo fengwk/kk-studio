@@ -1,4 +1,4 @@
-import type { SelectOption } from '@/shared/ui/controls/select-option'
+import type { SelectOption } from '@/shared/lib/select-option'
 import type {
   ThreadComposerControlMenu,
   ThreadComposerModelOption,

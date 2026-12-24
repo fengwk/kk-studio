@@ -269,3 +269,20 @@ describe('StringTagInput', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })
+
+// 达到上限后已展开的候选列表随输入一起关闭，不能继续添加。
+it('closes the candidates once the limit is reached', async () => {
+  const user = userEvent.setup()
+  const changes: string[][] = []
+  function Limited() {
+    const [value, setValue] = useState<string[]>([])
+    return <StringTagInput id="limited" label="Skills" max={1} value={value}
+      candidates={[{ name: 'alpha' }, { name: 'beta' }]}
+      onChange={next => { changes.push(next); setValue(next) }} />
+  }
+  render(<Limited />)
+  await user.click(screen.getByRole('combobox', { name: 'Skills' }))
+  await user.click(screen.getByRole('option', { name: 'alpha' }))
+  expect(screen.queryByRole('option', { name: 'beta' })).not.toBeInTheDocument()
+  expect(changes).toEqual([['alpha']])
+})

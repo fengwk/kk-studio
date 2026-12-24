@@ -1,4 +1,3 @@
-import { isSameExecution } from '@/shared/api/contracts/ai-runtime'
 import type {
   HarnessBranchSettingsDTO,
   HarnessExecutionSelectionDTO,
@@ -29,10 +28,4 @@ export function branchDraftFromBranchSettings(
     execution: settings.execution,
     yoloEnabled,
   }
-}
-
-export function branchDraftsEqual(left: BranchDraft, right: BranchDraft): boolean {
-  return left.agentId === right.agentId
-    && isSameExecution(left.execution, right.execution)
-    && left.yoloEnabled === right.yoloEnabled
 }

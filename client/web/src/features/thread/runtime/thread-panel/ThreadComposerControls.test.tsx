@@ -1,8 +1,7 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { useThreadLocalModels } from '@/features/thread/runtime/queries/useThreadLocalModels'
+import { describe, expect, it, vi } from 'vitest'
 import type { HarnessLocalModelsDTO } from '@/shared/api/generated/contracts'
 import { ThreadComposerControls } from '@/features/thread/runtime/thread-panel/ThreadComposerControls'
 import type {
@@ -10,12 +9,10 @@ import type {
   ThreadComposerModelOption,
   ThreadComposerModelSelection,
   ThreadComposerSettingsInput,
+  ThreadLocalModelCatalog,
 } from '@/features/thread/runtime/thread-panel/thread-composer-control-types'
 
 /** 测试用稳定模型目录：第一项多 variant（走二级菜单），第二项单 variant（直接选中）。 */
-vi.mock('@/features/thread/runtime/queries/useThreadLocalModels', () => ({
-  useThreadLocalModels: vi.fn(),
-}))
 
 const localModels = {
   kind: 'OK',
@@ -32,11 +29,20 @@ const localModels = {
   ],
 } satisfies HarnessLocalModelsDTO
 
-beforeEach(() => {
-  vi.mocked(useThreadLocalModels).mockReturnValue({
-    data: undefined, isPending: false, isError: false, error: null, refetch: vi.fn(),
-  } as unknown as ReturnType<typeof useThreadLocalModels>)
-})
+const onBrowseChange = vi.fn()
+
+/** 上层提供的 Local 模型目录；默认是尚无数据的空闲状态。 */
+function localModel(
+  catalog: Partial<ThreadLocalModelCatalog> = {},
+  onChange: (model: string, effort: string | null) => void = vi.fn(),
+): NonNullable<ThreadComposerSettingsInput['localModel']> {
+  return {
+    catalog: { data: undefined, isPending: false, isFetching: false, isError: false, error: null, refetch: vi.fn(), ...catalog },
+    onBrowseChange,
+    selection: null,
+    onChange,
+  }
+}
 
 const MODELS: readonly ThreadComposerModelOption[] = [
   {
@@ -167,12 +173,9 @@ describe('ThreadComposerControls Agent menu', () => {
 
 describe('ThreadComposerControls Local model menu', () => {
   it('shows loading while the model query is pending', async () => {
-    vi.mocked(useThreadLocalModels).mockReturnValue({
-      data: undefined, isPending: true, isError: false, error: null, refetch: vi.fn(),
-    } as unknown as ReturnType<typeof useThreadLocalModels>)
     const settings = createSettings({
       isLocal: true,
-      localModel: { threadId: 'thread-1', agentId: 'agent-1', selection: null, onChange: vi.fn() },
+      localModel: localModel({ isPending: true }),
     })
     renderOpen('model', settings)
     expect(await screen.findByText('正在加载本地模型…')).toBeInTheDocument()
@@ -181,12 +184,9 @@ describe('ThreadComposerControls Local model menu', () => {
   it('offers a retry after the model query fails', async () => {
     const user = userEvent.setup()
     const refetch = vi.fn()
-    vi.mocked(useThreadLocalModels).mockReturnValue({
-      data: undefined, isPending: false, isError: true, error: new Error('Request failed'), refetch,
-    } as unknown as ReturnType<typeof useThreadLocalModels>)
     const settings = createSettings({
       isLocal: true,
-      localModel: { threadId: 'thread-1', agentId: 'agent-1', selection: null, onChange: vi.fn() },
+      localModel: localModel({ isError: true, error: new Error('Request failed'), refetch }),
     })
     renderOpen('model', settings)
     await user.click(screen.getByRole('button', { name: '重试' }))
@@ -195,20 +195,17 @@ describe('ThreadComposerControls Local model menu', () => {
 
   it('loads provider models lazily, marks runtime/default effort, and returns the selected override', async () => {
     const user = userEvent.setup()
-    vi.mocked(useThreadLocalModels).mockReturnValue({
-      data: localModels, isPending: false, isError: false, error: null, refetch: vi.fn(),
-    } as unknown as ReturnType<typeof useThreadLocalModels>)
     const onChange = vi.fn()
     const settings = createSettings({
       isLocal: true,
-      localModel: { threadId: 'thread-1', agentId: 'agent-1', selection: null, onChange },
+      localModel: localModel({ data: localModels }, onChange),
       modelLabel: 'Agent default',
     })
     render(<Harness settings={settings} menu={null} />)
-    expect(useThreadLocalModels).toHaveBeenLastCalledWith('thread-1', 'agent-1', false)
+    expect(onBrowseChange).toHaveBeenLastCalledWith(false)
     await user.click(screen.getByRole('button', { name: '模型与推理强度: Agent default' }))
     const listbox = await screen.findByRole('listbox', { name: '本地模型与推理强度' })
-    expect(useThreadLocalModels).toHaveBeenLastCalledWith('thread-1', 'agent-1', true)
+    expect(onBrowseChange).toHaveBeenLastCalledWith(true)
     expect(within(listbox).getByText('Provider A')).toBeInTheDocument()
     expect(within(listbox).getByRole('option', { name: /Alpha.*运行时默认/ })).toBeInTheDocument()
     const unavailable = within(listbox).getByRole('option', { name: /Unavailable/ })
@@ -223,12 +220,9 @@ describe('ThreadComposerControls Local model menu', () => {
 
   it('returns from Local effort choices with Backspace and closes with Escape', async () => {
     const user = userEvent.setup()
-    vi.mocked(useThreadLocalModels).mockReturnValue({
-      data: localModels, isPending: false, isError: false, error: null, refetch: vi.fn(),
-    } as unknown as ReturnType<typeof useThreadLocalModels>)
     const settings = createSettings({
       isLocal: true,
-      localModel: { threadId: 'thread-1', agentId: 'agent-1', selection: null, onChange: vi.fn() },
+      localModel: localModel({ data: localModels }),
     })
     const view = renderOpen('model', settings)
     await user.click(screen.getByRole('option', { name: /Alpha.*运行时默认/ }))
@@ -593,15 +587,12 @@ describe('ThreadComposerControls Agent default model option', () => {
 
   it('offers Agent default in the Local model menu as well', async () => {
     const user = userEvent.setup()
-    vi.mocked(useThreadLocalModels).mockReturnValue({
-      data: localModels, isPending: false, isError: false, error: null, refetch: vi.fn(),
-    } as unknown as ReturnType<typeof useThreadLocalModels>)
     const onUseAgentDefault = vi.fn()
     const settings = createSettings({
       isLocal: true,
       overrideActive: false,
       onUseAgentDefault,
-      localModel: { threadId: 'thread-1', agentId: 'agent-1', selection: null, onChange: vi.fn() },
+      localModel: localModel({ data: localModels }),
       modelLabel: 'Agent 默认值',
     })
     renderOpen('model', settings)
@@ -609,5 +600,38 @@ describe('ThreadComposerControls Agent default model option', () => {
     expect(agentDefault).toHaveAttribute('aria-current', 'true')
     await user.click(agentDefault)
     expect(onUseAgentDefault).toHaveBeenCalledOnce()
+  })
+})
+
+describe('ThreadComposerControls Local model keyboard', () => {
+  // Local 菜单没有搜索框，打开后列表必须接收焦点，键盘才能选择和关闭。
+  it('focuses the list and selects with the arrow keys', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    const view = renderOpen('model', createSettings({ isLocal: true, localModel: localModel({ data: localModels }, onChange) }))
+    await waitFor(() => expect(screen.getByRole('listbox', { name: '本地模型与推理强度' })).toHaveFocus())
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(screen.getByRole('listbox', { name: '推理强度选项' })).toHaveFocus())
+    await user.keyboard('{ArrowUp}{Enter}')
+    expect(onChange).toHaveBeenCalledWith('local/alpha', 'low')
+    expect(view.onMenuChange).toHaveBeenLastCalledWith(null, true)
+  })
+
+  it('closes with Escape right after opening', async () => {
+    const user = userEvent.setup()
+    const view = renderOpen('model', createSettings({ isLocal: true, localModel: localModel({ data: localModels }) }))
+    await waitFor(() => expect(screen.getByRole('listbox')).toHaveFocus())
+    await user.keyboard('{Escape}')
+    expect(view.onMenuChange).toHaveBeenLastCalledWith(null, true)
+  })
+
+  // 目录读到之前保留当前选择，避免读完后游标落在“Agent 默认”上被 Enter 清掉覆盖。
+  it('keeps the cursor on the current override while the catalog loads', async () => {
+    const override = { isLocal: true, overrideActive: true, onUseAgentDefault: vi.fn() }
+    const selection = { model: 'local/alpha', effort: 'low' }
+    const pending = createSettings({ ...override, localModel: { ...localModel({ isPending: true }), selection } })
+    const view = render(<Harness settings={pending} menu="model" />)
+    view.rerender(<Harness settings={{ ...pending, localModel: { ...localModel({ data: localModels }), selection } }} menu="model" />)
+    expect(screen.getByRole('option', { name: /Alpha/ })).toHaveAttribute('aria-selected', 'true')
   })
 })

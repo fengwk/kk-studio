@@ -18,6 +18,8 @@ const models: ThreadComposerModelOption[] = [
   },
 ]
 
+const otherModel: ThreadComposerModelOption = { id: OTHER_ID, name: 'vendor:other:free', type: 'MODEL', config: null }
+
 function settings(overrides: Partial<HarnessBranchSettingsDTO> = {}): HarnessBranchSettingsDTO {
   return {
     agentId: AGENT_ID,
@@ -56,6 +58,7 @@ const base = {
   draft: draft(),
   selectedAgent: agent(),
   models,
+  selectedAgentResolved: true,
   agentDefaultLabel: 'Agent 默认值',
 }
 
@@ -74,6 +77,7 @@ describe('resolveDisplayModel', () => {
     const result = resolveDisplayModel({
       ...base,
       activeTurn: false,
+      models: [...models, otherModel],
       draft: draft({ execution: createBuiltinExecution(OTHER_ID, 'high', 'vendor:other:free') }),
     })
     expect(result).toMatchObject({
@@ -181,5 +185,25 @@ describe('resolveDisplayModel', () => {
         id: '55555555-5555-4555-8555-555555555555', driver: 'local', model: null, effort: null,
       }),
     }).modelLabel).toBe('Agent 默认值')
+  })
+})
+
+describe('resolveDisplayModel catalog freshness', () => {
+  const override = draft({ execution: createBuiltinExecution(OTHER_ID, 'high', 'old-name') })
+  const label = (input: Partial<Parameters<typeof resolveDisplayModel>[0]>) =>
+    resolveDisplayModel({ ...base, activeTurn: false, draft: override, ...input }).modelLabel
+
+  // 覆盖模型按目录中的当前名称展示：改名跟随目录，删除后提示已删除。
+  it('follows a renamed or deleted override model', () => {
+    expect(label({ models: [...models, otherModel] })).toBe('vendor:other:free (high)')
+    expect(label({ models })).toBe('已删除的模型')
+  })
+
+  // 目录或归属尚未读到时不猜测，也不把未知当作已删除。
+  it('shows no wrong name while catalogs are loading', () => {
+    expect(label({ models: null, draft: draft(), threadSettings: settings({ execution: null }), selectedAgent: agent({ id: 'other' }) })).not.toBe('已删除的模型')
+    expect(label({ models: null, draft: draft({ agentId: 'other' }), selectedAgent: agent({ id: 'other' }) })).toBe('')
+    expect(label({ selectedAgentResolved: false, selectedAgent: undefined })).toBe('')
+    expect(resolveDisplayModel({ ...base, activeTurn: false, selectedAgent: undefined, selectedAgentResolved: false }).driver).toBe('builtin')
   })
 })

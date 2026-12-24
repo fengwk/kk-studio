@@ -1,6 +1,6 @@
 export { buildThreadTimeline } from '@/features/thread/runtime/thread-timeline/thread-timeline-builder'
 import type { ThreadTimeline } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
-import { isThreadActiveStatus } from '@/features/thread/runtime/thread-panel/thread-status-format'
+import { isThreadActiveStatus } from '@/shared/lib/thread-execution-status'
 import type { HarnessThreadDTO } from '@/shared/api/generated/contracts'
 
 /**

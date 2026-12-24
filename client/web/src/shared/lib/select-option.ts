@@ -1,4 +1,8 @@
-import type { OptionGroupInfo } from './OptionGroup'
+export interface OptionGroupInfo {
+  id: string
+  label: string
+  ready?: boolean | null
+}
 
 export interface SelectOption {
   value: string

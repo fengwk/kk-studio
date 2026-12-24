@@ -20,6 +20,7 @@ function applySystemEntry(entry: HarnessSessionEntryDTO, current: SkillsState): 
 /** 只有真正到达模型的 Turn 才有“加载的技能”；准备失败的 Turn 不能沿用上一轮。 */
 function reachedModel(entry: HarnessSessionEntryDTO): boolean {
   return entry.entryType === 'MODEL_ATTEMPT_FAILURE'
+    || entry.entryType === 'ASSISTANT_ABORTED'
     || (entry.entryType === 'MESSAGE' && asRecord(asRecord(entry.payload).message).role === 'ASSISTANT')
 }
 

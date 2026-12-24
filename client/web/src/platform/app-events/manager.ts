@@ -20,8 +20,10 @@ import type {
   ApplicationEventServerMessage,
   SnapshotRefMessage,
 } from '@/platform/app-events/protocol'
+import { isCanonicalPublicKey, isValidSdp, parseRevision } from '@/platform/app-events/protocol'
 import type { HarnessThreadTreeNodeDTO } from '@/shared/api/generated/contracts'
 import { createUuid, isCanonicalUuid } from '@/shared/lib/uuid'
+import { compareDecimal } from '@/shared/lib/decimal'
 import { hasExactKeys, isRecord, isValidIdeDirectory } from '@/shared/lib/value'
 
 interface ApplicationEventListener {
@@ -104,7 +106,6 @@ interface PendingP2p {
   onAbort?: () => void
 }
 
-const CANONICAL_POSITIVE_DECIMAL = /^[1-9][0-9]*$/
 const MAX_SIGNED_LONG_DECIMAL = '9223372036854775807'
 const MAX_SIGNED_LONG = BigInt(MAX_SIGNED_LONG_DECIMAL)
 const MAX_IDE_USE_VIEWS = 64
@@ -380,7 +381,7 @@ export class ApplicationEventManager {
     offer: string,
     signal?: AbortSignal,
   ): Promise<string> {
-    if (!isCanonicalUuid(target.environmentId) || !isCanonicalUuid(target.daemonInstanceId) || !isValidPublicKey(target.daemonPublicKey)) {
+    if (!isCanonicalUuid(target.environmentId) || !isCanonicalUuid(target.daemonInstanceId) || !isCanonicalPublicKey(target.daemonPublicKey)) {
       throw new TypeError('invalid P2P target')
     }
     if (!isValidSdp(offer)) throw new TypeError('invalid P2P offer')
@@ -753,14 +754,6 @@ function validateFileGrantIntent(intent: FileGrantIntent): void {
   if (!valid) throw new FileGrantError('INVALID_METADATA')
 }
 
-function isValidPublicKey(value: unknown): value is string {
-  return typeof value === 'string' && /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(value)
-}
-
-function isValidSdp(value: unknown): value is string {
-  return typeof value === 'string' && value.length > 0 && new TextEncoder().encode(value).byteLength <= 16_384
-}
-
 function resourceKey(resource: ApplicationEventResource): string {
   return 'id' in resource ? `${resource.kind}:${resource.id}` : resource.kind
 }
@@ -919,13 +912,6 @@ function normalizeView(
   }
 }
 
-function comparePositiveDecimals(left: string, right: string): number {
-  if (left.length !== right.length) {
-    return left.length < right.length ? -1 : 1
-  }
-  return left < right ? -1 : left > right ? 1 : 0
-}
-
 function intentsMatchPendingViews(
   views: readonly ApplicationEventIdeUseView[],
   intents: readonly ApplicationEventIdeUseIntentRevision[],
@@ -943,21 +929,12 @@ function intentsMatchPendingViews(
     if (
       matched == null
       || matched.claimId !== view.claimId
-      || comparePositiveDecimals(matched.intentRevision, ackRevision) > 0
+      || compareDecimal(matched.intentRevision, ackRevision) > 0
     ) {
       return false
     }
   }
   return true
-}
-
-function parseRevision(value: unknown): ApplicationEventRevision | null {
-  if (typeof value !== 'string' || value.length > MAX_SIGNED_LONG_DECIMAL.length
-    || !CANONICAL_POSITIVE_DECIMAL.test(value)
-    || (value.length === MAX_SIGNED_LONG_DECIMAL.length && value > MAX_SIGNED_LONG_DECIMAL)) {
-    return null
-  }
-  return value
 }
 
 function asError(error: unknown): Error {

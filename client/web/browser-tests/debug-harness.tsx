@@ -8,7 +8,8 @@ import { setLocale } from '@/shared/i18n'
 import { ThreadEventView } from '@/features/thread/runtime/thread-panel/ThreadEventView'
 import { useThreadPanelViewState } from '@/features/thread/runtime/thread-panel/useThreadPanelViewState'
 import type { DebugInspectorSelection } from '@/features/thread/runtime/thread-panel/ThreadDebugInspector'
-import type { ThreadEventRecord } from '@/features/thread/runtime/thread-timeline/thread-events'
+import { buildThreadEventTimeline, type ThreadEventRecord } from '@/features/thread/runtime/thread-timeline/thread-events'
+import type { HarnessSessionEntryDTO } from '@/shared/api/generated/contracts'
 import type { ThreadModelRequestDebugData } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 
 // 默认中文；视觉矩阵按 ?locale=en-US 覆盖，事件列几何断言与语言无关。
@@ -129,7 +130,25 @@ function createDebugData(): ThreadModelRequestDebugData {
   }
 }
 
+/** 两个回合之间写入 SYSTEM 的历史，经生产投影生成事件。 */
+function betweenTurnEvents(): ThreadEventRecord[] {
+  const entry = (entryId: string, entryType: HarnessSessionEntryDTO['entryType'], payload: unknown): HarnessSessionEntryDTO =>
+    ({ entryId, sessionId: 'session', parentEntryId: null, entryType, payload, createdAt: 1790424000000, usageCost: null })
+  const system = (id: string) => entry(id, 'SYSTEM', { baseline: true, sections: [{ name: '4-skills', bytes: 312 }] })
+  const turn = (id: string) => [
+    entry(`turn-${id}`, 'TURN_START', { reason: 'USER_MESSAGE' }),
+    entry(`user-${id}`, 'MESSAGE', { message: { role: 'USER', contents: [{ type: 'text', text: 'hello' }] } }),
+    entry(`assistant-${id}`, 'MESSAGE', { message: { role: 'ASSISTANT', contents: [{ type: 'text', text: 'done' }] } }),
+    entry(`end-${id}`, 'TURN_END', { outcome: 'COMPLETED' }),
+  ]
+  return buildThreadEventTimeline({
+    entries: [system('system-1'), ...turn('1'), system('system-2'), ...turn('2')],
+    activeAssistantOutput: null, toolInvocations: [],
+  })
+}
+
 function createEvents(): ThreadEventRecord[] {
+  if (new URLSearchParams(window.location.search).has('betweenTurns')) return betweenTurnEvents()
   return Array.from({ length: 48 }, (_, i) => ({
     id: `ev-${i + 1}`,
     source: 'entry' as const,
