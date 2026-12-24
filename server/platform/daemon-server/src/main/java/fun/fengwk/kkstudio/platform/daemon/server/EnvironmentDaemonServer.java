@@ -444,7 +444,7 @@ public final class EnvironmentDaemonServer
     if (sessionOf(environmentId) == null) {
       return;
     }
-    scheduleConfigSync(environmentId);
+    configSyncs.schedule(environmentId, configExecutor, this::reconcileSessionConfig);
   }
 
   /** LISTEN 重连或 resync：对本节点当前持有的全部会话重新读取权威配置。 */
@@ -454,42 +454,14 @@ public final class EnvironmentDaemonServer
       current = List.copyOf(sessions.keySet());
     }
     for (EnvironmentId environmentId : current) {
-      scheduleConfigSync(environmentId);
+      configSyncs.schedule(environmentId, configExecutor, this::reconcileSessionConfig);
     }
   }
 
-  private void scheduleConfigSync(EnvironmentId environmentId) {
-    ConfigSyncCoordinator.State state = configSyncs.schedule(environmentId);
-    if (state == null) {
-      return;
-    }
-    try {
-      configExecutor.execute(() -> runConfigSync(environmentId, state));
-    } catch (RuntimeException error) {
-      configSyncs.rejected(environmentId, state);
-      DaemonFailures.log(
-          EnvironmentDaemonServer.class,
-          "environment config scheduling for " + environmentId,
-          error);
-    }
-  }
-
-  private void runConfigSync(EnvironmentId environmentId, ConfigSyncCoordinator.State state) {
-    while (configSyncs.begin(environmentId, state)) {
-      try {
-        DaemonConnectionSession session = sessionOf(environmentId);
-        if (session != null) {
-          session.reconcileEnvironmentConfig();
-        }
-      } catch (RuntimeException error) {
-        DaemonFailures.log(
-            EnvironmentDaemonServer.class,
-            "environment config reconciliation for " + environmentId,
-            error);
-      }
-      if (!configSyncs.repeat(environmentId, state)) {
-        return;
-      }
+  private void reconcileSessionConfig(EnvironmentId environmentId) {
+    DaemonConnectionSession session = sessionOf(environmentId);
+    if (session != null) {
+      session.reconcileEnvironmentConfig();
     }
   }
 

@@ -163,6 +163,7 @@
                                         <include>fun.fengwk.kkstudio.platform.daemon.server.NegotiatedCapabilities</include>
                                         <include>fun.fengwk.kkstudio.platform.daemon.server.DaemonProtoMapping</include>
                                         <include>fun.fengwk.kkstudio.platform.daemon.server.DaemonRuntimeStatusMerger</include>
+                                        <include>fun.fengwk.kkstudio.platform.daemon.server.ConfigSyncCoordinator</include>
                                         <include>fun.fengwk.kkstudio.platform.daemon.server.DaemonInvocationTracker</include>
                                         <include>fun.fengwk.kkstudio.platform.daemon.server.DaemonTransferCoordinator</include>
                                         <include>fun.fengwk.kkstudio.platform.daemon.server.DaemonIdeCoordinator</include>
