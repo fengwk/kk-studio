@@ -1,8 +1,8 @@
 package fun.fengwk.kkstudio.harness.spi;
 
+import fun.fengwk.kkstudio.harness.api.tool.ToolArgumentCanonicalizer;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
-import fun.fengwk.kkstudio.harness.tool.ToolArgumentCanonicalizer;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 
 import java.util.Objects;

@@ -344,7 +344,7 @@
   "fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeStopToolTest": 0.099,
   "fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeThreadSemanticsScenarioTest": 0.182,
   "fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeYoloPolicyTest": 0.128,
-  "fun.fengwk.kkstudio.harness.runtime.NamesTest": 0.01,
+  "fun.fengwk.kkstudio.harness.api.session.NamesTest": 0.01,
   "fun.fengwk.kkstudio.harness.runtime.RemoteExitReconcilerTest": 0.067,
   "fun.fengwk.kkstudio.harness.runtime.SessionDeletionTest": 0.197,
   "fun.fengwk.kkstudio.harness.runtime.SpawnRequestTest": 0.021,

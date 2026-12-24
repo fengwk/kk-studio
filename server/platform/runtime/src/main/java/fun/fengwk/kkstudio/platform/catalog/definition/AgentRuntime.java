@@ -2,8 +2,8 @@ package fun.fengwk.kkstudio.platform.catalog.definition;
 
 import org.jspecify.annotations.Nullable;
 
-import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 
 import java.util.List;

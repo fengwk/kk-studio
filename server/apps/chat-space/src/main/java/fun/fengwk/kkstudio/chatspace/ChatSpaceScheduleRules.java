@@ -4,7 +4,7 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
-import fun.fengwk.kkstudio.harness.api.Names;
+import fun.fengwk.kkstudio.harness.api.session.Names;
 
 import java.time.DateTimeException;
 import java.time.Instant;

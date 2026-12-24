@@ -15,7 +15,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
-import fun.fengwk.kkstudio.harness.codec.HistoryPayloadMapper;
+import fun.fengwk.kkstudio.harness.spi.driver.HistoryPayloadMapper;
 
 import java.time.Instant;
 import java.util.ArrayList;

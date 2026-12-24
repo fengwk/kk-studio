@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.api;
 
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 
 import java.util.UUID;

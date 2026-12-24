@@ -4,7 +4,7 @@
  * <p>{@link fun.fengwk.kkstudio.harness.tool.ToolDescriptor#name()} 是 Agent
  * 配置、权限、历史与运行时查询的唯一模型可见身份， {@link fun.fengwk.kkstudio.harness.tool.ToolDescriptor} 表达 route-neutral
  * 的功能描述， {@link fun.fengwk.kkstudio.harness.tool.AgentToolDefinition} 组合描述与可见性， {@link
- * fun.fengwk.kkstudio.harness.tool.ToolArgumentCanonicalizer} 对调用参数执行归一化与校验， {@link
+ * fun.fengwk.kkstudio.harness.api.tool.ToolArgumentCanonicalizer} 对调用参数执行归一化与校验， {@link
  * fun.fengwk.kkstudio.harness.tool.ToolResult} 强制执行 detailsJson 1 MiB 与最多 64 个 contents 项边界。
  *
  * <p>本包不依赖 Environment、Contributor、Session、Runtime、Spring 或持久化框架； 工具执行 SPI、权限、调度和 durable

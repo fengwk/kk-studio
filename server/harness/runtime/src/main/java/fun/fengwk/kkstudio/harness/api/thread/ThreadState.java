@@ -1,7 +1,7 @@
 package fun.fengwk.kkstudio.harness.api.thread;
 
 import fun.fengwk.kkstudio.common.hash.Sha256;
-import fun.fengwk.kkstudio.harness.api.Names;
+import fun.fengwk.kkstudio.harness.api.session.Names;
 
 import java.time.Instant;
 import java.util.Objects;

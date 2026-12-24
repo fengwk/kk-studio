@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.api;
 
+import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 
 import java.util.List;

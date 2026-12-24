@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.api.tool;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.tool.LexicalTargetPath;
-import fun.fengwk.kkstudio.harness.tool.ToolArgumentCanonicalizer;
 
 import java.util.Locale;
 import java.util.Objects;

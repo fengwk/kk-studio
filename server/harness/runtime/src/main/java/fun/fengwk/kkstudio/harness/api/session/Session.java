@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.api.session;
 
-import fun.fengwk.kkstudio.harness.api.Names;
-
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;

@@ -1,8 +1,8 @@
 package fun.fengwk.kkstudio.harness.api.thread;
 
-import fun.fengwk.kkstudio.harness.api.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.TurnIdentity.AgentRef;
-import fun.fengwk.kkstudio.harness.api.TurnIdentity.Placement;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity.AgentRef;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity.Placement;
 
 import java.util.Objects;
 import java.util.UUID;

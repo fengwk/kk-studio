@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.harness.contributor.api;
+package fun.fengwk.kkstudio.harness.tool;
 
 /**
  * Tool 与执行环境的关系契约。

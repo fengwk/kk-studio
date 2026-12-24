@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.harness.api;
+package fun.fengwk.kkstudio.harness.api.thread;
 
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 

@@ -2,9 +2,9 @@ package fun.fengwk.kkstudio.platform.catalog.tool;
 
 import org.springframework.stereotype.Service;
 
-import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolRequirements;
+import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.platform.catalog.dto.ToolCatalogEntryDTO;
 

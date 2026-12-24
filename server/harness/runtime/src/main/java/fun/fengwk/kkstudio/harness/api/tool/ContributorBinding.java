@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.api.tool;
 
-import fun.fengwk.kkstudio.harness.api.history.CanonicalIdentifiers;
-
 /**
  * Contributor 的冻结 provenance。
  *

@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.api.history;
 
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
+import fun.fengwk.kkstudio.harness.api.tool.CanonicalIdentifiers;
 
 import java.util.Objects;
 
