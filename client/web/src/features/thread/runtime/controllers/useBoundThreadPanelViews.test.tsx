@@ -14,16 +14,11 @@ vi.mock('@/shared/api/harness-service', () => ({
 }))
 
 const DEBUG: HarnessModelRequestDebugDTO = {
-  kind: 'NEXT_REQUEST_PREVIEW', generatedAt: 1790504400,
+  generatedAt: 1790504400,
   model: { modelName: 'm', variant: 'default' },
-  environmentName: null, systemInstruction: 'prompt', tools: [], subagents: [],
-  cacheControl: null, planningError: null,
-  frozenInvocation: {
-    kind: 'FROZEN_INVOCATION',
-    generationId: 'generation-1',
-    attempt: 1,
-    requestJson: '{"model":"first"}',
-  },
+  environmentName: null,
+  planningError: null,
+  historySummary: { messages: [{ role: 'USER', contentCount: 1 }] },
 }
 
 function boundController(): BoundThreadPanelController {
@@ -66,7 +61,7 @@ it('refreshes authoritative invocation, phase, version and planner settings with
     ) },
   )
   act(() => result.current.switchMode('debug'))
-  await waitFor(() => expect(result.current.debug?.frozenInvocation).toEqual(DEBUG.frozenInvocation))
+  await waitFor(() => expect(result.current.debug?.model.modelName).toBe('m'))
   const changes: BoundThreadPanelController[] = [
     { ...initial, activeAssistantOutput: { ...initial.activeAssistantOutput!, status: 'RUNNING' } },
     { ...initial, thread: { ...initial.thread!, status: 'IDLE' } },
@@ -82,16 +77,16 @@ it('refreshes authoritative invocation, phase, version and planner settings with
     )
     rerender({ controller })
     expect(result.current.debug).toBeNull()
-    await act(async () => finish({ ...DEBUG, frozenInvocation: null }))
+    await act(async () => finish({ ...DEBUG, environmentName: 'env-2' }))
     await waitFor(() => expect(result.current.debug).not.toBeNull())
-    expect(result.current.debug?.frozenInvocation).toBeNull()
+    expect(result.current.debug?.environmentName).toBe('env-2')
   }
 })
 
-it('renders on-demand preview, inspector and history actions and clears history when closing', async () => {
+it('renders structure summary, on-demand historical preview and clears it when closing Debug', async () => {
   vi.mocked(harnessService.getModelRequestDebug).mockResolvedValue(DEBUG)
   vi.mocked(harnessService.previewHistoricalRequest).mockResolvedValue({
-    kind: 'HISTORICAL_REQUEST_PREVIEW', providerType: 'OPENAI', modelName: 'm',
+    kind: 'HISTORICAL_REQUEST_PREVIEW', modelName: 'm',
     bodyByteSize: 2, bodyJson: '{"history":true}', sourceHeadEntryId: 'head', generatedAt: 1790504400,
     notice: 'Preview is reconstructed from the current catalog, provider configuration and model selection against the recorded history before this output.',
   })
@@ -107,11 +102,7 @@ it('renders on-demand preview, inspector and history actions and clears history 
   }
   render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>)
   fireEvent.click(screen.getByRole('button', { name: '测试 Debug 命令' }))
-  await waitFor(() => expect(screen.getByText('prompt')).toBeInTheDocument())
-  fireEvent.click(screen.getByRole('button', { name: /查看当前调用冻结/ }))
-  expect(screen.getByTestId('frozen-request-json')).toHaveTextContent('first')
-  expect(screen.getByText(/READY 阶段即可读取，不证明请求已经发送/)).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: '关闭检查器' }))
+  await waitFor(() => expect(screen.getByText(/"contentCount": 1/)).toBeInTheDocument())
   fireEvent.click(screen.getByRole('option'))
   fireEvent.click(screen.getByTestId('historical-request-preview'))
   await waitFor(() => expect(screen.getByTestId('preview-request-body')).toHaveTextContent('history'))
@@ -131,16 +122,6 @@ it('renders on-demand preview, inspector and history actions and clears history 
 
 /** 换 Thread 时清掉 Debug 视图状态，同一 Thread 重渲染则保留。 */
 describe('useBoundThreadPanelViews view identity', () => {
-  const PREVIEW = {
-    kind: 'HISTORICAL_REQUEST_PREVIEW' as const,
-    providerType: 'OPENAI',
-    modelName: 'MiniMax',
-    bodyByteSize: 120,
-    bodyJson: '{"messages":[{"role":"user","content":"draft"}]}',
-    sourceHeadEntryId: 'entry-2',
-    generatedAt: 1790485200,
-  }
-
   function renderViews(initialProps: { threadId: string }) {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const controller: BoundThreadPanelController = {
@@ -161,35 +142,34 @@ describe('useBoundThreadPanelViews view identity', () => {
     )
   }
 
-  /** 进入 Debug 并选中一份预览结果，模拟成功预览后的检查器状态。 */
-  function openDebugPreview(result: { current: ReturnType<typeof useBoundThreadPanelViews> }) {
+  /** 进入 Debug 并选中一条历史事件。 */
+  function openDebugSelection(result: { current: ReturnType<typeof useBoundThreadPanelViews> }) {
     act(() => result.current.switchMode('debug'))
-    act(() => result.current.selectDebugInspector({ type: 'preview', preview: PREVIEW }))
+    act(() => result.current.selectEvent('entry:a'))
   }
 
-  it('resets mode, selection and inspector when the bound Thread changes', () => {
+  it('resets mode and selection when the bound Thread changes', () => {
     const { result, rerender } = renderViews({ threadId: 'thread-a' })
-    openDebugPreview(result)
+    openDebugSelection(result)
     expect(result.current.mode).toBe('debug')
-    expect(result.current.debugSelection).toEqual({ type: 'preview', preview: PREVIEW })
+    expect(result.current.selectedEventId).toBe('entry:a')
 
     rerender({ threadId: 'thread-b' })
 
     expect(result.current.mode).toBe('conversation')
     expect(result.current.selectedEventId).toBeNull()
-    expect(result.current.debugSelection).toBeNull()
     expect(result.current.initialConversationScrollTop).toBeNull()
     expect(result.current.mainView.debug).toBeUndefined()
   })
 
   it('keeps the debug view while the identity is unchanged', () => {
     const { result, rerender } = renderViews({ threadId: 'thread-a' })
-    openDebugPreview(result)
+    openDebugSelection(result)
 
     rerender({ threadId: 'thread-a' })
 
     expect(result.current.mode).toBe('debug')
-    expect(result.current.debugSelection).toEqual({ type: 'preview', preview: PREVIEW })
+    expect(result.current.selectedEventId).toBe('entry:a')
   })
 })
 

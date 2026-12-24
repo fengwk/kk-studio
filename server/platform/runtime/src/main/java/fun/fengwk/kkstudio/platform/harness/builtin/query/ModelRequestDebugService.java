@@ -7,7 +7,6 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessModelRequestDebugDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessModelSelectionDTO;
 
 import java.time.Clock;
-import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -26,16 +25,12 @@ public final class ModelRequestDebugService {
     var path = runtime.getThreadHistory(threadId).path();
     var summary = VisibleHistory.requestSummary(path, actorId);
     HarnessModelRequestDebugDTO dto = new HarnessModelRequestDebugDTO();
-    dto.setKind(HarnessModelRequestDebugDTO.Kind.NEXT_REQUEST_PREVIEW);
     dto.setGeneratedAt(clock.instant());
     HarnessModelSelectionDTO selection = new HarnessModelSelectionDTO();
     selection.setModelName(model.modelName());
     selection.setVariant(model.variant());
     dto.setModel(selection);
     dto.setEnvironmentName(environmentName);
-    dto.setSystemInstruction("");
-    dto.setTools(List.of());
-    dto.setSubagents(List.of());
     dto.setPlanningError(summary.isEmpty() ? "REQUEST_PREVIEW_UNAVAILABLE" : null);
     dto.setHistorySummary(summary.orElse(null));
     return dto;

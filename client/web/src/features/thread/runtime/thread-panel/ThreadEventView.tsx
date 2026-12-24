@@ -20,9 +20,9 @@ export type { ThreadEventViewProps } from '@/features/thread/runtime/thread-pane
 /**
  * Debug 主视图：支持 3 区响应式布局。
  *
- * - 宽面板 (container >= 1100px)：规划与历史有界、详情占余宽，各列唯一纵向滚动；
+ * - 宽面板 (container >= 1100px)：预览与历史有界、详情占余宽，各列唯一纵向滚动；
  * - 窄面板 (container < 1100px)：单区填满，通过带有 roving tabIndex 的 Tab 导航（请求预览 / 事件 / 详情）切换；
- * - 点击事件 / 工具 / skill / request 自动切换到详情；关闭详情安全返回来源页签并恢复可见焦点；
+ * - 点击事件自动切换到详情；关闭详情安全返回事件页签并恢复可见焦点；
  * - 所有 ID 均基于 useId 作用域，防止在多 pane split 时冲突。
  *
  * 本组件只做编排：布局判定、详情来源与页签、三列各自的渲染都在同目录的
@@ -40,8 +40,6 @@ export function ThreadEventView({
   debug,
   debugLoading = false,
   debugError = null,
-  debugSelection = null,
-  onSelectInspector,
   historicalPreview = null,
   historicalPreviewLoading = false,
   historicalPreviewError = null,
@@ -75,13 +73,9 @@ export function ThreadEventView({
     detailPanelRef,
     handleCloseDetail,
     handleSelectEvent,
-    handleSelectInspector,
   } = useDebugViewNavigation({
     selectedEventId,
-    debugSelection,
     onSelectedEventIdChange,
-    onSelectInspector,
-    onDismissHistoricalPreview,
     layoutMode,
     bodyRef,
   })
@@ -98,7 +92,7 @@ export function ThreadEventView({
 
   useChatTranscriptAutoScroll(bodyRef, initialScrollTop)
 
-  // 仅在初始挂载时赋予事件列表初始焦点（避免在 wide 模式下抢走 Inspector 或 Tab 的焦点）
+  // 仅在初始挂载时赋予事件列表初始焦点（避免在 wide 模式下抢走预览或 Tab 的焦点）
   useEffect(() => {
     bodyRef.current?.focus({ preventScroll: true })
   }, [bodyRef])
@@ -114,7 +108,7 @@ export function ThreadEventView({
         event.preventDefault()
         event.stopPropagation()
         onDismissHistoricalPreview?.()
-      } else if (selectedEventId != null || debugSelection != null) {
+      } else if (selectedEventId != null) {
         event.preventDefault()
         event.stopPropagation()
         handleCloseDetail()
@@ -148,7 +142,6 @@ export function ThreadEventView({
           debug={debug}
           loading={debugLoading}
           error={debugError}
-          onSelectInspector={handleSelectInspector}
         />
 
         <section
@@ -176,8 +169,6 @@ export function ThreadEventView({
           tabId={`${baseId}-tab-detail`}
           tabPanelId={`${baseId}-panel-detail`}
           wide={isWide}
-          debug={debug}
-          selection={debugSelection}
           selectedRecord={selectedRecord}
           historicalPreview={historicalPreview}
           historicalPreviewError={historicalPreviewError}

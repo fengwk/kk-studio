@@ -19,9 +19,6 @@ public class HarnessProviderRequestPreviewDTO {
   /** 预览生成时间。 */
   private Instant generatedAt;
 
-  /** Provider 协议类型不从账本推断。 */
-  private @Nullable String providerType;
-
   /** 输出记录包含的模型名（如有）。 */
   private @Nullable String modelName;
 

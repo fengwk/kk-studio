@@ -19,33 +19,11 @@ vi.mock('@/shared/api/harness-service', () => ({
 
 function sampleDebug(): HarnessModelRequestDebugDTO {
   return {
-    kind: 'NEXT_REQUEST_PREVIEW',
     generatedAt: 1790504400,
     model: { modelName: 'MiniMax-M2.7', variant: 'default' },
     environmentName: null,
-    systemInstruction: 'You are an assistant.',
-    tools: [
-      {
-        name: 'read',
-        description: 'Read file',
-        inputSchema: {},
-        environmentSupport: 'ROUTED',
-        provenance: 'builtin:read',
-      },
-    ],
-    subagents: [
-      {
-        name: 'helper',
-        description: 'Isolated helper',
-        tools: ['read'],
-        skills: ['dev'],
-        subagents: [],
-        configuration: { tools: ['read'] },
-      },
-    ],
-    cacheControl: null,
     planningError: null,
-    frozenInvocation: null,
+    historySummary: { messages: [{ role: 'USER', contentCount: 1 }] },
   }
 }
 
@@ -81,7 +59,7 @@ describe('useModelRequestDebug', () => {
     )
 
     await waitFor(() => {
-      expect(result.current.debug?.systemInstruction).toBe('You are an assistant.')
+      expect(result.current.debug?.model.modelName).toBe('MiniMax-M2.7')
     })
     expect(harnessService.getModelRequestDebug).toHaveBeenCalledTimes(1)
 
@@ -146,10 +124,9 @@ describe('useModelRequestDebug', () => {
         ...sampleDebug(),
         model: secondSelection.model,
         environmentName: 'dev-node',
-        systemInstruction: 'second selection prompt',
       })
     })
-    await waitFor(() => expect(result.current.debug?.systemInstruction).toBe('second selection prompt'))
+    await waitFor(() => expect(result.current.debug?.model.modelName).toBe('gpt-4o'))
     expect(result.current.debug?.environmentName).toBe('dev-node')
 
     // 旧选择的慢响应随后到达：只落在已废弃的旧 queryKey 上，绝不覆盖当前数据
@@ -158,10 +135,9 @@ describe('useModelRequestDebug', () => {
         ...sampleDebug(),
         model: firstSelection.model,
         environmentName: null,
-        systemInstruction: 'stale first prompt',
       })
     })
-    expect(result.current.debug?.systemInstruction).toBe('second selection prompt')
+    expect(result.current.debug?.model.modelName).toBe('gpt-4o')
     expect(result.current.debug?.environmentName).toBe('dev-node')
   })
 })
@@ -184,7 +160,6 @@ describe('useHistoricalRequestPreview', () => {
   function samplePreview(): HarnessProviderRequestPreviewDTO {
     return {
       kind: 'HISTORICAL_REQUEST_PREVIEW',
-      providerType: 'openai',
       modelName: 'm',
       bodyByteSize: 12,
       bodyJson: '{}',
@@ -284,7 +259,7 @@ describe('request source fences', () => {
   it.each(['session', 'view', 'entry', 'dismiss'])('rejects late historical results after %s changes', async (change) => {
     const { wrapper } = setup()
     const preview: HarnessProviderRequestPreviewDTO = {
-      kind: 'HISTORICAL_REQUEST_PREVIEW', providerType: 'OPENAI', modelName: 'm',
+      kind: 'HISTORICAL_REQUEST_PREVIEW', modelName: 'm',
       bodyByteSize: 2, bodyJson: '{}', sourceHeadEntryId: 'head', generatedAt: 1790504400,
       notice: 'Preview is reconstructed from the current catalog, provider configuration and model selection against the recorded history before this output.',
     }

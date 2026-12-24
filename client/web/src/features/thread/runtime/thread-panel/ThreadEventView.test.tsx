@@ -1,11 +1,10 @@
 import { useRef, useState } from 'react'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ThreadEventView } from '@/features/thread/runtime/thread-panel/ThreadEventView'
 import { ThreadEventDetail } from '@/features/thread/runtime/thread-panel/ThreadEventDetail'
 import { useThreadPanelViewState } from '@/features/thread/runtime/thread-panel/useThreadPanelViewState'
-import type { DebugInspectorSelection } from '@/features/thread/runtime/thread-panel/ThreadDebugInspector'
 import type { ThreadEventRecord } from '@/features/thread/runtime/thread-timeline/thread-events'
 import type { ThreadModelRequestDebugData } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import { setLocale } from '@/shared/i18n'
@@ -90,23 +89,17 @@ describe('ThreadEventView', () => {
         selectedEventId={null}
         onSelectedEventIdChange={vi.fn()}
         debug={{
-          kind: 'NEXT_REQUEST_PREVIEW',
           generatedAt: 1789948800,
           model: { modelName: 'MiniMax-M2.7', variant: 'default' },
           environmentName: null,
-          systemInstruction: 'line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9\nline10\nline11',
-          tools: [],
-          subagents: [],
-          cacheControl: null,
           planningError: null,
-          frozenInvocation: null,
+          historySummary: { messages: [{ role: 'USER', contentCount: 1 }] },
         }}
       />,
     )
     const preview = screen.getByRole('region', { name: /请求预览|Request preview/ })
-    expect(preview).toHaveTextContent('line1')
-    expect(preview).toHaveTextContent('line11')
-    expect(preview.querySelector('.thread-system-prompt-body')).not.toBeNull()
+    expect(preview).toHaveTextContent('"contentCount": 1')
+    expect(preview.querySelector('.thread-debug-summary-body')).not.toBeNull()
     expect(listbox().parentElement).toHaveClass('thread-debug-col-events')
     expect(listbox().closest('.thread-events-shell')).not.toBeNull()
   })
@@ -118,7 +111,6 @@ describe('ThreadEventView', () => {
     const onRequest = vi.fn()
     const preview = {
       kind: 'HISTORICAL_REQUEST_PREVIEW' as const,
-      providerType: 'anthropic',
       modelName: 'claude',
       bodyByteSize: 24,
       bodyJson: '{"reconstructed":true}',
@@ -149,13 +141,13 @@ describe('ThreadEventView', () => {
       />,
     )
 
-    const inspector = screen.getByTestId('thread-debug-inspector')
+    const previewPanel = screen.getByTestId('thread-debug-historical-preview')
     // 历史重放不能标成草稿预览，且事件详情触发的历史请求预览去掉标题与 ×，顶部保留紧凑「返回详情」动作
     expect(screen.queryByRole('heading', { level: 3 })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /关闭检查器/ })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '返回详情' })).toHaveClass('is-compact')
-    expect(inspector.textContent).toContain('HISTORICAL_REQUEST_PREVIEW')
-    expect(inspector.textContent).toContain('reconstructed under current definitions')
+    expect(previewPanel.textContent).toContain('HISTORICAL_REQUEST_PREVIEW')
+    expect(previewPanel.textContent).toContain('reconstructed under current definitions')
     expect(screen.getByTestId('preview-request-body')).toHaveTextContent('"reconstructed": true')
   })
 
@@ -327,24 +319,11 @@ describe('ThreadEventView', () => {
       overrides: Partial<ThreadModelRequestDebugData> = {},
     ): ThreadModelRequestDebugData {
       return {
-        kind: 'NEXT_REQUEST_PREVIEW',
         generatedAt: 1789948800,
         model: { modelName: 'MiniMax-M2.7', variant: 'default' },
         environmentName: 'dev-box',
-        systemInstruction: 'You are an expert assistant.',
-        tools: [
-          {
-            name: 'read',
-            description: 'Read file',
-            inputSchema: { type: 'object' },
-            environmentSupport: 'ROUTED',
-            provenance: 'builtin:read',
-          },
-        ],
-        subagents: [],
-        cacheControl: null,
         planningError: null,
-        frozenInvocation: null,
+        historySummary: { messages: [{ role: 'USER', contentCount: 1 }] },
         ...overrides,
       }
     }
@@ -358,7 +337,6 @@ describe('ThreadEventView', () => {
     }) {
       const [events] = useState(initialEvents)
       const [selectedEventId, setSelectedEventId] = useState<string | null>(null)
-      const [debugSelection, setDebugSelection] = useState<DebugInspectorSelection | null>(null)
 
       return (
         <div>
@@ -369,20 +347,8 @@ describe('ThreadEventView', () => {
           <ThreadEventView
             events={events}
             selectedEventId={selectedEventId}
-            onSelectedEventIdChange={(id) => {
-              if (id != null) {
-                setDebugSelection(null)
-              }
-              setSelectedEventId(id)
-            }}
+            onSelectedEventIdChange={setSelectedEventId}
             debug={initialDebug}
-            debugSelection={debugSelection}
-            onSelectInspector={(selection) => {
-              if (selection != null) {
-                setSelectedEventId(null)
-              }
-              setDebugSelection(selection)
-            }}
           />
         </div>
       )
@@ -432,7 +398,7 @@ describe('ThreadEventView', () => {
       expect(detailTab).toHaveFocus()
 
       // 内容展示
-      expect(screen.getByText('You are an expert assistant.')).toBeInTheDocument()
+      expect(screen.getByText(/"contentCount": 1/)).toBeInTheDocument()
     })
 
     it('automatically activates detail tab on event click and manages focus cleanly', async () => {
@@ -483,172 +449,6 @@ describe('ThreadEventView', () => {
       expect(screen.getByRole('tab', { name: '详情' })).toHaveFocus()
     })
 
-    it('automatically activates detail tab on tool click and returns to preview on close', async () => {
-      const user = userEvent.setup()
-      render(<ResponsiveHarness />)
-
-      await user.click(screen.getByRole('button', { name: 'Trigger Narrow' }))
-
-      const previewTab = screen.getByRole('tab', { name: '请求预览' })
-      const detailTab = screen.getByRole('tab', { name: '详情' })
-
-      // 切换到预览
-      await user.click(previewTab)
-      expect(previewTab).toHaveAttribute('aria-selected', 'true')
-
-      // 点击 Tool
-      const toolBtn = screen.getByRole('button', { name: /工具 read|Tool read/ })
-      await user.click(toolBtn)
-
-      // 自动激活详情并显示 Inspector
-      expect(detailTab).toHaveAttribute('aria-selected', 'true')
-      expect(screen.getByTestId('thread-debug-inspector')).toHaveAttribute(
-        'aria-label',
-        'read',
-      )
-
-      // 关闭详情
-      const closeBtn = screen.getByRole('button', { name: /关闭检查器|Close inspector/ })
-      await user.click(closeBtn)
-
-      // 来源是 preview，故返回 preview tab
-      expect(previewTab).toHaveAttribute('aria-selected', 'true')
-      expect(detailTab).toHaveAttribute('aria-selected', 'false')
-    })
-
-    it('waits for an external preview selection and returns to the preview tab after closing', async () => {
-      // 异步检查记录来源/焦点，但加载或失败不提前切详情；关闭恢复到请求预览 tab。
-      const user = userEvent.setup()
-      const onSelectInspector = vi.fn()
-      const debug = sampleDebugData({
-        frozenInvocation: {
-          kind: 'FROZEN_INVOCATION',
-          generationId: 'generation-1',
-          attempt: 1,
-          requestJson: '{"model":"minimax"}',
-        },
-      })
-      const view = (selection: DebugInspectorSelection | null) => (
-        <ThreadEventView
-          events={[]}
-          selectedEventId={null}
-          onSelectedEventIdChange={vi.fn()}
-          debug={debug}
-          debugSelection={selection}
-          onSelectInspector={onSelectInspector}
-        />
-      )
-      const { rerender } = render(view(null))
-      triggerResize(800)
-      const previewTab = screen.getByRole('tab', { name: '请求预览' })
-      const detailTab = screen.getByRole('tab', { name: '详情' })
-      await user.click(previewTab)
-      const frozenTrigger = screen.getByRole('button', { name: '查看当前调用冻结的规范化 ProviderRequest，而非 HTTP 原始报文' })
-
-      // 点击冻结调用触发器并由上级更新 selection。
-      await user.click(frozenTrigger)
-      rerender(view({
-        type: 'preview',
-        preview: {
-          kind: 'HISTORICAL_REQUEST_PREVIEW',
-          providerType: 'OPENAI',
-          modelName: 'MiniMax',
-          bodyByteSize: 19,
-          bodyJson: '{"prompt":"draft"}',
-          sourceHeadEntryId: null,
-          generatedAt: 1790488800,
-        },
-      }))
-      expect(detailTab).toHaveAttribute('aria-selected', 'true')
-      expect(screen.getByTestId('preview-request-body')).toHaveTextContent('draft')
-      await user.click(screen.getByRole('button', { name: /关闭检查器|Close inspector/ }))
-      expect(onSelectInspector).toHaveBeenCalledWith(null)
-      rerender(view(null))
-      expect(previewTab).toHaveAttribute('aria-selected', 'true')
-      expect(detailTab).toHaveAttribute('aria-selected', 'false')
-      await waitFor(() => expect(frozenTrigger).toHaveFocus())
-    })
-
-    it('automatically activates detail tab on subagent chip click and restores focus on Escape', async () => {
-      const user = userEvent.setup()
-      render(
-        <ResponsiveHarness
-          initialDebug={sampleDebugData({
-            subagents: [
-              {
-                name: 'Explorer',
-                description: 'Read-only exploration subagent',
-                tools: ['read'],
-                skills: ['dev'],
-                subagents: ['helper'],
-                configuration: { tools: ['read'] },
-              },
-            ],
-          })}
-        />,
-      )
-
-      await user.click(screen.getByRole('button', { name: 'Trigger Narrow' }))
-
-      const previewTab = screen.getByRole('tab', { name: '请求预览' })
-      const detailTab = screen.getByRole('tab', { name: '详情' })
-
-      await user.click(previewTab)
-      expect(previewTab).toHaveAttribute('aria-selected', 'true')
-
-      // 点击 Subagent 按钮
-      const subagentBtn = screen.getByRole('button', { name: '子 Agent Explorer' })
-      await user.click(subagentBtn)
-
-      // 自动激活详情并显示 Subagent Inspector
-      expect(detailTab).toHaveAttribute('aria-selected', 'true')
-      const inspector = screen.getByTestId('thread-debug-inspector')
-      expect(inspector).toHaveAttribute('aria-label', 'Explorer')
-      expect(screen.getByRole('heading', { level: 3, name: 'Explorer' })).toBeInTheDocument()
-      expect(screen.getByText('Read-only exploration subagent')).toBeInTheDocument()
-
-      // 按 Escape 局部关闭详情
-      await user.keyboard('{Escape}')
-      expect(previewTab).toHaveAttribute('aria-selected', 'true')
-      expect(detailTab).toHaveAttribute('aria-selected', 'false')
-    })
-
-    it('automatically activates detail tab on cache chip click and restores focus on Escape', async () => {
-      const user = userEvent.setup()
-      render(
-        <ResponsiveHarness
-          initialDebug={sampleDebugData({
-            cacheControl: {
-              retention: 'SHORT',
-              key: 'key-1',
-            },
-          })}
-        />,
-      )
-
-      await user.click(screen.getByRole('button', { name: 'Trigger Narrow' }))
-
-      const previewTab = screen.getByRole('tab', { name: '请求预览' })
-      const detailTab = screen.getByRole('tab', { name: '详情' })
-
-      await user.click(previewTab)
-
-      // 点击 Cache 按钮
-      const cacheBtn = screen.getByRole('button', { name: /缓存 短期 · SHORT · key-1/ })
-      await user.click(cacheBtn)
-
-      expect(detailTab).toHaveAttribute('aria-selected', 'true')
-      const inspector = screen.getByTestId('thread-debug-inspector')
-      expect(inspector).toHaveAttribute('aria-label', '缓存策略')
-      expect(screen.getByRole('heading', { level: 3, name: '缓存策略' })).toBeInTheDocument()
-      expect(screen.getByText('SHORT')).toBeInTheDocument()
-
-      // 按 Escape 局部关闭详情
-      await user.keyboard('{Escape}')
-      expect(previewTab).toHaveAttribute('aria-selected', 'true')
-      expect(detailTab).toHaveAttribute('aria-selected', 'false')
-    })
-
     it('preserves selection state across narrow and wide transitions', async () => {
       const user = userEvent.setup()
       render(<ResponsiveHarness />)
@@ -672,7 +472,7 @@ describe('ThreadEventView', () => {
       expect(shell).toHaveAttribute('data-layout', 'wide')
       // 宽模式三列同时展示且 Second Event 仍为选中状态
       expect(screen.getByLabelText('事件详情')).toHaveTextContent('e2')
-      expect(screen.getByText('You are an expert assistant.')).toBeInTheDocument()
+      expect(screen.getByText(/"contentCount": 1/)).toBeInTheDocument()
     })
 
     it('isolates IDs across multiple pane instances to prevent ID collision in split views', () => {
@@ -710,7 +510,7 @@ describe('ThreadEventView', () => {
       expect(id2).toContain('-event-e1')
     })
 
-    it('renders clean placeholder in wide mode when no event or inspector is selected', () => {
+    it('renders clean placeholder in wide mode when no event is selected', () => {
       render(<ResponsiveHarness />)
       expect(screen.getByTestId('thread-debug-placeholder')).toHaveTextContent('未选择任何事件或检查项')
     })
@@ -800,7 +600,6 @@ describe('ThreadEventView', () => {
         const [selectedEventId, setSelectedEventId] = useState<string | null>(null)
         const [preview, setPreview] = useState<{
           kind: 'HISTORICAL_REQUEST_PREVIEW'
-          providerType: string
           modelName: string
           bodyByteSize: number
           bodyJson: string
@@ -817,7 +616,6 @@ describe('ThreadEventView', () => {
               historicalPreview={preview}
               onRequestHistoricalPreview={() => setPreview({
                 kind: 'HISTORICAL_REQUEST_PREVIEW',
-                providerType: 'OPENAI',
                 modelName: 'MiniMax',
                 bodyByteSize: 18,
                 bodyJson: '{"msg":"hist"}',
@@ -890,12 +688,10 @@ describe('ThreadEventView', () => {
       setLocale('zh-CN')
     })
 
-    it('displays provider request preview in wide 3rd column and automatically activates detail tab in narrow mode', async () => {
-      // 测试意图：验证当 debugSelection 传入 preview 类型时，宽模式在第三列详情区展示请求预览与代码块；
-      // 在窄屏模式下自动切换 activeTab 至「详情」tabpanel。
+    it('displays historical request preview in wide 3rd column and keeps it visible in narrow detail tab', async () => {
+      // 测试意图：历史请求预览在宽模式占据第三列，在窄屏模式下位于「详情」tabpanel。
       const mockPreview = {
         kind: 'HISTORICAL_REQUEST_PREVIEW' as const,
-        providerType: 'OPENAI',
         modelName: 'MiniMax',
         bodyByteSize: 88,
         bodyJson: '{"prompt":"hello responsive preview"}',
@@ -904,22 +700,20 @@ describe('ThreadEventView', () => {
       }
 
       function PreviewResponsiveHarness() {
-        const [debugSelection, setDebugSelection] = useState<DebugInspectorSelection | null>(null)
+        const [preview, setPreview] = useState<typeof mockPreview | null>(null)
         return (
           <div>
             <div data-testid="controls">
               <button type="button" onClick={() => triggerResize(800)}>Trigger Narrow</button>
               <button type="button" onClick={() => triggerResize(1400)}>Trigger Wide</button>
-              <button type="button" onClick={() => setDebugSelection({ type: 'preview', preview: mockPreview })}>
-                Set Preview
-              </button>
+              <button type="button" onClick={() => setPreview(mockPreview)}>Set Preview</button>
             </div>
             <ThreadEventView
               events={[record('e1')]}
-              selectedEventId={null}
+              selectedEventId="e1"
               onSelectedEventIdChange={vi.fn()}
-              debugSelection={debugSelection}
-              onSelectInspector={setDebugSelection}
+              historicalPreview={preview}
+              onDismissHistoricalPreview={() => setPreview(null)}
             />
           </div>
         )
@@ -930,10 +724,10 @@ describe('ThreadEventView', () => {
 
       // 宽模式下设置 preview
       await user.click(screen.getByRole('button', { name: 'Set Preview' }))
-      expect(screen.getByRole('heading', { level: 3, name: '历史请求预览' })).toBeInTheDocument()
+      expect(screen.getByTestId('thread-debug-historical-preview')).toBeInTheDocument()
       expect(screen.getByTestId('preview-request-body')).toHaveTextContent('hello responsive preview')
 
-      // 切到窄模式：自动切到详情页签
+      // 切到窄模式：详情页签仍可见
       await user.click(screen.getByRole('button', { name: 'Trigger Narrow' }))
       expect(screen.getByRole('tab', { name: '详情', selected: true })).toBeInTheDocument()
       expect(screen.getByTestId('preview-request-body')).toBeInTheDocument()

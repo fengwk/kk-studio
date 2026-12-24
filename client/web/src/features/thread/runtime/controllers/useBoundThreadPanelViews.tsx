@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useI18n } from '@/shared/i18n'
 import {
   ThreadEventView,
@@ -6,7 +6,6 @@ import {
   type ThreadPanelMainView,
 } from '@/features/thread/runtime/thread-panel'
 import { useModelRequestDebug, useHistoricalRequestPreview } from '@/features/thread/runtime/queries/useModelRequestDebug'
-import type { DebugInspectorSelection } from '@/features/thread/runtime/thread-panel/ThreadDebugInspector'
 import type { ThreadProjection } from '@/features/thread/runtime/useThreadProjection'
 import type { HarnessModelRequestDebugRequestDTO } from '@/shared/api/generated/contracts'
 
@@ -88,62 +87,24 @@ export function useBoundThreadPanelViews(threadId: string, controller: BoundThre
       historicalPreview.dismiss()
     }
   }, [selectedEventId, historicalPreview])
-  const [debugSelection, setDebugSelection] = useState<DebugInspectorSelection | null>(null)
-
-  // 检查器选中与视图状态同属一个身份：身份变化时必须一起清空，否则会残留旧目标的预览。
-  const lastViewKeyRef = useRef(viewKey)
-  useEffect(() => {
-    if (lastViewKeyRef.current === viewKey) {
-      return
-    }
-    lastViewKeyRef.current = viewKey
-    setDebugSelection(null)
-  }, [viewKey])
 
   const switchMode = (nextMode: 'conversation' | 'debug') => {
     historicalPreview.dismiss()
-    setDebugSelection(null)
     internalSwitchMode(nextMode)
   }
 
-  const selectDebugInspector = (selection: DebugInspectorSelection | null) => {
-    historicalPreview.dismiss()
-    selectEvent(null)
-    setDebugSelection(selection)
-    if (selection != null && mode !== 'debug') {
-      internalSwitchMode('debug')
-    }
-  }
-
-  const selectedRecord =
-    selectedEventId == null
-      ? null
-      : (controller.events.find((event) => event.id === selectedEventId) ?? null)
   const mainView: ThreadPanelMainView = {
     debug:
       mode === 'debug' ? (
         <ThreadEventView
           events={controller.events}
           selectedEventId={selectedEventId}
-          onSelectedEventIdChange={(id) => {
-            if (id != null) {
-              setDebugSelection(null)
-            }
-            selectEvent(id)
-          }}
+          onSelectedEventIdChange={selectEvent}
           bodyRef={eventsBodyRef}
           initialScrollTop={initialEventsScrollTop}
           debug={debug}
           debugLoading={debugLoading}
           debugError={debugError ? t('ai.runtime.debug.previewLoadFailed') : null}
-          debugSelection={debugSelection}
-          onSelectInspector={(selection) => {
-            historicalPreview.dismiss()
-            if (selection != null) {
-              selectEvent(null)
-            }
-            setDebugSelection(selection)
-          }}
           historicalPreview={historicalPreview.preview}
           historicalPreviewLoading={historicalPreview.loading}
           historicalPreviewError={
@@ -164,10 +125,6 @@ export function useBoundThreadPanelViews(threadId: string, controller: BoundThre
     initialConversationScrollTop,
     initialEventsScrollTop,
     debug,
-    debugSelection,
-    setDebugSelection,
-    selectDebugInspector,
-    selectedRecord,
     mainView,
   }
 }

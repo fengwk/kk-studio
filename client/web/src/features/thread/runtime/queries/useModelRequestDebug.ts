@@ -14,8 +14,8 @@ import type {
  * requestHead、head、界面当前草稿 model/environment 与目录事实刷新。
  *
  * <p>它绝不依赖 `working` 的一次 true/false：连续 model -> tool -> 下一 model 期间 `working`
- * 一直为 true，但活动 invocation 的身份已经改变，旧冻结输入必须随新的调用身份换成新的读取，
- * 不能残留。`revision` 与 `request`（model + environmentName）共同构成查询身份：身份变化即更换读取，
+ * 一直为 true，但活动调用身份已经改变，旧摘要必须随新的调用身份换成新的读取，不能残留。
+ * `revision` 与 `request`（model + environmentName）共同构成查询身份：身份变化即更换读取，
  * 迟到的旧请求响应只会落在旧身份上，绝不覆盖当前查看；加载 / 读取错误独立呈现，不被吞成空态。
  */
 export function useModelRequestDebug(
@@ -50,7 +50,7 @@ export function useModelRequestDebug(
       }
   const active = Boolean(threadId) && enabled && normalizedRequest != null
   const query = useQuery<HarnessModelRequestDebugDTO>({
-    // revision 与草稿 model/environment 是查询身份而非缓存提示：换调用/换设置就换一次读取，绝不沿用上一身份的数据或冻结输入。
+    // revision 与草稿 model/environment 是查询身份而非缓存提示：换调用/换设置就换一次读取，绝不沿用上一身份的数据。
     queryKey: [
       ...queryKeys.threads.modelRequestDebug(threadId),
       revision,

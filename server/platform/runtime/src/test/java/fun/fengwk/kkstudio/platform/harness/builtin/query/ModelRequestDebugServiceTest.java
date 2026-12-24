@@ -33,10 +33,11 @@ class ModelRequestDebugServiceTest {
     var debug =
         service.getModelRequestDebug(
             new UUID(0, 8), thread.id(), new ModelSelection("model", "variant"), null);
+    assertEquals(Instant.EPOCH, debug.getGeneratedAt());
     assertEquals("model", debug.getModel().getModelName());
-    assertEquals("", debug.getSystemInstruction());
+    assertEquals("variant", debug.getModel().getVariant());
+    assertNull(debug.getEnvironmentName());
     assertEquals("REQUEST_PREVIEW_UNAVAILABLE", debug.getPlanningError());
     assertNull(debug.getHistorySummary());
-    assertNull(debug.getFrozenInvocation());
   }
 }

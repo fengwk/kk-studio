@@ -153,28 +153,17 @@
 }
 
 /* 请求预览列内部样式 */
-.thread-system-prompt {
-  flex: 0 0 auto;
-  min-height: 0;
-  padding: 0;
-}
-
 .thread-model-request-debug {
   display: flex;
   flex-direction: column;
   gap: 12px;
   width: 100%;
+  flex: 0 0 auto;
+  min-height: 0;
 }
 
 .thread-debug-preview-error {
   margin-top: 4px;
-}
-
-.thread-debug-preview-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
 }
 
 .thread-debug-planning-error {
@@ -206,7 +195,7 @@
   letter-spacing: 0.04em;
 }
 
-pre.thread-system-prompt-body {
+pre.thread-debug-summary-body {
   box-sizing: border-box;
   padding: 8px 10px;
   border-radius: 8px;
@@ -223,75 +212,9 @@ pre.thread-system-prompt-body {
   align-items: flex-start;
 }
 
-.thread-debug-rail {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding-bottom: 2px;
-}
-
-.thread-debug-chip {
-  padding: 2px 8px;
-  font-size: var(--font-size-xs);
-  border-radius: 4px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  color: var(--fg);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.thread-debug-tag {
-  padding: 2px 8px;
-  font-size: var(--font-size-xs);
-  border-radius: 4px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  color: var(--fg);
-  display: inline-flex;
-  align-items: center;
-}
-
-.thread-debug-chip code {
-  color: inherit;
-}
-
-.thread-debug-chip:hover {
-  color: var(--fg);
-  border-color: var(--border-hover);
-  background: var(--surface-hover);
-}
-
-.thread-debug-chip-badge {
-  opacity: 0.7;
-  font-size: var(--font-size-xs);
-}
-
 .thread-debug-empty-text {
   font-size: var(--font-size-xs);
   color: var(--fg-muted);
-}
-
-.thread-debug-meta-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  font-size: var(--font-size-xs);
-  color: var(--fg-muted);
-  margin-top: 4px;
-}
-
-.thread-debug-meta-item {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.thread-debug-meta-label {
-  font-weight: 600;
 }
 
 /* Event 主视图：与 Conversation 互斥的滚动区，listbox/option 语义 */
@@ -401,7 +324,7 @@ pre.thread-system-prompt-body {
   text-align: center;
 }
 
-/* 详情面板 (ThreadEventDetail 与 ThreadDebugInspector 共享单列唯一纵向滚动) */
+/* 详情面板 (ThreadEventDetail 与历史请求预览共享单列唯一纵向滚动) */
 .thread-event-detail {
   flex: 0 0 auto;
   min-width: 0;
@@ -439,27 +362,7 @@ pre.thread-system-prompt-body {
   overflow-wrap: anywhere;
 }
 
-.thread-event-detail-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border);
-}
-
-.thread-event-detail-header h3 {
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  color: var(--fg);
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.thread-debug-inspector-back-row {
+.thread-debug-back-row {
   display: flex;
   align-items: center;
 }
@@ -484,20 +387,8 @@ pre.thread-event-detail-payload {
   letter-spacing: 0.04em;
 }
 
-.thread-debug-disclaimer {
-  margin-left: 8px;
-  color: var(--fg-muted);
-  font-size: var(--font-size-xs);
-}
-
-.thread-debug-frozen-badge {
+.thread-debug-preview-badge {
   margin-bottom: 8px;
-}
-
-.thread-debug-empty-hint {
-  padding: 16px 0;
-  color: var(--fg-muted);
-  font-size: var(--font-size-xs);
 }
 
 .thread-turn {

@@ -82,7 +82,6 @@ class HarnessProviderRequestControllerTest {
     HarnessProviderRequestPreviewDTO preview = new HarnessProviderRequestPreviewDTO();
     preview.setKind(HarnessProviderRequestPreviewDTO.Kind.HISTORICAL_REQUEST_PREVIEW);
     preview.setGeneratedAt(Instant.ofEpochMilli(1_700_000_000_000L));
-    preview.setProviderType("OPENAI");
     preview.setModelName("gpt-5");
     preview.setBodyByteSize(2);
     preview.setBodyJson("{}");
@@ -97,7 +96,7 @@ class HarnessProviderRequestControllerTest {
                 ENTRY_ID))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.kind").value("HISTORICAL_REQUEST_PREVIEW"))
-        .andExpect(jsonPath("$.providerType").value("OPENAI"))
+        .andExpect(jsonPath("$.providerType").doesNotExist())
         .andExpect(jsonPath("$.modelName").value("gpt-5"))
         .andExpect(jsonPath("$.bodyByteSize").value(2))
         .andExpect(jsonPath("$.bodyJson").value("{}"))

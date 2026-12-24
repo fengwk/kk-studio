@@ -357,51 +357,14 @@ export interface ThreadTimeline {
 
 /** Portable Thread Panel 消费的结构化模型请求 Debug 投影；不依赖 API DTO。 */
 export interface ThreadModelRequestDebugData {
-  kind: string
   generatedAt: number
   model: {
     modelName: string
     variant?: string | null
   }
   environmentName: string | null
-  systemInstruction: string
-  tools: ThreadModelRequestDebugTool[]
-  subagents: ThreadModelRequestDebugSubagent[]
-  cacheControl: ThreadModelRequestDebugCacheControl | null
   planningError: string | null
-  frozenInvocation: ThreadModelRequestDebugFrozenInvocation | null
   historySummary?: unknown
-}
-
-export interface ThreadModelRequestDebugTool {
-  name: string
-  description: string
-  inputSchema: unknown
-  environmentSupport: 'NONE' | 'ROUTED' | 'REQUIRED'
-  provenance: string
-}
-
-export interface ThreadModelRequestDebugSubagent {
-  name: string
-  description: string
-  tools: string[]
-  skills: string[]
-  subagents: string[]
-  configuration: unknown
-}
-
-interface ThreadModelRequestDebugCacheControl {
-  retention: string
-  key: string | null
-}
-
-interface ThreadModelRequestDebugFrozenInvocation {
-  kind: string
-  /** Builtin generation 的稳定身份（canonical UUID string）。 */
-  generationId: string
-  /** 冻结请求所属 generation 的 attempt。 */
-  attempt: number
-  requestJson: string
 }
 
 /**
@@ -410,7 +373,6 @@ interface ThreadModelRequestDebugFrozenInvocation {
  */
 export interface ThreadProviderRequestPreviewData {
   kind: 'HISTORICAL_REQUEST_PREVIEW'
-  providerType?: string | null
   modelName?: string | null
   bodyByteSize: number
   bodyJson: string

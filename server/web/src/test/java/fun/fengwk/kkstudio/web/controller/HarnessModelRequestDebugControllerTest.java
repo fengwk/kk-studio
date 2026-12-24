@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.web.controller;
 
 import static org.hamcrest.Matchers.nullValue;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -14,22 +13,15 @@ import org.springframework.http.MediaType;
 
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
-import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
-import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessModelRequestDebugDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessModelSelectionDTO;
 
 import java.time.Instant;
-import java.util.List;
 
 /** Thread 的 Model Request Debug 只读投影端点。 */
 class HarnessModelRequestDebugControllerTest extends HarnessThreadControllerTestSupport {
 
-  /**
-   * 意图：POST /api/harness/builtin/threads/{threadId}/model-request-debug 以请求体草稿 model/environment
-   * 只读转发到结构化 Debug 服务并按 DTO 契约序列化（required-nullable 字段显式发射 null），且绝不触碰
-   * HarnessRuntime（无任何写入/控制面副作用）。
-   */
+  /** 意图：草稿 model/environment 只读转发到 Debug 服务，响应仅含剩余字段且不触碰 Runtime。 */
   @Test
   void modelRequestDebugReturnsStructuredPreviewWithoutTouchingRuntime() throws Exception {
     ModelSelection draftModel = new ModelSelection("draft-model", "draft-variant");
@@ -45,50 +37,21 @@ class HarnessModelRequestDebugControllerTest extends HarnessThreadControllerTest
                     "{\"model\":{\"modelName\":\"draft-model\","
                         + "\"variant\":\"draft-variant\"},\"environmentName\":\"env-c\"}"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.kind").value("NEXT_REQUEST_PREVIEW"))
+        .andExpect(jsonPath("$.generatedAt").exists())
         .andExpect(jsonPath("$.model.modelName").value("model"))
         .andExpect(jsonPath("$.model.variant").value("default"))
         .andExpect(jsonPath("$.environmentName").value(nullValue()))
-        .andExpect(jsonPath("$.systemInstruction").value("system instruction"))
-        .andExpect(jsonPath("$.tools[0].name").value("read"))
-        .andExpect(jsonPath("$.tools[0].environmentSupport").value("ROUTED"))
-        .andExpect(jsonPath("$.tools[1].name").value("bash"))
-        .andExpect(jsonPath("$.tools[1].environmentSupport").value("REQUIRED"))
-        .andExpect(jsonPath("$.subagents[0].name").value("coder"))
-        .andExpect(jsonPath("$.subagents[0].tools[0]").value("read"))
-        .andExpect(jsonPath("$.subagents[0].subagents[0]").value("nested"))
-        .andExpect(jsonPath("$.subagents[0].configuration").doesNotExist())
-        .andExpect(jsonPath("$.tools[0].inputSchema.type").value("object"))
-        .andExpect(jsonPath("$.cacheControl.retention").value("NONE"))
-        .andExpect(jsonPath("$.cacheControl.key").value(nullValue()))
-        .andExpect(jsonPath("$.cacheControl.affinityKey").doesNotExist())
         .andExpect(jsonPath("$.planningError").value(nullValue()))
-        .andExpect(jsonPath("$.frozenInvocation").value(nullValue()));
+        .andExpect(jsonPath("$.historySummary.messages[0].role").value("USER"))
+        .andExpect(jsonPath("$.historySummary.messages[0].contentCount").value(1))
+        .andExpect(jsonPath("$.kind").doesNotExist())
+        .andExpect(jsonPath("$.systemInstruction").doesNotExist())
+        .andExpect(jsonPath("$.tools").doesNotExist())
+        .andExpect(jsonPath("$.subagents").doesNotExist())
+        .andExpect(jsonPath("$.cacheControl").doesNotExist())
+        .andExpect(jsonPath("$.frozenInvocation").doesNotExist());
 
-    // 活动 Invocation 的冻结视图原样透传：kind 与 canonical request JSON 按字符串承载。
-    HarnessModelRequestDebugDTO frozen = sampleDebug();
-    HarnessModelRequestDebugDTO.FrozenInvocationDTO frozenInvocation =
-        new HarnessModelRequestDebugDTO.FrozenInvocationDTO();
-    frozenInvocation.setKind(
-        HarnessModelRequestDebugDTO.FrozenInvocationDTO.FrozenKind.FROZEN_INVOCATION);
-    frozenInvocation.setRequestJson("{\"model\":\"wire-model\"}");
-    frozen.setFrozenInvocation(frozenInvocation);
-    when(modelRequestDebugService.getModelRequestDebug(
-            PRINCIPAL.userId(), id(1), draftModel, "env-c"))
-        .thenReturn(frozen);
-
-    mockMvc
-        .perform(
-            post("/api/harness/builtin/threads/" + idText(1) + "/model-request-debug")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(
-                    "{\"model\":{\"modelName\":\"draft-model\","
-                        + "\"variant\":\"draft-variant\"},\"environmentName\":\"env-c\"}"))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.frozenInvocation.kind").value("FROZEN_INVOCATION"))
-        .andExpect(jsonPath("$.frozenInvocation.requestJson").value("{\"model\":\"wire-model\"}"));
-
-    verify(modelRequestDebugService, times(2))
+    verify(modelRequestDebugService)
         .getModelRequestDebug(PRINCIPAL.userId(), id(1), draftModel, "env-c");
     // Debug 是纯查询：Controller 不得调用任何 Runtime 控制面方法。
     verifyNoInteractions(runtime);
@@ -111,6 +74,32 @@ class HarnessModelRequestDebugControllerTest extends HarnessThreadControllerTest
     verify(modelRequestDebugService)
         .getModelRequestDebug(PRINCIPAL.userId(), id(1), draftModel, null);
     verifyNoInteractions(runtime);
+  }
+
+  /** 意图：摘要不可用时只返回稳定规划错误码，不发射 null 摘要字段。 */
+  @Test
+  void modelRequestDebugSerializesPlanningFailureWithoutSummary() throws Exception {
+    ModelSelection draftModel = new ModelSelection("model", "default");
+    HarnessModelRequestDebugDTO failure = sampleDebug();
+    failure.setEnvironmentName("env-c");
+    failure.setPlanningError("REQUEST_PREVIEW_UNAVAILABLE");
+    failure.setHistorySummary(null);
+    when(modelRequestDebugService.getModelRequestDebug(
+            PRINCIPAL.userId(), id(1), draftModel, "env-c"))
+        .thenReturn(failure);
+
+    mockMvc
+        .perform(
+            post("/api/harness/builtin/threads/" + idText(1) + "/model-request-debug")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"model\":{\"modelName\":\"model\","
+                        + "\"variant\":\"default\"},\"environmentName\":\"env-c\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.model.modelName").value("model"))
+        .andExpect(jsonPath("$.environmentName").value("env-c"))
+        .andExpect(jsonPath("$.planningError").value("REQUEST_PREVIEW_UNAVAILABLE"))
+        .andExpect(jsonPath("$.historySummary").doesNotExist());
   }
 
   /** 意图：非法 model（空白字段）/非法 environment（含 '/'）与未知字段都在到达 Debug 服务前以 400 拒绝。 */
@@ -159,49 +148,18 @@ class HarnessModelRequestDebugControllerTest extends HarnessThreadControllerTest
     verifyNoInteractions(runtime);
   }
 
-  /** 最小合法 Debug 投影：覆盖 required-nullable 与 Agent 配置顺序的 Tool 列表。 */
+  /** 最小合法 Debug 投影：覆盖 required-nullable 与结构摘要。 */
   private static HarnessModelRequestDebugDTO sampleDebug() {
-    HarnessModelRequestDebugDTO.ToolDTO read = new HarnessModelRequestDebugDTO.ToolDTO();
-    read.setName("read");
-    read.setDescription("Read a file.");
-    read.setInputSchema(JsonValues.readTree("{\"type\":\"object\"}"));
-    read.setEnvironmentSupport(EnvironmentSupport.ROUTED);
-    read.setProvenance("builtin:read");
-
-    HarnessModelRequestDebugDTO.ToolDTO bash = new HarnessModelRequestDebugDTO.ToolDTO();
-    bash.setName("bash");
-    bash.setDescription("Run a command.");
-    bash.setInputSchema(JsonValues.readTree("{\"type\":\"object\"}"));
-    bash.setEnvironmentSupport(EnvironmentSupport.REQUIRED);
-    bash.setProvenance("builtin:bash");
-
-    HarnessModelRequestDebugDTO.SubagentDTO subagent =
-        new HarnessModelRequestDebugDTO.SubagentDTO();
-    subagent.setName("coder");
-    subagent.setDescription("Codes solutions.");
-    subagent.setTools(List.of("read"));
-    subagent.setSubagents(List.of("nested"));
-
-    HarnessModelRequestDebugDTO.CacheControlDTO cacheControl =
-        new HarnessModelRequestDebugDTO.CacheControlDTO();
-    cacheControl.setRetention(PromptCacheRetention.NONE);
-    // NONE 时 key 显式 null：wire 上「未启用」与「有 key」必须可区分。
-    cacheControl.setKey(null);
-
     HarnessModelRequestDebugDTO debug = new HarnessModelRequestDebugDTO();
-    debug.setKind(HarnessModelRequestDebugDTO.Kind.NEXT_REQUEST_PREVIEW);
     debug.setGeneratedAt(Instant.parse("2026-08-17T00:00:00Z"));
     HarnessModelSelectionDTO model = new HarnessModelSelectionDTO();
     model.setModelName("model");
     model.setVariant("default");
     debug.setModel(model);
     debug.setEnvironmentName(null);
-    debug.setSystemInstruction("system instruction");
-    debug.setTools(List.of(read, bash));
-    debug.setSubagents(List.of(subagent));
-    debug.setCacheControl(cacheControl);
     debug.setPlanningError(null);
-    debug.setFrozenInvocation(null);
+    debug.setHistorySummary(
+        JsonValues.readTree("{\"messages\":[{\"role\":\"USER\",\"contentCount\":1}]}"));
     return debug;
   }
 }

@@ -1629,71 +1629,19 @@ export type HarnessModelOverrideDTO =
   | HarnessModelOverrideBuiltinDTO
   | HarnessModelOverrideLocalDTO
 
-/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessModelRequestDebugDTO.CacheControlDTO */
-export interface HarnessModelRequestDebugCacheControlDTO {
-  retention: PromptCacheRetention
-  key: string | null
-}
-
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessModelRequestDebugDTO */
 export interface HarnessModelRequestDebugDTO {
-  kind: HarnessModelRequestDebugKind
   generatedAt: number
   model: HarnessModelSelectionDTO
   environmentName: string | null
-  systemInstruction: string
-  tools: HarnessModelRequestDebugToolDTO[]
-  subagents: HarnessModelRequestDebugSubagentDTO[]
-  cacheControl: HarnessModelRequestDebugCacheControlDTO | null
   planningError: string | null
-  frozenInvocation: HarnessModelRequestDebugFrozenInvocationDTO | null
   historySummary?: unknown | null
 }
-
-/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessModelRequestDebugDTO.FrozenInvocationDTO */
-export interface HarnessModelRequestDebugFrozenInvocationDTO {
-  kind: HarnessModelRequestDebugFrozenInvocationFrozenKind
-  generationId: string
-  attempt: number
-  requestJson: string
-}
-
-/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessModelRequestDebugDTO.FrozenInvocationDTO.FrozenKind */
-export type HarnessModelRequestDebugFrozenInvocationFrozenKind = 'FROZEN_INVOCATION'
-
-export const HARNESS_MODEL_REQUEST_DEBUG_FROZEN_INVOCATION_FROZEN_KIND_VALUES: readonly HarnessModelRequestDebugFrozenInvocationFrozenKind[] = [
-  'FROZEN_INVOCATION',
-]
-
-/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessModelRequestDebugDTO.Kind */
-export type HarnessModelRequestDebugKind = 'NEXT_REQUEST_PREVIEW'
-
-export const HARNESS_MODEL_REQUEST_DEBUG_KIND_VALUES: readonly HarnessModelRequestDebugKind[] = [
-  'NEXT_REQUEST_PREVIEW',
-]
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessModelRequestDebugRequestDTO */
 export interface HarnessModelRequestDebugRequestDTO {
   model: HarnessModelSelectionDTO
   environmentName?: string | null
-}
-
-/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessModelRequestDebugDTO.SubagentDTO */
-export interface HarnessModelRequestDebugSubagentDTO {
-  name: string
-  description: string
-  tools: string[]
-  skills: string[]
-  subagents: string[]
-}
-
-/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessModelRequestDebugDTO.ToolDTO */
-export interface HarnessModelRequestDebugToolDTO {
-  name: string
-  description: string
-  inputSchema: unknown
-  environmentSupport: EnvironmentSupport
-  provenance: string
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessModelSelectionDTO */
@@ -1706,7 +1654,6 @@ export interface HarnessModelSelectionDTO {
 export interface HarnessProviderRequestPreviewDTO {
   kind: HarnessProviderRequestPreviewKind
   generatedAt: number
-  providerType?: string | null
   modelName?: string | null
   bodyByteSize: number
   bodyJson: string

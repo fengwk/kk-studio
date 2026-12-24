@@ -7,126 +7,30 @@ import { SystemContextProvider } from '@/features/thread/runtime/system-context-
 import { setLocale } from '@/shared/i18n'
 import { ThreadEventView } from '@/features/thread/runtime/thread-panel/ThreadEventView'
 import { useThreadPanelViewState } from '@/features/thread/runtime/thread-panel/useThreadPanelViewState'
-import type { DebugInspectorSelection } from '@/features/thread/runtime/thread-panel/ThreadDebugInspector'
 import { buildThreadEventTimeline, type ThreadEventRecord } from '@/features/thread/runtime/thread-timeline/thread-events'
 import type { HarnessSessionEntryDTO } from '@/shared/api/generated/contracts'
 import type { ThreadModelRequestDebugData } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 
 // 默认中文；视觉矩阵按 ?locale=en-US 覆盖，事件列几何断言与语言无关。
-setLocale(new URLSearchParams(window.location.search).get('locale') === 'en-US' ? 'en-US' : 'zh-CN')
-
-const LONG_SYSTEM_PROMPT = `You are **JIJI**, a coding agent. You are expected to be precise, safe, and helpful.
-**KK** is your owner and an expert programmer. You assist him with coding and a wide variety of software engineering tasks.
-
-Your core responsibility is to inspect repository evidence, execute commands, modify files cautiously, and verify changes thoroughly before declaring completion.
-
-Guidelines:
-1. Always establish the current state before editing.
-2. Read before writing; use exact string replacement for edits.
-3. Keep increments logically coherent and minimal.
-4. Verify tests and browser behaviors accurately.
-5. Respect git hygiene and never push without authorization.
-
-Long paragraph: The model request preview provides transparency into system prompt instructions, active tools configured for execution, host-resolved skill names configured for the Agent, and subagents available for delegation. Long lines must wrap properly across narrow columns without sacrificing content readability or breaking layout containment. No horizontal overflow is permitted. All tokens and descriptions remain completely accessible to the user.
-
-Additional section instructions:
-- Ensure all repository inspections are grounded in workspace files.
-- Prefer explicit string replacements with surrounding context.
-- Never weaken test assertions to mask architectural failures.
-- Provide comprehensive diff reviews before final delivery.
-- Maintain responsive container query adaptation across all viewports.
-- Keep individual scroll owners isolated without nested overflows.
-- Render complete JSON payloads with contained horizontal scrolling.
-- Guard against regression in conversation and debug panel switches.
-
-Extended Operational Rules:
-- Rule A1: Every turn context must retain complete deterministic state.
-- Rule A2: Request previews must show frozen model parameters including system prompt, active tools, configured skill names, and subagents.
-- Rule A3: Scroll ownership must belong to the respective column wrapper and never propagate as nested scroll traps.
-- Rule A4: The composer at the bottom must remain statically docked, fully accessible, and unobstructed by debug inspectors.
-- Rule A5: Keyboard navigation across tabs must implement WAI-ARIA roving tabindex (ArrowLeft, ArrowRight, Home, End).
-- Rule A6: Esc key in detail view or inspector must cleanly return focus to the invoking trigger element without leaking global events.
-- Rule A7: Wide layouts (>=1100px) render three synchronized columns simultaneously; tabs are completely suppressed.
-- Rule A8: Narrow layouts (<1100px) dynamically adapt to single-column tab views with automatic detail activation.
-- Rule A9: Empty detail states display informative placeholders without breaking column dimensions.
-- Rule A10: All ID attributes across multiple pane instances must remain uniquely scoped via React useId or unique container namespaces.`
+const harnessLocale = new URLSearchParams(window.location.search).get('locale') === 'en-US' ? 'en-US' : 'zh-CN'
+setLocale(harnessLocale)
 
 function createDebugData(): ThreadModelRequestDebugData {
+  const params = new URLSearchParams(window.location.search)
+  const planningError = params.get('previewError') === '1' ? 'REQUEST_PREVIEW_UNAVAILABLE' : null
   return {
-    kind: 'NEXT_REQUEST_PREVIEW',
     generatedAt: 1790424000,
     model: { modelName: 'MiniMax-M2.7', variant: 'default' },
     environmentName: 'dev-node',
-    systemInstruction: LONG_SYSTEM_PROMPT,
-    tools: [
-      {
-        name: 'read',
-        description: 'Read file content from repository path with line range offset support.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            path: { type: 'string', description: 'Target file path' },
-            offset: { type: 'number', description: 'Line start' },
-            limit: { type: 'number', description: 'Line count' },
-          },
-          required: ['path'],
-        },
-        environmentSupport: 'ROUTED',
-        provenance: 'builtin:read',
-      },
-      {
-        name: 'shell',
-        description: 'Execute shell commands inside the safe execution environment.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            command: { type: 'string', description: 'Shell command string' },
-          },
-          required: ['command'],
-        },
-        environmentSupport: 'REQUIRED',
-        provenance: 'builtin:shell',
-      },
-      {
-        name: 'eval',
-        description: 'Direct code evaluation engine.',
-        inputSchema: { type: 'object' },
-        environmentSupport: 'REQUIRED',
-        provenance: 'builtin:eval',
-      },
-    ],
-    subagents: [
-      {
-        name: 'helper',
-        description: 'Execution and verification helper',
-        tools: ['read'],
-        skills: ['dev'],
-        subagents: [],
-        configuration: { tools: ['read'] },
-      },
-      {
-        name: 'explorer',
-        description: 'Workspace code inspection and tracing',
-        tools: [],
-        skills: [],
-        subagents: [],
-        configuration: {},
-      },
-    ],
-    cacheControl: {
-      retention: 'SHORT',
-      key: '00000000-0000-0000-0000-000000000001',
-    },
-    planningError: null,
-    frozenInvocation: {
-      kind: 'FROZEN_INVOCATION',
-      generationId: 'generation-1',
-      attempt: 1,
-      requestJson: JSON.stringify({
-        model: 'minimax-m2.7',
-        messages: [{ role: 'user', content: 'Execute responsive layout verification.' }],
-      }, null, 2),
-    },
+    planningError,
+    historySummary: planningError == null
+      ? {
+          messages: Array.from({ length: 32 }, (_, index) => ({
+            role: index % 2 === 0 ? 'USER' : 'ASSISTANT',
+            contentCount: (index % 3) + 1,
+          })),
+        }
+      : undefined,
   }
 }
 
@@ -214,7 +118,6 @@ function SinglePaneHarness({
       switchMode('debug')
     }
   }, [exerciseViewState, switchMode])
-  const [debugSelection, setDebugSelection] = useState<DebugInspectorSelection | null>(null)
   const [composerText, setComposerText] = useState('')
 
   return (
@@ -263,8 +166,6 @@ function SinglePaneHarness({
               bodyRef={view.eventsBodyRef}
               initialScrollTop={view.initialEventsScrollTop}
               debug={debug}
-              debugSelection={debugSelection}
-              onSelectInspector={setDebugSelection}
             />
           ) : <div ref={transcriptRef}>Conversation fixture</div>}
 
@@ -283,7 +184,7 @@ function SinglePaneHarness({
               <input
                 type="text"
                 data-testid={`${paneId}-composer-input`}
-                placeholder="输入任务 (/打开命令)"
+                placeholder={harnessLocale === 'en-US' ? 'Enter task (/ for commands)' : '输入任务 (/打开命令)'}
                 value={composerText}
                 onChange={(e) => setComposerText(e.target.value)}
                 style={{
@@ -308,7 +209,7 @@ function SinglePaneHarness({
                   cursor: 'pointer',
                 }}
               >
-                发送
+                {harnessLocale === 'en-US' ? 'Send' : '发送'}
               </button>
             </div>
           </div>

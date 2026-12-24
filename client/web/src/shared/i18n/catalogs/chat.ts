@@ -1202,89 +1202,13 @@ export const chatCatalog = {
     'en-US': 'No environment selected',
     'zh-CN': '未选择环境',
   },
-  'ai.runtime.debug.requestSnapshot': {
-    'en-US': 'Frozen invocation input',
-    'zh-CN': '冻结调用输入',
-  },
-  'ai.runtime.debug.requestSnapshotTitle': {
-    'en-US': 'View the frozen canonical ProviderRequest for this invocation, not the raw HTTP payload',
-    'zh-CN': '查看当前调用冻结的规范化 ProviderRequest，而非 HTTP 原始报文',
-  },
   'ai.runtime.debug.planningError': {
     'en-US': 'Planning Error',
     'zh-CN': '规划错误',
   },
-  'ai.runtime.debug.systemPromptTitle': {
-    'en-US': 'System Prompt',
-    'zh-CN': '系统提示词',
-  },
-  'ai.runtime.debug.emptyPrompt': {
-    'en-US': 'Empty',
-    'zh-CN': '空',
-  },
-  'ai.runtime.debug.toolsTitle': {
-    'en-US': 'TOOLS',
-    'zh-CN': '工具',
-  },
-  'ai.runtime.debug.toolsSent': {
-    'en-US': 'included',
-    'zh-CN': '纳入请求',
-  },
-  'ai.runtime.debug.toolAriaPrefix': {
-    'en-US': 'Tool',
-    'zh-CN': '工具',
-  },
   'ai.runtime.debug.none': {
     'en-US': 'none',
     'zh-CN': '无',
-  },
-  'ai.runtime.debug.subagentsLabel': {
-    'en-US': 'Subagents:',
-    'zh-CN': '子 Agent：',
-  },
-  'ai.runtime.debug.subagentAriaPrefix': {
-    'en-US': 'Subagent',
-    'zh-CN': '子 Agent',
-  },
-  'ai.runtime.debug.cacheLabel': {
-    'en-US': 'Cache:',
-    'zh-CN': '缓存：',
-  },
-  'ai.runtime.debug.cacheAriaPrefix': {
-    'en-US': 'Cache',
-    'zh-CN': '缓存',
-  },
-  'ai.runtime.debug.cacheRetention.none': {
-    'en-US': 'No explicit cache control',
-    'zh-CN': '无显式缓存控制',
-  },
-  'ai.runtime.debug.cacheRetention.short': {
-    'en-US': 'Short · SHORT',
-    'zh-CN': '短期 · SHORT',
-  },
-  'ai.runtime.debug.cacheRetention.long': {
-    'en-US': 'Long · LONG',
-    'zh-CN': '长期 · LONG',
-  },
-  'ai.runtime.debug.envSupport.none': {
-    'en-US': 'Platform only · NONE',
-    'zh-CN': '平台独立 · NONE',
-  },
-  'ai.runtime.debug.envSupport.routed': {
-    'en-US': 'Routed per call · ROUTED',
-    'zh-CN': '按调用路由 · ROUTED',
-  },
-  'ai.runtime.debug.envSupport.required': {
-    'en-US': 'Environment required · REQUIRED',
-    'zh-CN': '需要环境 · REQUIRED',
-  },
-  'ai.runtime.debug.inspectorTitle': {
-    'en-US': 'INSPECTOR',
-    'zh-CN': '检查器',
-  },
-  'ai.runtime.debug.requestLabel': {
-    'en-US': 'Frozen invocation input',
-    'zh-CN': '冻结调用输入',
   },
   'ai.runtime.debug.historicalRequest': {
     'en-US': 'Historical Request Preview',
@@ -1298,67 +1222,7 @@ export const chatCatalog = {
     'en-US': 'Historical request preview is not supported for this record',
     'zh-CN': '当前记录不支持历史请求预览',
   },
-  'ai.runtime.debug.inspectorClose': {
-    'en-US': 'Close inspector',
-    'zh-CN': '关闭检查器',
-  },
-  'ai.runtime.debug.inspector.name': {
-    'en-US': 'Name',
-    'zh-CN': '名称',
-  },
-  'ai.runtime.debug.inspector.environmentSupport': {
-    'en-US': 'Environment Support',
-    'zh-CN': '环境支持',
-  },
-  'ai.runtime.debug.inspector.provenance': {
-    'en-US': 'Contributor',
-    'zh-CN': '来源',
-  },
-  'ai.runtime.debug.inspector.description': {
-    'en-US': 'Description',
-    'zh-CN': '描述',
-  },
-  'ai.runtime.debug.inspector.inputSchema': {
-    'en-US': 'Input Schema JSON:',
-    'zh-CN': '输入 Schema JSON：',
-  },
-  'ai.runtime.debug.inspector.cacheTitle': {
-    'en-US': 'Cache Policy',
-    'zh-CN': '缓存策略',
-  },
-  'ai.runtime.debug.inspector.cacheRetention': {
-    'en-US': 'Retention',
-    'zh-CN': '留存档位',
-  },
-  'ai.runtime.debug.inspector.cacheKey': {
-    'en-US': 'Session Cache Key',
-    'zh-CN': '会话缓存键',
-  },
-  'ai.runtime.debug.inspector.cacheProviderDisclaimer': {
-    'en-US': 'No explicit cache control; provider may still cache automatically',
-    'zh-CN': '无显式缓存控制，提供商仍可能自动缓存',
-  },
-  'ai.runtime.debug.inspector.subagentTools': {
-    'en-US': 'Tools',
-    'zh-CN': '工具',
-  },
   'ai.runtime.debug.turnSkills': { 'en-US': 'Skills in this turn', 'zh-CN': '本轮技能' },
-  'ai.runtime.debug.inspector.subagentSkills': {
-    'en-US': 'Skills',
-    'zh-CN': '技能',
-  },
-  'ai.runtime.debug.inspector.subagentSubagents': {
-    'en-US': 'Subagents',
-    'zh-CN': '子 Agent',
-  },
-  'ai.runtime.debug.inspector.subagentConfigurationJson': {
-    'en-US': 'Configuration JSON:',
-    'zh-CN': '配置 JSON：',
-  },
-  'ai.runtime.debug.noFrozenInvocation': {
-    'en-US': 'No corresponding model invocation is currently readable. Frozen input is no longer available after the invocation is materialized and cleaned up.',
-    'zh-CN': '当前没有可读取的对应模型调用；调用物化清理后不再提供冻结输入。',
-  },
   'ai.runtime.debug.previewFailed': {
     'en-US': 'Failed to preview request',
     'zh-CN': '请求预览失败',
@@ -1366,10 +1230,6 @@ export const chatCatalog = {
   'ai.runtime.debug.inspector.historicalPreviewTitle': {
     'en-US': 'Historical Request Preview',
     'zh-CN': '历史请求预览',
-  },
-  'ai.runtime.debug.inspector.providerType': {
-    'en-US': 'Provider Type',
-    'zh-CN': '提供商类型',
   },
   'ai.runtime.debug.inspector.modelName': {
     'en-US': 'Model Name',
@@ -1398,14 +1258,6 @@ export const chatCatalog = {
   'ai.runtime.debug.previewLoadFailed': {
     'en-US': 'Failed to load request preview',
     'zh-CN': '请求预览加载失败',
-  },
-  'ai.runtime.debug.frozenNotice': {
-    'en-US': 'Frozen canonical ProviderRequest for this invocation, not the provider HTTP body. It is readable at READY and does not prove a request has been sent.',
-    'zh-CN': '当前调用冻结的规范化 ProviderRequest，不是提供商 HTTP 请求体；READY 阶段即可读取，不证明请求已经发送。',
-  },
-  'ai.runtime.debug.httpOriginalUnavailable': {
-    'en-US': 'Raw HTTP wire payload is not captured',
-    'zh-CN': '未捕获网络层原始 HTTP 报文',
   },
   'ai.runtime.debug.inspector.recordedAt': {
     'en-US': 'Recorded at planning time',
