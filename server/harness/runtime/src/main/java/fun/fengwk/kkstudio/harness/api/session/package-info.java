@@ -10,6 +10,7 @@
  * <p>{@link SystemReminder} 是公开消息形态上的纯值函数：用精确的 {@code <system-reminder>} 定界符构造和判别运行时注入的 USER
  * 上下文提醒，不读时钟、不写状态。
  *
- * <p>消息 JSON 编解码与命令 payload 编解码在 {@code harness.codec}。
+ * <p>消息 JSON 编解码与命令 payload 编解码在 {@code harness.codec}。{@link
+ * fun.fengwk.kkstudio.harness.api.session.Names} 集中规范化与派生 Session / Thread 显示名。
  */
 package fun.fengwk.kkstudio.harness.api.session;

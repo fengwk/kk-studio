@@ -12,6 +12,9 @@
  * fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus} 与 {@code outcome()}
  * 都由快照自身的纯值算法给出，消费方不必也不应重新推导。
  *
+ * <p>{@link fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt} 记录单个 Thread 的停止边界与被取消命令；
+ * {@link fun.fengwk.kkstudio.harness.api.thread.CancelledThreadInput} 是其中退回草稿的人工输入。
+ *
  * <p>不引用 Store、Driver、Runtime 内部状态机（如 Thread 上下文分类）等内部类型；必填字段与非负 version 在构造期校验。
  */
 package fun.fengwk.kkstudio.harness.api.thread;
