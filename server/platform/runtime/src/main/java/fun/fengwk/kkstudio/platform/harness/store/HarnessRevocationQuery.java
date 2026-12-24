@@ -4,11 +4,11 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.SqlArrayValue;
 import org.springframework.stereotype.Repository;
 
+import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.orchestration.RevokedDependencies;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -22,19 +22,8 @@ import java.util.stream.Stream;
 /** Bulk read of current authorization anchors, without querying product placements. */
 @Repository
 public class HarnessRevocationQuery {
-  // Keep the two partial index expressions in V1 aligned with these shortlist predicates.
-  static final String KEYS =
-      """
-      array['actor:' || (payload #>> '{identity,actorId}'),
-            'owner:' || (payload #>> '{identity,agent,ownerId}'),
-            'agent:' || (payload #>> '{identity,agent,agentId}'),
-            'env:' || (payload #>> '{identity,placement,environmentId}')]
-      """;
-  private static final String EDGES =
-      """
-      (case when (payload #>> '{identity,authorizationSource}') is json object
-            then (payload #>> '{identity,authorizationSource}')::jsonb -> 'delegations' end)
-      """;
+  // Keep the partial index expression in V1 aligned with this shortlist predicate.
+  static final String IDENTITY_MATCH = "(payload -> 'identity') @> any(:patterns)";
 
   // Both notification and sweep shortlists resolve the same identity as
   // TurnAdmission.currentForRevocation.
@@ -136,10 +125,7 @@ public class HarnessRevocationQuery {
   }
 
   public record Selection(
-      Set<UUID> roots,
-      Set<UUID> spaces,
-      Map<PluginPromptTaskOrigin, UUID> prompts,
-      Set<UUID> remoteExecutions) {}
+      Set<UUID> roots, Set<UUID> spaces, Set<UUID> activeRoots, Set<UUID> remoteExecutions) {}
 
   /** Resolves the revocation matcher for a post-commit domain event. */
   public RevokedDependencies dependenciesFor(PlatformAccessRevokedEvent event) {
@@ -168,61 +154,46 @@ public class HarnessRevocationQuery {
   }
 
   public Selection select(RevokedDependencies dependencies) {
-    List<String> keys = new ArrayList<>();
+    List<String> patterns = new ArrayList<>();
     if (dependencies.actor() != null) {
-      keys.add("actor:" + dependencies.actor());
+      patterns.add(pattern(Map.of("actorId", dependencies.actor())));
     }
     if (dependencies.account() != null) {
-      keys.add("owner:" + dependencies.account());
+      patterns.add(pattern(Map.of("agent", Map.of("ownerId", dependencies.account()))));
     }
     List<UUID> agents = both(dependencies.agentAssets(), dependencies.agentShares());
     List<UUID> environments =
         both(dependencies.environmentAssets(), dependencies.environmentShares());
-    agents.forEach(id -> keys.add("agent:" + id));
-    environments.forEach(id -> keys.add("env:" + id));
-
-    Map<String, Object> parameters = new HashMap<>();
-    parameters.put("remoteIds", new SqlArrayValue("uuid", environments.toArray(UUID[]::new)));
-    List<String> shortlist = new ArrayList<>();
-    if (!keys.isEmpty()) {
-      shortlist.add(KEYS + " && :keys");
-      parameters.put("keys", new SqlArrayValue("text", keys.toArray(String[]::new)));
-    }
-    List<String> edgePatterns = new ArrayList<>();
     for (UUID agent : agents) {
-      edgePatterns.add(edgePattern(Map.of("parentAgentId", agent)));
-      edgePatterns.add(edgePattern(Map.of("subagentId", agent)));
+      patterns.add(pattern(Map.of("agent", Map.of("agentId", agent))));
+      patterns.add(pattern(Map.of("delegationPath", List.of(agent))));
+    }
+    for (UUID environment : environments) {
+      patterns.add(pattern(Map.of("placement", Map.of("environmentId", environment))));
     }
     for (var edge : dependencies.edges()) {
-      edgePatterns.add(
-          edgePattern(
-              Map.of(
-                  "ownerId",
-                  edge.ownerId(),
-                  "parentAgentId",
-                  edge.parentAgentId(),
-                  "subagentId",
-                  edge.subagentId())));
+      patterns.add(pattern(Map.of("agent", Map.of("agentId", edge.subagentId()))));
+      patterns.add(pattern(Map.of("delegationPath", List.of(edge.subagentId()))));
     }
-    if (!edgePatterns.isEmpty()) {
-      shortlist.add(EDGES + " @> any(:edgePatterns)");
-      parameters.put("edgePatterns", new SqlArrayValue("jsonb", edgePatterns.toArray()));
+
+    if (patterns.isEmpty()) {
+      return new Selection(Set.of(), Set.of(), Set.of(), Set.of());
     }
-    if (shortlist.isEmpty()) {
-      return new Selection(Set.of(), Set.of(), Map.of(), Set.of());
-    }
-    return jdbc.sql(
-            SELECT.formatted(String.join(" or ", shortlist), ACTIVE_TURNS, LiveJobThreads.SQL))
+    Map<String, Object> parameters = new HashMap<>();
+    parameters.put("remoteIds", new SqlArrayValue("uuid", environments.toArray(UUID[]::new)));
+    parameters.put("patterns", new SqlArrayValue("jsonb", patterns.toArray()));
+    return jdbc.sql(SELECT.formatted(IDENTITY_MATCH, ACTIVE_TURNS, LiveJobThreads.SQL))
         .params(parameters)
         .query(
             rs -> {
               Set<UUID> roots = new HashSet<>();
               Set<UUID> spaces = new HashSet<>();
-              Map<PluginPromptTaskOrigin, UUID> prompts = new HashMap<>();
+              Set<UUID> activeRoots = new HashSet<>();
               Set<UUID> remoteExecutions = new HashSet<>();
               while (rs.next()) {
                 TurnIdentity identity =
-                    HarnessJson.STRICT.readValue(rs.getString("identity"), TurnIdentity.class);
+                    StrictJson.standard()
+                        .read(rs.getString("identity"), TurnIdentity.class, "turn identity");
                 UUID environment = rs.getObject("dependency_environment", UUID.class);
                 boolean remoteMatch =
                     environment != null
@@ -235,22 +206,15 @@ public class HarnessRevocationQuery {
                 }
                 UUID root = rs.getObject("root_thread_id", UUID.class);
                 roots.add(root);
-                var source = RevokedDependencies.source(identity);
-                if (source.hasNonNull("spaceId")) {
-                  spaces.add(UUID.fromString(source.path("spaceId").asText()));
-                }
-                if (rs.getBoolean("active") && source.hasNonNull("canvasNodeId")) {
-                  prompts.put(
-                      new PluginPromptTaskOrigin(
-                          UUID.fromString(source.path("canvasNodeId").asText()),
-                          UUID.fromString(source.path("canvasRequestId").asText())),
-                      root);
+                spaces.add(identity.spaceId());
+                if (rs.getBoolean("active")) {
+                  activeRoots.add(root);
                 }
               }
               return new Selection(
                   Set.copyOf(roots),
                   Set.copyOf(spaces),
-                  Map.copyOf(prompts),
+                  Set.copyOf(activeRoots),
                   Set.copyOf(remoteExecutions));
             });
   }
@@ -259,7 +223,7 @@ public class HarnessRevocationQuery {
     return Stream.concat(first.stream(), second.stream()).distinct().toList();
   }
 
-  private static String edgePattern(Map<String, UUID> edge) {
-    return HarnessJson.STRICT.writeValueAsString(List.of(edge));
+  private static String pattern(Map<String, ?> fields) {
+    return HarnessJson.STRICT.writeValueAsString(fields);
   }
 }

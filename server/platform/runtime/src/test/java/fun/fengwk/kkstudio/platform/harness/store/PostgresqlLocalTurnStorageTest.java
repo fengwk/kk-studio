@@ -605,7 +605,7 @@ class PostgresqlLocalTurnStorageTest {
             oldBinding.head(),
             identity.agent(),
             identity.placement(),
-            identity.authorizationSource(),
+            identity.spaceId(),
             localPreparation(env));
     var runtime = runtime(store, node);
     UUID compactExecution = runtime.compactThread(target).turnId();

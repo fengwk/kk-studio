@@ -142,9 +142,10 @@ class ResolvedRequestValidatorTest {
         new TurnIdentity(
             new UUID(0L, 10L),
             OWNER_ID,
+            new UUID(0L, 999L),
             new TurnIdentity.AgentRef(settings.agentId(), OWNER_ID, "builtin"),
             null,
-            "{}",
+            List.of(),
             ROOT_ENTRY_ID,
             0);
     return new EntryPath(

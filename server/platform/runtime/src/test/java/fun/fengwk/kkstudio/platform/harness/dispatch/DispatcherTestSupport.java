@@ -622,9 +622,10 @@ final class DispatcherTestSupport {
         new TurnIdentity(
             UUID.randomUUID(),
             actor,
+            new UUID(0L, 999L),
             new TurnIdentity.AgentRef(settings.agentId(), actor, "builtin"),
-            new TurnIdentity.Placement(ENV_ID.value(), "/work"),
-            "{}",
+            new TurnIdentity.Placement(ENV_ID.value(), new UUID(0L, 998L), "/work"),
+            List.of(),
             acceptedHeadEntryId,
             0L));
   }

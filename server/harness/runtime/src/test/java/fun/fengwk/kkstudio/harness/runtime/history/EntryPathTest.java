@@ -102,9 +102,10 @@ class EntryPathTest {
                 new TurnIdentity(
                     id(902L),
                     id(903L),
+                    new UUID(0L, 999L),
                     new TurnIdentity.AgentRef(settings.agentId(), id(904L), owner),
                     null,
-                    "grant",
+                    List.of(),
                     id(900L),
                     0)),
             time(id(901L)));

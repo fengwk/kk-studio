@@ -20,7 +20,7 @@ public sealed interface CompactThreadCommand
       UUID expectedHeadEntryId,
       AgentRef agent,
       Placement placement,
-      String authorizationSource,
+      UUID spaceId,
       String preparationJson)
       implements CompactThreadCommand {
     public Idle {
@@ -28,7 +28,7 @@ public sealed interface CompactThreadCommand
       Objects.requireNonNull(actorId, "actorId");
       Objects.requireNonNull(expectedHeadEntryId, "expectedHeadEntryId");
       Objects.requireNonNull(agent, "agent");
-      Objects.requireNonNull(authorizationSource, "authorizationSource");
+      Objects.requireNonNull(spaceId, "spaceId");
     }
   }
 

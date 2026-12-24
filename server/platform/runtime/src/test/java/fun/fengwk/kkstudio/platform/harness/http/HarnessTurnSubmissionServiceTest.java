@@ -59,6 +59,7 @@ class HarnessTurnSubmissionServiceTest {
   private static final UUID HEAD = UUID.randomUUID();
   private static final UUID AGENT_ID = UUID.randomUUID();
   private static final UUID SESSION_ID = UUID.randomUUID();
+  private static final UUID SPACE_ID = UUID.randomUUID();
   private static final String PREPARATION = "{\"prepared\":true}";
 
   private HarnessTurnAuthorization authorization;
@@ -91,9 +92,9 @@ class HarnessTurnSubmissionServiceTest {
     probe = mock(TurnStartProbe.class);
     when(probe.replayOrCheckHead(THREAD, KEY, HEAD)).thenReturn(false);
     runtimeAgent = runtimeAgent(1L);
-    var grant = new HarnessTurnAuthorization.Grant(ACTOR, null, "grant");
+    var grant = new HarnessTurnAuthorization.Grant(ACTOR, null, SPACE_ID);
     when(selection.agent()).thenReturn(runtimeAgent);
-    when(selection.authorizationSource()).thenReturn(grant.authorizationSource());
+    when(selection.spaceId()).thenReturn(grant.spaceId());
     authorizationLocks = new AtomicInteger();
     authorizationLockHeld = new AtomicBoolean();
     when(authorization.lockStart(ACTOR, THREAD, AGENT_ID))
@@ -116,7 +117,7 @@ class HarnessTurnSubmissionServiceTest {
             eq(TurnPreparation.Purpose.MESSAGE),
             eq(ACTOR),
             eq(new TurnPreparation.Target(SESSION_ID, THREAD)),
-            eq("grant"),
+            eq(SPACE_ID),
             eq(null),
             any()))
         .thenAnswer(
@@ -189,7 +190,7 @@ class HarnessTurnSubmissionServiceTest {
             TurnPreparation.Purpose.MESSAGE,
             ACTOR,
             new TurnPreparation.Target(SESSION_ID, THREAD),
-            "grant",
+            SPACE_ID,
             null,
             runtimeAgent);
     verify(turnPreparation, never()).prepare(any());
@@ -206,7 +207,7 @@ class HarnessTurnSubmissionServiceTest {
             eq(TurnPreparation.Purpose.MESSAGE),
             eq(ACTOR),
             eq(new TurnPreparation.Target(SESSION_ID, THREAD)),
-            eq("grant"),
+            eq(SPACE_ID),
             eq(null),
             eq(changed)))
         .thenReturn(current);
@@ -229,9 +230,10 @@ class HarnessTurnSubmissionServiceTest {
         new TurnIdentity(
             UUID.randomUUID(),
             ACTOR,
+            new UUID(0L, 999L),
             new TurnIdentity.AgentRef(AGENT_ID, ACTOR, "builtin"),
             null,
-            "grant",
+            List.of(),
             HEAD,
             0);
     TurnCommand.Append append =
@@ -300,7 +302,7 @@ class HarnessTurnSubmissionServiceTest {
             eq(TurnPreparation.Purpose.COMPACTION),
             eq(ACTOR),
             eq(new TurnPreparation.Target(SESSION_ID, THREAD)),
-            eq("grant"),
+            eq(SPACE_ID),
             eq(null),
             eq(runtimeAgent)))
         .thenReturn(selection);

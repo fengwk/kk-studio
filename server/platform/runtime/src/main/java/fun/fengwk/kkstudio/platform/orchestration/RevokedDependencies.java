@@ -1,11 +1,10 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
 import org.jspecify.annotations.Nullable;
-import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
-import fun.fengwk.kkstudio.harness.model.HarnessJson;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -69,43 +68,29 @@ public record RevokedDependencies(
   public boolean matches(TurnIdentity identity) {
     if (identity.actorId().equals(account)
         || identity.agent().ownerId().equals(account)
-        || agentAssets.contains(identity.agent().agentId())
+        || chainAgentIds(identity).stream().anyMatch(agentAssets::contains)
         || (identity.placement() != null
             && environmentAssets.contains(identity.placement().environmentId()))) {
       return true;
     }
-    if (space == null && edges.isEmpty() && agentAssets.isEmpty()) {
-      return false;
-    }
-    JsonNode source = source(identity);
-    if (space != null && same(source, "spaceId", space) && identity.actorId().equals(member)) {
+    if (space != null && identity.actorId().equals(member) && space.equals(identity.spaceId())) {
       return true;
     }
-    JsonNode chain = source.path("delegations");
-    if (!chain.isMissingNode() && !chain.isArray()) {
-      throw new IllegalStateException("frozen delegation authorization must contain an array");
-    }
-    for (JsonNode edge : chain) {
-      if (agentAssets.stream()
-              .anyMatch(id -> same(edge, "parentAgentId", id) || same(edge, "subagentId", id))
-          || edges.stream()
-              .anyMatch(
-                  e ->
-                      same(edge, "ownerId", e.ownerId())
-                          && same(edge, "parentAgentId", e.parentAgentId())
-                          && same(edge, "subagentId", e.subagentId()))) {
+    if (!edges.isEmpty()) {
+      var identityEdges = HarnessTurnAuthorization.delegationEdges(identity);
+      if (identityEdges.stream().anyMatch(edges::contains)) {
         return true;
       }
     }
-    if (space == null || !same(source, "spaceId", space)) {
+    if (space == null || !space.equals(identity.spaceId())) {
       return false;
     }
-    var root =
-        chain.isArray()
-            ? HarnessJson.STRICT.readTree(source.path("rootAuthorization").asText())
-            : source;
-    return matchesShare(root.path("agent"), agentShares)
-        || matchesShare(root.path("environment"), environmentShares);
+    return matchesShare(
+            HarnessTurnAuthorization.rootAgentId(identity),
+            identity.agent().ownerId(),
+            identity.actorId(),
+            agentShares)
+        || matchesEnvironmentShare(identity);
   }
 
   /** The share mutation supplies the immutable asset owner, not necessarily the frozen Actor. */
@@ -113,25 +98,32 @@ public record RevokedDependencies(
     return environmentAssets.contains(environmentId)
         || (environmentShares.contains(environmentId)
             && !identity.actorId().equals(shareOwner)
-            && same(source(identity), "spaceId", space));
+            && space != null
+            && space.equals(identity.spaceId()));
   }
 
-  private boolean matchesShare(JsonNode grant, List<UUID> ids) {
+  private boolean matchesShare(UUID assetId, UUID ownerId, UUID actorId, List<UUID> ids) {
     return !ids.isEmpty()
-        && "SHARED".equals(grant.path("source").asText())
-        && same(grant, "ownerId", shareOwner)
-        && ids.stream().anyMatch(id -> same(grant.path("asset"), "id", id));
+        && shareOwner != null
+        && ownerId.equals(shareOwner)
+        && !ownerId.equals(actorId)
+        && ids.contains(assetId);
   }
 
-  public static JsonNode source(TurnIdentity identity) {
-    String source = identity.authorizationSource();
-    // Harness also accepts opaque non-product sources. These grant no space or delegation.
-    return source.stripLeading().startsWith("{")
-        ? HarnessJson.STRICT.readTree(source)
-        : HarnessJson.STRICT.createObjectNode();
+  private boolean matchesEnvironmentShare(TurnIdentity identity) {
+    var placement = identity.placement();
+    return placement != null
+        && matchesShare(
+            placement.environmentId(),
+            placement.environmentOwnerId(),
+            identity.actorId(),
+            environmentShares);
   }
 
-  private static boolean same(JsonNode node, String field, @Nullable UUID id) {
-    return id != null && id.toString().equals(node.path(field).asText());
+  private static List<UUID> chainAgentIds(TurnIdentity identity) {
+    var chain = new ArrayList<UUID>(identity.delegationPath().size() + 1);
+    chain.addAll(identity.delegationPath());
+    chain.add(identity.agent().agentId());
+    return chain;
   }
 }

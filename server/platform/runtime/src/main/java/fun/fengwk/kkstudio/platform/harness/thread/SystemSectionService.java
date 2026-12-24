@@ -7,7 +7,6 @@ import org.springframework.transaction.annotation.Transactional;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
-import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessSystemSectionDTO;
@@ -56,14 +55,9 @@ public class SystemSectionService {
     return switch (section.owner()) {
       case AGENT -> identity.agent().ownerId();
       case ACTOR -> identity.actorId();
-      case ENVIRONMENT -> {
-        var source = HarnessJson.STRICT.readTree(identity.authorizationSource());
-        if (source.has("delegations")) {
-          source = HarnessJson.STRICT.readTree(source.path("rootAuthorization").asText());
-        }
-        var value = source.path("environment").path("ownerId");
-        yield value.isString() ? UUID.fromString(value.asText()) : null;
-      }
+      case ENVIRONMENT -> identity.placement() == null
+          ? null
+          : identity.placement().environmentOwnerId();
     };
   }
 }

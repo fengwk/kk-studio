@@ -375,7 +375,7 @@ class PostgresqlIdleExecutionIntegrationTest {
         null,
         message,
         agent,
-        new TurnIdentity.Placement(new UUID(4, 2), "/test"),
-        "test-grant");
+        new TurnIdentity.Placement(new UUID(4, 2), new UUID(0L, 998L), "/test"),
+        new UUID(0L, 999L));
   }
 }

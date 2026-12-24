@@ -8,7 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
-import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity.Placement;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess.Asset;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess.Delegation;
@@ -26,8 +26,7 @@ import java.util.UUID;
 @Service
 public class HarnessTurnAuthorization {
 
-  public record Grant(
-      UUID agentOwnerId, TurnIdentity.Placement placement, String authorizationSource) {}
+  public record Grant(UUID agentOwnerId, @Nullable Placement placement, UUID spaceId) {}
 
   private final HarnessPlacementQuery harness;
   private final SpaceRelations relations;
@@ -207,23 +206,22 @@ public class HarnessTurnAuthorization {
 
   private static Grant grant(
       UUID space,
-      UUID environmentId,
-      String cwd,
+      @Nullable UUID environmentId,
+      @Nullable String cwd,
       List<Qualification> grants,
       Asset agent,
-      Asset environment) {
+      @Nullable Asset environment) {
     Qualification agentGrant = qualification(grants, agent);
     Qualification environmentGrant =
         environment == null ? null : qualification(grants, environment);
-    String source =
-        HarnessJson.STRICT.writeValueAsString(
-            new AuthorizationSource(space, agentGrant, environmentGrant));
-    return new Grant(
-        agentGrant.ownerId(),
-        environmentId == null
+    Placement placement =
+        environmentGrant == null
             ? null
-            : new TurnIdentity.Placement(environmentId, Objects.requireNonNull(cwd)),
-        source);
+            : new Placement(
+                Objects.requireNonNull(environmentId),
+                environmentGrant.ownerId(),
+                Objects.requireNonNull(cwd));
+    return new Grant(agentGrant.ownerId(), placement, space);
   }
 
   /** Rechecks the very same authorization dependencies; does not infer a replacement grant. */
@@ -243,91 +241,70 @@ public class HarnessTurnAuthorization {
     if (!target.actorId().equals(actorId)) {
       throw HarnessVisibility.notFound();
     }
-    var delegated = delegatedSource(target);
-    var root =
-        delegated == null
-            ? null
-            : HarnessJson.STRICT.readValue(
-                delegated.rootAuthorization(), AuthorizationSource.class);
+    boolean delegated = !target.delegationPath().isEmpty();
     Grant current =
-        root == null
+        delegated
             ? lockStart(
+                actorId,
+                rootThreadId,
+                rootAgentId(target),
+                target.spaceId(),
+                delegationEdges(target),
+                false,
+                allowArchivedSpace)
+            : lockStart(
                 actorId,
                 rootThreadId,
                 target.agent().agentId(),
                 null,
                 List.of(),
                 false,
-                allowArchivedSpace)
-            : lockStart(
-                actorId,
-                rootThreadId,
-                root.agent().asset().id(),
-                root.spaceId(),
-                delegated.delegations(),
-                false,
                 allowArchivedSpace);
-    UUID expectedOwner = root == null ? target.agent().ownerId() : root.agent().ownerId();
-    String expectedSource =
-        root == null ? target.authorizationSource() : delegated.rootAuthorization();
-    if (!Objects.equals(current.placement(), target.placement())
-        || !current.agentOwnerId().equals(expectedOwner)
-        || !current.authorizationSource().equals(expectedSource)) {
+    if (!current.spaceId().equals(target.spaceId())
+        || !current.agentOwnerId().equals(target.agent().ownerId())
+        || !Objects.equals(current.placement(), target.placement())) {
       throw DomainException.conflict("TURN_AUTHORIZATION_CHANGED", "Turn authorization changed");
     }
   }
 
   /** Locks the inherited direct grants and every concrete edge before entering the kernel. */
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
-  public String lockDelegation(UUID rootThreadId, TurnIdentity parent, UUID childAgentId) {
-    var upstream = delegatedSource(parent);
-    String rootAuthorization =
-        upstream == null ? parent.authorizationSource() : upstream.rootAuthorization();
-    var root = HarnessJson.STRICT.readValue(rootAuthorization, AuthorizationSource.class);
-    var edges = new ArrayList<Delegation>();
-    if (upstream != null) {
-      edges.addAll(upstream.delegations());
-    }
+  public void lockDelegation(UUID rootThreadId, TurnIdentity parent, UUID childAgentId) {
+    var edges = new ArrayList<Delegation>(delegationEdges(parent));
     edges.add(new Delegation(parent.agent().ownerId(), parent.agent().agentId(), childAgentId));
     Grant current =
         lockStart(
-            parent.actorId(),
-            rootThreadId,
-            root.agent().asset().id(),
-            root.spaceId(),
-            edges,
-            false);
-    if (!rootAuthorization.equals(current.authorizationSource())
-        || !Objects.equals(parent.placement(), current.placement())) {
+            parent.actorId(), rootThreadId, rootAgentId(parent), parent.spaceId(), edges, false);
+    if (!current.spaceId().equals(parent.spaceId())
+        || !current.agentOwnerId().equals(parent.agent().ownerId())
+        || !Objects.equals(current.placement(), parent.placement())) {
       throw DomainException.conflict(
           "TURN_AUTHORIZATION_CHANGED", "Parent turn authorization changed");
     }
-    return HarnessJson.STRICT.writeValueAsString(
-        new DelegatedSource(
-            root.spaceId(), rootAuthorization, parent.turnId(), List.copyOf(edges)));
   }
 
-  static DelegatedSource delegatedSource(TurnIdentity turn) {
-    var source = HarnessJson.STRICT.readTree(turn.authorizationSource());
-    return source.has("delegations")
-        ? HarnessJson.STRICT.treeToValue(source, DelegatedSource.class)
-        : null;
+  static UUID rootAgentId(TurnIdentity identity) {
+    return identity.delegationPath().isEmpty()
+        ? identity.agent().agentId()
+        : identity.delegationPath().getFirst();
   }
 
-  public static UUID authorizedSpace(String authorizationSource) {
-    var source = HarnessJson.STRICT.readTree(authorizationSource);
-    if (source.has("delegations")) {
-      source = HarnessJson.STRICT.readTree(source.path("rootAuthorization").asText());
+  static List<Delegation> delegationEdges(TurnIdentity identity) {
+    var path = identity.delegationPath();
+    if (path.isEmpty()) {
+      return List.of();
     }
-    return HarnessJson.STRICT.treeToValue(source, AuthorizationSource.class).spaceId();
+    var chain = new ArrayList<UUID>(path.size() + 1);
+    chain.addAll(path);
+    chain.add(identity.agent().agentId());
+    var edges = new ArrayList<Delegation>(path.size());
+    for (int i = 1; i < chain.size(); i++) {
+      edges.add(new Delegation(identity.agent().ownerId(), chain.get(i - 1), chain.get(i)));
+    }
+    return List.copyOf(edges);
   }
 
   private static Qualification qualification(List<Qualification> grants, Asset asset) {
     return grants.stream().filter(grant -> grant.asset().equals(asset)).findFirst().orElseThrow();
   }
-
-  record DelegatedSource(
-      UUID spaceId, String rootAuthorization, UUID parentTurnId, List<Delegation> delegations) {}
-
-  record AuthorizationSource(UUID spaceId, Qualification agent, Qualification environment) {}
 }

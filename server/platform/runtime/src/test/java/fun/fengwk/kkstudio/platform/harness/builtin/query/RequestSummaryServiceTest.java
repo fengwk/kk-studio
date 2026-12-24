@@ -69,9 +69,10 @@ class RequestSummaryServiceTest {
         new TurnIdentity(
             id(146),
             id(145),
+            new UUID(0L, 999L),
             new TurnIdentity.AgentRef(settings.agentId(), owner, "builtin"),
             null,
-            "shared",
+            List.of(),
             root.id(),
             0);
     var start =
@@ -121,9 +122,10 @@ class RequestSummaryServiceTest {
         new TurnIdentity(
             id(146),
             id(145),
+            new UUID(0L, 999L),
             new TurnIdentity.AgentRef(settings.agentId(), owner, "builtin"),
             null,
-            "shared",
+            List.of(),
             root.id(),
             0);
     var start =
@@ -187,9 +189,10 @@ class RequestSummaryServiceTest {
         new TurnIdentity(
             id(157),
             id(145),
+            new UUID(0L, 999L),
             new TurnIdentity.AgentRef(settings.agentId(), compactionOwner, "builtin"),
             null,
-            "shared",
+            List.of(),
             retainedEnd.id(),
             0);
     var compactionStart =
@@ -275,9 +278,10 @@ class RequestSummaryServiceTest {
         new TurnIdentity(
             id(46),
             actor,
+            new UUID(0L, 999L),
             new TurnIdentity.AgentRef(settings.agentId(), owner, "builtin"),
             null,
-            "shared",
+            List.of(),
             root.id(),
             0);
     var system =
@@ -327,9 +331,10 @@ class RequestSummaryServiceTest {
         new TurnIdentity(
             id(63),
             id(64),
+            new UUID(0L, 999L),
             new TurnIdentity.AgentRef(settings.agentId(), owner, "builtin"),
             null,
-            "shared",
+            List.of(),
             root.id(),
             0);
     var start =

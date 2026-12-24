@@ -171,7 +171,7 @@ public class HarnessCommandAcceptanceOrchestrator {
                                 firstTurn.actorId(),
                                 session.id(),
                                 firstTurn.placement(),
-                                firstTurn.authorizationSource())),
+                                firstTurn.spaceId())),
                     protocolMaxImages));
   }
 
@@ -213,28 +213,22 @@ public class HarnessCommandAcceptanceOrchestrator {
   private static Binding turnBinding(
       TurnCommand command, UUID sessionId, TurnIdentity appendTarget) {
     TurnIdentity.Placement placement;
-    String source;
+    UUID spaceId;
     if (command instanceof TurnCommand.Start start) {
       placement = start.placement();
-      source = start.authorizationSource();
+      spaceId = start.spaceId();
     } else {
       placement = appendTarget.placement();
-      source = appendTarget.authorizationSource();
+      spaceId = appendTarget.spaceId();
     }
-    return sessionBinding(command.actorId(), sessionId, placement, source);
+    return sessionBinding(command.actorId(), sessionId, placement, spaceId);
   }
 
   private static Binding sessionBinding(
-      UUID actor, UUID sessionId, TurnIdentity.Placement placement, String source) {
+      UUID actor, UUID sessionId, TurnIdentity.Placement placement, UUID spaceId) {
     return placement == null
         ? null
-        : new Binding(
-            actor,
-            HarnessTurnAuthorization.authorizedSpace(source),
-            sessionId,
-            null,
-            placement.environmentId(),
-            placement.cwd());
+        : new Binding(actor, spaceId, sessionId, null, placement.environmentId(), placement.cwd());
   }
 
   private HarnessRuntime requireRuntime() {

@@ -35,6 +35,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock.Availability;
+import fun.fengwk.kkstudio.platform.harness.prompt.PluginPromptTaskService;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
@@ -624,10 +625,18 @@ public class CanvasFunctionRunTransactions {
         .toList();
   }
 
-  /** Find active Canvas requests matching exact persisted plugin prompt origins in one batch. */
+  /** Find active Canvas requests in the selected spaces whose prompt task thread is revoked. */
   @Transactional(readOnly = true)
-  public List<RunTarget> findRevokedPromptRuns(Collection<PluginPromptTaskOrigin> origins) {
-    return runRepository.findRevokedPromptRuns(origins).stream()
+  public List<RunTarget> findRevokedPromptRuns(Collection<UUID> spaces, Set<UUID> activeRoots) {
+    if (spaces.isEmpty() || activeRoots.isEmpty()) {
+      return List.of();
+    }
+    return runRepository.findActiveRuns(spaces).stream()
+        .filter(
+            target ->
+                activeRoots.contains(
+                    PluginPromptTaskService.taskId(
+                        new PluginPromptTaskOrigin(target.nodeId(), target.requestId()))))
         .map(target -> new RunTarget(target.canvasId(), target.nodeId(), target.requestId()))
         .toList();
   }

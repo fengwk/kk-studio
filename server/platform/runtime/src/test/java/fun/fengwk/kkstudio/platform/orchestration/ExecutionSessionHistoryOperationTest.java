@@ -70,9 +70,10 @@ class ExecutionSessionHistoryOperationTest {
                 new TurnIdentity(
                     UUID.randomUUID(),
                     UUID.randomUUID(),
+                    new UUID(0L, 999L),
                     new TurnIdentity.AgentRef(settings.agentId(), UUID.randomUUID(), "local"),
-                    new TurnIdentity.Placement(UUID.randomUUID(), "/work"),
-                    "{}",
+                    new TurnIdentity.Placement(UUID.randomUUID(), new UUID(0L, 998L), "/work"),
+                    List.of(),
                     root.id(),
                     1L)),
             Instant.EPOCH);

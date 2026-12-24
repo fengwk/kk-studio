@@ -5,7 +5,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.canvas.CanvasFunctionRun;
 import fun.fengwk.kkstudio.canvas.CanvasFunctionRunStatus;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
 import java.time.Instant;
@@ -65,9 +64,8 @@ public class PostgresqlCanvasFunctionRunRepository {
     return runStore.findRevokedRuns(actorId, spaceId);
   }
 
-  public List<CanvasFunctionRunJdbcStore.RevokedRunTarget> findRevokedPromptRuns(
-      Collection<PluginPromptTaskOrigin> origins) {
-    return runStore.findRevokedPromptRuns(origins);
+  public List<CanvasFunctionRunJdbcStore.RevokedRunTarget> findActiveRuns(Collection<UUID> spaces) {
+    return runStore.findActiveRuns(spaces);
   }
 
   public List<CanvasFunctionRun> findByCanvasId(UUID canvasId) {

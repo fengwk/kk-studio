@@ -28,6 +28,7 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 
 import java.time.Clock;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.UUID;
 
 class HarnessRuntimeAbandonExitTest {
@@ -165,10 +166,11 @@ class HarnessRuntimeAbandonExitTest {
               new TurnIdentity(
                   tx.nextId(),
                   actor,
+                  new UUID(0L, 999L),
                   new TurnIdentity.AgentRef(
                       settings.agentId(), actor, settings.execution().driver()),
                   null,
-                  "test-grant",
+                  List.of(),
                   thread.headEntryId(),
                   0);
           tx.entries()

@@ -29,6 +29,7 @@ import fun.fengwk.kkstudio.canvas.infra.postgresql.ClaimedRun;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
+import fun.fengwk.kkstudio.platform.harness.prompt.PluginPromptTaskService;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery.Selection;
 import fun.fengwk.kkstudio.platform.orchestration.RevokedDependencies;
@@ -36,12 +37,14 @@ import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
 
 /** 真实 PostgreSQL 验证撤销事务收敛、提示幂等性以及不确定提交时 OUTPUT pin 的保留。 */
 @Import(CanvasFunctionRuntimeTestSupport.FoundationConfiguration.class)
@@ -80,7 +83,7 @@ class CanvasFunctionRevocationTransactionTest extends CanvasFunctionRuntimeTestS
     assertEquals(1L, freshClaim.run().authorizationEpoch());
     CanvasFunctionRun replacement = currentRun(nodeId);
     assertEquals(1L, replacement.authorizationEpoch());
-    deliverAccountEvent(ACTOR_USER_ID, Map.of());
+    deliverAccountEvent(ACTOR_USER_ID, Set.of());
     assertEquals(replacement, currentRun(nodeId));
     assertTrue(hasCanvasWork(nodeId));
     CanvasFunctionFrozenRun submitting =
@@ -113,9 +116,9 @@ class CanvasFunctionRevocationTransactionTest extends CanvasFunctionRuntimeTestS
 
     deliverAccountEvent(
         owner,
-        Map.of(
-            new PluginPromptTaskOrigin(oldNode, oldRun.requestId()), UUID.randomUUID(),
-            new PluginPromptTaskOrigin(newNode, newRun.requestId()), UUID.randomUUID()));
+        Set.of(
+            new PluginPromptTaskOrigin(oldNode, oldRun.requestId()),
+            new PluginPromptTaskOrigin(newNode, newRun.requestId())));
     assertEquals(CanvasFunctionRunStatus.FAILED, currentRun(oldNode).status());
     assertFalse(hasCanvasWork(oldNode));
     assertEquals(newRun, currentRun(newNode));
@@ -124,7 +127,7 @@ class CanvasFunctionRevocationTransactionTest extends CanvasFunctionRuntimeTestS
     UUID directNode = addFunctionNode(canvasId, "old direct", configWithoutReferences());
     startRun(canvasId, directNode, REQUEST_1);
     disableAndRestore(ACTOR_USER_ID);
-    deliverAccountEvent(ACTOR_USER_ID, Map.of());
+    deliverAccountEvent(ACTOR_USER_ID, Set.of());
     assertEquals(CanvasFunctionRunStatus.FAILED, currentRun(directNode).status());
     assertFalse(hasCanvasWork(directNode));
   }
@@ -150,13 +153,23 @@ class CanvasFunctionRevocationTransactionTest extends CanvasFunctionRuntimeTestS
   }
 
   // Capture the async callback and run it with the listener's own transaction.
-  private void deliverAccountEvent(UUID account, Map<PluginPromptTaskOrigin, UUID> prompts) {
+  private void deliverAccountEvent(UUID account, Set<PluginPromptTaskOrigin> activeOrigins) {
     var event = new PlatformAccessRevokedEvent.UserDisabled(account);
     var dependencies = RevokedDependencies.account(account, List.of());
     var executions = mock(HarnessRevocationQuery.class);
+    Set<UUID> activeRoots =
+        activeOrigins.stream().map(PluginPromptTaskService::taskId).collect(Collectors.toSet());
+    Set<UUID> spaces = new HashSet<>();
+    for (PluginPromptTaskOrigin origin : activeOrigins) {
+      spaces.addAll(
+          jdbc.queryForList(
+              "select space_id from canvas_function_run where node_id = ?",
+              UUID.class,
+              origin.nodeId()));
+    }
     when(executions.dependenciesFor(event)).thenReturn(dependencies);
     when(executions.select(dependencies))
-        .thenReturn(new Selection(Set.of(), Set.of(), prompts, Set.of()));
+        .thenReturn(new Selection(Set.of(), spaces, activeRoots, Set.of()));
     var dispatcher = mock(PostCommitDispatcher.class);
     doAnswer(
             invocation -> {
@@ -313,7 +326,11 @@ class CanvasFunctionRevocationTransactionTest extends CanvasFunctionRuntimeTestS
             new CanvasFunctionRunTransactions.RunTarget(
                 canvasId, submittedNodeId, submitting.requestId())),
         Set.copyOf(
-            runtimeTransactions.findRevokedPromptRuns(List.of(pendingOrigin, submittedOrigin))));
+            runtimeTransactions.findRevokedPromptRuns(
+                List.of(canvasId, unaffectedCanvasId),
+                Set.of(
+                    PluginPromptTaskService.taskId(pendingOrigin),
+                    PluginPromptTaskService.taskId(submittedOrigin)))));
 
     eligible.set(false);
     transactions.executeWithoutResult(

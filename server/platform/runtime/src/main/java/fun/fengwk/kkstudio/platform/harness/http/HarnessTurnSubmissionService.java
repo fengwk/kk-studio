@@ -169,7 +169,7 @@ public class HarnessTurnSubmissionService {
                       expectedHead,
                       current.agent().ref(),
                       current.placement(),
-                      current.authorizationSource(),
+                      current.spaceId(),
                       preparation));
             }));
   }
@@ -255,7 +255,7 @@ public class HarnessTurnSubmissionService {
         purpose,
         actorId,
         new TurnPreparation.Target(sessionId, threadId),
-        qualified.grant().authorizationSource(),
+        qualified.grant().spaceId(),
         qualified.grant().placement(),
         qualified.agent());
   }
@@ -277,7 +277,7 @@ public class HarnessTurnSubmissionService {
             input.message(),
             agent.ref(),
             selection.placement(),
-            selection.authorizationSource(),
+            selection.spaceId(),
             preparationJson),
         imageLimits.resolve(agent),
         null);

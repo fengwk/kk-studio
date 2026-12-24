@@ -19,7 +19,6 @@ import fun.fengwk.kkstudio.harness.api.session.SystemReminder;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
-import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.HarnessThreadChangeSource;
 import fun.fengwk.kkstudio.platform.agenttask.AgentTaskRequest;
@@ -156,7 +155,6 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
             settings,
             List.of(command),
             preflight(
-                origin,
                 taskId,
                 actorUserId,
                 agentId,
@@ -280,7 +278,6 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
 
   /** 接受事务内的 durable 形态：按捕获的内容位置把媒体物化为 RESOURCE，不解析任何插件文本。 */
   private AcceptancePreflight preflight(
-      PluginPromptTaskOrigin origin,
       UUID taskId,
       UUID actorUserId,
       UUID agentId,
@@ -309,14 +306,10 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
           new TurnIdentity(
               derivedId(taskId, "turn"),
               actorUserId,
+              spaceId,
               runtime.ref(),
               null,
-              HarnessJson.STRICT
-                  .createObjectNode()
-                  .put("canvasNodeId", origin.nodeId().toString())
-                  .put("canvasRequestId", origin.requestId().toString())
-                  .put("spaceId", spaceId.toString())
-                  .toString(),
+              List.of(),
               anchor.headEntryId(),
               anchor.authorizationEpoch());
       AgentMessage message = durableMessage(session.id(), systemText, contents);

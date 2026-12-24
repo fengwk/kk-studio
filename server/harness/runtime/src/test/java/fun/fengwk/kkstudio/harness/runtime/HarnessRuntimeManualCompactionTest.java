@@ -325,7 +325,7 @@ class HarnessRuntimeManualCompactionTest {
         message,
         inputs.agent(agentId, null),
         inputs.placement(thread.sessionId()),
-        "test-manual-compaction");
+        new UUID(0L, 999L));
   }
 
   /** 在模型边界注入成功摘要，仍由真实 Join 交付与 ThreadProcessor 结算父回合。 */
@@ -475,9 +475,10 @@ class HarnessRuntimeManualCompactionTest {
         new TurnIdentity(
             result.turnId(),
             command.actorId(),
+            new UUID(0L, 999L),
             command.agent(),
             command.placement(),
-            command.authorizationSource(),
+            List.of(),
             before.headEntryId(),
             0),
         start.identity());
@@ -561,7 +562,7 @@ class HarnessRuntimeManualCompactionTest {
             userMessage("rejected branch input"),
             inputs.agent(TEST_AGENT_ID, null),
             inputs.placement(sourceThread.sessionId()),
-            "test-manual-compaction");
+            new UUID(0L, 999L));
     fixture.resolver.results.add(rejection());
     fixture.runtime.createExecutionBranch(
         source.threadId(),
@@ -595,7 +596,7 @@ class HarnessRuntimeManualCompactionTest {
             valid.expectedHeadEntryId(),
             wrongAgent,
             valid.placement(),
-            valid.authorizationSource(),
+            valid.spaceId(),
             null);
     ThreadState before = thread(fixture.store, threadId);
 
@@ -1174,8 +1175,8 @@ class HarnessRuntimeManualCompactionTest {
         actorId,
         expectedHeadEntryId,
         agent,
-        new TurnIdentity.Placement(UUID.randomUUID(), "/"),
-        "test-trusted-runtime-command",
+        new TurnIdentity.Placement(UUID.randomUUID(), new UUID(0L, 998L), "/"),
+        new UUID(0L, 999L),
         null);
   }
 
@@ -1216,7 +1217,7 @@ class HarnessRuntimeManualCompactionTest {
         settled.head().id(),
         identity.agent(),
         identity.placement(),
-        identity.authorizationSource(),
+        identity.spaceId(),
         null);
   }
 
@@ -1600,7 +1601,7 @@ class HarnessRuntimeManualCompactionTest {
     }
 
     public TurnIdentity.Placement placement(UUID sessionId) {
-      return new TurnIdentity.Placement(UUID.randomUUID(), "/");
+      return new TurnIdentity.Placement(UUID.randomUUID(), new UUID(0L, 998L), "/");
     }
   }
 

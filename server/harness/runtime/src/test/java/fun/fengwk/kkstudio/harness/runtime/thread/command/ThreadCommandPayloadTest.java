@@ -67,11 +67,14 @@ class ThreadCommandPayloadTest {
         new TurnIdentity(
             turnId,
             actorId,
+            new UUID(0L, 999L),
             new TurnIdentity.AgentRef(
                 UUID.fromString("00000000-0000-0000-0000-000000000003"), actorId, "builtin"),
             new TurnIdentity.Placement(
-                UUID.fromString("00000000-0000-0000-0000-000000000004"), "/work"),
-            "test",
+                UUID.fromString("00000000-0000-0000-0000-000000000004"),
+                new UUID(0L, 998L),
+                "/work"),
+            List.of(),
             UUID.fromString("00000000-0000-0000-0000-000000000005"),
             0L);
     assertEquals(

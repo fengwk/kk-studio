@@ -111,7 +111,41 @@ class ThreadCommandPayloadJsonCodecTest {
               node -> ((ObjectNode) node.get("agent")).put("settings", "legacy"),
               node -> node.put("actorId", 123),
               node -> node.put("turnId", "not-a-uuid"),
-              node -> ((ObjectNode) node.get("agent")).put("driverId", 1))) {
+              node -> node.put("spaceId", "not-a-uuid"),
+              node -> node.put("delegationPath", "not-an-array"),
+              node -> ((ObjectNode) node.get("agent")).put("driverId", 1),
+              node -> ((ObjectNode) node.get("placement")).put("environmentOwnerId", 1))) {
+        ObjectNode corrupted = encoded.deepCopy();
+        corruption.accept((ObjectNode) corrupted.get("identity"));
+        var error =
+            assertThrows(
+                IllegalArgumentException.class,
+                () -> codec.decode(payload.type(), corrupted.toString()),
+                corrupted::toString);
+        assertEquals("malformed " + payload.type() + ".identity JSON", error.getMessage());
+      }
+    }
+  }
+
+  @Test
+  void rejectsLegacyAndIncompleteIdentityFields() {
+    List<ThreadCommandPayload> payloads =
+        List.of(
+            new UserMessageCommandPayload(user("user"), identity(), null, null, null),
+            new CustomMessageCommandPayload(user("custom"), identity()));
+    for (ThreadCommandPayload payload : payloads) {
+      ObjectNode encoded = codec.encodeNode(payload);
+      for (Consumer<ObjectNode> corruption :
+          List.<Consumer<ObjectNode>>of(
+              node -> {
+                node.remove("spaceId");
+                node.put("authorizationSource", "{}");
+              },
+              node -> node.remove("spaceId"),
+              node -> node.remove("delegationPath"),
+              node -> node.remove("placement"),
+              node -> ((ObjectNode) node.get("placement")).remove("environmentOwnerId"),
+              node -> node.remove("acceptedHeadEntryId"))) {
         ObjectNode corrupted = encoded.deepCopy();
         corruption.accept((ObjectNode) corrupted.get("identity"));
         var error =
@@ -136,9 +170,13 @@ class ThreadCommandPayloadJsonCodecTest {
     return new TurnIdentity(
         UUID.fromString("00000000-0000-0000-0000-000000000003"),
         UUID.fromString("00000000-0000-0000-0000-000000000004"),
+        UUID.fromString("00000000-0000-0000-0000-000000000006"),
         agent,
-        null,
-        "test",
+        new TurnIdentity.Placement(
+            UUID.fromString("00000000-0000-0000-0000-000000000007"),
+            UUID.fromString("00000000-0000-0000-0000-000000000008"),
+            "/work"),
+        List.of(),
         UUID.fromString("00000000-0000-0000-0000-000000000005"),
         0);
   }

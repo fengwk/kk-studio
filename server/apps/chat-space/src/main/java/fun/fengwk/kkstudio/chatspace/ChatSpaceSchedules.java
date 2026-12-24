@@ -443,7 +443,7 @@ public class ChatSpaceSchedules {
                         Purpose.MESSAGE,
                         actor,
                         initial.target(),
-                        currentGrant.authorizationSource(),
+                        currentGrant.spaceId(),
                         currentGrant.placement(),
                         currentAgent);
             String preparation = turnPreparation.getObject().freeze(prepared, currentSelection);
@@ -526,12 +526,7 @@ public class ChatSpaceSchedules {
               turnPreparation
                   .getObject()
                   .select(
-                      Purpose.MESSAGE,
-                      actor,
-                      target,
-                      grant.authorizationSource(),
-                      grant.placement(),
-                      agent);
+                      Purpose.MESSAGE, actor, target, grant.spaceId(), grant.placement(), agent);
           return new Preparation(sessionId, head, grant, agent, key, target, selection);
         });
   }
@@ -840,7 +835,7 @@ public class ChatSpaceSchedules {
             AgentMessage.user(schedule.message()),
             agent.ref(),
             grant.placement(),
-            grant.authorizationSource(),
+            grant.spaceId(),
             preparation);
     var target = schedule.target();
     Integer limit = imageLimits.getObject().resolve(agent);

@@ -99,10 +99,11 @@ public class ShellJobProcessorTest {
               new TurnIdentity(
                   UUID.randomUUID(),
                   UUID.randomUUID(),
+                  new UUID(0L, 999L),
                   new TurnIdentity.AgentRef(
                       template.settings().agentId(), UUID.randomUUID(), "builtin"),
-                  new TurnIdentity.Placement(ENV.value(), "/tmp"),
-                  "{}",
+                  new TurnIdentity.Placement(ENV.value(), new UUID(0L, 998L), "/tmp"),
+                  List.of(),
                   b.rootEntryId(),
                   1);
           tx.entries()

@@ -26,7 +26,7 @@ public sealed interface TurnCommand {
       AgentMessage message,
       TurnIdentity.AgentRef agent,
       TurnIdentity.Placement placement,
-      String authorizationSource,
+      UUID spaceId,
       String preparationJson)
       implements TurnCommand {
 
@@ -38,7 +38,7 @@ public sealed interface TurnCommand {
       Objects.requireNonNull(agentId, "agentId");
       Objects.requireNonNull(message, "message");
       Objects.requireNonNull(agent, "agent");
-      Objects.requireNonNull(authorizationSource, "authorizationSource");
+      Objects.requireNonNull(spaceId, "spaceId");
       if (!agentId.equals(agent.agentId())) {
         throw new IllegalArgumentException("agent reference does not match the selected agentId");
       }
@@ -54,7 +54,7 @@ public sealed interface TurnCommand {
         AgentMessage message,
         TurnIdentity.AgentRef agent,
         TurnIdentity.Placement placement,
-        String authorizationSource) {
+        UUID spaceId) {
       this(
           threadId,
           actorId,
@@ -65,7 +65,7 @@ public sealed interface TurnCommand {
           message,
           agent,
           placement,
-          authorizationSource,
+          spaceId,
           null);
     }
   }

@@ -94,9 +94,10 @@ class SubagentTaskRunnerTest {
   private final AgentRuntimeReader agents = mock(AgentRuntimeReader.class);
   private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
   private final UUID parentActorId = UUID.randomUUID();
+  private final UUID parentSpaceId = UUID.randomUUID();
+  private final UUID parentAgentId = UUID.randomUUID();
   private final TurnIdentity.Placement parentPlacement =
-      new TurnIdentity.Placement(UUID.randomUUID(), "/parent/workspace");
-  private static final String AUTHORIZATION_SOURCE = "delegation-policy";
+      new TurnIdentity.Placement(UUID.randomUUID(), new UUID(0L, 998L), "/parent/workspace");
 
   @BeforeEach
   void stubLatestChildJob() {
@@ -144,6 +145,11 @@ class SubagentTaskRunnerTest {
   }
 
   private void stubParent(List<String> allowedSubagents, UUID environment) {
+    stubParent(allowedSubagents, environment, List.of());
+  }
+
+  private void stubParent(
+      List<String> allowedSubagents, UUID environment, List<UUID> delegationPath) {
     ThreadSnapshot parent = mock(ThreadSnapshot.class);
     ToolInvocation tool = mock(ToolInvocation.class);
     Entry turnStartEntry = mock(Entry.class);
@@ -172,7 +178,6 @@ class SubagentTaskRunnerTest {
     EntryCurrentState parentState = mock(EntryCurrentState.class);
     when(parent.entryState()).thenReturn(parentState);
     when(turnStartEntry.payload()).thenReturn(turnStart);
-    var parentAgentId = UUID.randomUUID();
     AgentRuntime parentRuntime = parentRuntime(parentAgentId, allowedSubagents, environment);
     when(admission.currentAgent(parentAgentId, OWNER_ID)).thenReturn(parentRuntime);
     when(turnStart.identity())
@@ -180,9 +185,10 @@ class SubagentTaskRunnerTest {
             new TurnIdentity(
                 UUID.randomUUID(),
                 parentActorId,
+                parentSpaceId,
                 new TurnIdentity.AgentRef(parentAgentId, OWNER_ID, "builtin"),
                 parentPlacement,
-                "test",
+                delegationPath,
                 UUID.randomUUID(),
                 0));
     when(parentState.openTurnStart()).thenReturn(Optional.of(turnStartEntry));
@@ -191,9 +197,7 @@ class SubagentTaskRunnerTest {
     when(admission.prepare(any(), any(), any(), any(), any()))
         .thenReturn(
             new SubagentTurnAdmission.Prepared(
-                new SubagentTurnAdmission.Selection(
-                    null, childSnapshot, AUTHORIZATION_SOURCE, null),
-                null));
+                new SubagentTurnAdmission.Selection(null, childSnapshot, null), null));
   }
 
   @Test
@@ -244,8 +248,6 @@ class SubagentTaskRunnerTest {
     var authorization = mock(HarnessTurnAuthorization.class);
     var turnPreparation = mock(TurnPreparation.class);
     when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
-    when(authorization.lockDelegation(eq(parentThreadId), any(), eq(TARGET_AGENT_ID)))
-        .thenReturn(AUTHORIZATION_SOURCE);
     AgentRuntime child = childRuntime();
     when(agents.resolve(TARGET_AGENT_ID, null)).thenReturn(child);
     var candidate = mock(TurnPreparation.Selection.class);
@@ -255,16 +257,17 @@ class SubagentTaskRunnerTest {
         new TurnIdentity(
             UUID.randomUUID(),
             parentActorId,
-            new TurnIdentity.AgentRef(parentActorId, OWNER_ID, "builtin"),
+            parentSpaceId,
+            new TurnIdentity.AgentRef(parentAgentId, OWNER_ID, "builtin"),
             parentPlacement,
-            AUTHORIZATION_SOURCE,
+            List.of(),
             parentHeadEntryId,
             0);
     when(turnPreparation.select(
             TurnPreparation.Purpose.MESSAGE,
             parent.actorId(),
             target,
-            AUTHORIZATION_SOURCE,
+            parent.spaceId(),
             parent.placement(),
             child))
         .thenReturn(candidate);
@@ -326,8 +329,7 @@ class SubagentTaskRunnerTest {
     when(admission.prepare(any(), any(), any(), any(), any()))
         .thenReturn(
             new SubagentTurnAdmission.Prepared(
-                new SubagentTurnAdmission.Selection(null, snapshot, AUTHORIZATION_SOURCE, null),
-                null));
+                new SubagentTurnAdmission.Selection(null, snapshot, null), null));
   }
 
   @Test
@@ -434,7 +436,8 @@ class SubagentTaskRunnerTest {
     TurnIdentity childIdentity = payload.identity();
     assertEquals(parentActorId, childIdentity.actorId());
     assertEquals(parentPlacement, childIdentity.placement());
-    assertEquals(AUTHORIZATION_SOURCE, childIdentity.authorizationSource());
+    assertEquals(parentSpaceId, childIdentity.spaceId());
+    assertEquals(List.of(parentAgentId), childIdentity.delegationPath());
     assertEquals(
         SubagentTaskRunner.derive(invocationId, "kk-studio/harness/subagent/turn/"),
         childIdentity.turnId());
@@ -442,6 +445,33 @@ class SubagentTaskRunnerTest {
     assertEquals(3, accepted1.budget().maxDepth());
     assertEquals(4, accepted1.budget().maxConcurrentChildren());
     assertEquals(Integer.MAX_VALUE, accepted1.budget().maxConcurrentThreads());
+  }
+
+  @Test
+  void nestedDelegationIdentityAppendsParentToFrozenPath() {
+    UUID rootAgentId = UUID.randomUUID();
+    stubParent(List.of(AGENT), null, List.of(rootAgentId));
+    UUID sessionId = UUID.randomUUID();
+    UUID childThreadId =
+        SubagentTaskRunner.derive(invocationId, "kk-studio/harness/subagent/thread/");
+    AcceptedCommands accepted = accepted(sessionId, childThreadId, false);
+    when(runtime.spawn(any(), any())).thenReturn(accepted);
+
+    acceptAsync(runner(config()), request(null, null));
+
+    ArgumentCaptor<SpawnRequest> spawn = ArgumentCaptor.forClass(SpawnRequest.class);
+    ArgumentCaptor<AcceptancePreflight> preflight =
+        ArgumentCaptor.forClass(AcceptancePreflight.class);
+    verify(runtime).spawn(spawn.capture(), preflight.capture());
+    when(admission.newThreadHead(childThreadId)).thenReturn(UUID.randomUUID());
+    List<NewThreadCommand> prepared =
+        preflight.getValue().prepare(mock(Session.class), spawn.getValue().commands(), List.of());
+    UserMessageCommandPayload payload =
+        assertInstanceOf(UserMessageCommandPayload.class, prepared.getFirst().payload());
+    assertEquals(List.of(rootAgentId, parentAgentId), payload.identity().delegationPath());
+    assertEquals(parentSpaceId, payload.identity().spaceId());
+    assertEquals(parentActorId, payload.identity().actorId());
+    assertEquals(parentPlacement, payload.identity().placement());
   }
 
   @Test

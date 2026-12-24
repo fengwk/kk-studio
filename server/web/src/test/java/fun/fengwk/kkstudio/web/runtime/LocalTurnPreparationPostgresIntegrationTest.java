@@ -63,11 +63,11 @@ class LocalTurnPreparationPostgresIntegrationTest extends LocalTurnPostgresTestS
         json.readValue(createdResponse.body(), ChatSpaceSessionCreatedDTO.class);
     UUID threadId = created.threadId();
     assertEquals(
-        "SHARED",
+        actor,
         jdbc.queryForObject(
-            "select (payload #>> '{identity,authorizationSource}')::jsonb #>> '{agent,source}'"
+            "select (payload #>> '{identity,agent,ownerId}')::uuid"
                 + " from harness_thread_command where thread_id = ? and kind = 'USER_MESSAGE'",
-            String.class,
+            UUID.class,
             threadId));
     assertEquals(
         1,

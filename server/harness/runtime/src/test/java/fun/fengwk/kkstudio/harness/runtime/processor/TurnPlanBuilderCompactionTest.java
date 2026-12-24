@@ -237,18 +237,20 @@ class TurnPlanBuilderCompactionTest {
         new TurnIdentity(
             TestIds.id(900),
             TestIds.id(901),
+            new UUID(0L, 999L),
             new TurnIdentity.AgentRef(settings.agentId(), TestIds.id(901), "fake"),
             null,
-            "test",
+            List.of(),
             baseline.rootEntryId(),
             1);
     var other =
         new TurnIdentity(
             TestIds.id(903),
             identity.actorId(),
+            new UUID(0L, 999L),
             identity.agent(),
             null,
-            "test",
+            List.of(),
             baseline.rootEntryId(),
             1);
     var payloads =

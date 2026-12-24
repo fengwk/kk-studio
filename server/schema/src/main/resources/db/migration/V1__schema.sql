@@ -485,16 +485,9 @@ create index idx_harness_entry_session_sequence
 create index idx_harness_entry_turn_actor
     on harness_entry ((payload #>> '{identity,actorId}'), (payload #>> '{ownerThreadId}'), sequence desc)
     where kind = 'TURN_START';
--- Narrow dependency keys from frozen turn identities; avoid indexing model configuration or input.
-create index idx_harness_entry_revocation_keys on harness_entry using gin
-    ((array['actor:' || (payload #>> '{identity,actorId}'),
-            'owner:' || (payload #>> '{identity,agent,ownerId}'),
-            'agent:' || (payload #>> '{identity,agent,agentId}'),
-            'env:' || (payload #>> '{identity,placement,environmentId}')]))
-    where kind = 'TURN_START' and payload -> 'identity' is not null;
-create index idx_harness_entry_revocation_edges on harness_entry using gin
-    ((case when (payload #>> '{identity,authorizationSource}') is json object
-           then (payload #>> '{identity,authorizationSource}')::jsonb -> 'delegations' end) jsonb_path_ops)
+-- Narrow identity matches from frozen turn identities; avoid indexing model configuration or input.
+create index idx_harness_entry_revocation_identity on harness_entry using gin
+    ((payload -> 'identity') jsonb_path_ops)
     where kind = 'TURN_START' and payload -> 'identity' is not null;
 create index idx_harness_entry_turn_end_start
     on harness_entry ((payload #>> '{turnStartEntryId}'), session_id)
@@ -505,7 +498,7 @@ comment on column harness_entry.id is 'Entry 的全局唯一 UUID';
 comment on column harness_entry.session_id is '所属 Session';
 comment on column harness_entry.parent_entry_id is '父 Entry；ROOT 为 null，其余必须非 null 且不能指向自身';
 comment on column harness_entry.kind is 'Entry 类型（ROOT/SYSTEM/TURN_START/MESSAGE/MODEL_ATTEMPT_FAILURE/NATIVE_COMPACTION/CUSTOM_MESSAGE/ASSISTANT_ERROR/ASSISTANT_ABORTED/COMPACTION/TURN_END/NOTIFICATION/SETTINGS/FORK）';
-comment on column harness_entry.payload is 'NOTIFICATION 只存结构化结果，JOB_RESULT 含 job 对象，TASK_BUDGET 含 used 和 budget；按 kind 编码的不可变 JSON object；TURN_START 只保存回合身份引用、执行设置与压缩事实，不保存提示词、模型配置或工具定义；MESSAGE 保存文本、思考、工具调用或工具结果';
+comment on column harness_entry.payload is 'NOTIFICATION 只存结构化结果，JOB_RESULT 含 job 对象，TASK_BUDGET 含 used 和 budget；按 kind 编码的不可变 JSON object；TURN_START 只保存回合身份、执行设置与压缩事实，不保存提示词、模型配置或工具定义；MESSAGE 保存文本、思考、工具调用或工具结果';
 comment on column harness_entry.path_turn_count is '物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 INPUT 与 CONTINUATION 回合起始数，供有界成本读取';
 comment on column harness_entry.path_tool_call_count is '物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 ASSISTANT 消息工具调用数，供有界成本读取';
 comment on column harness_entry.sequence is '数据库分配的追加序号：同一 Session 内严格递增且父先于子，只用于创建序读取与 keyset 分页';
@@ -514,6 +507,7 @@ comment on index uk_harness_entry_single_root is '每个 Session 至多一个 RO
 comment on index idx_harness_entry_parent is 'parent 回溯与同 Session 树遍历索引';
 comment on index idx_harness_entry_session_sequence is 'Session 内按创建顺序读取与 keyset 分页索引';
 comment on index idx_harness_entry_turn_actor is '定位 Actor 的 TURN_START 活动，并按 Thread 归属倒序查找回合';
+comment on index idx_harness_entry_revocation_identity is '按回合身份 JSON 短名单匹配撤销依赖的 TURN_START 部分 GIN 索引';
 comment on index idx_harness_entry_turn_end_start is '按 TURN_START 关联 TURN_END 结局';
 
 create table harness_thread (
@@ -699,16 +693,9 @@ create index idx_harness_thread_command_applied
 create index idx_harness_thread_command_stop_request
     on harness_thread_command (thread_id, stop_request_id, sequence)
     where stop_request_id is not null;
--- The same shortlist while an identity is accepted but not yet consumed by its Thread.
-create index idx_harness_command_revocation_keys on harness_thread_command using gin
-    ((array['actor:' || (payload #>> '{identity,actorId}'),
-            'owner:' || (payload #>> '{identity,agent,ownerId}'),
-            'agent:' || (payload #>> '{identity,agent,agentId}'),
-            'env:' || (payload #>> '{identity,placement,environmentId}')]))
-    where applied_entry_id is null and cancelled_at is null and payload -> 'identity' is not null;
-create index idx_harness_command_revocation_edges on harness_thread_command using gin
-    ((case when (payload #>> '{identity,authorizationSource}') is json object
-           then (payload #>> '{identity,authorizationSource}')::jsonb -> 'delegations' end) jsonb_path_ops)
+-- The same identity shortlist while an identity is accepted but not yet consumed by its Thread.
+create index idx_harness_command_revocation_identity on harness_thread_command using gin
+    ((payload -> 'identity') jsonb_path_ops)
     where applied_entry_id is null and cancelled_at is null and payload -> 'identity' is not null;
 create index idx_harness_thread_command_actor
     on harness_thread_command ((payload #>> '{identity,actorId}'))
@@ -730,6 +717,7 @@ comment on column harness_thread_command.updated_at is '记录最后更新时间
 comment on index idx_harness_thread_command_queued is '按 sequence 升序读取 QUEUED Command（for update 锁序）';
 comment on index idx_harness_thread_command_applied is '删除历史 Entry 时检查已应用 Command 的外键引用';
 comment on index idx_harness_thread_command_stop_request is 'Stop 幂等键：(thread_id, stop_request_id) 按 sequence 升序汇总被该 stopRequestId 取消的 Command';
+comment on index idx_harness_command_revocation_identity is '按回合身份 JSON 短名单匹配撤销依赖的排队 Command 部分 GIN 索引';
 comment on index idx_harness_thread_command_actor is '按排队身份定位 Actor 仍在排队的 Command 活动（已应用由 TURN_START 覆盖）';
 
 create table harness_tool_invocation (

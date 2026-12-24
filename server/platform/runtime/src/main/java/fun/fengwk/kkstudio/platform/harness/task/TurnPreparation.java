@@ -22,7 +22,6 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
-import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
@@ -90,10 +89,9 @@ public class TurnPreparation {
       Purpose purpose,
       UUID actorId,
       Target target,
-      String authorizationSource,
+      UUID spaceId,
       @Nullable Placement placement,
       AgentRuntime agent,
-      @Nullable UUID spaceId,
       @Nullable String spaceTitle,
       @Nullable EnvironmentFacts environment) {}
 
@@ -117,22 +115,21 @@ public class TurnPreparation {
       Purpose purpose,
       UUID actorId,
       Target target,
-      String authorizationSource,
+      UUID spaceId,
       @Nullable Placement placement,
       AgentRuntime agent) {
     requireTransaction(true);
+    Objects.requireNonNull(spaceId, "spaceId");
     if (placement == null) {
       if (LOCAL_DRIVER.equals(agent.driverId())) {
         throw DomainException.conflict(
             "TURN_PLACEMENT_CHANGED", "A Local turn requires a Session Environment");
       }
       requireBoundEnvironment(agent, null);
-      return new Selection(
-          purpose, actorId, target, authorizationSource, null, agent, null, null, null);
+      return new Selection(purpose, actorId, target, spaceId, null, agent, null, null);
     }
     requireBoundEnvironment(agent, placement);
-    UUID space = HarnessTurnAuthorization.authorizedSpace(authorizationSource);
-    String title = spaces.title(space).orElseThrow(() -> DomainException.notFound("chat-space"));
+    String title = spaces.title(spaceId).orElseThrow(() -> DomainException.notFound("chat-space"));
     var environment = environments.getById(placement.environmentId());
     if (environment == null || environment.getDeletedAt() != null) {
       throw DomainException.conflict("TURN_PLACEMENT_CHANGED", "Session Environment changed");
@@ -164,8 +161,7 @@ public class TurnPreparation {
                             CollaborationContext.mcpServer(
                                 entry.getKey(), entry.getValue().getDescription()))
                     .toList());
-    return new Selection(
-        purpose, actorId, target, authorizationSource, placement, agent, space, title, facts);
+    return new Selection(purpose, actorId, target, spaceId, placement, agent, title, facts);
   }
 
   /** Rejects a Local Agent bound to another Environment before a target is persisted. */
@@ -279,7 +275,7 @@ public class TurnPreparation {
   public String freeze(Prepared prepared, Selection current) {
     requireTransaction(true);
     var initial = prepared.selection();
-    if (!initial.authorizationSource().equals(current.authorizationSource())
+    if (!initial.spaceId().equals(current.spaceId())
         || !Objects.equals(initial.placement(), current.placement())
         || !initial.target().equals(current.target())
         || !initial.actorId().equals(current.actorId())) {

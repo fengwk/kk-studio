@@ -173,10 +173,11 @@ public final class VisibleHistory {
   private static boolean sameExecution(TurnIdentity current, TurnIdentity source) {
     return current != null
         && source != null
+        && current.spaceId().equals(source.spaceId())
         && current.actorId().equals(source.actorId())
         && current.agent().equals(source.agent())
         && Objects.equals(current.placement(), source.placement())
-        && current.authorizationSource().equals(source.authorizationSource());
+        && current.delegationPath().equals(source.delegationPath());
   }
 
   /** Public wire projection preserves entry coordinates, even for private control nodes. */

@@ -269,9 +269,10 @@ class HistoryEntryPayloadTest {
         new TurnIdentity(
             UUID.randomUUID(),
             UUID.randomUUID(),
+            new UUID(0L, 999L),
             new TurnIdentity.AgentRef(UUID.randomUUID(), UUID.randomUUID(), "builtin"),
             null,
-            "grant",
+            List.of(),
             UUID.randomUUID(),
             0);
     assertThrows(

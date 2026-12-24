@@ -162,8 +162,7 @@ class HarnessTurnControllerTest {
   void startsOnlyAfterLockingAssetsAndResolvingTheAuthorizedSnapshot() throws Exception {
     UUID agentId = activeTurn.agent().agentId();
     var grant =
-        new HarnessTurnAuthorization.Grant(
-            ACTOR_ID, activeTurn.placement(), activeTurn.authorizationSource());
+        new HarnessTurnAuthorization.Grant(ACTOR_ID, activeTurn.placement(), activeTurn.spaceId());
     var expected =
         new TurnCommand.Start(
             THREAD,
@@ -175,7 +174,7 @@ class HarnessTurnControllerTest {
             new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("hello"))),
             activeTurn.agent(),
             grant.placement(),
-            grant.authorizationSource(),
+            grant.spaceId(),
             "{}");
     when(authorization.lockStart(ACTOR_ID, THREAD, agentId)).thenReturn(grant);
     var selection =
@@ -183,10 +182,9 @@ class HarnessTurnControllerTest {
             TurnPreparation.Purpose.MESSAGE,
             ACTOR_ID,
             new TurnPreparation.Target(id(25), THREAD),
-            grant.authorizationSource(),
+            grant.spaceId(),
             grant.placement(),
             agentRuntime,
-            null,
             null,
             null);
     var prepared = new TurnPreparation.Prepared(selection, null, null, null, null, null);
@@ -242,9 +240,10 @@ class HarnessTurnControllerTest {
     return new TurnIdentity(
         TURN,
         ACTOR_ID,
+        new UUID(0L, 999L),
         new TurnIdentity.AgentRef(id(22), ACTOR_ID, "builtin"),
-        new TurnIdentity.Placement(id(23), "/workspace"),
-        "authorization",
+        new TurnIdentity.Placement(id(23), new UUID(0L, 998L), "/workspace"),
+        List.of(),
         id(24),
         0);
   }

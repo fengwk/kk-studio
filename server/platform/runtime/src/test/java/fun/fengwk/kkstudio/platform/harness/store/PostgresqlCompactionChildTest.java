@@ -374,7 +374,7 @@ class PostgresqlCompactionChildTest {
         thread.headEntryId(),
         identity.agent(),
         identity.placement(),
-        identity.authorizationSource(),
+        identity.spaceId(),
         null);
   }
 
@@ -2182,8 +2182,8 @@ class PostgresqlCompactionChildTest {
         null,
         AgentMessage.user("invalid compaction fork"),
         agent,
-        new TurnIdentity.Placement(UUID.randomUUID(), "/test"),
-        "test-grant");
+        new TurnIdentity.Placement(UUID.randomUUID(), new UUID(0L, 998L), "/test"),
+        new UUID(0L, 999L));
   }
 
   private static TurnStartPayload resolvedInputTurnStart(

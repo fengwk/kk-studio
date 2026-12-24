@@ -149,9 +149,10 @@ public final class LocalTurnStoreTestSupport {
               new TurnIdentity(
                   executionId,
                   actor,
+                  new UUID(0L, 999L),
                   new TurnIdentity.AgentRef(agent, actor, "local"),
-                  new TurnIdentity.Placement(env.value(), "/fixture"),
-                  "{\"spaceId\":\"" + UUID.randomUUID() + "\"}",
+                  new TurnIdentity.Placement(env.value(), new UUID(0L, 998L), "/fixture"),
+                  List.of(),
                   root,
                   0);
           tx.sessions().insert(session(sessionId));

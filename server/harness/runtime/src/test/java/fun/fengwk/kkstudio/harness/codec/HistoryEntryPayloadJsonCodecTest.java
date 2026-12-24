@@ -588,9 +588,10 @@ class HistoryEntryPayloadJsonCodecTest {
         new TurnIdentity(
             id(3L),
             id(4L),
+            new UUID(0L, 999L),
             new TurnIdentity.AgentRef(CODING_AGENT_ID, id(5L), "fake"),
-            new TurnIdentity.Placement(id(6L), "/work"),
-            "trusted",
+            new TurnIdentity.Placement(id(6L), new UUID(0L, 998L), "/work"),
+            List.of(),
             id(7L),
             11L);
     TurnStartPayload payload =
@@ -599,6 +600,14 @@ class HistoryEntryPayloadJsonCodecTest {
 
     String encoded = CODEC.encode(payload);
     assertTrue(encoded.contains("\"identity\":{"));
+    assertTrue(encoded.contains("\"spaceId\":\"00000000-0000-0000-0000-0000000003e7\""));
+    assertTrue(
+        encoded.contains(
+            "\"placement\":{\"environmentId\":\"00000000-0000-0000-0000-000000000006\","
+                + "\"environmentOwnerId\":\"00000000-0000-0000-0000-0000000003e6\","
+                + "\"cwd\":\"/work\"}"));
+    assertTrue(encoded.contains("\"delegationPath\":[]"));
+    assertFalse(encoded.contains("authorizationSource"));
     assertFalse(encoded.contains("systemPrompt"));
     assertFalse(encoded.contains("tools"));
     assertFalse(encoded.contains("model"));
@@ -629,9 +638,10 @@ class HistoryEntryPayloadJsonCodecTest {
         new TurnIdentity(
             id(3L),
             id(4L),
+            new UUID(0L, 999L),
             new TurnIdentity.AgentRef(CODING_AGENT_ID, id(5L), "fake"),
-            new TurnIdentity.Placement(id(6L), "/work"),
-            "trusted",
+            new TurnIdentity.Placement(id(6L), new UUID(0L, 998L), "/work"),
+            List.of(),
             id(7L),
             11L);
     ObjectNode encoded =
@@ -658,15 +668,81 @@ class HistoryEntryPayloadJsonCodecTest {
     }
   }
 
+  /** 旧格式身份没有显式字段，严格解码直接失败。 */
+  @Test
+  void turnStartRejectsLegacyAuthorizationSourceIdentity() {
+    var identity =
+        new TurnIdentity(
+            id(3L),
+            id(4L),
+            new UUID(0L, 999L),
+            new TurnIdentity.AgentRef(CODING_AGENT_ID, id(5L), "fake"),
+            new TurnIdentity.Placement(id(6L), new UUID(0L, 998L), "/work"),
+            List.of(),
+            id(7L),
+            11L);
+    ObjectNode encoded =
+        CODEC.encodeNode(
+            new TurnStartPayload(
+                TurnStartReason.INPUT, settings(), OWNER_THREAD_ID, null, identity));
+    ObjectNode legacy = encoded.deepCopy();
+    ObjectNode identityNode = (ObjectNode) legacy.get("identity");
+    identityNode.remove("spaceId");
+    identityNode.remove("placement");
+    identityNode.remove("delegationPath");
+    identityNode.put("authorizationSource", "{}");
+    IllegalArgumentException error =
+        assertThrows(
+            IllegalArgumentException.class, () -> CODEC.decodeNode(EntryType.TURN_START, legacy));
+    assertEquals("malformed TURN_START.identity JSON", error.getMessage());
+  }
+
+  /** 每个身份组件都必须显式出现，可空组件用 null 表示。 */
+  @Test
+  void turnStartRejectsMissingIdentityFields() {
+    var identity =
+        new TurnIdentity(
+            id(3L),
+            id(4L),
+            new UUID(0L, 999L),
+            new TurnIdentity.AgentRef(CODING_AGENT_ID, id(5L), "fake"),
+            new TurnIdentity.Placement(id(6L), new UUID(0L, 998L), "/work"),
+            List.of(),
+            id(7L),
+            11L);
+    ObjectNode encoded =
+        CODEC.encodeNode(
+            new TurnStartPayload(
+                TurnStartReason.INPUT, settings(), OWNER_THREAD_ID, null, identity));
+    for (Consumer<ObjectNode> corruption :
+        List.<Consumer<ObjectNode>>of(
+            node -> node.remove("spaceId"),
+            node -> node.remove("delegationPath"),
+            node -> node.remove("placement"),
+            node -> ((ObjectNode) node.get("placement")).remove("environmentOwnerId"),
+            node -> ((ObjectNode) node.get("placement")).remove("cwd"),
+            node -> node.remove("acceptedHeadEntryId"))) {
+      ObjectNode missing = encoded.deepCopy();
+      corruption.accept((ObjectNode) missing.get("identity"));
+      IllegalArgumentException error =
+          assertThrows(
+              IllegalArgumentException.class,
+              () -> CODEC.decodeNode(EntryType.TURN_START, missing),
+              missing::toString);
+      assertEquals("malformed TURN_START.identity JSON", error.getMessage());
+    }
+  }
+
   @Test
   void turnStartRejectsSettingsThatDoNotMatchIdentityAgent() {
     TurnIdentity identity =
         new TurnIdentity(
             id(3L),
             id(4L),
+            new UUID(0L, 999L),
             new TurnIdentity.AgentRef(id(99L), id(5L), "fake"),
             null,
-            "trusted",
+            List.of(),
             id(7L),
             11L);
     assertThrows(

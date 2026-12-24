@@ -342,7 +342,7 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
                         + "|continued report"),
                 identity.agent(),
                 identity.placement(),
-                identity.authorizationSource()),
+                identity.spaceId()),
             AcceptancePreflight.IDENTITY);
         awaitTrue(
             () ->

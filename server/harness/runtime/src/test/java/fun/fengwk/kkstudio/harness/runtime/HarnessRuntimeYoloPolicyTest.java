@@ -107,7 +107,7 @@ class HarnessRuntimeYoloPolicyTest {
                 AgentMessage.user("delegate"),
                 frozen.agent(),
                 frozen.placement(),
-                "test"),
+                new UUID(0L, 999L)),
             AcceptancePreflight.IDENTITY);
     Child command = childSession(root.threadId(), TestIds.id(301), TestIds.id(302));
     Ticket ticket = join(TestIds.id(3001), root.threadId(), root.rootEntryId());
