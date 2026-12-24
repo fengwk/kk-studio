@@ -66,6 +66,7 @@ class TurnPlanTest {
             TestIds.id(99),
             TestIds.id(100),
             TurnStartReason.INPUT,
+            null,
             null);
     assertEquals(baseline.threadId(), plan.threadId());
     assertEquals(TestIds.id(100), plan.candidateHeadEntryId());
@@ -101,6 +102,7 @@ class TurnPlanTest {
             TestIds.id(99),
             TestIds.id(100),
             TurnStartReason.CONTINUATION,
+            null,
             null);
     assertTrue(withDeferred.hasDeferredUserMessages());
     // 同一命令已被消费 -> 不需要 wake。
@@ -117,6 +119,7 @@ class TurnPlanTest {
             TestIds.id(99),
             TestIds.id(100),
             TurnStartReason.CONTINUATION,
+            null,
             null);
     assertFalse(consumed.hasDeferredUserMessages());
   }
@@ -229,9 +232,7 @@ class TurnPlanTest {
     var store = new InMemoryHarnessStore();
     var baseline = seedBaseline(store);
     var source = path(store, baseline.threadId());
-    var agent =
-        new TurnIdentity.AgentSnapshot(
-            TestIds.id(101), TestIds.id(102), "1", "fake", source.baseSettings(), "{}");
+    var agent = new TurnIdentity.AgentRef(source.baseSettings().agentId(), TestIds.id(102), "fake");
     var original =
         new TurnIdentity(
             TestIds.id(103),
@@ -300,9 +301,7 @@ class TurnPlanTest {
     var store = new InMemoryHarnessStore();
     var baseline = seedBaseline(store);
     var source = path(store, baseline.threadId());
-    var agent =
-        new TurnIdentity.AgentSnapshot(
-            TestIds.id(201), TestIds.id(202), "1", "fake", source.baseSettings(), "{}");
+    var agent = new TurnIdentity.AgentRef(source.baseSettings().agentId(), TestIds.id(202), "fake");
     var oldIdentity =
         new TurnIdentity(
             TestIds.id(203), TestIds.id(202), agent, null, "test", source.head().id(), 1);
@@ -318,7 +317,7 @@ class TurnPlanTest {
                 store,
                 baseline.threadId(),
                 new UserMessageCommandPayload(
-                    AgentMessage.user("new execution"), newIdentity, null)));
+                    AgentMessage.user("new execution"), newIdentity, null, null, null)));
 
     var plan =
         new TurnPlanBuilder()
@@ -349,15 +348,7 @@ class TurnPlanTest {
             TestIds.id(111),
             AgentMessage.user("delegation result"),
             new JobReceipt(
-                "job",
-                JobKind.SUBAGENT,
-                JobStatus.COMPLETED,
-                "agent",
-                null,
-                null,
-                null,
-                null,
-                null));
+                "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null));
     return command(store, threadId, seedCommand(store, threadId, payload));
   }
 
@@ -399,6 +390,7 @@ class TurnPlanTest {
                 TestIds.id(99),
                 TestIds.id(100),
                 TurnStartReason.INPUT,
+                null,
                 null));
     assertThrows(
         NullPointerException.class,
@@ -414,6 +406,7 @@ class TurnPlanTest {
                 candidatePath,
                 TestIds.id(99),
                 TestIds.id(100),
+                null,
                 null,
                 null));
   }
@@ -437,6 +430,7 @@ class TurnPlanTest {
         turnStartEntryId,
         candidateHeadEntryId,
         TurnStartReason.INPUT,
+        null,
         null);
   }
 }

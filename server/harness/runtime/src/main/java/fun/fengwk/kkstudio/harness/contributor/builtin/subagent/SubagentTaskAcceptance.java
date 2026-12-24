@@ -18,7 +18,6 @@ public record SubagentTaskAcceptance(
     boolean replayed,
     UUID jobId,
     String title,
-    String agent,
     boolean appended) {
 
   public SubagentTaskAcceptance {

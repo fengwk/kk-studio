@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.SessionEntryPage;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.interaction.EnvironmentToolWait;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWaitPage;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingInteractionPage;
@@ -192,6 +193,25 @@ public final class HarnessRuntime implements JobOperations {
   public Optional<TurnIdentity> findActiveThreadTurn(
       HarnessStore.Transaction tx, ThreadState thread) {
     return Optional.ofNullable(ExecutionActivity.read(tx, thread, driverRegistry).identity());
+  }
+
+  /**
+   * Reads the open turn settings or current branch settings without opening a snapshot transaction.
+   */
+  public Optional<BranchSettings> findCurrentSettings(UUID threadId) {
+    Objects.requireNonNull(threadId, "threadId");
+    return store.transaction(
+        tx ->
+            tx.threads()
+                .find(threadId)
+                .map(
+                    thread -> {
+                      EntryPath path = tx.entries().loadPath(thread.headEntryId());
+                      return path.openTurnStart()
+                          .filter(entry -> entry.payload() instanceof TurnStartPayload)
+                          .map(entry -> ((TurnStartPayload) entry.payload()).settings())
+                          .orElseGet(path::baseSettings);
+                    }));
   }
 
   /** Pre-reads frozen authorization for an accepted append even after the target turn has ended. */
@@ -513,7 +533,7 @@ public final class HarnessRuntime implements JobOperations {
 
   /** Checks the submitted head and Agent anchor without probing driver capabilities. */
   public void checkManualCompactionStart(
-      UUID threadId, UUID expectedHead, TurnIdentity.AgentSnapshot agent) {
+      UUID threadId, UUID expectedHead, TurnIdentity.AgentRef agent) {
     manualCompactionControl.checkStart(threadId, expectedHead, agent);
   }
 

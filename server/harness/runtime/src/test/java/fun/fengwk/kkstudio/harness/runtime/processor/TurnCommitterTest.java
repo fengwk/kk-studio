@@ -14,12 +14,9 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
@@ -29,7 +26,6 @@ import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
-import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 
 import java.time.Instant;
 import java.util.List;
@@ -69,8 +65,7 @@ class TurnCommitterTest {
         new TurnIdentity(
             id(90),
             id(91),
-            new TurnIdentity.AgentSnapshot(
-                id(92), id(91), "test", "fake", sourcePath.baseSettings(), "{}"),
+            new TurnIdentity.AgentRef(sourcePath.baseSettings().agentId(), id(91), "fake"),
             new TurnIdentity.Placement(id(93), "/"),
             "test",
             baseline.rootEntryId(),
@@ -127,27 +122,7 @@ class TurnCommitterTest {
   private static TurnResolution.Accepted accepted(WorkTargetType requestedType) {
     return new TurnResolution.Accepted() {
       @Override
-      public Integer contextWindow() {
-        return 1000;
-      }
-
-      @Override
-      public Integer maxOutputTokens() {
-        return 100;
-      }
-
-      @Override
-      public TurnCapabilities capabilities() {
-        return new TurnCapabilities(List.of(), TurnMediaCapabilities.NONE, ImageInputTier.P1080);
-      }
-
-      @Override
       public SystemPayload systemChange() {
-        return null;
-      }
-
-      @Override
-      public ExecutionSelection executedSelection() {
         return null;
       }
 

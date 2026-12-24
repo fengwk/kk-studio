@@ -13,9 +13,14 @@ const thread: HarnessThreadDTO = {
   threadId: 'child', name: 'worker', sessionId: 'session', headEntryId: 'head',
   parentThreadId: 'parent', rootThreadId: 'root', yoloEnabled: false,
   nextCommandSequence: '1', version: '1', status: 'IDLE',
-  executionControl: 'RUNNABLE', createdAt: 0, updatedAt: 0,
+  executionControl: 'RUNNABLE', contextWindow: 128_000, createdAt: 0, updatedAt: 0,
   branchSettings: {
-    agentName: 'researcher', execution: createBuiltinExecution('model', 'deep'),
+    agentId: 'agent-researcher',
+    agentName: 'researcher',
+    driver: 'builtin',
+    execution: createBuiltinExecution('11111111-1111-4111-8111-111111111111', 'deep', 'model'),
+    modelName: 'model',
+    variant: 'deep',
   },
 }
 
@@ -37,10 +42,40 @@ describe('child thread presentation', () => {
         ...thread,
         branchSettings: {
           ...thread.branchSettings,
-          execution: createBuiltinExecution('model', '  '),
+          variant: '  ',
         },
       },
     })).toBe('researcher · model')
+  })
+
+  it('formats deleted Agent and model labels', () => {
+    expect(threadIdentity({
+      thread: {
+        ...thread,
+        branchSettings: {
+          ...thread.branchSettings,
+          agentName: null,
+          driver: null,
+          execution: null,
+          modelName: null,
+          variant: null,
+        },
+      },
+    })).toBe('已删除的 Agent')
+  })
+
+  it('formats a deleted model when the Agent still exists', () => {
+    expect(threadIdentity({
+      thread: {
+        ...thread,
+        branchSettings: {
+          ...thread.branchSettings,
+          execution: createBuiltinExecution('11111111-1111-4111-8111-111111111111', 'deep', null),
+          modelName: null,
+          variant: null,
+        },
+      },
+    })).toBe('researcher · 已删除的模型')
   })
 
   it('only invokes the latest parent callback for the current active thread view', () => {

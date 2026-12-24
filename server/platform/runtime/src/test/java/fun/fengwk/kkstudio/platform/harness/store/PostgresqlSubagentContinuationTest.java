@@ -32,7 +32,6 @@ import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
@@ -61,6 +60,7 @@ import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.ZoneOffset;
@@ -85,10 +85,11 @@ class PostgresqlSubagentContinuationTest {
     store = PostgresqlHarnessStoreFixture.resetAndCreate();
     Clock clock = Clock.fixed(T1, ZoneOffset.UTC);
     TurnResolver resolver =
-        (threadId, rootSessionId, path, preparation) -> {
+        (threadId, rootSessionId, path, preparation, preparationJson) -> {
           TurnStartPayload start = (TurnStartPayload) path.openTurnStart().orElseThrow().payload();
           assertEquals(start.settings(), path.baseSettings());
-          return new TurnResolver.Resolved(succeededRequest(), 100_000, 16_384);
+          return new TurnResolver.Resolved(
+              PostgresqlThreadProcessorTestSupport.consistentRequest(path, succeededRequest()));
         };
     DriverRegistry registry = new DriverRegistry(List.of(builtinDriver(store, resolver)));
     runtime = new HarnessRuntime(store, registry, () -> new CompactionConfig(20_000));
@@ -115,8 +116,11 @@ class PostgresqlSubagentContinuationTest {
       TurnIdentity identity,
       UUID firstJoin) {}
 
-  private static BranchSettings branchSettings() {
-    return new BranchSettings("agent", BuiltinExecution.of(ModelSelection.model("model", "v1")));
+  private static BranchSettings branchSettings(TurnIdentity identity) {
+    return new BranchSettings(
+        identity.agent().agentId(),
+        BuiltinExecution.of(
+            UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v1"));
   }
 
   private Delegation runningChild() {
@@ -133,7 +137,7 @@ class PostgresqlSubagentContinuationTest {
                 UUID.randomUUID(),
                 parentThreadId,
                 List.of(prompt("first task"))),
-            branchSettings(),
+            branchSettings(parent.identity()),
             joinRequest(invocation, parentThreadId),
             subagentInputPreflight(parent.identity()));
     assertNotEquals(parentSessionId, child.session().id());
@@ -272,13 +276,14 @@ class PostgresqlSubagentContinuationTest {
   }
 
   private static AcceptancePreflight subagentInputPreflight(TurnIdentity identity) {
-    return (session, commands, copiedEntries, settings) -> {
+    return (session, commands, copiedEntries) -> {
       List<NewThreadCommand> accepted = new ArrayList<>(commands);
       NewThreadCommand draft = accepted.getLast();
       CustomMessageCommandPayload message = (CustomMessageCommandPayload) draft.payload();
       accepted.set(
           accepted.size() - 1,
-          draft.withPayload(new UserMessageCommandPayload(message.message(), identity, null)));
+          draft.withPayload(
+              new UserMessageCommandPayload(message.message(), identity, null, null, null)));
       return List.copyOf(accepted);
     };
   }

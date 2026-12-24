@@ -37,9 +37,14 @@ function snapshot(
       status: 'RUNNING',
       executionControl: 'RUNNABLE',
       branchSettings: {
+        agentId: '11111111-2222-4333-8444-555555555556',
         agentName: 'agent',
-        execution: { driver: 'builtin', settings: {} },
+        driver: 'builtin',
+        execution: null,
+        modelName: null,
+        variant: null,
       },
+      contextWindow: null,
       createdAt: 0,
       updatedAt: 0,
     },
@@ -95,7 +100,6 @@ beforeEach(() => {
   sockets = new FakeApplicationEventChannelHarness()
   client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   vi.spyOn(agentService, 'listAgents').mockResolvedValue([])
-  vi.spyOn(agentService, 'listModels').mockResolvedValue([])
 })
 
 afterEach(() => {

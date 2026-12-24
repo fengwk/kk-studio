@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.builtin.port.store;
 
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -29,7 +31,9 @@ public record ModelGroupExecution(
       Objects.requireNonNull(member, "members[]");
     }
     fallbackStatusCodes =
-        Set.copyOf(Objects.requireNonNull(fallbackStatusCodes, "fallbackStatusCodes"));
+        Collections.unmodifiableSet(
+            new LinkedHashSet<>(
+                Objects.requireNonNull(fallbackStatusCodes, "fallbackStatusCodes")));
     for (Integer code : fallbackStatusCodes) {
       if (code == null || code < 400 || code > 599) {
         throw new IllegalArgumentException("fallbackStatusCodes must be HTTP 400-599");

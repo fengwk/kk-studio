@@ -94,7 +94,9 @@ class HarnessActorThreadServicePostgresTest {
     var placement = new HarnessPlacementQuery(jdbc);
     runtime =
         new HarnessRuntime(
-            store, builtinRegistry(store, (thread, session, path, prep) -> null), () -> null);
+            store,
+            builtinRegistry(store, (thread, session, path, prep, preparationJson) -> null),
+            () -> null);
     insertUserAndSpace();
     var spaces = databaseRelations();
     var access = new SpaceAccess(spaces, null, jdbc, null, null);
@@ -482,15 +484,7 @@ class HarnessActorThreadServicePostgresTest {
                 thread.sessionId(),
                 thread.headEntryId(),
                 new TurnStartPayload(
-                    TurnStartReason.INPUT,
-                    branchSettings(),
-                    thread.id(),
-                    100_000,
-                    16_384,
-                    null,
-                    null,
-                    null,
-                    identity),
+                    TurnStartReason.INPUT, branchSettings(), thread.id(), null, identity),
                 at));
     return start;
   }
@@ -509,7 +503,11 @@ class HarnessActorThreadServicePostgresTest {
                           threadId,
                           thread.nextCommandSequence(),
                           new UserMessageCommandPayload(
-                              message, identity(user, tx.nextId(), thread.headEntryId()), null),
+                              message,
+                              identity(user, tx.nextId(), thread.headEntryId()),
+                              null,
+                              null,
+                              null),
                           tx.nextId(),
                           HASH,
                           null,
@@ -543,7 +541,6 @@ class HarnessActorThreadServicePostgresTest {
                       parent.id(),
                       child,
                       1,
-                      "child-agent",
                       null,
                       0,
                       null,
@@ -590,9 +587,7 @@ class HarnessActorThreadServicePostgresTest {
   }
 
   private OpeningTurn opening(UUID user, String text) {
-    var agent =
-        new TurnIdentity.AgentSnapshot(
-            UUID.randomUUID(), user, "1", "builtin", branchSettings(), "{}");
+    var agent = new TurnIdentity.AgentRef(UUID.randomUUID(), user, "builtin");
     return new OpeningTurn(
         user,
         UUID.randomUUID(),
@@ -607,8 +602,7 @@ class HarnessActorThreadServicePostgresTest {
     return new TurnIdentity(
         turn,
         user,
-        new TurnIdentity.AgentSnapshot(
-            UUID.randomUUID(), user, "1", "builtin", branchSettings(), "{}"),
+        new TurnIdentity.AgentRef(branchSettings().agentId(), user, "builtin"),
         null,
         "TEST",
         head,

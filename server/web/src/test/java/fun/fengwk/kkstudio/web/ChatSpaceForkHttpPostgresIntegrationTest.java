@@ -23,7 +23,6 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
@@ -44,6 +43,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 import fun.fengwk.kkstudio.platform.orchestration.SessionDirectoryProbe;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 
@@ -255,8 +255,10 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
 
     BranchSettings settings =
         new BranchSettings(
-            "default-assistant",
-            BuiltinExecution.of(ModelSelection.model("acceptance-stub", "default")));
+            UUID.fromString("81093e33-bae6-91ab-4afa-a64599475ac4"),
+            BuiltinExecution.of(
+                UUID.nameUUIDFromBytes("acceptance-stub".getBytes(StandardCharsets.UTF_8)),
+                "default"));
     UUID root = insertEntry(session, null, new RootPayload(settings), 0);
     UUID start =
         insertEntry(

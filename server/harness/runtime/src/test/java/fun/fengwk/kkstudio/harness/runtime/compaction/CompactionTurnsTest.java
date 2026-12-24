@@ -20,14 +20,18 @@ import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 /** Derives compaction completion from the result payload and enclosing turn end. */
 class CompactionTurnsTest {
 
   private static final BranchSettings SETTINGS =
-      new BranchSettings("agent", new ExecutionSelection("fake", "{}"));
+      new BranchSettings(
+          UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+          new ExecutionSelection("fake", "{}"));
   private static final Instant NOW = Instant.EPOCH;
 
   @Test
@@ -72,8 +76,7 @@ class CompactionTurnsTest {
                 id(2L),
                 id(100L),
                 id(1L),
-                new TurnStartPayload(
-                    TurnStartReason.COMPACTION, SETTINGS, id(10L), 100_000, 16_384, start, null),
+                new TurnStartPayload(TurnStartReason.COMPACTION, SETTINGS, id(10L), start, null),
                 NOW),
             new Entry(id(3L), id(100L), id(2L), new CompactionPayload("summary", null), NOW),
             new Entry(

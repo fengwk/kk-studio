@@ -315,7 +315,6 @@ public abstract class HarnessStoreDeletionContract {
                       parentThreadId,
                       childThreadId,
                       1L,
-                      "test-agent",
                       10,
                       0L,
                       null,
@@ -331,6 +330,7 @@ public abstract class HarnessStoreDeletionContract {
 
   /** 经 Driver 生命周期清理 Builtin 私有行；契约测试不依赖 Runtime 的 SessionDeletion 闭包。 */
   private static DriverThreadDeletion threadDeletion(HarnessStore store) {
-    return builtinRegistry(store, (threadId, rootSessionId, path, preparation) -> null);
+    return builtinRegistry(
+        store, (threadId, rootSessionId, path, preparation, preparationJson) -> null);
   }
 }

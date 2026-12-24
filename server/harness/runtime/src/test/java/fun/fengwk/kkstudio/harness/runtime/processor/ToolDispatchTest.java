@@ -54,6 +54,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -71,7 +72,9 @@ import java.util.UUID;
 class ToolDispatchTest {
 
   private static final BranchSettings SETTINGS =
-      new BranchSettings("agent", new ExecutionSelection("fake", "{}"));
+      new BranchSettings(
+          UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+          new ExecutionSelection("fake", "{}"));
   private static final Instant NOW = Instant.parse("2026-07-01T00:00:00Z");
   private static final String HASH =
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -350,10 +353,6 @@ class ToolDispatchTest {
                           TurnStartReason.INPUT,
                           SETTINGS,
                           threadId,
-                          CONTEXT_WINDOW,
-                          16_384,
-                          null,
-                          null,
                           null,
                           TurnControlCommands.identity(
                               turnStartEntryId, threadId, rootEntryId, SETTINGS)),

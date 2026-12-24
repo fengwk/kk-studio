@@ -24,7 +24,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitAbandonment.Target;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 
 import java.time.Clock;
@@ -166,8 +165,8 @@ class HarnessRuntimeAbandonExitTest {
               new TurnIdentity(
                   tx.nextId(),
                   actor,
-                  new TurnIdentity.AgentSnapshot(
-                      TestIds.id(1000), actor, "1", settings.execution().driver(), settings, "{}"),
+                  new TurnIdentity.AgentRef(
+                      settings.agentId(), actor, settings.execution().driver()),
                   null,
                   "test-grant",
                   thread.headEntryId(),
@@ -179,15 +178,7 @@ class HarnessRuntimeAbandonExitTest {
                       thread.sessionId(),
                       thread.headEntryId(),
                       new TurnStartPayload(
-                          TurnStartReason.INPUT,
-                          settings,
-                          threadId,
-                          null,
-                          null,
-                          null,
-                          null,
-                          null,
-                          identity),
+                          TurnStartReason.INPUT, settings, threadId, null, identity),
                       T0));
           tx.entries()
               .insert(

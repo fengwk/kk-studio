@@ -25,6 +25,7 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessorConfig;
 import fun.fengwk.kkstudio.harness.spi.RealtimeEventSink;
+import fun.fengwk.kkstudio.harness.spi.ToolExecutionAuthorization;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.ToolHistoryActionResolver;
 import fun.fengwk.kkstudio.harness.spi.ToolResultHistoryMaterializer;
@@ -32,7 +33,6 @@ import fun.fengwk.kkstudio.harness.spi.compaction.CompactionConfigProvider;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionLifecycle;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
-import fun.fengwk.kkstudio.platform.catalog.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderConfigurationCodec;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
@@ -83,11 +83,9 @@ public class HarnessProcessorConfiguration {
       ProviderRepository agentProviderRepository,
       ProviderConfigurationCodec providerConfigurationCodec) {
     return providerKey -> {
-      var identity = FrozenModelIdentity.decode(providerKey);
       SystemSettings.AiRuntime aiRuntime = systemSettingsSnapshot.get().aiRuntime();
       List<Integer> effective = aiRuntime.modelHttpRetryStatusCodes();
-      Provider provider =
-          agentProviderRepository.getById(identity.ownerUserId(), identity.assetId());
+      Provider provider = agentProviderRepository.getByFrozenKey(providerKey);
       if (provider != null) {
         List<Integer> override =
             providerConfigurationCodec.readHttpRetryStatusCodes(provider.configJson());
@@ -259,7 +257,9 @@ public class HarnessProcessorConfiguration {
       @Qualifier("harnessHeartbeatWorkerExecutor") Executor heartbeatWorker,
       LocalExecutionLifecycle localExecutionLifecycle,
       ExecutionExitConfirmer executionExitConfirmer,
-      ToolResultHistoryMaterializer materializer) {
+      ToolResultHistoryMaterializer materializer,
+      DriverRegistry driverRegistry,
+      ToolExecutionAuthorization toolExecutionAuthorization) {
     return new ToolProcessor(
         store,
         toolGateway,
@@ -270,6 +270,8 @@ public class HarnessProcessorConfiguration {
         heartbeatWorker,
         localExecutionLifecycle,
         executionExitConfirmer,
-        materializer);
+        materializer,
+        driverRegistry,
+        toolExecutionAuthorization);
   }
 }

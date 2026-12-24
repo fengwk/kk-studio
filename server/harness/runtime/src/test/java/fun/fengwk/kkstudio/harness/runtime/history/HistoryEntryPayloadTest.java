@@ -9,6 +9,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
@@ -47,6 +50,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -247,26 +251,33 @@ class HistoryEntryPayloadTest {
     assertEquals(
         TurnStartReason.INPUT,
         new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, OWNER_THREAD_ID).reason());
-    assertEquals(
-        4096,
-        new TurnStartPayload(
-                TurnStartReason.INPUT, SETTINGS, OWNER_THREAD_ID, 4096, 1024, null, null)
-            .contextWindow());
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new TurnStartPayload(
-                TurnStartReason.INPUT, SETTINGS, OWNER_THREAD_ID, 0, 1024, null, null));
+                TurnStartReason.COMPACTION, SETTINGS, OWNER_THREAD_ID, null, null));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new TurnStartPayload(
-                TurnStartReason.INPUT, SETTINGS, OWNER_THREAD_ID, 4096, 0, null, null));
+                TurnStartReason.INPUT,
+                SETTINGS,
+                OWNER_THREAD_ID,
+                CompactionStart.pending(CompactionTrigger.MANUAL, OWNER_THREAD_ID),
+                null));
+    TurnIdentity mismatch =
+        new TurnIdentity(
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            new TurnIdentity.AgentRef(UUID.randomUUID(), UUID.randomUUID(), "builtin"),
+            null,
+            "grant",
+            UUID.randomUUID(),
+            0);
     assertThrows(
         IllegalArgumentException.class,
         () ->
-            new TurnStartPayload(
-                TurnStartReason.INPUT, SETTINGS, OWNER_THREAD_ID, 4096, null, null, null));
+            new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, OWNER_THREAD_ID, null, mismatch));
   }
 
   @Test
@@ -640,7 +651,9 @@ class HistoryEntryPayloadTest {
   }
 
   private static final BranchSettings SETTINGS =
-      new BranchSettings("coding", new ExecutionSelection("fake", "{}"));
+      new BranchSettings(
+          UUID.nameUUIDFromBytes("coding".getBytes(StandardCharsets.UTF_8)),
+          new ExecutionSelection("fake", "{}"));
   private static final Instant TIME = Instant.ofEpochSecond(1000L);
 
   private static AgentMessage user(String text) {

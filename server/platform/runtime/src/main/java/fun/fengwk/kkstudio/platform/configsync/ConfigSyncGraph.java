@@ -171,9 +171,11 @@ public final class ConfigSyncGraph {
   private List<ConfigSyncRef> agentDependencies(
       Agent agent, Map<UUID, String> environmentNames, ConfigSyncSnapshot snapshot) {
     Set<ConfigSyncRef> deps = new LinkedHashSet<>();
-    var model = BuiltinConfigSyncAdapter.model(agent.execution());
-    if (model != null) {
-      deps.add(ConfigSyncRefs.model(model.modelName()));
+    if ("builtin".equals(agent.driver()) && agent.defaultModelId() != null) {
+      snapshot.models().stream()
+          .filter(candidate -> candidate.id().equals(agent.defaultModelId()))
+          .findFirst()
+          .ifPresent(model -> deps.add(ConfigSyncRefs.model(model.name())));
     }
     if ("local".equals(agent.driver()) && agent.environmentId() != null) {
       String environmentName = environmentNames.get(agent.environmentId());

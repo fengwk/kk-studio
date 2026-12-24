@@ -349,6 +349,7 @@ describe('ThreadComposer and commands', () => {
           modelSelection: { modelName: 'MiniMax', variant: 'high' },
           models: [
             {
+              id: 'model-minimax',
               type: 'MODEL',
               name: 'MiniMax',
               config: {
@@ -393,6 +394,7 @@ describe('ThreadComposer and commands', () => {
           modelSelection: { modelName: 'MiniMax', variant: 'default' },
           models: [
             {
+              id: 'model-minimax',
               type: 'MODEL',
               name: 'MiniMax',
               config: {
@@ -401,6 +403,7 @@ describe('ThreadComposer and commands', () => {
               },
             },
             {
+              id: 'model-gpt',
               type: 'MODEL',
               name: 'gpt',
               config: {
@@ -431,7 +434,8 @@ describe('ThreadComposer and commands', () => {
     expect(screen.getByRole('listbox', { name: '预设选项' })).toBeInTheDocument()
     await user.click(screen.getByRole('option', { name: 'quality' }))
     expect(onModelChange).toHaveBeenCalledWith({
-            modelName: 'gpt',
+      modelId: 'model-gpt',
+      modelName: 'gpt',
       variant: 'quality',
     })
   })
@@ -479,6 +483,7 @@ describe('ThreadComposer and commands', () => {
           modelSelection: { modelName: 'MiniMax', variant: 'default' },
           models: [
             {
+              id: 'model-minimax',
               type: 'MODEL',
               name: 'MiniMax',
               config: {
@@ -1201,7 +1206,7 @@ describe('ThreadComposer interactions', () => {
     const user = userEvent.setup()
     const dummySettings: ThreadComposerSettingsInput = {
       modelSelection: { modelName: 'MiniMax', variant: 'default' },
-      models: [{ type: 'MODEL', name: 'MiniMax', config: { defaultVariant: 'default', variants: [{ id: 'default' }] } }],
+      models: [{ id: 'model-minimax', type: 'MODEL', name: 'MiniMax', config: { defaultVariant: 'default', variants: [{ id: 'default' }] } }],
       agent: { label: 'Codex', value: 'codex', options: [{ value: 'codex', label: 'Codex' }], disabled: false, onChange: vi.fn() },
       onModelChange: vi.fn(),
     }
@@ -1394,6 +1399,7 @@ const MODEL_SETTINGS: ThreadComposerSettingsInput = {
   agent: { label: 'Codex', value: 'codex', options: [{ value: 'codex', label: 'Codex' }], disabled: false, onChange: vi.fn() },
   models: [
     {
+      id: 'model-minimax',
       type: 'MODEL',
       name: 'MiniMax',
       config: {

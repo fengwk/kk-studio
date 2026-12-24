@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -31,6 +32,7 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import java.util.ArrayList;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
 
 /** Plans from a consistent advisory snapshot or under the target execution tree lock. */
@@ -61,7 +63,7 @@ final class ManualCompactionControl {
   }
 
   /** Checks the request before any preparation; the write still replans under the tree lock. */
-  void checkStart(UUID threadId, UUID expectedHead, TurnIdentity.AgentSnapshot agent) {
+  void checkStart(UUID threadId, UUID expectedHead, TurnIdentity.AgentRef agent) {
     store.transaction(
         tx -> {
           ThreadState thread = findThread(tx, threadId);
@@ -129,35 +131,39 @@ final class ManualCompactionControl {
     if (unavailableMode(thread, mode)) {
       return new Disabled(DisabledReason.EXECUTION_UNSUPPORTED);
     }
+    BranchSettings settings = compactionSettings(idle.agent(), path.baseSettings());
     CompactionPreparation preparation = null;
     CompactionStart compaction;
     if (mode == ManualCompaction.IDLE_SUMMARY) {
       CompactionHistory.ClosedTurn closed = CompactionHistory.latestClosedTurn(path);
-      while (closed != null) {
+      if (closed != null) {
         var start = (TurnStartPayload) closed.start().payload();
         if (!thread.id().equals(start.ownerThreadId())) {
           return new Disabled(DisabledReason.OWNERSHIP_BARRIER);
         }
-        if (start.contextWindow() != null) {
-          preparation =
-              new CompactionPlanner(configuration.compactionConfig())
-                  .prepare(path, CompactionTrigger.USER_REQUEST, start.contextWindow())
-                  .orElse(null);
-          if (preparation == null) {
-            return new Disabled(DisabledReason.NOTHING_TO_COMPACT);
-          }
-          break;
-        }
-        closed = CompactionHistory.previousClosedTurn(path, closed);
       }
-      if (preparation == null) {
+      OptionalInt contextWindow = driver.contextWindow(idle.agent(), settings.execution());
+      if (contextWindow.isEmpty()) {
         return new Disabled(DisabledReason.NO_RESOLVED_CONTEXT);
+      }
+      preparation =
+          new CompactionPlanner(configuration.compactionConfig())
+              .prepare(path, CompactionTrigger.USER_REQUEST, contextWindow.getAsInt())
+              .orElse(null);
+      if (preparation == null) {
+        return new Disabled(DisabledReason.NOTHING_TO_COMPACT);
       }
       compaction = preparation.pendingStart();
     } else {
       compaction = CompactionStart.nativeRequest();
     }
-    return new Candidate(thread, path, idle, driver, mode, preparation, compaction);
+    return new Candidate(thread, path, idle, driver, mode, settings, preparation, compaction);
+  }
+
+  private static BranchSettings compactionSettings(
+      TurnIdentity.AgentRef agent, BranchSettings base) {
+    return new BranchSettings(
+        agent.agentId(), base.agentId().equals(agent.agentId()) ? base.execution() : null);
   }
 
   private CompactThreadResult resolveAndCommit(HarnessStore.Transaction tx, Candidate plan) {
@@ -179,7 +185,7 @@ final class ManualCompactionControl {
             thread.headEntryId(),
             TurnStartPayload.execution(
                 TurnStartReason.COMPACTION,
-                identity.agent().settings(),
+                plan.settings(),
                 thread.id(),
                 plan.compaction(),
                 identity),
@@ -193,6 +199,7 @@ final class ManualCompactionControl {
                 thread,
                 new EntryPath(entries),
                 plan.preparation(),
+                plan.intent().preparationJson(),
                 DriverCommits.storageOf(tx, plan.driver().id()));
     if (resolution instanceof TurnResolution.Rejected) {
       throw conflict(
@@ -214,23 +221,23 @@ final class ManualCompactionControl {
     TurnStartPayload start = (TurnStartPayload) entry.payload();
     CompactionStart compaction = start.compaction();
     TurnResolution.Accepted accepted = null;
-    Integer contextWindow;
-    Integer maxOutputTokens;
     if (resolution instanceof TurnResolution.Compaction summary) {
       var resolved = summary.resolution();
       compaction =
           CompactionChildSpawn.start(
-              tx, thread, resolved, plan.preparation(), driverRegistry, start.identity());
-      contextWindow = resolved.contextWindow();
-      maxOutputTokens = resolved.maxOutputTokens();
+              tx,
+              thread,
+              resolved,
+              plan.preparation(),
+              driverRegistry,
+              start.identity(),
+              start.settings());
     } else {
       accepted = (TurnResolution.Accepted) resolution;
       if (accepted.systemChange() != null) {
         throw new IllegalStateException(
             "Native compaction cannot replace the conversation context");
       }
-      contextWindow = accepted.contextWindow();
-      maxOutputTokens = accepted.maxOutputTokens();
     }
     tx.entries()
         .insert(
@@ -242,11 +249,7 @@ final class ManualCompactionControl {
                     start.reason(),
                     start.settings(),
                     start.ownerThreadId(),
-                    contextWindow,
-                    maxOutputTokens,
                     compaction,
-                    null,
-                    accepted == null ? null : accepted.capabilities(),
                     start.identity()),
                 entry.createdAt()));
     ThreadState updated = thread.advanceHead(entry.id(), entry.createdAt());
@@ -304,6 +307,7 @@ final class ManualCompactionControl {
       CompactThreadCommand.Idle intent,
       AgentDriver driver,
       ManualCompaction mode,
+      BranchSettings settings,
       CompactionPreparation preparation,
       CompactionStart compaction)
       implements Decision {}

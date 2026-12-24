@@ -67,6 +67,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -89,7 +90,10 @@ class ModelAttemptMaterializationTest {
   private static final EnvironmentId ENVIRONMENT =
       EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
   private static final BranchSettings SETTINGS =
-      new BranchSettings("agent", BuiltinExecution.of(ModelSelection.model("model", "v1")));
+      new BranchSettings(
+          UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+          BuiltinExecution.of(
+              UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v1"));
 
   @Test
   void acceptsExactFailedAttemptAndTerminalPartial() {
@@ -1062,7 +1066,7 @@ class ModelAttemptMaterializationTest {
 
   private static TurnStartPayload resolvedCompactionTurnStart(CompactionStart compaction) {
     return new TurnStartPayload(
-        TurnStartReason.COMPACTION, SETTINGS, OWNER_THREAD_ID, 100_000, 16_384, compaction, null);
+        TurnStartReason.COMPACTION, SETTINGS, OWNER_THREAD_ID, compaction, null);
   }
 
   private static CompactionStart compactionStart() {

@@ -141,7 +141,7 @@ class PostgresqlThreadDeletionLifecycleTest {
         new DriverRegistry(
             List.of(
                 new BuiltinAgentDriver(
-                    (threadId, rootSessionId, path, preparation) -> null,
+                    (threadId, rootSessionId, path, preparation, preparationJson) -> null,
                     mock(ModelProcessor.class)),
                 alpha,
                 beta));
@@ -303,7 +303,8 @@ class PostgresqlThreadDeletionLifecycleTest {
         UUID rootSessionId,
         ThreadState thread,
         EntryPath candidatePath,
-        CompactionPreparation preparation) {
+        CompactionPreparation preparation,
+        String preparationJson) {
       throw new UnsupportedOperationException();
     }
 

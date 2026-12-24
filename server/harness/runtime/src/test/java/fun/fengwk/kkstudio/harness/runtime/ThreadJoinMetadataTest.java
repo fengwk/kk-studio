@@ -48,7 +48,6 @@ class ThreadJoinMetadataTest {
         null,
         new UUID(0, 2),
         1,
-        "agent",
         null,
         0,
         null,

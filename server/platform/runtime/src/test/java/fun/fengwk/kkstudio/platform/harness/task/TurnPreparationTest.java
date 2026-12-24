@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -15,15 +16,14 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
-import fun.fengwk.kkstudio.harness.api.TurnIdentity.AgentSnapshot;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity.Placement;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
+import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
@@ -86,27 +86,15 @@ class TurnPreparationTest {
   void requireBoundEnvironmentAllowsMatchingLocalAndUnboundBuiltinAgents() {
     TurnPreparation.requireBoundEnvironment(localAgent(), new Placement(ENVIRONMENT, "/work"));
 
-    AgentSnapshot builtin =
-        new AgentSnapshot(
-            UUID.randomUUID(),
-            ACTOR,
-            "builtin-v1",
-            BuiltinExecution.DRIVER,
-            new BranchSettings("assistant", new ExecutionSelection(BuiltinExecution.DRIVER, "{}")),
-            "{\"agent\":{}}");
+    AgentRuntime builtin =
+        runtime(UUID.randomUUID(), BuiltinExecution.DRIVER, null, null, null, null, List.of());
     TurnPreparation.requireBoundEnvironment(builtin, null);
   }
 
   @Test
   void requireBoundEnvironmentRejectsMissingAndWrongLocalBinding() {
-    AgentSnapshot missingBinding =
-        new AgentSnapshot(
-            UUID.randomUUID(),
-            ACTOR,
-            "local-v1",
-            "local",
-            localAgent().settings(),
-            "{\"agent\":{\"runtime\":\"node\"}}");
+    AgentRuntime missingBinding =
+        runtime(UUID.randomUUID(), LocalAgentDriver.ID, null, "node", null, null, List.of());
     DomainException missing =
         assertThrows(
             DomainException.class,
@@ -115,14 +103,15 @@ class TurnPreparationTest {
                     missingBinding, new Placement(ENVIRONMENT, "/work")));
     assertEquals("LOCAL_ENVIRONMENT_MISMATCH", missing.reason());
 
-    AgentSnapshot wrongBinding =
-        new AgentSnapshot(
+    AgentRuntime wrongBinding =
+        runtime(
             UUID.randomUUID(),
-            ACTOR,
-            "local-v1",
-            "local",
-            localAgent().settings(),
-            "{\"agent\":{\"environmentId\":\"ffffffff-ffff-ffff-ffff-ffffffffffff\"}}");
+            LocalAgentDriver.ID,
+            UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff"),
+            "node",
+            null,
+            null,
+            List.of());
     DomainException wrong =
         assertThrows(
             DomainException.class,
@@ -263,7 +252,9 @@ class TurnPreparationTest {
 
     TurnPreparation.Prepared prepared = preparation.prepare(selection);
     assertEquals(stamp, prepared.hostStamp());
-    AgentSnapshot frozen;
+    verify(hostQueries, times(1))
+        .agentContext(stamp, "/work/&<project>", List.of("review"), List.of(), true);
+    String frozen;
     TransactionSynchronizationManager.setActualTransactionActive(true);
     try {
       frozen = preparation.freeze(prepared, selection);
@@ -271,20 +262,18 @@ class TurnPreparationTest {
       TransactionSynchronizationManager.setActualTransactionActive(false);
     }
 
-    String parameters = frozen.effectiveParameters();
+    String parameters = frozen;
+    var localNode = HarnessJson.STRICT_DECIMAL.readTree(parameters).required("local");
     assertTrue(parameters.contains("22.1.0"));
-    assertTrue(parameters.contains("\"answer\":true"));
-    String reminder =
-        HarnessJson.STRICT_DECIMAL.readTree(parameters).required("localPlatformPrompt").asString();
+    assertTrue(localNode.required("runtimeCapabilities").required("answer").asBoolean());
+    String reminder = localNode.required("platformPrompt").asString();
     assertEquals(
         PromptRenderer.read("fun/fengwk/kkstudio/platform/harness/task/local-reminder.snapshot.md")
             .formatted(SESSION, THREAD, ENVIRONMENT)
             .stripTrailing(),
         reminder);
     String appendPrompt = SkillsPrompt.local(List.of(skill));
-    assertEquals(
-        appendPrompt,
-        HarnessJson.STRICT_DECIMAL.readTree(parameters).required("localSkillsPrompt").asString());
+    assertEquals(appendPrompt, localNode.required("skillsPrompt").asString());
 
     var compactionSelection =
         new TurnPreparation.Selection(
@@ -293,13 +282,14 @@ class TurnPreparationTest {
             selection.target(),
             selection.authorizationSource(),
             selection.placement(),
-            frozen,
+            selection.agent(),
             selection.spaceId(),
             selection.spaceTitle(),
             selection.environment());
     TurnPreparation.Prepared compactionPrepared = preparation.prepare(compactionSelection);
     assertEquals(appendPrompt, compactionPrepared.localSkillsPrompt());
-    verify(hostQueries).agentContext(stamp, "/work/&<project>", List.of("review"), List.of(), true);
+    verify(hostQueries, times(2))
+        .agentContext(stamp, "/work/&<project>", List.of("review"), List.of(), true);
     plugins.close();
   }
 
@@ -329,24 +319,43 @@ class TurnPreparationTest {
     return spaces;
   }
 
-  private static AgentSnapshot localAgent() {
+  private static AgentRuntime localAgent() {
     return localAgent("node");
   }
 
-  private static AgentSnapshot localAgent(String runtime) {
-    return new AgentSnapshot(
+  private static AgentRuntime localAgent(String runtime) {
+    return runtime(
         UUID.randomUUID(),
-        ACTOR,
-        "local-v1",
-        "local",
-        new BranchSettings(
-            "assistant",
-            new ExecutionSelection(LocalAgentDriver.ID, "{\"runtime\":\"" + runtime + "\"}")),
-        "{\"agent\":{\"environmentId\":\""
-            + ENVIRONMENT
-            + "\",\"runtime\":\""
-            + runtime
-            + "\",\"model\":\"fixture-model\",\"skills\":[\"review\"]}}");
+        LocalAgentDriver.ID,
+        ENVIRONMENT,
+        runtime,
+        "fixture-model",
+        null,
+        List.of("review"));
+  }
+
+  private static AgentRuntime runtime(
+      UUID agentId,
+      String driver,
+      UUID environmentId,
+      String runtime,
+      String model,
+      String effort,
+      List<String> skills) {
+    Agent agent =
+        Agent.builder()
+            .id(agentId)
+            .ownerUserId(ACTOR)
+            .name("assistant")
+            .driver(driver)
+            .environmentId(environmentId)
+            .runtime(runtime)
+            .model(model)
+            .effort(effort)
+            .skills(skills)
+            .version(1L)
+            .build();
+    return new AgentRuntime(agent, ACTOR, 1L, null, null, List.of(), null);
   }
 
   private static final class TestPlugin implements Plugin {

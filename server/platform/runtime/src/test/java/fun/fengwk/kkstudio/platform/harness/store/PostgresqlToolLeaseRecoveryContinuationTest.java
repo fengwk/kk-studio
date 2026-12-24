@@ -44,6 +44,7 @@ import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessResult;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
@@ -381,20 +382,23 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
         Runnable::run,
         ExecutionExitTestSupport.lifecycle(store, Clock.systemUTC()),
         ExecutionExitTestSupport.confirmer(store, Clock.systemUTC()),
-        (sessionId, toolName, result) -> result);
+        (sessionId, toolName, result) -> result,
+        new DriverRegistry(List.of()),
+        (identity, request) -> Optional.empty());
   }
 
   private PostgresqlThreadProcessorTestSupport.AdmittedRoot seedAdmittedRoot() {
     return PostgresqlThreadProcessorTestSupport.seedAdmittedRoot(
         store,
-        builtinRegistry(store, (threadId, sessionId, path, preparation) -> null),
+        builtinRegistry(store, (threadId, sessionId, path, preparation, prep) -> null),
         "tool turn");
   }
 
   private ThreadProcessor newThreadProcessor() {
     TurnResolver resolver =
-        (threadId, rootSessionId, path, preparation) ->
-            new TurnResolver.Resolved(succeededRequest(), 100_000, 16_384);
+        (threadId, rootSessionId, path, preparation, preparationJson) ->
+            new TurnResolver.Resolved(
+                PostgresqlThreadProcessorTestSupport.consistentRequest(path, succeededRequest()));
     return new ThreadProcessor(
         store,
         builtinRegistry(store, resolver),

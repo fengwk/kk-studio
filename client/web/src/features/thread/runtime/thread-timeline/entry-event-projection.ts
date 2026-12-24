@@ -5,44 +5,65 @@ import type {
   EntryForkMessage,
   EntryNotificationMessage,
 } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
-import { formatExecutionModelLabel, formatModelLabel } from '@/features/catalog'
-import {
-  getBuiltinModelSelection,
-  isSameExecution,
-} from '@/shared/api/contracts/ai-runtime'
+import { formatExecutionModelLabel } from '@/features/catalog'
+import { isSameExecution } from '@/shared/api/contracts/ai-runtime'
 import { translate, type TranslationKey } from '@/shared/i18n'
-import type {
-  HarnessBranchSettingsDTO,
-  HarnessSessionEntryDTO,
-} from '@/shared/api/generated/contracts'
+import { hasExactKeys, isRecord, nonBlank } from '@/shared/lib/value'
+import { isCanonicalUuid } from '@/shared/lib/uuid'
+import type { HarnessSessionEntryDTO } from '@/shared/api/generated/contracts'
 
-export type SettingsSnapshot = HarnessBranchSettingsDTO
+interface SettingsExecution {
+  driver: string
+  settings: Record<string, unknown>
+  modelName: string | null
+}
+
+export interface SettingsSnapshot {
+  agentId: string
+  agentName: string | null
+  execution: SettingsExecution | null
+}
+
+function isNullableText(value: unknown): value is string | null {
+  return value === null || nonBlank(value)
+}
+
+function parseExecutionSnapshot(value: unknown): SettingsExecution | null {
+  if (!isRecord(value) || !hasExactKeys(value, ['driver', 'settings', 'modelName'])) {
+    return null
+  }
+  if (!nonBlank(value.driver) || !isRecord(value.settings) || !isNullableText(value.modelName)) {
+    return null
+  }
+  const settings = value.settings
+  if (value.driver === 'builtin') {
+    if (!Object.keys(settings).every((key) => key === 'modelId' || key === 'variant')) return null
+    if (!isCanonicalUuid(settings.modelId)) return null
+    if (!(settings.variant === undefined || settings.variant === null || nonBlank(settings.variant))) return null
+  } else if (value.driver === 'local') {
+    const keys = Object.keys(settings)
+    if (keys.length === 0 || !keys.every((key) => key === 'model' || key === 'effort')) return null
+    if (!(settings.model === undefined || settings.model === null || nonBlank(settings.model))) return null
+    if (!(settings.effort === undefined || settings.effort === null || nonBlank(settings.effort))) return null
+  }
+  return {
+    driver: value.driver,
+    settings: { ...settings },
+    modelName: value.modelName,
+  }
+}
 
 /** 不完整的分支配置快照不能参与差值比较。 */
 export function parseSettingsSnapshot(value: unknown): SettingsSnapshot | null {
-  if (value == null || typeof value !== 'object' || Array.isArray(value)) return null
-  const settings = value as Record<string, unknown>
-  const execution = settings.execution
-  if (execution == null || typeof execution !== 'object' || Array.isArray(execution)) return null
-  const exec = execution as Record<string, unknown>
-  const valid = (field: unknown): field is string =>
-    typeof field === 'string' && field.trim().length > 0
-  if (
-    !valid(settings.agentName) || !valid(exec.driver)
-    || exec.settings == null || typeof exec.settings !== 'object' || Array.isArray(exec.settings)
-  ) return null
-  const execSettings = exec.settings as Record<string, unknown>
-  if (exec.driver === 'builtin') {
-    if (!valid(execSettings.modelName)) return null
-    if (!(execSettings.variant === undefined || execSettings.variant === null || valid(execSettings.variant))) return null
-  }
+  if (!isRecord(value) || !hasExactKeys(value, ['agentId', 'agentName', 'execution'])) return null
+  if (!nonBlank(value.agentId)) return null
+  if (!(value.agentName === null || nonBlank(value.agentName))) return null
+  const execution = value.execution === null ? null : parseExecutionSnapshot(value.execution)
+  if (value.execution !== null && execution === null) return null
   return {
-    agentName: settings.agentName,
-    agentEnvironmentName: typeof settings.agentEnvironmentName === 'string' ? settings.agentEnvironmentName : null,
-    execution: {
-      driver: exec.driver,
-      settings: execSettings,
-    },
+    agentId: value.agentId,
+    agentName: value.agentName,
+    execution,
   }
 }
 
@@ -50,12 +71,15 @@ export function projectRootSettings(
   entry: HarnessSessionEntryDTO,
   settings: SettingsSnapshot,
 ): EntryAuditMessage {
+  const agentDefault = translate('ai.runtime.composer.agentDefault')
   return auditEvent(
     entry,
     'root',
     translate('ai.runtime.entry.rootSettings', {
-      agent: formatAgentLabel(settings.agentName, settings.agentEnvironmentName),
-      model: formatExecutionModelLabel(settings.execution, translate('ai.runtime.composer.agentDefault')),
+      agent: formatAgentLabel(settings.agentName),
+      model: settings.execution == null
+        ? agentDefault
+        : formatExecutionModelLabel(settings.execution, agentDefault),
     }),
     '',
   )
@@ -71,51 +95,22 @@ export function projectSettingsChanges(
   after: SettingsSnapshot,
 ): EntryAuditMessage[] {
   const changes: EntryAuditMessage[] = []
-  if (before.agentName !== after.agentName || (before.agentEnvironmentName ?? null) !== (after.agentEnvironmentName ?? null)) {
+  const agentChanged = before.agentId !== after.agentId
+  if (agentChanged) {
     changes.push({ ...auditEvent(entry, 'settings_change', translate('ai.runtime.entry.agentChanged', {
-      agent: formatAgentLabel(after.agentName, after.agentEnvironmentName),
+      agent: formatAgentLabel(after.agentName),
     }), ''), id: `entry:${entry.entryId}:agent` })
   }
-  if (!isSameExecution(before.execution, after.execution)) {
+  if ((!agentChanged || after.execution != null) && !isSameExecution(before.execution, after.execution)) {
     const agentDefault = translate('ai.runtime.composer.agentDefault')
-    const beforeLabel = formatExecutionModelLabel(before.execution, agentDefault)
-    const afterLabel = formatExecutionModelLabel(after.execution, agentDefault)
-    if (beforeLabel !== afterLabel) {
-      changes.push({ ...auditEvent(entry, 'settings_change', translate('ai.runtime.entry.modelChanged', {
-        model: afterLabel,
-      }), ''), id: `entry:${entry.entryId}:model` })
-    }
+    const afterLabel = after.execution == null
+      ? agentDefault
+      : formatExecutionModelLabel(after.execution, agentDefault)
+    changes.push({ ...auditEvent(entry, 'settings_change', translate('ai.runtime.entry.modelChanged', {
+      model: afterLabel,
+    }), ''), id: `entry:${entry.entryId}:model` })
   }
   return changes
-}
-
-/**
- * 本轮因 Thread 设置的模型不可用而改用 Agent 默认模型时的提示；Thread 设置本身不变。
- * payload.executedSelection 缺失或不完整时不产生提示。
- */
-export function projectModelFallback(
-  entry: HarnessSessionEntryDTO,
-  settings: SettingsSnapshot,
-  executedSelection: unknown,
-): EntryAuditMessage | null {
-  const currentModel = getBuiltinModelSelection(settings.execution)
-  const executedModel = getBuiltinModelSelection(executedSelection)
-  if (currentModel == null || executedModel == null) {
-    return null
-  }
-  if (
-    currentModel.modelName === executedModel.modelName
-    && (currentModel.variant ?? null) === (executedModel.variant ?? null)
-  ) {
-    return null
-  }
-  return {
-    ...auditEvent(entry, 'settings_change', translate('ai.runtime.entry.modelFallback', {
-      model: formatModelLabel(currentModel.modelName, currentModel.variant),
-      fallback: formatModelLabel(executedModel.modelName, executedModel.variant),
-    }), ''),
-    id: `entry:${entry.entryId}:model-fallback`,
-  }
 }
 
 export function projectEmptyMessageEntry(

@@ -20,7 +20,7 @@ function fixture() {
 it('keeps notices once per step, around content and errors, across executions', () => {
   const { messages, project } = fixture()
   for (const turnId of ['a', 'a', 'b']) {
-    project('TURN_START', { turnId, settings: { agentName: 'pi', execution: { driver: 'local', settings: {} } } })
+    project('TURN_START', { turnId, settings: { agentId: 'agent-1', agentName: 'pi', execution: { driver: 'local', settings: { model: 'claude' }, modelName: 'claude' } } })
     project('MESSAGE', { message: { role: 'ASSISTANT', contents: [{ type: 'text', text: 'Result' }] }, assistantMetadata: { nativeStep: { gapBefore: true, truncated: true } } })
     project('ASSISTANT_ERROR', { error: { code: 'HISTORY_GAP', message: 'raw detail' } })
     project('TURN_END', {})
@@ -44,19 +44,24 @@ it.each(['LOCAL_INPUT_UNCERTAIN', 'LOCAL_INPUT_UNANSWERED', 'LOCAL_INPUT_HANDLED
 })
 it('omits whitespace-only assistant content and retains the step footer', () => {
   const { messages, project } = fixture()
-  project('TURN_START', { settings: { agentName: 'pi', execution: { driver: 'local', settings: {} } } })
+  project('TURN_START', { settings: { agentId: 'agent-1', agentName: 'pi', execution: { driver: 'local', settings: { model: 'claude' }, modelName: 'claude' } } })
   project('MESSAGE', { message: { role: 'ASSISTANT', contents: [{ type: 'text', text: '  \n' }] } })
   project('TURN_END', {})
   expect(messages.map(m => m.role)).toEqual(['meta'])
   const { container } = render(<AssistantMessageBlock message={{ id: 'empty', subjectEntryId: 'empty', role: 'assistant', text: '  ', createdAt: 0, status: 'done' }} />)
   expect(container.querySelector('.thread-block')).toBeNull()
 })
-it('uses frozen environment names in step and execution events', () => {
-  const settings = parseSettingsSnapshot({ agentName: 'pi', agentEnvironmentName: 'desktop', execution: { driver: 'local', settings: {} } })!
+it('uses settings.agentName and agentId in step and execution events', () => {
+  const settings = parseSettingsSnapshot({
+    agentId: 'agent-1',
+    agentName: 'pi',
+    execution: { driver: 'local', settings: { model: 'claude' }, modelName: 'claude' },
+  })!
   const entry = { entryId: 'start', createdAt: 0 } as HarnessSessionEntryDTO
-  expect(stepAgentLabel({ settings })).toBe('pi · desktop')
-  expect(projectRootSettings(entry, settings).title).toContain('pi · desktop')
-  expect(projectSettingsChanges(entry, { ...settings, agentEnvironmentName: 'old' }, settings)[0].title).toContain('pi · desktop')
+  expect(stepAgentLabel({ settings })).toBe('pi')
+  expect(projectRootSettings(entry, settings).title).toContain('pi')
+  expect(projectSettingsChanges(entry, { ...settings, agentName: 'renamed' }, settings)).toEqual([])
+  expect(projectSettingsChanges(entry, { ...settings, agentId: 'agent-2', agentName: 'other' }, settings)[0].title).toContain('pi')
   setLocale('en-US')
-  expect(stepAgentLabel({ settings: { agentName: 'cloud' } })).toBe('cloud')
+  expect(stepAgentLabel({ settings: { agentName: null } })).toBe('Deleted agent')
 })

@@ -7,9 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -42,6 +43,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.UUID;
 
 /** 存储生命周期回归：用现有 fake resolver fixture 验证手动压缩提交的树结构、版本与祖先隔离；不证明生产模型压缩链。 */
@@ -447,14 +449,19 @@ class ManualCompactionLifecycleRegressionTest {
 
   private static final class FakeTurnResolver implements TurnResolver {
     @Override
+    public OptionalInt contextWindow(
+        TurnIdentity.AgentRef agent, ExecutionSelection executionOverride) {
+      return OptionalInt.of(CONTEXT_WINDOW);
+    }
+
+    @Override
     public Result resolve(
-        UUID threadId, UUID rootSessionId, EntryPath path, CompactionPreparation preparation) {
-      return new CompactionResolved(
-          HarnessRuntimeTestSupport.executionSelection(),
-          4096L,
-          CONTEXT_WINDOW,
-          MAX_OUTPUT_TOKENS,
-          new BranchSettings("compaction", HarnessRuntimeTestSupport.executionSelection()));
+        UUID threadId,
+        UUID rootSessionId,
+        EntryPath path,
+        CompactionPreparation preparation,
+        String preparationJson) {
+      return new CompactionResolved(4096L);
     }
   }
 }

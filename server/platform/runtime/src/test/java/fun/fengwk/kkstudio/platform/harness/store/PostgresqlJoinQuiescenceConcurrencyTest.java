@@ -106,7 +106,7 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
     runtime =
         new HarnessRuntime(
             store,
-            builtinRegistry(store, (threadId, rootSessionId, path, preparation) -> null),
+            builtinRegistry(store, (threadId, rootSessionId, path, preparation, prep) -> null),
             () -> new CompactionConfig(20_000));
   }
 
@@ -224,13 +224,15 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
           ThreadCommand bCommand =
               PostgresqlThreadProcessorTestSupport.withPayload(
                   command(threadB, 1L, tx.nextId()),
-                  new UserMessageCommandPayload(AgentMessage.user("message 1"), identity, null));
+                  new UserMessageCommandPayload(
+                      AgentMessage.user("message 1"), identity, null, null, null));
           tx.commands().insert(List.of(bCommand));
           tx.commands().update(List.of(withConsumedTurnStart(bCommand, bStart)));
           ThreadCommand cCommand =
               PostgresqlThreadProcessorTestSupport.withPayload(
                   command(threadC, 1L, tx.nextId()),
-                  new UserMessageCommandPayload(AgentMessage.user("message 1"), identity, null));
+                  new UserMessageCommandPayload(
+                      AgentMessage.user("message 1"), identity, null, null, null));
           tx.commands().insert(List.of(cCommand));
           tx.commands().update(List.of(withConsumedTurnStart(cCommand, cStart)));
 
@@ -243,7 +245,6 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
                       threadA,
                       threadB,
                       1L,
-                      "agent",
                       10,
                       0L,
                       null,
@@ -263,7 +264,6 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
                       threadB,
                       threadC,
                       1L,
-                      "agent",
                       10,
                       0L,
                       null,
@@ -291,7 +291,7 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
   private ThreadProcessor processor(
       HarnessStore targetStore, Instant now, ScheduledExecutorService scheduler) {
     TurnResolver resolver =
-        (threadId, rootSessionId, path, preparation) ->
+        (threadId, rootSessionId, path, preparation, preparationJson) ->
             new TurnResolver.Rejected(
                 new AssistantError("RESOLVER_REJECT", "no continuation in test"));
     return processor(targetStore, now, scheduler, resolver);
@@ -372,8 +372,10 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
               store,
               T1,
               scheduler,
-              (threadId, rootSessionId, path, preparation) ->
-                  new TurnResolver.Resolved(succeededRequest(), 100_000, 16_384));
+              (threadId, rootSessionId, path, preparation, preparationJson) ->
+                  new TurnResolver.Resolved(
+                      PostgresqlThreadProcessorTestSupport.consistentRequest(
+                          path, succeededRequest())));
       if (parentFirst) {
         assertEquals(ThreadProcessResult.COMPLETED, processor.process(bClaim));
         assertFalse(join(tree.joinAB()).matched());

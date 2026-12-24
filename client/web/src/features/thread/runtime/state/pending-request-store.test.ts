@@ -37,8 +37,8 @@ describe('pending-request-store', () => {
     },
     idempotencyKey: 'turn-idempotency-1',
     targetDraft: {
-      agentName: 'assistant',
-      execution: createBuiltinExecution('MiniMax', 'default'),
+      agentId: 'agent-1',
+      execution: createBuiltinExecution('11111111-1111-4111-8111-111111111111', 'default', 'MiniMax'),
       yoloEnabled: false,
     },
     localDraft: [
@@ -90,7 +90,7 @@ describe('pending-request-store', () => {
     expect(loadBoundPendingMessage(otherUserId, threadId, storage)).toEqual(conflictingBound)
   })
 
-  it('recovers a frozen Local override unchanged and rejects obsolete untagged overrides', () => {
+  it('recovers frozen Local and builtin overrides and rejects old shapes', () => {
     const storage = memoryStorage()
     const pending: BoundPendingMessage = {
       ...boundPendingMessage,
@@ -104,9 +104,28 @@ describe('pending-request-store', () => {
     expect(loadBoundPendingMessage(userId, threadId, storage)).toEqual(pending)
 
     const key = boundPendingStorageKey(userId, threadId)
+    const builtinPending: BoundPendingMessage = {
+      ...boundPendingMessage,
+      idempotencyKey: 'turn-idempotency-builtin',
+      turnRequest: {
+        expectedHeadEntryId: 'head-1', agentId: 'agent-1',
+        contents: [{ type: 'TEXT', text: 'bound message content' }],
+        modelOverride: { type: 'BUILTIN', modelId: '11111111-1111-4111-8111-111111111111', variant: 'high' },
+      },
+    }
+    storage.setItem(key, JSON.stringify(builtinPending))
+    expect(loadBoundPendingMessage(userId, threadId, storage)).toEqual(builtinPending)
+
     storage.setItem(key, JSON.stringify({
       ...pending,
-      turnRequest: { ...pending.turnRequest, modelOverride: { modelName: 'MiniMax' } },
+      turnRequest: { ...pending.turnRequest, modelOverride: { type: 'BUILTIN', modelName: 'MiniMax' } },
+    }))
+    expect(loadBoundPendingMessage(userId, threadId, storage)).toBeNull()
+    expect(storage.getItem(key)).toBeNull()
+
+    storage.setItem(key, JSON.stringify({
+      ...pending,
+      targetDraft: { agentName: 'assistant', execution: null, yoloEnabled: false },
     }))
     expect(loadBoundPendingMessage(userId, threadId, storage)).toBeNull()
     expect(storage.getItem(key)).toBeNull()

@@ -46,11 +46,28 @@ public class HarnessThreadTreeNodeDTO {
   /** 服务端权威展示名。 */
   private String name;
 
-  /** 当前 head 路径生效的 agent 名。 */
-  private String agentName;
+  /** 当前 head 路径生效的 Agent ID。 */
+  private String agentId;
 
-  /** 当前 head 路径生效的执行选择。 */
-  private HarnessExecutionSelectionDTO execution;
+  /** 当前 head 路径生效的 Agent 当前名称。 */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  private @Nullable String agentName;
+
+  /** 当前执行方式：{@code builtin} 或 {@code local}；Agent 已删除且未另选模型时为 null。 */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  private @Nullable String driver;
+
+  /** 当前 head 路径生效的显式执行选择。 */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  private @Nullable HarnessExecutionSelectionDTO execution;
+
+  /** 当前 head 路径实际生效模型的目录名称；Builtin 按模型 ID 解析，Local 为模型名；未设置或模型已删除时为 null。 */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  private @Nullable String modelName;
+
+  /** 当前 head 路径实际生效的变体；Builtin 为 variant，Local 为 effort；未设置时为 null。 */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  private @Nullable String variant;
 
   /** Runtime 运行状态：{@code RUNNING / EXIT_PENDING / WAITING / IDLE}。 */
   private ThreadRuntimeStatus status;

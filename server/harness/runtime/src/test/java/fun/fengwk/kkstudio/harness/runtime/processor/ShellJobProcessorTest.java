@@ -99,8 +99,8 @@ public class ShellJobProcessorTest {
               new TurnIdentity(
                   UUID.randomUUID(),
                   UUID.randomUUID(),
-                  new TurnIdentity.AgentSnapshot(
-                      UUID.randomUUID(), UUID.randomUUID(), "v", "builtin", branchSettings(), "{}"),
+                  new TurnIdentity.AgentRef(
+                      template.settings().agentId(), UUID.randomUUID(), "builtin"),
                   new TurnIdentity.Placement(ENV.value(), "/tmp"),
                   "{}",
                   b.rootEntryId(),
@@ -112,15 +112,7 @@ public class ShellJobProcessorTest {
                       b.sessionId(),
                       b.rootEntryId(),
                       new TurnStartPayload(
-                          template.reason(),
-                          template.settings(),
-                          threadId,
-                          template.contextWindow(),
-                          template.maxOutputTokens(),
-                          null,
-                          null,
-                          template.capabilities(),
-                          identity),
+                          template.reason(), template.settings(), threadId, null, identity),
                       T1));
           tx.threads().insert(siblingRoot(threadId, b.sessionId(), start, "shell"));
           tx.threads().lock(threadId).orElseThrow();

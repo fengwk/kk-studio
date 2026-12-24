@@ -5,8 +5,10 @@ import lombok.extern.slf4j.Slf4j;
 import fun.fengwk.kkstudio.common.time.MillisecondTime;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApproval;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.spi.RealtimeEventSink;
+import fun.fengwk.kkstudio.harness.spi.ToolExecutionAuthorization;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway.ExecutionScope;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
@@ -35,7 +37,7 @@ import java.util.concurrent.ScheduledExecutorService;
  * <p>只依赖单一 {@link HarnessStore} + {@link ToolGateway} + {@link RealtimeEventSink}，不自行全局 poll；不做任何
  * Entry / head / ToolResult Entry / Usage 写入。短事务只锁 own Thread -&gt; ToolInvocation -&gt; Work（同事务需要
  * THREAD Work 时先 request/upsert 并锁定 THREAD Work，再 lockClaimed TOOL Work）；不取执行树锁、Session
- * 锁或祖先锁；工具能力来自 TurnStart 冻结快照，不读取 Model。公共所有权与准入协议见包说明。
+ * 锁或祖先锁；工具能力来自发起调用的模型请求，由 Driver 状态提供。公共所有权与准入协议见包说明。
  *
  * <p>状态机：READY + approval null 在 ensure 完整 lease margin 后于事务外执行 {@link ToolGateway#preflight}
  * （preflight 期间由本地 heartbeat 维持 lease）；锁内解析实际 YOLO 开关（执行根读自身，子代理读执行根）为 true 时跳过 preflight 直接
@@ -78,7 +80,9 @@ public final class ToolProcessor implements AutoCloseable {
       Executor heartbeatWorker,
       LocalExecutionLifecycle lifecycle,
       ExecutionExitConfirmer exitConfirmer,
-      ToolResultHistoryMaterializer toolResultHistoryMaterializer) {
+      ToolResultHistoryMaterializer toolResultHistoryMaterializer,
+      DriverRegistry driverRegistry,
+      ToolExecutionAuthorization authorization) {
     this.store = Objects.requireNonNull(store, "store");
     this.lifecycle = Objects.requireNonNull(lifecycle, "lifecycle");
     this.exitConfirmer = Objects.requireNonNull(exitConfirmer, "exitConfirmer");
@@ -91,7 +95,12 @@ public final class ToolProcessor implements AutoCloseable {
     this.toolResultHistoryMaterializer =
         Objects.requireNonNull(toolResultHistoryMaterializer, "toolResultHistoryMaterializer");
     this.executions = new ClaimedExecutionSupport<>(store, WorkTargetType.TOOL);
-    this.toolPrepare = new ToolPrepare(store, executions);
+    this.toolPrepare =
+        new ToolPrepare(
+            store,
+            executions,
+            Objects.requireNonNull(driverRegistry, "driverRegistry"),
+            Objects.requireNonNull(authorization, "authorization"));
     this.workWrites = new ToolWorkWrites(store);
   }
 
@@ -122,6 +131,8 @@ public final class ToolProcessor implements AutoCloseable {
         case ToolPrepare.Step.Lost ignored -> ProcessResult.LOST_OWNERSHIP;
         case ToolPrepare.Step.Terminated ignored -> ProcessResult.TERMINATED;
         case ToolPrepare.Step.Input input -> requestInput(claim, input.threadId());
+        case ToolPrepare.Step.Denied denied -> decision(
+            workWrites.fail(claim, denied.threadId(), denied.attempt(), denied.error()));
         case ToolPrepare.Step.Preflight preflight -> preflight(claim, preflight, ticket);
         case ToolPrepare.Step.Allowed allowed -> applyPreflightAllow(
             claim, allowed.scope(), allowed.attempt(), allowed.request(), null, ticket);

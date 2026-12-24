@@ -20,7 +20,7 @@ flowchart TD
 整体协作覆盖纯协议驱动（[`server/harness/agent-local`](../../../server/harness/agent-local/pom.xml)）、Platform 持久化对账、Protobuf 协议（[`local_agent.proto`](../../../server/platform/daemon-server/src/main/protocol/local_agent.proto)）与 Daemon Bridge（[`environment/localagent-bridge`](../../../environment/localagent-bridge/README.md)）：
 
 - **环境绑定**：Agent 必须指定环境，执行目标必须与绑定一致。可选类型见 [Bridge 接入目录](../../../environment/localagent-bridge/runtime-ids.json)。主机实际安装、版本、工作目录和握手决定本次可用能力；不跨环境替换同名程序。
-- **配置与并发边界**：`nativeAgent` 仅允许用于 `claude`，`launchArgs` 禁止用于 `pi`、`dsh` 和 `bottega`。冻结启动计划（输入与交接上下文）上限 **256 KiB** UTF-8，Daemon 侧每台宿主并发会话数默认 **4**（允许范围 `1–128`）。
+- **配置与并发边界**：`nativeAgent` 仅允许用于 `claude`，`launchArgs` 禁止用于 `pi`、`dsh` 和 `bottega`。回合准备结果（运行时设置、版本、能力、平台说明与技能提示词）保存在 `local_thread_binding`，与最近可复用原生会话分开存储。首轮运行中即可展示准入能力，会话握手后按实际能力提供插话与问答。启动计划（输入与交接上下文）上限 **256 KiB** UTF-8，Daemon 侧每台宿主并发会话数默认 **4**（允许范围 `1–128`）。
 - **任务调度**：使用 `LOCAL_TURN` 后台任务（必须满足环境亲和、锁 `rank = 30`），单次认领最多消费 **128** 条事件。
 
 本地平台上下文只包含平台说明、`kk-cli` 用法、Session/Thread 标识、环境 ID 与系统架构和工作目录，不包含 ChatSpace 名称、环境名称、MCP 或插件清单；当前信息通过 `kk-cli space inspect`、`kk-cli env list`、`kk-cli plugin list` 查询。
@@ -50,7 +50,7 @@ Local 协议封闭定义了 5 条控制指令（`Attach`、`Start`、`Abort`、`
 | 能力 | 设计机制与硬上限 |
 | --- | --- |
 | **步骤事件与事务** | bridge v5 帧经纯投影器转为步骤动作。每批最多 128 条事件或 1 MiB，在一个事务中写历史、检查点和游标，提交后 ACK 最后游标。主模型每次响应分别写 TURN_START、助手消息、顺序工具结果和 TURN_END；任务回执写 JOB_RESULT，不创建命令或请求 Work |
-| **原生会话复用与历史交接** | 仅在上次成功且确认退出、且以下信息（分支、会话、用户、Agent、环境、工作目录、Runtime、配置与版本指纹、历史指针）完全一致时才复用 `nativeSessionId`（停止回合时清空绑定）。新建原生会话时自动摘取最近 ≤ **6** 条文本（每条 ≤ **600** 字符）包裹 `<handoff_context>`，并生成受管 Temp `history.md`（缺失直接拒绝启动） |
+| **原生会话复用与历史交接** | 仅在上次成功且确认退出、且以下信息（分支、会话、用户、Agent、环境、工作目录、Runtime、准备结果与配置指纹、历史指针）完全一致时才复用 `nativeSessionId`（停止回合时清空绑定）。配置变化后不续接旧会话；历史头节点或配置变化后不能压缩旧会话。新建原生会话时自动摘取最近 ≤ **6** 条文本（每条 ≤ **600** 字符）包裹 `<handoff_context>`，并生成受管 Temp `history.md`（缺失直接拒绝启动） |
 | **忙时插话（Steer）** | 需能力探测与会话握手双确认，单条文本 ≤ **16 KiB**。Daemon 在投递前明确拒绝时（如附加附件路径后超过 **16 KiB**），插话保留在队列中，作为下一轮输入。投递结果未知时不自动重发 |
 | **原生问答与手动 `/compact`** | 待处理问卷同时携带执行 ID `turnId` 与运行 ID `runId`；前者用于匹配活动执行，后者用于通过 `/api/harness/threads/{threadId}/local-turns/{runId}/question` 读取、提交或拒绝问卷，并定位请求回执。服务端通过运行的 `TURN_START` 解析执行身份并校验权限；答案 ≤ **16 KiB**，每回合最多 **32** 个准入请求（状态 `UNANSWERED` / `PENDING` / `UNKNOWN` / `REJECTED`）；空闲原生 `/compact` 仅在可复用同一 `nativeSessionId` 时开放，不建子线程，成功后写入 `NATIVE_COMPACTION` 并推进绑定 head |
 
@@ -71,7 +71,7 @@ Local 协议封闭定义了 5 条控制指令（`Attach`、`Start`、`Abort`、`
 
 上级：[Harness](README.md) · [Server](../README.md) · [系统设计](../../system-design.md)
 
-平台说明与技能清单合并后的内容哈希参与原生会话配置指纹。新建原生会话时在 TURN_START 前写 baseline SYSTEM（platform 与非空的 4-skills），复用和压缩运行不写；用户消息保留原文。支持追加系统提示词的运行时通过 appendSystemPrompt 接收平台段落，其余运行时通过带 system-reminder 标签的 freshSessionPrefix 接收；历史交接追加在该前缀之后。
+平台说明与技能清单合并后的内容哈希参与原生会话配置指纹；配置指纹规范化准备结果与执行设置。新建原生会话时在 TURN_START 前写 baseline SYSTEM（platform 与非空的 4-skills），复用和压缩运行不写；用户消息保留原文。支持追加系统提示词的运行时通过 appendSystemPrompt 接收平台段落，其余运行时通过带 system-reminder 标签的 freshSessionPrefix 接收；历史交接追加在该前缀之后。
 
 本地步骤与云端共用消息结构：工具调用写入助手消息的 ToolCall 内容，结果写入独立 TOOL 消息，不保存旁路摘要。共享历史保留执行工具细节；SYSTEM 正文仍由段落所有者规则控制，普通历史只显示段落名称与字节数。
 

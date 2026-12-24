@@ -763,9 +763,10 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         .param("environment", environment)
         .param("actor", actor)
         .update();
+    UUID deletedAgent = UUID.randomUUID();
     var settings =
         new BranchSettings(
-            "history-agent", new ExecutionSelection("local", "{\"runtime\":\"claude\"}"));
+            deletedAgent, new ExecutionSelection("local", "{\"runtime\":\"claude\"}"));
     var codec = new HistoryEntryPayloadJsonCodec();
     UUID systemId = UUID.randomUUID();
     UUID turnId = UUID.randomUUID();
@@ -774,7 +775,6 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     UUID endId = UUID.randomUUID();
     UUID followupStart = UUID.randomUUID();
     UUID followupMessage = UUID.randomUUID();
-    UUID deletedAgent = UUID.randomUUID();
     jdbc.sql(
             "insert into agent(id, owner_user_id, name, driver, environment_id, config, deleted_at) values (:id, :owner, 'deleted-history-agent', 'local', :environment, '{}'::jsonb, current_timestamp)")
         .param("id", deletedAgent)
@@ -785,13 +785,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         new TurnIdentity(
             UUID.randomUUID(),
             actor,
-            new TurnIdentity.AgentSnapshot(
-                deletedAgent,
-                actor,
-                "v1",
-                "local",
-                settings,
-                "{\"marker\":\"private frozen snapshot\"}"),
+            new TurnIdentity.AgentRef(deletedAgent, actor, "local"),
             null,
             "{\"environment\":{\"ownerId\":\"" + actor + "\"}}",
             systemId,
@@ -800,7 +794,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         new TurnIdentity(
             UUID.randomUUID(),
             actor,
-            new TurnIdentity.AgentSnapshot(UUID.randomUUID(), actor, "v2", "local", settings, "{}"),
+            new TurnIdentity.AgentRef(deletedAgent, actor, "local"),
             null,
             "test",
             endId,
@@ -827,16 +821,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             new TestHistoryEntry(
                 turnId,
                 systemId,
-                new TurnStartPayload(
-                    TurnStartReason.INPUT,
-                    settings,
-                    threadId,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    historical)),
+                new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, null, historical)),
             new TestHistoryEntry(
                 userId,
                 turnId,
@@ -863,16 +848,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             new TestHistoryEntry(
                 followupStart,
                 endId,
-                new TurnStartPayload(
-                    TurnStartReason.INPUT,
-                    settings,
-                    threadId,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    current)),
+                new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, null, current)),
             new TestHistoryEntry(
                 followupMessage,
                 followupStart,
@@ -1138,7 +1114,6 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
                           parent,
                           id,
                           1,
-                          "coder",
                           null,
                           0,
                           null,
@@ -1333,7 +1308,9 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     UUID commandId = UUID.randomUUID();
     BranchSettings settings =
         new BranchSettings(
-            "default-assistant", BuiltinExecution.of(ModelSelection.group("event-test")));
+            UUID.fromString("81093e33-bae6-91ab-4afa-a64599475ac4"),
+            BuiltinExecution.of(
+                UUID.nameUUIDFromBytes("event-test".getBytes(StandardCharsets.UTF_8)), null));
     runtime.createSession(
         sessionId,
         threadId,

@@ -4,8 +4,6 @@ import lombok.AllArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentNameReference;
@@ -189,16 +187,15 @@ public final class ConfigSyncExporter {
     putIfNotNull(map, "description", agent.description());
     map.put("driver", agent.driver());
     if ("builtin".equals(agent.driver())) {
-      ExecutionSelection execution = agent.execution();
-      if (execution == null) {
-        throw new IllegalStateException("agent execution is missing: " + agent.name());
-      }
-      ModelSelection selection = BuiltinConfigSyncAdapter.model(execution);
-      if (selection == null) {
-        throw new IllegalStateException("builtin agent model is missing: " + agent.name());
-      }
-      map.put("defaultModelName", selection.modelName());
-      putIfNotNull(map, "variant", selection.variant());
+      Model model =
+          snapshot.models().stream()
+              .filter(candidate -> candidate.id().equals(agent.defaultModelId()))
+              .findFirst()
+              .orElseThrow(
+                  () ->
+                      new IllegalStateException("builtin agent model is missing: " + agent.name()));
+      map.put("defaultModelName", model.name());
+      putIfNotNull(map, "variant", agent.variant());
       putIfNotNull(map, "systemPrompt", agent.systemPrompt());
       map.put("tools", agent.tools());
       map.put("skills", agent.skills());

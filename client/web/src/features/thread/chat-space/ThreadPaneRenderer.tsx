@@ -6,8 +6,6 @@ import { useAccount } from '@/features/account/account-context'
 import { isAcceptingExecutionInput, isExecutionConverged } from '@/shared/lib/thread-execution-status'
 import { DaemonUpgradeButton } from '@/features/environment/DaemonUpgradeButton'
 import { SystemContextProvider } from '@/features/thread/runtime/system-context-provider'
-import { formatModelLabel } from '@/features/catalog'
-import { getBuiltinModelSelection, getLocalModelSelection } from '@/shared/api/contracts/ai-runtime'
 import { useBoundBranchPanel } from '@/features/thread/runtime/controllers/useBoundBranchPanel'
 import { useBoundThreadPanelViews } from '@/features/thread/runtime/controllers/useBoundThreadPanelViews'
 import { RootInteractionsProvider } from '@/features/thread/runtime/interactions/root-interactions'
@@ -23,6 +21,7 @@ import { useActiveThreadTree } from '@/features/thread/runtime/queries/useActive
 import { useCompactionAvailability } from '@/features/thread/runtime/root-thread/useCompactionAvailability'
 import { requestThreadSnapshotRefresh } from '@/features/thread/runtime/state/thread-snapshot-cache'
 import type { ThreadComposerHandle } from '@/features/thread/runtime/thread-panel/thread-composer-contract'
+import { resolveDisplayModel } from '@/features/thread/runtime/thread-panel/thread-display-model'
 import {
   buildThreadCommands,
   type StopCommandAvailability,
@@ -200,7 +199,7 @@ function RootPane({
       chatSpaceId: space.id, sessionId, environmentId: placement.environmentId, cwd: placement.cwd,
     })
   }, [applicationEvents, fileCapabilityUnavailable, placement, sessionId, space.id])
-  const { controller, draft, settingsStatus, selectModel, selectLocalModel, modelOverride, setYoloEnabled, ...settings } = useBoundBranchPanel({ projection, spaceId: space.id, environmentId: environment?.environmentId ?? placement?.environmentId ?? null })
+  const { controller, draft, selectModel, selectLocalModel, clearModelOverride, setYoloEnabled, ...settings } = useBoundBranchPanel({ projection, spaceId: space.id, environmentId: environment?.environmentId ?? placement?.environmentId ?? null })
   const views = useBoundThreadPanelViews(threadId, projection)
   const { user } = useAccount()
   const composerRef = useRef<ThreadComposerHandle>(null)
@@ -218,43 +217,59 @@ function RootPane({
 
   const { activeTurnId, localRuntimeCapabilities } = projection.snapshotQuery.data ?? {}
   const thread = projection.thread
-  const driver = localRuntimeCapabilities ? 'local' : thread?.branchSettings.execution.driver
+  const threadSettings = thread?.branchSettings
+  const selectedAgent = settings.selectedAgent
+  const threadEnvironmentName = thread?.agentEnvironmentName ?? threadSettings?.agentEnvironmentName ?? null
+  const displayModel = resolveDisplayModel({
+    activeTurn: Boolean(activeTurnId),
+    threadSettings,
+    draft,
+    selectedAgent,
+    models: models.data ?? [],
+    agentDefaultLabel: t('ai.runtime.composer.agentDefault'),
+  })
+  // 输入控件跟随下一条消息的 Agent；压缩与交互作用于 Thread 已有的执行。
+  const driver = displayModel.driver
+  const threadDriver = threadSettings?.driver ?? null
   const stopInProgress = controller.stopBlocksInput
   const canAppend = Boolean(activeTurnId) && isAcceptingExecutionInput(thread?.status)
     && thread?.executionControl !== 'STOPPED' && !stopInProgress
   const canStart = isExecutionConverged(thread?.status) && !activeTurnId && !stopInProgress
   const canPickAgent = canStart && !composerDisabled && settings.agentOptions.length > 0
   const noAgentsAvailable = settings.agentOptionsLoaded && settings.agentOptions.length === 0
-  const agentName = (activeTurnId ? thread?.branchSettings.agentName : draft?.agentName)
-  const agentLabel = agentName ? formatAgentLabel(agentName, activeTurnId ? thread?.agentEnvironmentName : settings.selectedAgent?.environmentName) : t('ai.runtime.draft.selectAgent')
+  const draftAgentName = selectedAgent?.name
+    ?? (draft?.agentId === threadSettings?.agentId ? threadSettings?.agentName ?? null : null)
+  const agentLabel = activeTurnId
+    ? formatAgentLabel(threadSettings?.agentName ?? null, threadEnvironmentName)
+    : draft
+      ? formatAgentLabel(draftAgentName, selectedAgent?.environmentName ?? threadEnvironmentName)
+      : t('ai.runtime.draft.selectAgent')
   const agentDisabledReasonKey: ThreadCommand['disabledReasonKey'] = !canStart ? 'ai.runtime.draft.agentWhenIdle'
     : noAgentsAvailable ? 'chatSpace.sessionNoAgent' : undefined
-  const canOverride = canStart && settings.selectedAgent?.owned === true
-  const canPickModel = canOverride && settings.selectedAgent?.driver === 'builtin'
-  const execution = activeTurnId ? thread?.branchSettings.execution : draft?.execution
-  const builtinModel = !activeTurnId && modelOverride?.type === 'BUILTIN' ? modelOverride : getBuiltinModelSelection(execution)
-  const localModel = !activeTurnId && modelOverride?.type === 'LOCAL' ? modelOverride : getLocalModelSelection(execution)
-  const localAgent = canOverride && settings.selectedAgent?.driver === 'local' ? settings.selectedAgent : null
+  const canOverride = canStart && selectedAgent?.owned === true
+  const canPickModel = canOverride && selectedAgent?.driver === 'builtin'
+  const localAgent = canOverride && selectedAgent?.driver === 'local' ? selectedAgent : null
   const localAgentSendBlocked = localAgentCapabilityUnavailable && (localAgent != null || driver === 'local')
-  const modelLabel = formatModelLabel(
-    builtinModel?.modelName ?? localModel?.model ?? t('ai.runtime.composer.agentDefault'),
-    builtinModel?.variant ?? localModel?.effort,
-  )
+  const missingAgentWithChoices = !activeTurnId && draft != null && settings.agentOptionsLoaded
+    && selectedAgent == null && settings.agentOptions.length > 0
+  const modelLabel = displayModel.modelLabel
+  const modelSelection = displayModel.modelSelection
+  const localModelSelection = displayModel.localModelSelection
   // Permission writes use the active turn owner when active, or starter authorization while idle.
-  const showPermission = (activeTurnId ? driver : execution?.driver ?? driver) === 'builtin'
+  const showPermission = driver === 'builtin'
   const canChangePermission = canAppend || canStart
-  const canChooseImageTier = (canAppend ? driver : settings.selectedAgent?.driver ?? driver) === 'builtin'
+  const canChooseImageTier = driver === 'builtin'
   const snapshotRevision = projection.thread
     ? `${projection.thread.version}:${projection.thread.headEntryId}:${projection.thread.status}`
     : undefined
   // Frozen Local capability enables discovery, not authorization to compact.
-  const canDiscoverLocalCompact = driver === 'local' && localRuntimeCapabilities?.compact === true
+  const canDiscoverLocalCompact = threadDriver === 'local' && localRuntimeCapabilities?.compact === true
     && controller.compactionIdle
   const compactionState = useCompactionAvailability({
     bound: projection.bound,
     isRoot: projection.isRoot === true,
     boundThreadId: threadId,
-    enabled: controller.compactionIdle && (driver === 'builtin' || canDiscoverLocalCompact),
+    enabled: controller.compactionIdle && (threadDriver === 'builtin' || canDiscoverLocalCompact),
     snapshotRevision,
   })
   const stopAvailability: StopCommandAvailability = controller.stopPending
@@ -276,7 +291,7 @@ function RootPane({
           }
         : { disabled: !activeTurnId && !projection.unconfirmedExecutions.some(item => item.kind === 'LOCAL_TURN') }
   const commands = buildThreadCommands({
-    includeCompact: projection.isRoot === true && (canDiscoverLocalCompact || (driver === 'builtin' && !(
+    includeCompact: projection.isRoot === true && (canDiscoverLocalCompact || (threadDriver === 'builtin' && !(
       compactionState?.status === 'ready' && compactionState.availability.disabledReason === 'EXECUTION_UNSUPPORTED'
     ))),
     compactionState: controller.compactionIdle ? compactionState : { status: 'busy' },
@@ -382,7 +397,7 @@ function RootPane({
               controls={<RootThreadControlArea rootThreadId={threadId} messages={timeline.messages} queuedMessages={timeline.queuedMessages}
                 hidden={debug || covered}
                 interactionsEnabled={!stopInProgress && thread?.executionControl !== 'STOPPED' && isAcceptingExecutionInput(thread?.status)}
-                localInteractionsOnly={driver === 'local'}
+                localInteractionsOnly={threadDriver === 'local'}
                 nativeQuestionTurnId={canAppend && localRuntimeCapabilities?.answer === true ? activeTurnId ?? undefined : undefined}
                 notice={<>
                   {localAgentSendBlocked && <div className="thread-draft-notice" role="status">
@@ -395,6 +410,9 @@ function RootPane({
                     <Link to="/settings/agents" state={{ from: `${location.pathname}${location.search}${location.hash}` }}>
                       {t('chatSpace.openAgentSettings')}
                     </Link>
+                  </div>}
+                  {canStart && missingAgentWithChoices && <div className="thread-draft-notice" role="status">
+                    {t('ai.runtime.draft.agentDeleted')}
                   </div>}
                   {controller.pendingMessage?.unknownOutcome && <div className="thread-draft-notice">
                     <Button disabled={controller.pending} onClick={() => void controller.retryPendingMessage()}>{t('shared.conflict.retry')}</Button>
@@ -419,20 +437,21 @@ function RootPane({
                   onCommand: handleCommand,
                   settings: draft && {
                     models: canPickModel ? models.data ?? [] : [],
-                    modelSelection: builtinModel,
-                    isLocal: execution?.driver === 'local',
-                    localModel: localAgent ? { threadId, agentId: localAgent.id, selection: localModel, onChange: selectLocalModel } : undefined,
+                    modelSelection,
+                    isLocal: driver === 'local',
+                    localModel: localAgent ? { threadId, agentId: localAgent.id, selection: localModelSelection, onChange: selectLocalModel } : undefined,
+                    overrideActive: displayModel.overrideActive,
+                    onUseAgentDefault: canOverride ? clearModelOverride : undefined,
                     modelLabel,
                     agent: {
                       label: agentLabel,
-                      value: activeTurnId ? '' : settings.selectedAgent?.id ?? '',
+                      value: activeTurnId ? '' : draft?.agentId ?? '',
                       options: settings.agentOptions,
                       disabled: !canPickAgent,
                       onChange: settings.selectAgent,
                     },
                     showModel: canPickModel || localAgent != null,
                     showImageTiers: canChooseImageTier,
-                    status: settingsStatus,
                     onModelChange: selectModel,
                   },
                 }} />}
@@ -447,7 +466,7 @@ function RootPane({
         onParent={back} navigation={<Button variant="secondary" onClick={back}>{t('ai.runtime.childThread.back')}</Button>} />)}
     {branchCut && <CreateBranchDialog cut={branchCut} spaceId={space.id} sourceThreadId={threadId}
       title={t('ai.runtime.branch.suggestedBranch', { title: thread?.name ?? '' })}
-      agentOptions={settings.agentOptions} agentId={settings.selectedAgent?.id}
+      agentOptions={settings.agentOptions} agentId={draft?.agentId ?? settings.selectedAgent?.id}
       onClose={() => setBranchCut(undefined)} onCreated={createdThreadId => {
         setBranchCut(undefined)
         openBeside({ kind: 'thread', threadId: createdThreadId })

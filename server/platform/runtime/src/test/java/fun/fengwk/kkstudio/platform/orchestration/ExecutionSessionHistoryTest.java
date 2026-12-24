@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -45,6 +46,8 @@ class ExecutionSessionHistoryTest {
   }
 
   private static BranchSettings settings() {
-    return new BranchSettings("agent", new ExecutionSelection("local", "{}"));
+    return new BranchSettings(
+        UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+        new ExecutionSelection("local", "{}"));
   }
 }

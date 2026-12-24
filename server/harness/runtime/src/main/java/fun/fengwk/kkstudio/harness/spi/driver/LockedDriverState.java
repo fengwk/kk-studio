@@ -1,7 +1,9 @@
 package fun.fengwk.kkstudio.harness.spi.driver;
 
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
+import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 
 import java.util.UUID;
 
@@ -56,5 +58,27 @@ public interface LockedDriverState {
   /** head 是否恰为已挂接的结果。 */
   default boolean resultAt(UUID headEntryId) {
     return resultEntryId() != null && resultEntryId().equals(headEntryId);
+  }
+
+  /** 发起当前工具批次的模型请求声明的消费者媒体能力；无模型请求时为中性能力。 */
+  default TurnMediaCapabilities mediaCapabilities() {
+    return TurnMediaCapabilities.NONE;
+  }
+
+  /** 发起当前工具批次的模型请求使用的图片输入档位；无模型请求时为 null。 */
+  default ImageInputTier imageInputTier() {
+    return null;
+  }
+
+  /**
+   * Image tier from the invocation that issued the current tool batch; missing capabilities are a
+   * contract failure.
+   */
+  default ImageInputTier requireImageInputTier(String subject) {
+    ImageInputTier tier = imageInputTier();
+    if (tier == null) {
+      throw new IllegalStateException(subject + " has no model request capabilities");
+    }
+    return tier;
   }
 }

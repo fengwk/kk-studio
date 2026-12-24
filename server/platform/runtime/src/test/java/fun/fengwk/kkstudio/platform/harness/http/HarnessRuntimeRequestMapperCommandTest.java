@@ -12,13 +12,17 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessModelOverrideDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessTurnSubmissionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 
 import java.util.List;
+import java.util.UUID;
 
 class HarnessRuntimeRequestMapperCommandTest {
+
+  private static final UUID MODEL_ID = UUID.fromString("00000000-0000-0000-0000-000000000201");
 
   @Test
   void mapsNewTurnStartWithRequiredHeadAndAgent() {
@@ -26,7 +30,7 @@ class HarnessRuntimeRequestMapperCommandTest {
         new HarnessTurnSubmissionDTO(
             idText(3),
             idText(4),
-            new HarnessModelOverrideDTO.BuiltinDTO("gpt-5", "default"),
+            new HarnessModelOverrideDTO.BuiltinDTO(MODEL_ID.toString(), "default"),
             null,
             List.of(new HarnessUserMessageContentDTO.TextDTO("start")));
 
@@ -37,9 +41,7 @@ class HarnessRuntimeRequestMapperCommandTest {
     assertEquals(id(3), mapped.expectedHeadEntryId());
     assertEquals(id(4), mapped.agentId());
     assertNull(mapped.turnId());
-    assertEquals(
-        new ExecutionSelection("builtin", "{\"modelName\":\"gpt-5\",\"variant\":\"default\"}"),
-        mapped.modelOverride());
+    assertEquals(BuiltinExecution.of(MODEL_ID, "default"), mapped.modelOverride());
     assertEquals(
         "start",
         assertInstanceOf(TextMessageContent.class, mapped.message().contents().getFirst()).text());

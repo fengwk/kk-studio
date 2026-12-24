@@ -790,7 +790,7 @@ test.describe('Model, Model Group and catalog real browser acceptance', () => {
       await expect(page.getByRole('listbox', { name: '预设选项' })).toHaveCount(0)
       await expect(trigger).toHaveText('coding')
       await expect(page.locator('#composer-selection')).toHaveText(
-        '{"modelName":"coding","variant":null}',
+        '{"modelId":"00000000-0000-4000-8000-000000001004","modelName":"coding","variant":null}',
       )
       await expect(page.locator('.thread-composer-controls')).not.toContainText('Model Group')
       await expect(page.locator('.thread-composer-controls')).not.toContainText('模型组')

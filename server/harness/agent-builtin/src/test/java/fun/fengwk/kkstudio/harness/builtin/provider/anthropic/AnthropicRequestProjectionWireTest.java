@@ -18,7 +18,6 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
@@ -66,6 +65,7 @@ import fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicEncode
 import fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicRequestEncoder;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -360,8 +360,6 @@ class AnthropicRequestProjectionWireTest {
                 TurnStartReason.COMPACTION,
                 settings(),
                 THREAD_ID,
-                100_000,
-                16_384,
                 CompactionStart.pending(CompactionTrigger.THRESHOLD, id(5)),
                 null),
             NOW));
@@ -493,7 +491,10 @@ class AnthropicRequestProjectionWireTest {
 
   private static BranchSettings settings() {
     return new BranchSettings(
-        "agent", BuiltinExecution.of(ModelSelection.model("claude-3-5-sonnet", "default")));
+        UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+        BuiltinExecution.of(
+            UUID.nameUUIDFromBytes("claude-3-5-sonnet".getBytes(StandardCharsets.UTF_8)),
+            "default"));
   }
 
   private static MessagePayload user(String text) {

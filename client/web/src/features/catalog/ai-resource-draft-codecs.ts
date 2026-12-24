@@ -6,7 +6,6 @@ export {
 } from '@/features/catalog/ai-provider-draft-codec'
 export {
   emptyModelDraft,
-  extractContextWindow,
   toEditableModel,
   toModelDraft,
 } from '@/features/catalog/ai-model-draft-codec'

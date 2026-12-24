@@ -1,5 +1,5 @@
-export { extractContextWindow } from '@/features/catalog/ai-resource-draft-codecs'
 export {
+  formatBranchModelLabel,
   formatExecutionModelLabel,
   formatModelLabel,
 } from '@/features/catalog/model-labels'

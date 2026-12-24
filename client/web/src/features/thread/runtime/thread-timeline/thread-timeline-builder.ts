@@ -56,10 +56,15 @@ export function buildThreadTimeline(
   toolStreams: ReadonlyMap<string, RealtimeToolStream> | null = null,
   generationFailures: readonly HarnessGenerationFailureDTO[] = [],
   activeAssistantOutput: HarnessActiveAssistantOutputDTO | null = null,
+  contextWindow: number | null = null,
 ): ThreadTimeline {
   const messages: DialogueMessage[] = []
   // Turn usage 挂起上下文：summary 在相应 TURN_END 之后投影。
-  const projectionContext: EntryProjectionContext = { pendingTurnSummary: null, lastSettings: null }
+  const projectionContext: EntryProjectionContext = {
+    pendingTurnSummary: null,
+    lastSettings: null,
+    contextWindow,
+  }
   const durableToolArguments = new Map<string, string[]>()
   const summary = projectDurableEntries(entries, messages, durableToolArguments, projectionContext)
   assignDurableToolCardKeys(entries, messages)

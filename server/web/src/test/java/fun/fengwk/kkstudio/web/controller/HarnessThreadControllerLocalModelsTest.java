@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.web.controller;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -14,15 +13,15 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery.OwnerRevisionDriver;
+import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModel;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModelList;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization.Grant;
 
+import java.util.List;
 import java.util.Optional;
 
 class HarnessThreadControllerLocalModelsTest extends HarnessThreadControllerTestSupport {
@@ -96,16 +95,18 @@ class HarnessThreadControllerLocalModelsTest extends HarnessThreadControllerTest
         .thenReturn(
             Optional.of(
                 new Grant(id(3), new TurnIdentity.Placement(id(4), "/session/work"), "source")));
-    when(catalogAgents.readOwnerRevisionDriver(id(2), id(3)))
-        .thenReturn(new OwnerRevisionDriver(1, driver));
-    if ("local".equals(driver)) {
-      var agent = mock(TurnIdentity.AgentSnapshot.class);
-      when(agent.settings())
-          .thenReturn(
-              new BranchSettings(
-                  "Local", new ExecutionSelection("local", "{\"runtime\":\"codex\"}")));
-      when(catalogAgents.readDefault(id(2), id(3))).thenReturn(agent);
-    }
+    Agent agent =
+        Agent.builder()
+            .id(id(2))
+            .ownerUserId(id(3))
+            .name("Local")
+            .driver(driver)
+            .runtime("codex")
+            .environmentId(id(4))
+            .version(1L)
+            .build();
+    when(catalogAgents.readCurrentAgent(id(2), id(3)))
+        .thenReturn(new AgentRuntime(agent, id(3), 1L, null, null, List.of(), null));
   }
 
   private static MockHttpServletRequestBuilder request() {

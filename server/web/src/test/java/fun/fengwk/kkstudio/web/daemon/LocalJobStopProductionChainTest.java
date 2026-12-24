@@ -221,7 +221,7 @@ class LocalJobStopProductionChainTest extends WebPostgresTestSupport {
     UUID head = UUID.randomUUID();
     var settings =
         new BranchSettings(
-            "local-fixture",
+            UUID.fromString("81093e33-bae6-91ab-4afa-a64599475ac4"),
             new ExecutionSelection(
                 "local", "{\"runtime\":\"claude\",\"nativeAgent\":\"fixture-profile\"}"));
     store.transaction(

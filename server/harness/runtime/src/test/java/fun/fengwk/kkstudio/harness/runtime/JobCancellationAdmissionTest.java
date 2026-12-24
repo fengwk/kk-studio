@@ -50,7 +50,8 @@ class JobCancellationAdmissionTest {
     when(identity.actorId()).thenReturn(actor);
     var command = mock(ThreadCommand.class);
     when(command.payload())
-        .thenReturn(new UserMessageCommandPayload(AgentMessage.user("task"), identity, null));
+        .thenReturn(
+            new UserMessageCommandPayload(AgentMessage.user("task"), identity, null, null, null));
     when(tx.commands().find(childId, 1L)).thenReturn(Optional.of(command));
     when(tx.threads().find(childId)).thenReturn(Optional.of(child));
     when(child.executionControl()).thenReturn(ThreadExecutionControl.RUNNABLE);

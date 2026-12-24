@@ -7,18 +7,19 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.harness.api.entry.CanonicalNames;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 
 import java.util.Iterator;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * Builtin Driver 执行选择与模型身份的双向映射。
  *
- * <p>Builtin 的 Driver 标识为 {@code "builtin"}；其 Settings 形状精确为 {@code {"modelName": string,
- * "variant": string | null}}。
+ * <p>Builtin 的 Driver 标识为 {@code "builtin"}；其 Settings 形状精确为 {@code {"modelId": string, "variant":
+ * string | null}}，其中 {@code modelId} 是模型 UUID。
  */
 public final class BuiltinExecution {
 
@@ -26,19 +27,29 @@ public final class BuiltinExecution {
 
   private static final ObjectMapper MAPPER = JsonMapper.builder().build();
   private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
-  private static final Set<String> ALLOWED_FIELDS = Set.of("modelName", "variant");
+  private static final Set<String> ALLOWED_FIELDS = Set.of("modelId", "variant");
 
   private BuiltinExecution() {}
 
-  /** 将内核模型身份构造为 Builtin ExecutionSelection。 */
-  public static ExecutionSelection of(ModelSelection model) {
-    Objects.requireNonNull(model, "model");
+  /** 模型 UUID 与可选 Variant；模型所有者始终是 Agent 的所有者。 */
+  public record Selection(UUID modelId, String variant) {
+    public Selection {
+      Objects.requireNonNull(modelId, "modelId");
+      if (variant != null) {
+        variant = CanonicalNames.requireName(variant, "variant");
+      }
+    }
+  }
+
+  /** 将模型 UUID 与 Variant 构造为 Builtin ExecutionSelection。 */
+  public static ExecutionSelection of(UUID modelId, String variant) {
+    Selection selection = new Selection(modelId, variant);
     ObjectNode node = NODES.objectNode();
-    node.put("modelName", model.modelName());
-    if (model.variant() == null) {
+    node.put("modelId", selection.modelId().toString());
+    if (selection.variant() == null) {
       node.putNull("variant");
     } else {
-      node.put("variant", model.variant());
+      node.put("variant", selection.variant());
     }
     try {
       return new ExecutionSelection(DRIVER, MAPPER.writeValueAsString(node));
@@ -48,7 +59,7 @@ public final class BuiltinExecution {
   }
 
   /** 从 ExecutionSelection 解析 Builtin 模型身份；要求 driver 为 builtin 且字段精确合法。 */
-  public static ModelSelection model(ExecutionSelection selection) {
+  public static Selection parse(ExecutionSelection selection) {
     Objects.requireNonNull(selection, "selection");
     if (!DRIVER.equals(selection.driver())) {
       throw new IllegalArgumentException(
@@ -58,7 +69,7 @@ public final class BuiltinExecution {
   }
 
   /** 解析 Builtin settings 文本为模型身份；严格校验字段与类型。 */
-  public static ModelSelection parseSettings(String settingsJson) {
+  public static Selection parseSettings(String settingsJson) {
     Objects.requireNonNull(settingsJson, "settingsJson");
     JsonNode node;
     try {
@@ -76,15 +87,19 @@ public final class BuiltinExecution {
         throw new IllegalArgumentException("unrecognized field in builtin settings: " + field);
       }
     }
-    if (!node.has("modelName") || !node.has("variant")) {
-      throw new IllegalArgumentException(
-          "builtin settings must contain both modelName and variant");
+    if (!node.has("modelId") || !node.has("variant")) {
+      throw new IllegalArgumentException("builtin settings must contain both modelId and variant");
     }
-    JsonNode modelNameNode = node.get("modelName");
-    if (!modelNameNode.isTextual()) {
-      throw new IllegalArgumentException("modelName must be a string");
+    JsonNode modelIdNode = node.get("modelId");
+    if (!modelIdNode.isTextual()) {
+      throw new IllegalArgumentException("modelId must be a string");
     }
-    String modelName = modelNameNode.asText();
+    UUID modelId;
+    try {
+      modelId = UUID.fromString(modelIdNode.asText());
+    } catch (IllegalArgumentException error) {
+      throw new IllegalArgumentException("modelId must be a UUID", error);
+    }
 
     JsonNode variantNode = node.get("variant");
     String variant;
@@ -96,6 +111,6 @@ public final class BuiltinExecution {
       throw new IllegalArgumentException("variant must be a string or null");
     }
 
-    return new ModelSelection(modelName, variant);
+    return new Selection(modelId, variant);
   }
 }

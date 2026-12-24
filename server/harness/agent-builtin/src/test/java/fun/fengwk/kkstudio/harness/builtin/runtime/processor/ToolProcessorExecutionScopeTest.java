@@ -9,16 +9,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.Fixture;
+import fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions;
 import fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.StoreCallProbe;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.runtime.execution.TestExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessorConfig;
+import fun.fengwk.kkstudio.harness.spi.ToolExecutionAuthorization;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
@@ -28,6 +32,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ScheduledExecutorService;
@@ -211,8 +216,74 @@ class ToolProcessorExecutionScopeTest {
     assertEquals(0, fixture.gateway.admitCalls);
   }
 
+  @Test
+  void authorizationDenialFailsToolWithoutExecutingAndWakesThread() {
+    Fixture fixture = ToolProcessorTestSupport.fixture();
+    ToolInvocationError denied =
+        new ToolInvocationError(
+            "TOOL_NOT_ALLOWED", "Tool \"bash\" is no longer allowed for this Agent");
+    try (ToolProcessor processor =
+        processor(fixture.store, fixture, (identity, request) -> Optional.of(denied))) {
+      assertEquals(
+          ProcessResult.TERMINATED,
+          processor.process(
+              ToolProcessorTestSupport.claim(
+                  fixture.store, fixture.toolInvocationId, ToolProcessorTestSupport.NOW)));
+      assertFalse(processor.hasActiveExecution());
+    }
+    var tool = ToolProcessorTestSupport.tool(fixture.store, fixture.toolInvocationId);
+    assertEquals(ToolInvocationStatus.FAILED, tool.status());
+    assertEquals("TOOL_NOT_ALLOWED", tool.error().kind());
+    assertEquals(denied.message(), tool.error().message());
+    assertEquals(0, fixture.gateway.admitCalls);
+    assertTrue(
+        ToolProcessorTestSupport.threadWork(fixture.store, fixture.baseline.threadId())
+                .wakeVersion()
+            > 0);
+    fixture.scheduler.shutdownNow();
+  }
+
+  @Test
+  void authorizationCheckUnexpectedFailureReschedulesWithoutExecutingTool() {
+    for (RuntimeException failure :
+        List.of(
+            DomainException.conflict("AUTHORIZATION_READ_FAILED", "catalog read failed"),
+            new IllegalStateException("database failure"))) {
+      Fixture fixture = ToolProcessorTestSupport.fixture();
+      var before = ToolProcessorTestSupport.toolWork(fixture.store, fixture.toolInvocationId);
+      try (ToolProcessor processor =
+          processor(
+              fixture.store,
+              fixture,
+              (identity, request) -> {
+                throw failure;
+              })) {
+        assertEquals(
+            ProcessResult.RESCHEDULED,
+            processor.process(
+                ToolProcessorTestSupport.claim(
+                    fixture.store, fixture.toolInvocationId, ToolProcessorTestSupport.NOW)));
+        assertFalse(processor.hasActiveExecution());
+      }
+      assertEquals(
+          ToolInvocationStatus.READY,
+          ToolProcessorTestSupport.tool(fixture.store, fixture.toolInvocationId).status());
+      assertNotEquals(
+          before.availableAt(),
+          ToolProcessorTestSupport.toolWork(fixture.store, fixture.toolInvocationId).availableAt(),
+          "authorization read failure must follow the bounded admission-failure reschedule path");
+      assertEquals(0, fixture.gateway.admitCalls);
+      fixture.scheduler.shutdownNow();
+    }
+  }
+
   /** 用探针 Store 构造与被替换 processor 共享 gateway / sink / clock / config 的 processor。 */
   private static ToolProcessor processor(HarnessStore store, Fixture fixture) {
+    return processor(store, fixture, (identity, request) -> Optional.empty());
+  }
+
+  private static ToolProcessor processor(
+      HarnessStore store, Fixture fixture, ToolExecutionAuthorization authorization) {
     return new ToolProcessor(
         store,
         fixture.gateway,
@@ -228,7 +299,9 @@ class ToolProcessorExecutionScopeTest {
         Runnable::run,
         ToolProcessorTestSupport.testLifecycle(store, fixture.clock),
         TestExecutionExitConfirmer.create(store, fixture.clock),
-        ToolProcessorTestSupport.STABLE_MATERIALIZER);
+        ToolProcessorTestSupport.STABLE_MATERIALIZER,
+        BuiltinTestTransactions.builtinRegistry(),
+        authorization);
   }
 
   /**

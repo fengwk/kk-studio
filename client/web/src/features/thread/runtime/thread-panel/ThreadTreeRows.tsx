@@ -3,7 +3,7 @@ import { Clock3 } from 'lucide-react'
 import { LoadingSpinner } from '@/shared/ui/feedback/LoadingSpinner'
 import '@/shared/ui/layout/list-row.css'
 import { useI18n } from '@/shared/i18n'
-import { formatExecutionModelLabel } from '@/features/catalog'
+import { formatBranchModelLabel } from '@/features/catalog'
 import { useContext } from 'react'
 import { ThreadInspectionButton } from '@/features/thread/runtime/panes/ThreadInspectionButton'
 import { ThreadNavigationContext } from '@/features/thread/runtime/panes/thread-navigation-context'
@@ -37,7 +37,7 @@ export function ThreadTreeRows({ rows, currentThreadId }: {
               </span>
               <span className="thread-tree-content ui-list-row">
                 <strong className="thread-tree-identity ui-list-row-label">{formatAgentLabel(node.agentName, node.agentEnvironmentName)}</strong>
-                {node.name !== 'main' && node.name !== node.agentName
+                {node.name !== 'main'
                   ? <span className="thread-tree-detail">{node.name}</span> : null}
                 {node.status === 'RUNNING' ? (
                   <span className={`thread-tree-status ${statusClass}`} title={formatThreadStatusLabel(node.status, t)} aria-label={formatThreadStatusLabel(node.status, t)}>
@@ -60,9 +60,11 @@ export function ThreadTreeRows({ rows, currentThreadId }: {
                 <span className="thread-tree-counts">
                   {t('ai.runtime.agentTree.counts', { turns: node.turnCount, tools: node.toolCallCount })}
                 </span>
-                <span className="thread-tree-detail">
-                  {formatExecutionModelLabel(node.execution, t('ai.runtime.composer.agentDefault'))}
-                </span>
+                {formatBranchModelLabel(node, t('ai.runtime.composer.agentDefault')) != null ? (
+                  <span className="thread-tree-detail">
+                    {formatBranchModelLabel(node, t('ai.runtime.composer.agentDefault'))}
+                  </span>
+                ) : null}
               </span>
             </>
         )

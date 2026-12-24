@@ -3,7 +3,7 @@ package fun.fengwk.kkstudio.web.runtime;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
-import fun.fengwk.kkstudio.platform.catalog.model.FrozenModelIdentity;
+import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderConfigurationCodec;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
@@ -78,11 +78,9 @@ class HarnessRuntimeConfigurationHttpPolicyTest {
   /** 只读 Provider 仓库替身：按冻结的 owner/id 身份读取。 */
   private ProviderRepository repository() {
     ProviderRepository repository = mock(ProviderRepository.class);
-    when(repository.getById(any(UUID.class), any(UUID.class)))
+    when(repository.getByFrozenKey(nullable(String.class)))
         .thenAnswer(
-            invocation ->
-                providers.get(
-                    new FrozenModelIdentity(invocation.getArgument(0), invocation.getArgument(1))));
+            invocation -> providers.get(FrozenModelIdentity.decode(invocation.getArgument(0))));
     return repository;
   }
 

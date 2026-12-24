@@ -252,7 +252,8 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
     UUID head = UUID.randomUUID();
     var settings =
         new BranchSettings(
-            "start-rejection-local", new ExecutionSelection("local", "{\"runtime\":\"claude\"}"));
+            UUID.fromString("81093e33-bae6-91ab-4afa-a64599475ac4"),
+            new ExecutionSelection("local", "{\"runtime\":\"claude\"}"));
     store.transaction(
         tx -> {
           var now = tx.now();

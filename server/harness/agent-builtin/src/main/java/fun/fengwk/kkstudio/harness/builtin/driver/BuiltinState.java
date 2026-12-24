@@ -7,9 +7,13 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
+import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverActivity;
 import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
+import fun.fengwk.kkstudio.harness.spi.driver.NoDriverState;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
+import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -25,11 +29,20 @@ final class BuiltinState implements LockedDriverState {
   private final ModelInvocation model;
   private final DriverActivity activity;
   private final GenerationProjection projection;
+  private final TurnMediaCapabilities mediaCapabilities;
+  private final ImageInputTier imageInputTier;
 
   BuiltinState(ModelInvocation model, DriverActivity activity) {
     this.model = model;
     this.activity = activity;
     this.projection = BuiltinGenerationProjection.of(model);
+    ModelRequestSpec spec = model.requestSpec();
+    this.mediaCapabilities =
+        new TurnMediaCapabilities(
+            spec.model().inputModalities(),
+            spec.providerType().mediaCapabilities().userModalities(),
+            spec.providerType().mediaCapabilities().toolResultModalities());
+    this.imageInputTier = spec.imageInputTier();
   }
 
   /** 只读投影本 Thread 当前 open turn 的 generation；没有 open turn 或没有 generation 时为无状态。 */
@@ -103,6 +116,16 @@ final class BuiltinState implements LockedDriverState {
   @Override
   public UUID generationId() {
     return model.id();
+  }
+
+  @Override
+  public TurnMediaCapabilities mediaCapabilities() {
+    return mediaCapabilities;
+  }
+
+  @Override
+  public ImageInputTier imageInputTier() {
+    return imageInputTier;
   }
 
   @Override

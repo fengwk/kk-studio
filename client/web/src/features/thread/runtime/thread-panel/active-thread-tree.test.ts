@@ -24,8 +24,16 @@ function node(
     kind: parentThreadId == null ? 'USER' : 'SUBAGENT',
     parentThreadId,
     name: threadId,
+    agentId: 'agent-1',
     agentName: 'assistant',
-    execution: { driver: 'builtin', settings: { modelName: 'm', variant: 'default' } },
+    driver: 'builtin',
+    execution: {
+      driver: 'builtin',
+      settings: { modelId: '11111111-1111-4111-8111-111111111111', variant: 'default' },
+      modelName: 'm',
+    },
+    modelName: 'm',
+    variant: 'default',
     status: 'IDLE',
     executionControl: 'RUNNABLE',
     turnCount: 1,
@@ -170,6 +178,13 @@ describe('projectThreadTree rows', () => {
       node('root', null),
       node('orphan', 'ghost', { status: 'RUNNING' }),
     ])).toThrow(/parent/)
+  })
+
+  it('uses agentId rather than agentName in tree conflict signatures', () => {
+    const root = node('root', null)
+    const worker = node('worker', 'root', { status: 'RUNNING', agentId: 'agent-1', agentName: 'Agent' })
+    expect(() => projectThreadTree([root, worker, { ...worker, agentName: 'Renamed' }])).not.toThrow()
+    expect(() => projectThreadTree([root, worker, { ...worker, agentId: 'agent-2' }])).toThrow(/conflicting duplicate/)
   })
 
   it('only reports terminal outcomes for idle finished turns and suppresses COMPLETED on non-IDLE', () => {

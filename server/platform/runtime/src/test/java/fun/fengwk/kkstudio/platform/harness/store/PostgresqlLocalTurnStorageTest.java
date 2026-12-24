@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.harness.store;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.session;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.createStore;
+import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.localPreparation;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.privateStore;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.resetStore;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.seedLocalTurn;
@@ -418,17 +419,7 @@ class PostgresqlLocalTurnStorageTest {
         route.generation());
     UUID executionId = UUID.randomUUID();
     UUID firstRunId = UUID.randomUUID();
-    var seed =
-        seedLocalTurn(
-            store,
-            env,
-            firstRunId,
-            """
-        {"agent":{"environmentId":"%s"},"localRuntimeVersion":"fixture",
-         "localPlatformPrompt":"reminder","localSkillsPrompt":""}
-        """
-                .formatted(env.value()),
-            executionId);
+    var seed = seedLocalTurn(store, env, firstRunId, localPreparation(env), executionId);
     var runtime = runtime(store, node);
     var identity = runtime.findActiveThreadTurn(seed.threadId()).orElseThrow();
     var appended =
@@ -560,15 +551,7 @@ class PostgresqlLocalTurnStorageTest {
             PREPARATION,
             () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
     UUID ordinary = UUID.randomUUID();
-    var baseline =
-        seedLocalTurn(
-            store,
-            env,
-            ordinary,
-            """
-        {"agent":{"environmentId":"%s"},"localRuntimeVersion":"fixture","localRuntimeCapabilities":{"compact":true}}
-        """
-                .formatted(env.value()));
+    var baseline = seedLocalTurn(store, env, ordinary, localPreparation(env));
     String session =
         "{\"type\":\"session\",\"nativeSessionId\":\"saved\",\"capabilities\":{\"answer\":false,\"steer\":false,\"compact\":true,\"stopJob\":false}}";
     String firstEpoch = "ordinary-epoch";
@@ -606,7 +589,8 @@ class PostgresqlLocalTurnStorageTest {
             oldBinding.head(),
             identity.agent(),
             identity.placement(),
-            identity.authorizationSource());
+            identity.authorizationSource(),
+            localPreparation(env));
     var runtime = runtime(store, node);
     UUID compactExecution = runtime.compactThread(target).turnId();
     UUID compact =
@@ -757,7 +741,18 @@ class PostgresqlLocalTurnStorageTest {
           var thread = tx.threads().lock(threadId).orElseThrow();
           privateStore(tx)
               .bind(
-                  LocalAgentDriver.binding(thread, target.identity(), fixture.input(), "previous"));
+                  new LocalTurnStore.Binding(
+                      thread.id(),
+                      thread.sessionId(),
+                      fixture.actor(),
+                      target.identity().agent().agentId(),
+                      env.value(),
+                      "/fixture",
+                      "claude",
+                      localPreparation(env),
+                      "0".repeat(64),
+                      fixture.start(),
+                      "previous"));
           return null;
         });
     long before = runtime.getThreadSnapshot(threadId).thread().version();
@@ -1031,13 +1026,7 @@ class PostgresqlLocalTurnStorageTest {
     UUID daemon = UUID.randomUUID();
     UUID generation = UUID.randomUUID();
     seedRoute(jdbc, env, node, daemon, generation);
-    var fixture =
-        seedLocalTurn(
-            store,
-            env,
-            turnId,
-            "{\"agent\":{\"environmentId\":\"" + env.value() + "\"}}",
-            UUID.randomUUID());
+    var fixture = seedLocalTurn(store, env, turnId, localPreparation(env), UUID.randomUUID());
     var pending = new LocalPendingQuestionQuery(jdbc);
     var journal =
         new PostgresqlLocalTurnJournal(
@@ -1386,5 +1375,10 @@ class PostgresqlLocalTurnStorageTest {
         node,
         daemon,
         route);
+  }
+
+  private static LocalTurnPlan testPlan() {
+    return new LocalTurnPlan(
+        "claude", "", "", "", List.of(), "/fixture", "", "", "", List.of(), false);
   }
 }

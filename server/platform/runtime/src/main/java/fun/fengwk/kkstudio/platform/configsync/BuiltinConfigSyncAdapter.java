@@ -1,8 +1,6 @@
 package fun.fengwk.kkstudio.platform.configsync;
 
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
-import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelDefaultVariantResolver;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
@@ -11,13 +9,6 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 public final class BuiltinConfigSyncAdapter {
 
   private BuiltinConfigSyncAdapter() {}
-
-  public static ModelSelection model(ExecutionSelection execution) {
-    if (execution == null || !BuiltinExecution.DRIVER.equals(execution.driver())) {
-      return null;
-    }
-    return BuiltinExecution.model(execution);
-  }
 
   public static VariantIssue variantIssue(
       ModelSelection selection, ModelKind kind, ModelConfigDTO config) {

@@ -12,15 +12,35 @@ public record OpeningTurn(
     UUID idempotencyKey,
     ExecutionSelection modelOverride,
     AgentMessage message,
-    TurnIdentity.AgentSnapshot agent,
+    TurnIdentity.AgentRef agent,
     TurnIdentity.Placement placement,
-    String authorizationSource) {
+    String authorizationSource,
+    String preparationJson) {
   public OpeningTurn {
     Objects.requireNonNull(actorId, "actorId");
     Objects.requireNonNull(idempotencyKey, "idempotencyKey");
     Objects.requireNonNull(message, "message");
     Objects.requireNonNull(agent, "agent");
     Objects.requireNonNull(authorizationSource, "authorizationSource");
+  }
+
+  public OpeningTurn(
+      UUID actorId,
+      UUID idempotencyKey,
+      ExecutionSelection modelOverride,
+      AgentMessage message,
+      TurnIdentity.AgentRef agent,
+      TurnIdentity.Placement placement,
+      String authorizationSource) {
+    this(
+        actorId,
+        idempotencyKey,
+        modelOverride,
+        message,
+        agent,
+        placement,
+        authorizationSource,
+        null);
   }
 
   public TurnCommand.Start at(UUID threadId, UUID headEntryId) {
@@ -34,6 +54,7 @@ public record OpeningTurn(
         message,
         agent,
         placement,
-        authorizationSource);
+        authorizationSource,
+        preparationJson);
   }
 }

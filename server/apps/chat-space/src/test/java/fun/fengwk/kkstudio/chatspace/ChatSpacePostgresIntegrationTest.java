@@ -65,7 +65,6 @@ import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
@@ -80,6 +79,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinAgentDriver;
+import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
@@ -90,6 +90,9 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
@@ -117,7 +120,6 @@ import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDeletionOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDirectoryProbe;
-import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess.Source;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
@@ -128,6 +130,7 @@ import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.time.Duration;
@@ -156,6 +159,7 @@ class ChatSpacePostgresIntegrationTest {
   private static DriverManagerDataSource dataSource;
   private AnnotationConfigApplicationContext context;
   private JdbcClient jdbc;
+  private AgentRuntimeReader agentRuntimes;
   private ChatSpaceService spaces;
   private ChatSpaceShares shares;
   private ChatSpaceDirectory directory;
@@ -220,7 +224,8 @@ class ChatSpacePostgresIntegrationTest {
     cwdQueries = mock(EnvironmentHostQueries.class);
     context.registerBean(EnvironmentHostQueries.class, () -> cwdQueries);
     context.registerBean(SessionDirectoryProbe.class, () -> mock(SessionDirectoryProbe.class));
-    context.registerBean(SessionInitialSettings.class, () -> mock(SessionInitialSettings.class));
+    agentRuntimes = mock(AgentRuntimeReader.class);
+    context.registerBean(AgentRuntimeReader.class, () -> agentRuntimes);
     context.registerBean(TurnPreparation.class, () -> mock(TurnPreparation.class));
     acceptance = mock(HarnessCommandAcceptanceOrchestrator.class);
     context.registerBean(HarnessCommandAcceptanceOrchestrator.class, () -> acceptance);
@@ -234,7 +239,8 @@ class ChatSpacePostgresIntegrationTest {
             harnessStore,
             new DriverRegistry(
                 new BuiltinAgentDriver(
-                    (threadId, sessionId, path, preparation) -> null, mock(ModelProcessor.class))),
+                    (threadId, sessionId, path, preparation, preparationJson) -> null,
+                    mock(ModelProcessor.class))),
             () -> new CompactionConfig(20_000));
     context.registerBean(HarnessRuntime.class, () -> harnessRuntime);
     context.registerBean(HarnessStore.class, () -> harnessStore);
@@ -249,6 +255,8 @@ class ChatSpacePostgresIntegrationTest {
         CanvasBlobReleaser.class, () -> new CanvasBlobReleaser(mock(StorageBlobManager.class)));
     context.refresh();
     jdbc = context.getBean(JdbcClient.class);
+    when(agentRuntimes.resolve(any(), isNull()))
+        .thenAnswer(invocation -> runtimeAgent(invocation.getArgument(0)));
     spaces = context.getBean(ChatSpaceService.class);
     shares = context.getBean(ChatSpaceShares.class);
     directory = context.getBean(ChatSpaceDirectory.class);
@@ -343,21 +351,6 @@ class ChatSpacePostgresIntegrationTest {
         directory.createGroup(
             foreignOwner, foreignSpace, new ChatSpaceDirectory.CreateGroup(null, "Foreign", 0));
 
-    var initialSettings = context.getBean(SessionInitialSettings.class);
-    var branchSettings =
-        new BranchSettings(
-            "session-create-agent",
-            new ExecutionSelection("builtin", "{\"modelName\":\"test-model\",\"variant\":null}"));
-    when(initialSettings.resolve(any(), any(), isNull()))
-        .thenAnswer(
-            invocation ->
-                new TurnIdentity.AgentSnapshot(
-                    invocation.getArgument(0),
-                    invocation.getArgument(1),
-                    "v1",
-                    "builtin",
-                    branchSettings,
-                    "{}"));
     when(acceptance.createSession(any(), any(), any(), any(), any(), any(), any(), any()))
         .thenAnswer(
             invocation ->
@@ -503,6 +496,31 @@ class ChatSpacePostgresIntegrationTest {
                 UUID.randomUUID(),
                 UUID.randomUUID(),
                 request));
+  }
+
+  private static BranchSettings branchSettings(String agent) {
+    return new BranchSettings(
+        UUID.nameUUIDFromBytes(agent.getBytes(StandardCharsets.UTF_8)),
+        BuiltinExecution.of(
+            UUID.nameUUIDFromBytes("test-model".getBytes(StandardCharsets.UTF_8)), null));
+  }
+
+  private AgentRuntime runtimeAgent(UUID agentId) {
+    UUID owner =
+        jdbc.sql("select owner_user_id from agent where id=:id")
+            .param("id", agentId)
+            .query(UUID.class)
+            .optional()
+            .orElseThrow();
+    Agent agent =
+        Agent.builder()
+            .id(agentId)
+            .ownerUserId(owner)
+            .name("agent")
+            .driver("builtin")
+            .version(1L)
+            .build();
+    return new AgentRuntime(agent, owner, 1L, null, null, List.of(), null);
   }
 
   private void mockCwdResponse(boolean online, boolean directory) {
@@ -1158,10 +1176,7 @@ class ChatSpacePostgresIntegrationTest {
     UUID session = UUID.randomUUID();
     UUID head = UUID.randomUUID();
     UUID thread = UUID.randomUUID();
-    var settings =
-        new BranchSettings(
-            "session-agent",
-            new ExecutionSelection("builtin", "{\"modelName\":\"test-model\",\"variant\":null}"));
+    var settings = branchSettings("session-agent");
     seedHarnessRoot(session, head, thread, settings);
     jdbc.sql(
             """
@@ -1195,7 +1210,7 @@ class ChatSpacePostgresIntegrationTest {
                       agent,
                       null,
                       message("queued"),
-                      new TurnIdentity.AgentSnapshot(agent, actor, "v1", "builtin", settings, "{}"),
+                      new TurnIdentity.AgentRef(agent, actor, "builtin"),
                       grant.placement(),
                       grant.authorizationSource()),
                   AcceptancePreflight.IDENTITY);
@@ -1212,10 +1227,7 @@ class ChatSpacePostgresIntegrationTest {
     UUID actor = user("session-closure-owner", false);
     UUID space = spaces.create(actor, "Session closure").id();
     UUID environment = environment(actor, "session-closure-environment");
-    var settings =
-        new BranchSettings(
-            "session-closure-agent",
-            new ExecutionSelection("builtin", "{\"modelName\":\"test-model\",\"variant\":null}"));
+    var settings = branchSettings("session-closure-agent");
     UUID rootSession = UUID.randomUUID();
     UUID rootEntry = UUID.randomUUID();
     UUID rootThread = UUID.randomUUID();
@@ -1268,10 +1280,7 @@ class ChatSpacePostgresIntegrationTest {
     shares.share(removedMember, space, AssetKind.AGENT, agent);
     shares.share(removedMember, space, AssetKind.ENVIRONMENT, environment);
 
-    BranchSettings settings =
-        new BranchSettings(
-            "revoked-agent",
-            new ExecutionSelection("builtin", "{\"modelName\":\"test-model\",\"variant\":null}"));
+    BranchSettings settings = branchSettings("revoked-agent");
     UUID sessionId = UUID.randomUUID();
     UUID rootEntryId = UUID.randomUUID();
     UUID rootThreadId = UUID.randomUUID();
@@ -1306,9 +1315,7 @@ class ChatSpacePostgresIntegrationTest {
                         assertEquals(
                             new TurnIdentity.Placement(environment, "/immutable-placement"),
                             grant.placement());
-                        var snapshot =
-                            new TurnIdentity.AgentSnapshot(
-                                agent, removedMember, "v1", "builtin", settings, "{}");
+                        var snapshot = new TurnIdentity.AgentRef(agent, removedMember, "builtin");
                         var receipt =
                             harness()
                                 .submitTurn(
@@ -1925,13 +1932,7 @@ class ChatSpacePostgresIntegrationTest {
         .param("space", space)
         .param("group", group)
         .update();
-    seedHarnessRoot(
-        session,
-        head,
-        root,
-        new BranchSettings(
-            "inspect",
-            new ExecutionSelection("builtin", "{\"modelName\":\"test-model\",\"variant\":null}")));
+    seedHarnessRoot(session, head, root, branchSettings("inspect"));
     jdbc.sql("update harness_session set title = 'Session' where id = :session")
         .param("session", session)
         .update();

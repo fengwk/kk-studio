@@ -33,6 +33,7 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
+import fun.fengwk.kkstudio.platform.harness.http.HarnessResponseCatalog;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapper;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessAccountEligibility;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
@@ -160,7 +161,8 @@ class LocalStepChainPostgresqlTest {
         statuses.add(snapshot.runtimeStatus());
         if (snapshot.generation() != null) {
           var output =
-              HarnessRuntimeResponseMapper.toSnapshotDto(snapshot, Map.of())
+              HarnessRuntimeResponseMapper.toSnapshotDto(
+                      snapshot, Map.of(), HarnessResponseCatalog.Lookup.empty())
                   .getActiveAssistantOutput();
           assertEquals(snapshot.generation().outputContents().size(), output.getContents().size());
           for (var tool : output.getContents().stream().filter(c -> c.getTool() != null).toList()) {

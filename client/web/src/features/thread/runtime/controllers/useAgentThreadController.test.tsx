@@ -67,6 +67,8 @@ const THREAD_ID = '11111111-2222-4333-8444-555555555555'
 const THREAD_ID_2 = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
 const WIRE_HEAD_ID = '11111111-2222-4333-8444-555555555556'
 const WIRE_ACTIVE_TURN_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+const ASSISTANT_AGENT_ID = '11111111-2222-4333-8444-555555555558'
+const MODEL_ID = '11111111-2222-4333-8444-555555555559'
 
 vi.mock('@/shared/api/agent-service', () => ({
   agentService: {
@@ -110,8 +112,12 @@ function branchSettings(
   overrides: Partial<HarnessBranchSettingsDTO> = {},
 ): HarnessBranchSettingsDTO {
   return {
+    agentId: ASSISTANT_AGENT_ID,
     agentName: 'assistant',
-    execution: createBuiltinExecution('MiniMax', 'default'),
+    driver: 'builtin',
+    execution: createBuiltinExecution(MODEL_ID, 'default', 'MiniMax'),
+    modelName: 'MiniMax',
+    variant: 'default',
     ...overrides,
   }
 }
@@ -133,6 +139,7 @@ function threadFixture(
     status: 'IDLE',
     executionControl: 'RUNNABLE',
     branchSettings: branchSettings(),
+    contextWindow: 128_000,
     createdAt: 0,
     updatedAt: 0,
     ...rest,
@@ -223,7 +230,7 @@ function toolInvocationFixture(overrides: Partial<ToolInvocationDTO> = {}): Tool
 }
 
 const assistantAgentEntry: AgentDTO = {
-  id: 'assistant-id',
+  id: ASSISTANT_AGENT_ID,
   name: 'assistant',
   driver: 'builtin',
   defaultModelId: 'minimax-model-id',
@@ -278,14 +285,11 @@ function clientWrapper(client: QueryClient) {
 
 function buildBatchFor(
   currentThread: HarnessThreadDTO,
-  base: BranchDraft,
+  _base: BranchDraft,
   draft: BranchDraft,
 ): (parts: ComposerPart[]) => CommandBatchPlan | null {
   return (parts) =>
-    buildMessageBatchPlan({
-      thread: currentThread, draft, parts, agentId: 'assistant-id',
-      modelOverride: draft === base ? undefined : { type: 'BUILTIN', modelName: 'MiniMax', variant: 'thinking' },
-    })
+    buildMessageBatchPlan({ thread: currentThread, draft, parts })
 }
 
 /** 可控 promise：用于确定性地让回执合并晚于重绑或用户编辑完成。 */
@@ -457,7 +461,7 @@ describe('useAgentThreadController', () => {
     const base = branchDraftFromThread(currentThread)
     const draft: BranchDraft = {
       ...base,
-      execution: createBuiltinExecution('MiniMax', 'thinking'),
+      execution: createBuiltinExecution(MODEL_ID, 'thinking', 'MiniMax'),
       yoloEnabled: true,
     }
     const { result } = renderHook(
@@ -486,8 +490,8 @@ describe('useAgentThreadController', () => {
     }
     expect(batchArg).toMatchObject({
       expectedHeadEntryId: 'h1',
-      agentId: 'assistant-id',
-      modelOverride: { type: 'BUILTIN', modelName: 'MiniMax', variant: 'thinking' },
+      agentId: ASSISTANT_AGENT_ID,
+      modelOverride: { type: 'BUILTIN', modelId: MODEL_ID, variant: 'thinking' },
       contents: [{ type: 'TEXT', text: 'hello world' }],
     })
     // 既有 Thread 的写入不携带产品 owner 或 target。
@@ -561,7 +565,7 @@ describe('useAgentThreadController', () => {
     expect(sentThreadId).toBe(THREAD_ID)
     expect(request).toMatchObject({
       expectedHeadEntryId: 'h1',
-      agentId: 'assistant-id',
+      agentId: ASSISTANT_AGENT_ID,
       contents: [{ type: 'TEXT', text: 'cursorless' }],
     })
     expect(idempotencyKey).toBeTruthy()
@@ -573,16 +577,14 @@ describe('useAgentThreadController', () => {
     const base = branchDraftFromThread(currentThread)
     const plan = buildMessageBatchPlan({
       thread: currentThread,
-      draft: base,
-      modelOverride: { type: 'BUILTIN', modelName: 'MiniMax', variant: 'thinking' },
+      draft: { ...base, execution: createBuiltinExecution(MODEL_ID, 'thinking', 'MiniMax') },
       parts: [createTextPart('hello')],
       createCommandId: () => 'turn-idempotency',
-      agentId: 'assistant-id',
     })
     expect(plan.turnRequest).toEqual({
       expectedHeadEntryId: 'h1',
-      agentId: 'assistant-id',
-      modelOverride: { type: 'BUILTIN', modelName: 'MiniMax', variant: 'thinking' },
+      agentId: ASSISTANT_AGENT_ID,
+      modelOverride: { type: 'BUILTIN', modelId: MODEL_ID, variant: 'thinking' },
       contents: [{ type: 'TEXT', text: 'hello' }],
     })
     expect(plan.idempotencyKey).toBe('turn-idempotency')
@@ -664,21 +666,18 @@ describe('useAgentThreadController', () => {
     expect(secondBatch).toBe(firstBatch)
   })
 
-  it('replays the exact batch after the one-turn override moves out of the composer draft', async () => {
+  it('replays the exact batch when the draft changes after an unknown outcome', async () => {
     const currentThread = threadFixture()
-    const draft = branchDraftFromThread(currentThread)
-    let overrideStaged = false
+    const base = branchDraftFromThread(currentThread)
+    let draft: BranchDraft = {
+      ...base,
+      execution: createBuiltinExecution(MODEL_ID, 'thinking', 'MiniMax'),
+    }
     const buildBatch = (parts: ComposerPart[]) =>
-      buildMessageBatchPlan({
-        thread: currentThread,
-        draft,
-        parts,
-        agentId: 'assistant-id',
-        modelOverride: overrideStaged ? undefined : { type: 'BUILTIN', modelName: 'MiniMax', variant: 'thinking' },
-      })
+      buildMessageBatchPlan({ thread: currentThread, draft, parts })
     vi.mocked(harnessService.sendThreadTurn)
       .mockImplementationOnce(async () => {
-        overrideStaged = true
+        draft = base
         throw new Error('unknown outcome')
       })
 
@@ -700,7 +699,7 @@ describe('useAgentThreadController', () => {
     await waitFor(() => expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(1))
     const firstRequest = vi.mocked(harnessService.sendThreadTurn).mock.calls[0]?.[1]
     expect(firstRequest).toMatchObject({
-      modelOverride: { type: 'BUILTIN', modelName: 'MiniMax', variant: 'thinking' },
+      modelOverride: { type: 'BUILTIN', modelId: MODEL_ID, variant: 'thinking' },
       contents: [{ type: 'TEXT', text: 'retry me' }],
     })
 
@@ -752,6 +751,24 @@ describe('useAgentThreadController', () => {
     const secondId = vi.mocked(harnessService.sendThreadTurn).mock.calls[1]?.[2]
     expect(secondId).toBeTruthy()
     expect(secondId).not.toBe(firstId)
+  })
+
+  it('surfaces a clear error when the server rejects a deleted override model', async () => {
+    vi.mocked(harnessService.sendThreadTurn).mockRejectedValueOnce(
+      new ApiError('validation', 400, 'validation', undefined, undefined, 'model override is unavailable'),
+    )
+    const currentThread = threadFixture()
+    const base = branchDraftFromThread(currentThread)
+    const { result } = renderHook(
+      () => useTestController(currentThread.threadId, [], buildBatchFor(currentThread, base, base)),
+      { wrapper },
+    )
+    await waitFor(() => expect(result.current.disabled).toBe(false))
+    act(() => result.current.setDraft([createTextPart('hello')]))
+    await act(async () => {
+      await result.current.submitMessage()
+    })
+    await waitFor(() => expect(result.current.actionError).toMatch(/selected model is no longer available|所选模型已不可用/))
   })
 
   it('surfaces non-conflict send failures with the draft restored', async () => {
@@ -1173,7 +1190,7 @@ describe('useAgentThreadController', () => {
   it('exposes runtime facts from the snapshot branch settings', async () => {
     vi.mocked(agentService.listAgents).mockResolvedValue([
       {
-        id: 'assistant-id',
+        id: ASSISTANT_AGENT_ID,
         name: 'assistant',
         driver: 'builtin',
         defaultModelId: 'minimax-model-id',
@@ -1260,7 +1277,6 @@ describe('useAgentThreadController', () => {
       decodeTokens: null,
       decodeDurationMillis: null,
       contextInputTokens: 1_540,
-      contextWindow: null,
       missingSteps: 0,
       excludesJobs: false,
     })
@@ -1567,7 +1583,6 @@ describe('useAgentThreadController', () => {
       draft: base,
       parts: [createTextPart('hello')],
       createCommandId: () => 'message-id',
-      agentId: 'assistant-id',
     })
     expect(messagePlan.turnRequest).not.toHaveProperty('owner')
     expect(messagePlan.turnRequest).not.toHaveProperty('target')

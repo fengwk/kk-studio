@@ -31,11 +31,7 @@ import java.util.regex.Pattern;
 public class StudioAccountFilter extends OncePerRequestFilter {
   private static final Pattern HOST_SCRIPTS =
       Pattern.compile("/api/platform/environments/[0-9a-fA-F-]{36}/(?:install|uninstall)-script");
-  private static final Set<String> DIRECTORIES =
-      Set.of(
-          "/api/platform/agent-summaries",
-          "/api/platform/model-summaries",
-          "/api/platform/environment-summaries");
+  private static final Set<String> DIRECTORIES = Set.of("/api/platform/environment-summaries");
   private final StudioAccountService accounts;
   private final HandlerExceptionResolver problems;
 

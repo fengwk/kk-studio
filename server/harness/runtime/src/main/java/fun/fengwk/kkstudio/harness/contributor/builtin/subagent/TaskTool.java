@@ -121,7 +121,6 @@ public final class TaskTool implements Tool {
       details.put("jobId", taskRequest.invocationId().toString());
       details.put("jobKind", "SUBAGENT");
       details.put("title", acceptance.title());
-      details.put("agent", acceptance.agent());
       details.put("threadId", acceptance.childThreadId().toString());
       String text =
           "Task started. Job ID: "

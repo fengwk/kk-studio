@@ -426,7 +426,7 @@ block-beta
 | `session_id` | `uuid` | `NOT NULL`，FK `harness_session` | 所属 Session |
 | `parent_entry_id` | `uuid` | 可空，同会话复合 FK | 父 Entry；ROOT 为 null，其余必须非 null 且不能指向自身 |
 | `kind` | `varchar(32)` | `NOT NULL` | Entry 类型（ROOT/SYSTEM/TURN_START/MESSAGE/MODEL_ATTEMPT_FAILURE/NATIVE_COMPACTION/CUSTOM_MESSAGE/ASSISTANT_ERROR/ASSISTANT_ABORTED/COMPACTION/TURN_END/NOTIFICATION/SETTINGS/FORK） |
-| `payload` | `jsonb` | `NOT NULL` | NOTIFICATION 的 JOB_RESULT 必须含 job 对象，TASK_BUDGET 不含 job；按 kind 编码的不可变 JSON object；TURN_START 保存或引用冻结接受快照，MESSAGE 保存文本、思考、工具调用或工具结果 |
+| `payload` | `jsonb` | `NOT NULL` | NOTIFICATION 的 JOB_RESULT 必须含 job 对象，TASK_BUDGET 不含 job；按 kind 编码的不可变 JSON object；TURN_START 只保存回合身份引用、执行设置与压缩事实，不保存提示词、模型配置或工具定义；MESSAGE 保存文本、思考、工具调用或工具结果 |
 | `path_turn_count` | `integer` | `NOT NULL` | 物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 INPUT 与 CONTINUATION 回合起始数，供有界成本读取 |
 | `path_tool_call_count` | `integer` | `NOT NULL` | 物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 ASSISTANT 消息工具调用数，供有界成本读取 |
 | `sequence` | `bigint` | 生成列（自增标识） | 数据库分配的追加序号：同一 Session 内严格递增且父先于子，只用于创建序读取与 keyset 分页 |
@@ -475,7 +475,7 @@ block-beta
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `id` | `uuid` | PK，`NOT NULL` | ToolInvocation 的全局唯一 UUID |
-| `thread_id` | `uuid` | `NOT NULL`，FK `harness_thread` | 公共归属 ThreadId；工具能力从该 Thread 的 turn_start_entry_id 冻结快照读取，不依赖 ModelInvocation |
+| `thread_id` | `uuid` | `NOT NULL`，FK `harness_thread` | 公共归属 ThreadId；执行前按当前 Agent 重新核对工具与子 Agent 权限，调用绑定记录当次调用事实，不依赖 ModelInvocation |
 | `turn_start_entry_id` | `uuid` | `NOT NULL` | 公共归属 TurnStart；必须属于 thread_id 且是 assistant_entry_id 所在分支的 open turn |
 | `assistant_entry_id` | `uuid` | `NOT NULL` | 携带对应 ToolCall 的 Assistant MESSAGE Entry，必须位于同一 Thread/Session 与 Turn 分支 |
 | `call_index` | `integer` | `NOT NULL` | assistant 消息内 tool call 的下标（从 0 递增） |
@@ -499,7 +499,6 @@ block-beta
 | `parent_thread_id` | `uuid` | 可空 | 父 Thread UUID（可空，空表示 root one-shot completion ticket，不投递父消息） |
 | `child_thread_id` | `uuid` | `NOT NULL`，FK `harness_thread` | 目标子 Thread UUID |
 | `source_command_sequence` | `bigint` | `NOT NULL` | 子 Thread 接受源 prompt 的 command sequence |
-| `agent_name` | `varchar(256)` | `NOT NULL` | 本次执行的 Agent 名 |
 | `title` | `varchar(200)` | `NOT NULL`，`CHECK (btrim(title) <> '')` | 任务标题：规范化空白后非空，至多 200 字符 |
 | `tool_call_id` | `varchar(256)` | 可空 | 无外键：模型生成的外部工具调用 ID，非工具发起时为空 |
 | `delivery` | `varchar(32)` | `NOT NULL` | 结算后的交付方式：NOTIFY_PARENT 投递父通知；SETTLE_OWNER_TURN 冻结结果并唤醒父 Thread 的开放 Turn owner；RECEIPT_ONLY 只冻结结果（无父 Thread） |
@@ -612,7 +611,7 @@ block-beta
 | `thread_id` | `uuid` | `NOT NULL`，FK `harness_thread` | 所属 Thread |
 | `turn_start_entry_id` | `uuid` | `NOT NULL` | 本次 turn 的 TURN_START Entry |
 | `request_head_entry_id` | `uuid` | `NOT NULL` | 创建时的 Thread head（request 头 Entry CAS 快照） |
-| `request_spec` | `jsonb` | `NOT NULL` | 冻结的 model 请求规格（JSON object） |
+| `request_spec` | `jsonb` | `NOT NULL` | 本次模型调用的不可变请求规格（JSON object），按调用时当前 Agent 规划，重试沿用 |
 | `status` | `varchar(16)` | `NOT NULL` | 生命周期状态 |
 | `attempt` | `integer` | `NOT NULL` | 已持久化 RUNNING 的执行次数（从 0 递增，先于请求发出） |
 | `stream_checkpoint` | `jsonb` | 可空 | RUNNING 流式断点（JSON object，可空） |
@@ -636,9 +635,10 @@ block-beta
 | `environment_id` | `uuid` | `NOT NULL` | 复用指纹：目标环境 ID |
 | `cwd` | `text` | `NOT NULL` | 复用指纹：绝对工作目录 |
 | `runtime` | `varchar(16)` | `NOT NULL` | 原生 Runtime 类型，取值受 接入目录 约束 |
-| `config_hash` | `char(64)` | `NOT NULL` | 复用指纹：Agent 配置、运行时版本与追加技能清单摘要 |
-| `last_head_entry_id` | `uuid` | `NOT NULL` | 上一轮结束时的历史头节点 ID |
-| `native_session_id` | `text` | `NOT NULL` | 无外键：原生运行时或路由身份不存储于数据库；宿主机原生 CLI 会话 ID（仅作复用指纹，不授权限） |
+| `preparation` | `jsonb` | `NOT NULL` | 准入准备结果：运行时设置、版本、能力、平台提示词、技能提示词 |
+| `config_hash` | `char(64)` | `NOT NULL` | 复用指纹：准入准备结果与执行选择的规范摘要 |
+| `last_head_entry_id` | `uuid` | 可空 | 上一轮结束时的历史头节点 ID；与 native_session_id 同时为空或同时非空 |
+| `native_session_id` | `text` | 可空 | 无外键：原生运行时或路由身份不存储于数据库；宿主机原生 CLI 会话 ID（仅作复用指纹，不授权限）；与 last_head_entry_id 同时为空或同时非空 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近更新时间 |
 

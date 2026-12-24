@@ -9,19 +9,20 @@ import org.springframework.transaction.support.TransactionTemplate;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
-import fun.fengwk.kkstudio.harness.api.TurnIdentity.AgentSnapshot;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.harness.local.LocalCompactionTarget;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
-import fun.fengwk.kkstudio.platform.orchestration.CatalogAgentSnapshotAdapter;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization.Grant;
 import fun.fengwk.kkstudio.platform.orchestration.ModelImageCountLimitResolver;
-import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
 
 import java.util.Objects;
 import java.util.UUID;
@@ -31,23 +32,21 @@ import java.util.UUID;
 public class HarnessTurnSubmissionService {
   private final HarnessRuntime runtime;
   private final HarnessTurnAuthorization authorization;
-  private final CatalogAgentSnapshotAdapter catalogAgents;
-  private final SessionInitialSettings settings;
+  private final AgentRuntimeReader agents;
   private final HarnessCommandAcceptanceOrchestrator acceptance;
   private final ModelImageCountLimitResolver imageLimits;
   private final TransactionTemplate writes;
   private final TurnPreparation turnPreparation;
   private final TurnStartProbe startProbe;
 
-  private record QualifiedAgent(Grant grant, AgentSnapshot snapshot) {}
+  private record QualifiedAgent(Grant grant, AgentRuntime agent) {}
 
   private record Probe(TurnPreparation.Selection selection, @Nullable TurnReceipt replay) {}
 
   public HarnessTurnSubmissionService(
       HarnessRuntime runtime,
       HarnessTurnAuthorization authorization,
-      CatalogAgentSnapshotAdapter catalogAgents,
-      SessionInitialSettings settings,
+      AgentRuntimeReader agents,
       HarnessCommandAcceptanceOrchestrator acceptance,
       ModelImageCountLimitResolver imageLimits,
       PlatformTransactionManager transactions,
@@ -55,8 +54,7 @@ public class HarnessTurnSubmissionService {
       TurnStartProbe startProbe) {
     this.runtime = runtime;
     this.authorization = authorization;
-    this.catalogAgents = catalogAgents;
-    this.settings = settings;
+    this.agents = agents;
     this.acceptance = acceptance;
     this.imageLimits = imageLimits;
     this.turnPreparation = turnPreparation;
@@ -81,7 +79,19 @@ public class HarnessTurnSubmissionService {
           writes.execute(
               status -> {
                 authorization.lockActive(actorId, input.threadId(), target);
-                return acceptance.submitTurn(append, imageLimits.resolve(target), target);
+                BranchSettings settings =
+                    runtime
+                        .findCurrentSettings(input.threadId())
+                        .orElseThrow(() -> DomainException.notFound("thread"));
+                AgentRuntime agent =
+                    "local".equals(target.agent().driverId())
+                        ? agents.readCurrentAgent(
+                            target.agent().agentId(), target.agent().ownerId())
+                        : agents.readCurrent(
+                            target.agent().agentId(),
+                            target.agent().ownerId(),
+                            settings.execution());
+                return acceptance.submitTurn(append, imageLimits.resolve(agent), target);
               }));
     }
     return start(actorId, input);
@@ -97,8 +107,7 @@ public class HarnessTurnSubmissionService {
                       startProbe.replayOrCheckHead(
                           input.threadId(), input.key(), input.expectedHeadEntryId());
                   return new Probe(
-                      selection,
-                      replay ? accept(actorId, input, selection, selection.agent()) : null);
+                      selection, replay ? accept(actorId, input, selection, null) : null);
                 }));
     if (probe.replay() != null) {
       return probe.replay();
@@ -109,9 +118,8 @@ public class HarnessTurnSubmissionService {
         writes.execute(
             status -> {
               var current = selectMessage(actorId, input);
-              AgentSnapshot frozen = turnPreparation.freeze(prepared, current);
-              // Harness repeats the head and busy checks while holding the execution-root lock.
-              return accept(actorId, input, current, frozen);
+              String preparation = turnPreparation.freeze(prepared, current);
+              return accept(actorId, input, current, preparation);
             }));
   }
 
@@ -119,42 +127,41 @@ public class HarnessTurnSubmissionService {
   CompactThreadResult compactIdle(UUID actorId, UUID threadId, UUID expectedHead) {
     var history = runtime.getThreadHistory(threadId);
     UUID selectionHead = history.thread().headEntryId();
-    var localSnapshot =
-        LocalCompactionTarget.find(history.path(), threadId)
-            .map(identity -> identity.agent())
-            .orElse(null);
-    UUID agentId =
-        localSnapshot == null
-            ? runtime
-                .getManualCompactionAgentId(threadId)
-                .orElseThrow(
-                    () ->
-                        DomainException.conflict(
-                            "MANUAL_COMPACTION_UNAVAILABLE",
-                            "no prior executable Agent is available"))
-            : localSnapshot.agentId();
+    var localTarget = LocalCompactionTarget.find(history.path(), threadId).orElse(null);
+    // The history path is immutable and bound to its head. Resolve the Agent outside the
+    // read-committed admission transaction so no repeatable-read snapshot is opened inside it.
+    UUID priorAgentId =
+        localTarget == null
+            ? runtime.getManualCompactionAgentId(threadId).orElse(null)
+            : localTarget.agent().agentId();
     var selected =
         Objects.requireNonNull(
             writes.execute(
                 status ->
                     selectCompaction(
-                        actorId, threadId, expectedHead, agentId, localSnapshot, selectionHead)));
+                        actorId,
+                        threadId,
+                        expectedHead,
+                        localTarget,
+                        priorAgentId,
+                        selectionHead)));
     var prepared = turnPreparation.prepare(selected);
     return Objects.requireNonNull(
         writes.execute(
             status -> {
               var current =
                   selectCompaction(
-                      actorId, threadId, expectedHead, agentId, localSnapshot, selectionHead);
-              AgentSnapshot frozen = turnPreparation.freeze(prepared, current);
+                      actorId, threadId, expectedHead, localTarget, priorAgentId, selectionHead);
+              String preparation = turnPreparation.freeze(prepared, current);
               return runtime.compactThread(
                   new CompactThreadCommand.Idle(
                       threadId,
                       actorId,
                       expectedHead,
-                      frozen,
+                      current.agent().ref(),
                       current.placement(),
-                      current.authorizationSource()));
+                      current.authorizationSource(),
+                      preparation));
             }));
   }
 
@@ -162,17 +169,24 @@ public class HarnessTurnSubmissionService {
       UUID actorId,
       UUID threadId,
       UUID expectedHead,
-      UUID agentId,
-      @Nullable AgentSnapshot frozenLocalSnapshot,
+      @Nullable TurnIdentity localTarget,
+      @Nullable UUID priorAgentId,
       UUID selectionHead) {
+    UUID agentId;
+    if (localTarget != null) {
+      agentId = localTarget.agent().agentId();
+    } else if (priorAgentId != null) {
+      agentId = priorAgentId;
+    } else {
+      throw DomainException.conflict(
+          "MANUAL_COMPACTION_UNAVAILABLE", "no prior executable Agent is available");
+    }
     QualifiedAgent qualified =
-        frozenLocalSnapshot == null
+        localTarget == null
             ? qualifyCompaction(actorId, threadId, agentId)
-            : qualifyFrozenLocal(actorId, threadId, agentId, frozenLocalSnapshot);
-    runtime.checkManualCompactionStart(threadId, expectedHead, qualified.snapshot());
-    // The history path is immutable and bound to its head. Do not open a repeatable-read
-    // history snapshot inside this read-committed admission transaction.
-    if (frozenLocalSnapshot != null && !selectionHead.equals(expectedHead)) {
+            : qualifyFrozenLocal(actorId, threadId, localTarget);
+    runtime.checkManualCompactionStart(threadId, expectedHead, qualified.agent().ref());
+    if (localTarget != null && !selectionHead.equals(expectedHead)) {
       throw DomainException.conflict("TURN_HEAD_CHANGED", "Compaction history head changed");
     }
     return select(TurnPreparation.Purpose.COMPACTION, actorId, threadId, qualified);
@@ -180,27 +194,26 @@ public class HarnessTurnSubmissionService {
 
   private QualifiedAgent qualifyCompaction(UUID actorId, UUID threadId, UUID agentId) {
     Grant grant = authorization.lockStart(actorId, threadId, agentId);
-    var current = catalogAgents.readOwnerRevisionDriver(agentId, grant.agentOwnerId());
-    if ("local".equals(current.driver())) {
+    AgentRuntime agent = agents.resolve(agentId, (ExecutionSelection) null);
+    if (!agent.ownerId().equals(grant.agentOwnerId()) || "local".equals(agent.driverId())) {
       throw DomainException.conflict(
           "MANUAL_COMPACTION_UNAVAILABLE", "prior Local execution snapshot is unavailable");
     }
-    return new QualifiedAgent(grant, settings.resolve(agentId, grant.agentOwnerId(), null));
+    return new QualifiedAgent(grant, agent);
   }
 
-  private QualifiedAgent qualifyFrozenLocal(
-      UUID actorId, UUID threadId, UUID agentId, AgentSnapshot snapshot) {
-    Grant grant = authorization.lockStart(actorId, threadId, agentId);
-    var current = catalogAgents.readOwnerRevisionDriver(agentId, grant.agentOwnerId());
-    if (!agentId.equals(snapshot.agentId())
-        || !grant.agentOwnerId().equals(snapshot.ownerId())
-        || !Long.toString(current.revision()).equals(snapshot.version())
-        || !"local".equals(current.driver())
-        || !current.driver().equals(snapshot.driverId())) {
+  private QualifiedAgent qualifyFrozenLocal(UUID actorId, UUID threadId, TurnIdentity localTarget) {
+    var agentRef = localTarget.agent();
+    Grant grant = authorization.lockStart(actorId, threadId, agentRef.agentId());
+    AgentRuntime agent = agents.readCurrentAgent(agentRef.agentId(), grant.agentOwnerId());
+    if (!agentRef.agentId().equals(agent.agentId())
+        || !grant.agentOwnerId().equals(agent.ownerId())
+        || !"local".equals(agent.driverId())
+        || !agent.driverId().equals(agentRef.driverId())) {
       throw DomainException.conflict(
           "MANUAL_COMPACTION_UNAVAILABLE", "current Local Agent no longer matches the prior turn");
     }
-    return new QualifiedAgent(grant, snapshot);
+    return new QualifiedAgent(grant, agent);
   }
 
   private TurnPreparation.Selection selectMessage(
@@ -218,8 +231,11 @@ public class HarnessTurnSubmissionService {
     if (modelOverride != null && !grant.agentOwnerId().equals(actorId)) {
       throw DomainException.validation("modelOverride", "A shared Agent cannot be overridden");
     }
-    return new QualifiedAgent(
-        grant, settings.resolve(agentId, grant.agentOwnerId(), modelOverride));
+    AgentRuntime agent = agents.resolve(agentId, modelOverride);
+    if (!agent.ownerId().equals(grant.agentOwnerId())) {
+      throw DomainException.conflict("ASSET_OWNER_CHANGED", "Agent authorization changed");
+    }
+    return new QualifiedAgent(grant, agent);
   }
 
   private TurnPreparation.Selection select(
@@ -232,27 +248,29 @@ public class HarnessTurnSubmissionService {
         new TurnPreparation.Target(sessionId, threadId),
         qualified.grant().authorizationSource(),
         qualified.grant().placement(),
-        qualified.snapshot());
+        qualified.agent());
   }
 
   private TurnReceipt accept(
       UUID actorId,
       HarnessRuntimeRequestMapper.TurnSubmission input,
       TurnPreparation.Selection selection,
-      AgentSnapshot snapshot) {
+      @Nullable String preparationJson) {
+    AgentRuntime agent = selection.agent();
     return acceptance.submitTurn(
         new TurnCommand.Start(
             input.threadId(),
             actorId,
             input.key(),
             input.expectedHeadEntryId(),
-            input.agentId(),
-            input.modelOverride(),
+            agent.agentId(),
+            agent.executionOverride(),
             input.message(),
-            snapshot,
+            agent.ref(),
             selection.placement(),
-            selection.authorizationSource()),
-        imageLimits.resolve(snapshot),
+            selection.authorizationSource(),
+            preparationJson),
+        imageLimits.resolve(agent),
         null);
   }
 }

@@ -26,8 +26,9 @@ import fun.fengwk.kkstudio.platform.agenttask.AgentTaskRequest;
 import fun.fengwk.kkstudio.platform.agenttask.AgentTaskService;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.harness.task.AgentBranchSettingsMaterializer;
-import fun.fengwk.kkstudio.platform.orchestration.CatalogAgentSnapshotAdapter;
 import fun.fengwk.kkstudio.platform.orchestration.PluginPromptTaskOriginBinding;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptContent;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
@@ -60,7 +61,7 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
   private final AgentTaskService agentTasks;
   private final AgentBranchSettingsMaterializer settingsMaterializer;
   private final AgentRepository agents;
-  private final CatalogAgentSnapshotAdapter agentSnapshots;
+  private final AgentRuntimeReader agentRuntimes;
   private final PluginPromptTaskOriginResolver origins;
   private final PluginAgentDependencies pluginAgentDependencies;
   private final HarnessThreadChangeSource changeSource;
@@ -72,7 +73,7 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
       AgentTaskService agentTasks,
       AgentBranchSettingsMaterializer settingsMaterializer,
       AgentRepository agents,
-      CatalogAgentSnapshotAdapter agentSnapshots,
+      AgentRuntimeReader agentRuntimes,
       PluginPromptTaskOriginResolver origins,
       PluginAgentDependencies pluginAgentDependencies,
       HarnessThreadChangeSource changeSource,
@@ -82,7 +83,7 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
     this.settingsMaterializer =
         Objects.requireNonNull(settingsMaterializer, "settingsMaterializer");
     this.agents = Objects.requireNonNull(agents, "agents");
-    this.agentSnapshots = Objects.requireNonNull(agentSnapshots, "agentSnapshots");
+    this.agentRuntimes = Objects.requireNonNull(agentRuntimes, "agentRuntimes");
     this.origins = Objects.requireNonNull(origins, "origins");
     this.pluginAgentDependencies =
         Objects.requireNonNull(pluginAgentDependencies, "pluginAgentDependencies");
@@ -287,7 +288,7 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
       UUID spaceId,
       String systemText,
       List<PluginPromptContent> contents) {
-    return (session, commands, copiedEntries, branchSettings) -> {
+    return (session, commands, copiedEntries) -> {
       if (commands.size() != 1
           || !(commands.getFirst().payload() instanceof CustomMessageCommandPayload)) {
         throw new IllegalStateException(
@@ -301,17 +302,14 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
           || !lockedAgent.tools().isEmpty()) {
         throw new IllegalStateException("configured plugin prompt Agent changed or is unavailable");
       }
-      TurnIdentity.AgentSnapshot frozenAgent =
-          agentSnapshots.resolve(agentId, actorUserId, lockedAgent.version(), null);
-      if (!branchSettings.equals(frozenAgent.settings())) {
-        throw new IllegalStateException("configured plugin prompt Agent settings changed");
-      }
+      AgentRuntime runtime =
+          agentRuntimes.resolve(agentId, actorUserId, lockedAgent.version(), null);
       var anchor = origins.admissionAnchor(taskId, session.id());
       TurnIdentity identity =
           new TurnIdentity(
               derivedId(taskId, "turn"),
               actorUserId,
-              frozenAgent,
+              runtime.ref(),
               null,
               HarnessJson.STRICT
                   .createObjectNode()
@@ -323,7 +321,9 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
               anchor.authorizationEpoch());
       AgentMessage message = durableMessage(session.id(), systemText, contents);
       return List.of(
-          commands.getFirst().withPayload(new UserMessageCommandPayload(message, identity, null)));
+          commands
+              .getFirst()
+              .withPayload(new UserMessageCommandPayload(message, identity, null, null, null)));
     };
   }
 

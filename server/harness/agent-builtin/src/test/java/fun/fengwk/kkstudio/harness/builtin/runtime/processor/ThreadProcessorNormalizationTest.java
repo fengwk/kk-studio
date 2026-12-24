@@ -74,7 +74,7 @@ class ThreadProcessorNormalizationTest extends ThreadProcessorTestBase {
         rootBaseline.threadId(),
         new UserMessageCommandPayload(userMessage("hi")));
     requestThreadWork(rootFixture.store, rootBaseline.threadId());
-    rootFixture.resolver.results.add(new TurnResolver.Resolved(plainRequest(), 100_000, 16_384));
+    rootFixture.resolver.results.add(new TurnResolver.Resolved(plainRequest()));
     ClaimedWork rootClaim = claimThreadWork(rootFixture.store, rootBaseline.threadId());
     assertEquals(ThreadProcessResult.COMPLETED, rootFixture.processor.process(rootClaim));
     // ROOT -> TURN_START + USER：无 normalization suffix。
@@ -87,7 +87,7 @@ class ThreadProcessorNormalizationTest extends ThreadProcessorTestBase {
         closedBaseline.threadId(),
         new UserMessageCommandPayload(userMessage("hi")));
     requestThreadWork(closedFixture.store, closedBaseline.threadId());
-    closedFixture.resolver.results.add(new TurnResolver.Resolved(plainRequest(), 100_000, 16_384));
+    closedFixture.resolver.results.add(new TurnResolver.Resolved(plainRequest()));
     ClaimedWork closedClaim = claimThreadWork(closedFixture.store, closedBaseline.threadId());
     assertEquals(ThreadProcessResult.COMPLETED, closedFixture.processor.process(closedClaim));
     // TURN_END(continueModel=false) + USER -> 直接新 INPUT Turn，无 HISTORY_CUT suffix。
@@ -107,7 +107,7 @@ class ThreadProcessorNormalizationTest extends ThreadProcessorTestBase {
     seedCommand(
         fixture.store, baseline.threadId(), new UserMessageCommandPayload(userMessage("hi")));
     requestThreadWork(fixture.store, baseline.threadId());
-    fixture.resolver.results.add(new TurnResolver.Resolved(plainRequest(), 100_000, 16_384));
+    fixture.resolver.results.add(new TurnResolver.Resolved(plainRequest()));
     ClaimedWork claim = claimThreadWork(fixture.store, baseline.threadId());
 
     assertEquals(ThreadProcessResult.COMPLETED, fixture.processor.process(claim));
@@ -134,7 +134,7 @@ class ThreadProcessorNormalizationTest extends ThreadProcessorTestBase {
         new UserMessageCommandPayload(userMessage("hi")),
         turnIdentity(fixture.store, baseline.turnStartEntryId()));
     requestThreadWork(fixture.store, baseline.threadId());
-    fixture.resolver.results.add(new TurnResolver.Resolved(plainRequest(), 100_000, 16_384));
+    fixture.resolver.results.add(new TurnResolver.Resolved(plainRequest()));
     ClaimedWork claim = claimThreadWork(fixture.store, baseline.threadId());
 
     assertEquals(ThreadProcessResult.COMPLETED, fixture.processor.process(claim));
@@ -170,7 +170,7 @@ class ThreadProcessorNormalizationTest extends ThreadProcessorTestBase {
     seedCommand(
         fixture.store, baseline.threadId(), new UserMessageCommandPayload(userMessage("hi")));
     requestThreadWork(fixture.store, baseline.threadId());
-    fixture.resolver.results.add(new TurnResolver.Resolved(plainRequest(), 100_000, 16_384));
+    fixture.resolver.results.add(new TurnResolver.Resolved(plainRequest()));
     ClaimedWork claim = claimThreadWork(fixture.store, baseline.threadId());
 
     assertEquals(ThreadProcessResult.COMPLETED, fixture.processor.process(claim));
@@ -205,7 +205,7 @@ class ThreadProcessorNormalizationTest extends ThreadProcessorTestBase {
         new UserMessageCommandPayload(userMessage("from-b")),
         sharedIdentity);
     requestThreadWork(fixture.store, second.threadId());
-    fixture.resolver.results.add(new TurnResolver.Resolved(plainRequest(), 100_000, 16_384));
+    fixture.resolver.results.add(new TurnResolver.Resolved(plainRequest()));
     ClaimedWork bClaim = claimThreadWork(fixture.store, second.threadId());
     assertEquals(ThreadProcessResult.COMPLETED, fixture.processor.process(bClaim));
 
@@ -216,7 +216,7 @@ class ThreadProcessorNormalizationTest extends ThreadProcessorTestBase {
         new UserMessageCommandPayload(userMessage("from-a")),
         sharedIdentity);
     requestThreadWork(fixture.store, shared.threadId());
-    fixture.resolver.results.add(new TurnResolver.Resolved(plainRequest(), 100_000, 16_384));
+    fixture.resolver.results.add(new TurnResolver.Resolved(plainRequest()));
     ClaimedWork aClaim = claimThreadWork(fixture.store, shared.threadId());
     assertEquals(ThreadProcessResult.COMPLETED, fixture.processor.process(aClaim));
 
@@ -303,7 +303,7 @@ class ThreadProcessorNormalizationTest extends ThreadProcessorTestBase {
     seedCommand(
         fixture.store, baseline.threadId(), new UserMessageCommandPayload(userMessage("hi")));
     requestThreadWork(fixture.store, baseline.threadId());
-    fixture.resolver.results.add(new TurnResolver.Resolved(plainRequest(), 100_000, 16_384));
+    fixture.resolver.results.add(new TurnResolver.Resolved(plainRequest()));
     ClaimedWork claim = claimThreadWork(fixture.store, baseline.threadId());
 
     // head 位于 attached assistant（无调用）：不锁 Model/Tool，normalization 补 CANCELLED TURN_END 后新开
@@ -368,7 +368,7 @@ class ThreadProcessorNormalizationTest extends ThreadProcessorTestBase {
         });
     seedCommand(fixture.store, threadId, new UserMessageCommandPayload(userMessage("hi")));
     requestThreadWork(fixture.store, threadId);
-    fixture.resolver.results.add(new TurnResolver.Resolved(plainRequest(), 100_000, 16_384));
+    fixture.resolver.results.add(new TurnResolver.Resolved(plainRequest()));
     ClaimedWork claim = claimThreadWork(fixture.store, threadId);
 
     // head != assistant、不在 requestHead 与 resultEntryId 上：IDLE_OR_HISTORICAL → INPUT normalization

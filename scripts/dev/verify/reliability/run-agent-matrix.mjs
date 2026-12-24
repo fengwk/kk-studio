@@ -304,7 +304,7 @@ async function executeCase({ ctx, docker, runDir, testCase, agent, daemonEnv, en
     assertThreadSettings(
       { thread: acceptedSnapshot.thread, acceptedCommands: [{ threadId }] },
       testCase,
-      agent.name,
+      { agentId: agent.id, agentName: agent.name, defaultModelId: agent.defaultModelId },
     )
     result.turnStarted = true
 
@@ -640,7 +640,7 @@ function canonicalDecimal(value, label) {
   return value
 }
 
-export function assertThreadSettings(accepted, testCase, agentName) {
+export function assertThreadSettings(accepted, testCase, agent) {
   const thread = accepted.thread
   const firstAccepted = accepted.acceptedCommands?.[0]
   assert(
@@ -658,21 +658,18 @@ export function assertThreadSettings(accepted, testCase, agentName) {
     `Thread version must be at least 1: ${JSON.stringify(thread)}`,
   )
   assertRootYoloEnabled(thread, true)
-  assert(thread.branchSettings?.agentName === agentName, 'Thread Agent mismatch')
+  assert(thread.branchSettings?.agentId === agent.agentId, 'Thread Agent mismatch')
+  assert(thread.branchSettings?.agentName === agent.agentName, 'Thread Agent mismatch')
+  assert(thread.branchSettings?.driver === 'builtin', `Thread driver mismatch: ${JSON.stringify(thread.branchSettings)}`)
+  assert(thread.branchSettings?.execution === null, `Thread execution mismatch: ${JSON.stringify(thread.branchSettings?.execution)}`)
   assert(
-    JSON.stringify(thread.branchSettings?.execution)
-      === JSON.stringify({
-        driver: 'builtin',
-        settings: {
-          modelName: testCase.model.modelName,
-          variant: VARIANT,
-        },
-      }),
-    `Thread execution mismatch: ${JSON.stringify(thread.branchSettings?.execution)}`,
+    thread.branchSettings?.modelName === testCase.model.modelName
+      && thread.branchSettings?.variant === VARIANT,
+    `Thread model mismatch: ${JSON.stringify(thread.branchSettings)}`,
   )
   assert(
     Object.keys(thread.branchSettings ?? {}).sort().join(',')
-      === 'agentName,execution',
+      === 'agentId,agentName,driver,execution,modelName,variant',
     `Thread branch settings shape mismatch: ${JSON.stringify(thread.branchSettings)}`,
   )
 }

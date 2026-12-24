@@ -29,9 +29,18 @@ function createSnapshot(queuedCommands: HarnessThreadSnapshotDTO['queuedCommands
       status: 'IDLE',
       executionControl: 'RUNNABLE',
       branchSettings: {
+        agentId: 'agent-worker',
         agentName: 'worker',
-        execution: { driver: 'builtin', settings: { modelName: 'MiniMax', variant: 'default' } },
+        driver: 'builtin',
+        execution: {
+          driver: 'builtin',
+          settings: { modelId: '11111111-1111-4111-8111-111111111111', variant: 'default' },
+          modelName: 'MiniMax',
+        },
+        modelName: 'MiniMax',
+        variant: 'default',
       },
+      contextWindow: 128_000,
       createdAt: 1774958400,
       updatedAt: 1774958400,
     },
@@ -53,8 +62,7 @@ describe('useThreadProjection queuedCustomMessages derivation', () => {
   beforeEach(() => {
     sockets = new FakeApplicationEventChannelHarness()
     client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
-  vi.spyOn(agentService, 'listAgents').mockResolvedValue([])
-  vi.spyOn(agentService, 'listModels').mockResolvedValue([])
+    vi.spyOn(agentService, 'listAgents').mockResolvedValue([])
   })
 
   afterEach(() => {

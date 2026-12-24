@@ -35,7 +35,6 @@ class CompactionJobsTest {
             UUID.randomUUID(),
             child,
             1L,
-            "coder",
             null,
             0L,
             null,
@@ -73,7 +72,6 @@ class CompactionJobsTest {
     assertEquals(job.toString(), entry.path("jobId").asString());
     assertEquals(child.toString(), entry.path("thread_id").asString());
     assertEquals("SUBAGENT", entry.path("kind").asString());
-    assertEquals("coder", entry.path("agent").asString());
     assertEquals(join.title(), entry.path("title").asString());
     var inventory = HarnessJson.STRICT.readTree(result.summaryText().substring(inventoryStart));
     assertEquals(2, inventory.size());

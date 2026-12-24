@@ -270,7 +270,7 @@ class ExecutionOperationsTest {
         new TurnIdentity(
             TURN,
             ACTOR,
-            new TurnIdentity.AgentSnapshot(AGENT, AGENT_OWNER, "v1", "builtin", settings, "{}"),
+            new TurnIdentity.AgentRef(AGENT, AGENT_OWNER, "builtin"),
             new TurnIdentity.Placement(ENVIRONMENT, CWD),
             HarnessJson.STRICT.writeValueAsString(
                 new AuthorizationSource(

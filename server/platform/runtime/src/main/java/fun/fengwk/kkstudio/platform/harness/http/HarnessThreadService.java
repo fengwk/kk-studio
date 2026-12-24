@@ -12,14 +12,16 @@ import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessLocalModelDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessLocalModelsDTO;
@@ -36,7 +38,6 @@ import fun.fengwk.kkstudio.platform.harness.local.LocalRuntimeCapabilityProjecti
 import fun.fengwk.kkstudio.platform.harness.store.HarnessThreadTreeActorQuery;
 import fun.fengwk.kkstudio.platform.harness.thread.query.EnvironmentWaitProjectionService;
 import fun.fengwk.kkstudio.platform.harness.thread.query.UsageCostProjectionService;
-import fun.fengwk.kkstudio.platform.orchestration.CatalogAgentSnapshotAdapter;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 
@@ -62,7 +63,8 @@ public class HarnessThreadService {
   private final HarnessThreadTreeActorQuery treeActorQuery;
   private final HarnessVisibility visibility;
   private final HarnessTurnAuthorization turnAuthorization;
-  private final CatalogAgentSnapshotAdapter catalogAgents;
+  private final AgentRuntimeReader catalogAgents;
+  private final HarnessResponseCatalog responseCatalog;
   private final HarnessTurnSubmissionService turnSubmission;
   private final LocalRuntimeCapabilityProjection localCapabilities;
   private final EnvironmentHostQueries hostQueries;
@@ -76,7 +78,8 @@ public class HarnessThreadService {
       HarnessThreadTreeActorQuery treeActorQuery,
       HarnessVisibility visibility,
       HarnessTurnAuthorization turnAuthorization,
-      CatalogAgentSnapshotAdapter catalogAgents,
+      AgentRuntimeReader catalogAgents,
+      HarnessResponseCatalog responseCatalog,
       HarnessTurnSubmissionService turnSubmission,
       LocalRuntimeCapabilityProjection localCapabilities,
       EnvironmentHostQueries hostQueries,
@@ -88,6 +91,7 @@ public class HarnessThreadService {
     this.visibility = visibility;
     this.turnAuthorization = turnAuthorization;
     this.catalogAgents = catalogAgents;
+    this.responseCatalog = responseCatalog;
     this.turnSubmission = turnSubmission;
     this.localCapabilities = localCapabilities;
     this.hostQueries = hostQueries;
@@ -133,23 +137,16 @@ public class HarnessThreadService {
                       turnAuthorization
                           .readStartGrant(actor.userId(), threadId, agentId)
                           .orElseThrow(HarnessVisibility::notFound);
-                  if (!"local"
-                      .equals(
-                          catalogAgents
-                              .readOwnerRevisionDriver(agentId, grant.agentOwnerId())
-                              .driver())) {
+                  AgentRuntime agent =
+                      catalogAgents.readCurrentAgent(agentId, grant.agentOwnerId());
+                  if (!"local".equals(agent.driverId())) {
                     throw DomainException.validation("agentId", "A Local Agent is required");
                   }
                   var placement = grant.placement();
                   if (placement == null) {
                     throw EnvironmentHostQueries.unavailable("Session has no Environment");
                   }
-                  var agent = catalogAgents.readDefault(agentId, grant.agentOwnerId());
-                  String localRuntime =
-                      HarnessJson.STRICT_DECIMAL
-                          .readTree(agent.settings().execution().settingsJson())
-                          .required("runtime")
-                          .asString();
+                  String localRuntime = agent.agent().runtime();
                   return new LocalModelsQuery(placement, localRuntime);
                 }));
     // Resolve and query the daemon only after releasing the authorization snapshot.
@@ -206,9 +203,15 @@ public class HarnessThreadService {
           visibility.requireThread(actor, threadId);
           var nodes = PublicExecutionTreeQuery.get(runtime, threadId);
           var threadIds = nodes.stream().map(node -> node.thread().id()).toList();
+          var lookup =
+              responseCatalog.lookup(
+                  nodes.stream().map(node -> node.branchSettings()).toList(),
+                  List.of(),
+                  List.of(),
+                  List.of());
           var result =
               HarnessRuntimeResponseMapper.toThreadTreeDtos(
-                  nodes, treeActorQuery.currentActors(threadIds));
+                  nodes, treeActorQuery.currentActors(threadIds), lookup);
           var names = treeActorQuery.agentEnvironmentNames(threadIds);
           result.forEach(
               dto -> dto.setAgentEnvironmentName(names.get(UUID.fromString(dto.getThreadId()))));
@@ -249,13 +252,12 @@ public class HarnessThreadService {
             command =
                 new CompactThreadCommand.Active(threadId, actor.userId(), active.turnId(), active);
           } else {
-            var current = catalogAgents.readOwnerRevisionDriver(agentId, grant.agentOwnerId());
+            AgentRuntime current = catalogAgents.readCurrentAgent(agentId, grant.agentOwnerId());
             var localTarget = LocalCompactionTarget.find(history.path(), threadId).orElse(null);
             if (localTarget != null) {
-              if (!"local".equals(current.driver())
+              if (!"local".equals(current.driverId())
                   || !localTarget.agent().agentId().equals(agentId)
-                  || !localTarget.agent().ownerId().equals(grant.agentOwnerId())
-                  || !Long.toString(current.revision()).equals(localTarget.agent().version())) {
+                  || !localTarget.agent().ownerId().equals(grant.agentOwnerId())) {
                 return disabledCompaction("EXECUTION_UNSUPPORTED");
               }
               command =
@@ -265,9 +267,10 @@ public class HarnessThreadService {
                       history.thread().headEntryId(),
                       localTarget.agent(),
                       grant.placement(),
-                      grant.authorizationSource());
+                      grant.authorizationSource(),
+                      null);
             } else {
-              if ("local".equals(current.driver())) {
+              if ("local".equals(current.driverId())) {
                 return disabledCompaction("EXECUTION_UNSUPPORTED");
               }
               command =
@@ -275,9 +278,10 @@ public class HarnessThreadService {
                       threadId,
                       actor.userId(),
                       history.thread().headEntryId(),
-                      catalogAgents.readDefault(agentId, grant.agentOwnerId()),
+                      current.ref(),
                       grant.placement(),
-                      grant.authorizationSource());
+                      grant.authorizationSource(),
+                      null);
             }
           }
           return HarnessRuntimeResponseMapper.toManualCompactionDto(
@@ -313,6 +317,14 @@ public class HarnessThreadService {
                 .map(captured -> captured.snapshot().thread().id())
                 .distinct()
                 .toList());
+    var lookup =
+        responseCatalog.lookup(
+            List.of(snapshots.getFirst().snapshot().entryState().baseSettings()),
+            snapshots.stream()
+                .flatMap(captured -> captured.snapshot().entrySlice().entries().stream())
+                .toList(),
+            childThreadIds(snapshots.stream().map(captured -> captured.snapshot()).toList()),
+            snapshots.stream().flatMap(captured -> captured.snapshot().jobs().stream()).toList());
     Map<UUID, HarnessUsageCostDTO> usageCosts = new HashMap<>();
     for (var captured : snapshots) {
       var snapshot = captured.snapshot();
@@ -321,7 +333,7 @@ public class HarnessThreadService {
     }
     List<HarnessThreadSnapshotDTO> responses = new ArrayList<>(snapshots.size());
     for (var captured : snapshots) {
-      var dto = HarnessRuntimeResponseMapper.toSnapshotDto(captured.snapshot(), usageCosts);
+      var dto = HarnessRuntimeResponseMapper.toSnapshotDto(captured.snapshot(), usageCosts, lookup);
       applyAgentEnvironment(
           dto.getThread(), environmentNames.get(captured.snapshot().thread().id()));
       dto.setLocalRuntimeCapabilities(captured.local());
@@ -375,9 +387,10 @@ public class HarnessThreadService {
                         target.threadId(), actor.userId(), active.turnId(), active));
               });
     }
+    ThreadSnapshot currentSnapshot = readSnapshot(actor, result.thread().id(), null);
     var dto =
         HarnessRuntimeResponseMapper.toCompactResultDto(
-            result, readSnapshot(actor, result.thread().id(), null));
+            result, currentSnapshot, lookup(currentSnapshot));
     withAgentEnvironment(dto.getThread());
     return dto;
   }
@@ -409,8 +422,9 @@ public class HarnessThreadService {
               turnIdentity(threadId, turnId),
               () -> runtime.setTurnYolo(threadId, turnId, actor.userId(), command.enabled()));
     }
+    ThreadSnapshot snapshot = readSnapshot(actor, updated.id(), null);
     return withAgentEnvironment(
-        HarnessRuntimeResponseMapper.toThreadDto(readSnapshot(actor, updated.id(), null)));
+        HarnessRuntimeResponseMapper.toThreadDto(snapshot, lookup(snapshot)));
   }
 
   public void cancelJob(StudioPrincipal actor, UUID threadId, String jobId, UUID turnId) {
@@ -427,9 +441,8 @@ public class HarnessThreadService {
               turnAuthorization.lockActiveForStop(actor.userId(), command.threadId(), target);
               return runtime.stopTurn(command);
             });
-    var dto =
-        HarnessRuntimeResponseMapper.toStopResultDto(
-            result, readSnapshot(actor, result.thread().id(), null));
+    ThreadSnapshot postStop = readSnapshot(actor, result.thread().id(), null);
+    var dto = HarnessRuntimeResponseMapper.toStopResultDto(result, postStop, lookup(postStop));
     withAgentEnvironment(dto.getThread());
     return dto;
   }
@@ -481,10 +494,28 @@ public class HarnessThreadService {
   private HarnessThreadSnapshotDTO snapshotResponse(ThreadSnapshot snapshot) {
     Map<UUID, HarnessUsageCostDTO> usageCosts =
         usageCostProjectionService.project(snapshot.entrySlice(), snapshot.entryState());
-    HarnessThreadSnapshotDTO dto = HarnessRuntimeResponseMapper.toSnapshotDto(snapshot, usageCosts);
+    HarnessThreadSnapshotDTO dto =
+        HarnessRuntimeResponseMapper.toSnapshotDto(snapshot, usageCosts, lookup(snapshot));
     withAgentEnvironment(dto.getThread());
     environmentWaitProjectionService.project(List.of(dto));
     return dto;
+  }
+
+  private HarnessResponseCatalog.Lookup lookup(ThreadSnapshot snapshot) {
+    return responseCatalog.lookup(
+        List.of(snapshot.entryState().baseSettings()),
+        snapshot.entrySlice().entries(),
+        childThreadIds(List.of(snapshot)),
+        snapshot.jobs());
+  }
+
+  private static List<UUID> childThreadIds(List<ThreadSnapshot> snapshots) {
+    return snapshots.stream()
+        .flatMap(snapshot -> snapshot.jobs().stream())
+        .map(JobView::childThreadId)
+        .filter(Objects::nonNull)
+        .distinct()
+        .toList();
   }
 
   private HarnessThreadDTO withAgentEnvironment(HarnessThreadDTO dto) {

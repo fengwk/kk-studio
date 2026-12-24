@@ -735,16 +735,59 @@ function isLocalRuntimeCapabilities(value: unknown): boolean {
     && ['steer', 'answer', 'compact', 'nativeAgent'].every((field) => typeof value[field] === 'boolean')
 }
 
+function isExecutionSelectionDto(value: unknown): boolean {
+  if (!isRecord(value) || !hasDtoFields<HarnessExecutionSelectionDTO>(value, {
+    driver: 'required', settings: 'required', modelName: 'required',
+  })) {
+    return false
+  }
+  if (typeof value.driver !== 'string' || value.driver.length === 0
+    || !isRecord(value.settings) || !nullableString(value.modelName)) {
+    return false
+  }
+  const settings = value.settings
+  if (value.driver === 'builtin') {
+    return hasExactFields(settings, ['modelId', 'variant'])
+      && isCanonicalUuid(settings.modelId)
+      && (settings.variant === null || nonBlankString(settings.variant))
+  }
+  if (value.driver === 'local') {
+    const keys = Object.keys(settings)
+    return keys.length > 0 && keys.every((key) => key === 'model' || key === 'effort')
+      && keys.every((key) => nonBlankString(settings[key]))
+  }
+  return true
+}
+
+function nonBlankString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+function isBranchSettingsDto(value: unknown): boolean {
+  if (!isRecord(value) || !hasDtoFields<HarnessBranchSettingsDTO>(value, {
+    agentId: 'required', agentName: 'required', driver: 'required', execution: 'required',
+    modelName: 'required', variant: 'required', agentEnvironmentName: 'optional',
+  })) {
+    return false
+  }
+  return isCanonicalUuid(value.agentId)
+    && nullableString(value.agentName)
+    && (value.driver === null || value.driver === 'builtin' || value.driver === 'local')
+    && (value.execution === null || isExecutionSelectionDto(value.execution))
+    && nullableString(value.modelName)
+    && nullableString(value.variant)
+    && (value.agentEnvironmentName == null || typeof value.agentEnvironmentName === 'string')
+}
+
 function isThreadDTO(value: unknown, threadId: string, version: string): boolean {
   if (!hasDtoFields<HarnessThreadDTO>(value, {
     agentEnvironmentName: 'optional', threadId: 'required', parentThreadId: 'required', name: 'required',
     sessionId: 'required', headEntryId: 'required', rootThreadId: 'required', yoloEnabled: 'required',
     nextCommandSequence: 'required', version: 'required', status: 'required', executionControl: 'required',
-    branchSettings: 'required', createdAt: 'required', updatedAt: 'required',
+    branchSettings: 'required', contextWindow: 'required', createdAt: 'required', updatedAt: 'required',
   }) || !isRecord(value)) {
     return false
   }
-  const settings = value.branchSettings
   return value.threadId === threadId
     && value.version === version
     && isCanonicalUuid(value.threadId)
@@ -759,17 +802,9 @@ function isThreadDTO(value: unknown, threadId: string, version: string): boolean
     && CANONICAL_DECIMAL.test(value.nextCommandSequence)
     && THREAD_RUNTIME_STATUS_VALUES.includes(value.status as (typeof THREAD_RUNTIME_STATUS_VALUES)[number])
     && THREAD_EXECUTION_CONTROL_VALUES.includes(value.executionControl as (typeof THREAD_EXECUTION_CONTROL_VALUES)[number])
-    && isRecord(settings)
-    && hasDtoFields<HarnessBranchSettingsDTO>(settings, {
-      agentName: 'required', execution: 'required', agentEnvironmentName: 'optional',
-    })
-    && typeof settings.agentName === 'string'
-    && (settings.agentEnvironmentName == null || typeof settings.agentEnvironmentName === 'string')
-    && isRecord(settings.execution)
-    && hasDtoFields<HarnessExecutionSelectionDTO>(settings.execution, {
-      driver: 'required', settings: 'required',
-    })
-    && typeof settings.execution.driver === 'string'
+    && isBranchSettingsDto(value.branchSettings)
+    && (value.contextWindow === null
+      || (Number.isSafeInteger(value.contextWindow) && Number(value.contextWindow) > 0))
     && finiteNumber(value.createdAt)
     && finiteNumber(value.updatedAt)
 }
@@ -1069,7 +1104,8 @@ function isThreadTreeNode(value: unknown): value is HarnessThreadTreeNodeDTO {
   return hasDtoFields<HarnessThreadTreeNodeDTO>(value, {
     agentEnvironmentName: 'optional', threadId: 'required', headEntryId: 'required', version: 'required',
     currentActorId: 'required', kind: 'required', parentThreadId: 'required', name: 'required',
-    agentName: 'required', execution: 'required', status: 'required', executionControl: 'required',
+    agentId: 'required', agentName: 'required', driver: 'required', execution: 'required', modelName: 'required',
+    variant: 'required', status: 'required', executionControl: 'required',
     turnCount: 'required', toolCallCount: 'required', outcome: 'required', updatedAt: 'required',
   })
     && isCanonicalUuid(value.threadId)
@@ -1079,13 +1115,13 @@ function isThreadTreeNode(value: unknown): value is HarnessThreadTreeNodeDTO {
     && (value.parentThreadId === null || isCanonicalUuid(value.parentThreadId))
     && THREAD_KIND_VALUES.includes(value.kind as HarnessThreadTreeNodeDTO['kind'])
     && typeof value.name === 'string'
-    && typeof value.agentName === 'string'
+    && isCanonicalUuid(value.agentId)
+    && nullableString(value.agentName)
+    && (value.driver === null || value.driver === 'builtin' || value.driver === 'local')
     && (value.agentEnvironmentName == null || typeof value.agentEnvironmentName === 'string')
-    && isRecord(value.execution)
-    && hasDtoFields<HarnessExecutionSelectionDTO>(value.execution, {
-      driver: 'required', settings: 'required',
-    })
-    && typeof value.execution.driver === 'string'
+    && (value.execution === null || isExecutionSelectionDto(value.execution))
+    && nullableString(value.modelName)
+    && nullableString(value.variant)
     && THREAD_RUNTIME_STATUS_VALUES.includes(value.status as HarnessThreadTreeNodeDTO['status'])
     && THREAD_EXECUTION_CONTROL_VALUES.includes(
       value.executionControl as HarnessThreadTreeNodeDTO['executionControl'],

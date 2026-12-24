@@ -21,7 +21,6 @@ public record ThreadJoin(
     UUID parentThreadId,
     UUID childThreadId,
     long sourceCommandSequence,
-    String agent,
     Integer maxTurns,
     long reminderTurn,
     UUID terminalEntryId,
@@ -53,9 +52,6 @@ public record ThreadJoin(
     if (sourceCommandSequence <= 0 || reminderTurn < 0) {
       throw new IllegalArgumentException("invalid join command/reminder");
     }
-    if (agent == null || agent.isBlank() || agent.length() > 256) {
-      throw new IllegalArgumentException("agent must be nonblank and at most 256 characters");
-    }
     if (maxTurns != null && maxTurns <= 0) {
       throw new IllegalArgumentException("maxTurns must be positive");
     }
@@ -83,7 +79,6 @@ public record ThreadJoin(
         parentThreadId,
         childThreadId,
         sourceCommandSequence,
-        agent,
         maxTurns,
         reminderTurn,
         Objects.requireNonNull(terminalEntryId, "terminalEntryId"),
@@ -106,7 +101,6 @@ public record ThreadJoin(
         parentThreadId,
         childThreadId,
         sourceCommandSequence,
-        agent,
         maxTurns,
         reminderTurn,
         terminalEntryId,
@@ -129,7 +123,6 @@ public record ThreadJoin(
         parentThreadId,
         childThreadId,
         sourceCommandSequence,
-        agent,
         maxTurns,
         turn,
         terminalEntryId,
@@ -150,7 +143,6 @@ public record ThreadJoin(
         || !Objects.equals(old.parentThreadId, next.parentThreadId)
         || !old.childThreadId.equals(next.childThreadId)
         || old.sourceCommandSequence != next.sourceCommandSequence
-        || !old.agent.equals(next.agent)
         || !old.title.equals(next.title)
         || !Objects.equals(old.toolCallId, next.toolCallId)
         || !Objects.equals(old.maxTurns, next.maxTurns)

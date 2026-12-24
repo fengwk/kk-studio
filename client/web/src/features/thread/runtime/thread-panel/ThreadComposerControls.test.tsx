@@ -40,6 +40,7 @@ beforeEach(() => {
 
 const MODELS: readonly ThreadComposerModelOption[] = [
   {
+    id: 'model-minimax',
     type: 'MODEL',
     name: 'MiniMax',
     config: {
@@ -48,6 +49,7 @@ const MODELS: readonly ThreadComposerModelOption[] = [
     },
   },
   {
+    id: 'model-gpt',
     type: 'MODEL',
     name: 'gpt',
     config: {
@@ -59,7 +61,8 @@ const MODELS: readonly ThreadComposerModelOption[] = [
 
 function createSettings(overrides: Partial<ThreadComposerSettingsInput> = {}): ThreadComposerSettingsInput {
   return {
-    modelSelection: { modelName: 'MiniMax', variant: 'default' },
+    modelSelection: { modelId: 'model-minimax', modelName: 'MiniMax', variant: 'default' },
+    overrideActive: true,
     models: MODELS,
     agent: {
       label: 'Codex',
@@ -285,7 +288,7 @@ describe('ThreadComposerControls model/variant menus', () => {
   it('clears search query when switching directly between agent and model menus and keeps selected model active', async () => {
     const user = userEvent.setup()
     const settings = createSettings({
-      modelSelection: { modelName: 'gpt', variant: 'fast' },
+      modelSelection: { modelId: 'model-gpt', modelName: 'gpt', variant: 'fast' },
     })
     function StatefulHarness() {
       const [menu, setMenu] = useState<ThreadComposerControlMenu>('agent')
@@ -330,7 +333,8 @@ describe('ThreadComposerControls model/variant menus', () => {
     const { onMenuChange, settings } = renderOpen('model')
     await user.click(screen.getByRole('option', { name: 'gpt' }))
     expect(settings.onModelChange).toHaveBeenCalledWith({
-            modelName: 'gpt',
+      modelId: 'model-gpt',
+      modelName: 'gpt',
       variant: 'fast',
     })
     expect(onMenuChange).toHaveBeenCalledWith(null, true)
@@ -367,7 +371,7 @@ describe('ThreadComposerControls model/variant menus', () => {
       'true',
     )
     await user.keyboard('{ArrowDown}{Enter}')
-    expect(selected).toEqual([{ modelName: 'MiniMax', variant: 'high' }])
+    expect(selected).toEqual([{ modelId: 'model-minimax', modelName: 'MiniMax', variant: 'high' }])
     expect(view.onMenuChange.mock.calls).toEqual([
       ['variant', undefined],
       [null, true],
@@ -382,7 +386,7 @@ describe('ThreadComposerControls model/variant menus', () => {
     // 初始 active 为当前 model（MiniMax）；ArrowDown 到 gpt，
     // Enter 直接选中（单 variant 模型无需二级菜单）。
     await user.keyboard('{ArrowDown}{Enter}')
-    expect(selected).toEqual([{ modelName: 'gpt', variant: 'fast' }])
+    expect(selected).toEqual([{ modelId: 'model-gpt', modelName: 'gpt', variant: 'fast' }])
     expect(view.onMenuChange.mock.calls).toEqual([[null, true]])
     view.unmount()
 
@@ -391,7 +395,7 @@ describe('ThreadComposerControls model/variant menus', () => {
     // End 移到末尾项（gpt），再 ArrowDown 环绕回第一项；Enter 应进入
     // 二级菜单（multi-variant），而不是直接选中并关闭。
     await user.keyboard('{End}{ArrowDown}{Enter}')
-    expect(selected).toEqual([{ modelName: 'gpt', variant: 'fast' }])
+    expect(selected).toEqual([{ modelId: 'model-gpt', modelName: 'gpt', variant: 'fast' }])
     expect(second.onMenuChange.mock.calls).toEqual([['variant', undefined]])
     // 键盘路径同样进入 Variant 列表，且初始 active 是当前 variant。
     const listbox = screen.getByRole('listbox', { name: '预设选项' })
@@ -418,7 +422,7 @@ describe('ThreadComposerControls model/variant menus', () => {
     const settings = createSettings({
       models: [
         ...MODELS,
-        { type: 'GROUP', name: 'fallback-group', config: null },
+        { id: 'group-fallback', type: 'GROUP', name: 'fallback-group', config: null },
       ],
     })
     const view = renderOpen('model', settings)
@@ -426,6 +430,7 @@ describe('ThreadComposerControls model/variant menus', () => {
     await user.click(screen.getByRole('option', { name: 'fallback-group' }))
 
     expect(settings.onModelChange).toHaveBeenCalledWith({
+      modelId: 'group-fallback',
       modelName: 'fallback-group',
       variant: null,
     })
@@ -492,11 +497,13 @@ describe('ThreadComposerControls disabled and empty states', () => {
     const settings = createSettings({
       models: [
         {
+          id: 'model-no-variants',
           type: 'MODEL',
           name: 'no-variants',
           config: { defaultVariant: 'x', variants: [] },
         },
         {
+          id: 'model-blank-variants',
           type: 'MODEL',
           name: 'blank-variants',
           config: { defaultVariant: 'x', variants: [{ id: '   ' }] },
@@ -557,38 +564,50 @@ describe('ThreadComposerControls settings', () => {
     expect(screen.queryByRole('button', { name: '环境' })).not.toBeInTheDocument()
   })
 
-  it('omits the draft status chip and only renders the pending settings status chip', () => {
-    const { rerender } = render(
-      <ThreadComposerControls
-        settings={createSettings({ status: 'draft' })}
-        menu={null}
-        disabled={false}
-        onMenuChange={vi.fn()}
-      />,
-    )
+  it('renders no settings status chip', () => {
+    renderOpen(null, createSettings())
     expect(screen.queryByText('草稿')).toBeNull()
     expect(screen.queryByText('待生效')).toBeNull()
+  })
+})
 
-    rerender(
-      <ThreadComposerControls
-        settings={createSettings({ status: 'pending' })}
-        menu={null}
-        disabled={false}
-        onMenuChange={vi.fn()}
-      />,
-    )
-    expect(screen.getByText('待生效')).toHaveAttribute('data-settings-status', 'pending')
 
-    // applied / 无 diff 时不常驻展示状态。
-    rerender(
-      <ThreadComposerControls
-        settings={createSettings({ status: null })}
-        menu={null}
-        disabled={false}
-        onMenuChange={vi.fn()}
-      />,
-    )
-    expect(screen.queryByText('草稿')).toBeNull()
-    expect(screen.queryByText('待生效')).toBeNull()
+describe('ThreadComposerControls Agent default model option', () => {
+  it('offers Agent default for builtin models and clears the override', async () => {
+    const user = userEvent.setup()
+    const onUseAgentDefault = vi.fn()
+    const settings = createSettings({ overrideActive: true, onUseAgentDefault })
+    const view = renderOpen('model', settings)
+    const agentDefault = screen.getByRole('option', { name: 'Agent 默认值' })
+    expect(agentDefault).not.toHaveAttribute('aria-current')
+    await user.click(agentDefault)
+    expect(onUseAgentDefault).toHaveBeenCalledOnce()
+    expect(view.onMenuChange).toHaveBeenCalledWith(null, true)
+  })
+
+  it('marks Agent default as current when no override is active', () => {
+    renderOpen('model', createSettings({ overrideActive: false, onUseAgentDefault: vi.fn() }))
+    expect(screen.getByRole('option', { name: 'Agent 默认值' })).toHaveAttribute('aria-current', 'true')
+    expect(screen.getByRole('option', { name: 'MiniMax' })).not.toHaveAttribute('aria-current')
+  })
+
+  it('offers Agent default in the Local model menu as well', async () => {
+    const user = userEvent.setup()
+    vi.mocked(useThreadLocalModels).mockReturnValue({
+      data: localModels, isPending: false, isError: false, error: null, refetch: vi.fn(),
+    } as unknown as ReturnType<typeof useThreadLocalModels>)
+    const onUseAgentDefault = vi.fn()
+    const settings = createSettings({
+      isLocal: true,
+      overrideActive: false,
+      onUseAgentDefault,
+      localModel: { threadId: 'thread-1', agentId: 'agent-1', selection: null, onChange: vi.fn() },
+      modelLabel: 'Agent 默认值',
+    })
+    renderOpen('model', settings)
+    const agentDefault = await screen.findByRole('option', { name: 'Agent 默认值' })
+    expect(agentDefault).toHaveAttribute('aria-current', 'true')
+    await user.click(agentDefault)
+    expect(onUseAgentDefault).toHaveBeenCalledOnce()
   })
 })

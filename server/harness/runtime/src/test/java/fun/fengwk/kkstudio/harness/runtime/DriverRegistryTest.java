@@ -8,25 +8,25 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 
+import java.util.UUID;
+
 class DriverRegistryTest {
   @Test
-  void routesThreadSettingsOnlyToRegisteredDrivers() {
+  void routesAgentReferencesOnlyToRegisteredDrivers() {
     var externalDriver = new FakeAgentDriver("external");
     var registry = new DriverRegistry(new FakeAgentDriver("builtin"), externalDriver);
 
-    // 从已存储的 Thread 设置路由也必须拒绝缺失的 Driver，而非返回表示空闲的替身。
-    var missingSettings = new BranchSettings("agent", new ExecutionSelection("missing", "{}"));
-    var error = assertThrows(DomainException.class, () -> registry.of(missingSettings));
+    var missingAgent = new TurnIdentity.AgentRef(new UUID(0L, 1L), new UUID(0L, 2L), "missing");
+    var error = assertThrows(DomainException.class, () -> registry.of(missingAgent));
     assertEquals(DomainErrorCode.VALIDATION, error.code());
     assertEquals("execution", error.resource());
     assertEquals("driver is not installed: missing", error.getMessage());
 
-    var externalSettings = new BranchSettings("agent", new ExecutionSelection("external", "{}"));
-    assertSame(externalDriver, registry.of(externalSettings));
+    var externalAgent = new TurnIdentity.AgentRef(new UUID(0L, 1L), new UUID(0L, 2L), "external");
+    assertSame(externalDriver, registry.of(externalAgent));
   }
 }

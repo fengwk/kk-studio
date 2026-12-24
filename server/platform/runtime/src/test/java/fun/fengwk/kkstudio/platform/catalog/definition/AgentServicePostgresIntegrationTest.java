@@ -19,7 +19,6 @@ import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
@@ -35,8 +34,8 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
-import fun.fengwk.kkstudio.platform.orchestration.CatalogAgentSnapshotAdapter;
 
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -139,10 +138,10 @@ class AgentServicePostgresIntegrationTest {
     assertThat(repository.lockReferences(owner, null, List.of(theirs.getId()))).isFalse();
     assertThrows(
         DomainException.class,
-        () -> service.resolveSnapshot(edited.getId(), otherOwner, edited.getVersion()));
+        () -> service.resolveRuntime(edited.getId(), otherOwner, edited.getVersion(), null));
 
-    var snapshot = service.resolveSnapshot(edited.getId(), owner, edited.getVersion());
-    assertThat(snapshot.ownerUserId()).isEqualTo(owner);
+    var snapshot = service.resolveRuntime(edited.getId(), owner, edited.getVersion(), null);
+    assertThat(snapshot.ownerId()).isEqualTo(owner);
     assertThat(snapshot.version()).isEqualTo(edited.getVersion());
     assertThat(snapshot.agent().environmentId()).isEqualTo(ownerEnvironment);
     assertThat(snapshot.agent().runtime()).isEqualTo("claude");
@@ -151,40 +150,32 @@ class AgentServicePostgresIntegrationTest {
         .extracting(AgentSharedProjection::runtime)
         .containsExactly("claude");
 
-    var adapter =
-        new CatalogAgentSnapshotAdapter(
-            service, repository, new AgentAccessQuery(jdbcClient), JsonMapper.builder().build());
-    var frozen = adapter.resolve(edited.getId(), null);
-    var defaultFrozen = adapter.readDefault(edited.getId(), owner);
-    var revisionDriver = adapter.readOwnerRevisionDriver(edited.getId(), owner);
-    assertThat(revisionDriver.revision()).isEqualTo(edited.getVersion());
-    assertThat(revisionDriver.driver()).isEqualTo("local");
-    assertThat(defaultFrozen.agentId()).isEqualTo(edited.getId());
-    assertThat(defaultFrozen.ownerId()).isEqualTo(owner);
-    assertThat(defaultFrozen.effectiveParameters()).isEqualTo(frozen.effectiveParameters());
-    assertThrows(DomainException.class, () -> adapter.readDefault(edited.getId(), otherOwner));
-    assertThrows(
-        DomainException.class, () -> adapter.readOwnerRevisionDriver(edited.getId(), otherOwner));
+    var reader = new AgentRuntimeReader(service, repository, new AgentAccessQuery(jdbcClient));
+    var frozen = reader.resolve(edited.getId(), null);
+    var current = reader.readCurrent(edited.getId(), owner, null);
+    var agentOnly = reader.readCurrentAgent(edited.getId(), owner);
+    assertThat(current.version()).isEqualTo(edited.getVersion());
+    assertThat(current.driverId()).isEqualTo("local");
+    assertThat(agentOnly.agentId()).isEqualTo(edited.getId());
+    assertThat(agentOnly.ownerId()).isEqualTo(owner);
+    assertThrows(DomainException.class, () -> reader.readCurrent(edited.getId(), otherOwner, null));
+    assertThrows(DomainException.class, () -> reader.readCurrentAgent(edited.getId(), otherOwner));
     assertThat(frozen.agentId()).isEqualTo(edited.getId());
     assertThat(frozen.ownerId()).isEqualTo(owner);
-    assertThat(frozen.version()).isEqualTo(edited.getVersion().toString());
+    assertThat(frozen.version()).isEqualTo(edited.getVersion());
     assertThat(frozen.driverId()).isEqualTo("local");
-    assertThat(frozen.settings().execution().driver()).isEqualTo("local");
-    assertThat(frozen.effectiveParameters()).contains("\"runtime\":\"claude\"");
-    assertThat(frozen.effectiveParameters())
-        .contains("\"environmentId\":\"" + ownerEnvironment + "\"");
-    assertThat(frozen.effectiveParameters()).contains("\"subagents\":[]");
-    assertThat(frozen.effectiveParameters()).doesNotContain("credential", "password");
+    assertThat(frozen.agent().runtime()).isEqualTo("claude");
+    assertThat(frozen.agent().environmentId()).isEqualTo(ownerEnvironment);
+    assertThat(frozen.subagents()).isEmpty();
 
     tx.executeWithoutResult(
         status -> service.deleteAgent(owner, mine.getId(), edited.getVersion()));
     assertThat(service.sharedProjections(keys)).isEmpty();
-    assertThrows(DomainException.class, () -> adapter.readDefault(edited.getId(), owner));
-    assertThrows(
-        DomainException.class, () -> adapter.readOwnerRevisionDriver(edited.getId(), owner));
+    assertThrows(DomainException.class, () -> reader.readCurrent(edited.getId(), owner, null));
+    assertThrows(DomainException.class, () -> reader.readCurrentAgent(edited.getId(), owner));
     assertThrows(
         DomainException.class,
-        () -> service.resolveSnapshot(edited.getId(), owner, edited.getVersion()));
+        () -> service.resolveRuntime(edited.getId(), owner, edited.getVersion(), null));
     assertThat(service.listAgents(owner)).isEmpty();
     assertThrows(
         DomainException.class,
@@ -195,46 +186,113 @@ class AgentServicePostgresIntegrationTest {
 
   /** The pre-change Catalog explicitly rejected Local overrides before constructing a snapshot. */
   @Test
-  void localOverrideIsFrozenInBothParameterViewsWithoutPersistingIt() {
+  void rejectsDeletedSubagentWhenReadingCurrentRuntime() {
+    UUID modelId = insertBuiltinModel();
+    var child = service.createAgent(owner, local("child-for-runtime", "pi", null, List.of()));
+    AgentCreateDTO parentInput = new AgentCreateDTO();
+    parentInput.setName("parent-for-runtime");
+    parentInput.setDriver(BuiltinExecution.DRIVER);
+    parentInput.setDefaultModelId(modelId);
+    parentInput.setVariant("default");
+    parentInput.setTools(List.of());
+    parentInput.setSkills(List.of());
+    parentInput.setSubagentIds(List.of(child.getId()));
+    var parent = service.createAgent(owner, parentInput);
+    jdbcClient
+        .sql("update agent set deleted_at=current_timestamp where id=:id")
+        .param("id", child.getId())
+        .update();
+
+    assertThatThrownBy(
+            () ->
+                tx.executeWithoutResult(
+                    status -> service.resolveCurrentRuntime(parent.getId(), owner, null)))
+        .isInstanceOf(DomainException.class)
+        .hasMessageContaining("agent not found");
+  }
+
+  @Test
+  void localOverrideStaysSeparateFromTheAgentConfiguration() {
     AgentCreateDTO input = local("local-override", "claude", null, List.of());
     input.setModel("default-model");
     input.setEffort("medium");
     var created = service.createAgent(owner, input);
-    var adapter =
-        new CatalogAgentSnapshotAdapter(
-            service, repository, new AgentAccessQuery(jdbcClient), JsonMapper.builder().build());
+    var reader = new AgentRuntimeReader(service, repository, new AgentAccessQuery(jdbcClient));
 
-    ExecutionSelection modelOnly = new ExecutionSelection("local", "{\"model\":\"request-model\"}");
-    var changedModel =
-        service.resolveSnapshot(created.getId(), owner, created.getVersion(), modelOnly);
-    assertThat(changedModel.agent().model()).isEqualTo("request-model");
-    assertThat(changedModel.agent().effort()).isEqualTo("medium");
-    var frozenModel = adapter.resolve(created.getId(), owner, created.getVersion(), modelOnly);
-    assertThat(frozenModel.settings().execution().driver()).isEqualTo("local");
-    assertThat(frozenModel.settings().execution().settingsJson())
-        .contains("request-model", "medium");
-    assertThat(frozenModel.effectiveParameters()).contains("request-model", "medium");
-
-    ExecutionSelection effortOnly = new ExecutionSelection("local", "{\"effort\":\"high\"}");
-    var changedEffort =
-        service.resolveSnapshot(created.getId(), owner, created.getVersion(), effortOnly);
-    assertThat(changedEffort.agent().model()).isEqualTo("default-model");
-    assertThat(changedEffort.agent().effort()).isEqualTo("high");
-    var frozenEffort = adapter.resolve(created.getId(), owner, created.getVersion(), effortOnly);
-    assertThat(frozenEffort.settings().execution().settingsJson())
-        .contains("default-model", "high");
-    assertThat(frozenEffort.effectiveParameters()).contains("default-model", "high");
+    // A message carries the override while a later compaction reads the Agent without it. Both
+    // must see the same configuration, otherwise the native session looks changed.
+    var withoutOverride = reader.resolve(created.getId(), owner, created.getVersion(), null);
+    for (String settings : List.of("{\"model\":\"request-model\"}", "{\"effort\":\"high\"}")) {
+      ExecutionSelection override = new ExecutionSelection("local", settings);
+      var resolved = reader.resolve(created.getId(), owner, created.getVersion(), override);
+      assertThat(resolved.agent()).isEqualTo(withoutOverride.agent());
+      assertThat(resolved.agent().model()).isEqualTo("default-model");
+      assertThat(resolved.agent().effort()).isEqualTo("medium");
+      assertThat(resolved.executionOverride()).isEqualTo(override);
+    }
+    for (String invalid : List.of("{}", "{\"model\":\" \"}", "{\"runtime\":\"codex\"}")) {
+      assertThrows(
+          DomainException.class,
+          () ->
+              reader.resolve(
+                  created.getId(),
+                  owner,
+                  created.getVersion(),
+                  new ExecutionSelection("local", invalid)));
+    }
 
     assertThat(repository.getById(owner, created.getId()).model()).isEqualTo("default-model");
     assertThat(repository.getById(owner, created.getId()).effort()).isEqualTo("medium");
     assertThrows(
         DomainException.class,
         () ->
-            service.resolveSnapshot(
+            service.resolveRuntime(
                 created.getId(),
                 owner,
                 created.getVersion(),
-                BuiltinExecution.of(new ModelSelection("model", null))));
+                BuiltinExecution.of(
+                    UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), null)));
+  }
+
+  @Test
+  void modelNamesWithColonsResolveByIdAndSurviveRename() {
+    UUID providerId = insertProvider(owner, "colon-provider");
+    UUID defaultModelId = insertModel(owner, providerId, "llama3:8b");
+    UUID overrideModelId = insertModel(owner, providerId, "qwen:7b");
+    AgentCreateDTO input = new AgentCreateDTO();
+    input.setName("colon-model-agent");
+    input.setDriver(BuiltinExecution.DRIVER);
+    input.setDefaultModelId(defaultModelId);
+    input.setVariant("default");
+    input.setSystemPrompt("system");
+    input.setTools(List.of());
+    input.setSkills(List.of());
+    input.setSubagentIds(List.of());
+    var created = service.createAgent(owner, input);
+
+    AgentRuntime byDefault =
+        tx.execute(status -> service.resolveCurrentRuntime(created.getId(), owner, null));
+    assertThat(byDefault.model().id()).isEqualTo(defaultModelId);
+    assertThat(byDefault.model().name()).isEqualTo("llama3:8b");
+
+    ExecutionSelection override = BuiltinExecution.of(overrideModelId, "default");
+    AgentRuntime byOverride =
+        tx.execute(status -> service.resolveCurrentRuntime(created.getId(), owner, override));
+    assertThat(byOverride.model().id()).isEqualTo(overrideModelId);
+    assertThat(byOverride.model().name()).isEqualTo("qwen:7b");
+
+    jdbcClient
+        .sql("update model set name = 'llama3:8b-renamed', version = version + 1 where id = :id")
+        .param("id", defaultModelId)
+        .update();
+    AgentRuntime renamed =
+        tx.execute(status -> service.resolveCurrentRuntime(created.getId(), owner, null));
+    assertThat(renamed.model().id()).isEqualTo(defaultModelId);
+    assertThat(renamed.model().name()).isEqualTo("llama3:8b-renamed");
+    AgentRuntime stillOverridden =
+        tx.execute(status -> service.resolveCurrentRuntime(created.getId(), owner, override));
+    assertThat(stillOverridden.model().id()).isEqualTo(overrideModelId);
+    assertThat(stillOverridden.model().name()).isEqualTo("qwen:7b");
   }
 
   /** Soft-deleting a referenced Agent releases its active name, model reference, and subagents. */
@@ -572,7 +630,7 @@ class AgentServicePostgresIntegrationTest {
     assertThat(retained.getDescription()).isEqualTo("edit after environment removal");
     assertThat(
             service
-                .resolveSnapshot(retained.getId(), owner, retained.getVersion())
+                .resolveRuntime(retained.getId(), owner, retained.getVersion(), null)
                 .agent()
                 .environmentId())
         .isEqualTo(ownerEnvironment);
@@ -663,21 +721,15 @@ class AgentServicePostgresIntegrationTest {
   }
 
   @Test
-  void snapshotCarriesOnlyAgentEnvironmentIdAndBuiltinUsesNull() {
-    var local = service.createAgent(owner, local("snapshot-env", "claude", null, List.of()));
-    var adapter =
-        new CatalogAgentSnapshotAdapter(
-            service, repository, new AgentAccessQuery(jdbcClient), JsonMapper.builder().build());
-    var localSnapshot = adapter.resolve(local.getId(), null);
-    var localParameters =
-        JsonMapper.builder().build().readTree(localSnapshot.effectiveParameters());
-    assertThat(localParameters.has("environmentId")).isFalse();
-    assertThat(localParameters.path("agent").path("environmentId").asString())
-        .isEqualTo(ownerEnvironment.toString());
+  void runtimeCarriesOnlyAgentEnvironmentIdAndBuiltinUsesNull() {
+    var local = service.createAgent(owner, local("runtime-env", "claude", null, List.of()));
+    var reader = new AgentRuntimeReader(service, repository, new AgentAccessQuery(jdbcClient));
+    var localRuntime = reader.resolve(local.getId(), null);
+    assertThat(localRuntime.agent().environmentId()).isEqualTo(ownerEnvironment);
 
     UUID modelId = insertBuiltinModel();
     AgentCreateDTO builtinInput = new AgentCreateDTO();
-    builtinInput.setName("snapshot-builtin");
+    builtinInput.setName("runtime-builtin");
     builtinInput.setDriver(BuiltinExecution.DRIVER);
     builtinInput.setDefaultModelId(modelId);
     builtinInput.setVariant("default");
@@ -689,11 +741,8 @@ class AgentServicePostgresIntegrationTest {
     builtinInput.setEnvironmentId(null);
     var builtin = service.createAgent(owner, builtinInput);
     assertThat(builtin.getEnvironmentId()).isNull();
-    var builtinSnapshot = adapter.resolve(builtin.getId(), null);
-    var builtinParameters =
-        JsonMapper.builder().build().readTree(builtinSnapshot.effectiveParameters());
-    assertThat(builtinParameters.has("environmentId")).isFalse();
-    assertThat(builtinParameters.path("agent").path("environmentId").isNull()).isTrue();
+    var builtinRuntime = reader.resolve(builtin.getId(), null);
+    assertThat(builtinRuntime.agent().environmentId()).isNull();
   }
 
   private void assertImportAndApplicationReject(AgentCreateDTO dto) {
@@ -737,6 +786,36 @@ class AgentServicePostgresIntegrationTest {
             JsonMapper.builder().build().writeValueAsString(ModelTestData.executableConfig()))
         .update();
     return modelId;
+  }
+
+  private UUID insertProvider(UUID ownerId, String name) {
+    UUID id = UUID.randomUUID();
+    jdbcClient
+        .sql(
+            "insert into provider(id,owner_user_id,name,kind,config) values"
+                + " (:id,:owner,:name,'openai','{}'::jsonb)")
+        .param("id", id)
+        .param("owner", ownerId)
+        .param("name", name)
+        .update();
+    return id;
+  }
+
+  private UUID insertModel(UUID ownerId, UUID providerId, String name) {
+    UUID id = UUID.randomUUID();
+    jdbcClient
+        .sql(
+            "insert into model(id,owner_user_id,name,kind,provider_id,upstream_model_id,config) values"
+                + " (:id,:owner,:name,'MODEL',:provider,'wire-model',cast(:config as jsonb))")
+        .param("id", id)
+        .param("owner", ownerId)
+        .param("name", name)
+        .param("provider", providerId)
+        .param(
+            "config",
+            JsonMapper.builder().build().writeValueAsString(ModelTestData.executableConfig()))
+        .update();
+    return id;
   }
 
   private UUID insertEnvironment(UUID ownerId, String name) {

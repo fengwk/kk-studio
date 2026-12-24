@@ -38,6 +38,7 @@ import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -186,7 +187,13 @@ public abstract class ConfigSyncTestSupport extends WebPostgresTestSupport {
   protected static HarnessExecutionSelectionDTO execution(String model, String variant) {
     HarnessExecutionSelectionDTO selection = new HarnessExecutionSelectionDTO();
     selection.setDriver(BuiltinExecution.DRIVER);
-    selection.setSettings(jsonObject(Map.of("modelName", model, "variant", variant)));
+    selection.setSettings(
+        jsonObject(
+            Map.of(
+                "modelId",
+                UUID.nameUUIDFromBytes(model.getBytes(StandardCharsets.UTF_8)).toString(),
+                "variant",
+                variant)));
     return selection;
   }
 }

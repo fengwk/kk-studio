@@ -1,7 +1,7 @@
 package fun.fengwk.kkstudio.harness.api.thread;
 
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.TurnIdentity.AgentSnapshot;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity.AgentRef;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity.Placement;
 
 import java.util.Objects;
@@ -18,9 +18,10 @@ public sealed interface CompactThreadCommand
       UUID threadId,
       UUID actorId,
       UUID expectedHeadEntryId,
-      AgentSnapshot agent,
+      AgentRef agent,
       Placement placement,
-      String authorizationSource)
+      String authorizationSource,
+      String preparationJson)
       implements CompactThreadCommand {
     public Idle {
       Objects.requireNonNull(threadId, "threadId");

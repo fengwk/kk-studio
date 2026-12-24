@@ -26,6 +26,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolEditReview;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
+import fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions;
 import fun.fengwk.kkstudio.harness.environment.capability.ExpectedFile;
 import fun.fengwk.kkstudio.harness.runtime.execution.TestExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
@@ -45,6 +46,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ScheduledExecutorService;
@@ -86,7 +88,9 @@ class ToolProcessorPreflightTest {
             Runnable::run,
             ToolProcessorTestSupport.testLifecycle(gated, fixture.clock),
             TestExecutionExitConfirmer.create(gated, fixture.clock),
-            ToolProcessorTestSupport.STABLE_MATERIALIZER);
+            ToolProcessorTestSupport.STABLE_MATERIALIZER,
+            BuiltinTestTransactions.builtinRegistry(),
+            (identity, request) -> Optional.empty());
     ClaimedWork claimA =
         ToolProcessorTestSupport.claim(
             fixture.store,
@@ -274,7 +278,9 @@ class ToolProcessorPreflightTest {
             Runnable::run,
             ToolProcessorTestSupport.testLifecycle(recording, fixture.clock),
             TestExecutionExitConfirmer.create(recording, fixture.clock),
-            ToolProcessorTestSupport.STABLE_MATERIALIZER);
+            ToolProcessorTestSupport.STABLE_MATERIALIZER,
+            BuiltinTestTransactions.builtinRegistry(),
+            (identity, request) -> Optional.empty());
 
     assertEquals(
         ProcessResult.TERMINATED,
@@ -1018,7 +1024,9 @@ class ToolProcessorPreflightTest {
             Runnable::run,
             ToolProcessorTestSupport.testLifecycle(fixture.store, fixture.clock),
             TestExecutionExitConfirmer.create(fixture.store, fixture.clock),
-            ToolProcessorTestSupport.STABLE_MATERIALIZER);
+            ToolProcessorTestSupport.STABLE_MATERIALIZER,
+            BuiltinTestTransactions.builtinRegistry(),
+            (identity, request) -> Optional.empty());
     fixture.gateway.queuePreflightAllow();
     fixture.gateway.queueRun(progress -> ToolProcessorTestSupport.blockUntilInterrupted());
 
@@ -1245,7 +1253,9 @@ class ToolProcessorPreflightTest {
             Runnable::run,
             ToolProcessorTestSupport.testLifecycle(failingStore, fixture.clock),
             TestExecutionExitConfirmer.create(failingStore, fixture.clock),
-            ToolProcessorTestSupport.STABLE_MATERIALIZER);
+            ToolProcessorTestSupport.STABLE_MATERIALIZER,
+            BuiltinTestTransactions.builtinRegistry(),
+            (identity, request) -> Optional.empty());
     ClaimedWork claim =
         ToolProcessorTestSupport.claim(
             fixture.store,
@@ -1318,7 +1328,9 @@ class ToolProcessorPreflightTest {
             Runnable::run,
             ToolProcessorTestSupport.testLifecycle(fixture.store, fixture.clock),
             TestExecutionExitConfirmer.create(fixture.store, fixture.clock),
-            ToolProcessorTestSupport.STABLE_MATERIALIZER);
+            ToolProcessorTestSupport.STABLE_MATERIALIZER,
+            BuiltinTestTransactions.builtinRegistry(),
+            (identity, request) -> Optional.empty());
     try {
       assertEquals(
           ProcessResult.LOST_OWNERSHIP,

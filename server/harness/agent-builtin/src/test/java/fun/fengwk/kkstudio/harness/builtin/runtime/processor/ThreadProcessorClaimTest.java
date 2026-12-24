@@ -155,7 +155,7 @@ class ThreadProcessorClaimTest extends ThreadProcessorTestBase {
         seedCommand(
             fixture.store, baseline.threadId(), new UserMessageCommandPayload(userMessage("hi")));
     requestThreadWork(fixture.store, baseline.threadId());
-    fixture.resolver.results.add(new TurnResolver.Resolved(plainRequest(), 100_000, 16_384));
+    fixture.resolver.results.add(new TurnResolver.Resolved(plainRequest()));
     CountDownLatch resolverEntered = new CountDownLatch(1);
     CountDownLatch releaseResolver = new CountDownLatch(1);
     fixture.resolver.onResolve =
@@ -201,7 +201,7 @@ class ThreadProcessorClaimTest extends ThreadProcessorTestBase {
     UUID userCommand =
         seedCommand(real, baseline.threadId(), new UserMessageCommandPayload(userMessage("hi")));
     requestThreadWork(real, baseline.threadId());
-    fixture.resolver.results.add(new TurnResolver.Resolved(plainRequest(), 100_000, 16_384));
+    fixture.resolver.results.add(new TurnResolver.Resolved(plainRequest()));
     ClaimedWork claim = claimThreadWork(real, baseline.threadId());
 
     // fence 序列：claimOwned(1) -> commit final fence(2) 丢失 -> ClaimLostSignal -> 整体回滚。

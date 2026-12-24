@@ -40,8 +40,12 @@ function treeNode(threadId: string, parentThreadId: string | null = null) {
     kind: parentThreadId == null ? 'USER' as const : 'SUBAGENT' as const,
     parentThreadId,
     name: 'Main',
+    agentId: 'agent-assistant',
     agentName: 'agent',
-    execution: { driver: 'builtin', settings: {} },
+    driver: 'builtin',
+    execution: null,
+    modelName: 'MiniMax',
+    variant: 'default',
     status: 'IDLE' as const,
     executionControl: 'RUNNABLE' as const,
     turnCount: 0,
@@ -79,9 +83,14 @@ function idleThreadWithSentMessage(): HarnessThreadSnapshotDTO {
       status: 'IDLE',
       executionControl: 'RUNNABLE',
       branchSettings: {
+        agentId: 'agent-assistant',
         agentName: 'agent',
-        execution: { driver: 'builtin', settings: {} },
+        driver: 'builtin',
+        execution: null,
+        modelName: 'MiniMax',
+        variant: 'default',
       },
+      contextWindow: 128_000,
       createdAt: 0,
       updatedAt: 0,
     },
@@ -309,8 +318,12 @@ describe('ThreadPaneRenderer', () => {
         kind: 'USER' as const,
         parentThreadId: null,
         name: 'Main',
+        agentId: 'agent-assistant',
         agentName: 'agent',
-        execution: { driver: 'builtin', settings: {} },
+        driver: 'builtin',
+        execution: null,
+        modelName: 'MiniMax',
+        variant: 'default',
         status: 'RUNNING' as const,
         executionControl: 'RUNNABLE' as const,
         turnCount: 1,
@@ -326,8 +339,12 @@ describe('ThreadPaneRenderer', () => {
         kind: 'SUBAGENT' as const,
         parentThreadId: THREAD,
         name: 'Child worker',
+        agentId: 'agent-assistant',
         agentName: 'agent',
-        execution: { driver: 'builtin', settings: {} },
+        driver: 'builtin',
+        execution: null,
+        modelName: 'MiniMax',
+        variant: 'default',
         status: 'RUNNING' as const,
         executionControl: 'RUNNABLE' as const,
         turnCount: 1,
@@ -339,7 +356,6 @@ describe('ThreadPaneRenderer', () => {
     queryClient.setQueryData(queryKeys.threads.tree(THREAD), treeNodes)
     let forkCallCount = 0
     const reqSpy = vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
-      if (endpoint === 'GET /api/platform/model-summaries') return [{ name: 'm1', type: 'MODEL', variantIds: ['fast'], defaultVariant: 'fast' }]
       if (endpoint === 'GET /api/chat-spaces/{spaceId}/tree') return {
         treeVersion: '1',
         groups: [],
@@ -520,8 +536,9 @@ describe('ThreadPaneRenderer', () => {
     }) as unknown as typeof apiClient.request)
     const treeNodes = [{
       threadId: THREAD, headEntryId: ROOT_ENTRY, version: '1', currentActorId: null,
-      kind: 'USER' as const, parentThreadId: null, name: 'Main', agentName: 'agent',
-      execution: { driver: 'builtin', settings: {} }, status: 'IDLE' as const,
+      kind: 'USER' as const, parentThreadId: null, name: 'Main',
+      agentId: 'agent-assistant', agentName: 'agent', driver: 'builtin', execution: null,
+      modelName: 'MiniMax', variant: 'default', status: 'IDLE' as const,
       executionControl: 'RUNNABLE' as const, turnCount: 0, toolCallCount: 0, outcome: null, updatedAt: 0,
     }]
     queryClient.setQueryData(queryKeys.threads.tree(THREAD), treeNodes)
@@ -638,10 +655,48 @@ describe('ThreadPaneRenderer', () => {
     expect(screen.queryByText(/Environment 所有者升级/)).toBeNull()
   })
 
+  it('uses the selected Builtin Agent controls although the latest turn ran on Local', async () => {
+    const user = userEvent.setup()
+    const base = idleThreadWithSentMessage()
+    const idleLocal: HarnessThreadSnapshotDTO = {
+      ...base,
+      localRuntimeCapabilities: { runtime: 'claude', steer: true, answer: true, compact: true, nativeAgent: false },
+      thread: {
+        ...base.thread,
+        branchSettings: {
+          agentId: 'personal-local', agentName: 'Personal Local', driver: 'local', execution: null,
+          modelName: 'sonnet', variant: 'high',
+        },
+      },
+    }
+    queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), idleLocal)
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(idleLocal)
+    const common = { tools: [], skills: [], subagentIds: [], launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0 }
+    vi.mocked(agentService.listAgents).mockResolvedValue([
+      { ...common, id: 'personal-local', name: 'Personal Local', driver: 'local', runtime: 'claude' },
+      { ...common, id: 'personal-builtin', name: 'Personal', driver: 'builtin' },
+    ])
+    vi.spyOn(apiClient, 'request').mockResolvedValue([])
+    const compactAvailability = vi.spyOn(harnessService, 'getCompactionAvailability')
+      .mockResolvedValue({ available: true, disabledReason: null })
+
+    renderThreadPane({ seedSnapshot: false })
+    await waitFor(() => expect(compactAvailability).toHaveBeenCalledWith(THREAD, expect.anything()))
+    expect(screen.queryByRole('button', { name: '权限模式' })).toBeNull()
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Personal Local' })).toBeEnabled())
+    await user.click(screen.getByRole('button', { name: 'Personal Local' }))
+    await user.click(await screen.findByRole('option', { name: 'Personal' }))
+    expect(await screen.findByRole('button', { name: '权限模式' })).toBeEnabled()
+    // Compaction still targets the thread's Local session, not the unsent Agent choice.
+    await user.click(screen.getByRole('button', { name: '打开命令表' }))
+    expect(await screen.findByRole('option', { name: /^compact\b/iu })).toBeEnabled()
+  })
+
   it('disables /agent and an open picker when a turn starts, showing the running Agent instead of the draft', async () => {
     const user = userEvent.setup()
     vi.mocked(agentService.listAgents).mockResolvedValue([{
-      id: 'draft-agent', name: 'agent', driver: 'builtin', tools: [], skills: [], subagentIds: [],
+      id: 'agent-assistant', name: 'agent', driver: 'builtin', tools: [], skills: [], subagentIds: [],
       launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
     }])
     vi.spyOn(apiClient, 'request').mockResolvedValue([])
@@ -698,7 +753,14 @@ describe('ThreadPaneRenderer', () => {
       thread: {
         ...base.thread,
         status: 'RUNNING',
-        branchSettings: { agentName: 'Local worker', execution: { driver: 'local', settings: {} } },
+        branchSettings: {
+          agentId: 'shared-local',
+          agentName: 'Local worker',
+          driver: 'local',
+          execution: { driver: 'local', settings: { model: 'shell' }, modelName: 'shell' },
+          modelName: 'shell',
+          variant: null,
+        },
       },
     }
     queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), running)
@@ -714,8 +776,9 @@ describe('ThreadPaneRenderer', () => {
       return []
     }) as unknown as typeof apiClient.request)
     const treeNodes = [{
-      threadId: THREAD, kind: 'USER' as const, parentThreadId: null, name: 'Main', agentName: 'Local worker',
-      execution: { driver: 'local', settings: {} }, status: 'RUNNING' as const,
+      threadId: THREAD, kind: 'USER' as const, parentThreadId: null, name: 'Main',
+      agentId: 'shared-local', agentName: 'Local worker', driver: 'local', execution: null,
+      modelName: 'shell', variant: null, status: 'RUNNING' as const,
       executionControl: 'RUNNABLE' as const, turnCount: 1, toolCallCount: 0, outcome: null, updatedAt: 0,
     }]
     queryClient.setQueryData(queryKeys.threads.tree(THREAD), treeNodes)
@@ -776,7 +839,11 @@ describe('ThreadPaneRenderer', () => {
     const base = idleThreadWithSentMessage()
     const snapshot: HarnessThreadSnapshotDTO = {
       ...base,
-      thread: { ...base.thread, headEntryId: HEAD_TURN_END_ENTRY },
+      thread: {
+        ...base.thread,
+        headEntryId: HEAD_TURN_END_ENTRY,
+        branchSettings: { ...base.thread.branchSettings, agentId: BRANCH_AGENT_ID },
+      },
       entries: [
         ...base.entries,
         {
@@ -983,4 +1050,79 @@ describe('ThreadPaneRenderer', () => {
     expect(screen.getByText('stop error visible')).toBeVisible()
     expect(screen.queryByRole('region', { name: '待处理事项' })).toBeNull()
   })
+  it('asks for another Agent after deletion and sends once one is chosen', async () => {
+    const user = userEvent.setup()
+    const base = idleThreadWithSentMessage()
+    const deleted: HarnessThreadSnapshotDTO = {
+      ...base,
+      thread: {
+        ...base.thread,
+        branchSettings: {
+          agentId: 'deleted-agent',
+          agentName: null,
+          driver: null,
+          execution: null,
+          modelName: null,
+          variant: null,
+        },
+      },
+    }
+    queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), deleted)
+    vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue(deleted)
+    vi.mocked(agentService.listAgents).mockResolvedValue([{
+      id: 'other-agent', name: 'Other', driver: 'builtin', tools: [], skills: [], subagentIds: [],
+      launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
+    }])
+    vi.spyOn(apiClient, 'request').mockResolvedValue([])
+    const sendSpy = vi.spyOn(harnessService, 'sendThreadTurn').mockResolvedValue({} as never)
+    renderThreadPane({ seedSnapshot: false })
+
+    expect(await screen.findByText('该 Agent 已删除，请选择其他 Agent 继续。')).toBeVisible()
+    expect(screen.queryByRole('button', { name: /模型与预设/ })).toBeNull()
+    await user.type(screen.getByRole('textbox'), 'hello')
+    expect(screen.getByRole('button', { name: '发送消息' })).toBeDisabled()
+
+    await user.click(screen.getByRole('button', { name: '已删除的 Agent' }))
+    await user.click(await screen.findByRole('option', { name: 'Other' }))
+    expect(screen.queryByText('该 Agent 已删除，请选择其他 Agent 继续。')).toBeNull()
+    await user.click(screen.getByRole('button', { name: '发送消息' }))
+    await waitFor(() => expect(sendSpy).toHaveBeenCalledTimes(1))
+    expect(sendSpy.mock.calls[0]?.[1]).toMatchObject({ agentId: 'other-agent', contents: [{ type: 'TEXT', text: 'hello' }] })
+  })
+
+  it('shows Agent default instead of a shared Agent thread override', async () => {
+    const base = idleThreadWithSentMessage()
+    const shared: HarnessThreadSnapshotDTO = {
+      ...base,
+      thread: {
+        ...base.thread,
+        branchSettings: {
+          agentId: 'shared-agent',
+          agentName: 'Shared Agent',
+          driver: 'builtin',
+          execution: {
+            driver: 'builtin',
+            settings: { modelId: '11111111-1111-4111-8111-111111111111', variant: 'high' },
+            modelName: 'Shared model',
+          },
+          modelName: 'Shared model',
+          variant: 'high',
+        },
+      },
+    }
+    queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), shared)
+    vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue(shared)
+    vi.mocked(agentService.listAgents).mockResolvedValue([])
+    vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
+      if (endpoint === 'GET /api/chat-spaces/{spaceId}/agents') {
+        return [{ id: 'shared-agent', name: 'Shared Agent', driver: 'builtin', ownerId: 'other', sharedInSpace: true }]
+      }
+      return []
+    }) as unknown as typeof apiClient.request)
+    renderThreadPane({ seedSnapshot: false })
+
+    const model = await screen.findByRole('button', { name: '模型与预设: Agent 默认值' })
+    expect(model).toBeDisabled()
+  })
+
 })

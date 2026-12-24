@@ -10,8 +10,6 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
-import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
@@ -211,6 +209,7 @@ final class ConfigSyncFixtures {
 
   static Model model(String providerName, String name, ModelConfigDTO config) {
     return Model.builder()
+        .id(UUID.nameUUIDFromBytes(("model-" + name).getBytes(StandardCharsets.UTF_8)))
         .kind(ModelKind.MODEL)
         .providerName(providerName)
         .name(name)
@@ -227,6 +226,7 @@ final class ConfigSyncFixtures {
     group.setFallbackStatusCodes(List.of());
     group.setCooldownSeconds(0);
     return Model.builder()
+        .id(UUID.nameUUIDFromBytes(("group-" + name).getBytes(StandardCharsets.UTF_8)))
         .kind(ModelKind.GROUP)
         .name(name)
         .groupConfigJson(GROUP_CONFIG_CODEC.encode(group))
@@ -251,7 +251,8 @@ final class ConfigSyncFixtures {
                 .toList())
         .name(name)
         .driver("builtin")
-        .execution(BuiltinExecution.of(new ModelSelection(modelName, null)))
+        .defaultModelId(
+            UUID.nameUUIDFromBytes(("model-" + modelName).getBytes(StandardCharsets.UTF_8)))
         .tools(new ArrayList<>(config.getTools()))
         .skills(new ArrayList<>(config.getSkills()))
         .subagentNames(new ArrayList<>(config.getSubagents()))

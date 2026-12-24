@@ -6,19 +6,21 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.entry.*;
 import fun.fengwk.kkstudio.harness.api.history.*;
 import fun.fengwk.kkstudio.harness.api.job.*;
 import fun.fengwk.kkstudio.harness.api.join.*;
 import fun.fengwk.kkstudio.harness.api.thread.*;
+import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.SubagentJobs;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.atomic.*;
@@ -30,6 +32,8 @@ class PostgresqlSubagentJobsTest {
   private final AtomicInteger queries = new AtomicInteger();
   private final AtomicReference<String> plan = new AtomicReference<>("");
   private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
+  private UUID modelId;
+  private UUID ownerId;
 
   @BeforeEach
   void setup() {
@@ -42,6 +46,8 @@ class PostgresqlSubagentJobsTest {
             PostgresqlEntrySliceProbe.probingDataSource(
                 counting, plan, "with recursive jobs as materialized", 1));
     root = seedThreadBaseline(store);
+    modelId = UUID.nameUUIDFromBytes("model-test".getBytes(StandardCharsets.UTF_8));
+    ownerId = UUID.randomUUID();
     runtime =
         new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
   }
@@ -67,13 +73,13 @@ class PostgresqlSubagentJobsTest {
             .toList(),
         many.jobs());
     var job = many.jobs().getFirst();
-    assertEquals("model-test", job.model());
+    assertEquals(modelId.toString(), job.model());
+    assertEquals(ownerId + ":" + modelId, job.modelIdentity());
     assertEquals(1, job.turns());
     assertEquals(0, job.toolCalls());
     assertEquals(JobKind.SUBAGENT, job.kind());
     assertEquals(JobStatus.RUNNING, job.status());
     assertEquals("Inspect", job.title());
-    assertEquals("coder", job.agent());
     assertEquals("call", job.toolCallId());
     assertEquals(NOW, job.startedAt());
     assertTrue(job.stoppable());
@@ -115,11 +121,7 @@ class PostgresqlSubagentJobsTest {
           }
           UUID child = tx.nextId();
           UUID start = tx.nextId();
-          var settings =
-              new BranchSettings(
-                  "coder",
-                  new ExecutionSelection(
-                      "builtin", "{\"modelName\":\"model-test\",\"variant\":null}"));
+          var settings = new BranchSettings(new UUID(0L, 7L), BuiltinExecution.of(modelId, null));
           tx.entries()
               .insert(
                   new Entry(
@@ -131,7 +133,14 @@ class PostgresqlSubagentJobsTest {
                           settings,
                           child,
                           null,
-                          TurnControlCommands.identity(start, child, root.rootEntryId(), settings)),
+                          new TurnIdentity(
+                              start,
+                              child,
+                              new TurnIdentity.AgentRef(settings.agentId(), ownerId, "builtin"),
+                              new TurnIdentity.Placement(child, "/"),
+                              "test-trusted-turn",
+                              root.rootEntryId(),
+                              0)),
                       NOW));
           UUID input = tx.nextId();
           tx.entries().insert(new Entry(input, root.sessionId(), start, userMessagePayload(), NOW));
@@ -176,7 +185,6 @@ class PostgresqlSubagentJobsTest {
                   parent,
                   child,
                   1,
-                  "coder",
                   null,
                   0,
                   null,

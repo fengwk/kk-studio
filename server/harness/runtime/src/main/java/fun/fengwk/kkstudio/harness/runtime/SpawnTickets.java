@@ -125,7 +125,6 @@ final class SpawnTickets {
           || !existing.childThreadId().equals(accepted.thread().id())
           || !Objects.equals(existing.parentThreadId(), ticket.parentThreadId())
           || !existing.requestHash().equals(ticket.requestHash())
-          || !existing.agent().equals(ticket.agent())
           || !existing.title().equals(ticket.title())
           || !Objects.equals(existing.toolCallId(), ticket.toolCallId())
           || !Objects.equals(existing.maxTurns(), ticket.budget().maxTurns())
@@ -149,7 +148,6 @@ final class SpawnTickets {
                 ticket.parentThreadId(),
                 accepted.thread().id(),
                 source.sequence(),
-                ticket.agent(),
                 ticket.budget().maxTurns(),
                 0,
                 null,

@@ -5,9 +5,8 @@ import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
-import fun.fengwk.kkstudio.harness.runtime.driver.DriverCommits;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
-import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
+import fun.fengwk.kkstudio.harness.runtime.driver.TurnDrivers;
 import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
@@ -17,8 +16,8 @@ import java.util.Objects;
 /**
  * 无锁 Invocation 读取与 {@link ThreadContextClassifier} 组合探测器。
  *
- * <p>Driver 状态完全经 {@link AgentDriver#readState} 获取；Runtime 不读取或强转 Driver 私有类型。分类只使用当前 Entry 状态。Tool
- * siblings 仅在当前 head 为 ASSISTANT Message 时查找，归属由公共字段校验。
+ * <p>Driver 状态完全经 {@link fun.fengwk.kkstudio.harness.spi.driver.AgentDriver#readState} 获取；Runtime
+ * 不读取或强转 Driver 私有类型。分类只使用当前 Entry 状态。Tool siblings 仅在当前 head 为 ASSISTANT Message 时查找，归属由公共字段校验。
  */
 public final class ThreadContextProbe {
 
@@ -34,9 +33,7 @@ public final class ThreadContextProbe {
     Objects.requireNonNull(tx, "tx");
     Objects.requireNonNull(thread, "thread");
     Objects.requireNonNull(state, "state");
-    AgentDriver driver = driverRegistry.of(state.baseSettings());
-    LockedDriverState driverState =
-        driver.readState(DriverCommits.storageOf(tx, driver.id()), thread, state);
+    LockedDriverState driverState = TurnDrivers.readState(tx, thread, state, driverRegistry);
     List<ToolInvocation> siblings = List.of();
     if (state.openTurnStart().isPresent() && assistantHead(state)) {
       siblings =

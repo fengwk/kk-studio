@@ -22,7 +22,6 @@ import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -42,6 +41,7 @@ import fun.fengwk.kkstudio.platform.storage.service.TempCreationBindingHash;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -62,7 +62,10 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
   private static final String CWD = "/work/chat";
   private static final BranchSettings SETTINGS =
       new BranchSettings(
-          AGENT, BuiltinExecution.of(new ModelSelection("acceptance-stub", "default")));
+          UUID.fromString("81093e33-bae6-91ab-4afa-a64599475ac4"),
+          BuiltinExecution.of(
+              UUID.nameUUIDFromBytes("acceptance-stub".getBytes(StandardCharsets.UTF_8)),
+              "default"));
 
   @Autowired private HarnessCommandAcceptanceOrchestrator acceptance;
   @Autowired private HarnessTurnAuthorization authorization;
@@ -85,8 +88,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     UUID agentId =
         jdbc.queryForObject(
             "select id from agent where owner_user_id = ? and name = ?", UUID.class, actor, AGENT);
-    var agent =
-        new TurnIdentity.AgentSnapshot(agentId, actor, "fixture", "builtin", SETTINGS, "{}");
+    var agent = new TurnIdentity.AgentRef(agentId, actor, "builtin");
     var message =
         new AgentMessage(
             AgentMessageRole.USER,
@@ -211,8 +213,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     UUID agentId =
         jdbc.queryForObject(
             "select id from agent where owner_user_id = ? and name = ?", UUID.class, actor, AGENT);
-    var snapshot =
-        new TurnIdentity.AgentSnapshot(agentId, actor, "fixture", "builtin", SETTINGS, "{}");
+    var snapshot = new TurnIdentity.AgentRef(agentId, actor, "builtin");
     var writes = new TransactionTemplate(transactionManager);
     var binding =
         new Binding(actor, scope.space(), root.sessionId(), null, scope.environment(), CWD);
@@ -278,7 +279,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
       TransactionTemplate writes,
       UUID thread,
       UUID head,
-      TurnIdentity.AgentSnapshot snapshot,
+      TurnIdentity.AgentRef snapshot,
       UUID key,
       UUID receipt) {
     return writes.execute(
@@ -295,7 +296,8 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
                   message(receipt),
                   snapshot,
                   grant.placement(),
-                  grant.authorizationSource()),
+                  grant.authorizationSource(),
+                  null),
               null,
               null);
         });

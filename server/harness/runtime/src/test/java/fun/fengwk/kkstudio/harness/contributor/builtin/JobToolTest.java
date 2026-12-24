@@ -70,8 +70,8 @@ class JobToolTest {
                     JobStatus.RUNNING,
                     "Review",
                     null,
-                    "helper",
                     null,
+                    "helper",
                     "read: file",
                     2,
                     1,
@@ -82,7 +82,7 @@ class JobToolTest {
                     null,
                     true)));
     assertEquals(
-        "job | SUBAGENT | Review | RUNNING | elapsed=30s | helper | read: file | waiting=2 | deadline=2026-01-01T00:01:30Z",
+        "job | SUBAGENT | Review | RUNNING | elapsed=30s | read: file | waiting=2 | deadline=2026-01-01T00:01:30Z",
         execute(false, "{}"));
   }
 

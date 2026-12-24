@@ -8,7 +8,6 @@ import fun.fengwk.kkstudio.harness.api.history.*;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinCompletionRenderer;
 import fun.fengwk.kkstudio.harness.api.session.*;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverCommits;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
@@ -30,7 +29,19 @@ public final class LocalHistoryWriter {
       Function<String, ThreadCommand> steerCommands,
       UUID closeRequestId,
       TurnEndReason stopReason) {
-    var writer = new Batch(tx, run, thread);
+    return write(tx, run, thread, actions, steerCommands, closeRequestId, stopReason, null);
+  }
+
+  public Result write(
+      HarnessStore.Transaction tx,
+      LocalTurnStore.Turn run,
+      ThreadState thread,
+      List<LocalStepAction> actions,
+      Function<String, ThreadCommand> steerCommands,
+      UUID closeRequestId,
+      TurnEndReason stopReason,
+      String runtime) {
+    var writer = new Batch(tx, run, thread, runtime);
     for (var action : actions) {
       if (action instanceof LocalStepAction.OpenStep open) {
         if (writer.start == null) {
@@ -43,11 +54,7 @@ public final class LocalHistoryWriter {
                           : TurnStartReason.INPUT,
                       first.settings(),
                       first.ownerThreadId(),
-                      first.contextWindow(),
-                      first.maxOutputTokens(),
                       null,
-                      first.executedSelection(),
-                      first.capabilities(),
                       first.identity()));
         }
         if (open.opening() instanceof LocalStepAction.Opening.SteerInputs steer) {
@@ -167,18 +174,7 @@ public final class LocalHistoryWriter {
                             null,
                             null,
                             new NativeStepMetadata(
-                                HarnessJson.STRICT_DECIMAL
-                                    .readTree(writer.first.settings().execution().settingsJson())
-                                    .path("runtime")
-                                    .asString(),
-                                null,
-                                null,
-                                null,
-                                null,
-                                null,
-                                null,
-                                false,
-                                false)),
+                                writer.runtime, null, null, null, null, null, null, false, false)),
                         null));
               }
               writer.end(TurnEndOutcome.COMPLETED, false, null, null);
@@ -222,13 +218,16 @@ public final class LocalHistoryWriter {
     UUID start;
     UUID lastEnd;
     String status;
+    String runtime;
     boolean compacted;
 
-    Batch(HarnessStore.Transaction tx, LocalTurnStore.Turn run, ThreadState thread) {
+    Batch(
+        HarnessStore.Transaction tx, LocalTurnStore.Turn run, ThreadState thread, String runtime) {
       this.run = run;
       commit = DriverCommits.of(tx, LocalAgentDriver.ID);
       local = commit.privateStorage(LocalTurnStore.class);
       first = (TurnStartPayload) tx.entries().find(run.startEntryId()).orElseThrow().payload();
+      this.runtime = runtime == null ? LocalAgentDriver.decodePlan(run.plan()).runtime() : runtime;
       head = thread.headEntryId();
       var open = tx.entries().loadCurrent(head).openTurnStartEntry();
       start = open == null ? null : open.id();

@@ -39,9 +39,11 @@ import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionBranchContract;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
@@ -115,6 +117,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionBranchPrompts;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionPrompts;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessResult;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
@@ -148,6 +151,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -304,12 +308,10 @@ class PostgresqlCompactionChildTest {
       BranchSettings settings, UUID ownerThreadId, TurnIdentity identity) {
     return new TurnStartPayload(
         TurnStartReason.INPUT,
-        settings,
+        settings.agentId().equals(identity.agent().agentId())
+            ? settings
+            : new BranchSettings(identity.agent().agentId(), settings.execution()),
         ownerThreadId,
-        CONTEXT_WINDOW,
-        MAX_OUTPUT_TOKENS,
-        null,
-        null,
         null,
         identity);
   }
@@ -349,7 +351,9 @@ class PostgresqlCompactionChildTest {
         Runnable::run,
         ExecutionExitTestSupport.lifecycle(store, Clock.fixed(T1, ZoneOffset.UTC)),
         ExecutionExitTestSupport.confirmer(store, Clock.fixed(T1, ZoneOffset.UTC)),
-        (sessionId, toolName, result) -> result);
+        (sessionId, toolName, result) -> result,
+        new DriverRegistry(List.of()),
+        (identity, request) -> Optional.empty());
   }
 
   /** 处理 THREAD Work 直到目标 owner 被处理；Stop 提前投递的父通知 Work 一并 drain，避免污染目标断言。 */
@@ -370,7 +374,8 @@ class PostgresqlCompactionChildTest {
         thread.headEntryId(),
         identity.agent(),
         identity.placement(),
-        identity.authorizationSource());
+        identity.authorizationSource(),
+        null);
   }
 
   private boolean processThreadWorkUntil(UUID expectedThreadId) {
@@ -500,25 +505,32 @@ class PostgresqlCompactionChildTest {
     Clock clock = Clock.fixed(T1, ZoneOffset.UTC);
     scheduler = Executors.newSingleThreadScheduledExecutor();
     resolver =
-        (threadId, rootSessionId, path, preparation) -> {
-          if (preparation != null) {
-            ModelSelection compactorModel = ModelSelection.model("compactor-model", "v1");
-            return new TurnResolver.CompactionResolved(
-                BuiltinExecution.of(compactorModel),
-                4096L,
-                CONTEXT_WINDOW,
-                MAX_OUTPUT_TOKENS,
-                new BranchSettings("compaction", BuiltinExecution.of(compactorModel)));
+        new TurnResolver() {
+          @Override
+          public Result resolve(
+              UUID threadId,
+              UUID rootSessionId,
+              EntryPath path,
+              CompactionPreparation preparation,
+              String preparationJson) {
+            if (preparation != null) {
+              return new TurnResolver.CompactionResolved(4096L);
+            }
+            if (compactionRequired.compareAndSet(true, false)) {
+              return new TurnResolver.CompactionRequired(CONTEXT_WINDOW);
+            }
+            ModelRequestSpec spec =
+                PostgresqlThreadProcessorTestSupport.consistentRequest(
+                    path, resolvedSpec(path.baseSettings()));
+            observedResolvedSpecs.add(spec);
+            return new TurnResolver.Resolved(spec);
           }
-          if (compactionRequired.compareAndSet(true, false)) {
-            return new TurnResolver.CompactionRequired(CONTEXT_WINDOW);
+
+          @Override
+          public OptionalInt contextWindow(
+              TurnIdentity.AgentRef agent, ExecutionSelection executionOverride) {
+            return OptionalInt.of(CONTEXT_WINDOW);
           }
-          ModelRequestSpec spec = resolvedSpec(path.baseSettings());
-          observedResolvedSpecs.add(spec);
-          return new TurnResolver.Resolved(
-              spec,
-              CONTEXT_WINDOW,
-              resolvedOutputTokens != null ? resolvedOutputTokens : MAX_OUTPUT_TOKENS);
         };
     runtime =
         new HarnessRuntime(
@@ -580,9 +592,6 @@ class PostgresqlCompactionChildTest {
     // 父 TURN_START.compaction 的 run group 完整
     CompactionStart compaction = startPayload.compaction();
     assertNotNull(compaction);
-    assertNotNull(compaction.execution());
-    assertEquals(
-        BuiltinExecution.of(ModelSelection.model("compactor-model", "v1")), compaction.execution());
     assertNotNull(compaction.outputBudget());
     assertTrue(compaction.outputBudget() > 0);
     assertNotNull(compaction.childThreadId());
@@ -1274,8 +1283,6 @@ class PostgresqlCompactionChildTest {
     assertEquals(4096, spec.outputTokens());
     assertEquals(PromptCacheRetention.SHORT, spec.variant().promptCacheRetention());
     assertEquals("Test system instruction.", spec.systemInstruction());
-    // TURN_START 冻结的 maxOutputTokens 必须等于实际请求预算，绝不残留 resolver 提出的 9000。
-    assertEquals(4096, childTurnStartMaxOutputTokens(child.childThreadId()));
   }
 
   /**
@@ -1303,7 +1310,6 @@ class PostgresqlCompactionChildTest {
     assertEquals(TurnStartReason.COMPACTION_BRANCH_CONTINUATION, continuationStart.reason());
     ModelRequestSpec spec = findModel(openChildModel(child.childThreadId())).requestSpec();
     assertEquals(1024, spec.outputTokens());
-    assertEquals(1024, continuationStart.maxOutputTokens());
     assertEquals(PromptCacheRetention.SHORT, spec.variant().promptCacheRetention());
   }
 
@@ -1461,7 +1467,7 @@ class PostgresqlCompactionChildTest {
       NewThreadCommand ownerSource =
           new NewThreadCommand(
               new UserMessageCommandPayload(
-                  AgentMessage.user("outer task"), outer.identity(), null),
+                  AgentMessage.user("outer task"), outer.identity(), null, null, null),
               UUID.randomUUID());
       stoppingRuntime.spawn(
           new SpawnRequest(
@@ -1765,23 +1771,6 @@ class PostgresqlCompactionChildTest {
         });
   }
 
-  /** 子当前 open Turn 的 TURN_START 冻结输出预算。 */
-  private int childTurnStartMaxOutputTokens(UUID childThreadId) {
-    return store.transaction(
-        tx -> {
-          ThreadState child = tx.threads().find(childThreadId).orElseThrow();
-          TurnStartPayload start =
-              (TurnStartPayload)
-                  tx.entries()
-                      .loadPath(child.headEntryId())
-                      .openTurnStart()
-                      .orElseThrow()
-                      .payload();
-          assertNotNull(start.maxOutputTokens(), "open child turn must freeze maxOutputTokens");
-          return start.maxOutputTokens();
-        });
-  }
-
   /**
    * Seeds a valid compaction input and its fixed failed tool result before planning continuation.
    */
@@ -1824,10 +1813,6 @@ class PostgresqlCompactionChildTest {
                           TurnStartReason.COMPACTION_BRANCH_INPUT,
                           settings,
                           childThreadId,
-                          CONTEXT_WINDOW,
-                          outputBudget,
-                          null,
-                          null,
                           null,
                           identity),
                       T1));
@@ -2182,9 +2167,7 @@ class PostgresqlCompactionChildTest {
 
   private static OpeningTurn openingForInvalidBranch() {
     UUID actorId = UUID.randomUUID();
-    var agent =
-        new TurnIdentity.AgentSnapshot(
-            UUID.randomUUID(), actorId, "1", "builtin", branchSettings(), "{}");
+    var agent = new TurnIdentity.AgentRef(UUID.randomUUID(), actorId, "builtin");
     return new OpeningTurn(
         actorId,
         UUID.randomUUID(),
@@ -2197,16 +2180,11 @@ class PostgresqlCompactionChildTest {
 
   private static TurnStartPayload resolvedInputTurnStart(
       UUID ownerThreadId, TurnIdentity identity) {
-    return new TurnStartPayload(
-        TurnStartReason.INPUT,
-        branchSettings(),
-        ownerThreadId,
-        CONTEXT_WINDOW,
-        MAX_OUTPUT_TOKENS,
-        null,
-        null,
-        null,
-        identity);
+    BranchSettings settings =
+        identity == null
+            ? branchSettings()
+            : new BranchSettings(identity.agent().agentId(), branchSettings().execution());
+    return new TurnStartPayload(TurnStartReason.INPUT, settings, ownerThreadId, null, identity);
   }
 
   /** 在基线历史之后追加一个以 compact 成功回执结束、仍要求续作的普通 INPUT turn。 */
@@ -2326,7 +2304,8 @@ class PostgresqlCompactionChildTest {
               new ThreadCommand(
                   threadId,
                   seq,
-                  new UserMessageCommandPayload(AgentMessage.user(text), inheritedIdentity, null),
+                  new UserMessageCommandPayload(
+                      AgentMessage.user(text), inheritedIdentity, null, null, null),
                   idempotencyKey,
                   CREATION_REQUEST_HASH,
                   null,
@@ -2450,7 +2429,11 @@ class PostgresqlCompactionChildTest {
   }
 
   private static ModelRequestSpec requestFor(BranchSettings settings) {
-    ModelSelection model = BuiltinExecution.model(settings.execution());
+    BuiltinExecution.Selection selection =
+        BuiltinExecution.parse(
+            settings.execution() == null ? branchSettings().execution() : settings.execution());
+    ModelSelection model =
+        ModelSelection.model(selection.modelId().toString(), selection.variant());
     return new ModelRequestSpec(
         ProviderType.OPENAI,
         new ModelDescriptor(

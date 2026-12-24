@@ -3,6 +3,8 @@ package fun.fengwk.kkstudio.platform.harness.builtin;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser.ParsedAgentModelConfig;
 
+import java.util.List;
+
 /**
  * Builtin 的模型与压缩预算解析。
  *
@@ -21,6 +23,18 @@ public final class BuiltinModelBudget {
           "model limit.context must be a positive int, got " + contextWindow);
     }
     return (int) contextWindow;
+  }
+
+  /** Model group 的有效上下文窗口取全部成员配置上限的最小值。 */
+  public static int contextWindow(List<ParsedAgentModelConfig> parsedModels) {
+    if (parsedModels.isEmpty()) {
+      throw new IllegalArgumentException("model group has no members");
+    }
+    int minimum = Integer.MAX_VALUE;
+    for (ParsedAgentModelConfig parsedModel : parsedModels) {
+      minimum = Math.min(minimum, contextWindow(parsedModel));
+    }
+    return minimum;
   }
 
   /** 普通请求输出预算：严格取 model 级 {@code limit.output} 与剩余上下文的较小者；剩余上下文无法提供正预算时拒绝。 */

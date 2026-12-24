@@ -34,7 +34,7 @@ describe('turn-scoped harness mutations', () => {
 
 describe('harnessService.sendThreadTurn', () => {
   it.each([
-    { type: 'BUILTIN', modelName: 'model', variant: 'v1' },
+    { type: 'BUILTIN', modelId: '11111111-1111-4111-8111-111111111111', variant: 'v1' },
     { type: 'LOCAL', effort: 'high' },
   ] as const)('posts $type overrides unchanged with the Idempotency-Key header', async modelOverride => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({

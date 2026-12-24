@@ -51,19 +51,6 @@ export interface AgentDTO {
   updatedAt: number
 }
 
-/** Java：fun.fengwk.kkstudio.platform.catalog.dto.AgentSummaryDTO */
-export interface AgentSummaryDTO {
-  name: string
-  description?: string | null
-  driver?: string | null
-  modelName?: string | null
-  variant?: string | null
-  id: string
-  environmentId?: string | null
-  environmentName?: string | null
-  environmentReady?: boolean | null
-}
-
 /** Java：fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO */
 export interface AgentUpdateDTO {
   description?: string | null
@@ -1505,8 +1492,12 @@ export interface HarnessAssistantErrorDTO {
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessBranchSettingsDTO */
 export interface HarnessBranchSettingsDTO {
-  agentName: string
-  execution: HarnessExecutionSelectionDTO
+  agentId: string
+  agentName: string | null
+  driver: string | null
+  execution: HarnessExecutionSelectionDTO | null
+  modelName: string | null
+  variant: string | null
   agentEnvironmentName?: string | null
 }
 
@@ -1537,6 +1528,7 @@ export interface HarnessExecutionExitDTO {
 export interface HarnessExecutionSelectionDTO {
   driver: string
   settings: unknown
+  modelName: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessGenerationFailureDTO */
@@ -1648,7 +1640,7 @@ export interface HarnessManualCompactionDTO {
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessModelOverrideDTO.BuiltinDTO */
 export interface HarnessModelOverrideBuiltinDTO {
   type: 'BUILTIN'
-  modelName: string
+  modelId: string
   variant?: string | null
 }
 
@@ -1829,6 +1821,7 @@ export interface HarnessThreadDTO {
   status: ThreadRuntimeStatus
   executionControl: ThreadExecutionControl
   branchSettings: HarnessBranchSettingsDTO
+  contextWindow: number | null
   createdAt: number
   updatedAt: number
 }
@@ -1891,8 +1884,12 @@ export interface HarnessThreadTreeNodeDTO {
   kind: ThreadKind
   parentThreadId: string | null
   name: string
-  agentName: string
-  execution: HarnessExecutionSelectionDTO
+  agentId: string
+  agentName: string | null
+  driver: string | null
+  execution: HarnessExecutionSelectionDTO | null
+  modelName: string | null
+  variant: string | null
   status: ThreadRuntimeStatus
   executionControl: ThreadExecutionControl
   turnCount: number
@@ -2454,14 +2451,6 @@ export interface ModelRateSetDTO {
   cacheWrite: string | null
   cacheWriteByTtl: Record<string, string>
   reasoning?: string | null
-}
-
-/** Java：fun.fengwk.kkstudio.platform.catalog.dto.ModelSummaryDTO */
-export interface ModelSummaryDTO {
-  name: string
-  type: string
-  defaultVariant?: string | null
-  variantIds: string[]
 }
 
 /** Java：fun.fengwk.kkstudio.platform.catalog.dto.SingleModelUpdateDTO */
@@ -3410,9 +3399,6 @@ export interface ApiRoutes {
     path: { pluginId: string }
     response: PluginDTO
   }
-  'GET /api/platform/agent-summaries': {
-    response: AgentSummaryDTO[]
-  }
   'GET /api/platform/agents': {
     response: AgentDTO[]
   }
@@ -3457,9 +3443,6 @@ export interface ApiRoutes {
   'GET /api/platform/model-catalog': {
     query: { cursor?: string; limit?: number; query?: string }
     response: ModelCatalogPageDTO
-  }
-  'GET /api/platform/model-summaries': {
-    response: ModelSummaryDTO[]
   }
   'GET /api/platform/models': {
     response: ModelDTO[]

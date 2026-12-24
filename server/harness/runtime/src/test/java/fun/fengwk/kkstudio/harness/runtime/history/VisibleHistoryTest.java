@@ -44,6 +44,7 @@ import fun.fengwk.kkstudio.harness.model.provider.OutboundProxyConflictException
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -53,9 +54,12 @@ import java.util.UUID;
 class VisibleHistoryTest {
   private static final BranchSettings BUILTIN =
       new BranchSettings(
-          "agent", new ExecutionSelection("builtin", "{\"modelName\":\"model\",\"variant\":null}"));
+          UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+          new ExecutionSelection("builtin", "{\"modelId\":\"model\",\"variant\":null}"));
   private static final BranchSettings LOCAL =
-      new BranchSettings("local", new ExecutionSelection("local", "{}"));
+      new BranchSettings(
+          UUID.nameUUIDFromBytes("local".getBytes(StandardCharsets.UTF_8)),
+          new ExecutionSelection("local", "{}"));
 
   @Test
   void sharedNativeToolDetailsRemainVisibleWithoutPrivateReasoning() {
@@ -142,11 +146,31 @@ class VisibleHistoryTest {
                     new ModelUsage(0, 0, 0, 0, Map.of(), null, null)),
                 null));
     append(prefix, new TurnEndPayload(firstTurn.id(), TurnEndOutcome.COMPLETED, false, null, null));
+    TurnIdentity differentPlacement =
+        new TurnIdentity(
+            uuid(100),
+            uuid(1),
+            new TurnIdentity.AgentRef(uuid(3), uuid(2), BUILTIN.execution().driver()),
+            new TurnIdentity.Placement(uuid(77), "/other"),
+            "grant",
+            uuid(102),
+            0);
+    TurnIdentity differentAuthorization =
+        new TurnIdentity(
+            uuid(100),
+            uuid(1),
+            new TurnIdentity.AgentRef(uuid(3), uuid(2), BUILTIN.execution().driver()),
+            null,
+            "other-grant",
+            uuid(102),
+            0);
     for (TurnIdentity next :
         List.of(
             identity(4, 2, 3, BUILTIN, "first"),
             identity(1, 5, 3, BUILTIN, "first"),
-            identity(1, 2, 3, BUILTIN, "other"))) {
+            identity(1, 2, 9, BUILTIN, "other"),
+            differentPlacement,
+            differentAuthorization)) {
       List<Entry> entries = new ArrayList<>(prefix);
       append(entries, baseline("current instruction"));
       append(entries, start(next));
@@ -230,8 +254,8 @@ class VisibleHistoryTest {
     var builtin =
         VisibleHistory.publicSelection(
             new ExecutionSelection(
-                "builtin", "{\"modelName\":\"m\",\"variant\":null,\"apiKey\":\"secret\"}"));
-    assertEquals("{\"modelName\":\"m\",\"variant\":null}", builtin.settingsJson());
+                "builtin", "{\"modelId\":\"m\",\"variant\":null,\"apiKey\":\"secret\"}"));
+    assertEquals("{\"modelId\":\"m\",\"variant\":null}", builtin.settingsJson());
     var local =
         VisibleHistory.publicSelection(
             new ExecutionSelection(
@@ -242,9 +266,9 @@ class VisibleHistoryTest {
         VisibleHistory.publicSelection(new ExecutionSelection("other", "{\"secret\":1}"))
             .settingsJson());
     assertEquals(
-        "{\"modelName\":\"m\"}",
+        "{\"modelId\":\"m\"}",
         VisibleHistory.publicSelection(
-                new ExecutionSelection("builtin", "{\"modelName\":\"m\",\"variant\":3}"))
+                new ExecutionSelection("builtin", "{\"modelId\":\"m\",\"variant\":3}"))
             .settingsJson());
     assertEquals(
         "Execution cancelled", VisibleHistory.publicErrorMessage(AssistantError.CANCELLED_CODE));
@@ -332,12 +356,8 @@ class VisibleHistoryTest {
   private static TurnStartPayload start(TurnIdentity identity) {
     return new TurnStartPayload(
         TurnStartReason.INPUT,
-        identity.agent().settings(),
+        new BranchSettings(identity.agent().agentId(), null),
         uuid(101),
-        null,
-        null,
-        null,
-        null,
         null,
         identity);
   }
@@ -347,13 +367,7 @@ class VisibleHistoryTest {
     return new TurnIdentity(
         uuid(100),
         uuid(actor),
-        new TurnIdentity.AgentSnapshot(
-            uuid(agent),
-            uuid(owner),
-            "v1",
-            settings.execution().driver(),
-            settings,
-            "{\"provider\":\"" + provider + "\"}"),
+        new TurnIdentity.AgentRef(uuid(agent), uuid(owner), settings.execution().driver()),
         null,
         "grant",
         uuid(102),

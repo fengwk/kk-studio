@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactToolName;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
@@ -36,7 +37,10 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -51,7 +55,9 @@ import java.util.UUID;
 class CompactionGateTest {
 
   private static final BranchSettings SETTINGS =
-      new BranchSettings("agent", new ExecutionSelection("fake", "{}"));
+      new BranchSettings(
+          UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+          new ExecutionSelection("fake", "{}"));
   private static final Instant NOW = Instant.parse("2026-07-01T00:00:00Z");
   private static final String HASH =
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -61,7 +67,10 @@ class CompactionGateTest {
   private static final int MAX_OUTPUT_TOKENS = 4_096;
 
   /** keepRecent 取 1，使「压缩最新 turn 之前的边界」成为唯一可用切点，与 turn 文本长度无关。 */
-  private final CompactionGate gate = new CompactionGate(() -> new CompactionConfig(1));
+  private final CompactionGate gate =
+      new CompactionGate(
+          () -> new CompactionConfig(1),
+          new DriverRegistry(new FakeAgentDriver("fake").withContextWindow(CONTEXT_WINDOW)));
 
   /** 测试意图：最新已关闭 turn 内的 compact 成功排队一次 MANUAL 压缩，切点是该 turn 之前的完整 turn 边界。 */
   @Test
@@ -245,20 +254,23 @@ class CompactionGateTest {
     private void startTurn(Integer contextWindow, UUID ownerThreadId) {
       UUID startId = id(nextId++);
       openTurnStartId = startId;
-      entries.add(
-          new Entry(
-              startId,
-              SESSION_ID,
-              parentId(),
-              new TurnStartPayload(
+      TurnStartPayload payload =
+          contextWindow == null
+              ? new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, ownerThreadId)
+              : TurnStartPayload.execution(
                   TurnStartReason.INPUT,
                   SETTINGS,
                   ownerThreadId,
-                  contextWindow,
-                  contextWindow == null ? null : MAX_OUTPUT_TOKENS,
                   null,
-                  null),
-              NOW));
+                  new TurnIdentity(
+                      id(999L),
+                      ownerThreadId,
+                      new TurnIdentity.AgentRef(SETTINGS.agentId(), ownerThreadId, "fake"),
+                      null,
+                      "test",
+                      startId,
+                      0));
+      entries.add(new Entry(startId, SESSION_ID, parentId(), payload, NOW));
     }
 
     private PathBuilder endTurn() {

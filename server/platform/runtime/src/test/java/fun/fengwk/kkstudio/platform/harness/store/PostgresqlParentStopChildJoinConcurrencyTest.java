@@ -106,7 +106,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
     runtime =
         new HarnessRuntime(
             store,
-            builtinRegistry(store, (threadId, rootSessionId, path, prep) -> null),
+            builtinRegistry(store, (threadId, rootSessionId, path, prep, preparationJson) -> null),
             () -> new CompactionConfig(20_000));
   }
 
@@ -177,7 +177,8 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
 
           UUID childCommandKey = tx.nextId();
           UserMessageCommandPayload cmdPayload =
-              new UserMessageCommandPayload(AgentMessage.user("calculate 1+1"), identity, null);
+              new UserMessageCommandPayload(
+                  AgentMessage.user("calculate 1+1"), identity, null, null, null);
           ThreadCommand childCmd =
               new ThreadCommand(
                   childThreadId,
@@ -231,7 +232,6 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
                       parentThreadId,
                       childThreadId,
                       1L,
-                      "subagent-calculator",
                       10,
                       0L,
                       null,
@@ -261,7 +261,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
 
   private ThreadProcessor createThreadProcessor(Instant now, ScheduledExecutorService scheduler) {
     TurnResolver resolver =
-        (threadId, rootSessionId, path, preparation) ->
+        (threadId, rootSessionId, path, preparation, preparationJson) ->
             new TurnResolver.Rejected(
                 new AssistantError("RESOLVER_REJECT", "no continuation in test"));
     return new ThreadProcessor(
@@ -340,7 +340,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
     HarnessRuntime latchingRuntime =
         new HarnessRuntime(
             latchingStore,
-            builtinRegistry(latchingStore, (t, rootSessionId, p, c) -> null),
+            builtinRegistry(latchingStore, (t, rootSessionId, p, c, preparationJson) -> null),
             () -> new CompactionConfig(20_000));
 
     ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();

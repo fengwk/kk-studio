@@ -1,13 +1,10 @@
 import { useMemo, useRef } from 'react'
-import { extractContextWindow } from '@/features/catalog'
-import type { ModelDTO } from '@/shared/api/generated/contracts'
 import { buildThreadTimeline, isThreadWorking } from '@/features/thread/runtime/thread-timeline/thread-timeline'
 import { buildThreadEventTimeline } from '@/features/thread/runtime/thread-timeline/thread-events'
 import { aggregateEntryUsage } from '@/features/thread/runtime/thread-timeline/turn-usage'
 import { useAgentThreadQueries } from '@/features/thread/runtime/queries/useAgentThreadQueries'
 import { useHarnessThreadRealtime } from '@/features/thread/runtime/thread-realtime/useHarnessThreadRealtime'
 import { extractQueuedCustomMessages } from '@/features/thread/runtime/state/queued-custom-messages'
-import { getBuiltinModelSelection } from '@/shared/api/contracts/ai-runtime'
 import { translate } from '@/shared/i18n'
 
 /** 只读 Thread 投影的完整形状：控制面（controller）是它的超集。 */
@@ -23,7 +20,6 @@ export type ThreadProjection = ReturnType<typeof useThreadProjection>
 export function useThreadProjection(threadId: string) {
   const {
     unavailable,
-    models,
     thread,
     sessionId,
     entries,
@@ -54,6 +50,7 @@ export function useThreadProjection(threadId: string) {
     toolInvocations,
     generationFailures,
   )
+  const contextWindow = thread?.contextWindow ?? null
   const timeline = buildThreadTimeline(
     entries,
     queuedCommands,
@@ -62,6 +59,7 @@ export function useThreadProjection(threadId: string) {
     realtime.toolStreams,
     generationFailures,
     activeAssistantOutput,
+    contextWindow,
   )
   // Footer 累计用量直接由全部 Entry 事实派生：不依赖对话消息、卡片 visible 或 TURN_END 投影，
   // compaction 等隐藏内容里真实发生的 usage 也一并进入累计。
@@ -80,7 +78,6 @@ export function useThreadProjection(threadId: string) {
     [entries, generationFailures, activeAssistantOutput, realtime.modelStream, realtime.toolStreams, toolInvocations],
   )
   const working = !unavailable && isThreadWorking(thread, timeline)
-  const contextWindow = resolveContextWindow(thread, models)
   const bodyRef = useRef<HTMLDivElement>(null)
   // 根判定：执行根是 parentThreadId 为 null 的 Thread；未加载完成前为 null，控制区不暴露。
   const isRoot = thread == null ? null : thread.parentThreadId == null
@@ -92,7 +89,6 @@ export function useThreadProjection(threadId: string) {
   return {
     threadId,
     sessionId,
-    models,
     thread,
     bound,
     unavailable,
@@ -118,14 +114,4 @@ export function useThreadProjection(threadId: string) {
     jobs: snapshotQuery.data?.jobs ?? [],
     snapshotQuery,
   }
-}
-
-function resolveContextWindow(
-  thread: ReturnType<typeof useAgentThreadQueries>['thread'],
-  models: ModelDTO[],
-) {
-  const settings = thread?.branchSettings
-  const builtinModel = getBuiltinModelSelection(settings?.execution)
-  const model = builtinModel ? models.find((item) => item.name === builtinModel.modelName) : undefined
-  return extractContextWindow(model)
 }

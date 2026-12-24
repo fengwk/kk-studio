@@ -10,18 +10,22 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverCommits;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.driver.ToolBatchHistory;
+import fun.fengwk.kkstudio.harness.runtime.driver.TurnDrivers;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContext;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContextClassifier;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverApplied;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverStopResult;
 import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
+import fun.fengwk.kkstudio.harness.spi.driver.NoDriverState;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.time.Instant;
@@ -94,22 +98,27 @@ final class StopNodeConverger {
     List<UUID> toolExecutionIds = nonTerminalSiblingIds(facts.context());
 
     // Tool 结果与子行必须先收敛，Driver 才能删除其私有 parent；Thread head 仍保持原样供 Driver 校验。
-    UUID toolOutcomeHead =
-        facts.context() instanceof ThreadContext.ToolActive active
-            ? StopTurnWrites.settleTools(tx, facts.path(), active, now, reason)
-            : null;
+    UUID toolOutcomeHead = null;
+    if (facts.context() instanceof ThreadContext.ToolActive active) {
+      ImageInputTier imageTier =
+          facts.driverState().requireImageInputTier("tool batch on thread " + facts.thread().id());
+      toolOutcomeHead =
+          StopTurnWrites.settleTools(tx, facts.path(), active, imageTier, now, reason);
+    }
     // 沿用物化前解析出的 Driver，避免同一 Stop 内两次解析出不同实现。
     AgentDriver driver = materialized.driver();
     // generation/Tool 上下文由 Driver 写私有边界，idle/continuation 只收敛私有状态。
     // 返回的 executionIds 在本事务提交后交给组合根提供的 Driver 执行取消函数。
     DriverStopResult driverStop =
-        driver.stop(
-            facts.thread(),
-            facts.path(),
-            facts.driverState(),
-            DriverCommits.of(tx, driver.id()),
-            original.stopRequestId(),
-            reason);
+        driver == null
+            ? new DriverStopResult(null, List.of())
+            : driver.stop(
+                facts.thread(),
+                facts.path(),
+                facts.driverState(),
+                DriverCommits.of(tx, driver.id()),
+                original.stopRequestId(),
+                reason);
 
     List<ThreadCommand> remaining =
         original.queued().stream()
@@ -157,9 +166,15 @@ final class StopNodeConverger {
       ThreadStopContext original,
       List<Materialized> committedTerminals) {
     NodeFacts facts = currentFacts(tx, original);
-    AgentDriver driver = driverRegistry.of(facts.path().baseSettings());
+    TurnIdentity latestIdentity =
+        TurnDrivers.latestOwnedIdentity(EntryCurrentState.from(facts.path()), facts.thread().id());
+    AgentDriver driver = latestIdentity == null ? null : driverRegistry.of(latestIdentity);
     if (facts.context() instanceof ThreadContext.GenerationTerminalPending pending) {
       // 提交先于 Stop：用 Driver 的公共物化把已提交的 terminal 结果写入历史（绝不 409），再正常 Stop。
+      if (driver == null) {
+        throw new IllegalStateException(
+            "terminal generation on thread " + facts.thread().id() + " has no driver identity");
+      }
       Materialized materialized =
           materializeTerminalGeneration(tx, facts, pending.driverState(), driver);
       if (materialized.terminalEntryId() != null) {
@@ -167,6 +182,10 @@ final class StopNodeConverger {
       }
       facts = relockedFacts(tx, materialized.thread(), true, driver);
     } else if (facts.context() instanceof ThreadContext.ToolTerminalPending pending) {
+      if (driver == null) {
+        throw new IllegalStateException(
+            "tool batch on thread " + facts.thread().id() + " has no driver identity");
+      }
       ThreadState materialized =
           ToolBatchHistory.complete(
               tx,
@@ -210,7 +229,9 @@ final class StopNodeConverger {
     EntryPath path = tx.entries().loadPath(thread.headEntryId());
     EntryCurrentState state = EntryCurrentState.from(path);
     LockedDriverState driverState =
-        driver.lockState(DriverCommits.storageOf(tx, driver.id()), thread, state);
+        driver == null
+            ? NoDriverState.INSTANCE
+            : driver.lockState(DriverCommits.storageOf(tx, driver.id()), thread, state);
     List<ToolInvocation> siblings =
         loadSiblings ? loadAssistantSiblings(tx, thread, path, driverState) : List.of();
     return new NodeFacts(
@@ -292,6 +313,21 @@ final class StopNodeConverger {
         reason);
   }
 
+  /**
+   * Keeps driver routing on the thread's own previous executable turn when the stop has no target
+   * actor.
+   */
+  private static TurnIdentity previousOwnIdentity(EntryPath path, UUID threadId) {
+    for (Entry entry : path.entries().reversed()) {
+      if (entry.payload() instanceof TurnStartPayload start
+          && threadId.equals(start.ownerThreadId())
+          && start.identity() != null) {
+        return start.identity();
+      }
+    }
+    return null;
+  }
+
   private static StopTurnWrites.NodeStop writeNodeStop(
       HarnessStore.Transaction tx,
       NodeFacts facts,
@@ -304,11 +340,13 @@ final class StopNodeConverger {
       TurnEndReason reason) {
     ThreadState thread = facts.thread();
     EntryPath path = facts.path();
+    TurnIdentity identity =
+        targetIdentity != null ? targetIdentity : previousOwnIdentity(path, thread.id());
     return switch (facts.context()) {
       case ThreadContext.IdleOrHistorical ignored -> StopTurnWrites.stopIdle(
-          tx, thread, path, queuedNotifications, stopRequestId, now, targetIdentity, reason);
+          tx, thread, path, queuedNotifications, stopRequestId, now, identity, reason);
       case ThreadContext.ContinuationDue ignored -> StopTurnWrites.stopContinuation(
-          tx, thread, path, stopRequestId, now, targetIdentity, reason);
+          tx, thread, path, stopRequestId, now, identity, reason);
       case ThreadContext.GenerationActive ignored -> StopTurnWrites.stopGeneration(
           tx, thread, path, driverStop, stopRequestId, now, reason);
       case ThreadContext.ToolActive ignored -> StopTurnWrites.stopTools(

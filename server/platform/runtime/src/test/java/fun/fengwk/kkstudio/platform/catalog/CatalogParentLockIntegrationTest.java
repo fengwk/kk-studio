@@ -17,11 +17,11 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentNameReference;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentDTO;
@@ -40,7 +40,6 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelService;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderService;
-import fun.fengwk.kkstudio.platform.orchestration.CatalogAgentSnapshotAdapter;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
@@ -61,7 +60,7 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
   @Autowired private ProviderService providerService;
   @Autowired private ModelService modelService;
   @Autowired private AgentService agentService;
-  @Autowired private CatalogAgentSnapshotAdapter snapshots;
+  @Autowired private AgentRuntimeReader snapshots;
   @Autowired private ProviderRepository providerRepository;
   @Autowired private ModelRepository modelRepository;
   @Autowired private AgentRepository agentRepository;
@@ -282,8 +281,7 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
                                       agent.getId(),
                                       ownerId,
                                       agent.getVersion(),
-                                      BuiltinExecution.of(
-                                          new ModelSelection(m1.getName(), "default")));
+                                      BuiltinExecution.of(m1.getId(), "default"));
                                 }));
                 awaitModelWait(snapshotPid.orTimeout(10, TimeUnit.SECONDS).join(), writerPid);
                 var committed = modelService.updateModel(ownerId, group.getName(), update);
@@ -291,10 +289,8 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
                 return snapshot;
               });
       var frozen = result.get(15, TimeUnit.SECONDS);
-      assertEquals(
-          new ModelSelection(m1.getName(), "default"),
-          BuiltinExecution.model(frozen.settings().execution()));
-      assertTrue(frozen.effectiveParameters().contains(m1.getId().toString()));
+      assertEquals(m1.getId(), BuiltinExecution.parse(frozen.executionOverride()).modelId());
+      assertEquals(m1.getId(), frozen.model().id());
       var committed = (ModelGroupDTO) modelService.getModel(ownerId, group.getName());
       assertEquals(group.getVersion() + 1, committed.getVersion());
       assertEquals(

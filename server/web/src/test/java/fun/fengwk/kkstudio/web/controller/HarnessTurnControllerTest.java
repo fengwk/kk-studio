@@ -36,17 +36,17 @@ import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
 import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
+import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnController;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnSubmissionService;
 import fun.fengwk.kkstudio.platform.harness.http.TurnStartProbe;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
-import fun.fengwk.kkstudio.platform.orchestration.CatalogAgentSnapshotAdapter;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.ModelImageCountLimitResolver;
-import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
-import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
 
@@ -67,7 +67,8 @@ class HarnessTurnControllerTest {
   private HarnessRuntime runtime;
   private HarnessTurnAuthorization authorization;
   private HarnessCommandAcceptanceOrchestrator acceptance;
-  private SessionInitialSettings settings;
+  private AgentRuntimeReader agents;
+  private AgentRuntime agentRuntime;
   private TurnPreparation turnPreparation;
   private TurnIdentity activeTurn;
   private MockMvc mockMvc;
@@ -77,21 +78,34 @@ class HarnessTurnControllerTest {
     runtime = mock(HarnessRuntime.class);
     authorization = mock(HarnessTurnAuthorization.class);
     acceptance = mock(HarnessCommandAcceptanceOrchestrator.class);
-    settings = mock(SessionInitialSettings.class);
+    agents = mock(AgentRuntimeReader.class);
     ModelImageCountLimitResolver imageLimits = mock(ModelImageCountLimitResolver.class);
+    when(imageLimits.resolve(any())).thenReturn(null);
     PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
     when(transactions.getTransaction(any())).thenAnswer(call -> new SimpleTransactionStatus());
     activeTurn = turnIdentity();
+    Agent agent =
+        Agent.builder()
+            .id(activeTurn.agent().agentId())
+            .ownerUserId(activeTurn.agent().ownerId())
+            .name("agent")
+            .driver("builtin")
+            .version(1L)
+            .build();
+    agentRuntime =
+        new AgentRuntime(agent, activeTurn.agent().ownerId(), 1L, null, null, List.of(), null);
+    when(agents.resolve(activeTurn.agent().agentId(), null)).thenReturn(agentRuntime);
+    when(agents.readCurrent(activeTurn.agent().agentId(), activeTurn.agent().ownerId(), null))
+        .thenReturn(agentRuntime);
     when(runtime.findActiveTurn(THREAD)).thenReturn(Optional.of(activeTurn));
-    when(imageLimits.resolve(activeTurn)).thenReturn(null);
-    when(imageLimits.resolve(activeTurn.agent())).thenReturn(null);
+    when(runtime.findCurrentSettings(THREAD))
+        .thenReturn(Optional.of(new BranchSettings(activeTurn.agent().agentId(), null)));
     turnPreparation = mock(TurnPreparation.class);
     HarnessTurnSubmissionService service =
         new HarnessTurnSubmissionService(
             runtime,
             authorization,
-            mock(CatalogAgentSnapshotAdapter.class),
-            settings,
+            agents,
             acceptance,
             imageLimits,
             transactions,
@@ -161,9 +175,9 @@ class HarnessTurnControllerTest {
             new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("hello"))),
             activeTurn.agent(),
             grant.placement(),
-            grant.authorizationSource());
+            grant.authorizationSource(),
+            "{}");
     when(authorization.lockStart(ACTOR_ID, THREAD, agentId)).thenReturn(grant);
-    when(settings.resolve(agentId, ACTOR_ID, null)).thenReturn(activeTurn.agent());
     var selection =
         new TurnPreparation.Selection(
             TurnPreparation.Purpose.MESSAGE,
@@ -171,7 +185,7 @@ class HarnessTurnControllerTest {
             new TurnPreparation.Target(id(25), THREAD),
             grant.authorizationSource(),
             grant.placement(),
-            activeTurn.agent(),
+            agentRuntime,
             null,
             null,
             null);
@@ -179,7 +193,7 @@ class HarnessTurnControllerTest {
     when(runtime.findThreadSessionId(THREAD)).thenReturn(Optional.of(id(25)));
     when(turnPreparation.select(any(), any(), any(), any(), any(), any())).thenReturn(selection);
     when(turnPreparation.prepare(selection)).thenReturn(prepared);
-    when(turnPreparation.freeze(prepared, selection)).thenReturn(activeTurn.agent());
+    when(turnPreparation.freeze(prepared, selection)).thenReturn("{}");
     when(acceptance.submitTurn(expected, null, null))
         .thenReturn(new TurnReceipt(id(21), THREAD, 1, TURN));
 
@@ -196,9 +210,9 @@ class HarnessTurnControllerTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.turnId").value(TURN.toString()));
 
-    var order = inOrder(authorization, settings, acceptance);
+    var order = inOrder(authorization, agents, acceptance);
     order.verify(authorization).lockStart(ACTOR_ID, THREAD, agentId);
-    order.verify(settings).resolve(agentId, ACTOR_ID, null);
+    order.verify(agents).resolve(agentId, null);
     order.verify(acceptance).submitTurn(expected, null, null);
   }
 
@@ -225,11 +239,10 @@ class HarnessTurnControllerTest {
   }
 
   private static TurnIdentity turnIdentity() {
-    BranchSettings settings = HarnessRuntimeTestFixtures.settings();
     return new TurnIdentity(
         TURN,
         ACTOR_ID,
-        new TurnIdentity.AgentSnapshot(id(22), ACTOR_ID, "v1", "builtin", settings, "{}"),
+        new TurnIdentity.AgentRef(id(22), ACTOR_ID, "builtin"),
         new TurnIdentity.Placement(id(23), "/workspace"),
         "authorization",
         id(24),

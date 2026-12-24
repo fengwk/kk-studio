@@ -22,6 +22,7 @@ import {
 import {
   bindSplitThreads as bindChatSpaceSplitThreads,
   bindThreadComposer as bindChatSpaceThreadComposer,
+  openSessionThread,
   cleanupChatSpaceFixtureState,
   UI_LABELS,
   waitForThreadSubscription as waitForChatSpaceThreadSubscription,
@@ -70,7 +71,7 @@ export async function runChatSpaceContractMatrix(ui) {
           const send = pane.getByRole('button', { name: UI_LABELS.sendButton })
           const add = pane.getByRole('button', { name: UI_LABELS.openCommandsButton })
           const permission = pane.getByRole('button', { name: UI_LABELS.permissionButton })
-          await permission.waitFor({ state: 'hidden' })
+          await permission.waitFor({ state: 'visible', timeout: 15_000 })
           const geometry = await composer.evaluate((editor) => {
             const dock = editor.closest('.thread-dock')
             const controls = dock?.querySelector('.thread-dock-controls')
@@ -129,7 +130,7 @@ export async function runChatSpaceContractMatrix(ui) {
             && startWire.agentId === fixture.agent.id
             && JSON.stringify(startWire.modelOverride) === JSON.stringify({
               type: 'BUILTIN',
-              modelName: fixture.model.name,
+              modelId: fixture.model.id,
               variant: 'review',
             })
             && JSON.stringify(startWire.contents) === JSON.stringify([{ type: 'TEXT', text: marker }]),
@@ -145,8 +146,9 @@ export async function runChatSpaceContractMatrix(ui) {
           const execution = turnStart?.payload?.settings?.execution
           assert(
             execution?.driver === 'builtin'
-            && execution?.settings?.modelName === fixture.model.name
-            && execution?.settings?.variant === 'review',
+            && execution?.settings?.modelId === fixture.model.id
+            && execution?.settings?.variant === 'review'
+            && execution?.modelName === fixture.model.name,
             `accepted Start did not freeze selected Model→Variant into TURN_START: ${JSON.stringify(turnStart)}`,
           )
           const providerRequest = fixture.mock.requestDetails(held)
@@ -209,7 +211,7 @@ export async function runChatSpaceContractMatrix(ui) {
             && geometry.editorBottom <= geometry.controlsTop + 2,
             `Composer is not a compact input row + controls row surface: ${JSON.stringify(geometry)}`,
           )
-          await model.waitFor({ state: 'hidden' })
+          assert(await model.isDisabled(), 'the model must not change while a turn is running')
           const controlBoxes = await Promise.all([
             add.boundingBox(),
             permission.boundingBox(),
@@ -312,8 +314,8 @@ export async function runChatSpaceContractMatrix(ui) {
             page,
             goto,
             fixture.space.id,
-            fixture.sessionId,
-            fixture.secondSessionId,
+            fixture,
+            { sessionId: fixture.secondSessionId, threadId: fixture.secondThreadId },
           )
           const [pane1Box, pane2Box] = await Promise.all([pane1.boundingBox(), pane2.boundingBox()])
           assert(
@@ -379,10 +381,9 @@ export async function runChatSpaceContractMatrix(ui) {
             'opening pane-2 did not close pane-1 menu',
           )
           await page.getByRole('listbox', { name: UI_LABELS.permissionOptions }).press('Escape')
-          const composer2 = pane2.getByRole('textbox', { name: UI_LABELS.composerInput })
           await page.waitForFunction(
             (element) => document.activeElement === element,
-            await composer2.elementHandle(),
+            await permission2.elementHandle(),
             { timeout: 10_000 },
           )
           assert((await permission1.innerText()).includes('YOLO'), 'pane-1 draft changed after pane-2 Escape')
@@ -413,36 +414,25 @@ export async function runChatSpaceContractMatrix(ui) {
           // 只读单行 Footer：组分隔符固定为 U+2223（∣），组内统计项固定为 U+00B7（·）。
           const line = footer.locator('.thread-status-line')
           assert(await line.count() === 1, `Footer must render exactly one status line: ${await footer.innerText()}`)
-          const expectedStats = '∣ ctx 30/4.1K ∣ ↑16 · ↓9 · R14 · W0 · $0.000034 · cache 46.67% · '
-          const expectedPattern = new RegExp(
-            `^(?:No environment|无环境) ${escapeRegExp(expectedStats)}(?:—|\\d+(?:\\.\\d+)?) tok\\/s$`,
-          )
-          // Session placement does not imply an Environment in the Thread's execution settings.
           const lineText = (await line.innerText()).replace(/\s+/g, ' ').trim()
-          assert(expectedPattern.test(lineText), `Footer facts are incorrect: ${lineText}`)
+          const placement = await resolveSessionPlacement(apiCtx)
+          const expectedFacts = new RegExp(
+            `^${escapeRegExp(placement.environment.name)} ∣ ↑16 · ↓9 · (?:Cache|缓存) 46\\.67% · \\$0\\.000034(?: · \\d+(?:\\.\\d+)? tok/s)? · (?:Context|上下文) 1%$`,
+          )
+          assert(expectedFacts.test(lineText), `Footer facts are incorrect: ${lineText}`)
           const footerTitle = await line.getAttribute('title')
           assert(
-            /^(?:(?:Environment:|环境：)\s*)?(?:No environment|无环境)/.test(footerTitle ?? '')
-              && footerTitle.includes('30 / 4096 tokens')
-              && footerTitle.includes('46.67%'),
+            footerTitle?.includes(placement.environment.name) && footerTitle.includes('46.67%'),
             `Footer hover readout is incomplete: ${footerTitle}`,
           )
-          const toggle = footer.locator('button.thread-status-toggle')
-          assert(await footer.getByRole('button').count() === 1 && await toggle.count() === 1,
-            'Footer must expose only its read-only collapse control')
-          await toggle.click()
-          await line.waitFor({ state: 'hidden' })
-          assert(await toggle.getAttribute('aria-expanded') === 'false', 'Footer must announce its collapsed state')
-          await toggle.click()
-          await line.waitFor({ state: 'visible' })
+          assert(
+            await footer.getByRole('button').count() === 1
+              && await footer.getByRole('button', { name: UI_LABELS.permissionButton }).count() === 1,
+            'Footer must expose only the permission control',
+          )
           const footerText = await footer.innerText()
-          for (const forbidden of [
-            fixture.agent.name,
-            `${fixture.provider.name}/${fixture.model.name}`,
-            'Default',
-            'YOLO',
-          ]) {
-            assert(!footerText.includes(forbidden), `Footer leaked interactive setting: ${forbidden}`)
+          for (const forbidden of [fixture.agent.name, `${fixture.provider.name}/${fixture.model.name}`]) {
+            assert(!footerText.includes(forbidden), `Footer leaked Composer setting: ${forbidden}`)
           }
 
           await shot(caseArt, 'footer-readonly-facts')
@@ -472,8 +462,10 @@ export async function runChatSpaceContractMatrix(ui) {
             await page.locator('.thread-working').waitFor({ state: 'visible', timeout: 10_000 })
             await fixture.stream()
 
+            // Tool cards show paths relative to the Session cwd.
+            const shownPath = path.relative(fixture.workdir, fixture.path)
             const card = page.locator('.thread-block-tool').filter({
-              has: page.locator('.thread-tool-name', { hasText: 'edit' }),
+              has: page.locator('.thread-tool-name', { hasText: UI_LABELS.toolEdit }),
             }).last()
             const streamingPreview = card.locator('.thread-tool-preview-body.is-input-new')
             await streamingPreview.waitFor({ state: 'visible', timeout: 15_000 })
@@ -483,10 +475,9 @@ export async function runChatSpaceContractMatrix(ui) {
               { timeout: 15_000 },
             )
             await page.waitForFunction(
-              (expected) => [...document.querySelectorAll('.thread-block-tool')]
-                .some((surface) => surface.querySelector('.thread-tool-name')?.textContent === 'edit'
-                  && surface.querySelector('.thread-tool-summary-detail')?.textContent === expected),
-              fixture.path,
+              (expected) => [...document.querySelectorAll('.thread-tool-summary-detail')]
+                .some((detail) => detail.textContent === expected),
+              shownPath,
               { timeout: 15_000 },
             )
             const streaming = await card.evaluate((surface) => {
@@ -518,7 +509,7 @@ export async function runChatSpaceContractMatrix(ui) {
               }
             })
             assert(streaming != null, 'streaming edit card did not expose the expected DOM')
-            assert(streaming.name === 'edit', `streamed tool name was duplicated: ${streaming.name}`)
+            assert(UI_LABELS.toolEdit.test(streaming.name), `streamed tool name was duplicated: ${streaming.name}`)
             assert(
               streaming.previewLines.length === 8
               && streaming.previewLines[0] === 'new-1'
@@ -528,8 +519,8 @@ export async function runChatSpaceContractMatrix(ui) {
               `edit streaming input was truncated or presented as a diff: ${JSON.stringify(streaming.previewLines)}`,
             )
             assert(
-              // edit 使用绝对 path；长路径必须完整折行，不能被截断。
-              streaming.detail === fixture.path
+              // 长路径必须完整折行，不能被截断。
+              streaming.detail === shownPath
               && streaming.detailWhiteSpace === 'pre-wrap'
               && streaming.detailHeight > streaming.detailLineHeight * 1.5,
               `long tool header did not wrap completely: ${JSON.stringify(streaming)}`,
@@ -607,13 +598,13 @@ export async function runChatSpaceContractMatrix(ui) {
             await page.locator('.thread-working').waitFor({ state: 'visible', timeout: 10_000 })
             await fixture.stream()
             const writeCard = page.locator('.thread-block-tool').filter({
-              has: page.locator('.thread-tool-name', { hasText: 'write' }),
+              has: page.locator('.thread-tool-name', { hasText: UI_LABELS.toolWrite }),
             }).last()
             await fixture.finish()
             const writeApproval = page.locator('.interaction-approval-card')
             await writeApproval.waitFor({ state: 'visible', timeout: 15_000 })
             assert(
-              await writeCard.locator('.thread-tool-name').textContent() === 'write'
+              UI_LABELS.toolWrite.test(await writeCard.locator('.thread-tool-name').textContent() ?? '')
               && await writeApproval.getByRole('button', { name: UI_LABELS.allowButton, exact: true }).count() === 1
               && await writeApproval.getByRole('button', { name: UI_LABELS.denyButton, exact: true }).count() === 1,
               `write did not enter approval: ${await writeCard.innerText()}`,
@@ -629,13 +620,13 @@ export async function runChatSpaceContractMatrix(ui) {
             await page.locator('.thread-working').waitFor({ state: 'visible', timeout: 10_000 })
             await fixture.stream()
             const shellCard = page.locator('.thread-block-tool').filter({
-              has: page.locator('.thread-tool-name', { hasText: 'shell' }),
+              has: page.locator('.thread-tool-name', { hasText: UI_LABELS.toolShell }),
             }).last()
             await fixture.finish()
             const shellApproval = page.locator('.interaction-approval-card')
             await shellApproval.waitFor({ state: 'visible', timeout: 15_000 })
             assert(
-              await shellCard.locator('.thread-tool-name').textContent() === 'shell'
+              UI_LABELS.toolShell.test(await shellCard.locator('.thread-tool-name').textContent() ?? '')
               && await shellApproval.getByRole('button', { name: UI_LABELS.allowButton, exact: true }).count() === 1
               && await shellApproval.getByRole('button', { name: UI_LABELS.denyButton, exact: true }).count() === 1,
               `shell did not enter approval: ${await shellCard.innerText()}`,
@@ -701,13 +692,11 @@ export async function runChatSpaceContractMatrix(ui) {
           await bindChatSpaceThreadComposer(page, goto, fixture)
           await fixture.start()
 
-          const taskCard = page.locator('.thread-block-tool').filter({
-            has: page.locator('.thread-tool-name', { hasText: 'task' }),
-          }).last()
+          const taskCard = page.locator('.thread-job-card').filter({ hasText: 'Hold child task' })
           await taskCard.waitFor({ state: 'visible', timeout: 25_000 })
-          const inspect = taskCard.locator('button.thread-tool-thread-link')
+          const inspect = taskCard.locator('.thread-disclosure-actions button').first()
           await inspect.click({ timeout: 10_000 })
-          const childView = page.locator('[data-pane-active] .bound-thread-view')
+          const childView = page.locator('[data-pane-active]')
           const childIdentity = childView.locator('.chat-space-view-short-id')
           await childIdentity.waitFor({ state: 'visible', timeout: 15_000 })
           const childThreadId = await childIdentity.getAttribute('title')
@@ -719,7 +708,7 @@ export async function runChatSpaceContractMatrix(ui) {
           assert(childSnapshot.thread?.rootThreadId === fixture.threadId, 'opened Thread does not belong to the expected execution root')
           assert(
             new URL(page.url()).pathname === `/spaces/${fixture.space.id}`
-              && await childView.locator('.composer-editor').count() === 0,
+              && await childView.locator('.composer-editor:visible').count() === 0,
             'child thread must open as a read-only pane without changing the ChatSpace route',
           )
 
@@ -787,7 +776,7 @@ export async function runChatSpaceContractMatrix(ui) {
 
           try {
             await page.reload({ waitUntil: 'networkidle', timeout: 30_000 })
-            await page.locator(`[data-tree-row="${fixture.sessionId}"]`).click()
+            await openSessionThread(page, fixture.sessionId, fixture.threadId)
             const approval = page.locator('.interaction-approval-card')
             await approval.waitFor({ state: 'visible', timeout: 15_000 })
             assert(
@@ -1789,6 +1778,7 @@ class TaskHoldingOpenAiMock {
             function: {
               name: 'task',
               arguments: JSON.stringify({
+                title: 'Hold child task',
                 subagent_type: this.childName,
                 prompt: 'Remain active while the parent UI renders task status.',
                 max_turns: 20,

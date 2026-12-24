@@ -885,9 +885,13 @@ test('委派子 Thread 必须指回发起父且 ROOT payload 只有 settings', (
   const childThreadId = '22222222-2222-4222-8222-222222222222'
   const rootPayload = {
     settings: {
+      agentId: '55555555-5555-4555-8555-555555555555',
       agentName: 'default-assistant',
-      execution: { driver: 'builtin', settings: { modelName: 'm', variant: 'v' } },
-      environmentName: null,
+      execution: {
+        driver: 'builtin',
+        settings: { modelId: '66666666-6666-4666-8666-666666666666', variant: 'v' },
+        modelName: 'm',
+      },
     },
   }
   const snapshot = (thread, payload) => ({

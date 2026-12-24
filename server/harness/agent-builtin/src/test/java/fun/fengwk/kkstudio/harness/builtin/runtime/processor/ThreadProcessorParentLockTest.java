@@ -203,7 +203,6 @@ class ThreadProcessorParentLockTest extends ThreadProcessorTestBase {
                       parentId,
                       childId,
                       sourceSequence,
-                      "agent",
                       10,
                       0L,
                       null,

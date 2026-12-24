@@ -51,11 +51,20 @@ export function useMenuOpenEffect({
       if (previousMenu === 'agent') {
         setQuery('')
       }
-      setActiveId(currentModel?.name ?? '')
+      const localSelected = settings.localModel?.selection?.model ?? ''
+      const agentDefault = settings.onUseAgentDefault != null ? '__agent_default__' : ''
+      setActiveId(
+        settings.onUseAgentDefault != null && !settings.overrideActive
+          ? agentDefault
+          : localSelected || currentModel?.id || agentDefault,
+      )
     } else {
       const variants = variantTarget == null ? [] : variantIds(variantTarget)
+      const selectedModelMatches = modelSelection?.modelId
+        ? variantTarget?.id === modelSelection.modelId
+        : variantTarget?.name === modelSelection?.modelName
       const selected =
-        variantTarget?.name === modelSelection?.modelName
+        selectedModelMatches
           && variants.includes(modelSelection?.variant ?? '')
           ? modelSelection?.variant ?? ''
           : variantTarget?.config?.defaultVariant
@@ -73,6 +82,10 @@ export function useMenuOpenEffect({
     currentModel,
     listRef,
     menu,
+    settings.localModel?.selection?.model,
+    settings.onUseAgentDefault,
+    settings.overrideActive,
+    modelSelection?.modelId,
     modelSelection?.modelName,
     modelSelection?.variant,
     models,

@@ -77,7 +77,9 @@ import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
+import fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ModelInvocationError;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderBlockData;
@@ -104,6 +106,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolResult;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
@@ -186,7 +189,9 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
             Runnable::run,
             ToolProcessorTestSupport.testLifecycle(fixture.store, fixture.clock),
             TestExecutionExitConfirmer.create(fixture.store, fixture.clock),
-            ToolProcessorTestSupport.STABLE_MATERIALIZER)) {
+            ToolProcessorTestSupport.STABLE_MATERIALIZER,
+            BuiltinTestTransactions.builtinRegistry(),
+            (identity, request) -> Optional.empty())) {
       assertEquals(
           ProcessResult.STARTED,
           processor.process(ToolProcessorTestSupport.claim(fixture.store, firstId, NOW)));
@@ -305,7 +310,7 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
             ModelInvocationStatus.SUCCEEDED,
             List.of(ToolInvocationStatus.SUCCEEDED, ToolInvocationStatus.SUCCEEDED));
     requestThreadWork(fixture.store, chain.turn().threadId());
-    fixture.resolver.results.add(new TurnResolver.Resolved(plainRequest(), 100_000, 16_384));
+    fixture.resolver.results.add(new TurnResolver.Resolved(plainRequest()));
     long versionBeforeBatch = thread(fixture.store, chain.turn().threadId()).version();
 
     // claim1：Tool batch apply（TOOL0/TOOL1/TURN_END(COMPLETED, continueModel=true)），删除
@@ -612,7 +617,12 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
             fixture.store.transaction(
                 tx ->
                     ToolOutcomeAppender.append(
-                        tx, before.root().sessionId(), chain.assistantEntryId(), ready, NOW)));
+                        tx,
+                        before.root().sessionId(),
+                        chain.assistantEntryId(),
+                        ready,
+                        ImageInputTier.P1080,
+                        NOW)));
     assertEquals(before, path(fixture.store, chain.turn().threadId()));
   }
 
@@ -630,7 +640,7 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
                 ToolInvocationStatus.CANCELLED,
                 ToolInvocationStatus.UNKNOWN));
     requestThreadWork(fixture.store, chain.turn().threadId());
-    fixture.resolver.results.add(new TurnResolver.Resolved(plainRequest(), 100_000, 16_384));
+    fixture.resolver.results.add(new TurnResolver.Resolved(plainRequest()));
 
     var originals = toolsByAssistant(fixture.store, chain.assistantEntryId());
 

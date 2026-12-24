@@ -4,6 +4,7 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.platform.persistence.PostgresJdbcTypes;
 
@@ -68,6 +69,12 @@ public class ProviderRepository {
             + " from provider where owner_user_id = :ownerUserId and name = :name for update",
         ownerUserId,
         name);
+  }
+
+  /** Resolves a frozen owner-scoped Provider identity encoded in model requests. */
+  public Provider getByFrozenKey(String frozenKey) {
+    FrozenModelIdentity identity = FrozenModelIdentity.decode(frozenKey);
+    return getById(identity.ownerUserId(), identity.assetId());
   }
 
   public Provider getById(UUID ownerUserId, UUID id) {

@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.FakeRun;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.Fixture;
+import fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.execution.TestExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
@@ -246,7 +247,9 @@ class ToolProcessorDrainTest {
             Runnable::run,
             ToolProcessorTestSupport.testLifecycle(fixture.store, fixture.clock),
             TestExecutionExitConfirmer.create(fixture.store, fixture.clock),
-            ToolProcessorTestSupport.STABLE_MATERIALIZER);
+            ToolProcessorTestSupport.STABLE_MATERIALIZER,
+            BuiltinTestTransactions.builtinRegistry(),
+            (identity, request) -> Optional.empty());
 
     assertEquals(ProcessResult.STARTED, shortLeaseProcessor.process(claim(fixture)));
     assertTrue(remoteStartedLatch.await(5, TimeUnit.SECONDS));
@@ -371,7 +374,9 @@ class ToolProcessorDrainTest {
             Runnable::run,
             ToolProcessorTestSupport.testLifecycle(fixture.store, fixture.clock),
             TestExecutionExitConfirmer.create(fixture.store, fixture.clock),
-            ToolProcessorTestSupport.STABLE_MATERIALIZER);
+            ToolProcessorTestSupport.STABLE_MATERIALIZER,
+            BuiltinTestTransactions.builtinRegistry(),
+            (identity, request) -> Optional.empty());
 
     CountDownLatch r1Started = new CountDownLatch(1);
     CountDownLatch r2Started = new CountDownLatch(1);

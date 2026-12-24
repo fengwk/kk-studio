@@ -10,11 +10,13 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.history.*;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
@@ -54,14 +56,16 @@ class LocalAppendPostgresqlTest {
 
   LocalAppendPostgresqlTest() {
     seedEnvironment(environment.value());
+    String preparationJson = localPreparation(environment);
     seed =
         seedLocalTurn(
             store,
             environment,
             run,
-            "{\"agent\":{\"environmentId\":\""
-                + environment.value()
-                + "\"},\"localPlatformPrompt\":\"fixture reminder\",\"localRuntimeVersion\":\"test\",\"localRuntimeCapabilities\":{\"steer\":\"supported\",\"compact\":true}}");
+            preparationJson,
+            run,
+            LocalAgentDriver.configHash(
+                preparationJson, new ExecutionSelection("local", "{\"runtime\":\"claude\"}")));
     connectEnvironment(environment, node, route.instance(), route.generation());
     var preparation = mock(PostgresqlLocalTurnJournal.Preparation.class);
     when(preparation.prepare(any(), any(), any(), any(), any()))
@@ -139,7 +143,9 @@ class LocalAppendPostgresqlTest {
                                   AgentMessageRole.USER,
                                   List.of(new TextMessageContent("append-" + number))),
                               identity,
-                              identity.turnId()),
+                              identity.turnId(),
+                              null,
+                              null),
                           UUID.randomUUID(),
                           "0".repeat(64),
                           null,
@@ -626,6 +632,177 @@ class LocalAppendPostgresqlTest {
   }
 
   @Test
+  void unchangedConfigurationAfterCompletedTurnAllowsIdleCompactionAndSameNativeSession() {
+    completeTurn();
+    var binding = binding();
+    assertEquals("native-append", binding.nativeSessionId());
+    var runtime = localRuntime();
+    var result = runtime.compactThread(idleCompaction(head(), binding.preparation(), identity()));
+    assertNull(result.childThreadId());
+    var compactionTurn =
+        store.readSnapshot(
+            tx ->
+                privateStore(tx).openTurns(seed.threadId()).stream()
+                    .filter(turn -> LocalAgentDriver.decodePlan(turn.plan()).compact())
+                    .findFirst()
+                    .orElseThrow());
+    var plan = LocalAgentDriver.decodePlan(compactionTurn.plan());
+    assertTrue(plan.compact());
+    assertEquals("native-append", plan.nativeSessionId());
+  }
+
+  @Test
+  void changedAgentPreparationConflictsCompactionAndNextTurnStartsNewNativeSession() {
+    completeTurn();
+    var binding = binding();
+    assertEquals("native-append", binding.nativeSessionId());
+    UUID oldHead = head();
+    String changed = changedPreparation();
+    var runtime = localRuntime();
+    DomainException conflict =
+        assertThrows(
+            DomainException.class,
+            () -> runtime.compactThread(idleCompaction(oldHead, changed, identity())));
+    assertEquals("MANUAL_COMPACTION_UNAVAILABLE", conflict.reason());
+    assertEquals(oldHead, head());
+
+    submitStart(1, changed);
+    var next = advanceThread();
+    var plan = LocalAgentDriver.decodePlan(next.plan());
+    assertTrue(plan.nativeSessionId().isEmpty());
+    assertTrue(plan.appendSystemPrompt().contains("changed reminder"));
+    assertTrue(
+        plan.inputs()
+            .contains(new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, "append-1")));
+  }
+
+  @Test
+  void changedHistoryHeadRejectsIdleCompaction() {
+    completeTurn();
+    var binding = binding();
+    UUID oldHead = head();
+    submitStart(2, binding.preparation());
+    var next = advanceThread();
+    assertNotEquals(oldHead, head());
+    assertTrue(
+        LocalAgentDriver.decodePlan(next.plan())
+            .inputs()
+            .contains(new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, "append-2")));
+
+    var runtime = localRuntime();
+    DomainException conflict =
+        assertThrows(
+            DomainException.class,
+            () ->
+                runtime.compactThread(idleCompaction(oldHead, binding.preparation(), identity())));
+    assertEquals("TURN_HEAD_CHANGED", conflict.reason());
+  }
+
+  @Test
+  void failedFirstTurnBeforeNativeSessionStillRunsAppendWithBindingPreparation() {
+    frames(
+        "\"type\":\"text\",\"step\":1,\"text\":\"partial\"",
+        "\"type\":\"ended\",\"outcome\":{\"kind\":\"failed\",\"code\":\"EXIT\",\"message\":\"failed\"}");
+    exit();
+    var binding = binding();
+    assertNull(binding.nativeSessionId());
+    append(1);
+    var next = advanceThread();
+    var plan = LocalAgentDriver.decodePlan(next.plan());
+    assertTrue(plan.nativeSessionId().isEmpty());
+    assertTrue(plan.appendSystemPrompt().contains("fixture reminder"));
+    assertTrue(
+        plan.inputs()
+            .contains(new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, "append-1")));
+  }
+
+  private void completeTurn() {
+    frames(
+        "\"type\":\"text\",\"step\":1,\"text\":\"done\"",
+        "\"type\":\"step\",\"step\":1,\"continues\":false",
+        "\"type\":\"ended\",\"outcome\":{\"kind\":\"completed\"}");
+    exit();
+  }
+
+  private HarnessRuntime localRuntime() {
+    return new HarnessRuntime(
+        store,
+        new DriverRegistry(new LocalAgentDriver(mock(LocalTurnWorker.class))),
+        () -> new CompactionConfig(1024));
+  }
+
+  private LocalTurnStore.Binding binding() {
+    return store.readSnapshot(tx -> privateStore(tx).binding(seed.threadId()).orElseThrow());
+  }
+
+  private UUID head() {
+    return store.readSnapshot(tx -> tx.threads().find(seed.threadId()).orElseThrow().headEntryId());
+  }
+
+  private TurnIdentity identity() {
+    return store.readSnapshot(
+        tx ->
+            ((TurnStartPayload) tx.entries().find(seed.start()).orElseThrow().payload())
+                .identity());
+  }
+
+  private CompactThreadCommand.Idle idleCompaction(
+      UUID expectedHead, String preparationJson, TurnIdentity identity) {
+    return new CompactThreadCommand.Idle(
+        seed.threadId(),
+        identity.actorId(),
+        expectedHead,
+        identity.agent(),
+        identity.placement(),
+        identity.authorizationSource(),
+        preparationJson);
+  }
+
+  private String changedPreparation() {
+    return canonicalPreparation(
+        localPreparation(environment).replace("fixture reminder", "changed reminder"));
+  }
+
+  private static String canonicalPreparation(String json) {
+    try {
+      return HarnessJson.STRICT_DECIMAL.writeValueAsString(
+          HarnessJson.canonicalTree(HarnessJson.STRICT_DECIMAL.readTree(json)));
+    } catch (RuntimeException error) {
+      throw new IllegalArgumentException("invalid preparation", error);
+    }
+  }
+
+  private void submitStart(int number, String preparationJson) {
+    String canonical = canonicalPreparation(preparationJson);
+    store.transaction(
+        tx -> {
+          var thread = tx.threads().lock(seed.threadId()).orElseThrow();
+          var start = (TurnStartPayload) tx.entries().find(seed.start()).orElseThrow().payload();
+          tx.commands()
+              .insert(
+                  List.of(
+                      new ThreadCommand(
+                          thread.id(),
+                          number,
+                          new UserMessageCommandPayload(
+                              new AgentMessage(
+                                  AgentMessageRole.USER,
+                                  List.of(new TextMessageContent("append-" + number))),
+                              start.identity(),
+                              null,
+                              start.settings(),
+                              canonical),
+                          UUID.randomUUID(),
+                          "0".repeat(64),
+                          null,
+                          null,
+                          null,
+                          tx.now())));
+          return null;
+        });
+  }
+
+  @Test
   void finalJobReceiptDoesNotInvalidateNativeSessionBindingForNextRun() {
     frames(
         "\"type\":\"text\",\"step\":1,\"text\":\"first\"",
@@ -671,7 +848,8 @@ class LocalAppendPostgresqlTest {
                   thread.headEntryId(),
                   identity.agent(),
                   identity.placement(),
-                  identity.authorizationSource());
+                  identity.authorizationSource(),
+                  null);
           assertTrue(
               driver
                   .nativeCompactionAvailability(
@@ -684,7 +862,8 @@ class LocalAppendPostgresqlTest {
                   thread.headEntryId(),
                   identity.agent(),
                   identity.placement(),
-                  identity.authorizationSource());
+                  identity.authorizationSource(),
+                  null);
           assertFalse(
               driver
                   .nativeCompactionAvailability(

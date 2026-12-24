@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.FakeRun;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.Fixture;
+import fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions;
 import fun.fengwk.kkstudio.harness.runtime.ToolOutcomeQuery;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionLifecycle;
 import fun.fengwk.kkstudio.harness.runtime.execution.MemoryExecutionExitJournal;
@@ -48,6 +49,7 @@ import java.lang.reflect.Proxy;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -268,7 +270,9 @@ class ToolProcessorExecutionTest {
             Runnable::run,
             ToolProcessorTestSupport.testLifecycle(fixture.store, fixture.clock),
             TestExecutionExitConfirmer.create(fixture.store, fixture.clock),
-            ToolProcessorTestSupport.STABLE_MATERIALIZER)) {
+            ToolProcessorTestSupport.STABLE_MATERIALIZER,
+            BuiltinTestTransactions.builtinRegistry(),
+            (identity, request) -> Optional.empty())) {
       assertEquals(ProcessResult.LOST_OWNERSHIP, processor.process(claim(fixture)));
 
       assertEquals(0, run.executes.get());
@@ -542,7 +546,9 @@ class ToolProcessorExecutionTest {
             Runnable::run,
             lifecycle,
             TestExecutionExitConfirmer.create(fixture.store, fixture.clock),
-            ToolProcessorTestSupport.STABLE_MATERIALIZER);
+            ToolProcessorTestSupport.STABLE_MATERIALIZER,
+            BuiltinTestTransactions.builtinRegistry(),
+            (identity, request) -> Optional.empty());
     try {
       assertEquals(ProcessResult.STARTED, processor.process(claim(fixture)));
       assertTrue(entered.await(5, TimeUnit.SECONDS));
@@ -617,7 +623,9 @@ class ToolProcessorExecutionTest {
             Runnable::run,
             lifecycle,
             TestExecutionExitConfirmer.create(fixture.store, fixture.clock),
-            ToolProcessorTestSupport.STABLE_MATERIALIZER);
+            ToolProcessorTestSupport.STABLE_MATERIALIZER,
+            BuiltinTestTransactions.builtinRegistry(),
+            (identity, request) -> Optional.empty());
     ExitLogCapture exitLogs = ExitLogCapture.attach(ToolExecution.class);
     try {
       assertEquals(ProcessResult.STARTED, processor.process(claim(fixture)));
@@ -944,7 +952,9 @@ class ToolProcessorExecutionTest {
             Runnable::run,
             ToolProcessorTestSupport.testLifecycle(fixture.store, fixture.clock),
             TestExecutionExitConfirmer.create(fixture.store, fixture.clock),
-            ToolProcessorTestSupport.STABLE_MATERIALIZER)) {
+            ToolProcessorTestSupport.STABLE_MATERIALIZER,
+            BuiltinTestTransactions.builtinRegistry(),
+            (identity, request) -> Optional.empty())) {
       assertEquals(ProcessResult.STARTED, processor.process(claim(fixture)));
       ToolProcessorTestSupport.awaitTrue(() -> !processor.hasActiveExecution(), WAIT);
       ToolProcessorTestSupport.awaitTrue(() -> run.closes.get() == 1, WAIT);
@@ -1056,7 +1066,9 @@ class ToolProcessorExecutionTest {
         Runnable::run,
         ToolProcessorTestSupport.testLifecycle(fixture.store, fixture.clock),
         TestExecutionExitConfirmer.create(fixture.store, fixture.clock),
-        materializer);
+        materializer,
+        BuiltinTestTransactions.builtinRegistry(),
+        (identity, request) -> Optional.empty());
   }
 
   /** cancel 之后到达的 partial 直接丢弃：执行体已 abandon，实时投影不发布。 */
@@ -1185,6 +1197,7 @@ class ToolProcessorExecutionTest {
                 ToolOutcomeQuery.find(
                     tx,
                     tx.threads().find(fixture.baseline.threadId()).orElseThrow(),
+                    BuiltinTestTransactions.builtinRegistry(),
                     fixture.toolInvocationId));
     assertTrue(outcome.isPresent());
     assertEquals(ToolResultStatus.SUCCEEDED, outcome.get().status());

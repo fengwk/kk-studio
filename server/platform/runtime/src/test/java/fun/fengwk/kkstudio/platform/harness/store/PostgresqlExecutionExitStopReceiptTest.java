@@ -80,7 +80,7 @@ class PostgresqlExecutionExitStopReceiptTest {
     runtime =
         new HarnessRuntime(
             store,
-            builtinRegistry(store, (threadId, rootSessionId, path, preparation) -> null),
+            builtinRegistry(store, (threadId, rootSessionId, path, preparation, prep) -> null),
             () -> new CompactionConfig(20_000));
   }
 
@@ -247,7 +247,6 @@ class PostgresqlExecutionExitStopReceiptTest {
                       parentThreadId,
                       targetThreadId,
                       1L,
-                      "agent",
                       10,
                       0L,
                       null,

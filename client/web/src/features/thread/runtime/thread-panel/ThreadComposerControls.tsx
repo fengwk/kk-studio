@@ -24,6 +24,8 @@ import {
 } from '@/features/thread/runtime/thread-panel/composer-control-menus'
 import './thread-composer-controls.css'
 
+const AGENT_DEFAULT_ITEM_ID = '__agent_default__'
+
 /**
  * Composer 底栏的轻量 anchored menus。
  *
@@ -90,20 +92,32 @@ function ThreadComposerControlsContent({
   const modelSelection = settings.modelSelection
   const localModel = settings.localModel
   const selectableModels = useMemo(() => usableModels(models), [models])
-  const currentModel = models.find((model) => model.name === modelSelection?.modelName)
+  const currentModel = models.find((model) => modelSelection?.modelId
+    ? model.id === modelSelection.modelId
+    : model.name === modelSelection?.modelName)
   const variantTarget = variantModel ?? currentModel ?? null
   const localData = localModelsQuery?.data
-  const items = useMemo<SelectableItem[]>(() => localModel != null && menu === 'model'
-    ? localModelItems(localData, t)
-    : localModel != null && menu === 'variant' && localEffortTarget != null
-      ? localEffortItems(localEffortTarget, t)
-      : menuItems({
-      menu,
-      models: selectableModels,
-      query,
-      variantTarget,
-      agents: agent?.options ?? [],
-    }), [agent?.options, localData, localEffortTarget, localModel, menu, query, selectableModels, t, variantTarget])
+  const items = useMemo<SelectableItem[]>(() => {
+    const agentDefault: SelectableItem[] = menu === 'model' && settings.onUseAgentDefault != null
+      ? [{ id: AGENT_DEFAULT_ITEM_ID, label: t('ai.runtime.composer.agentDefault') }]
+      : []
+    if (localModel != null && menu === 'model') {
+      return [...agentDefault, ...localModelItems(localData, t)]
+    }
+    if (localModel != null && menu === 'variant' && localEffortTarget != null) {
+      return localEffortItems(localEffortTarget, t)
+    }
+    return [
+      ...agentDefault,
+      ...menuItems({
+        menu,
+        models: selectableModels,
+        query,
+        variantTarget,
+        agents: agent?.options ?? [],
+      }),
+    ]
+  }, [agent?.options, localData, localEffortTarget, localModel, menu, query, selectableModels, settings.onUseAgentDefault, t, variantTarget])
 
   useMenuOpenEffect({
     menu,
@@ -156,6 +170,11 @@ function ThreadComposerControlsContent({
       || (menu === 'agent' && agent?.disabled)) {
       return
     }
+    if (menu === 'model' && id === AGENT_DEFAULT_ITEM_ID) {
+      settings.onUseAgentDefault?.()
+      onMenuChange(null, true)
+      return
+    }
     if (localModel != null && menu === 'model') {
       const selected = localData?.kind === 'OK' ? localData.models.find((model) => model.id === id) : undefined
       if (selected == null || selected.disabledReason != null) {
@@ -189,19 +208,19 @@ function ThreadComposerControlsContent({
       return
     }
     if (menu === 'model') {
-      const selected = models.find((model) => model.name === id)
+      const selected = models.find((model) => model.id === id)
       if (selected == null) {
         return
       }
       if (selected.type === 'GROUP') {
         // 组选择即完成；成员 Variant 由组配置决定，绝不进入第二级或伪造 default。
-        settings.onModelChange({ modelName: selected.name, variant: null })
+        settings.onModelChange({ modelId: selected.id, modelName: selected.name, variant: null })
         onMenuChange(null, true)
         return
       }
       const variants = variantIds(selected)
       if (variants.length <= 1) {
-        settings.onModelChange({ modelName: selected.name, variant: variants[0] ?? null })
+        settings.onModelChange({ modelId: selected.id, modelName: selected.name, variant: variants[0] ?? null })
         onMenuChange(null, true)
         return
       }
@@ -210,7 +229,7 @@ function ThreadComposerControlsContent({
       return
     }
     if (menu === 'variant' && variantTarget != null && variantIds(variantTarget).includes(id)) {
-      settings.onModelChange({ modelName: variantTarget.name, variant: id })
+      settings.onModelChange({ modelId: variantTarget.id, modelName: variantTarget.name, variant: id })
       onMenuChange(null, true)
     }
   }
@@ -268,8 +287,11 @@ function ThreadComposerControlsContent({
 
   /** 当前生效项：Agent/model/variant 各自比对真实选择。 */
   function isCurrentItem(itemId: string): boolean {
+    if (menu === 'model' && itemId === AGENT_DEFAULT_ITEM_ID) {
+      return !settings.overrideActive
+    }
     if (localModel != null && menu === 'model') {
-      return itemId === localModel.selection?.model
+      return settings.overrideActive === true && itemId === localModel.selection?.model
     }
     if (localModel != null && menu === 'variant' && localEffortTarget != null) {
       const selected = localModelChoice(itemId)
@@ -282,10 +304,12 @@ function ThreadComposerControlsContent({
       return itemId === agent?.value
     }
     if (menu === 'model') {
-      return itemId === modelSelection?.modelName
+      return settings.overrideActive === true && itemId === (modelSelection?.modelId ?? currentModel?.id)
     }
-    return variantTarget?.name === modelSelection?.modelName
-      && itemId === modelSelection?.variant
+    const selectedModelMatches = modelSelection?.modelId
+      ? variantTarget?.id === modelSelection.modelId
+      : variantTarget?.name === modelSelection?.modelName
+    return selectedModelMatches && itemId === modelSelection?.variant
   }
 
   return (
@@ -294,7 +318,7 @@ function ThreadComposerControlsContent({
         settings={settings}
         menu={menu}
         disabled={disabled}
-        modelEnabled={localModel != null || selectableModels.length > 0}
+        modelEnabled={localModel != null || selectableModels.length > 0 || settings.onUseAgentDefault != null}
         modelLabel={settings.modelLabel ?? modelLabelOf(settings, t)}
         onMenuChange={onMenuChange}
       />

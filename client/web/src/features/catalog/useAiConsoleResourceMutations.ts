@@ -77,7 +77,7 @@ export function useAiConsoleResourceMutations({
   const deleteAgentMutation = useInvalidateMutation({
     mutationFn: ({ id, expectedVersion }: { id: string; expectedVersion: string }) =>
       agentService.deleteAgent(id, expectedVersion),
-    invalidateQueryKeys: [queryKeys.agents.list, queryKeys.threads.all, ['chat-space-agent-summaries']],
+    invalidateQueryKeys: [queryKeys.agents.list, queryKeys.threads.all],
     onSuccess: onDeleteCompleted,
   })
 

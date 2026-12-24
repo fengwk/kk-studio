@@ -34,15 +34,10 @@ import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
-import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
-import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
@@ -57,19 +52,22 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentConfig;
 import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentTaskAcceptance;
-import fun.fengwk.kkstudio.harness.model.ImageInputTier;
+import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
-import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 import fun.fengwk.kkstudio.platform.agenttask.AgentTaskService;
+import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
-import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Function;
+import java.util.function.BiFunction;
 
 /**
  * 平台侧 task 委派接受的回归基线：权限校验、稳定身份、幂等回放、忙碌子线程追加与错误收敛。
@@ -82,15 +80,18 @@ class SubagentTaskRunnerTest {
   private static final UUID OWNER_ID = UUID.randomUUID();
   private static final UUID TARGET_AGENT_ID = UUID.randomUUID();
   private static final Instant NOW = Instant.parse("2026-06-01T00:00:00Z");
-  private static final ModelSelection MODEL = new ModelSelection("model", "v1");
+  private static final UUID MODEL_ID =
+      UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8));
   private final UUID parentThreadId = UUID.randomUUID();
   private final UUID invocationId = UUID.randomUUID();
   private final UUID parentHeadEntryId = UUID.randomUUID();
   private final UUID rootSessionId = UUID.randomUUID();
-  private final BranchSettings target = new BranchSettings(AGENT, BuiltinExecution.of(MODEL));
+  private final BranchSettings target = new BranchSettings(TARGET_AGENT_ID, null);
 
   private final HarnessRuntime runtime = mock(HarnessRuntime.class);
   private final SubagentTurnAdmission admission = mock(SubagentTurnAdmission.class);
+  private final AgentRuntimeReader agents = mock(AgentRuntimeReader.class);
+  private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
   private final UUID parentActorId = UUID.randomUUID();
   private final TurnIdentity.Placement parentPlacement =
       new TurnIdentity.Placement(UUID.randomUUID(), "/parent/workspace");
@@ -105,13 +106,15 @@ class SubagentTaskRunnerTest {
   }
 
   private SubagentTaskRunner runner(SubagentConfig config) {
+    when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
     doAnswer(
             invocation ->
-                ((Function<TurnIdentity.AgentSnapshot, ?>) invocation.getArgument(3))
+                ((BiFunction<AgentRuntime, String, ?>) invocation.getArgument(3))
                     .apply(
                         ((SubagentTurnAdmission.Prepared) invocation.getArgument(2))
                             .selection()
-                            .snapshot()))
+                            .snapshot(),
+                        "{}"))
         .when(admission)
         .commit(any(), any(), any(), any());
     return new SubagentTaskRunner(
@@ -167,38 +170,23 @@ class SubagentTaskRunnerTest {
     when(tool.id()).thenReturn(invocationId);
     EntryCurrentState parentState = mock(EntryCurrentState.class);
     when(parent.entryState()).thenReturn(parentState);
-    List<SubagentBinding> allowed =
-        allowedSubagents.stream().map(name -> new SubagentBinding(name, name)).toList();
     when(turnStartEntry.payload()).thenReturn(turnStart);
-    when(turnStart.capabilities())
-        .thenReturn(
-            new TurnCapabilities(allowed, TurnMediaCapabilities.NONE, ImageInputTier.P1080));
+    var parentAgentId = UUID.randomUUID();
+    AgentRuntime parentRuntime = parentRuntime(parentAgentId, allowedSubagents, environment);
+    when(admission.currentAgent(parentAgentId, OWNER_ID)).thenReturn(parentRuntime);
     when(turnStart.identity())
         .thenReturn(
             new TurnIdentity(
                 UUID.randomUUID(),
                 parentActorId,
-                new TurnIdentity.AgentSnapshot(
-                    UUID.randomUUID(),
-                    OWNER_ID,
-                    "1",
-                    "builtin",
-                    target,
-                    "{\"subagents\":[{\"id\":\""
-                        + TARGET_AGENT_ID
-                        + "\",\"name\":\""
-                        + AGENT
-                        + "\",\"description\":\"alpha\",\"environmentId\":"
-                        + (environment == null ? "null" : "\"" + environment + "\"")
-                        + "}]}"),
+                new TurnIdentity.AgentRef(parentAgentId, OWNER_ID, "builtin"),
                 parentPlacement,
                 "test",
                 UUID.randomUUID(),
                 0));
     when(parentState.openTurnStart()).thenReturn(Optional.of(turnStartEntry));
     when(runtime.getThreadSnapshot(parentThreadId)).thenReturn(parent);
-    TurnIdentity.AgentSnapshot childSnapshot =
-        new TurnIdentity.AgentSnapshot(TARGET_AGENT_ID, OWNER_ID, "1", "builtin", target, "{}");
+    AgentRuntime childSnapshot = childRuntime();
     when(admission.prepare(any(), any(), any(), any(), any()))
         .thenReturn(
             new SubagentTurnAdmission.Prepared(
@@ -237,22 +225,12 @@ class SubagentTaskRunnerTest {
   @Test
   void preparesDelegationOutsideAdmissionTransaction() {
     var authorization = mock(HarnessTurnAuthorization.class);
-    var agents = mock(SessionInitialSettings.class);
     var turnPreparation = mock(TurnPreparation.class);
-    var transactions = mock(PlatformTransactionManager.class);
     when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
     when(authorization.lockDelegation(eq(parentThreadId), any(), eq(TARGET_AGENT_ID)))
         .thenReturn(AUTHORIZATION_SOURCE);
-    var settings = new BranchSettings(AGENT + "-renamed", new ExecutionSelection("local", "{}"));
-    var child =
-        new TurnIdentity.AgentSnapshot(
-            TARGET_AGENT_ID,
-            OWNER_ID,
-            "1",
-            "local",
-            settings,
-            "{\"agent\":{\"environmentId\":\"" + parentPlacement.environmentId() + "\"}}");
-    when(agents.resolve(TARGET_AGENT_ID, OWNER_ID, null)).thenReturn(child);
+    AgentRuntime child = childRuntime();
+    when(agents.resolve(TARGET_AGENT_ID, null)).thenReturn(child);
     var candidate = mock(TurnPreparation.Selection.class);
     var prepared = mock(TurnPreparation.Prepared.class);
     var target = new TurnPreparation.Target(UUID.randomUUID(), UUID.randomUUID());
@@ -260,7 +238,7 @@ class SubagentTaskRunnerTest {
         new TurnIdentity(
             UUID.randomUUID(),
             parentActorId,
-            child,
+            new TurnIdentity.AgentRef(parentActorId, OWNER_ID, "builtin"),
             parentPlacement,
             AUTHORIZATION_SOURCE,
             parentHeadEntryId,
@@ -279,7 +257,7 @@ class SubagentTaskRunnerTest {
               assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
               return prepared;
             });
-    when(turnPreparation.freeze(prepared, candidate)).thenReturn(child);
+    when(turnPreparation.freeze(prepared, candidate)).thenReturn("{}");
     var admission =
         new SubagentTurnAdmission(
             authorization, agents, turnPreparation, mock(JdbcClient.class), transactions);
@@ -293,36 +271,24 @@ class SubagentTaskRunnerTest {
     var ordered = inOrder(transactions, turnPreparation);
     ordered.verify(transactions).commit(any());
     ordered.verify(turnPreparation).prepare(candidate);
-    var frozen =
-        new TurnIdentity.AgentSnapshot(
-            TARGET_AGENT_ID,
-            OWNER_ID,
-            "2",
-            "local",
-            settings,
-            "{\"agent\":{\"environmentId\":\"" + parentPlacement.environmentId() + "\"}}");
-    when(turnPreparation.freeze(prepared, candidate)).thenReturn(frozen);
+    AgentRuntime frozen = childRuntime();
+    when(turnPreparation.freeze(prepared, candidate)).thenReturn("{}");
+    when(agents.resolve(TARGET_AGENT_ID, null)).thenReturn(frozen);
     assertEquals(
         frozen,
         admission.commit(
             parentThreadId,
             parent,
             admission.prepare(parentThreadId, parent, TARGET_AGENT_ID, AGENT, target),
-            agent -> agent));
+            (agent, preparation) -> agent));
     var selected = admission.prepare(parentThreadId, parent, TARGET_AGENT_ID, AGENT, target);
-    var moved =
-        new TurnIdentity.AgentSnapshot(
-            TARGET_AGENT_ID,
-            OWNER_ID,
-            "3",
-            "local",
-            settings,
-            "{\"agent\":{\"environmentId\":\"" + UUID.randomUUID() + "\"}}");
-    when(agents.resolve(TARGET_AGENT_ID, OWNER_ID, null)).thenReturn(moved);
+    AgentRuntime moved = childRuntime(LocalAgentDriver.ID, UUID.randomUUID());
+    when(agents.resolve(TARGET_AGENT_ID, null)).thenReturn(moved);
     var mismatch =
         assertThrows(
             DomainException.class,
-            () -> admission.commit(parentThreadId, parent, selected, agent -> agent));
+            () ->
+                admission.commit(parentThreadId, parent, selected, (agent, preparation) -> agent));
     assertEquals("LOCAL_ENVIRONMENT_MISMATCH", mismatch.reason());
   }
 
@@ -339,15 +305,7 @@ class SubagentTaskRunnerTest {
   }
 
   private void stubLocalChild() {
-    var settings = new BranchSettings(AGENT, new ExecutionSelection("local", "{}"));
-    var snapshot =
-        new TurnIdentity.AgentSnapshot(
-            TARGET_AGENT_ID,
-            OWNER_ID,
-            "1",
-            "local",
-            settings,
-            "{\"agent\":{\"environmentId\":\"" + parentPlacement.environmentId() + "\"}}");
+    AgentRuntime snapshot = childRuntime(LocalAgentDriver.ID, parentPlacement.environmentId());
     when(admission.prepare(any(), any(), any(), any(), any()))
         .thenReturn(
             new SubagentTurnAdmission.Prepared(
@@ -449,14 +407,11 @@ class SubagentTaskRunnerTest {
 
     // 未显式给出 max_turns 时用 policy 默认；额度按 config 快照冻结，0 表示不设树级上限。
     assertEquals(parentHeadEntryId, accepted1.expectedParentHeadEntryId());
-    assertEquals(AGENT, accepted1.agent());
     assertEquals(10, accepted1.budget().maxTurns().intValue());
     assertEquals(request(null, null).requestHash(), accepted1.requestHash());
     when(admission.newThreadHead(childThreadId)).thenReturn(UUID.randomUUID());
     List<NewThreadCommand> prepared =
-        preflight
-            .getValue()
-            .prepare(mock(Session.class), accepted1.commands(), List.of(), accepted1.settings());
+        preflight.getValue().prepare(mock(Session.class), accepted1.commands(), List.of());
     UserMessageCommandPayload payload =
         assertInstanceOf(UserMessageCommandPayload.class, prepared.getFirst().payload());
     TurnIdentity childIdentity = payload.identity();
@@ -645,7 +600,7 @@ class SubagentTaskRunnerTest {
     ThreadSnapshot child = child(childThreadId, parentThreadId, 9L);
     EntryCurrentState childState = mock(EntryCurrentState.class);
     when(childState.baseSettings())
-        .thenReturn(new BranchSettings(AGENT, BuiltinExecution.of(MODEL)));
+        .thenReturn(new BranchSettings(TARGET_AGENT_ID, BuiltinExecution.of(MODEL_ID, "v1")));
     stubChildIdentity(childState, childThreadId, UUID.randomUUID());
     when(child.entryState()).thenReturn(childState);
     when(runtime.getThreadSnapshot(childThreadId)).thenReturn(child);
@@ -666,7 +621,10 @@ class SubagentTaskRunnerTest {
     UUID childThreadId = UUID.randomUUID();
     ThreadSnapshot child = child(childThreadId, parentThreadId, 9L);
     when(child.entryState().baseSettings())
-        .thenReturn(new BranchSettings("old-agent-name", BuiltinExecution.of(MODEL)));
+        .thenReturn(
+            new BranchSettings(
+                UUID.nameUUIDFromBytes("old-agent-name".getBytes(StandardCharsets.UTF_8)),
+                BuiltinExecution.of(MODEL_ID, "v1")));
     AcceptedCommands accepted = accepted(UUID.randomUUID(), childThreadId, false);
     when(runtime.getThreadSnapshot(childThreadId)).thenReturn(child);
     when(runtime.spawn(any(), any())).thenReturn(accepted);
@@ -680,11 +638,9 @@ class SubagentTaskRunnerTest {
     assertNull(command.getValue().sessionId());
     assertEquals(9L, command.getValue().continuation().expectedNextCommandSequence());
     List<NewThreadCommand> commands = command.getValue().commands();
-    assertEquals(2, commands.size());
-    // 续接只更新 execution setting 并追加 prompt，不会重设 child agent。
-    assertEquals(
-        new SetExecutionCommandPayload(BuiltinExecution.of(MODEL)), commands.get(0).payload());
-    assertTrue(commands.get(1).payload() instanceof CustomMessageCommandPayload);
+    assertEquals(1, commands.size());
+    // 续接只追加 prompt，不会重设 child agent 或任务设置。
+    assertTrue(commands.getFirst().payload() instanceof CustomMessageCommandPayload);
   }
 
   @Test
@@ -1143,7 +1099,6 @@ class SubagentTaskRunnerTest {
         parentThreadId,
         childThreadId,
         1L,
-        agent,
         maxTurns,
         0L,
         null,
@@ -1185,17 +1140,61 @@ class SubagentTaskRunnerTest {
                 NOW));
     EntryCurrentState childState = mock(EntryCurrentState.class);
     when(childState.baseSettings())
-        .thenReturn(new BranchSettings(AGENT, BuiltinExecution.of(MODEL)));
+        .thenReturn(new BranchSettings(TARGET_AGENT_ID, BuiltinExecution.of(MODEL_ID, "v1")));
     stubChildIdentity(childState, childThreadId, TARGET_AGENT_ID);
     when(child.entryState()).thenReturn(childState);
     return child;
+  }
+
+  private static AgentRuntime parentRuntime(
+      UUID agentId, List<String> allowedSubagents, UUID environmentId) {
+    List<AgentRuntime.SubagentRuntime> subagents = new ArrayList<>();
+    if (environmentId != null) {
+      subagents.add(new AgentRuntime.SubagentRuntime(TARGET_AGENT_ID, AGENT, AGENT, environmentId));
+    }
+    for (String name : allowedSubagents) {
+      if (environmentId != null && AGENT.equals(name)) {
+        continue;
+      }
+      subagents.add(
+          new AgentRuntime.SubagentRuntime(
+              AGENT.equals(name) ? TARGET_AGENT_ID : UUID.randomUUID(), name, name, null));
+    }
+    subagents = List.copyOf(subagents);
+    Agent agent =
+        Agent.builder()
+            .id(agentId)
+            .ownerUserId(OWNER_ID)
+            .name("parent")
+            .driver("builtin")
+            .version(1L)
+            .build();
+    return new AgentRuntime(agent, OWNER_ID, 1L, null, null, subagents, null);
+  }
+
+  private static AgentRuntime childRuntime() {
+    return childRuntime("builtin", null);
+  }
+
+  private static AgentRuntime childRuntime(String driver, UUID environmentId) {
+    Agent agent =
+        Agent.builder()
+            .id(TARGET_AGENT_ID)
+            .ownerUserId(OWNER_ID)
+            .name(AGENT)
+            .driver(driver)
+            .environmentId(environmentId)
+            .defaultModelId(null)
+            .version(1L)
+            .build();
+    return new AgentRuntime(agent, OWNER_ID, 1L, null, null, List.of(), null);
   }
 
   private static void stubChildIdentity(EntryCurrentState state, UUID thread, UUID agentId) {
     Entry entry = mock(Entry.class);
     TurnStartPayload start = mock(TurnStartPayload.class);
     TurnIdentity identity = mock(TurnIdentity.class);
-    TurnIdentity.AgentSnapshot agent = mock(TurnIdentity.AgentSnapshot.class);
+    TurnIdentity.AgentRef agent = mock(TurnIdentity.AgentRef.class);
     when(agent.agentId()).thenReturn(agentId);
     when(identity.agent()).thenReturn(agent);
     when(start.identity()).thenReturn(identity);

@@ -15,18 +15,21 @@ import {
   LONG_COMPACTION_SUMMARY,
   UNSAFE_COMPACTION_SUMMARY,
 } from '@/test-support/resources/compaction-summary'
-import type {
-  HarnessBranchSettingsDTO,
-  HarnessSessionEntryDTO,
-} from '@/shared/api/generated/contracts'
+import type { HarnessSessionEntryDTO } from '@/shared/api/generated/contracts'
 
 setLocale('zh-CN')
 
 let entrySequence = 0
 
-const BRANCH_SETTINGS: HarnessBranchSettingsDTO = {
+const MODEL_ID = '11111111-1111-4111-8111-111111111111'
+const BRANCH_SETTINGS = {
+  agentId: 'agent-coder',
   agentName: 'coder',
-  execution: { driver: 'builtin', settings: { modelName: 'gpt', variant: 'high' } },
+  execution: {
+    driver: 'builtin',
+    settings: { modelId: MODEL_ID, variant: 'high' },
+    modelName: 'gpt',
+  },
 }
 
 function entry(
@@ -57,12 +60,13 @@ function compactionTurn(summaryText: string): HarnessSessionEntryDTO[] {
       reason: 'COMPACTION',
       settings: BRANCH_SETTINGS,
       ownerThreadId: 'thread-1',
-      contextWindow: 200000,
-      maxOutputTokens: 8192,
       compaction: {
+        mode: 'MANUAL',
         trigger: 'THRESHOLD',
-        execution: { driver: 'builtin', settings: { modelName: 'gpt', variant: 'high' } },
+        outputBudget: 4096,
         cutEntryId: 'cut-1',
+        childThreadId: null,
+        joinInvocationId: null,
       },
     }, startEntryId),
     entry('COMPACTION', { summaryText }, `compaction-${entrySequence}`),

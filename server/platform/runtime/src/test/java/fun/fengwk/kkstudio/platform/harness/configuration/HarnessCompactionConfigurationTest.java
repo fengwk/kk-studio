@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -32,7 +33,9 @@ class HarnessCompactionConfigurationTest {
   private static final UUID SESSION_ID = new UUID(0L, 10L);
   private static final UUID ROOT_ID = new UUID(0L, 11L);
   private static final BranchSettings SETTINGS =
-      new BranchSettings("agent", new ExecutionSelection("builtin", "{}"));
+      new BranchSettings(
+          UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+          new ExecutionSelection("builtin", "{}"));
 
   @Test
   void providesCompactionConfigBeanFromSystemSettingsDefaults() {

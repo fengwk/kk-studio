@@ -36,6 +36,7 @@ class DriverValidationTest {
             .code());
     assertThrows(IllegalArgumentException.class, () -> BuiltinExecution.parseSettings("{}"));
     drivers.validate(
-        new ExecutionSelection("builtin", "{\"modelName\":\"model\",\"variant\":null}"));
+        new ExecutionSelection(
+            "builtin", "{\"modelId\":\"00000000-0000-0000-0000-000000000001\",\"variant\":null}"));
   }
 }

@@ -81,7 +81,6 @@ public final class JobTool implements Tool {
                                   Duration.between(job.startedAt(), context.executedAt())
                                       .toSeconds())
                               + "s"
-                              + (job.agent() == null ? "" : " | " + job.agent())
                               + (job.activity() == null
                                   ? ""
                                   : " | " + job.activity().lines().findFirst().orElse(""))

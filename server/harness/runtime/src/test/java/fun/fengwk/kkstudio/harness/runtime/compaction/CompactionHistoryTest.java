@@ -35,6 +35,7 @@ import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -54,7 +55,9 @@ class CompactionHistoryTest {
   private static final UUID COMPACTION_START_ID = id(6);
   private static final Instant NOW = Instant.parse("2026-09-05T00:00:00Z");
   private static final BranchSettings SETTINGS =
-      new BranchSettings("agent", new ExecutionSelection("fake", "{}"));
+      new BranchSettings(
+          UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+          new ExecutionSelection("fake", "{}"));
 
   @Test
   void closedTurnNavigationAndTurnResultFollowThePath() {
@@ -144,12 +147,9 @@ class CompactionHistoryTest {
 
   @Test
   void contextWallUsesOverflowErrorsAndResponsePressure() {
-    TurnStartPayload start =
-        new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, THREAD_ID, 100, 10, null, null);
-    assertFalse(CompactionHistory.isContextWall(start, null));
+    assertFalse(CompactionHistory.isContextWall(null, 100));
     assertFalse(
         CompactionHistory.isContextWall(
-            start,
             entry(
                 id(90),
                 ROOT_ID,
@@ -166,27 +166,26 @@ class CompactionHistoryTest {
                         null,
                         new NativeStepMetadata(
                             "pi", null, null, null, null, null, null, false, false)),
-                    null))));
+                    null)),
+            100));
     assertTrue(
         CompactionHistory.isContextWall(
-            start,
             entry(
                 id(30),
                 ROOT_ID,
                 new AssistantErrorPayload(
-                    new AssistantError(ProviderErrorKind.CONTEXT_LIMIT.name(), "overflow"),
-                    null))));
+                    new AssistantError(ProviderErrorKind.CONTEXT_LIMIT.name(), "overflow"), null)),
+            100));
     assertFalse(
         CompactionHistory.isContextWall(
-            start,
             entry(
                 id(31),
                 ROOT_ID,
                 new AssistantErrorPayload(
-                    new AssistantError(ProviderErrorKind.AUTHENTICATION.name(), "auth"), null))));
+                    new AssistantError(ProviderErrorKind.AUTHENTICATION.name(), "auth"), null)),
+            100));
     assertTrue(
         CompactionHistory.isContextWall(
-            start,
             entry(
                 id(32),
                 ROOT_ID,
@@ -194,13 +193,13 @@ class CompactionHistoryTest {
                     new AgentMessage(
                         AgentMessageRole.ASSISTANT, List.of(new TextMessageContent("answer"))),
                     assistantMetadata(100, 0),
-                    null))));
+                    null)),
+            100));
     assertFalse(
         CompactionHistory.isContextWall(
-            start, message(id(33), ROOT_ID, AgentMessageRole.USER, "input")));
+            message(id(33), ROOT_ID, AgentMessageRole.USER, "input"), 100));
     assertFalse(
         CompactionHistory.isContextWall(
-            new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, THREAD_ID),
             entry(
                 id(34),
                 ROOT_ID,
@@ -208,7 +207,8 @@ class CompactionHistoryTest {
                     new AgentMessage(
                         AgentMessageRole.ASSISTANT, List.of(new TextMessageContent("answer"))),
                     assistantMetadata(100, 0),
-                    null))));
+                    null)),
+            1000));
   }
 
   private static EntryPath compactionThenModelTurn(CompactionTrigger trigger) {
@@ -259,8 +259,6 @@ class CompactionHistoryTest {
             TurnStartReason.COMPACTION,
             SETTINGS,
             ownerThreadId,
-            null,
-            null,
             CompactionStart.pending(trigger, ROOT_ID),
             null));
   }

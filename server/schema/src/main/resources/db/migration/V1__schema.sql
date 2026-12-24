@@ -492,7 +492,7 @@ comment on column harness_entry.id is 'Entry 的全局唯一 UUID';
 comment on column harness_entry.session_id is '所属 Session';
 comment on column harness_entry.parent_entry_id is '父 Entry；ROOT 为 null，其余必须非 null 且不能指向自身';
 comment on column harness_entry.kind is 'Entry 类型（ROOT/SYSTEM/TURN_START/MESSAGE/MODEL_ATTEMPT_FAILURE/NATIVE_COMPACTION/CUSTOM_MESSAGE/ASSISTANT_ERROR/ASSISTANT_ABORTED/COMPACTION/TURN_END/NOTIFICATION/SETTINGS/FORK）';
-comment on column harness_entry.payload is 'NOTIFICATION 的 JOB_RESULT 必须含 job 对象，TASK_BUDGET 不含 job；按 kind 编码的不可变 JSON object；TURN_START 保存或引用冻结接受快照，MESSAGE 保存文本、思考、工具调用或工具结果';
+comment on column harness_entry.payload is 'NOTIFICATION 的 JOB_RESULT 必须含 job 对象，TASK_BUDGET 不含 job；按 kind 编码的不可变 JSON object；TURN_START 只保存回合身份引用、执行设置与压缩事实，不保存提示词、模型配置或工具定义；MESSAGE 保存文本、思考、工具调用或工具结果';
 comment on column harness_entry.path_turn_count is '物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 INPUT 与 CONTINUATION 回合起始数，供有界成本读取';
 comment on column harness_entry.path_tool_call_count is '物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 ASSISTANT 消息工具调用数，供有界成本读取';
 comment on column harness_entry.sequence is '数据库分配的追加序号：同一 Session 内严格递增且父先于子，只用于创建序读取与 keyset 分页';
@@ -751,7 +751,7 @@ create index idx_harness_tool_invocation_pending
 
 comment on table harness_tool_invocation is 'ToolInvocation：一次 tool 调用的 durable 生命周期记录，按 (thread_id, turn_start_entry_id, assistant_entry_id, call_index) 对齐；WAITING_INPUT 等待人输入，batch apply 后行被物理删除';
 comment on column harness_tool_invocation.id is 'ToolInvocation 的全局唯一 UUID';
-comment on column harness_tool_invocation.thread_id is '公共归属 ThreadId；工具能力从该 Thread 的 turn_start_entry_id 冻结快照读取，不依赖 ModelInvocation';
+comment on column harness_tool_invocation.thread_id is '公共归属 ThreadId；执行前按当前 Agent 重新核对工具与子 Agent 权限，调用绑定记录当次调用事实，不依赖 ModelInvocation';
 comment on column harness_tool_invocation.turn_start_entry_id is '公共归属 TurnStart；必须属于 thread_id 且是 assistant_entry_id 所在分支的 open turn';
 comment on column harness_tool_invocation.assistant_entry_id is '携带对应 ToolCall 的 Assistant MESSAGE Entry，必须位于同一 Thread/Session 与 Turn 分支';
 comment on column harness_tool_invocation.call_index is 'assistant 消息内 tool call 的下标（从 0 递增）';
@@ -812,7 +812,6 @@ create table harness_thread_join (
     parent_thread_id             uuid,
     child_thread_id              uuid            not null,
     source_command_sequence      bigint          not null check (source_command_sequence > 0),
-    agent_name                   varchar(256)    not null,
     title                        varchar(200)    not null check (btrim(title) <> ''),
     tool_call_id                 varchar(256),
     delivery                     varchar(32)     not null,
@@ -844,9 +843,6 @@ create table harness_thread_join (
     constraint ck_harness_thread_join_parent_not_child check (
         parent_thread_id is null or parent_thread_id <> child_thread_id
     ),
-    constraint ck_harness_thread_join_agent_name check (
-        btrim(agent_name) <> ''
-    ),
     constraint ck_harness_thread_join_max_turns check (
         max_turns is null or max_turns > 0
     ),
@@ -868,7 +864,6 @@ comment on column harness_thread_join.request_hash is '创建请求指纹（64 �
 comment on column harness_thread_join.parent_thread_id is '父 Thread UUID（可空，空表示 root one-shot completion ticket，不投递父消息）';
 comment on column harness_thread_join.child_thread_id is '目标子 Thread UUID';
 comment on column harness_thread_join.source_command_sequence is '子 Thread 接受源 prompt 的 command sequence';
-comment on column harness_thread_join.agent_name is '本次执行的 Agent 名';
 comment on column harness_thread_join.title is '任务标题：规范化空白后非空，至多 200 字符';
 comment on column harness_thread_join.tool_call_id is '无外键：模型生成的外部工具调用 ID，非工具发起时为空';
 comment on column harness_thread_join.delivery is '结算后的交付方式：NOTIFY_PARENT 投递父通知；SETTLE_OWNER_TURN 冻结结果并唤醒父 Thread 的开放 Turn owner；RECEIPT_ONLY 只冻结结果（无父 Thread）';
@@ -1653,7 +1648,7 @@ comment on column builtin_model_invocation.id is 'ModelInvocation 的全局唯�
 comment on column builtin_model_invocation.thread_id is '所属 Thread';
 comment on column builtin_model_invocation.turn_start_entry_id is '本次 turn 的 TURN_START Entry';
 comment on column builtin_model_invocation.request_head_entry_id is '创建时的 Thread head（request 头 Entry CAS 快照）';
-comment on column builtin_model_invocation.request_spec is '冻结的 model 请求规格（JSON object）';
+comment on column builtin_model_invocation.request_spec is '本次模型调用的不可变请求规格（JSON object），按调用时当前 Agent 规划，重试沿用';
 comment on column builtin_model_invocation.status is '生命周期状态';
 comment on column builtin_model_invocation.attempt is '已持久化 RUNNING 的执行次数（从 0 递增，先于请求发出）';
 comment on column builtin_model_invocation.stream_checkpoint is 'RUNNING 流式断点（JSON object，可空）';
@@ -1675,9 +1670,10 @@ create table local_thread_binding (
     environment_id      uuid            not null,
     cwd                 text            not null check (btrim(cwd) <> ''),
     runtime             varchar(16)     not null check (runtime in ('claude', 'codex', 'opencode', 'pi', 'antigravity', 'bottega', 'codebuddy', 'devin', 'dsh', 'factory', 'grok', 'kimi', 'muse', 'qwen', 'qoder')),
+    preparation         jsonb           not null check (jsonb_typeof(preparation) = 'object'),
     config_hash         char(64)        not null check (config_hash ~ '^[0-9a-f]{64}$'),
-    last_head_entry_id  uuid            not null,
-    native_session_id   text            not null check (btrim(native_session_id) <> ''),
+    last_head_entry_id  uuid,
+    native_session_id   text            check (native_session_id is null or btrim(native_session_id) <> ''),
     created_at          timestamptz(3)  not null default current_timestamp,
     updated_at          timestamptz(3)  not null default current_timestamp,
     constraint fk_local_thread_binding_actor foreign key (actor_user_id)
@@ -1689,10 +1685,13 @@ create table local_thread_binding (
     constraint fk_local_thread_binding_thread foreign key (session_id, thread_id)
         references harness_thread (session_id, id) on delete restrict,
     constraint fk_local_thread_binding_head foreign key (session_id, last_head_entry_id)
-        references harness_entry (session_id, id) on delete restrict
+        references harness_entry (session_id, id) on delete restrict,
+    constraint ck_local_thread_binding_session check (
+        (last_head_entry_id is null) = (native_session_id is null)
+    )
 );
 
-comment on table local_thread_binding is '最近结算的原生历史复用事实；资产引用不授予权限，历史阻止物理删除';
+comment on table local_thread_binding is 'Thread 的 Local 状态唯一存放处：准入准备结果与最近一次可复用原生会话事实；资产引用不授予权限，历史阻止物理删除';
 comment on column local_thread_binding.thread_id is '关联执行线程 ID';
 comment on column local_thread_binding.session_id is '所属会话 ID';
 comment on column local_thread_binding.actor_user_id is '复用指纹：执行身份账号 ID';
@@ -1700,9 +1699,10 @@ comment on column local_thread_binding.agent_id is '复用指纹：Agent ID';
 comment on column local_thread_binding.environment_id is '复用指纹：目标环境 ID';
 comment on column local_thread_binding.cwd is '复用指纹：绝对工作目录';
 comment on column local_thread_binding.runtime is '原生 Runtime 类型，取值受 接入目录 约束';
-comment on column local_thread_binding.config_hash is '复用指纹：Agent 配置、运行时版本与追加技能清单摘要';
-comment on column local_thread_binding.last_head_entry_id is '上一轮结束时的历史头节点 ID';
-comment on column local_thread_binding.native_session_id is '无外键：原生运行时或路由身份不存储于数据库；宿主机原生 CLI 会话 ID（仅作复用指纹，不授权限）';
+comment on column local_thread_binding.preparation is '准入准备结果：运行时设置、版本、能力、平台提示词、技能提示词';
+comment on column local_thread_binding.config_hash is '复用指纹：准入准备结果与执行选择的规范摘要';
+comment on column local_thread_binding.last_head_entry_id is '上一轮结束时的历史头节点 ID；与 native_session_id 同时为空或同时非空';
+comment on column local_thread_binding.native_session_id is '无外键：原生运行时或路由身份不存储于数据库；宿主机原生 CLI 会话 ID（仅作复用指纹，不授权限）；与 last_head_entry_id 同时为空或同时非空';
 comment on column local_thread_binding.created_at is '创建时间';
 comment on column local_thread_binding.updated_at is '最近更新时间';
 

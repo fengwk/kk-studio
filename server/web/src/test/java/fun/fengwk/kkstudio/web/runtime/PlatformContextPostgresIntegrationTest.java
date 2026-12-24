@@ -74,8 +74,12 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
       assertEquals(
           NATIVE_SESSION_ID, localClients.plans.get(reused.toString()).getNativeSessionId());
       assertBaseline(created.threadId(), 1);
-      jdbc.update("update agent set version=version+1 where id=?", agent);
-      UUID changed = submitIdle(created.threadId(), agent, "after agent version change");
+      jdbc.update(
+          "update agent set config=jsonb_set(config,'{nativeAgent}',to_jsonb(?::text)),"
+              + " version=version+1 where id=?",
+          "changed-profile",
+          agent);
+      UUID changed = submitIdle(created.threadId(), agent, "after native binding change");
       awaitConfirmedExit(changed);
       assertEquals("", localClients.plans.get(changed.toString()).getNativeSessionId());
       assertBaseline(created.threadId(), 2);

@@ -21,7 +21,6 @@ final class JobReceiptJsonCodec {
     n.put("status", job.status().name());
     n.put("title", job.title());
     put(n, "toolCallId", job.toolCallId());
-    put(n, "agent", job.agent());
     put(n, "childThreadId", job.childThreadId() == null ? null : job.childThreadId().toString());
     put(n, "report", job.report());
     put(n, "error", job.error());
@@ -42,7 +41,7 @@ final class JobReceiptJsonCodec {
     requireFields(
         n,
         orderedSet("jobId", "kind", "status", "title"),
-        orderedSet("toolCallId", "agent", "childThreadId", "report", "error"),
+        orderedSet("toolCallId", "childThreadId", "report", "error"),
         "job");
     String child = HistoryValueCodecs.nullableText(n, "childThreadId");
     return new JobReceipt(
@@ -51,7 +50,6 @@ final class JobReceiptJsonCodec {
         JobStatus.valueOf(HistoryValueCodecs.text(n, "status")),
         HistoryValueCodecs.text(n, "title"),
         HistoryValueCodecs.nullableText(n, "toolCallId"),
-        HistoryValueCodecs.nullableText(n, "agent"),
         child == null ? null : UUID.fromString(child),
         HistoryValueCodecs.nullableText(n, "report"),
         HistoryValueCodecs.nullableText(n, "error"));

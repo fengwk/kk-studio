@@ -28,12 +28,10 @@ import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
-import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
@@ -52,8 +50,9 @@ import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.platform.agenttask.AgentTaskService;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.harness.task.AgentBranchSettingsMaterializer;
-import fun.fengwk.kkstudio.platform.orchestration.CatalogAgentSnapshotAdapter;
 import fun.fengwk.kkstudio.platform.orchestration.PluginPromptTaskOriginBinding;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptContent;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
@@ -90,7 +89,10 @@ class PluginPromptTaskServiceTest {
 
   private static final Instant NOW = Instant.parse("2026-06-01T00:00:00Z");
   private static final BranchSettings SETTINGS =
-      new BranchSettings("worker", BuiltinExecution.of(new ModelSelection("model", "default")));
+      new BranchSettings(
+          UUID.nameUUIDFromBytes("worker".getBytes(StandardCharsets.UTF_8)),
+          BuiltinExecution.of(
+              UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "default"));
   private static final UUID SESSION_ID = UUID.randomUUID();
   private static final UUID UPLOAD_ID = UUID.randomUUID();
   private static final UUID BLOB_ID = UUID.randomUUID();
@@ -108,7 +110,7 @@ class PluginPromptTaskServiceTest {
   private HarnessRuntime runtime;
   private AgentBranchSettingsMaterializer materializer;
   private AgentRepository agents;
-  private CatalogAgentSnapshotAdapter agentSnapshots;
+  private AgentRuntimeReader agentSnapshots;
   private PluginPromptTaskOriginResolver origins;
   private PluginAgentDependencies pluginAgentDependencies;
   private TestThreadChangeSource changeSource;
@@ -124,7 +126,7 @@ class PluginPromptTaskServiceTest {
     runtime = mock(HarnessRuntime.class);
     materializer = mock(AgentBranchSettingsMaterializer.class);
     agents = mock(AgentRepository.class);
-    agentSnapshots = mock(CatalogAgentSnapshotAdapter.class);
+    agentSnapshots = mock(AgentRuntimeReader.class);
     origins = mock(PluginPromptTaskOriginResolver.class);
     pluginAgentDependencies = mock(PluginAgentDependencies.class);
     PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
@@ -162,8 +164,7 @@ class PluginPromptTaskServiceTest {
     when(agents.getByIdForUpdate(ACTOR_ID, AGENT_ID)).thenReturn(agent);
     when(materializer.materialize(ACTOR_ID, AGENT_ID, "worker")).thenReturn(SETTINGS);
     when(agentSnapshots.resolve(AGENT_ID, ACTOR_ID, 1L, null))
-        .thenReturn(
-            new TurnIdentity.AgentSnapshot(AGENT_ID, ACTOR_ID, "1", "builtin", SETTINGS, "{}"));
+        .thenReturn(new AgentRuntime(agent, ACTOR_ID, 1L, null, null, List.of(), null));
     changeSource = new TestThreadChangeSource();
     uploadService = mock(StorageUploadService.class);
     refManager = mock(SessionBlobRefManager.class);
@@ -311,9 +312,7 @@ class PluginPromptTaskServiceTest {
 
     NewThreadCommand raw = command.getValue().commands().getFirst();
     List<NewThreadCommand> prepared =
-        preflight
-            .getValue()
-            .prepare(new Session(SESSION_ID, "h3", NOW), List.of(raw), List.of(), SETTINGS);
+        preflight.getValue().prepare(new Session(SESSION_ID, "h3", NOW), List.of(raw), List.of());
     UserMessageCommandPayload preparedPayload =
         assertInstanceOf(UserMessageCommandPayload.class, prepared.getFirst().payload());
     AgentMessage durable = preparedPayload.message();
@@ -361,9 +360,7 @@ class PluginPromptTaskServiceTest {
 
     NewThreadCommand raw = command.getValue().commands().getFirst();
     List<NewThreadCommand> prepared =
-        preflight
-            .getValue()
-            .prepare(new Session(SESSION_ID, "h3", NOW), List.of(raw), List.of(), SETTINGS);
+        preflight.getValue().prepare(new Session(SESSION_ID, "h3", NOW), List.of(raw), List.of());
 
     assertEquals(1, prepared.size());
     assertEquals(raw.idempotencyKey(), prepared.getFirst().idempotencyKey());
@@ -417,8 +414,7 @@ class PluginPromptTaskServiceTest {
         () ->
             preflight
                 .getValue()
-                .prepare(
-                    new Session(SESSION_ID, "h3", NOW), List.of(command), List.of(), SETTINGS));
+                .prepare(new Session(SESSION_ID, "h3", NOW), List.of(command), List.of()));
     verify(uploadService, never()).lockReady(UPLOAD_ID);
     verify(origins, never()).admissionAnchor(any(UUID.class), any(UUID.class));
   }
@@ -487,8 +483,7 @@ class PluginPromptTaskServiceTest {
         () ->
             preflight
                 .getValue()
-                .prepare(
-                    new Session(SESSION_ID, "h3", NOW), List.of(raw, raw), List.of(), SETTINGS));
+                .prepare(new Session(SESSION_ID, "h3", NOW), List.of(raw, raw), List.of()));
   }
 
   /** 同一内容与同一暂存句柄永远得到同一 request hash；durable 形态不参与 hash。 */
@@ -795,13 +790,6 @@ class PluginPromptTaskServiceTest {
   private static ThreadJoinReceipt receipt(
       ThreadJoinOutcome outcome, String report, String partialResult, String error) {
     return new ThreadJoinReceipt(
-        UUID.randomUUID(),
-        UUID.randomUUID(),
-        "worker",
-        outcome,
-        "prompt",
-        report,
-        partialResult,
-        error);
+        UUID.randomUUID(), UUID.randomUUID(), outcome, "prompt", report, partialResult, error);
   }
 }

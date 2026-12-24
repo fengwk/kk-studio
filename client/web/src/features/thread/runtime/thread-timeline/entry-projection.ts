@@ -18,7 +18,6 @@ import {
   projectInvalidSettings,
   projectRootSettings,
   projectSettingsChanges,
-  projectModelFallback,
   parseSettingsSnapshot,
   projectNotificationEntry,
   projectUnknownEntry,
@@ -137,7 +136,7 @@ function projectSettingsEntry(
  * 控制边界：不显示成 unknown entry，也不进入对话时间线。
  *
  * TURN_END 消费挂起的 TurnSummary；TURN_START / COMPACTION 丢弃上一 turn 未关闭的
- * 残留 usage，非压缩的 TURN_START 还会投影设置差值与模型回退。
+ * 残留 usage，非压缩的 TURN_START 还会投影设置差值。
  */
 function projectTurnBoundary(
   entry: HarnessSessionEntryDTO,
@@ -154,7 +153,7 @@ function projectTurnBoundary(
     // 结束 meta：回合 footer 的“从此处分支”只以这个 id 分叉（未消费 usage 的回合、
     // 以及作为 head 的最新回合同样可用）。
     const footer = turnEndMeta(summary, entry)
-    const model = stepModelLabel(context.stepStart, context.stepMetadata)
+    const model = stepModelLabel(context.stepMetadata, context.stepModelName)
     const label = model ? [stepAgentLabel(context.stepStart), model].filter(Boolean).join(' · ') : ''
     const execution = getString(context.stepStart?.turnId)
     footer.stepLabel = execution && execution === context.previousExecution && label === context.previousStepLabel ? '' : label
@@ -182,13 +181,14 @@ function projectTurnBoundary(
   context.pendingTurnUsage = null
   context.stepStart = payload
   context.stepMetadata = null
+  context.stepModelName = undefined
   if (entry.entryType === 'TURN_START' && getString(payload.reason) !== 'COMPACTION') {
     projectTurnStartSettings(entry, payload, messages, context)
   }
   context.stepContentIndex = messages.length
 }
 
-/** 非压缩 TURN_START 的设置差值与模型回退，并推进 settings 基准。 */
+/** 非压缩 TURN_START 的设置差值，并推进 settings 基准。 */
 function projectTurnStartSettings(
   entry: HarnessSessionEntryDTO,
   payload: Record<string, unknown>,
@@ -200,12 +200,6 @@ function projectTurnStartSettings(
     messages.push(projectInvalidSettings(entry))
   } else if (context.lastSettings !== null) {
     messages.push(...projectSettingsChanges(entry, context.lastSettings, settings))
-  }
-  if (settings !== null) {
-    const fallback = projectModelFallback(entry, settings, payload.executedSelection)
-    if (fallback !== null) {
-      messages.push(fallback)
-    }
   }
   context.lastSettings = settings
 }

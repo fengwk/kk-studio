@@ -47,6 +47,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -1103,8 +1104,6 @@ public abstract class HarnessStoreEntryTreeContract {
                               TurnStartReason.COMPACTION,
                               compactionSettings,
                               StoreTestSupport.OWNER_THREAD_ID,
-                              StoreTestSupport.CONTEXT_WINDOW,
-                              StoreTestSupport.MAX_OUTPUT_TOKENS,
                               CompactionStart.pending(CompactionTrigger.MANUAL, inputTurnEnd),
                               null),
                           T2));
@@ -1194,8 +1193,6 @@ public abstract class HarnessStoreEntryTreeContract {
                           TurnStartReason.COMPACTION,
                           branchSettings(),
                           StoreTestSupport.OWNER_THREAD_ID,
-                          StoreTestSupport.CONTEXT_WINDOW,
-                          StoreTestSupport.MAX_OUTPUT_TOKENS,
                           CompactionStart.pending(CompactionTrigger.MANUAL, parentId),
                           null),
                       createdAt));
@@ -1255,6 +1252,8 @@ public abstract class HarnessStoreEntryTreeContract {
 
   /** 带指定 agent 名的 branch settings 快照，用于区分 sibling fork 的 settings。 */
   private static BranchSettings agentSettings(String agentName) {
-    return new BranchSettings(agentName, branchSettings().execution());
+    return new BranchSettings(
+        UUID.nameUUIDFromBytes(agentName.getBytes(StandardCharsets.UTF_8)),
+        branchSettings().execution());
   }
 }

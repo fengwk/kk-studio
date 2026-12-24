@@ -3,7 +3,7 @@ package fun.fengwk.kkstudio.platform.harness.builtin.store;
 import org.springframework.jdbc.core.RowMapper;
 
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupCooldowns;
-import fun.fengwk.kkstudio.platform.catalog.model.FrozenModelIdentity;
+import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.platform.catalog.model.GroupCooldownRepository;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction;
 

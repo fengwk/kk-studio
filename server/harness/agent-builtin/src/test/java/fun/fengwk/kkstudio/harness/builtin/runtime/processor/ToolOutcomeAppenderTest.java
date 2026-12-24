@@ -51,7 +51,12 @@ class ToolOutcomeAppenderTest {
           store.transaction(
               tx ->
                   ToolOutcomeAppender.append(
-                      tx, before.root().sessionId(), chain.assistantEntryId(), invocation, NOW));
+                      tx,
+                      before.root().sessionId(),
+                      chain.assistantEntryId(),
+                      invocation,
+                      ImageInputTier.P1080,
+                      NOW));
 
       MessagePayload actual =
           assertInstanceOf(MessagePayload.class, entry(store, applied.headEntryId()).payload());
@@ -91,7 +96,12 @@ class ToolOutcomeAppenderTest {
         store.transaction(
             tx ->
                 ToolOutcomeAppender.append(
-                    tx, before.root().sessionId(), chain.assistantEntryId(), invocation, NOW));
+                    tx,
+                    before.root().sessionId(),
+                    chain.assistantEntryId(),
+                    invocation,
+                    ImageInputTier.P1080,
+                    NOW));
 
     ToolResultMessageContent result =
         assertInstanceOf(
@@ -126,7 +136,12 @@ class ToolOutcomeAppenderTest {
             store.transaction(
                 tx ->
                     ToolOutcomeAppender.append(
-                        tx, before.root().sessionId(), chain.assistantEntryId(), invocation, NOW)));
+                        tx,
+                        before.root().sessionId(),
+                        chain.assistantEntryId(),
+                        invocation,
+                        ImageInputTier.P1080,
+                        NOW)));
   }
 
   /** 空结果稳定落为空 TextMessageContent，head ToolResult 仍被持久化。 */
@@ -150,7 +165,12 @@ class ToolOutcomeAppenderTest {
         store.transaction(
             tx ->
                 ToolOutcomeAppender.append(
-                    tx, before.root().sessionId(), chain.assistantEntryId(), invocation, NOW));
+                    tx,
+                    before.root().sessionId(),
+                    chain.assistantEntryId(),
+                    invocation,
+                    ImageInputTier.P1080,
+                    NOW));
 
     ToolResultMessageContent result =
         assertInstanceOf(

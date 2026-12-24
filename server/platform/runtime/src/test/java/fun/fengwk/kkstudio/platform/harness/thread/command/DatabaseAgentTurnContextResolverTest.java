@@ -16,9 +16,8 @@ import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.SystemContext;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.contributor.api.Tool;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolRequirements;
@@ -27,26 +26,30 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
+import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.catalog.tool.TestRuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
+import fun.fengwk.kkstudio.platform.environment.Environment;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.harness.task.AgentPromptComposer;
 import fun.fengwk.kkstudio.platform.harness.task.CollaborationContext;
 import fun.fengwk.kkstudio.platform.harness.task.CurrentEnvironmentContext;
-import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.harness.tool.BuiltinFileToolsTestSupport;
 
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
-/** Resolves only accepted frozen Agent and prepared host facts into the Builtin system prompt. */
+/** Resolves current Agent and prepared host facts into the Builtin system prompt. */
 class DatabaseAgentTurnContextResolverTest {
 
   private static final UUID AGENT_ID = UUID.fromString("00000000-0000-0000-0000-000000000101");
@@ -60,19 +63,16 @@ class DatabaseAgentTurnContextResolverTest {
   private static final String CWD = "/work/accepted-project";
 
   @Test
-  void resolvesFrozenPreparedHostFactsAndPlacementIntoStablePromptSections() {
+  void resolvesCurrentAgentAndPreparedHostFactsIntoStablePromptSections() {
     TestRuntimeToolCatalogSource catalog = builtinCatalog();
-    DatabaseAgentTurnContextResolver resolver =
-        new DatabaseAgentTurnContextResolver(catalog, new AgentPromptComposer());
+    DatabaseAgentTurnContextResolver resolver = resolver(catalog);
 
-    TurnIdentity identity = identity(effectiveParameters(List.of("read")));
+    TurnIdentity identity = identity();
+    AgentRuntime runtime = runtime(List.of("read"), List.of("review"), List.of());
+    String preparation = preparation(collaboration(), hostContext()).toString();
     AgentTurnContext context =
         resolver.resolve(
-            THREAD_ID,
-            ROOT_SESSION_ID,
-            mock(EntryPath.class),
-            identity,
-            HarnessJson.STRICT.readTree(identity.agent().effectiveParameters()));
+            THREAD_ID, ROOT_SESSION_ID, mock(EntryPath.class), identity, runtime, preparation);
 
     assertEquals(
         List.of("1-role", "2-collaboration", "4-skills", "6-host-rules"),
@@ -89,30 +89,24 @@ class DatabaseAgentTurnContextResolverTest {
     assertTrue(prompt.indexOf("[4-skills]") < prompt.indexOf("[6-host-rules]"), prompt);
     assertEquals(1, catalog.openLeases());
     assertEquals(1, catalog.closedLeases());
+    assertEnvironmentBound(context);
   }
 
   @Test
   void exposesOnlyCurrentEnvironmentAndCloudSubagentsAndHidesTaskWhenNoneRemain() {
-    var parameters = effectiveParameters(List.of("task"));
-    var children = parameters.putArray("subagents");
-    for (String name : List.of("local-a", "local-b", "cloud")) {
-      var child = children.addObject();
-      child.put("id", UUID.randomUUID().toString());
-      child.put("name", name);
-      child.put("description", name);
-      if (name.equals("cloud")) {
-        child.putNull("environmentId");
-      } else {
-        child.put(
-            "environmentId",
-            (name.equals("local-a") ? ENVIRONMENT_UUID : UUID.randomUUID()).toString());
-      }
-    }
-    var resolver =
-        new DatabaseAgentTurnContextResolver(builtinCatalog(), new AgentPromptComposer());
-    var identity = identity(parameters);
+    DatabaseAgentTurnContextResolver resolver = resolver(builtinCatalog());
+    var allowed =
+        List.of(
+            new AgentRuntime.SubagentRuntime(
+                UUID.randomUUID(), "local-a", "local-a", ENVIRONMENT_UUID),
+            new AgentRuntime.SubagentRuntime(
+                UUID.randomUUID(), "local-b", "local-b", UUID.randomUUID()),
+            new AgentRuntime.SubagentRuntime(UUID.randomUUID(), "cloud", "cloud", null));
+    var runtime = runtime(List.of("task"), List.of(), allowed);
+    var preparation = preparation(collaboration(), HostAgentContext.EMPTY).toString();
     var context =
-        resolver.resolve(THREAD_ID, ROOT_SESSION_ID, mock(EntryPath.class), identity, parameters);
+        resolver.resolve(
+            THREAD_ID, ROOT_SESSION_ID, mock(EntryPath.class), identity(), runtime, preparation);
     assertEquals(List.of("local-a", "cloud"), context.agentConfig().getSubagents());
     assertEquals(
         List.of("local-a", "cloud"),
@@ -122,12 +116,22 @@ class DatabaseAgentTurnContextResolverTest {
     assertEquals(
         List.of("task", "job_list", "job_cancel"),
         context.toolBindings().stream().map(b -> b.descriptor().name()).toList());
-    var unavailable = children.get(1).deepCopy();
-    children.removeAll();
-    children.add(unavailable);
+
+    var unavailableRuntime =
+        runtime(
+            List.of("task"),
+            List.of(),
+            List.of(
+                new AgentRuntime.SubagentRuntime(
+                    UUID.randomUUID(), "local-b", "local-b", UUID.randomUUID())));
     context =
         resolver.resolve(
-            THREAD_ID, ROOT_SESSION_ID, mock(EntryPath.class), identity(parameters), parameters);
+            THREAD_ID,
+            ROOT_SESSION_ID,
+            mock(EntryPath.class),
+            identity(),
+            unavailableRuntime,
+            preparation);
     assertTrue(context.subagentBindings().isEmpty());
     assertTrue(context.agentConfig().getSubagents().isEmpty());
     assertTrue(context.toolBindings().isEmpty());
@@ -137,21 +141,19 @@ class DatabaseAgentTurnContextResolverTest {
   @ParameterizedTest
   @MethodSource("automaticJobTools")
   void automaticallyExposesJobToolsOnlyForTaskOrShell(List<String> tools, boolean expected) {
-    var parameters = effectiveParameters(tools);
-    if (tools.contains("task")) {
-      var child = parameters.putArray("subagents").addObject();
-      child.put("id", UUID.randomUUID().toString());
-      child.put("name", "worker");
-      child.putNull("environmentId");
-    }
+    var allowed =
+        tools.contains("task")
+            ? List.of(new AgentRuntime.SubagentRuntime(UUID.randomUUID(), "worker", "worker", null))
+            : List.<AgentRuntime.SubagentRuntime>of();
     var context =
-        new DatabaseAgentTurnContextResolver(builtinCatalog(), new AgentPromptComposer())
+        resolver(builtinCatalog())
             .resolve(
                 THREAD_ID,
                 ROOT_SESSION_ID,
                 mock(EntryPath.class),
-                identity(parameters),
-                parameters);
+                identity(),
+                runtime(tools, List.of(), allowed),
+                preparation(collaboration(), HostAgentContext.EMPTY).toString());
     var names =
         context.toolBindings().stream().map(binding -> binding.descriptor().name()).toList();
     assertEquals(expected, names.contains("job_list"));
@@ -166,65 +168,68 @@ class DatabaseAgentTurnContextResolverTest {
         Arguments.of(List.of(), false));
   }
 
-  /** Unavailable, malformed, or conflicting frozen facts reject the turn before tool lookup. */
+  /** Unavailable, malformed, or conflicting planning facts reject before tool lookup. */
   @ParameterizedTest(name = "{0}")
-  @MethodSource("invalidFrozenFacts")
-  void rejectsInvalidFrozenFacts(String expectedMessage, Consumer<ObjectNode> mutate) {
+  @MethodSource("invalidPlanningFacts")
+  void rejectsInvalidPlanningFacts(
+      String expectedMessage, Consumer<ObjectNode> preparationMutation, boolean ownerMismatch) {
     RuntimeToolCatalogSource catalog = mock(RuntimeToolCatalogSource.class);
-    DatabaseAgentTurnContextResolver resolver =
-        new DatabaseAgentTurnContextResolver(catalog, new AgentPromptComposer());
-    ObjectNode parameters = effectiveParameters(List.of("read"));
-    mutate.accept(parameters);
-    TurnIdentity identity = identity(parameters);
+    DatabaseAgentTurnContextResolver resolver = resolver(catalog);
+    ObjectNode preparation = preparation(collaboration(), hostContext());
+    if (preparationMutation != null) {
+      preparationMutation.accept(preparation);
+    }
+    AgentRuntime runtime =
+        ownerMismatch
+            ? new AgentRuntime(
+                Agent.builder()
+                    .id(AGENT_ID)
+                    .ownerUserId(UUID.randomUUID())
+                    .name("assistant")
+                    .driver("builtin")
+                    .version(7L)
+                    .build(),
+                new UUID(0L, 555L),
+                7L,
+                null,
+                null,
+                List.of(),
+                null)
+            : runtime(List.of("read"), List.of(), List.of());
 
+    String json =
+        expectedMessage.equals("turn preparation is invalid") ? "not-json" : preparation.toString();
     AgentTurnContextException error =
         assertThrows(
             AgentTurnContextException.class,
             () ->
                 resolver.resolve(
-                    THREAD_ID,
-                    ROOT_SESSION_ID,
-                    mock(EntryPath.class),
-                    identity,
-                    HarnessJson.STRICT.readTree(identity.agent().effectiveParameters())));
-
+                    THREAD_ID, ROOT_SESSION_ID, mock(EntryPath.class), identity(), runtime, json));
     assertEquals(expectedMessage, error.getMessage());
     verifyNoInteractions(catalog);
   }
 
-  private static Stream<Arguments> invalidFrozenFacts() {
+  private static Stream<Arguments> invalidPlanningFacts() {
     return Stream.of(
-        invalid("frozen Agent metadata is unavailable", params -> params.remove("agent")),
-        invalid(
-            "frozen host context is unavailable for the selected Environment",
-            params -> params.remove("builtinPromptHost")),
-        invalid(
-            "frozen Agent identity does not match turn identity",
-            params -> ((ObjectNode) params.get("agent")).put("ownerId", AGENT_ID.toString())),
-        invalid(
-            "frozen Agent version does not match turn identity",
-            params -> ((ObjectNode) params.get("agent")).put("version", 8)),
-        invalid(
-            "invalid frozen Agent field: id",
-            params -> ((ObjectNode) params.get("agent")).put("id", "not-a-uuid")));
-  }
-
-  private static Arguments invalid(String message, Consumer<ObjectNode> mutate) {
-    return Arguments.of(message, mutate);
+        Arguments.of("current Agent does not match the turn identity", null, true),
+        Arguments.of("turn preparation is invalid", null, false),
+        Arguments.of(
+            "turn preparation host context is invalid",
+            (Consumer<ObjectNode>) params -> ((ObjectNode) params.get("builtin")).remove("host"),
+            false));
   }
 
   @Test
-  void rendersFrozenMcpAndPluginNamesOnlyWhenShellIsEnabled() {
-    DatabaseAgentTurnContextResolver resolver =
-        new DatabaseAgentTurnContextResolver(builtinCatalog(), new AgentPromptComposer());
-    TurnIdentity identity = identity(effectiveParameters(List.of("shell")));
-    AgentTurnContext context =
+  void rendersPreparedMcpAndPluginNamesOnlyWhenShellIsEnabled() {
+    DatabaseAgentTurnContextResolver resolver = resolver(builtinCatalog());
+    var context =
         resolver.resolve(
             THREAD_ID,
             ROOT_SESSION_ID,
             mock(EntryPath.class),
-            identity,
-            HarnessJson.STRICT.readTree(identity.agent().effectiveParameters()));
+            identity(),
+            runtime(List.of("shell"), List.of(), List.of()),
+            preparation(collaboration(), HostAgentContext.EMPTY).toString());
 
     assertTrue(context.systemSections().get("3-kk-cli").contains("shared-mcp"));
     assertTrue(context.systemSections().get("3-kk-cli").contains("actor-plugin"));
@@ -234,101 +239,146 @@ class DatabaseAgentTurnContextResolverTest {
   @Test
   void zeroConfiguredToolsDoesNotAcquireBuiltinCatalogLease() {
     RuntimeToolCatalogSource catalog = mock(RuntimeToolCatalogSource.class);
-    DatabaseAgentTurnContextResolver resolver =
-        new DatabaseAgentTurnContextResolver(catalog, new AgentPromptComposer());
+    DatabaseAgentTurnContextResolver resolver = resolver(catalog);
 
-    TurnIdentity identity = identity(effectiveParameters(List.of()));
     AgentTurnContext context =
         resolver.resolve(
             THREAD_ID,
             ROOT_SESSION_ID,
             mock(EntryPath.class),
-            identity,
-            HarnessJson.STRICT.readTree(identity.agent().effectiveParameters()));
+            identity(),
+            runtime(List.of(), List.of(), List.of()),
+            preparation(collaboration(), hostContext()).toString());
 
     assertEquals(
         List.of("1-role", "2-collaboration", "6-host-rules"),
         List.copyOf(context.systemSections().keySet()));
     assertTrue(context.systemInstruction().contains("<cwd>" + CWD + "</cwd>"));
     assertTrue(context.systemInstruction().contains("Use concise diffs"));
-    assertFalse(context.systemSections().containsKey("4-skills"));
     verifyNoInteractions(catalog);
   }
 
-  private static TurnIdentity identity(ObjectNode parameters) {
+  @Test
+  void withoutPreparedHostReusesExistingSystemSections() {
+    DatabaseAgentTurnContextResolver resolver = resolver(builtinCatalog());
+    EntryPath path = mock(EntryPath.class);
+    var existing =
+        new SystemContext(
+            Map.of(
+                "1-role", "[1-role] role",
+                "2-collaboration", "[2-collaboration] existing collaboration",
+                "4-skills", "[4-skills] existing skills",
+                "6-host-rules", "[6-host-rules] existing rules"),
+            List.of(),
+            List.of());
+    when(path.systemContext()).thenReturn(Optional.of(existing));
+    AgentTurnContext context =
+        resolver.resolve(
+            THREAD_ID,
+            ROOT_SESSION_ID,
+            path,
+            identity(),
+            runtime(List.of("read"), List.of(), List.of()),
+            null);
+
+    assertEquals(
+        "[2-collaboration] existing collaboration",
+        context.systemSections().get("2-collaboration"));
+    assertEquals("[4-skills] existing skills", context.systemSections().get("4-skills"));
+    assertEquals("[6-host-rules] existing rules", context.systemSections().get("6-host-rules"));
+    assertEnvironmentBound(context);
+  }
+
+  private static void assertEnvironmentBound(AgentTurnContext context) {
+    assertFalse(context.toolBindings().isEmpty());
+    context
+        .toolBindings()
+        .forEach(
+            binding -> {
+              assertEquals(ENVIRONMENT_ID, binding.environmentId());
+              assertEquals("Work environment", binding.environmentName());
+              assertEquals(CWD, binding.workdir());
+            });
+  }
+
+  private static DatabaseAgentTurnContextResolver resolver(RuntimeToolCatalogSource catalog) {
+    EnvironmentRepository environments = mock(EnvironmentRepository.class);
+    Environment environment = mock(Environment.class);
+    when(environment.getName()).thenReturn("Work environment");
+    when(environments.getById(ENVIRONMENT_UUID)).thenReturn(environment);
+    return new DatabaseAgentTurnContextResolver(catalog, new AgentPromptComposer(), environments);
+  }
+
+  private static TurnIdentity identity() {
     return new TurnIdentity(
         UUID.randomUUID(),
         OWNER_ID,
-        new TurnIdentity.AgentSnapshot(
-            AGENT_ID,
-            OWNER_ID,
-            "7",
-            "builtin",
-            new BranchSettings("assistant", new ExecutionSelection("builtin", "{}")),
-            parameters.toString()),
+        new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, "builtin"),
         new TurnIdentity.Placement(ENVIRONMENT_UUID, CWD),
         "{\"spaceId\":\"00000000-0000-0000-0000-000000000105\"}",
         UUID.randomUUID(),
         0);
   }
 
-  /** Mirrors the serialized Frozen host payload written by BuiltinHostPreparation. */
-  private static ObjectNode effectiveParameters(List<String> tools) {
-    // Use the production Frozen record shape; the resolver has no live host-reader dependency.
-    ObjectNode parameters = HarnessJson.STRICT.createObjectNode();
-    ObjectNode agent = parameters.putObject("agent");
-    agent.put("id", AGENT_ID.toString());
-    agent.put("ownerId", OWNER_ID.toString());
-    agent.put("name", "Frozen assistant");
-    agent.putNull("description");
-    agent.put("driver", "builtin");
-    agent.putNull("defaultModelId");
-    agent.put("systemPrompt", "You are a focused assistant.");
-    agent.putNull("variant");
-    agent.set("tools", HarnessJson.STRICT.valueToTree(tools));
-    agent.set("skills", HarnessJson.STRICT.valueToTree(List.of("review")));
-    agent.putNull("runtime");
-    agent.putNull("model");
-    agent.putNull("effort");
-    agent.putNull("nativeAgent");
-    agent.set("launchArgs", HarnessJson.STRICT.createArrayNode());
-    agent.put("version", 7);
-    parameters.set("subagents", HarnessJson.STRICT.createArrayNode());
+  private static AgentRuntime runtime(
+      List<String> tools, List<String> skills, List<AgentRuntime.SubagentRuntime> subagents) {
+    Agent agent =
+        Agent.builder()
+            .id(AGENT_ID)
+            .ownerUserId(OWNER_ID)
+            .name("assistant")
+            .driver("builtin")
+            .systemPrompt("You are a focused assistant.")
+            .tools(tools)
+            .skills(skills)
+            .version(7L)
+            .build();
+    return new AgentRuntime(agent, OWNER_ID, 7L, null, null, subagents, null);
+  }
 
-    CurrentEnvironmentContext environment =
-        CurrentEnvironmentContext.selected(
-            ENVIRONMENT_ID,
-            "Work environment",
-            "Fixture environment",
-            new DaemonHostInfo(
-                DaemonOperatingSystem.LINUX,
-                "UTC",
-                "developer",
-                "/srv/fixture-home",
-                "/tmp",
-                "x86_64"));
-    HostAgentContext hostContext =
-        new HostAgentContext(
-            List.of(
-                new HostAgentContext.Skill(
-                    "review", "Review code carefully", "/work/skills/review/SKILL.md")),
-            List.of(new HostAgentContext.Rule("/work/project/AGENTS.md", "Use concise diffs")),
-            List.of());
-    CollaborationContext collaboration =
-        new CollaborationContext(
-            UUID.fromString("00000000-0000-0000-0000-000000000105"),
-            "Project space",
-            ROOT_SESSION_ID,
-            UUID.fromString("00000000-0000-0000-0000-000000000106"),
-            environment,
-            "x86_64",
-            CWD,
-            List.of("shared-mcp"),
-            List.of("actor-plugin"));
-    TurnPreparation.FrozenBuiltin frozen =
-        new TurnPreparation.FrozenBuiltin(collaboration, hostContext);
-    parameters.set("builtinPromptHost", HarnessJson.STRICT.valueToTree(frozen));
-    return parameters;
+  private static CurrentEnvironmentContext environment() {
+    return CurrentEnvironmentContext.selected(
+        ENVIRONMENT_ID,
+        "Work environment",
+        "Fixture environment",
+        new DaemonHostInfo(
+            DaemonOperatingSystem.LINUX,
+            "UTC",
+            "developer",
+            "/srv/fixture-home",
+            "/tmp",
+            "x86_64"));
+  }
+
+  private static CollaborationContext collaboration() {
+    return new CollaborationContext(
+        UUID.fromString("00000000-0000-0000-0000-000000000105"),
+        "Project space",
+        ROOT_SESSION_ID,
+        UUID.fromString("00000000-0000-0000-0000-000000000106"),
+        environment(),
+        "x86_64",
+        CWD,
+        List.of("shared-mcp"),
+        List.of("actor-plugin"));
+  }
+
+  private static HostAgentContext hostContext() {
+    return new HostAgentContext(
+        List.of(
+            new HostAgentContext.Skill(
+                "review", "Review code carefully", "/work/skills/review/SKILL.md")),
+        List.of(new HostAgentContext.Rule("/work/project/AGENTS.md", "Use concise diffs")),
+        List.of());
+  }
+
+  private static ObjectNode preparation(
+      CollaborationContext collaboration, HostAgentContext hostContext) {
+    ObjectNode root = HarnessJson.STRICT.createObjectNode();
+    ObjectNode builtin = root.putObject("builtin");
+    builtin.set("collaboration", HarnessJson.STRICT.valueToTree(collaboration));
+    builtin.set("host", HarnessJson.STRICT.valueToTree(hostContext));
+    return root;
   }
 
   private static TestRuntimeToolCatalogSource builtinCatalog() {

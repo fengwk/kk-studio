@@ -77,7 +77,7 @@ class PostgresqlCommandSubmitterTest {
     runtime =
         new HarnessRuntime(
             store,
-            builtinRegistry(store, (threadId, sessionId, path, prep) -> null),
+            builtinRegistry(store, (threadId, sessionId, path, prep, preparationJson) -> null),
             () -> new CompactionConfig(20_000));
   }
 
@@ -90,7 +90,7 @@ class PostgresqlCommandSubmitterTest {
     var command = submit(target, "message", ACTOR);
     var preflightCalls = new AtomicInteger();
     AcceptancePreflight preflight =
-        (session, commands, entries, settings) -> {
+        (session, commands, entries) -> {
           preflightCalls.incrementAndGet();
           return commands;
         };
@@ -163,7 +163,7 @@ class PostgresqlCommandSubmitterTest {
           winner,
           runtime.submitTurn(
               firstReceipt != null ? a : b,
-              (session, commands, entries, settings) -> {
+              (session, commands, entries) -> {
                 throw new AssertionError("replay must not prepare");
               }));
       assertEquals(1, queued(root.threadId()).size());
@@ -512,7 +512,7 @@ class PostgresqlCommandSubmitterTest {
     var registry =
         builtinRegistry(
             store,
-            (threadId, sessionId, path, prep) ->
+            (threadId, sessionId, path, prep, preparationJson) ->
                 new TurnResolver.Rejected(
                     new AssistantError("TEST_REJECTION", "test terminal outcome")));
     var processor =
@@ -548,9 +548,7 @@ class PostgresqlCommandSubmitterTest {
 
   private static TurnCommand.Start start(
       UUID threadId, UUID head, UUID actor, UUID key, String text) {
-    var agent =
-        new TurnIdentity.AgentSnapshot(
-            new UUID(4, 1), ACTOR, "3", "builtin", branchSettings(), "{}");
+    var agent = new TurnIdentity.AgentRef(branchSettings().agentId(), ACTOR, "builtin");
     return new TurnCommand.Start(
         threadId,
         actor,
@@ -565,9 +563,7 @@ class PostgresqlCommandSubmitterTest {
   }
 
   private static OpeningTurn opening(UUID key, String text) {
-    var agent =
-        new TurnIdentity.AgentSnapshot(
-            new UUID(4, 1), ACTOR, "3", "builtin", branchSettings(), "{}");
+    var agent = new TurnIdentity.AgentRef(branchSettings().agentId(), ACTOR, "builtin");
     return new OpeningTurn(
         ACTOR,
         key,

@@ -16,8 +16,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
-import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
@@ -84,11 +82,13 @@ class ConfigSyncExporterTest {
 
   @Test
   void agentExportsUseFlatBuiltinAndLocalShapes() {
+    Model model = model("p", "m");
     Agent builtin =
         agent("builtin-agent", "m", agentConfig(List.of("tool"), List.of("skill"), List.of()))
             .toBuilder()
             .driver("builtin")
-            .execution(BuiltinExecution.of(new ModelSelection("m", "default")))
+            .defaultModelId(model.id())
+            .variant("default")
             .tools(new ArrayList<>(List.of("tool")))
             .skills(new ArrayList<>(List.of("skill")))
             .subagentNames(new ArrayList<>())
@@ -106,7 +106,8 @@ class ConfigSyncExporterTest {
             .launchArgs(List.of("--verbose"))
             .skills(List.of("Git Helper"))
             .build();
-    var snapshot = snapshot(List.of(), List.of(), List.of(builtin, local), List.of(environment));
+    var snapshot =
+        snapshot(List.of(), List.of(model), List.of(builtin, local), List.of(environment));
 
     String exported =
         exporter.export(

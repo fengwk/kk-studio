@@ -260,7 +260,6 @@ public final class LocalStepProjector {
                   JobStatus.UNKNOWN,
                   job.title(),
                   job.toolCallId(),
-                  job.agent(),
                   null,
                   null,
                   null)));
@@ -369,7 +368,6 @@ public final class LocalStepProjector {
                   aborted ? JobStatus.CANCELLED : JobStatus.UNKNOWN,
                   job.title(),
                   job.toolCallId(),
-                  job.agent(),
                   null,
                   null,
                   null)));
@@ -451,7 +449,6 @@ public final class LocalStepProjector {
                 status,
                 data.title(),
                 data.callId(),
-                data.agent(),
                 null,
                 data.report(),
                 data.error());
@@ -469,8 +466,8 @@ public final class LocalStepProjector {
                 status,
                 data.title(),
                 data.callId(),
-                data.agent(),
                 data.model(),
+                null,
                 data.activity(),
                 null,
                 data.turns(),

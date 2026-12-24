@@ -86,18 +86,23 @@ class StrictJacksonConfigurationTest {
           HarnessExecutionSelectionDTO execution = new HarnessExecutionSelectionDTO();
           execution.setDriver("builtin");
           ObjectNode settingsMap = jsonObject();
-          settingsMap.put("modelName", "claude-3-5-sonnet");
+          settingsMap.put("modelId", "00000000-0000-0000-0000-0000000000aa");
           settingsMap.put("variant", "default");
           execution.setSettings(settingsMap);
 
           HarnessBranchSettingsDTO settings = new HarnessBranchSettingsDTO();
+          settings.setAgentId("00000000-0000-0000-0000-0000000000cc");
           settings.setAgentName("code-assistant");
+          settings.setDriver("builtin");
           settings.setExecution(execution);
 
           String expected =
-              "{\"agentName\":\"code-assistant\",\"execution\":{"
+              "{\"agentId\":\"00000000-0000-0000-0000-0000000000cc\","
+                  + "\"agentName\":\"code-assistant\",\"driver\":\"builtin\",\"execution\":{"
                   + "\"driver\":\"builtin\","
-                  + "\"settings\":{\"modelName\":\"claude-3-5-sonnet\",\"variant\":\"default\"}}}";
+                  + "\"settings\":{\"modelId\":\"00000000-0000-0000-0000-0000000000aa\",\"variant\":\"default\"},"
+                  + "\"modelName\":null},"
+                  + "\"modelName\":null,\"variant\":null}";
           assertEquals(expected, mapper.writeValueAsString(settings));
           assertEquals(
               "code-assistant",
@@ -120,7 +125,8 @@ class StrictJacksonConfigurationTest {
           execution.setDriver("custom");
           execution.setSettings(values);
           assertEquals(
-              "{\"driver\":\"custom\",\"settings\":{\"variant\":null,\"nested\":{\"optional\":null}}}",
+              "{\"driver\":\"custom\",\"settings\":{\"variant\":null,\"nested\":{\"optional\":null}},"
+                  + "\"modelName\":null}",
               mapper.writeValueAsString(execution));
         });
   }
@@ -151,11 +157,12 @@ class StrictJacksonConfigurationTest {
 
           HarnessTurnSubmissionDTO builtin =
               mapper.readValue(
-                  "{\"modelOverride\":{\"type\":\"BUILTIN\",\"modelName\":\"model-a\"},"
+                  "{\"modelOverride\":{\"type\":\"BUILTIN\",\"modelId\":\"00000000-0000-0000-0000-0000000000ab\"},"
                       + "\"contents\":[{\"type\":\"TEXT\",\"text\":\"hello\"}]}",
                   HarnessTurnSubmissionDTO.class);
           assertEquals(
-              new HarnessModelOverrideDTO.BuiltinDTO("model-a", null), builtin.modelOverride());
+              new HarnessModelOverrideDTO.BuiltinDTO("00000000-0000-0000-0000-0000000000ab", null),
+              builtin.modelOverride());
           HarnessTurnSubmissionDTO local =
               mapper.readValue(
                   "{\"modelOverride\":{\"type\":\"LOCAL\",\"effort\":\"high\"},"

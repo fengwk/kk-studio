@@ -1,17 +1,21 @@
 package fun.fengwk.kkstudio.harness.api.entry;
 
-import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
-/** Immutable settings snapshot for an Entry branch. */
-public record BranchSettings(String agentName, ExecutionSelection execution) {
+import java.util.Objects;
+import java.util.UUID;
+
+/**
+ * Immutable branch settings: the Agent identity and an optional model override chosen by the user.
+ */
+public record BranchSettings(UUID agentId, @Nullable ExecutionSelection execution) {
 
   public BranchSettings {
-    agentName = CanonicalNames.requireName(agentName, "agentName");
-    execution = Objects.requireNonNull(execution, "execution");
+    agentId = Objects.requireNonNull(agentId, "agentId");
   }
 
-  /** Returns a snapshot with the execution selection atomically replaced. */
+  /** Returns settings with the model override atomically replaced. */
   public BranchSettings withExecution(ExecutionSelection value) {
-    return new BranchSettings(agentName, value);
+    return new BranchSettings(agentId, Objects.requireNonNull(value, "execution"));
   }
 }

@@ -18,10 +18,12 @@ import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
 import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.harness.builtin.query.ModelRequestDebugService;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessModelRequestDebugController;
+import fun.fengwk.kkstudio.platform.harness.http.HarnessResponseCatalog;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadController;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadService;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnSubmissionService;
@@ -31,7 +33,6 @@ import fun.fengwk.kkstudio.platform.harness.thread.query.EnvironmentWaitProjecti
 import fun.fengwk.kkstudio.platform.harness.thread.query.UsageCostProjectionService;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.platform.interaction.InteractionService;
-import fun.fengwk.kkstudio.platform.orchestration.CatalogAgentSnapshotAdapter;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
@@ -54,10 +55,11 @@ abstract class HarnessThreadControllerTestSupport {
   protected InteractionService interactionService;
   protected UsageCostProjectionService usageCostProjectionService;
   protected HarnessThreadService threadService;
+  protected HarnessResponseCatalog responseCatalog;
   protected EnvironmentService environmentService;
   protected HarnessVisibility visibility;
   protected HarnessTurnAuthorization turnAuthorization;
-  protected CatalogAgentSnapshotAdapter catalogAgents;
+  protected AgentRuntimeReader catalogAgents;
   protected EnvironmentHostQueries hostQueries;
   protected TurnIdentity activeTurn;
   protected PlatformTransactionManager transactionManager;
@@ -74,8 +76,11 @@ abstract class HarnessThreadControllerTestSupport {
     environmentService = mock(EnvironmentService.class);
     visibility = mock(HarnessVisibility.class);
     turnAuthorization = mock(HarnessTurnAuthorization.class);
-    catalogAgents = mock(CatalogAgentSnapshotAdapter.class);
+    catalogAgents = mock(AgentRuntimeReader.class);
     hostQueries = mock(EnvironmentHostQueries.class);
+    responseCatalog = mock(HarnessResponseCatalog.class);
+    when(responseCatalog.lookup(any(), any(), any(), any()))
+        .thenReturn(HarnessResponseCatalog.Lookup.empty());
     activeTurn = mock(TurnIdentity.class);
     when(activeTurn.turnId()).thenReturn(id(500));
     when(runtime.findActiveTurn(any(UUID.class))).thenReturn(Optional.of(activeTurn));
@@ -92,6 +97,7 @@ abstract class HarnessThreadControllerTestSupport {
             visibility,
             turnAuthorization,
             catalogAgents,
+            responseCatalog,
             mock(HarnessTurnSubmissionService.class),
             mock(LocalRuntimeCapabilityProjection.class),
             hostQueries,

@@ -18,13 +18,14 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TempReceiptMessageContent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.environment.registry.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
-import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
@@ -74,7 +75,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
   @Autowired private SystemSettingsSnapshot settings;
   @Autowired private HarnessCommandAcceptanceOrchestrator acceptance;
   @Autowired private HarnessTurnAuthorization authorization;
-  @Autowired private SessionInitialSettings initialSettings;
+  @Autowired private AgentRuntimeReader agentRuntimes;
   @Autowired private PlatformTransactionManager transactionManager;
 
   @Test
@@ -376,23 +377,24 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
             status -> {
               var grant =
                   authorization.lockNewSession(actor, space, environment, cwd.toString(), agentId);
-              var agent = initialSettings.resolve(agentId, grant.agentOwnerId(), null);
+              var agent = agentRuntimes.readCurrent(agentId, grant.agentOwnerId(), null);
               var opening =
                   new OpeningTurn(
                       actor,
                       CREATE_KEY,
-                      null,
+                      agent.executionOverride(),
                       new AgentMessage(
                           AgentMessageRole.USER, List.of(new TempReceiptMessageContent(receipt))),
-                      agent,
+                      agent.ref(),
                       grant.placement(),
-                      grant.authorizationSource());
+                      grant.authorizationSource(),
+                      null);
               acceptance
                   .createSession(
                       session,
                       UUID.randomUUID(),
                       "Archive draft",
-                      agent.settings(),
+                      new BranchSettings(agent.agentId(), agent.executionOverride()),
                       opening,
                       id ->
                           jdbc.update(

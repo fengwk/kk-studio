@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionBranchContract;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
@@ -59,6 +60,7 @@ import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionBranchPrompts;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -74,7 +76,10 @@ class EntryPathTest {
   @ParameterizedTest
   @CsvSource({"local,builtin", "builtin,local"})
   void systemBaselineBelongsToTheFollowingTurnDriver(String owner, String other) {
-    var settings = new BranchSettings("agent", new ExecutionSelection(owner, "{}"));
+    var settings =
+        new BranchSettings(
+            UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+            new ExecutionSelection(owner, "{}"));
     Entry root = root(settings);
     Entry baseline =
         new Entry(
@@ -89,7 +94,19 @@ class EntryPathTest {
             id(901L),
             SESSION_ID,
             baseline.id(),
-            new TurnStartPayload(TurnStartReason.INPUT, settings, id(100L)),
+            new TurnStartPayload(
+                TurnStartReason.INPUT,
+                settings,
+                id(100L),
+                null,
+                new TurnIdentity(
+                    id(902L),
+                    id(903L),
+                    new TurnIdentity.AgentRef(settings.agentId(), id(904L), owner),
+                    null,
+                    "grant",
+                    id(900L),
+                    0)),
             time(id(901L)));
     var path = new EntryPath(List.of(root, baseline, start));
     assertTrue(path.systemContext(owner).isPresent());
@@ -335,7 +352,7 @@ class EntryPathTest {
 
     BranchSettings base = path.baseSettings();
     assertEquals(latestTurn, base);
-    assertEquals("latest-agent", base.agentName());
+    assertEquals(settings("latest-agent").agentId(), base.agentId());
     assertEquals(new ExecutionSelection("fake", "{}"), base.execution());
     assertNotEquals(firstTurn, base);
     assertNotEquals(rootSettings, base);
@@ -1298,15 +1315,7 @@ class EntryPathTest {
             id(901L),
             new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("notified"))),
             new JobReceipt(
-                "job",
-                JobKind.SUBAGENT,
-                JobStatus.COMPLETED,
-                "agent",
-                null,
-                null,
-                null,
-                null,
-                null)),
+                "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null)),
         time(id));
   }
 
@@ -1518,8 +1527,6 @@ class EntryPathTest {
             TurnStartReason.COMPACTION,
             settings,
             OWNER_THREAD_ID,
-            null,
-            null,
             CompactionStart.pending(trigger, id(1L)),
             null),
         time(id));
@@ -1694,8 +1701,6 @@ class EntryPathTest {
             TurnStartReason.COMPACTION,
             settings("native"),
             OWNER_THREAD_ID,
-            null,
-            null,
             CompactionStart.nativeRequest(),
             null),
         time(id));
@@ -1729,6 +1734,8 @@ class EntryPathTest {
   }
 
   private static BranchSettings settings(String agentName) {
-    return new BranchSettings(agentName, new ExecutionSelection("fake", "{}"));
+    return new BranchSettings(
+        UUID.nameUUIDFromBytes(agentName.getBytes(StandardCharsets.UTF_8)),
+        new ExecutionSelection("fake", "{}"));
   }
 }

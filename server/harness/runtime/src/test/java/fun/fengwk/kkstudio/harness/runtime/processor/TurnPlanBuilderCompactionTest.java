@@ -39,6 +39,7 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -170,17 +171,71 @@ class TurnPlanBuilderCompactionTest {
   }
 
   @Test
+  void preparationTravelsOnlyWithUserMessageAndNeverOnContinuationOrNotificationInput() {
+    var store = new InMemoryHarnessStore();
+    var baseline = seedBaseline(store);
+    var source = path(store, baseline.threadId());
+    var settings =
+        new BranchSettings(
+            UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+            new ExecutionSelection("fake", "{}"));
+    ThreadCommand user =
+        command(
+            store,
+            baseline.threadId(),
+            seedCommand(
+                store,
+                baseline.threadId(),
+                new UserMessageCommandPayload(
+                    userMessage("start"), null, null, settings, "{\"prepared\":true}")));
+
+    TurnPlan input = build(baseline.threadId(), source, TurnStartReason.INPUT, List.of(user), null);
+    assertEquals("{\"prepared\":true}", input.preparationJson());
+
+    TurnPlan continuation =
+        build(baseline.threadId(), source, TurnStartReason.CONTINUATION, List.of(), null);
+    assertNull(continuation.preparationJson());
+
+    ThreadCommand notification =
+        command(
+            store,
+            baseline.threadId(),
+            seedCommand(
+                store,
+                baseline.threadId(),
+                new NotificationCommandPayload(
+                    TestIds.id(906),
+                    NotificationKind.JOB_RESULT,
+                    TestIds.id(907),
+                    userMessage("result"),
+                    new JobReceipt(
+                        "job",
+                        JobKind.SUBAGENT,
+                        JobStatus.COMPLETED,
+                        "agent",
+                        null,
+                        null,
+                        null,
+                        null))));
+    TurnPlan notificationInput =
+        build(baseline.threadId(), source, TurnStartReason.INPUT, List.of(notification), null);
+    assertNull(notificationInput.preparationJson());
+  }
+
+  @Test
   void harvestsConsecutiveInputsAndNotificationForTheSameExecution() {
     var store = new InMemoryHarnessStore();
     var baseline = seedBaseline(store);
     var source = path(store, baseline.threadId());
-    var settings = new BranchSettings("agent", new ExecutionSelection("fake", "{}"));
+    var settings =
+        new BranchSettings(
+            UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+            new ExecutionSelection("fake", "{}"));
     var identity =
         new TurnIdentity(
             TestIds.id(900),
             TestIds.id(901),
-            new TurnIdentity.AgentSnapshot(
-                TestIds.id(902), TestIds.id(901), "v1", "fake", settings, "{}"),
+            new TurnIdentity.AgentRef(settings.agentId(), TestIds.id(901), "fake"),
             null,
             "test",
             baseline.rootEntryId(),
@@ -196,24 +251,18 @@ class TurnPlanBuilderCompactionTest {
             1);
     var payloads =
         List.of(
-            new UserMessageCommandPayload(userMessage("start"), identity, null),
-            new UserMessageCommandPayload(userMessage("append"), identity, identity.turnId()),
+            new UserMessageCommandPayload(userMessage("start"), identity, null, null, null),
+            new UserMessageCommandPayload(
+                userMessage("append"), identity, identity.turnId(), null, null),
             new NotificationCommandPayload(
                 TestIds.id(904),
                 NotificationKind.JOB_RESULT,
                 TestIds.id(905),
                 userMessage("result"),
                 new JobReceipt(
-                    "job",
-                    JobKind.SUBAGENT,
-                    JobStatus.COMPLETED,
-                    "agent",
-                    null,
-                    null,
-                    null,
-                    null,
-                    null)),
-            new UserMessageCommandPayload(userMessage("another execution"), other, null));
+                    "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null)),
+            new UserMessageCommandPayload(
+                userMessage("another execution"), other, null, null, null));
     var commands =
         payloads.stream()
             .map(

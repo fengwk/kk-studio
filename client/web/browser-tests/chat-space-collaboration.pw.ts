@@ -189,10 +189,6 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
       await route.fulfill({ json: summaries })
       return
     }
-    if (path === '/api/platform/agent-summaries' && method === 'GET') {
-      await route.fulfill({ json: [] })
-      return
-    }
     if (method === 'GET' && ['/api/platform/models', '/api/platform/providers', '/api/platform/tools'].includes(path)) {
       await route.fulfill({ json: [] })
       return

@@ -22,7 +22,6 @@ import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
@@ -35,6 +34,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -50,7 +50,10 @@ class AgentTaskServiceTest {
   private static final Instant NOW = Instant.parse("2026-10-20T00:00:00Z");
   private static final String HASH = "a".repeat(64);
   private static final BranchSettings SETTINGS =
-      new BranchSettings("worker", BuiltinExecution.of(ModelSelection.model("model", "v1")));
+      new BranchSettings(
+          UUID.nameUUIDFromBytes("worker".getBytes(StandardCharsets.UTF_8)),
+          BuiltinExecution.of(
+              UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v1"));
 
   private HarnessRuntime runtime;
   private AgentTaskService service;
@@ -115,14 +118,7 @@ class AgentTaskServiceTest {
 
     ThreadJoinReceipt receipt =
         new ThreadJoinReceipt(
-            ticketId,
-            childId,
-            "worker",
-            ThreadJoinOutcome.COMPLETED,
-            "prompt",
-            "final",
-            null,
-            null);
+            ticketId, childId, ThreadJoinOutcome.COMPLETED, "prompt", "final", null, null);
     when(runtime.projectJoinReceipt(ticketId)).thenReturn(Optional.of(receipt));
 
     assertSame(receipt, service.result(ticketId).orElseThrow());

@@ -12,6 +12,8 @@ export interface EntryProjectionContext {
   stepContentIndex?: number
   stepStart?: Record<string, unknown>
   stepMetadata?: unknown
+  /** 回复 MESSAGE 顶层 modelName：undefined 表示没有模型元数据，null 表示模型已删除。 */
+  stepModelName?: string | null
   previousStepLabel?: string
   previousExecution?: string
 
@@ -19,4 +21,5 @@ export interface EntryProjectionContext {
   pendingTurnSummary: MetaDialogueMessage | null
   lastSettings: SettingsSnapshot | null
   pendingTurnUsage?: TurnUsage | null
+  contextWindow?: number | null
 }

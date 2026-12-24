@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { EntryType } from '@/shared/api/contracts/ai-runtime'
 import { createBuiltinExecution } from '@/shared/api/contracts/ai-runtime'
+
+const MODEL_ID = '11111111-1111-4111-8111-111111111111'
 import { setLocale } from '@/shared/i18n'
 import { buildThreadTimeline } from '@/features/thread/runtime/thread-timeline/thread-timeline-builder'
 import { parseApproval } from '@/features/thread/runtime/thread-timeline/approval-parsing'
@@ -979,8 +981,9 @@ describe('Turn usage after TURN_END', () => {
 
   function turnStart(id = 'turn-1', reason = 'USER_MESSAGE'): HarnessSessionEntryDTO {
     return entry(id, 'TURN_START', { reason, settings: {
+      agentId: 'agent-1',
       agentName: 'coding',
-      execution: createBuiltinExecution('m', 'default'),
+      execution: createBuiltinExecution(MODEL_ID, 'default', 'm'),
     } })
   }
 

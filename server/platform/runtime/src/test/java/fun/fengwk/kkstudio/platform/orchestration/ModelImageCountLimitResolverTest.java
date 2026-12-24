@@ -6,28 +6,32 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
-import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.harness.api.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
+import fun.fengwk.kkstudio.platform.catalog.model.Model;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 
+import java.util.List;
 import java.util.UUID;
 
 class ModelImageCountLimitResolverTest {
 
   private static final UUID OWNER = UUID.fromString("00000000-0000-0000-0000-000000000001");
   private static final UUID PROVIDER_ID = UUID.fromString("00000000-0000-0000-0000-000000000003");
+  private static final UUID AGENT_ID = UUID.fromString("00000000-0000-0000-0000-000000000020");
 
   private final ProviderRepository providers = mock(ProviderRepository.class);
+  private final AgentAccessQuery access = mock(AgentAccessQuery.class);
   private final ModelImageCountLimitResolver resolver =
-      new ModelImageCountLimitResolver(providers, JsonMapper.builder().build());
+      new ModelImageCountLimitResolver(providers, access);
 
   @Test
-  void resolvesLimitFromFrozenOwnerAndModelIdentity() {
+  void resolvesLimitFromCurrentOwnerAndModel() {
     when(providers.getById(OWNER, PROVIDER_ID))
         .thenReturn(
             Provider.builder()
@@ -37,12 +41,22 @@ class ModelImageCountLimitResolverTest {
                 .baseUrl("https://api.openai.com/v1")
                 .build());
 
-    assertEquals(1500, resolver.resolve(snapshot(modelJson(OWNER, PROVIDER_ID, "vision-model"))));
+    assertEquals(
+        1500,
+        resolver.resolve(
+            runtime(
+                Model.builder()
+                    .id(UUID.fromString("00000000-0000-0000-0000-000000000021"))
+                    .ownerUserId(OWNER)
+                    .name("vision-model")
+                    .kind(ModelKind.MODEL)
+                    .providerId(PROVIDER_ID)
+                    .build())));
     verify(providers).getById(OWNER, PROVIDER_ID);
   }
 
   @Test
-  void takesStrictestKnownLimitAcrossFrozenGroupMembers() {
+  void takesStrictestKnownLimitAcrossGroupMembers() {
     UUID groupId = UUID.fromString("00000000-0000-0000-0000-000000000010");
     UUID memberA = UUID.fromString("00000000-0000-0000-0000-000000000011");
     UUID memberB = UUID.fromString("00000000-0000-0000-0000-000000000012");
@@ -63,49 +77,37 @@ class ModelImageCountLimitResolverTest {
                 .providerType(ProviderType.ANTHROPIC)
                 .baseUrl("https://api.anthropic.com/v1")
                 .build());
+    when(access.groupMemberReferences(OWNER, groupId))
+        .thenReturn(
+            List.of(
+                new AgentAccessQuery.GroupMemberReference(
+                    memberA, "a", null, PROVIDER_ID, null, null, null),
+                new AgentAccessQuery.GroupMemberReference(
+                    memberB, "b", null, providerB, null, null, null)));
 
-    String groupJson =
-        "{\"model\":{"
-            + "\"id\":\""
-            + groupId
-            + "\",\"ownerId\":\""
-            + OWNER
-            + "\",\"name\":\"group\",\"kind\":\"GROUP\","
-            + "\"members\":["
-            + "{\"modelId\":\""
-            + memberA
-            + "\",\"ownerId\":\""
-            + OWNER
-            + "\",\"providerId\":\""
-            + PROVIDER_ID
-            + "\"},"
-            + "{\"modelId\":\""
-            + memberB
-            + "\",\"ownerId\":\""
-            + OWNER
-            + "\",\"providerId\":\""
-            + providerB
-            + "\"}]}}";
-    assertEquals(100, resolver.resolve(snapshot(groupJson)));
+    assertEquals(
+        100,
+        resolver.resolve(
+            runtime(
+                Model.builder()
+                    .id(groupId)
+                    .ownerUserId(OWNER)
+                    .name("group")
+                    .kind(ModelKind.GROUP)
+                    .groupMembers(List.of())
+                    .build())));
   }
 
-  private static TurnIdentity.AgentSnapshot snapshot(String parameters) {
-    return new TurnIdentity.AgentSnapshot(
-        UUID.fromString("00000000-0000-0000-0000-000000000020"),
-        OWNER,
-        "1",
-        "builtin",
-        new BranchSettings("assistant", new ExecutionSelection("builtin", "{}")),
-        parameters);
-  }
-
-  private static String modelJson(UUID owner, UUID providerId, String name) {
-    return "{\"model\":{\"ownerId\":\""
-        + owner
-        + "\",\"name\":\""
-        + name
-        + "\",\"kind\":\"MODEL\",\"providerId\":\""
-        + providerId
-        + "\"}}";
+  private static AgentRuntime runtime(Model model) {
+    Agent agent =
+        Agent.builder()
+            .id(AGENT_ID)
+            .ownerUserId(OWNER)
+            .name("fixture")
+            .driver("builtin")
+            .defaultModelId(model.id())
+            .version(1L)
+            .build();
+    return new AgentRuntime(agent, OWNER, 1L, model, null, List.of(), null);
   }
 }

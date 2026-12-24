@@ -8,7 +8,6 @@ import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -26,11 +25,11 @@ import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentConfig;
 import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentConfigProvider;
 import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentRunner;
 import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentTaskAcceptance;
-import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.platform.agenttask.AgentTaskRequest;
 import fun.fengwk.kkstudio.platform.agenttask.AgentTaskService;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -87,38 +86,25 @@ public class SubagentTaskRunner implements SubagentRunner {
     if (existingJob != null) {
       return existingJob;
     }
+    UUID resumeAgentId = null;
     if (request.resumeThreadId() != null) {
       var append = runtime.findSubagentTaskAppend(request);
       if (append.isPresent()) {
         return appended(append.get());
       }
-      ThreadJoin latest =
-          runtime
-              .findLatestChildJoin(childThreadId)
-              .filter(join -> requestParent(original, join))
-              .orElseThrow(() -> reject(INVALID_RESUME_THREAD_MESSAGE));
-      if (request.subagentType() != null && !request.subagentType().equals(latest.agent())) {
-        throw reject("cannot change the role of an existing subagent thread");
-      }
-      request =
-          new SubagentTaskRequest(
-              request.invocationId(),
-              request.parentThreadId(),
-              request.prompt(),
-              latest.agent(),
-              request.maxTurns(),
-              request.resumeThreadId(),
-              request.title(),
-              request.toolCallId());
+      runtime
+          .findLatestChildJoin(childThreadId)
+          .filter(join -> requestParent(original, join))
+          .orElseThrow(() -> reject(INVALID_RESUME_THREAD_MESSAGE));
+      resumeAgentId = resumeChildAgentId(runtime, request);
     }
-    ParentInvocation parent = parentInvocation(runtime, request);
+    ParentInvocation parent = parentInvocation(runtime, request, resumeAgentId);
     if (request.resumeThreadId() != null) {
-      requireResumeOwnership(runtime, request, parent.subagentAgentId());
       admission.validate(
           parent.rootThreadId(),
           parent.identity(),
           parent.subagentAgentId(),
-          request.subagentType(),
+          parent.subagentName(),
           new TurnPreparation.Target(
               visibleSessionId(runtime, parent.rootThreadId()), childThreadId));
       var append = runtime.appendSubagentTask(original);
@@ -131,7 +117,7 @@ public class SubagentTaskRunner implements SubagentRunner {
             parent.rootThreadId(),
             parent.identity(),
             parent.subagentAgentId(),
-            request.subagentType(),
+            parent.subagentName(),
             new TurnPreparation.Target(
                 visibleSessionId(runtime, parent.rootThreadId()), childThreadId));
     // 默认 maxTurns 是软预算默认值：一次接受内只物化一次，避免重试/回放改写既有 join 的预算。
@@ -156,13 +142,7 @@ public class SubagentTaskRunner implements SubagentRunner {
 
   private static SubagentTaskAcceptance appended(TaskAppendReceipt receipt) {
     return new SubagentTaskAcceptance(
-        receipt.sessionId(),
-        receipt.threadId(),
-        receipt.replayed(),
-        receipt.jobId(),
-        null,
-        null,
-        true);
+        receipt.sessionId(), receipt.threadId(), receipt.replayed(), receipt.jobId(), null, true);
   }
 
   /**
@@ -200,7 +180,7 @@ public class SubagentTaskRunner implements SubagentRunner {
                 parent.rootThreadId(),
                 parent.identity(),
                 prepared,
-                snapshot ->
+                (snapshot, preparation) ->
                     agentTasks
                         .submit(
                             task(
@@ -209,6 +189,7 @@ public class SubagentTaskRunner implements SubagentRunner {
                                 parent,
                                 prepared,
                                 snapshot,
+                                preparation,
                                 childThreadId,
                                 requestHash,
                                 maxTurns))
@@ -221,7 +202,6 @@ public class SubagentTaskRunner implements SubagentRunner {
             request.title() != null
                 ? request.title()
                 : runtime.findJoin(request.invocationId()).orElseThrow().title(),
-            request.subagentType(),
             false);
       } catch (RuntimeException failure) {
         if (failure instanceof DomainException domain) {
@@ -275,7 +255,6 @@ public class SubagentTaskRunner implements SubagentRunner {
         || existing.delivery() != expectedDelivery
         || !existing.childThreadId().equals(childThreadId)
         || !existing.requestHash().equals(requestHash)
-        || (request.subagentType() != null && !existing.agent().equals(request.subagentType()))
         || (request.title() != null && !existing.title().equals(request.title()))
         || !Objects.equals(existing.toolCallId(), request.toolCallId())
         || (request.maxTurns() != null && !request.maxTurns().equals(existing.maxTurns()))) {
@@ -287,27 +266,26 @@ public class SubagentTaskRunner implements SubagentRunner {
         true,
         existing.invocationId(),
         existing.title(),
-        existing.agent(),
         false);
   }
 
   /**
    * 把委派翻译成 Agent 任务：新建时一次性携带 root settings、父关系与源 prompt；续接既有子 Thread 时只校验永久父关系后追加命令，忙碌子线程照常入队。
    *
-   * <p>续接只追加 SET_EXECUTION + CUSTOM_MESSAGE；环境由执行根持有，新建与续接均不向子 Thread 写入环境。 SET_* 前缀按固定顺序发出，batch
-   * 形状只由本次请求的目标 settings 决定、与子线程当时的 head settings 或执行根环境无关；因此同一次调用在任何重试 / 并发顺序下都产生同一份命令指纹，Runtime
-   * 能精确识别为重放而不是「另一份委派」。
+   * <p>续接只追加一条 CUSTOM_MESSAGE；环境由执行根持有，新建与续接均不向子 Thread 写入环境。 batch 形状固定，同一次调用在任何重试 /
+   * 并发顺序下都产生同一份命令指纹，Runtime 能精确识别为重放而不是「另一份委派」。
    */
   private AgentTaskRequest task(
       ThreadSnapshot child,
       SubagentTaskRequest request,
       ParentInvocation parent,
       SubagentTurnAdmission.Prepared prepared,
-      TurnIdentity.AgentSnapshot snapshot,
+      AgentRuntime snapshot,
+      String preparationJson,
       UUID childThreadId,
       String requestHash,
       Integer maxTurns) {
-    BranchSettings settings = snapshot.settings();
+    BranchSettings settings = new BranchSettings(snapshot.agentId(), null);
     SubagentConfig config = parent.config();
     SpawnRequest.Budget budget =
         new SpawnRequest.Budget(
@@ -326,7 +304,13 @@ public class SubagentTaskRunner implements SubagentRunner {
                   request.invocationId(),
                   0,
                   new CustomMessageCommandPayload(AgentMessage.user(request.prompt())))),
-          freeze(request, parent, prepared, snapshot, () -> admission.newThreadHead(childThreadId)),
+          freeze(
+              request,
+              parent,
+              prepared,
+              snapshot,
+              preparationJson,
+              () -> admission.newThreadHead(childThreadId)),
           ThreadKind.SUBAGENT,
           parent.threadId(),
           parent.headEntryId(),
@@ -339,9 +323,7 @@ public class SubagentTaskRunner implements SubagentRunner {
     }
     Objects.requireNonNull(child, "continuation snapshot");
     List<ThreadCommandPayload> payloads =
-        List.of(
-            new SetExecutionCommandPayload(settings.execution()),
-            new CustomMessageCommandPayload(AgentMessage.user(request.prompt())));
+        List.of(new CustomMessageCommandPayload(AgentMessage.user(request.prompt())));
     List<NewThreadCommand> commands = new ArrayList<>(payloads.size());
     for (int i = 0; i < payloads.size(); i++) {
       commands.add(command(request.invocationId(), i, payloads.get(i)));
@@ -352,7 +334,7 @@ public class SubagentTaskRunner implements SubagentRunner {
         null,
         settings,
         List.copyOf(commands),
-        freeze(request, parent, prepared, snapshot, child.thread()::headEntryId),
+        freeze(request, parent, prepared, snapshot, preparationJson, child.thread()::headEntryId),
         ThreadKind.SUBAGENT,
         parent.threadId(),
         parent.headEntryId(),
@@ -369,14 +351,15 @@ public class SubagentTaskRunner implements SubagentRunner {
       SubagentTaskRequest request,
       ParentInvocation parent,
       SubagentTurnAdmission.Prepared prepared,
-      TurnIdentity.AgentSnapshot snapshot,
+      AgentRuntime snapshot,
+      String preparationJson,
       Supplier<UUID> acceptedHead) {
-    return (session, commands, entries, settings) -> {
+    return (session, commands, entries) -> {
       var identity =
           new TurnIdentity(
               derive(request.invocationId(), "kk-studio/harness/subagent/turn/"),
               parent.identity().actorId(),
-              snapshot,
+              snapshot.ref(),
               parent.identity().placement(),
               prepared.selection().authorizationSource(),
               acceptedHead.get(),
@@ -386,14 +369,18 @@ public class SubagentTaskRunner implements SubagentRunner {
       durable.set(
           durable.size() - 1,
           source.withPayload(
-              new UserMessageCommandPayload(AgentMessage.user(request.prompt()), identity, null)));
+              new UserMessageCommandPayload(
+                  AgentMessage.user(request.prompt()),
+                  identity,
+                  null,
+                  new BranchSettings(snapshot.agentId(), null),
+                  preparationJson)));
       return List.copyOf(durable);
     };
   }
 
-  /** 续接既有子 Thread 前做所属权前置校验：跨父续接直接拒绝，不进入重试且不触发任何持久写入。 */
-  private static void requireResumeOwnership(
-      HarnessRuntime runtime, SubagentTaskRequest request, UUID expectedAgentId) {
+  /** 续接既有子 Thread 前做所属权前置校验，并返回子 Thread 当前执行的 Agent ID。 */
+  private static UUID resumeChildAgentId(HarnessRuntime runtime, SubagentTaskRequest request) {
     ThreadSnapshot child;
     try {
       child = runtime.getThreadSnapshot(request.resumeThreadId());
@@ -426,9 +413,10 @@ public class SubagentTaskRunner implements SubagentRunner {
         }
       }
     }
-    if (!expectedAgentId.equals(actualAgentId)) {
-      throw reject("subagent thread agent does not match the requested subagent type");
+    if (actualAgentId == null) {
+      throw reject("subagent thread " + request.resumeThreadId() + " has no Agent identity");
     }
+    return actualAgentId;
   }
 
   private static ThreadSnapshot requireChild(
@@ -449,7 +437,8 @@ public class SubagentTaskRunner implements SubagentRunner {
   }
 
   /** 校验父调用仍是当前冻结的 tool invocation，并冻结其允许的 subagent 与 settings 事实。 */
-  private ParentInvocation parentInvocation(HarnessRuntime runtime, SubagentTaskRequest request) {
+  private ParentInvocation parentInvocation(
+      HarnessRuntime runtime, SubagentTaskRequest request, UUID resumeAgentId) {
     ThreadSnapshot parent;
     try {
       parent = runtime.getThreadSnapshot(request.parentThreadId());
@@ -475,48 +464,93 @@ public class SubagentTaskRunner implements SubagentRunner {
                   return start;
                 })
             .orElseThrow(() -> reject("parent turn has no open turn capability snapshot"));
-    if (turnStart.capabilities() == null) {
-      throw reject("parent turn has no frozen subagent capabilities");
-    }
-    List<SubagentBinding> allowed = turnStart.capabilities().subagentBindings();
     TurnIdentity identity = turnStart.identity();
     if (identity == null) {
-      throw reject("parent turn has no frozen execution identity");
+      throw reject("parent turn has no execution identity");
     }
-    if (allowed.stream().noneMatch(binding -> binding.name().equals(request.subagentType()))) {
-      boolean otherEnvironment =
-          HarnessJson.STRICT
-              .readTree(identity.agent().effectiveParameters())
-              .path("subagents")
-              .valueStream()
-              .anyMatch(
-                  node ->
-                      request.subagentType().equals(node.path("name").asText())
-                          && !node.path("environmentId").isNull()
-                          && !node.path("environmentId").isMissingNode()
-                          && (identity.placement() == null
-                              || !identity
-                                  .placement()
-                                  .environmentId()
-                                  .toString()
-                                  .equals(node.path("environmentId").asText())));
-      throw reject(
-          "subagent_type \""
-              + request.subagentType()
-              + "\" "
-              + (otherEnvironment
-                  ? "belongs to another environment and cannot run in this session"
-                  : "is not allowed")
-              + "; available: "
-              + availableNames(allowed));
+    AgentRuntime parentRuntime =
+        admission.currentAgent(identity.agent().agentId(), identity.agent().ownerId());
+    List<AgentRuntime.SubagentRuntime> allowed =
+        parentRuntime.subagents().stream()
+            .filter(
+                subagent ->
+                    subagent.environmentId() == null
+                        || (identity.placement() != null
+                            && subagent
+                                .environmentId()
+                                .equals(identity.placement().environmentId())))
+            .toList();
+    List<SubagentBinding> bindings =
+        allowed.stream()
+            .map(
+                subagent ->
+                    new SubagentBinding(
+                        subagent.name(),
+                        subagent.description() == null ? "" : subagent.description()))
+            .toList();
+    AgentRuntime.SubagentRuntime target;
+    if (resumeAgentId != null) {
+      target =
+          allowed.stream()
+              .filter(subagent -> subagent.id().equals(resumeAgentId))
+              .findFirst()
+              .orElseThrow(
+                  () ->
+                      reject(
+                          "subagent thread agent is not allowed; available: "
+                              + availableNames(bindings)));
+      if (request.subagentType() != null) {
+        var named =
+            allowed.stream()
+                .filter(subagent -> subagent.name().equals(request.subagentType()))
+                .findFirst()
+                .orElseThrow(
+                    () ->
+                        reject(
+                            "subagent_type \""
+                                + request.subagentType()
+                                + "\" is not allowed; available: "
+                                + availableNames(bindings)));
+        if (!named.id().equals(resumeAgentId)) {
+          throw reject("cannot change the role of an existing subagent thread");
+        }
+      }
+    } else {
+      if (bindings.stream().noneMatch(binding -> binding.name().equals(request.subagentType()))) {
+        boolean otherEnvironment =
+            parentRuntime.subagents().stream()
+                .anyMatch(
+                    subagent ->
+                        request.subagentType().equals(subagent.name())
+                            && subagent.environmentId() != null
+                            && (identity.placement() == null
+                                || !identity
+                                    .placement()
+                                    .environmentId()
+                                    .equals(subagent.environmentId())));
+        throw reject(
+            "subagent_type \""
+                + request.subagentType()
+                + "\" "
+                + (otherEnvironment
+                    ? "belongs to another environment and cannot run in this session"
+                    : "is not allowed")
+                + "; available: "
+                + availableNames(bindings));
+      }
+      target =
+          allowed.stream()
+              .filter(subagent -> subagent.name().equals(request.subagentType()))
+              .findFirst()
+              .orElseThrow(() -> reject("requested subagent is not present in the current Agent"));
     }
-    UUID targetAgentId = frozenSubagentId(identity.agent(), request.subagentType());
     return new ParentInvocation(
         request.parentThreadId(),
         parent.thread().headEntryId(),
         parent.thread().rootThreadId(),
         identity,
-        targetAgentId,
+        target.id(),
+        target.name(),
         configProvider.subagentConfig());
   }
 
@@ -568,29 +602,6 @@ public class SubagentTaskRunner implements SubagentRunner {
     return runtime;
   }
 
-  private static UUID frozenSubagentId(TurnIdentity.AgentSnapshot parentAgent, String name) {
-    try {
-      var root = HarnessJson.STRICT.readTree(parentAgent.effectiveParameters());
-      var subagents = root.get("subagents");
-      if (subagents == null || !subagents.isArray()) {
-        throw reject("parent turn has no frozen subagent identities");
-      }
-      for (var subagent : subagents) {
-        var nameNode = subagent.get("name");
-        if (nameNode != null && nameNode.isString() && name.equals(nameNode.stringValue())) {
-          var idNode = subagent.get("id");
-          if (idNode == null || !idNode.isString()) {
-            throw reject("parent turn has an invalid frozen subagent identity");
-          }
-          return UUID.fromString(idNode.stringValue());
-        }
-      }
-      throw reject("requested subagent is not present in the frozen Agent snapshot");
-    } catch (IllegalArgumentException failure) {
-      throw reject("parent turn has an invalid frozen subagent identity", failure);
-    }
-  }
-
   private static String availableNames(List<SubagentBinding> bindings) {
     return bindings.stream()
         .map(SubagentBinding::name)
@@ -623,5 +634,6 @@ public class SubagentTaskRunner implements SubagentRunner {
       UUID rootThreadId,
       TurnIdentity identity,
       UUID subagentAgentId,
+      String subagentName,
       SubagentConfig config) {}
 }

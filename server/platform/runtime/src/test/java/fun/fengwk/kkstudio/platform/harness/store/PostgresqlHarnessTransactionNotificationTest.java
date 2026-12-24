@@ -111,7 +111,7 @@ class PostgresqlHarnessTransactionNotificationTest {
     runtime =
         new HarnessRuntime(
             store,
-            builtinRegistry(store, (threadId, sessionId, path, preparation) -> null),
+            builtinRegistry(store, (threadId, sessionId, path, preparation, prep) -> null),
             () -> null);
   }
 
@@ -267,7 +267,6 @@ class PostgresqlHarnessTransactionNotificationTest {
                       parent.threadId(),
                       child.threadId(),
                       1L,
-                      "coder",
                       null,
                       0L,
                       null,
@@ -452,7 +451,6 @@ class PostgresqlHarnessTransactionNotificationTest {
             parent.threadId(),
             child.threadId(),
             1,
-            "child-agent",
             null,
             0,
             null,
@@ -590,7 +588,8 @@ class PostgresqlHarnessTransactionNotificationTest {
                     .delete(
                         List.of(childChain.threadId(), grandChildChain.threadId()),
                         builtinRegistry(
-                            store, (threadId, rootSessionId, path, preparation) -> null));
+                            store,
+                            (threadId, rootSessionId, path, preparation, preparationJson) -> null));
               });
       assertEquals(2, deletedChildren);
       listener.expectExactly(treeNotification(rootChain.threadId()));
@@ -605,7 +604,8 @@ class PostgresqlHarnessTransactionNotificationTest {
                     .delete(
                         List.of(rootChain.threadId()),
                         builtinRegistry(
-                            store, (threadId, rootSessionId, path, preparation) -> null));
+                            store,
+                            (threadId, rootSessionId, path, preparation, preparationJson) -> null));
               });
       assertEquals(1, deletedRoot);
       listener.expectExactly(treeNotification(rootChain.threadId()));

@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.web.controller;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -19,18 +18,23 @@ import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.ThreadTreeNode;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
+import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadHistory;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
+import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization.Grant;
 import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 /** Thread 只读查询端点：执行树与手动压缩 availability。 */
 class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTestSupport {
@@ -60,7 +64,9 @@ class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTes
             child.updatedAt());
     BranchSettings settings =
         new BranchSettings(
-            "demo-agent", BuiltinExecution.of(new ModelSelection("gpt-5", "default")));
+            id(2),
+            BuiltinExecution.of(
+                UUID.nameUUIDFromBytes("gpt-5".getBytes(StandardCharsets.UTF_8)), "default"));
     List<ThreadTreeNode> completeTree =
         List.of(
             treeNode(root),
@@ -81,7 +87,10 @@ class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTes
         .andExpect(jsonPath("$[0].outcome").hasJsonPath())
         .andExpect(jsonPath("$[0].outcome").value(nullValue()))
         .andExpect(jsonPath("$[0].execution.driver").value("builtin"))
-        .andExpect(jsonPath("$[0].execution.settings.modelName").value("gpt-5"))
+        .andExpect(
+            jsonPath("$[0].execution.settings.modelId")
+                .value(UUID.nameUUIDFromBytes("gpt-5".getBytes(StandardCharsets.UTF_8)).toString()))
+        .andExpect(jsonPath("$[0].execution.settings.variant").value("default"))
         .andExpect(jsonPath("$[0].turnCount").value(0))
         .andExpect(jsonPath("$[0].toolCallCount").value(0))
         .andExpect(jsonPath("$[0].entries").doesNotExist())
@@ -118,8 +127,7 @@ class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTes
   /** 意图：可见但未授权的 Actor 获得禁用 advisory；不可见资源仍为 404。 */
   @Test
   void compactionAvailabilityIsActorAware() throws Exception {
-    var agent = mock(TurnIdentity.AgentSnapshot.class);
-    when(agent.agentId()).thenReturn(id(2));
+    var agent = new TurnIdentity.AgentRef(id(2), id(3), "builtin");
     when(activeTurn.agent()).thenReturn(agent);
     when(activeTurn.actorId()).thenReturn(PRINCIPAL.userId());
     when(turnAuthorization.readStartGrant(PRINCIPAL.userId(), id(1), id(2)))
@@ -152,6 +160,45 @@ class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTes
   }
 
   @Test
+  void compactionAvailabilityUsesCurrentAgentWithoutResolvingUnavailableModel() throws Exception {
+    ThreadState thread = HarnessRuntimeTestFixtures.idleSnapshot(id(1)).thread();
+    when(runtime.findRootThreadId(id(1))).thenReturn(Optional.of(id(1)));
+    when(runtime.findActiveTurn(id(1))).thenReturn(Optional.empty());
+    when(runtime.getThreadHistory(id(1)))
+        .thenReturn(
+            new ThreadHistory(
+                thread, new EntryPath(List.of(HarnessRuntimeTestFixtures.rootEntry()))));
+    when(runtime.getManualCompactionAgentId(id(1))).thenReturn(Optional.of(id(2)));
+    when(turnAuthorization.readStartGrant(PRINCIPAL.userId(), id(1), id(2)))
+        .thenReturn(Optional.of(new Grant(id(3), null, "source")));
+    Agent agent =
+        Agent.builder()
+            .id(id(2))
+            .ownerUserId(id(3))
+            .name("deleted-model-agent")
+            .driver("builtin")
+            .version(1L)
+            .build();
+    when(catalogAgents.readCurrentAgent(id(2), id(3)))
+        .thenReturn(new AgentRuntime(agent, id(3), 1L, null, null, List.of(), null));
+    when(catalogAgents.readCurrent(id(2), id(3), null))
+        .thenThrow(DomainException.conflict("AGENT_REFERENCE_UNAVAILABLE", "model unavailable"));
+    when(runtime.manualCompactionAvailability(any(CompactThreadCommand.class)))
+        .thenReturn(
+            ManualCompactionAvailability.disabled(
+                ManualCompactionAvailability.DisabledReason.NO_RESOLVED_CONTEXT));
+
+    mockMvc
+        .perform(get("/api/harness/threads/" + idText(1) + "/compaction-availability"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.available").value(false))
+        .andExpect(jsonPath("$.disabledReason").value("NO_RESOLVED_CONTEXT"));
+
+    verify(catalogAgents).readCurrentAgent(id(2), id(3));
+    verify(catalogAgents, never()).readCurrent(any(), any(), any());
+  }
+
+  @Test
   void compactionAvailabilityDisablesNonActorWithoutCallingRuntimePlan() throws Exception {
     when(activeTurn.actorId()).thenReturn(id(2));
 
@@ -169,7 +216,9 @@ class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTes
     return new ThreadTreeNode(
         thread,
         new BranchSettings(
-            "demo-agent", BuiltinExecution.of(new ModelSelection("gpt-5", "default"))),
+            id(2),
+            BuiltinExecution.of(
+                UUID.nameUUIDFromBytes("gpt-5".getBytes(StandardCharsets.UTF_8)), "default")),
         ThreadRuntimeStatus.IDLE,
         null,
         new EntryPathMetrics(0, 0));

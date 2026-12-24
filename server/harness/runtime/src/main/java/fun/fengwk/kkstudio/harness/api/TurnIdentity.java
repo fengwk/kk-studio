@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.api;
 
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-
 import java.util.Objects;
 import java.util.UUID;
 
@@ -14,7 +12,7 @@ import java.util.UUID;
 public record TurnIdentity(
     UUID turnId,
     UUID actorId,
-    AgentSnapshot agent,
+    AgentRef agent,
     Placement placement,
     String authorizationSource,
     UUID acceptedHeadEntryId,
@@ -28,22 +26,15 @@ public record TurnIdentity(
     Objects.requireNonNull(acceptedHeadEntryId, "acceptedHeadEntryId");
   }
 
-  /** Parameters are an opaque, immutable serialization and must not contain credentials. */
-  public record AgentSnapshot(
-      UUID agentId,
-      UUID ownerId,
-      String version,
-      String driverId,
-      BranchSettings settings,
-      String effectiveParameters) {
+  /**
+   * Stable identity references of the Agent executing a turn; configuration is read when needed.
+   */
+  public record AgentRef(UUID agentId, UUID ownerId, String driverId) {
 
-    public AgentSnapshot {
+    public AgentRef {
       Objects.requireNonNull(agentId, "agentId");
       Objects.requireNonNull(ownerId, "ownerId");
-      Objects.requireNonNull(version, "version");
       Objects.requireNonNull(driverId, "driverId");
-      Objects.requireNonNull(settings, "settings");
-      Objects.requireNonNull(effectiveParameters, "effectiveParameters");
     }
   }
 

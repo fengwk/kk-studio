@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
@@ -69,6 +68,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -1172,7 +1172,10 @@ class ThreadContextClassifierTest {
   }
 
   private static BranchSettings branchSettings() {
-    return new BranchSettings("agent", BuiltinExecution.of(ModelSelection.model("model", "v1")));
+    return new BranchSettings(
+        UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+        BuiltinExecution.of(
+            UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v1"));
   }
 
   private static List<String> callIds(List<ToolCallMessageContent> calls) {

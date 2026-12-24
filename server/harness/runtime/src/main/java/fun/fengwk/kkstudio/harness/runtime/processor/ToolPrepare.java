@@ -1,18 +1,26 @@
 package fun.fengwk.kkstudio.harness.runtime.processor;
 
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApproval;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverCommits;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.input.HumanInputJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.input.HumanInputTool;
+import fun.fengwk.kkstudio.harness.spi.ToolExecutionAuthorization;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway.ExecutionScope;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
+import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
+import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
 import fun.fengwk.kkstudio.harness.spi.store.ClaimedExecutionSupport;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimLostSignal;
@@ -45,10 +53,18 @@ final class ToolPrepare {
 
   private final HarnessStore store;
   private final ClaimedExecutionSupport<ToolExecution> executions;
+  private final DriverRegistry driverRegistry;
+  private final ToolExecutionAuthorization authorization;
 
-  ToolPrepare(HarnessStore store, ClaimedExecutionSupport<ToolExecution> executions) {
+  ToolPrepare(
+      HarnessStore store,
+      ClaimedExecutionSupport<ToolExecution> executions,
+      DriverRegistry driverRegistry,
+      ToolExecutionAuthorization authorization) {
     this.store = Objects.requireNonNull(store, "store");
     this.executions = Objects.requireNonNull(executions, "executions");
+    this.driverRegistry = Objects.requireNonNull(driverRegistry, "driverRegistry");
+    this.authorization = Objects.requireNonNull(authorization, "authorization");
   }
 
   /** 按锁序 Thread -&gt; Tool -&gt; Work 读取并分支当前 durable 状态；不重放、不重复 bump version。 */
@@ -70,7 +86,7 @@ final class ToolPrepare {
     if (tool == null) {
       return new Step.Lost();
     }
-    // 公共工具归属与能力已冻结在 TurnStart；执行路径不读取/锁定 Driver 私有行。
+    // 公共工具归属与能力来自发起调用的 Turn 身份与当前模型请求状态；执行路径不锁定 Driver 私有行。
     if (!tool.threadId().equals(thread.id())) {
       throw new IllegalStateException(
           "tool invocation " + tool.id() + " changed its thread during preparation");
@@ -101,15 +117,30 @@ final class ToolPrepare {
     if (claimed.isEmpty()) {
       return new Step.Lost();
     }
+    // READY 边界临时构造 transient executable request（不持久化）。
+    ToolInvocationRequest request = new ToolInvocationRequest(tool.call(), tool.binding());
+    TurnStartPayload start = turnStart(tx, thread, tool);
+    TurnIdentity identity = start.identity();
+    if (identity == null) {
+      throw new IllegalStateException(
+          "tool invocation " + tool.id() + " has no execution identity for this thread");
+    }
+    Optional<ToolInvocationError> denied;
+    try {
+      denied = authorization.check(identity, request);
+    } catch (RuntimeException failure) {
+      throw new ExecutionScopeReadFailure(thread.id(), tool.attempt(), failure);
+    }
+    if (denied.isPresent()) {
+      return new Step.Denied(thread.id(), tool.attempt(), denied.get());
+    }
     if (HumanInputTool.isHumanInputTool(tool.binding())) {
       return new Step.Input(thread.id());
     }
     // admission 前确保 lease 有完整 margin：剩余不足以撑到首次 heartbeat 时立即 renew。
     executions.ensureLeaseMargin(tx, claim, leaseConfig);
-    // READY 边界临时构造 transient executable request（不持久化）。
-    ToolInvocationRequest request = new ToolInvocationRequest(tool.call(), tool.binding());
     // 执行上下文事实只在锁内读取一次：Thread/会话/执行根取自已锁定行，assistant 分支与媒体能力取该调用的冻结依据。
-    ExecutionScope scope = executionScope(tx, thread, tool);
+    ExecutionScope scope = executionScope(tx, thread, tool, identity);
     if (tool.approval() == null) {
       if (effectiveYoloEnabled(tx, thread)) {
         // YOLO=true：锁内快照直接 Allow，绝不调用 permission evaluator / ToolGateway.preflight。
@@ -121,7 +152,7 @@ final class ToolPrepare {
   }
 
   /**
-   * 冻结本次执行的上下文事实：Thread 自身会话、不可变执行根与其会话、该调用的 assistant 分支入口，以及该调用 TURN_START 已冻结的 消费者媒体能力。
+   * 冻结本次执行的上下文事实：Thread 自身会话、不可变执行根与其会话、该调用的 assistant 分支入口，以及发起该调用的模型请求的消费者媒体能力。
    *
    * <p>事实全部来自当前已锁定 Thread 与该调用 assistant path 的同一事务读取，因此 admission 与工具执行无需查询 Harness 存储。执行根会话
    * 从真实执行根 Thread 行读取，缺失时显式失败，绝不按当前 Thread 合成。
@@ -129,18 +160,18 @@ final class ToolPrepare {
    * <p>任一读取抛出 {@link RuntimeException} 时包装为 {@link ExecutionScopeReadFailure} 重抛，使 prepare
    * 事务完整回滚，再由 {@link ToolProcessor} 按 admission 失败路径有界重排；事实本身绝不回落默认值。
    */
-  private static ExecutionScope executionScope(
-      HarnessStore.Transaction tx, ThreadState thread, ToolInvocation tool) {
+  private ExecutionScope executionScope(
+      HarnessStore.Transaction tx, ThreadState thread, ToolInvocation tool, TurnIdentity identity) {
     try {
-      return readExecutionScope(tx, thread, tool);
+      return readExecutionScope(tx, thread, tool, identity);
     } catch (RuntimeException failure) {
       throw new ExecutionScopeReadFailure(thread.id(), tool.attempt(), failure);
     }
   }
 
   /** 上下文事实的实际读取；读取失败由 {@link #executionScope} 统一包装为回滚信号。 */
-  private static ExecutionScope readExecutionScope(
-      HarnessStore.Transaction tx, ThreadState thread, ToolInvocation tool) {
+  private ExecutionScope readExecutionScope(
+      HarnessStore.Transaction tx, ThreadState thread, ToolInvocation tool, TurnIdentity identity) {
     UUID rootThreadId = thread.rootThreadId();
     UUID rootSessionId =
         rootThreadId.equals(thread.id())
@@ -152,21 +183,25 @@ final class ToolPrepare {
                         new IllegalStateException(
                             "thread " + thread.id() + " lost its execution root " + rootThreadId))
                 .sessionId();
-    TurnStartPayload start = frozenTurnStart(tx, thread, tool);
+    EntryCurrentState current = tx.entries().loadCurrent(thread.headEntryId());
+    AgentDriver driver = driverRegistry.of(identity);
+    LockedDriverState driverState =
+        driver.readState(DriverCommits.storageOf(tx, driver.id()), thread, current);
+    ImageInputTier imageInputTier =
+        driverState.requireImageInputTier("tool invocation " + tool.id());
     return new ExecutionScope(
         thread.id(),
         thread.sessionId(),
         rootThreadId,
         rootSessionId,
         tool.assistantEntryId(),
-        start.capabilities().mediaCapabilities(),
-        start.identity() == null ? null : start.identity().turnId(),
+        driverState.mediaCapabilities(),
+        identity.turnId(),
         tool.turnStartEntryId(),
-        start.capabilities().imageInputTier());
+        imageInputTier);
   }
 
-  /** 消费者媒体能力的唯一来源是该调用 TURN_START 冻结的能力快照；绝不读取 live 模型或 Driver 私有状态。 */
-  private static TurnStartPayload frozenTurnStart(
+  private static TurnStartPayload turnStart(
       HarnessStore.Transaction tx, ThreadState thread, ToolInvocation tool) {
     Entry turnStart =
         tx.entries()
@@ -179,10 +214,9 @@ final class ToolPrepare {
                             + " lost its turn start entry "
                             + tool.turnStartEntryId()));
     if (!(turnStart.payload() instanceof TurnStartPayload start)
-        || !start.ownerThreadId().equals(thread.id())
-        || start.capabilities() == null) {
+        || !start.ownerThreadId().equals(thread.id())) {
       throw new IllegalStateException(
-          "tool invocation " + tool.id() + " has no frozen turn capabilities for this thread");
+          "tool invocation " + tool.id() + " has no matching turn start for this thread");
     }
     return start;
   }
@@ -362,6 +396,7 @@ final class ToolPrepare {
   sealed interface Step
       permits Step.Lost,
           Step.Input,
+          Step.Denied,
           Step.Preflight,
           Step.Allowed,
           Step.Dispatched,
@@ -372,6 +407,9 @@ final class ToolPrepare {
 
     /** 内部人工输入工具：READY 边界已冻结为 WAITING_INPUT，不进入 preflight / gateway。 */
     record Input(UUID threadId) implements Step {}
+
+    /** 当前 Agent 不再允许该工具：READY 边界确定性失败，不进入 preflight / gateway。 */
+    record Denied(UUID threadId, int attempt, ToolInvocationError error) implements Step {}
 
     /** 普通 gateway preflight（锁内 YOLO 快照为 false）。 */
     record Preflight(ExecutionScope scope, int attempt, ToolInvocationRequest request)

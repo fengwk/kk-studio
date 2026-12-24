@@ -41,6 +41,7 @@ import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -216,8 +217,6 @@ class EntryCurrentStateTest {
             TurnStartReason.COMPACTION,
             settings,
             OWNER,
-            null,
-            null,
             CompactionStart.pending(CompactionTrigger.THRESHOLD, id(1L)),
             null),
         BASE.plusSeconds(entryId.getLeastSignificantBits()));
@@ -273,15 +272,7 @@ class EntryCurrentStateTest {
             OWNER,
             new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("notice"))),
             new JobReceipt(
-                "job",
-                JobKind.SUBAGENT,
-                JobStatus.COMPLETED,
-                "agent",
-                null,
-                null,
-                null,
-                null,
-                null)),
+                "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null)),
         BASE.plusSeconds(entryId.getLeastSignificantBits()));
   }
 
@@ -299,6 +290,8 @@ class EntryCurrentStateTest {
   }
 
   private static BranchSettings settings(String agent) {
-    return new BranchSettings(agent, new ExecutionSelection("fake", "{}"));
+    return new BranchSettings(
+        UUID.nameUUIDFromBytes(agent.getBytes(StandardCharsets.UTF_8)),
+        new ExecutionSelection("fake", "{}"));
   }
 }

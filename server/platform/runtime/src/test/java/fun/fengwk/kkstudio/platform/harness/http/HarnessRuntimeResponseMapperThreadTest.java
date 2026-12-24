@@ -14,7 +14,6 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.ThreadTreeNode;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.UnconfirmedExecution;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
@@ -29,18 +28,32 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadTreeNodeDTO;
 import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 class HarnessRuntimeResponseMapperThreadTest {
+  private static final UUID AGENT_ID = new UUID(0L, 4242L);
 
   @Test
   void projectsThreadIdentityAndSettings() {
     // Thread cursor、version、时间与 branch settings 必须来自同一 snapshot。
+    ThreadSnapshot snapshot = HarnessRuntimeTestFixtures.idleSnapshot();
+    BranchSettings settings = snapshot.entryState().baseSettings();
     HarnessThreadDTO dto =
-        HarnessRuntimeResponseMapper.toThreadDto(HarnessRuntimeTestFixtures.idleSnapshot());
+        HarnessRuntimeResponseMapper.toThreadDto(
+            snapshot,
+            new HarnessResponseCatalog.Lookup(
+                Map.of(HarnessRuntimeTestFixtures.DEFAULT_AGENT_ID, "default-assistant"),
+                Map.of(),
+                Map.of(),
+                Map.of(
+                    settings,
+                    new HarnessResponseCatalog.BranchView(
+                        "builtin", "gpt-5", "default", "gpt-5", 128000))));
 
     assertEquals(idText(1), dto.getThreadId());
     assertEquals("thread", dto.getName());
@@ -54,10 +67,14 @@ class HarnessRuntimeResponseMapperThreadTest {
     assertEquals(dto.getThreadId(), dto.getRootThreadId());
     assertTrue(dto.isYoloEnabled());
     assertEquals("default-assistant", dto.getBranchSettings().getAgentName());
+    assertEquals("gpt-5", dto.getBranchSettings().getModelName());
+    assertEquals("default", dto.getBranchSettings().getVariant());
+    assertEquals("gpt-5", dto.getBranchSettings().getExecution().getModelName());
+    assertEquals(128000, dto.getContextWindow());
     assertEquals("builtin", dto.getBranchSettings().getExecution().getDriver());
     assertEquals(
-        "gpt-5",
-        dto.getBranchSettings().getExecution().getSettings().get("modelName").stringValue());
+        UUID.nameUUIDFromBytes("gpt-5".getBytes(StandardCharsets.UTF_8)).toString(),
+        dto.getBranchSettings().getExecution().getSettings().get("modelId").stringValue());
     assertEquals(
         "default",
         dto.getBranchSettings().getExecution().getSettings().get("variant").stringValue());
@@ -106,13 +123,16 @@ class HarnessRuntimeResponseMapperThreadTest {
     assertEquals(Set.of(ThreadRuntimeStatus.values()), cases.keySet());
 
     for (Map.Entry<ThreadRuntimeStatus, ThreadSnapshot> entry : cases.entrySet()) {
-      HarnessThreadDTO dto = HarnessRuntimeResponseMapper.toThreadDto(entry.getValue());
+      HarnessThreadDTO dto =
+          HarnessRuntimeResponseMapper.toThreadDto(
+              entry.getValue(), HarnessResponseCatalog.Lookup.empty());
       assertEquals(entry.getKey(), dto.getStatus());
       assertEquals(ThreadExecutionControl.RUNNABLE, dto.getExecutionControl());
     }
 
     HarnessThreadDTO terminalTool =
-        HarnessRuntimeResponseMapper.toThreadDto(toolSnapshot(ToolInvocationStatus.FAILED));
+        HarnessRuntimeResponseMapper.toThreadDto(
+            toolSnapshot(ToolInvocationStatus.FAILED), HarnessResponseCatalog.Lookup.empty());
     assertEquals(ThreadRuntimeStatus.RUNNING, terminalTool.getStatus());
     assertEquals(ThreadExecutionControl.RUNNABLE, terminalTool.getExecutionControl());
   }
@@ -121,7 +141,8 @@ class HarnessRuntimeResponseMapperThreadTest {
   void projectsIdleParentAndQueuedThreadStatusFromSnapshot() {
     // 无本地工作和未完成直接委派时为 IDLE；执行父关系本身不代表仍有任务。
     ThreadSnapshot parent = HarnessRuntimeTestFixtures.idleParentSnapshot(id(2));
-    HarnessThreadDTO parentDto = HarnessRuntimeResponseMapper.toThreadDto(parent);
+    HarnessThreadDTO parentDto =
+        HarnessRuntimeResponseMapper.toThreadDto(parent, HarnessResponseCatalog.Lookup.empty());
     assertEquals(ThreadRuntimeStatus.IDLE, parentDto.getStatus());
     assertEquals(ThreadExecutionControl.RUNNABLE, parentDto.getExecutionControl());
     // 同一快照必须同时暴露不可变执行父关系，供前端展示执行树而不混入 Session 对话历史。
@@ -129,7 +150,8 @@ class HarnessRuntimeResponseMapperThreadTest {
 
     // 已有接受但尚未被消费的命令同样是"工作尚未结束"：待启动 RUNNING，且不是 IDLE。
     ThreadSnapshot queued = HarnessRuntimeTestFixtures.queuedSnapshot();
-    HarnessThreadDTO queuedDto = HarnessRuntimeResponseMapper.toThreadDto(queued);
+    HarnessThreadDTO queuedDto =
+        HarnessRuntimeResponseMapper.toThreadDto(queued, HarnessResponseCatalog.Lookup.empty());
     assertEquals(ThreadRuntimeStatus.RUNNING, queuedDto.getStatus());
     assertEquals(ThreadExecutionControl.RUNNABLE, queuedDto.getExecutionControl());
     // 根 Thread 的父关系必须显式 null（不是空串），前端据此判断执行树根。
@@ -143,7 +165,9 @@ class HarnessRuntimeResponseMapperThreadTest {
         new ThreadTreeNode(
             HarnessRuntimeTestFixtures.idleParentSnapshot(id(2)).thread(),
             new BranchSettings(
-                "demo-agent", BuiltinExecution.of(new ModelSelection("gpt-5", "default"))),
+                AGENT_ID,
+                BuiltinExecution.of(
+                    UUID.nameUUIDFromBytes("gpt-5".getBytes(StandardCharsets.UTF_8)), "default")),
             ThreadRuntimeStatus.IDLE,
             null,
             new EntryPathMetrics(0, 0));
@@ -151,13 +175,24 @@ class HarnessRuntimeResponseMapperThreadTest {
         new ThreadTreeNode(
             HarnessRuntimeTestFixtures.continuationPendingSnapshot(id(3)).thread(),
             new BranchSettings(
-                "demo-agent", BuiltinExecution.of(new ModelSelection("gpt-5", "default"))),
+                AGENT_ID,
+                BuiltinExecution.of(
+                    UUID.nameUUIDFromBytes("gpt-5".getBytes(StandardCharsets.UTF_8)), "default")),
             ThreadRuntimeStatus.RUNNING,
             null,
             new EntryPathMetrics(1, 0));
     List<HarnessThreadTreeNodeDTO> nodes =
         HarnessRuntimeResponseMapper.toThreadTreeDtos(
-            List.of(parent, continuing), Map.of(parent.thread().id(), id(99)));
+            List.of(parent, continuing),
+            Map.of(parent.thread().id(), id(99)),
+            new HarnessResponseCatalog.Lookup(
+                Map.of(AGENT_ID, "demo-agent"),
+                Map.of(),
+                Map.of(),
+                Map.of(
+                    parent.branchSettings(),
+                    new HarnessResponseCatalog.BranchView(
+                        "builtin", "gpt-5", "default", "gpt-5", 128000))));
 
     assertEquals(2, nodes.size());
     HarnessThreadTreeNodeDTO node = nodes.get(0);
@@ -167,9 +202,14 @@ class HarnessRuntimeResponseMapperThreadTest {
     assertEquals(parent.thread().version(), node.getVersion());
     assertEquals(idText(99), node.getCurrentActorId());
     assertEquals(parent.thread().name(), node.getName());
-    assertEquals(parent.branchSettings().agentName(), node.getAgentName());
+    assertEquals("demo-agent", node.getAgentName());
+    assertEquals("gpt-5", node.getModelName());
+    assertEquals("default", node.getVariant());
+    assertEquals("gpt-5", node.getExecution().getModelName());
     assertEquals("builtin", node.getExecution().getDriver());
-    assertEquals("gpt-5", node.getExecution().getSettings().get("modelName").stringValue());
+    assertEquals(
+        UUID.nameUUIDFromBytes("gpt-5".getBytes(StandardCharsets.UTF_8)).toString(),
+        node.getExecution().getSettings().get("modelId").stringValue());
     assertEquals("default", node.getExecution().getSettings().get("variant").stringValue());
     assertEquals(ThreadRuntimeStatus.IDLE, node.getStatus());
     assertEquals(ThreadExecutionControl.RUNNABLE, node.getExecutionControl());
@@ -194,12 +234,16 @@ class HarnessRuntimeResponseMapperThreadTest {
         new ThreadTreeNode(
             HarnessRuntimeTestFixtures.completedTurnSnapshot(id(3)).thread(),
             new BranchSettings(
-                "demo-agent", BuiltinExecution.of(new ModelSelection("gpt-5", "default"))),
+                AGENT_ID,
+                BuiltinExecution.of(
+                    UUID.nameUUIDFromBytes("gpt-5".getBytes(StandardCharsets.UTF_8)), "default")),
             ThreadRuntimeStatus.EXIT_PENDING,
             null,
             new EntryPathMetrics(1, 0));
     HarnessThreadTreeNodeDTO node =
-        HarnessRuntimeResponseMapper.toThreadTreeDtos(List.of(exitPending), Map.of()).getFirst();
+        HarnessRuntimeResponseMapper.toThreadTreeDtos(
+                List.of(exitPending), Map.of(), HarnessResponseCatalog.Lookup.empty())
+            .getFirst();
     assertEquals(ThreadRuntimeStatus.EXIT_PENDING, node.getStatus());
     assertNull(node.getOutcome());
   }
@@ -211,12 +255,15 @@ class HarnessRuntimeResponseMapperThreadTest {
         new ThreadTreeNode(
             HarnessRuntimeTestFixtures.completedTurnSnapshot(id(3)).thread(),
             new BranchSettings(
-                "demo-agent", BuiltinExecution.of(new ModelSelection("gpt-5", "default"))),
+                AGENT_ID,
+                BuiltinExecution.of(
+                    UUID.nameUUIDFromBytes("gpt-5".getBytes(StandardCharsets.UTF_8)), "default")),
             ThreadRuntimeStatus.WAITING,
             null,
             new EntryPathMetrics(1, 0));
     List<HarnessThreadTreeNodeDTO> nodes =
-        HarnessRuntimeResponseMapper.toThreadTreeDtos(List.of(waitingWithTurnEnd), Map.of());
+        HarnessRuntimeResponseMapper.toThreadTreeDtos(
+            List.of(waitingWithTurnEnd), Map.of(), HarnessResponseCatalog.Lookup.empty());
     assertEquals(ThreadRuntimeStatus.WAITING, nodes.getFirst().getStatus());
     assertNull(nodes.getFirst().getOutcome());
   }

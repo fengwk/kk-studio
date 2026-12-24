@@ -242,7 +242,7 @@ class HarnessRuntimeAcceptThreadTest {
                         ResourceMessageContent.media(TestIds.id(88), "photo.png"),
                         new TextMessageContent("please summarize")))));
     AcceptancePreflight materialize =
-        (session, commands, copiedEntries, branchSettings) -> {
+        (session, commands, copiedEntries) -> {
           assertTrue(copiedEntries.isEmpty());
           return List.of(durable);
         };
@@ -275,9 +275,7 @@ class HarnessRuntimeAcceptThreadTest {
     IllegalStateException error =
         assertThrows(
             IllegalStateException.class,
-            () ->
-                runtime.acceptCommands(
-                    request, (session, commands, copied, settings) -> List.of()));
+            () -> runtime.acceptCommands(request, (session, commands, copied) -> List.of()));
 
     assertEquals("command preflight must return exactly 1 commands, got 0", error.getMessage());
     ThreadState thread =
@@ -297,8 +295,7 @@ class HarnessRuntimeAcceptThreadTest {
         assertThrows(
             IllegalStateException.class,
             () ->
-                runtime.acceptCommands(
-                    request, (session, commands, copied, settings) -> List.of(rehashed)));
+                runtime.acceptCommands(request, (session, commands, copied) -> List.of(rehashed)));
 
     assertEquals(
         "command preflight must preserve idempotencyKey and requestHash at index 0",

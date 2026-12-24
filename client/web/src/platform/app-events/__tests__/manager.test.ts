@@ -36,8 +36,14 @@ function threadSnapshot(threadId: string, version = '1'): HarnessThreadSnapshotD
       parentThreadId: null, headEntryId: SNAPSHOT_HEAD, version, yoloEnabled: false,
       nextCommandSequence: '1', status: 'IDLE', executionControl: 'RUNNABLE',
       branchSettings: {
-        agentName: 'agent', execution: { driver: 'builtin', settings: {} },
+        agentId: '11111111-0000-4000-8000-000000000001',
+        agentName: 'agent',
+        driver: 'builtin',
+        execution: null,
+        modelName: null,
+        variant: null,
       },
+      contextWindow: null,
       createdAt: 0, updatedAt: 0,
     },
     baseEntryId: null,
@@ -293,8 +299,10 @@ describe('ApplicationEventManager', () => {
     const next = 'b'.repeat(64)
     const node = {
       threadId: TREE_A.id, headEntryId: TREE_A.id, version: '1', currentActorId: null,
-      kind: 'USER', parentThreadId: null, name: 'Main', agentName: 'Agent',
-      execution: { driver: 'builtin', settings: {} }, status: 'IDLE', executionControl: 'RUNNABLE',
+      kind: 'USER', parentThreadId: null, name: 'Main',
+      agentId: '11111111-0000-4000-8000-000000000001', agentName: 'Agent', driver: 'builtin',
+      execution: null, modelName: 'model', variant: null,
+      status: 'IDLE', executionControl: 'RUNNABLE',
       turnCount: 1, toolCallCount: 0, outcome: null, updatedAt: 1,
     } as const
     manager.subscribe(TREE_A, listener)

@@ -188,11 +188,7 @@ class HarnessRuntimeStopContinuationTest {
                               TurnStartReason.COMPACTION,
                               settings(),
                               threadId,
-                              100_000,
-                              16_384,
                               compaction,
-                              null,
-                              null,
                               TurnControlCommands.identity(
                                   inputStartId, threadId, rootId, settings())),
                           T5));

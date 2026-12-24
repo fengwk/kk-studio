@@ -197,7 +197,8 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
               new DriverRegistry(
                   List.of(
                       HarnessRuntimeTestSupport.driver(
-                          fixture.store, (threadId, rootSessionId, path, preparation) -> null))),
+                          fixture.store,
+                          (threadId, rootSessionId, path, preparation, preparationJson) -> null))),
               new ThreadProcessorConfig(
                   () -> Duration.ofSeconds(1), () -> new CompactionConfig(20_000)));
       assertEquals(
@@ -306,7 +307,8 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
                 List.of(
                     HarnessRuntimeTestSupport.driver(
                         fixture.store,
-                        (threadId, rootSessionId, candidatePath, preparation) -> null))),
+                        (threadId, rootSessionId, candidatePath, preparation, preparationJson) ->
+                            null))),
             () -> new CompactionConfig(20_000),
             processor::cancel,
             mock(ToolProcessor.class)::cancel,
@@ -479,7 +481,6 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
                       parentId,
                       child.id(),
                       1L,
-                      "agent",
                       10,
                       0L,
                       null,

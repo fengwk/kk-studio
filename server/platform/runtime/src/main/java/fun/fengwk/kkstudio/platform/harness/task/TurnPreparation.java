@@ -3,17 +3,16 @@ package fun.fengwk.kkstudio.platform.harness.task;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.TurnIdentity.AgentSnapshot;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity.Placement;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.LocalRuntimeIds;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
@@ -41,10 +40,7 @@ import java.util.UUID;
 /** Two short product transactions surround all host I/O. Only the caller admits the turn. */
 @Component
 public class TurnPreparation {
-  private static final String BUILTIN_HOST = "builtinPromptHost";
-  private static final String LOCAL_SKILLS_PROMPT = "localSkillsPrompt";
   private static final String REMINDER = "fun/fengwk/kkstudio/harness/prompts/local/platform.md";
-
   private static final String LOCAL_DRIVER = "local";
 
   private final SpaceRelations spaces;
@@ -95,7 +91,7 @@ public class TurnPreparation {
       Target target,
       String authorizationSource,
       @Nullable Placement placement,
-      AgentSnapshot agent,
+      AgentRuntime agent,
       @Nullable UUID spaceId,
       @Nullable String spaceTitle,
       @Nullable EnvironmentFacts environment) {}
@@ -115,8 +111,6 @@ public class TurnPreparation {
       List<String> builtinAgentsMdPaths,
       List<String> mcpServers) {}
 
-  public record FrozenBuiltin(CollaborationContext collaboration, HostAgentContext hostContext) {}
-
   /** Called after acquiring the product locks for this exact authorization and placement. */
   public Selection select(
       Purpose purpose,
@@ -124,7 +118,7 @@ public class TurnPreparation {
       Target target,
       String authorizationSource,
       @Nullable Placement placement,
-      AgentSnapshot agent) {
+      AgentRuntime agent) {
     requireTransaction(true);
     if (placement == null) {
       if (LOCAL_DRIVER.equals(agent.driverId())) {
@@ -174,9 +168,9 @@ public class TurnPreparation {
   }
 
   /** Rejects a Local Agent bound to another Environment before a target is persisted. */
-  public static void requireBoundEnvironment(AgentSnapshot agent, @Nullable Placement placement) {
+  public static void requireBoundEnvironment(AgentRuntime agent, @Nullable Placement placement) {
     Objects.requireNonNull(agent, "agent");
-    UUID bound = boundEnvironmentId(agent);
+    UUID bound = agent.agent().environmentId();
     if (!LOCAL_DRIVER.equals(agent.driverId())) {
       if (bound != null) {
         throw DomainException.conflict(
@@ -198,27 +192,6 @@ public class TurnPreparation {
     }
   }
 
-  private static @Nullable UUID boundEnvironmentId(AgentSnapshot agent) {
-    JsonNode value =
-        HarnessJson.STRICT_DECIMAL
-            .readTree(agent.effectiveParameters())
-            .path("agent")
-            .path("environmentId");
-    if (value.isMissingNode() || value.isNull()) {
-      return null;
-    }
-    if (!value.isString() || value.asString().isBlank()) {
-      throw DomainException.conflict(
-          "LOCAL_ENVIRONMENT_MISMATCH", "Local Agent environment binding is invalid");
-    }
-    try {
-      return UUID.fromString(value.asString());
-    } catch (IllegalArgumentException invalid) {
-      throw DomainException.conflict(
-          "LOCAL_ENVIRONMENT_MISMATCH", "Local Agent environment binding is invalid");
-    }
-  }
-
   /** Performs no writes and does not hold the caller's authorization or Harness locks. */
   public Prepared prepare(Selection selected) {
     return prepare(selected, null);
@@ -235,9 +208,7 @@ public class TurnPreparation {
         if (placement == null || selected.purpose() == Purpose.COMPACTION) {
           yield new Prepared(selected, null, null, null, cwdStamp, null);
         }
-        var config = HarnessJson.STRICT.readTree(agent.effectiveParameters()).required("agent");
-        boolean shell =
-            config.path("tools").valueStream().anyMatch(tool -> "shell".equals(tool.asText()));
+        boolean shell = agent.agent().tools().contains("shell");
         var context = collaboration(selected, shell);
         var stamp = hostStamp(placement, cwdStamp, "AGENT_CONTEXT_UNAVAILABLE");
         var host =
@@ -245,23 +216,19 @@ public class TurnPreparation {
                 stamp,
                 agent,
                 placement.cwd(),
-                config.required("skills"),
+                agent.agent().skills(),
                 selected.environment().builtinAgentsMdPaths());
         yield new Prepared(selected, context, host, null, stamp, null);
       }
       case LOCAL_DRIVER -> {
-        var parameters = HarnessJson.STRICT_DECIMAL.readTree(agent.effectiveParameters());
-        var config = parameters.required("agent");
-        String runtime =
-            HarnessJson.STRICT_DECIMAL
-                .readTree(agent.settings().execution().settingsJson())
-                .required("runtime")
-                .asString();
-        List<String> skillNames = skillNames(config);
+        String runtime = agent.agent().runtime();
+        if (runtime == null || runtime.isBlank()) {
+          throw DomainException.conflict(
+              "LOCAL_RUNTIME_UNSUPPORTED", "Local Agent runtime is not configured");
+        }
+        List<String> skillNames = agent.agent().skills();
         boolean compact = selected.purpose() == Purpose.COMPACTION;
-        String append = compact ? frozenAppendPrompt(parameters, skillNames) : "";
-        if ((!skillNames.isEmpty() || !append.isEmpty())
-            && LocalRuntimeIds.NO_SKILLS.contains(runtime)) {
+        if (!skillNames.isEmpty() && LocalRuntimeIds.NO_SKILLS.contains(runtime)) {
           throw DomainException.conflict(
               "LOCAL_SKILLS_UNSUPPORTED",
               "The selected Local runtime does not support platform skills");
@@ -276,47 +243,12 @@ public class TurnPreparation {
           throw DomainException.conflict(
               "MANUAL_COMPACTION_UNAVAILABLE", "The selected runtime does not support compaction");
         }
-        if (!compact) {
-          append = SkillsPrompt.local(local.skills(stamp, placement.cwd(), skillNames));
-        }
-        yield new Prepared(selected, collaboration(selected, true), null, evidence, stamp, append);
+        String skillsPrompt = SkillsPrompt.local(local.skills(stamp, placement.cwd(), skillNames));
+        yield new Prepared(
+            selected, collaboration(selected, true), null, evidence, stamp, skillsPrompt);
       }
       default -> throw DomainException.validation("agent", "Unsupported Agent driver");
     };
-  }
-
-  private static List<String> skillNames(JsonNode config) {
-    JsonNode skills = config.path("skills");
-    if (skills.isMissingNode() || skills.isNull()) {
-      return List.of();
-    }
-    if (!skills.isArray()) {
-      throw DomainException.validation("agent", "Agent skills must be an array");
-    }
-    List<String> names = new ArrayList<>();
-    for (JsonNode skill : skills) {
-      if (!skill.isString()) {
-        throw DomainException.validation("agent", "Agent skills must contain strings");
-      }
-      names.add(skill.asString());
-    }
-    return List.copyOf(names);
-  }
-
-  private static String frozenAppendPrompt(JsonNode parameters, List<String> skillNames) {
-    JsonNode value = parameters.get(LOCAL_SKILLS_PROMPT);
-    if (value != null && value.isString()) {
-      return value.asString();
-    }
-    if (value != null && !value.isNull()) {
-      throw DomainException.validation("agent", "Frozen Local skills prompt must be a string");
-    }
-    if (!skillNames.isEmpty()) {
-      throw DomainException.conflict(
-          "MANUAL_COMPACTION_UNAVAILABLE",
-          "Local compaction requires the frozen platform skills prompt");
-    }
-    return "";
   }
 
   private HostStamp hostStamp(
@@ -336,8 +268,8 @@ public class TurnPreparation {
                     offlineReason, "The selected Environment is not READY"));
   }
 
-  /** Compare the requalified selection and attach the prepared inputs for atomic admission. */
-  public AgentSnapshot freeze(Prepared prepared, Selection current) {
+  /** Compare the requalified selection and build canonical driver preparation JSON. */
+  public String freeze(Prepared prepared, Selection current) {
     requireTransaction(true);
     var initial = prepared.selection();
     if (!initial.authorizationSource().equals(current.authorizationSource())
@@ -354,42 +286,55 @@ public class TurnPreparation {
       throw DomainException.conflict(
           "TURN_SELECTION_CHANGED", "Turn selection or Environment configuration changed");
     }
-    var agent = current.agent();
-    if (prepared.collaboration() == null) {
-      return agent;
-    }
-    var parameters = (ObjectNode) HarnessJson.STRICT_DECIMAL.readTree(agent.effectiveParameters());
-    if (prepared.host() != null) {
-      parameters.set(
-          BUILTIN_HOST,
-          HarnessJson.STRICT.valueToTree(
-              new FrozenBuiltin(prepared.collaboration(), prepared.host())));
-    } else {
-      var values = prepared.collaboration().localValues();
-      parameters.put(
-          "localPlatformPrompt", PromptRenderer.render(REMINDER, values).stripTrailing());
-      parameters.put(LOCAL_SKILLS_PROMPT, Objects.requireNonNull(prepared.localSkillsPrompt()));
-      var evidence = Objects.requireNonNull(prepared.runtime());
-      parameters.put("localRuntimeVersion", evidence.version());
-      parameters
-          .putObject("localRuntimeCapabilities")
-          .put("answer", evidence.answer())
-          .put("compact", evidence.compact())
-          .put("nativeAgent", evidence.nativeAgent())
-          .put("steer", evidence.steer());
-    }
-    return new AgentSnapshot(
-        agent.agentId(),
-        agent.ownerId(),
-        agent.version(),
-        agent.driverId(),
-        agent.settings(),
-        parameters.toString());
+    return preparationJson(prepared, current);
   }
 
-  public static @Nullable FrozenBuiltin builtinContext(JsonNode parameters) {
-    var context = parameters.get(BUILTIN_HOST);
-    return context == null ? null : HarnessJson.STRICT.treeToValue(context, FrozenBuiltin.class);
+  private static String preparationJson(Prepared prepared, Selection current) {
+    var agent = current.agent();
+    ObjectNode root = HarnessJson.STRICT_DECIMAL.createObjectNode();
+    if (prepared.collaboration() != null && prepared.host() != null) {
+      ObjectNode builtin = root.putObject("builtin");
+      builtin.set(
+          "collaboration", HarnessJson.STRICT_DECIMAL.valueToTree(prepared.collaboration()));
+      builtin.set("host", HarnessJson.STRICT_DECIMAL.valueToTree(prepared.host()));
+    }
+    if (prepared.runtime() != null && prepared.collaboration() != null) {
+      var evidence = prepared.runtime();
+      ObjectNode local = root.putObject("local");
+      local.put(
+          "environmentId", Objects.requireNonNull(current.placement()).environmentId().toString());
+      ObjectNode settings = local.putObject("settings");
+      settings.put("runtime", agent.agent().runtime());
+      putNullable(settings, "model", agent.agent().model());
+      putNullable(settings, "effort", agent.agent().effort());
+      putNullable(settings, "nativeAgent", agent.agent().nativeAgent());
+      settings.set(
+          "launchArgs", HarnessJson.STRICT_DECIMAL.valueToTree(agent.agent().launchArgs()));
+      local.set("skills", HarnessJson.STRICT_DECIMAL.valueToTree(agent.agent().skills()));
+      local.put("runtimeVersion", evidence.version());
+      ObjectNode capabilities = local.putObject("runtimeCapabilities");
+      capabilities.put("answer", evidence.answer());
+      capabilities.put("compact", evidence.compact());
+      capabilities.put("nativeAgent", evidence.nativeAgent());
+      capabilities.put("steer", evidence.steer());
+      local.put(
+          "platformPrompt",
+          PromptRenderer.render(REMINDER, prepared.collaboration().localValues()).stripTrailing());
+      local.put("skillsPrompt", Objects.requireNonNullElse(prepared.localSkillsPrompt(), ""));
+    }
+    try {
+      return HarnessJson.STRICT_DECIMAL.writeValueAsString(root);
+    } catch (RuntimeException failure) {
+      throw new IllegalStateException("cannot encode turn preparation", failure);
+    }
+  }
+
+  private static void putNullable(ObjectNode node, String key, String value) {
+    if (value == null) {
+      node.putNull(key);
+    } else {
+      node.put(key, value);
+    }
   }
 
   private CollaborationContext collaboration(Selection selection, boolean cli) {

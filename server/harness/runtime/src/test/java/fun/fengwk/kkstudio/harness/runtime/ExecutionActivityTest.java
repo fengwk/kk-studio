@@ -249,8 +249,6 @@ class ExecutionActivityTest {
     var identity = f.start(true);
     var runStart = f.start;
     f.close(false);
-    f.start(false);
-    f.close(false);
     UUID run = UUID.randomUUID();
     f.exit(run, null, ExecutionExitKind.LOCAL_TURN, runStart);
     f.exit(UUID.randomUUID(), run, ExecutionExitKind.REMOTE, runStart);
@@ -428,10 +426,6 @@ class ExecutionActivityTest {
                         settings(),
                         thread.id(),
                         null,
-                        null,
-                        null,
-                        null,
-                        null,
                         withIdentity ? identity : null),
                     T1);
             tx.entries().insert(start);
@@ -476,7 +470,7 @@ class ExecutionActivityTest {
                             thread.id(),
                             thread.nextCommandSequence(),
                             new UserMessageCommandPayload(
-                                userMessagePayload("append").message(), identity, null),
+                                userMessagePayload("append").message(), identity, null, null, null),
                             tx.nextId(),
                             CREATION_REQUEST_HASH,
                             null,
@@ -533,7 +527,6 @@ class ExecutionActivityTest {
                         baseline.threadId(),
                         id,
                         1,
-                        "agent",
                         10,
                         0,
                         null,

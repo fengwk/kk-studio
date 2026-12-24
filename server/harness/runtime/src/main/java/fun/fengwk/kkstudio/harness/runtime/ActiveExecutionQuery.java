@@ -41,58 +41,42 @@ public final class ActiveExecutionQuery {
         || root.executionControl().isStopped()) {
       return Optional.empty();
     }
+    var startEntry = tx.entries().find(startId).orElse(null);
+    if (startEntry == null
+        || !(startEntry.payload() instanceof TurnStartPayload start)
+        || !start.ownerThreadId().equals(thread.id())
+        || start.identity() == null) {
+      return Optional.empty();
+    }
     if (local) {
-      var state = tx.entries().loadCurrent(thread.headEntryId());
-      var driver = drivers.of(state.baseSettings());
+      var driver = drivers.of(start.identity());
       return driver
           .liveExecution(DriverCommits.storageOf(tx, driver.id()), thread)
           .filter(execution -> execution.executionId().equals(executionId))
-          .flatMap(execution -> tx.entries().find(execution.turnStartEntryId()))
-          .filter(
-              entry ->
-                  entry.payload() instanceof TurnStartPayload start
-                      && start.ownerThreadId().equals(thread.id())
-                      && start.identity() != null)
+          .filter(execution -> execution.turnStartEntryId().equals(startId))
           .map(
-              entry ->
+              execution ->
                   new ActiveExecution(
-                      ((TurnStartPayload) entry.payload()).identity(),
-                      thread.sessionId(),
-                      root.id(),
-                      source.environmentId()));
+                      start.identity(), thread.sessionId(), root.id(), source.environmentId()));
     }
     if (job) {
-      return tx.entries()
-          .find(startId)
-          .filter(
-              entry ->
-                  entry.payload() instanceof TurnStartPayload start
-                      && start.ownerThreadId().equals(thread.id())
-                      && start.identity() != null)
-          .map(
-              entry ->
-                  new ActiveExecution(
-                      ((TurnStartPayload) entry.payload()).identity(),
-                      thread.sessionId(),
-                      root.id(),
-                      source.environmentId()));
+      return Optional.of(
+          new ActiveExecution(
+              start.identity(), thread.sessionId(), root.id(), source.environmentId()));
     }
-    // REMOTE + TOOL is a foreground shell; background jobs have their own source kind.
+    // REMOTE + TOOL is a foreground shell; it requires its start entry to be the current open turn.
     return tx.entries()
         .loadCurrent(thread.headEntryId())
         .openTurnStart()
         .filter(entry -> entry.id().equals(startId))
-        .flatMap(
-            entry -> {
-              if (entry.payload() instanceof TurnStartPayload start
-                  && start.ownerThreadId().equals(thread.id())
-                  && start.identity() != null) {
-                return Optional.of(
-                    new ActiveExecution(
-                        start.identity(), thread.sessionId(), root.id(), source.environmentId()));
-              }
-              return Optional.empty();
-            });
+        .filter(entry -> entry.payload() instanceof TurnStartPayload)
+        .map(
+            entry ->
+                new ActiveExecution(
+                    ((TurnStartPayload) entry.payload()).identity(),
+                    thread.sessionId(),
+                    root.id(),
+                    source.environmentId()));
   }
 
   private static UUID jobStart(HarnessStore.Transaction tx, ExecutionExitFact source) {

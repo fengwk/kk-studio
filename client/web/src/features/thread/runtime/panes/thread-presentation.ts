@@ -1,8 +1,8 @@
 import { formatAgentLabel } from '@/shared/lib/agent-label'
 import { useCallback, useLayoutEffect, useMemo, useRef, type KeyboardEvent } from 'react'
 import type { ThreadProjection } from '../useThreadProjection'
-import { formatModelLabel } from '@/features/catalog'
-import { getBuiltinModelSelection } from '@/shared/api/contracts/ai-runtime'
+import { formatBranchModelLabel } from '@/features/catalog'
+import { translate } from '@/shared/i18n'
 import { shouldDeferToBlockingModal } from '@/shared/ui/blocking-overlay'
 
 /**
@@ -25,18 +25,19 @@ export interface ThreadPresentation {
 }
 
 /**
- * 线程头身份：Agent 与实际生效的 model + variant。variant 直接来自 branch settings
+ * 线程头身份：Agent 与实际生效的 model + variant。名称直接来自 branch settings
  * 快照，不依赖 catalog 是否加载到该模型，也不把 variant 换算成 reasoning effort。
  */
 export function threadIdentity(projection: Pick<ThreadProjection, 'thread'>): string | null {
-  const settings = projection.thread?.branchSettings
+  const thread = projection.thread
+  const settings = thread?.branchSettings
   if (!settings) {
     return null
   }
-  const model = getBuiltinModelSelection(settings.execution)
+  const environmentName = thread?.agentEnvironmentName ?? settings.agentEnvironmentName
   return [
-    formatAgentLabel(settings.agentName, projection.thread?.agentEnvironmentName ?? settings.agentEnvironmentName),
-    model ? formatModelLabel(model.modelName, model.variant) : null,
+    formatAgentLabel(settings.agentName, environmentName),
+    formatBranchModelLabel(settings, translate('ai.runtime.composer.agentDefault')),
   ].filter(Boolean).join(' · ')
 }
 

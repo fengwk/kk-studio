@@ -23,16 +23,24 @@ import {
   type ComposerPart,
 } from '@/features/thread/composer/composer-parts'
 import { isConflictError, isConflictReason } from '@/shared/api/client'
-import { harnessService, type HarnessThreadTurnRequest } from '@/shared/api/harness-service'
+import { harnessService } from '@/shared/api/harness-service'
 import { requestThreadSnapshotRefresh } from '@/features/thread/runtime/state/thread-snapshot-cache'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { translate, useI18n, type TranslationKey } from '@/shared/i18n'
+import { errorDetailMessage } from '@/shared/lib/user-facing-error'
 import {
   presentConflict,
   type ConflictPresentation,
 } from '@/shared/conflict/conflict-presenter'
 
 function errorMessage(error: unknown): string {
+  const detail = errorDetailMessage(error)
+  if (detail != null) {
+    if (/model override is (?:unavailable|invalid)/i.test(detail)) {
+      return translate('ai.runtime.action.modelUnavailable')
+    }
+    return detail
+  }
   if (error instanceof Error && error.message.trim()) {
     return error.message
   }
@@ -46,7 +54,6 @@ export function useAgentThreadController(
   projection: ThreadProjection,
   initialParts: ComposerPart[] = [],
   buildBatch: ((parts: ComposerPart[]) => CommandBatchPlan | null) | null = null,
-  onMessageStaged?: (request: HarnessThreadTurnRequest) => void,
 ) {
   const { t } = useI18n()
   const { user } = useAccount()
@@ -320,7 +327,6 @@ export function useAgentThreadController(
       return Promise.resolve()
     }
     setPendingMessage(boundPending)
-    onMessageStaged?.(boundPending.turnRequest)
     clearSubmittedParts()
 
     return executePendingMessage(boundPending)

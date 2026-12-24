@@ -37,7 +37,8 @@ record TurnPlan(
     UUID turnStartEntryId,
     UUID candidateHeadEntryId,
     TurnStartReason reason,
-    CompactionPreparation preparation) {
+    CompactionPreparation preparation,
+    String preparationJson) {
 
   TurnPlan {
     Objects.requireNonNull(threadId, "threadId");

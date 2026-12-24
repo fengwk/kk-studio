@@ -41,6 +41,7 @@ import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -221,7 +222,9 @@ class HarnessRuntimeStopLocalCancellationTest {
     InMemoryBuiltinHarnessStore store = new InMemoryBuiltinHarnessStore();
     FakeAgentDriver fakeDriver = new FakeAgentDriver("fake-driver");
     BranchSettings fakeSettings =
-        new BranchSettings("fake-agent", new ExecutionSelection(fakeDriver.id(), "{}"));
+        new BranchSettings(
+            UUID.nameUUIDFromBytes("fake-agent".getBytes(StandardCharsets.UTF_8)),
+            new ExecutionSelection(fakeDriver.id(), "{}"));
     HarnessRuntimeTestSupport.ModelFreeMultiToolBaseline baseline =
         HarnessRuntimeTestSupport.seedModelFreeToolBaseline(store, 2, fakeSettings);
     List<UUID> ids = baseline.toolIds();
@@ -260,7 +263,10 @@ class HarnessRuntimeStopLocalCancellationTest {
           store.transaction(
               tx ->
                   ToolOutcomeQuery.find(
-                      tx, tx.threads().find(baseline.threadId()).orElseThrow(), toolId));
+                      tx,
+                      tx.threads().find(baseline.threadId()).orElseThrow(),
+                      new DriverRegistry(fakeDriver),
+                      toolId));
       assertTrue(outcome.isPresent());
       assertEquals(ToolResultStatus.CANCELLED, outcome.get().status());
     }

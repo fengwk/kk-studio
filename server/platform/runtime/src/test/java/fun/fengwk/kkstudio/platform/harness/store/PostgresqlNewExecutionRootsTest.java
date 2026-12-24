@@ -57,7 +57,7 @@ class PostgresqlNewExecutionRootsTest {
     runtime =
         new HarnessRuntime(
             store,
-            builtinRegistry(store, (threadId, sessionId, path, prep) -> null),
+            builtinRegistry(store, (threadId, sessionId, path, prep, preparationJson) -> null),
             () -> new CompactionConfig(20_000));
   }
 
@@ -120,7 +120,7 @@ class PostgresqlNewExecutionRootsTest {
     var placementCalls = new AtomicInteger();
     var preflightCalls = new AtomicInteger();
     AcceptancePreflight preflight =
-        (session, commands, entries, settings) -> {
+        (session, commands, entries) -> {
           preflightCalls.incrementAndGet();
           return commands;
         };
@@ -146,7 +146,7 @@ class PostgresqlNewExecutionRootsTest {
             id -> {
               throw new AssertionError("creation replay must not insert placement");
             },
-            (session, commands, entries, settings) -> {
+            (session, commands, entries) -> {
               throw new AssertionError("creation replay must not run preflight");
             });
     assertEquals(created, replay);
@@ -188,7 +188,7 @@ class PostgresqlNewExecutionRootsTest {
     var opening = opening(new UUID(3, 4), "opening branch");
     var preflightCalls = new AtomicInteger();
     AcceptancePreflight preflight =
-        (session, commands, entries, settings) -> {
+        (session, commands, entries) -> {
           preflightCalls.incrementAndGet();
           return commands;
         };
@@ -218,7 +218,7 @@ class PostgresqlNewExecutionRootsTest {
             targetThreadId,
             "historical",
             opening,
-            (session, commands, entries, settings) -> {
+            (session, commands, entries) -> {
               throw new AssertionError("creation replay must not run preflight");
             });
 
@@ -283,8 +283,7 @@ class PostgresqlNewExecutionRootsTest {
 
   private static OpeningTurn opening(UUID key, String text) {
     var settings = branchSettings();
-    var agent =
-        new TurnIdentity.AgentSnapshot(new UUID(4, 1), ACTOR, "3", "builtin", settings, "{}");
+    var agent = new TurnIdentity.AgentRef(new UUID(4, 1), ACTOR, "builtin");
     var message = new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text)));
     return new OpeningTurn(
         ACTOR,

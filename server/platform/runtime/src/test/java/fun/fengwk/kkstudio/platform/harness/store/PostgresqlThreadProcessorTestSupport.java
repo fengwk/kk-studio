@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.branchSettings;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
 
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -12,12 +11,18 @@ import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
+import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
+import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
+import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
@@ -147,18 +152,46 @@ final class PostgresqlThreadProcessorTestSupport {
         command.submittedBy());
   }
 
+  /** Aligns a fixture request spec with the candidate turn's owner-scoped model identity. */
+  static ModelRequestSpec consistentRequest(EntryPath path, ModelRequestSpec base) {
+    TurnStartPayload start = (TurnStartPayload) path.openTurnStart().orElseThrow().payload();
+    if (start.settings().execution() == null) {
+      return base;
+    }
+    TurnIdentity identity = start.identity();
+    BuiltinExecution.Selection selection = BuiltinExecution.parse(start.settings().execution());
+    ModelDescriptor descriptor = base.model();
+    String encoded =
+        new FrozenModelIdentity(identity.agent().ownerId(), selection.modelId()).encode();
+    return new ModelRequestSpec(
+        base.providerType(),
+        new ModelDescriptor(
+            descriptor.providerName(),
+            encoded,
+            descriptor.modelId(),
+            descriptor.inputModalities(),
+            descriptor.tools(),
+            descriptor.reasoning(),
+            descriptor.midConversationSystemMessages(),
+            descriptor.messageLevelEffort()),
+        base.variant(),
+        base.outputTokens(),
+        base.systemInstruction(),
+        base.toolBindings(),
+        base.subagentBindings(),
+        base.groupExecution(),
+        base.systemSections(),
+        base.imageInputTier());
+  }
+
   static TurnStartPayload resolvedTurnStart(UUID ownerThreadId, TurnIdentity identity) {
     TurnStartPayload start =
         (TurnStartPayload) StoreTestSupport.resolvedTurnStartPayload(ownerThreadId);
     return new TurnStartPayload(
         start.reason(),
-        start.settings(),
+        new BranchSettings(identity.agent().agentId(), start.settings().execution()),
         start.ownerThreadId(),
-        start.contextWindow(),
-        start.maxOutputTokens(),
         start.compaction(),
-        start.executedSelection(),
-        start.capabilities(),
         identity);
   }
 
@@ -175,8 +208,7 @@ final class PostgresqlThreadProcessorTestSupport {
             "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
             actorId,
             actorId.toString().substring(0, 32));
-    TurnIdentity.AgentSnapshot agent =
-        new TurnIdentity.AgentSnapshot(AGENT_ID, actorId, "1", "builtin", branchSettings(), "{}");
+    TurnIdentity.AgentRef agent = new TurnIdentity.AgentRef(AGENT_ID, actorId, "builtin");
     TurnReceipt receipt =
         runtime.submitTurn(
             new TurnCommand.Start(

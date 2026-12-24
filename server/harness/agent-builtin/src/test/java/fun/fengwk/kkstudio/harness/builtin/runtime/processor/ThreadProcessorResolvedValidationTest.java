@@ -23,7 +23,6 @@ import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
@@ -51,6 +50,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -72,7 +72,7 @@ class ThreadProcessorResolvedValidationTest extends ThreadProcessorTestBase {
         fixture.store, baseline.threadId(), new UserMessageCommandPayload(userMessage("hi")));
     requestThreadWork(fixture.store, baseline.threadId());
     fixture.resolver.results.add(
-        new TurnResolver.Resolved(requestWithEnvironmentTool(branchSettings()), 100_000, 16_384));
+        new TurnResolver.Resolved(requestWithEnvironmentTool(branchSettings())));
     ClaimedWork claim = claimThreadWork(fixture.store, baseline.threadId());
 
     assertEquals(ThreadProcessResult.COMPLETED, fixture.processor.process(claim));
@@ -83,19 +83,22 @@ class ThreadProcessorResolvedValidationTest extends ThreadProcessorTestBase {
   @Test
   void modelMismatchBecomesDurableFailure() {
     assertMismatchBecomesDurableFailure(
-        branchSettings()
-            .withExecution(BuiltinExecution.of(ModelSelection.model("other-model", "v1"))));
+        requestFor(
+            branchSettings()
+                .withExecution(
+                    BuiltinExecution.of(
+                        UUID.nameUUIDFromBytes("other-model".getBytes(StandardCharsets.UTF_8)),
+                        "v1"))));
   }
 
   @Test
   void variantMismatchBecomesDurableFailure() {
     assertMismatchBecomesDurableFailure(
-        branchSettings().withExecution(BuiltinExecution.of(ModelSelection.model("model", "v9"))));
-  }
-
-  /** candidate 默认 branch 事实下（settings = branchSettings()）请求与事实不一致。 */
-  private void assertMismatchBecomesDurableFailure(BranchSettings mismatchedSettings) {
-    assertMismatchBecomesDurableFailure(requestFor(mismatchedSettings));
+        requestFor(
+            branchSettings()
+                .withExecution(
+                    BuiltinExecution.of(
+                        UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v9"))));
   }
 
   private void assertMismatchBecomesDurableFailure(ModelRequestSpec mismatchedSpec) {
@@ -103,9 +106,13 @@ class ThreadProcessorResolvedValidationTest extends ThreadProcessorTestBase {
     var baseline = seedBaseline(fixture.store);
     UUID userCommand =
         seedCommand(
-            fixture.store, baseline.threadId(), new UserMessageCommandPayload(userMessage("hi")));
+            fixture.store,
+            baseline.threadId(),
+            new UserMessageCommandPayload(userMessage("hi")),
+            BuiltinExecution.of(
+                UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v1"));
     requestThreadWork(fixture.store, baseline.threadId());
-    fixture.resolver.results.add(new TurnResolver.Resolved(mismatchedSpec, 100_000, 16_384));
+    fixture.resolver.results.add(new TurnResolver.Resolved(mismatchedSpec));
 
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
 

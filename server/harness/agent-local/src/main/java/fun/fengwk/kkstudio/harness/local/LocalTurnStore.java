@@ -66,7 +66,8 @@ public interface LocalTurnStore {
       UUID environmentId,
       String cwd,
       String runtime,
-      String fingerprint,
+      String preparation,
+      String configHash,
       UUID head,
       String nativeSessionId) {
     public Binding advanceHead(UUID end) {
@@ -78,9 +79,44 @@ public interface LocalTurnStore {
           environmentId,
           cwd,
           runtime,
-          fingerprint,
+          preparation,
+          configHash,
           end,
           nativeSessionId);
+    }
+
+    public Binding establishSession(UUID end, String session) {
+      return new Binding(
+          threadId,
+          sessionId,
+          actorId,
+          agentId,
+          environmentId,
+          cwd,
+          runtime,
+          preparation,
+          configHash,
+          end,
+          session);
+    }
+
+    public Binding clearSession() {
+      return new Binding(
+          threadId,
+          sessionId,
+          actorId,
+          agentId,
+          environmentId,
+          cwd,
+          runtime,
+          preparation,
+          configHash,
+          null,
+          null);
+    }
+
+    public LocalRuntimeEvidence evidence() {
+      return LocalRuntimeEvidence.from(this);
     }
   }
 }

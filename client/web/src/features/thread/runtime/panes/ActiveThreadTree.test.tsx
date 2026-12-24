@@ -31,8 +31,16 @@ function treeNode(
     kind: parentThreadId == null ? 'USER' : 'SUBAGENT',
     parentThreadId,
     name,
+    agentId: '00000000-0000-4000-8000-000000000021',
     agentName: 'assistant',
-    execution: { driver: 'builtin', settings: { modelName: 'MiniMax', variant: 'default' } },
+    driver: 'builtin',
+    execution: {
+      driver: 'builtin',
+      settings: { modelId: '11111111-1111-4111-8111-111111111111', variant: 'default' },
+      modelName: 'MiniMax',
+    },
+    modelName: 'MiniMax',
+    variant: 'default',
     status,
     executionControl,
     turnCount: 1,
@@ -116,6 +124,7 @@ describe('ActiveThreadTree', () => {
     const socket = await openTreeSubscription(sockets, WORKER_ID)
     const worker = {
       ...treeNode(WORKER_ID, ROOT_ID, true, 'main'),
+      agentId: '00000000-0000-4000-8000-000000000022',
       agentName: 'Explorer',
       turnCount: 7,
       toolCallCount: 12,
@@ -123,7 +132,7 @@ describe('ActiveThreadTree', () => {
     const nodes = [
       treeNode(ROOT_ID, null, false, 'root'),
       worker,
-      { ...treeNode(IDLE_ID, WORKER_ID, true, 'review'), agentName: 'Reviewer', status: 'WAITING' as const },
+      { ...treeNode(IDLE_ID, WORKER_ID, true, 'review'), agentId: '00000000-0000-4000-8000-000000000023', agentName: 'Reviewer', status: 'WAITING' as const },
     ]
     emitAckAndSnapshot(socket, WORKER_ID, nodes)
 

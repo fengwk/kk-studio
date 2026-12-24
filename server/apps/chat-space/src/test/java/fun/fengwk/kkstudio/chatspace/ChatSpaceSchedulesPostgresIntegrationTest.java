@@ -64,12 +64,10 @@ import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
-import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -89,6 +87,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinAgentDriver;
+import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
@@ -99,6 +98,9 @@ import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
@@ -115,7 +117,6 @@ import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDeletionOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDirectoryProbe;
-import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
@@ -123,13 +124,13 @@ import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -148,6 +149,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
 
   private AnnotationConfigApplicationContext context;
   private JdbcClient jdbc;
+  private AgentRuntimeReader agentRuntimes;
   private HarnessStore harnessStore;
   private HarnessRuntime harness;
   private ChatSpaceService spaces;
@@ -210,7 +212,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             harnessStore,
             new DriverRegistry(
                 new BuiltinAgentDriver(
-                    (threadId, sessionId, path, preparation) -> null, mock(ModelProcessor.class))),
+                    (threadId, sessionId, path, preparation, preparationJson) -> null,
+                    mock(ModelProcessor.class))),
             () -> new CompactionConfig(20_000));
     context.registerBean(HarnessRuntime.class, () -> harness);
     context.registerBean(
@@ -243,7 +246,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     context.registerBean(SessionDirectoryProbe.class, () -> mock(SessionDirectoryProbe.class));
     // The package scan includes the host directory browser; schedules never browse host folders.
     context.registerBean(EnvironmentHostQueries.class, () -> mock(EnvironmentHostQueries.class));
-    context.registerBean(SessionInitialSettings.class, this::mockSettings);
+    agentRuntimes = mock(AgentRuntimeReader.class);
+    context.registerBean(AgentRuntimeReader.class, () -> agentRuntimes);
     context.registerBean(TurnPreparation.class, this::mockTurnPreparation);
     context.registerBean(HarnessCommandAcceptanceOrchestrator.class, this::mockAcceptance);
     context.registerBean(
@@ -251,6 +255,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     context.refresh();
 
     jdbc = context.getBean(JdbcClient.class);
+    when(agentRuntimes.resolve(any(), isNull()))
+        .thenAnswer(invocation -> runtimeAgent(invocation.getArgument(0)));
     spaces = context.getBean(ChatSpaceService.class);
     schedules = context.getBean(ChatSpaceSchedules.class);
     actor = user("schedule-owner");
@@ -261,8 +267,9 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     rootEntry = UUID.randomUUID();
     BranchSettings branch =
         new BranchSettings(
-            "scheduled-agent",
-            new ExecutionSelection("builtin", "{\"modelName\":\"test\",\"variant\":null}"));
+            UUID.nameUUIDFromBytes("scheduled-agent".getBytes(StandardCharsets.UTF_8)),
+            BuiltinExecution.of(
+                UUID.nameUUIDFromBytes("test".getBytes(StandardCharsets.UTF_8)), null));
     seedRoot(thread, rootEntry, branch);
     jdbc.sql(
             "insert into chat_space_item(space_id,group_id,position,session_id,environment_id,cwd,created_by_user_id)"
@@ -347,7 +354,6 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                       thread,
                       child,
                       1,
-                      "child",
                       null,
                       0,
                       null,
@@ -688,17 +694,23 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   @Test
   void rejectsLocalAgentBoundToAnotherEnvironmentBeforeSaving() {
     UUID other = environment(actor);
-    var settings = context.getBean(SessionInitialSettings.class);
-    when(settings.resolve(agent, actor, null))
+    when(agentRuntimes.resolve(agent, null))
         .thenReturn(
-            new TurnIdentity.AgentSnapshot(
-                agent,
+            new AgentRuntime(
+                Agent.builder()
+                    .id(agent)
+                    .ownerUserId(actor)
+                    .name("local-agent")
+                    .driver("local")
+                    .environmentId(other)
+                    .version(1L)
+                    .build(),
                 actor,
-                "v1",
-                "local",
-                new BranchSettings(
-                    "local", new ExecutionSelection("local", "{\"runtime\":\"claude\"}")),
-                "{\"agent\":{\"environmentId\":\"" + other + "\"}}"));
+                1L,
+                null,
+                null,
+                List.of(),
+                null));
     var input = draft("input", once("2099-01-01"), continueTarget());
     var failure =
         assertThrows(
@@ -1557,39 +1569,31 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             .single());
   }
 
-  private SessionInitialSettings mockSettings() {
-    SessionInitialSettings settings = mock(SessionInitialSettings.class);
-    BranchSettings agentSettings =
-        new BranchSettings(
-            "scheduled-agent",
-            new ExecutionSelection("builtin", "{\"modelName\":\"test\",\"variant\":null}"));
-    when(settings.resolve(any(), any(), isNull()))
-        .thenAnswer(
-            invocation ->
-                new TurnIdentity.AgentSnapshot(
-                    invocation.getArgument(0),
-                    invocation.getArgument(1),
-                    "v1",
-                    "builtin",
-                    agentSettings,
-                    "{}"));
-    return settings;
+  private AgentRuntime runtimeAgent(UUID agentId) {
+    UUID owner =
+        jdbc.sql("select owner_user_id from agent where id=:id")
+            .param("id", agentId)
+            .query(UUID.class)
+            .optional()
+            .orElseThrow();
+    Agent agent =
+        Agent.builder()
+            .id(agentId)
+            .ownerUserId(owner)
+            .name("agent")
+            .driver("builtin")
+            .version(1L)
+            .build();
+    return new AgentRuntime(agent, owner, 1L, null, null, List.of(), null);
   }
 
   private TurnPreparation mockTurnPreparation() {
     TurnPreparation preparation = mock(TurnPreparation.class);
-    Map<TurnPreparation.Selection, TurnIdentity.AgentSnapshot> selections = new HashMap<>();
     when(preparation.select(any(), any(), any(), any(), any(), any()))
-        .thenAnswer(
-            invocation -> {
-              TurnPreparation.Selection selection = mock(TurnPreparation.Selection.class);
-              selections.put(selection, invocation.getArgument(5));
-              return selection;
-            });
+        .thenReturn(mock(TurnPreparation.Selection.class));
     when(preparation.prepare(any())).thenReturn(mock(TurnPreparation.Prepared.class));
     when(preparation.prepare(any(), any())).thenReturn(mock(TurnPreparation.Prepared.class));
-    when(preparation.freeze(any(), any()))
-        .thenAnswer(invocation -> selections.get(invocation.getArgument(1)));
+    when(preparation.freeze(any(), any())).thenReturn("{}");
     return preparation;
   }
 

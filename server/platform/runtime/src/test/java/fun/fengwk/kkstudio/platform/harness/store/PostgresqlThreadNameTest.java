@@ -47,7 +47,7 @@ class PostgresqlThreadNameTest {
     var runtime =
         new HarnessRuntime(
             store,
-            builtinRegistry(store, (threadId, rootSessionId, path, prep) -> null),
+            builtinRegistry(store, (threadId, rootSessionId, path, prep, preparationJson) -> null),
             () -> new CompactionConfig(20_000));
     UUID createdId = UUID.randomUUID();
     runtime.stopRoot(baseline.threadId());
@@ -103,8 +103,7 @@ class PostgresqlThreadNameTest {
 
   private static OpeningTurn opening(String text) {
     var settings = branchSettings();
-    var agent =
-        new TurnIdentity.AgentSnapshot(new UUID(4, 2), ACTOR, "3", "builtin", settings, "{}");
+    var agent = new TurnIdentity.AgentRef(new UUID(4, 2), ACTOR, "builtin");
     var message = new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text)));
     return new OpeningTurn(
         ACTOR,

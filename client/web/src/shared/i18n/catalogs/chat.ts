@@ -86,9 +86,14 @@ export const chatCatalog = {
   },
   'ai.runtime.draft.agent': { 'en-US': 'Session Agent', 'zh-CN': '会话 Agent' },
   'ai.runtime.draft.selectAgent': { 'en-US': 'Select an Agent', 'zh-CN': '选择 Agent' },
+  'ai.runtime.draft.agentDeleted': { 'en-US': 'This Agent was deleted. Choose another Agent to continue.', 'zh-CN': '该 Agent 已删除，请选择其他 Agent 继续。' },
   'ai.runtime.draft.agentWhenIdle': { 'en-US': 'You can change the Agent when the thread is idle.', 'zh-CN': 'Thread 空闲时可切换 Agent。' },
   'ai.runtime.draft.ownAgent': { 'en-US': 'Personal', 'zh-CN': '个人' },
   'ai.runtime.draft.sharedAgent': { 'en-US': 'Shared', 'zh-CN': '共享' },
+  'ai.runtime.action.modelUnavailable': {
+    'en-US': 'The selected model is no longer available. Choose another model or Agent default.',
+    'zh-CN': '所选模型已不可用，请选择其他模型或 Agent 默认。',
+  },
   'ai.runtime.action.turnHeadChanged': { 'en-US': 'The thread history has changed. Your draft is ready to review and send again.', 'zh-CN': 'Thread 历史已更新。草稿已保留，可检查后重新发送。' },
   'ai.runtime.action.turnBusy': { 'en-US': 'The thread is busy. Your draft is ready when this turn ends.', 'zh-CN': 'Thread 正在执行。草稿已保留，可在回合结束后发送。' },
   'ai.runtime.action.turnInactive': { 'en-US': 'The target turn has ended or stopped. Your draft is ready to send again.', 'zh-CN': '目标回合已结束或停止。草稿已保留，可重新发送。' },
@@ -171,6 +176,14 @@ export const chatCatalog = {
     'en-US': 'Agent default',
     'zh-CN': 'Agent 默认值',
   },
+  'ai.runtime.agent.deleted': {
+    'en-US': 'Deleted agent',
+    'zh-CN': '已删除的 Agent',
+  },
+  'ai.runtime.model.deleted': {
+    'en-US': 'Deleted model',
+    'zh-CN': '已删除的模型',
+  },
   'ai.runtime.composer.agentSearch': {
     'en-US': 'Search agents',
     'zh-CN': '搜索 Agent',
@@ -194,14 +207,6 @@ export const chatCatalog = {
   'ai.runtime.composer.variantOptions': {
     'en-US': 'Variant options',
     'zh-CN': '预设选项',
-  },
-  'ai.runtime.composer.settingsPendingLabel': {
-    'en-US': 'Pending',
-    'zh-CN': '待生效',
-  },
-  'ai.runtime.composer.settingsPendingTitle': {
-    'en-US': 'This selection was submitted and is waiting to take effect.',
-    'zh-CN': '当前选择已提交，等待生效。',
   },
   'ai.runtime.composer.strip': {
     'en-US': 'Attachments',
@@ -1011,10 +1016,6 @@ export const chatCatalog = {
   'ai.runtime.entry.modelChanged': {
     'en-US': 'Model changed to {{model}}',
     'zh-CN': '模型改为 {{model}}',
-  },
-  'ai.runtime.entry.modelFallback': {
-    'en-US': '{{model}} is unavailable; this turn used the agent default model {{fallback}}',
-    'zh-CN': '{{model}} 不可用，本轮改用 Agent 默认模型 {{fallback}}',
   },
   'ai.runtime.entry.unknownType': {
     'en-US': 'unknown type',

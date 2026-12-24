@@ -27,7 +27,6 @@ import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
-import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
@@ -59,7 +58,7 @@ import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessS
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.model.ImageInputTier;
+import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ModelCost;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
@@ -95,11 +94,11 @@ import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
-import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -110,7 +109,9 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -273,11 +274,7 @@ public final class ThreadProcessorTestSupport {
                   template.reason(),
                   template.settings(),
                   template.ownerThreadId(),
-                  template.contextWindow(),
-                  template.maxOutputTokens(),
                   template.compaction(),
-                  template.executedSelection(),
-                  template.capabilities(),
                   accepted.identity());
           UUID turnStartEntryId = tx.nextId();
           UUID userEntryId = tx.nextId();
@@ -317,7 +314,7 @@ public final class ThreadProcessorTestSupport {
   private static AcceptedTestInput submitTestInput(
       InMemoryBuiltinHarnessStore store, UUID threadId, String text) {
     UUID actorId = new UUID(0L, 42L);
-    UUID agentId = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    UUID agentId = TEST_AGENT_ID;
     UUID idempotencyKey = UUID.randomUUID();
     TestTurnInputs inputs = new TestTurnInputs(actorId);
     HarnessRuntime runtime =
@@ -326,7 +323,7 @@ public final class ThreadProcessorTestSupport {
             new DriverRegistry(
                 List.of(
                     HarnessRuntimeTestSupport.driver(
-                        store, (id, sessionId, path, preparation) -> null))),
+                        store, (id, sessionId, path, preparation, preparationJson) -> null))),
             () -> COMPACTION_CONFIG);
     ThreadState thread = store.transaction(tx -> tx.threads().find(threadId).orElseThrow());
     runtime.submitTurn(
@@ -468,11 +465,19 @@ public final class ThreadProcessorTestSupport {
    */
   static UUID seedCommand(
       InMemoryBuiltinHarnessStore store, UUID threadId, ThreadCommandPayload payload) {
+    return seedCommand(store, threadId, payload, null);
+  }
+
+  static UUID seedCommand(
+      InMemoryBuiltinHarnessStore store,
+      UUID threadId,
+      ThreadCommandPayload payload,
+      ExecutionSelection modelOverride) {
     if (payload instanceof UserMessageCommandPayload message && message.identity() == null) {
       ThreadState thread = store.transaction(tx -> tx.threads().find(threadId).orElseThrow());
       if (thread.id().equals(thread.rootThreadId())) {
         UUID actorId = new UUID(0L, 42L);
-        UUID agentId = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+        UUID agentId = TEST_AGENT_ID;
         UUID idempotencyKey = UUID.randomUUID();
         TestTurnInputs inputs = new TestTurnInputs(actorId);
         HarnessRuntime runtime =
@@ -481,7 +486,7 @@ public final class ThreadProcessorTestSupport {
                 new DriverRegistry(
                     List.of(
                         HarnessRuntimeTestSupport.driver(
-                            store, (id, sessionId, path, preparation) -> null))),
+                            store, (id, sessionId, path, preparation, preparationJson) -> null))),
                 () -> COMPACTION_CONFIG);
         TurnIdentity active = runtime.findActiveTurn(threadId).orElse(null);
         if (active != null && actorId.equals(active.actorId())) {
@@ -505,7 +510,7 @@ public final class ThreadProcessorTestSupport {
                   idempotencyKey,
                   thread.headEntryId(),
                   agentId,
-                  null,
+                  modelOverride,
                   message.message(),
                   inputs.agent(agentId, null),
                   inputs.placement(thread.sessionId()),
@@ -544,7 +549,9 @@ public final class ThreadProcessorTestSupport {
           "structural fixture input requires an identity obtained from admission");
     }
     return seedCommandWithoutIdentity(
-        store, threadId, new UserMessageCommandPayload(payload.message(), identity, null));
+        store,
+        threadId,
+        new UserMessageCommandPayload(payload.message(), identity, null, null, null));
   }
 
   static TurnIdentity admittedIdentity(
@@ -586,9 +593,8 @@ public final class ThreadProcessorTestSupport {
   }
 
   private record TestTurnInputs(UUID actorId) {
-    public TurnIdentity.AgentSnapshot agent(UUID agentId, ExecutionSelection modelOverride) {
-      return new TurnIdentity.AgentSnapshot(
-          agentId, actorId, "test", "builtin", branchSettings(), "{}");
+    public TurnIdentity.AgentRef agent(UUID agentId, ExecutionSelection modelOverride) {
+      return new TurnIdentity.AgentRef(agentId, actorId, "builtin");
     }
 
     public TurnIdentity.Placement placement(UUID sessionId) {
@@ -1028,16 +1034,29 @@ public final class ThreadProcessorTestSupport {
   // payload builders（payload 构造器）
   // -----------------------------------------------------------------------------------------------
 
+  static String builtinModelId(String name) {
+    return UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8)).toString();
+  }
+
   static ModelSelection builtinExecutionModel() {
-    return ModelSelection.model("model", "v1");
+    return ModelSelection.model(builtinModelId("model"), "v1");
   }
 
   static ModelSelection builtinExecution(BranchSettings settings) {
-    return BuiltinExecution.model(settings.execution());
+    if (settings.execution() == null) {
+      return builtinExecutionModel();
+    }
+    BuiltinExecution.Selection selection = BuiltinExecution.parse(settings.execution());
+    return ModelSelection.model(selection.modelId().toString(), selection.variant());
   }
 
+  static final UUID TEST_MODEL_ID =
+      UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8));
+  static final UUID TEST_OWNER_ID = new UUID(0L, 42L);
+  static final UUID TEST_AGENT_ID = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+
   static BranchSettings branchSettings() {
-    return new BranchSettings("agent", BuiltinExecution.of(builtinExecutionModel()));
+    return new BranchSettings(TEST_AGENT_ID, BuiltinExecution.of(TEST_MODEL_ID, "v1"));
   }
 
   /** Resolver 成功后的 INPUT TurnStart：owner 为创建 Thread，contextWindow 已冻结。 */
@@ -1047,28 +1066,14 @@ public final class ThreadProcessorTestSupport {
 
   static TurnStartPayload resolvedInputTurnStart(
       UUID ownerThreadId, List<ToolBinding> toolBindings) {
-    return new TurnStartPayload(
-        TurnStartReason.INPUT,
-        branchSettings(),
-        ownerThreadId,
-        CONTEXT_WINDOW,
-        MAX_OUTPUT_TOKENS,
-        null,
-        null,
-        new TurnCapabilities(List.of(), TurnMediaCapabilities.NONE, ImageInputTier.P1080));
+    return new TurnStartPayload(TurnStartReason.INPUT, branchSettings(), ownerThreadId, null, null);
   }
 
   /** Resolver 成功后的 COMPACTION TurnStart：owner 为创建 Thread，contextWindow 已冻结。 */
   static TurnStartPayload resolvedCompactionTurnStart(
       UUID ownerThreadId, CompactionStart compaction) {
     return new TurnStartPayload(
-        TurnStartReason.COMPACTION,
-        branchSettings(),
-        ownerThreadId,
-        CONTEXT_WINDOW,
-        MAX_OUTPUT_TOKENS,
-        compaction,
-        null);
+        TurnStartReason.COMPACTION, branchSettings(), ownerThreadId, compaction, null);
   }
 
   static EntryPayload userMessagePayload(String text) {
@@ -1145,7 +1150,7 @@ public final class ThreadProcessorTestSupport {
   static ModelRequestSpec requestWithBindings(List<ToolBinding> bindings) {
     return spec(
         ProviderType.OPENAI,
-        modelDescriptor("provider", "model"),
+        modelDescriptor("provider", new FrozenModelIdentity(TEST_OWNER_ID, TEST_MODEL_ID).encode()),
         new ModelVariant("v1", null, PromptCacheRetention.NONE, null),
         1024,
         "Test system instruction.",
@@ -1155,11 +1160,30 @@ public final class ThreadProcessorTestSupport {
 
   /** 按 candidate BranchSettings 构造机械一致的 Resolved spec（model / variant）。 */
   static ModelRequestSpec requestFor(BranchSettings settings) {
+    return requestFor(settings, TEST_OWNER_ID);
+  }
+
+  static ModelRequestSpec requestFor(EntryPath path) {
+    UUID owner =
+        path.openTurnStart()
+            .map(Entry::payload)
+            .filter(TurnStartPayload.class::isInstance)
+            .map(TurnStartPayload.class::cast)
+            .map(TurnStartPayload::identity)
+            .filter(Objects::nonNull)
+            .map(identity -> identity.agent().ownerId())
+            .orElse(TEST_OWNER_ID);
+    return requestFor(path.baseSettings(), owner);
+  }
+
+  private static ModelRequestSpec requestFor(BranchSettings settings, UUID owner) {
+    ModelSelection execution = builtinExecution(settings);
+    String encoded =
+        new FrozenModelIdentity(owner, UUID.fromString(execution.modelName())).encode();
     return spec(
         ProviderType.OPENAI,
-        modelDescriptor("provider", builtinExecution(settings).modelName()),
-        new ModelVariant(
-            builtinExecution(settings).variant(), null, PromptCacheRetention.NONE, null),
+        modelDescriptor("provider", encoded),
+        new ModelVariant(execution.variant(), null, PromptCacheRetention.NONE, null),
         1024,
         "Test system instruction.",
         List.of(),
@@ -1469,8 +1493,18 @@ public final class ThreadProcessorTestSupport {
     int calls;
 
     @Override
+    public OptionalInt contextWindow(
+        TurnIdentity.AgentRef agent, ExecutionSelection executionOverride) {
+      return OptionalInt.of(CONTEXT_WINDOW);
+    }
+
+    @Override
     public Result resolve(
-        UUID threadId, UUID rootSessionId, EntryPath path, CompactionPreparation preparation) {
+        UUID threadId,
+        UUID rootSessionId,
+        EntryPath path,
+        CompactionPreparation preparation,
+        String preparationJson) {
       calls++;
       lastThreadId = threadId;
       lastPath = path;
@@ -1485,16 +1519,11 @@ public final class ThreadProcessorTestSupport {
         // 按 candidate path 的最终 branch 事实自动构造一致 spec；压缩 turn 按冻结 preparation 构造 CompactionResolved。
         if (preparation != null) {
           ExecutionSelection compactorExecution =
-              BuiltinExecution.of(ModelSelection.model("compactor-model", "v1"));
-          return new TurnResolver.CompactionResolved(
-              compactorExecution,
-              4096L,
-              CONTEXT_WINDOW,
-              MAX_OUTPUT_TOKENS,
-              new BranchSettings("compaction", compactorExecution));
+              BuiltinExecution.of(
+                  UUID.nameUUIDFromBytes("compactor-model".getBytes(StandardCharsets.UTF_8)), "v1");
+          return new TurnResolver.CompactionResolved(4096L);
         }
-        return new TurnResolver.Resolved(
-            requestFor(path.baseSettings()), CONTEXT_WINDOW, MAX_OUTPUT_TOKENS);
+        return new TurnResolver.Resolved(requestFor(path));
       }
       if (results.isEmpty()) {
         return null;

@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.harness.api.TurnReceipt;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
@@ -130,8 +131,11 @@ final class TurnAdmission {
       TurnCommand.Start start,
       DriverRegistry drivers,
       long authorizationEpoch) {
-    if (start.agent().settings().execution() != null) {
-      drivers.validate(start.agent().settings().execution());
+    if (start.modelOverride() != null) {
+      drivers.validate(start.modelOverride());
+      if (!start.modelOverride().driver().equals(start.agent().driverId())) {
+        throw DomainException.validation("execution", "model override does not match Agent driver");
+      }
     }
     return new TurnIdentity(
         tx.nextId(),
@@ -156,13 +160,18 @@ final class TurnAdmission {
       Instant now) {
     var session = tx.sessions().find(root.sessionId()).orElseThrow();
     var request = List.of(new NewThreadCommand(input, command.idempotencyKey(), digest));
-    var prepared = preflight.prepare(session, request, List.of(), identity.agent().settings());
+    var prepared = preflight.prepare(session, request, List.of());
     AcceptCommandsValidation.requirePreflightShape(request, prepared);
+    var preparedMessage = (UserMessageCommandPayload) prepared.getFirst().payload();
+    String preparationJson =
+        command instanceof TurnCommand.Start start ? start.preparationJson() : null;
+    BranchSettings settings =
+        command instanceof TurnCommand.Start start
+            ? new BranchSettings(start.agentId(), start.modelOverride())
+            : null;
     var durable =
         new UserMessageCommandPayload(
-            ((UserMessageCommandPayload) prepared.getFirst().payload()).message(),
-            identity,
-            appendTo);
+            preparedMessage.message(), identity, appendTo, settings, preparationJson);
     var accepted =
         new ThreadCommand(
             root.id(),

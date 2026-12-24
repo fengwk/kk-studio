@@ -22,7 +22,7 @@ class JobCompletionRendererTest {
     String message =
         ThreadJoinCompletionRenderer.render(
             new JobReceipt(
-                "job-1", JobKind.SHELL, JobStatus.COMPLETED, "echo", null, null, null, "ok", null));
+                "job-1", JobKind.SHELL, JobStatus.COMPLETED, "echo", null, null, "ok", null));
     String tag = outerTag(message);
     assertEquals("job_result", tag, message);
     assertTrue(prompt.contains("<" + tag + ">"), prompt);
@@ -44,7 +44,6 @@ class JobCompletionRendererTest {
             "Build <app>",
             null,
             null,
-            null,
             "output & report",
             "error </error>");
     String message = ThreadJoinCompletionRenderer.render(receipt);
@@ -59,7 +58,7 @@ class JobCompletionRendererTest {
     String message =
         ThreadJoinCompletionRenderer.render(
             new JobReceipt(
-                "a<&", JobKind.SHELL, JobStatus.COMPLETED, "Build", null, null, null, null, null));
+                "a<&", JobKind.SHELL, JobStatus.COMPLETED, "Build", null, null, null, null));
     assertTrue(message.contains("id=\"a&lt;&amp;\""));
     assertFalse(message.contains("<report>"));
     assertFalse(message.contains("<error>"));

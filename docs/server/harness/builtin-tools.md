@@ -59,7 +59,7 @@ block-beta
 
 - **统一窗口分页**：从 `offset` 行、`column_offset` 列（均从 1 起）读取，默认 **200 行**，单次最多 **2000 行**且正文 ≤ **50 KiB** UTF-8 字节（不拆码点，不计行号、元数据和行分隔符；本地实现见 [`coding/text.go`](../../../environment/internal/coding/text.go)）。终态内联上限：普通工具 **50 KiB / 2000 行**，内置 `read` 放宽至 **320 KiB / 2020 行**，目录列表 **48 KiB / 2000 项**。
 - **确定性编码与二进制判定**：按「BOM → 文件前 8000 字节内标准编码声明（XML/CSS/HTML/Python/Ruby/JSP）→ 默认 UTF-8」确定编码，不做猜测。前 8000 字节含 NUL 判为二进制。非法字节按规范替换为 `U+FFFD` 并计数，无 BOM 的 UTF-16/32 声明、不支持的编码或超过 **64 MiB** 的传统编码文件直接报错。
-- **截断标记与图片档位**：截断时 header 输出 `truncated: yes`、`truncation_reason`（`line_limit` 或 `byte_limit`）与 `next: <line>:<col>`；尾部输出可直接照用的 `Next: offset=N`，列不为 1 时再附 `column_offset=M`。目录续读同样使用 `Next: offset=N`。命中可用语言服务器时 header 附 `lsp: supported (<id>)`。读图片按回合冻结档位（默认 `1080P`，只缩小不放大，`ORIGINAL` 原图，源上限 **32 MiB** / **4000 万像素**）返回真实媒体。读 `resource://` 媒体前先校验会话持有边与模型媒体能力。
+- **截断标记与图片档位**：截断时 header 输出 `truncated: yes`、`truncation_reason`（`line_limit` 或 `byte_limit`）与 `next: <line>:<col>`；尾部输出可直接照用的 `Next: offset=N`，列不为 1 时再附 `column_offset=M`。目录续读同样使用 `Next: offset=N`。命中可用语言服务器时 header 附 `lsp: supported (<id>)`。读图片按本次模型请求的图片输入档位（默认 `1080P`，只缩小不放大，`ORIGINAL` 原图，源上限 **32 MiB** / **4000 万像素**）返回真实媒体。读 `resource://` 媒体前先校验会话持有边与模型媒体能力。
 
 ## 文件写入、编辑与目录检索
 
@@ -96,7 +96,7 @@ block-beta
 
 ## 子代理后台委派（`task`）
 
-冻结的子 Agent 参数逐项保存可空 `environmentId`。当前执行只暴露环境为空或与自身 placement 环境相同的子 Agent；未选择环境时只暴露云端子 Agent。全部被过滤时既不展示可用子 Agent 段，也不提供 `task` 工具。请求其他环境的子 Agent 时，拒绝信息说明原因并列出当前可用名称。同一父 Agent 配置内名称必须唯一，不提供别名。派发和续接仍校验最新目录环境绑定，防止冻结后改环境绕过限制。
+模型请求中的子 Agent 参数逐项保存可空 `environmentId`。当前执行只暴露环境为空或与自身 placement 环境相同的子 Agent；未选择环境时只暴露云端子 Agent。全部被过滤时既不展示可用子 Agent 段，也不提供 `task` 工具。请求其他环境的子 Agent 时，拒绝信息说明原因并列出当前可用名称。同一父 Agent 配置内名称必须唯一，不提供别名。派发和续接按当前 Agent 重新校验工具与子 Agent 权限及环境绑定，移除工具或子 Agent 后该调用记为失败并交回模型。
 
 - **立即返回**：`task(title, subagent_type, prompt, max_turns?, thread_id?)` 登记子线程和 `NOTIFY_PARENT` Join 后，以普通成功工具结果返回。`title` 必填，规范化空白后为 1～200 字符；Join 同时记录模型工具调用 ID。Job ID 是该工具调用的持久 UUID。
 - **结果交付**：工具文本告知 Job ID、`thread_id`、结果自动送达且不要轮询。详情为 `kind=job.started`，携带 `jobId`、`jobKind=SUBAGENT`、`title`、`agent`、`threadId`。子线程及其后台任务全部收敛后，Join 冻结且只产生一条回执；完成和失败唤醒父执行，沿用其冻结身份，同一输入边界的回执合并处理。

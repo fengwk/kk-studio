@@ -367,8 +367,7 @@ class PostgresqlIdleExecutionIntegrationTest {
 
   private static OpeningTurn opening(String text) {
     var settings = branchSettings();
-    var agent =
-        new TurnIdentity.AgentSnapshot(new UUID(4, 1), ACTOR, "3", "builtin", settings, "{}");
+    var agent = new TurnIdentity.AgentRef(branchSettings().agentId(), ACTOR, "builtin");
     var message = new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text)));
     return new OpeningTurn(
         ACTOR,

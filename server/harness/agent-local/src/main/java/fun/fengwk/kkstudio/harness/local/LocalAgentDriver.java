@@ -20,7 +20,6 @@ import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
@@ -34,7 +33,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.LocalRuntimeIds;
 import fun.fengwk.kkstudio.harness.local.LocalTurnStore.Binding;
-import fun.fengwk.kkstudio.harness.model.ImageInputTier;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverCommits;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverActivity;
@@ -51,7 +50,6 @@ import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
-import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -141,54 +139,49 @@ public final class LocalAgentDriver implements AgentDriver {
 
   @Override
   public void validateSettings(String settingsJson) {
-    settings(settingsJson);
+    var node = JSON.readTree(settingsJson);
+    if (!node.isObject()) {
+      throw new IllegalArgumentException("Local model override must be an object");
+    }
+    var fields = node.propertyNames().iterator();
+    boolean any = false;
+    while (fields.hasNext()) {
+      String field = fields.next();
+      if (!"model".equals(field) && !"effort".equals(field)) {
+        throw new IllegalArgumentException("Unrecognized field in Local model override: " + field);
+      }
+      var value = node.get(field);
+      if (!value.isString() || value.asString().isBlank() || value.asString().indexOf(0) >= 0) {
+        throw new IllegalArgumentException(field + " must be a nonblank string");
+      }
+      any = true;
+    }
+    if (!any) {
+      throw new IllegalArgumentException("Local model override must include model or effort");
+    }
   }
 
   @Override
   public ManualCompactionAvailability nativeCompactionAvailability(
       CompactThreadCommand.Idle target, ThreadState thread, EntryPath path, DriverStorage storage) {
-    for (Entry entry : path.entries().reversed()) {
-      if (!(entry.payload() instanceof TurnStartPayload start)) {
-        continue;
-      }
-      if (!thread.id().equals(start.ownerThreadId())) {
-        return ManualCompactionAvailability.disabled(DisabledReason.OWNERSHIP_BARRIER);
-      }
-      if (start.reason() != TurnStartReason.INPUT
-          && start.reason() != TurnStartReason.CONTINUATION) {
-        continue;
-      }
-      var prior = start.identity();
-      if (prior == null || !ID.equals(prior.agent().driverId())) {
-        break;
-      }
-      if (!hasRuntimeVersion(prior)) {
-        continue;
-      }
-      if (!LocalRuntimeEvidence.from(prior.agent()).compact(null)) {
-        return ManualCompactionAvailability.disabled(DisabledReason.EXECUTION_UNSUPPORTED);
-      }
-      if (prior.placement() != null
-          && prior.placement().equals(target.placement())
-          && prior.actorId().equals(target.actorId())
-          && prior.agent().agentId().equals(target.agent().agentId())
-          && prior.agent().ownerId().equals(target.agent().ownerId())
-          && prior.agent().version().equals(target.agent().version())
-          && prior.agent().settings().execution().equals(target.agent().settings().execution())
-          && canResume(
-              storage.privateStorage(LocalTurnStore.class).binding(thread.id()).orElse(null),
-              binding(thread, prior, thread.headEntryId(), null))) {
-        return ManualCompactionAvailability.enabled();
-      }
-      break;
+    Binding previous =
+        storage.privateStorage(LocalTurnStore.class).binding(thread.id()).orElse(null);
+    if (previous == null
+        || previous.nativeSessionId() == null
+        || previous.nativeSessionId().isBlank()
+        || previous.head() == null
+        || target.placement() == null
+        || !target.actorId().equals(previous.actorId())
+        || !target.agent().agentId().equals(previous.agentId())
+        || !target.placement().environmentId().equals(previous.environmentId())
+        || !target.placement().cwd().equals(previous.cwd())
+        || !previous.head().equals(path.headIgnoringTrailingControlEntries().id())) {
+      return ManualCompactionAvailability.disabled(DisabledReason.NO_RESOLVED_CONTEXT);
     }
-    return ManualCompactionAvailability.disabled(DisabledReason.NO_RESOLVED_CONTEXT);
-  }
-
-  @Override
-  public TurnResolution resolveTurn(
-      UUID rootSessionId, ThreadState thread, EntryPath path, CompactionPreparation preparation) {
-    return plan(thread, path, null);
+    if (!previous.evidence().compact(null)) {
+      return ManualCompactionAvailability.disabled(DisabledReason.EXECUTION_UNSUPPORTED);
+    }
+    return ManualCompactionAvailability.enabled();
   }
 
   @Override
@@ -197,14 +190,27 @@ public final class LocalAgentDriver implements AgentDriver {
       ThreadState thread,
       EntryPath path,
       CompactionPreparation preparation,
+      String preparationJson) {
+    return plan(thread, path, null, preparationJson);
+  }
+
+  @Override
+  public TurnResolution resolveTurn(
+      UUID rootSessionId,
+      ThreadState thread,
+      EntryPath path,
+      CompactionPreparation preparation,
+      String preparationJson,
       DriverStorage storage) {
     return plan(
         thread,
         path,
-        storage.privateStorage(LocalTurnStore.class).binding(thread.id()).orElse(null));
+        storage == null ? null : storage.privateStorage(LocalTurnStore.class),
+        preparationJson);
   }
 
-  private static TurnResolution plan(ThreadState thread, EntryPath path, Binding previous) {
+  private static TurnResolution plan(
+      ThreadState thread, EntryPath path, LocalTurnStore local, String preparationJson) {
     var anchor = path.openTurnStart().orElseThrow();
     var start = (TurnStartPayload) anchor.payload();
     var identity = start.identity();
@@ -215,45 +221,24 @@ public final class LocalAgentDriver implements AgentDriver {
       return rejected("A Local turn requires a frozen Agent and Environment placement.");
     }
     var placement = identity.placement();
-    var parameters = JSON.readTree(identity.agent().effectiveParameters());
-    String boundEnvironment = parameters.path("agent").path("environmentId").asString("");
-    if (!placement.environmentId().toString().equals(boundEnvironment)) {
-      return rejected("The Local Agent is bound to another Environment.");
-    }
-    var settings = settings(identity.agent().settings().execution().settingsJson());
-    boolean hasSkills = !parameters.path("agent").path("skills").isEmpty();
-    String appendSystemPrompt = appendSystemPrompt(parameters);
-    if (LocalRuntimeIds.NO_SKILLS.contains(settings.runtime())
-        && (hasSkills || !appendSystemPrompt.isEmpty())) {
-      return rejected("The selected Local runtime does not support platform skills.");
-    }
-    if (hasSkills && !hasFrozenAppendPrompt(parameters)) {
-      return rejected("The Local turn has no frozen platform skills prompt.");
-    }
     if (start.reason() == TurnStartReason.COMPACTION) {
-      if (!hasRuntimeVersion(identity)
-          || !LocalRuntimeEvidence.from(identity.agent()).compact(null)
-          || !canResume(
-              previous, binding(thread, identity, runInputHead(path, anchor.id()), null))) {
-        return rejected("Local compaction requires a supported, reusable native session.");
-      }
-      var plan =
-          new LocalTurnPlan(
-              settings.runtime(),
-              settings.model(),
-              settings.effort(),
-              settings.nativeAgent(),
-              settings.launchArgs(),
-              placement.cwd(),
-              previous.nativeSessionId(),
-              "",
-              LocalRuntimeIds.NO_SKILLS.contains(settings.runtime())
-                  ? ""
-                  : mergePrompt(reminder(identity), appendSystemPrompt),
-              List.of(),
-              true);
-      return new Accepted(thread.sessionId(), placement.environmentId(), plan, null);
+      return compactPlan(thread, path, anchor, start, identity, local, preparationJson);
     }
+    Binding previous = local == null ? null : local.binding(thread.id()).orElse(null);
+    if (preparationJson == null) {
+      if (previous == null || !identityMatches(previous, thread, identity)) {
+        return rejected("The Local turn has no matching stored preparation.");
+      }
+      preparationJson = previous.preparation();
+    }
+    PreparedTurn preparedTurn;
+    try {
+      preparedTurn = prepareTurn(preparationJson, identity, start.settings().execution());
+    } catch (IllegalArgumentException invalid) {
+      return rejected(invalid.getMessage());
+    }
+    LocalPrepared prepared = preparedTurn.prepared();
+    Settings settings = preparedTurn.settings();
     List<LocalTurnPlan.Input> inputs = new ArrayList<>();
     boolean hasUsableInput = false;
     boolean inTurn = false;
@@ -279,13 +264,18 @@ public final class LocalAgentDriver implements AgentDriver {
     if (!hasUsableInput) {
       return rejected("A Local turn requires an input message.");
     }
-    String reminder = reminder(identity);
-    if (reminder.isBlank()) {
-      return rejected("The Local turn has no frozen system reminder.");
-    }
-    var next = binding(thread, identity, runInputHead(path, anchor.id()), null);
-    boolean reuse = hasRuntimeVersion(identity) && canResume(previous, next);
+    String reminder = preparedTurn.reminder();
+    UUID head = runInputHead(path, anchor.id());
+    String configHash = configHash(preparationJson, start.settings().execution());
+    Binding candidate =
+        binding(thread, identity, settings, preparationJson, configHash, head, null);
+    boolean reuse = canResume(previous, candidate);
+    Binding installed =
+        reuse
+            ? candidate.establishSession(previous.head(), previous.nativeSessionId())
+            : candidate.clearSession();
     String nativeSessionId = reuse ? previous.nativeSessionId() : null;
+    boolean noSkills = LocalRuntimeIds.NO_SKILLS.contains(settings.runtime());
     var plan =
         new LocalTurnPlan(
             settings.runtime(),
@@ -295,12 +285,8 @@ public final class LocalAgentDriver implements AgentDriver {
             settings.launchArgs(),
             placement.cwd(),
             nativeSessionId,
-            LocalRuntimeIds.NO_SKILLS.contains(settings.runtime())
-                ? "<system-reminder>\n" + reminder + "\n</system-reminder>"
-                : "",
-            LocalRuntimeIds.NO_SKILLS.contains(settings.runtime())
-                ? ""
-                : mergePrompt(reminder, appendSystemPrompt),
+            noSkills ? "<system-reminder>\n" + reminder + "\n</system-reminder>" : "",
+            noSkills ? "" : mergePrompt(reminder, prepared.skillsPrompt()),
             inputs,
             false);
     if (inputAndContextSize(plan) > 256 * 1024) {
@@ -308,14 +294,185 @@ public final class LocalAgentDriver implements AgentDriver {
     }
     var sections = new TreeMap<String, String>();
     sections.put("platform", reminder);
-    if (!appendSystemPrompt.isBlank()) {
-      sections.put("4-skills", appendSystemPrompt);
+    if (!prepared.skillsPrompt().isBlank()) {
+      sections.put("4-skills", prepared.skillsPrompt());
     }
     return new Accepted(
         thread.sessionId(),
         placement.environmentId(),
         plan,
-        reuse ? null : new SystemPayload(sections, List.of(), List.of(), true));
+        reuse ? null : new SystemPayload(sections, List.of(), List.of(), true),
+        installed);
+  }
+
+  private static TurnResolution compactPlan(
+      ThreadState thread,
+      EntryPath path,
+      Entry anchor,
+      TurnStartPayload start,
+      TurnIdentity identity,
+      LocalTurnStore local,
+      String preparationJson) {
+    if (local == null) {
+      return rejected("Local compaction requires a stored thread binding.");
+    }
+    Binding previous = local.binding(thread.id()).orElse(null);
+    if (previous == null
+        || previous.nativeSessionId() == null
+        || previous.nativeSessionId().isBlank()
+        || previous.head() == null
+        || !identityMatches(previous, thread, identity)
+        || !previous.head().equals(runInputHead(path, anchor.id()))) {
+      return rejected("Local compaction requires a supported, reusable native session.");
+    }
+    if (preparationJson == null) {
+      return rejected("Local compaction requires a freshly prepared configuration.");
+    }
+    PreparedTurn preparedTurn;
+    try {
+      preparedTurn = prepareTurn(preparationJson, identity, start.settings().execution());
+    } catch (IllegalArgumentException invalid) {
+      return rejected(invalid.getMessage());
+    }
+    LocalPrepared prepared = preparedTurn.prepared();
+    Settings settings = preparedTurn.settings();
+    String reminder = preparedTurn.reminder();
+    String configHash = configHash(preparationJson, start.settings().execution());
+    if (!configHash.equals(previous.configHash())) {
+      return rejected("Local compaction configuration changed.");
+    }
+    LocalRuntimeEvidence evidence =
+        LocalRuntimeEvidence.of(
+            settings.runtime(), prepared.runtimeVersion(), prepared.capabilities());
+    if (!evidence.compact(null)) {
+      return rejected("Local compaction requires a supported, reusable native session.");
+    }
+    boolean noSkills = LocalRuntimeIds.NO_SKILLS.contains(settings.runtime());
+    var plan =
+        new LocalTurnPlan(
+            settings.runtime(),
+            settings.model(),
+            settings.effort(),
+            settings.nativeAgent(),
+            settings.launchArgs(),
+            identity.placement().cwd(),
+            previous.nativeSessionId(),
+            "",
+            noSkills ? "" : mergePrompt(reminder, prepared.skillsPrompt()),
+            List.of(),
+            true);
+    if (inputAndContextSize(plan) > 256 * 1024) {
+      return rejected("The frozen Local turn exceeds the Daemon request limit.");
+    }
+    Binding next =
+        binding(
+            thread,
+            identity,
+            settings,
+            preparationJson,
+            configHash,
+            previous.head(),
+            previous.nativeSessionId());
+    return new Accepted(thread.sessionId(), identity.placement().environmentId(), plan, null, next);
+  }
+
+  private record PreparedTurn(LocalPrepared prepared, Settings settings, String reminder) {}
+
+  private static PreparedTurn prepareTurn(
+      String preparationJson, TurnIdentity identity, ExecutionSelection override) {
+    JsonNode preparation;
+    try {
+      preparation = JSON.readTree(preparationJson).path("local");
+    } catch (RuntimeException invalid) {
+      throw new IllegalArgumentException("The Local turn preparation is invalid.", invalid);
+    }
+    if (!preparation.isObject()) {
+      throw new IllegalArgumentException("The Local turn has no Local preparation.");
+    }
+    LocalPrepared prepared = parsePreparation(preparation);
+    if (!identity.placement().environmentId().toString().equals(prepared.environmentId())) {
+      throw new IllegalArgumentException("The Local Agent is bound to another Environment.");
+    }
+    Settings settings = applyOverride(prepared.settings(), override);
+    if (LocalRuntimeIds.NO_SKILLS.contains(settings.runtime())
+        && (!prepared.skills().isEmpty() || !prepared.skillsPrompt().isBlank())) {
+      throw new IllegalArgumentException(
+          "The selected Local runtime does not support platform skills.");
+    }
+    if (!prepared.skills().isEmpty() && prepared.skillsPrompt().isBlank()) {
+      throw new IllegalArgumentException("The Local turn has no frozen platform skills prompt.");
+    }
+    String reminder = prepared.platformPrompt();
+    if (reminder.isBlank()) {
+      throw new IllegalArgumentException("The Local turn has no frozen system reminder.");
+    }
+    return new PreparedTurn(prepared, settings, reminder);
+  }
+
+  private record LocalPrepared(
+      Settings settings,
+      List<String> skills,
+      String environmentId,
+      String runtimeVersion,
+      JsonNode capabilities,
+      String platformPrompt,
+      String skillsPrompt) {}
+
+  private static LocalPrepared parsePreparation(JsonNode local) {
+    Settings settings = settings(local.get("settings"));
+    List<String> skills = strings(local.get("skills"), "skills");
+    String environmentId = text(local, "environmentId");
+    String runtimeVersion = text(local, "runtimeVersion");
+    JsonNode capabilities = local.get("runtimeCapabilities");
+    if (capabilities == null || !capabilities.isObject()) {
+      throw new IllegalArgumentException("Local preparation runtimeCapabilities must be an object");
+    }
+    String platformPrompt = text(local, "platformPrompt");
+    String skillsPrompt = text(local, "skillsPrompt");
+    if (environmentId.isBlank() || runtimeVersion.isBlank()) {
+      throw new IllegalArgumentException("Local preparation is incomplete");
+    }
+    return new LocalPrepared(
+        settings,
+        skills,
+        environmentId,
+        runtimeVersion,
+        capabilities,
+        platformPrompt,
+        skillsPrompt);
+  }
+
+  private static List<String> strings(JsonNode node, String field) {
+    if (node == null || !node.isArray()) {
+      throw new IllegalArgumentException(field + " must be an array");
+    }
+    List<String> values = new ArrayList<>();
+    for (var value : node) {
+      if (!value.isString()) {
+        throw new IllegalArgumentException(field + " must contain strings");
+      }
+      values.add(value.asString());
+    }
+    return List.copyOf(values);
+  }
+
+  private static Settings applyOverride(Settings base, ExecutionSelection override) {
+    if (override == null) {
+      return base;
+    }
+    try {
+      JsonNode node = JSON.readTree(override.settingsJson());
+      String model = text(node, "model");
+      String effort = text(node, "effort");
+      return new Settings(
+          base.runtime(),
+          model.isBlank() ? base.model() : model,
+          effort.isBlank() ? base.effort() : effort,
+          base.nativeAgent(),
+          base.launchArgs());
+    } catch (RuntimeException invalid) {
+      throw new IllegalArgumentException("Local model override is invalid", invalid);
+    }
   }
 
   /** Head preceding this run's first step, excluding trailing control entries. */
@@ -334,10 +491,22 @@ public final class LocalAgentDriver implements AgentDriver {
     throw new IllegalArgumentException("run start is not in history");
   }
 
+  private static boolean identityMatches(
+      Binding previous, ThreadState thread, TurnIdentity identity) {
+    var placement = identity.placement();
+    return previous.threadId().equals(thread.id())
+        && previous.sessionId().equals(thread.sessionId())
+        && previous.actorId().equals(identity.actorId())
+        && previous.agentId().equals(identity.agent().agentId())
+        && previous.environmentId().equals(placement.environmentId())
+        && previous.cwd().equals(placement.cwd());
+  }
+
   private static boolean canResume(Binding previous, Binding next) {
     return previous != null
         && previous.nativeSessionId() != null
         && !previous.nativeSessionId().isBlank()
+        && previous.head() != null
         && matches(previous, next);
   }
 
@@ -349,35 +518,29 @@ public final class LocalAgentDriver implements AgentDriver {
         && previous.environmentId().equals(next.environmentId())
         && previous.cwd().equals(next.cwd())
         && previous.runtime().equals(next.runtime())
-        && previous.fingerprint().equals(next.fingerprint())
-        && previous.head().equals(next.head());
+        && previous.configHash().equals(next.configHash())
+        && Objects.equals(previous.head(), next.head());
   }
 
-  private static boolean hasRuntimeVersion(TurnIdentity identity) {
-    return !runtimeVersion(identity).isBlank();
+  public static String configHash(String preparationJson, ExecutionSelection override) {
+    JsonNode canonicalPreparation = HarnessJson.canonicalTree(JSON.readTree(preparationJson));
+    return Sha256.hex(
+        JSON.createArrayNode()
+            .add(JSON.valueToTree(canonicalPreparation))
+            .add(override == null ? "" : override.driver() + ":" + override.settingsJson())
+            .toString());
   }
 
-  private static String runtimeVersion(TurnIdentity identity) {
-    return JSON.readTree(identity.agent().effectiveParameters())
-        .path("localRuntimeVersion")
-        .asString("");
-  }
-
-  public static Binding binding(
-      ThreadState thread, TurnIdentity identity, UUID head, String nativeId) {
+  private static Binding binding(
+      ThreadState thread,
+      TurnIdentity identity,
+      Settings settings,
+      String preparationJson,
+      String configHash,
+      UUID head,
+      String nativeId) {
     var agent = identity.agent();
-    var execution = agent.settings().execution();
     var placement = identity.placement();
-    String appendSystemPrompt = appendSystemPrompt(identity);
-
-    String fingerprint =
-        Sha256.hex(
-            JSON.createArrayNode()
-                .add(agent.version())
-                .add(execution.settingsJson())
-                .add(runtimeVersion(identity))
-                .add(Sha256.hex(mergePrompt(reminder(identity), appendSystemPrompt)))
-                .toString());
     return new Binding(
         thread.id(),
         thread.sessionId(),
@@ -385,8 +548,9 @@ public final class LocalAgentDriver implements AgentDriver {
         agent.agentId(),
         placement.environmentId(),
         placement.cwd(),
-        settings(execution.settingsJson()).runtime(),
-        fingerprint,
+        settings.runtime(),
+        preparationJson,
+        configHash,
         head,
         nativeId);
   }
@@ -395,31 +559,12 @@ public final class LocalAgentDriver implements AgentDriver {
     return skills.isBlank() ? platform : platform + "\n\n" + skills;
   }
 
-  private static String reminder(TurnIdentity identity) {
-    var text = JSON.readTree(identity.agent().effectiveParameters()).path("localPlatformPrompt");
-    return text.isString() ? text.asString() : "";
-  }
-
-  private static String appendSystemPrompt(TurnIdentity identity) {
-    return appendSystemPrompt(JSON.readTree(identity.agent().effectiveParameters()));
-  }
-
-  private static String appendSystemPrompt(JsonNode parameters) {
-    var text = parameters.path("localSkillsPrompt");
-    return text.isString() ? text.asString() : "";
-  }
-
-  private static boolean hasFrozenAppendPrompt(JsonNode parameters) {
-    return parameters.path("localSkillsPrompt").isString();
-  }
-
   private static TurnResolution.Rejected rejected(String message) {
     return new TurnResolution.Rejected(new AssistantError("LOCAL_PLAN_REJECTED", message));
   }
 
-  private static Settings settings(String json) {
-    JsonNode node = JSON.readTree(json);
-    if (!node.isObject()) {
+  private static Settings settings(JsonNode node) {
+    if (node == null || !node.isObject()) {
       throw new IllegalArgumentException("Local Agent settings must be an object");
     }
     String runtime = text(node, "runtime");
@@ -584,9 +729,7 @@ public final class LocalAgentDriver implements AgentDriver {
       }
       var checkpoint = checkpoint(journal);
       var first = (TurnStartPayload) tx.entries().find(run.startEntryId()).orElseThrow().payload();
-      var projector =
-          new LocalStepProjector(
-              run.id(), LocalRuntimeEvidence.from(first.identity().agent()).runtime());
+      var projector = new LocalStepProjector(run.id(), decodePlan(run.plan()).runtime());
       checkpoint =
           projector.includePendingInputs(
               checkpoint,
@@ -674,54 +817,37 @@ public final class LocalAgentDriver implements AgentDriver {
   }
 
   private record Accepted(
-      UUID sessionId, UUID environmentId, LocalTurnPlan plan, SystemPayload systemChange)
+      UUID sessionId,
+      UUID environmentId,
+      LocalTurnPlan plan,
+      SystemPayload systemChange,
+      Binding binding)
       implements TurnResolution.Accepted {
-    @Override
-    public Integer contextWindow() {
-      return null;
-    }
-
-    @Override
-    public Integer maxOutputTokens() {
-      return null;
-    }
-
-    @Override
-    public TurnCapabilities capabilities() {
-      // Local 的原生工具不使用 Studio 的图片缩放策略。
-      return new TurnCapabilities(List.of(), TurnMediaCapabilities.NONE, ImageInputTier.P1080);
-    }
-
-    @Override
-    public ExecutionSelection executedSelection() {
-      return null;
-    }
-
     @Override
     public List<DriverWorkRequest> install(
         DriverCommit commit, UUID threadId, UUID turnStartEntryId, UUID requestHeadEntryId) {
       UUID runId = commit.nextId();
       String frozen = JSON.valueToTree(plan).toString();
-      commit
-          .privateStorage(LocalTurnStore.class)
-          .insert(
-              new LocalTurnStore.Turn(
-                  runId,
-                  sessionId,
-                  threadId,
-                  turnStartEntryId,
-                  environmentId,
-                  frozen,
-                  "{}",
-                  null,
-                  null,
-                  false,
-                  null,
-                  0,
-                  null,
-                  null,
-                  null,
-                  null));
+      LocalTurnStore local = commit.privateStorage(LocalTurnStore.class);
+      local.bind(binding);
+      local.insert(
+          new LocalTurnStore.Turn(
+              runId,
+              sessionId,
+              threadId,
+              turnStartEntryId,
+              environmentId,
+              frozen,
+              "{}",
+              null,
+              null,
+              false,
+              null,
+              0,
+              null,
+              null,
+              null,
+              null));
       return List.of(
           new DriverWorkRequest(
               new WorkTarget(LocalTurnWorker.TYPE, runId), EnvironmentId.of(environmentId)));

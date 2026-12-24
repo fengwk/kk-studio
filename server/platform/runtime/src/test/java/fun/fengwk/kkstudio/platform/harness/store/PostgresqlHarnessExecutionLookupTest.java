@@ -24,12 +24,12 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
-import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
@@ -115,7 +115,11 @@ class PostgresqlHarnessExecutionLookupTest {
   private final Map<UUID, DriverExecution> localRuns = new HashMap<>();
 
   private DriverRegistry lookupDrivers() {
-    var driver = Mockito.spy(new FakeAgentDriver("builtin"));
+    return new DriverRegistry(lookupDriver("builtin"), lookupDriver("local"));
+  }
+
+  private FakeAgentDriver lookupDriver(String id) {
+    var driver = Mockito.spy(new FakeAgentDriver(id));
     Mockito.doAnswer(
             call -> {
               var thread = (ThreadState) call.getArgument(1);
@@ -123,7 +127,7 @@ class PostgresqlHarnessExecutionLookupTest {
             })
         .when(driver)
         .liveExecution(ArgumentMatchers.any(), ArgumentMatchers.any());
-    return new DriverRegistry(driver);
+    return driver;
   }
 
   private HarnessStore store;
@@ -903,13 +907,13 @@ class PostgresqlHarnessExecutionLookupTest {
           UUID start = tx.nextId();
           UUID turn = tx.nextId();
           var now = tx.now();
-          var settings = StoreTestSupport.branchSettings();
+          UUID agent = tx.nextId();
+          var settings = new BranchSettings(agent, StoreTestSupport.executionSelection());
           var identity =
               new TurnIdentity(
                   tx.nextId(),
                   tx.nextId(),
-                  new TurnIdentity.AgentSnapshot(
-                      tx.nextId(), tx.nextId(), "v1", "local", settings, "{}"),
+                  new TurnIdentity.AgentRef(agent, tx.nextId(), "local"),
                   new TurnIdentity.Placement(ENVIRONMENT.value(), "/workspace"),
                   "{}",
                   root,
@@ -922,17 +926,7 @@ class PostgresqlHarnessExecutionLookupTest {
                       start,
                       session,
                       root,
-                      new TurnStartPayload(
-                          TurnStartReason.INPUT,
-                          settings,
-                          thread,
-                          null,
-                          null,
-                          null,
-                          null,
-                          new TurnCapabilities(
-                              List.of(), TurnMediaCapabilities.NONE, ImageInputTier.P1080),
-                          identity),
+                      new TurnStartPayload(TurnStartReason.INPUT, settings, thread, null, identity),
                       now));
           UUID input = tx.nextId();
           tx.entries()
@@ -999,27 +993,17 @@ class PostgresqlHarnessExecutionLookupTest {
     UUID remoteId = UUID.randomUUID();
     UUID ownerLease = UUID.randomUUID();
     String toolCallId = "shell-call";
-    var settings = StoreTestSupport.branchSettings();
+    var settings = new BranchSettings(agent, StoreTestSupport.executionSelection());
     var identity =
         new TurnIdentity(
             turnId,
             actor,
-            new TurnIdentity.AgentSnapshot(agent, agentOwner, "v1", "builtin", settings, "{}"),
+            new TurnIdentity.AgentRef(agent, agentOwner, "builtin"),
             new TurnIdentity.Placement(environment, "/workspace"),
             "{}",
             userEntryId,
             0);
-    var turnStart =
-        new TurnStartPayload(
-            TurnStartReason.INPUT,
-            settings,
-            threadId,
-            StoreTestSupport.CONTEXT_WINDOW,
-            StoreTestSupport.MAX_OUTPUT_TOKENS,
-            null,
-            null,
-            new TurnCapabilities(List.of(), TurnMediaCapabilities.NONE, ImageInputTier.P1080),
-            identity);
+    var turnStart = new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, null, identity);
     var now = StoreTestSupport.T1;
     var call = new ToolCall(toolCallId, "shell", "{}");
     var binding =

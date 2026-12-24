@@ -146,7 +146,6 @@ public abstract class HarnessStoreJoinContract {
         parentThreadId,
         childThreadId,
         sourceCommandSequence,
-        "test-agent",
         10,
         0L,
         null,
@@ -176,7 +175,6 @@ public abstract class HarnessStoreJoinContract {
         parentThreadId,
         childThreadId,
         sourceCommandSequence,
-        "test-agent",
         10,
         0L,
         terminalEntryId,
@@ -484,35 +482,6 @@ public abstract class HarnessStoreJoinContract {
           tx.threads().lock(childId);
           tx.joins().insert(join);
         });
-
-    ThreadJoin alteredAgent =
-        new ThreadJoin(
-            invocationId,
-            REQUEST_HASH,
-            baseline.threadId(),
-            childId,
-            1L,
-            "altered-agent",
-            10,
-            0L,
-            null,
-            null,
-            null,
-            T0,
-            T1,
-            JoinDelivery.NOTIFY_PARENT,
-            "Agent task",
-            "call-1");
-
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            inTransaction(
-                store,
-                tx -> {
-                  tx.threads().lock(childId);
-                  tx.joins().update(alteredAgent);
-                }));
 
     ThreadJoin alteredSourceCommandSequence =
         joinReceipts(invocationId, baseline.threadId(), childId, 2L, null, null, null, T0, T1);

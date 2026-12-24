@@ -10,9 +10,6 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
-import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.platform.persistence.PostgresJdbcTypes;
 import fun.fengwk.kkstudio.platform.persistence.PostgresqlIntegrityViolationClassifier;
@@ -29,19 +26,13 @@ public class AgentRepository {
   private static final ObjectMapper MAPPER = HarnessJson.STRICT_DECIMAL;
   private static final String SELECT_COLUMNS =
       "select a.id,a.owner_user_id,a.name,a.description,a.driver,a.default_model_id,"
-          + "a.system_prompt,a.environment_id,a.config,a.deleted_at,a.version,a.created_at,a.updated_at,"
-          + "m.name as default_model_name from agent a left join model m "
-          + "on m.owner_user_id=a.owner_user_id and m.id=a.default_model_id ";
+          + "a.system_prompt,a.environment_id,a.config,a.deleted_at,a.version,a.created_at,a.updated_at"
+          + " from agent a ";
   private static final RowMapper<Agent> ROW_MAPPER =
       (rs, row) -> {
         JsonNode config = MAPPER.readTree(rs.getString("config"));
         String driver = rs.getString("driver");
-        String modelName = rs.getString("default_model_name");
         String variant = text(config, "variant");
-        ExecutionSelection execution =
-            "builtin".equals(driver) && modelName != null
-                ? BuiltinExecution.of(new ModelSelection(modelName, variant))
-                : null;
         return new Agent(
             rs.getObject("id", UUID.class),
             rs.getObject("owner_user_id", UUID.class),
@@ -62,7 +53,6 @@ public class AgentRepository {
             text(config, "nativeAgent"),
             strings(config.path("launchArgs")),
             null,
-            execution,
             PostgresJdbcTypes.toInstant(rs.getObject("deleted_at", OffsetDateTime.class)),
             rs.getLong("version"),
             PostgresJdbcTypes.toInstant(rs.getObject("created_at", OffsetDateTime.class)),

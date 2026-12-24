@@ -1,7 +1,7 @@
 package fun.fengwk.kkstudio.web.runtime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -19,8 +19,7 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceSessionCreation;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
-import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessResult;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
@@ -35,12 +34,9 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
 import java.time.Duration;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 /** 从真实目录、冻结参数、会话 placement 到实际 Turn capabilities 的环境过滤。 */
 @Import(TaskEnvironmentPostgresIntegrationTest.HostConfiguration.class)
@@ -107,33 +103,18 @@ class TaskEnvironmentPostgresIntegrationTest extends WebPostgresTestSupport {
             .orElseThrow();
     assertEquals(thread, claim.target().id());
     assertEquals(ThreadProcessResult.COMPLETED, processor.process(claim));
-    var start =
+    var system =
         runtime.getThreadHistory(thread).path().entries().stream()
             .map(Entry::payload)
-            .filter(TurnStartPayload.class::isInstance)
-            .map(TurnStartPayload.class::cast)
+            .filter(SystemPayload.class::isInstance)
+            .map(SystemPayload.class::cast)
+            .filter(payload -> payload.sections().containsKey("5-subagents"))
             .findFirst()
             .orElseThrow();
-    assertEquals(
-        Set.of(localA.getName(), cloud.getName()),
-        start.capabilities().subagentBindings().stream()
-            .map(binding -> binding.name())
-            .collect(Collectors.toSet()));
-    var frozen =
-        HarnessJson.STRICT
-            .readTree(start.identity().agent().effectiveParameters())
-            .path("subagents");
-    assertEquals(3, frozen.size());
-    var environments = new HashMap<String, String>();
-    frozen.forEach(
-        node ->
-            environments.put(
-                node.path("name").asText(),
-                node.path("environmentId").isNull() ? null : node.path("environmentId").asText()));
-    assertEquals(a.toString(), environments.get(localA.getName()));
-    assertEquals(b.toString(), environments.get(localB.getName()));
-    assertTrue(environments.containsKey(cloud.getName()));
-    assertNull(environments.get(cloud.getName()));
+    var subagents = system.sections().get("5-subagents");
+    assertTrue(subagents.contains(localA.getName()));
+    assertTrue(subagents.contains(cloud.getName()));
+    assertFalse(subagents.contains(localB.getName()));
   }
 
   private UUID environment(UUID owner, String name) {

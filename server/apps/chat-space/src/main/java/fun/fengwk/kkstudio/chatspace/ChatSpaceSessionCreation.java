@@ -23,6 +23,8 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapper;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
@@ -31,7 +33,6 @@ import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Target;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.ModelImageCountLimitResolver;
-import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 
 import java.nio.charset.StandardCharsets;
@@ -47,7 +48,7 @@ public class ChatSpaceSessionCreation {
   private final SessionCwdProbe probe;
   private final SpaceAccess access;
   private final HarnessTurnAuthorization authorization;
-  private final ObjectProvider<SessionInitialSettings> settings;
+  private final ObjectProvider<AgentRuntimeReader> agentRuntimes;
   private final ObjectProvider<TurnPreparation> turnPreparation;
   private final ObjectProvider<HarnessCommandAcceptanceOrchestrator> acceptance;
   private final ObjectProvider<HarnessRuntime> harness;
@@ -60,7 +61,7 @@ public class ChatSpaceSessionCreation {
       SessionCwdProbe probe,
       SpaceAccess access,
       HarnessTurnAuthorization authorization,
-      ObjectProvider<SessionInitialSettings> settings,
+      ObjectProvider<AgentRuntimeReader> agentRuntimes,
       ObjectProvider<TurnPreparation> turnPreparation,
       ObjectProvider<HarnessCommandAcceptanceOrchestrator> acceptance,
       ObjectProvider<HarnessRuntime> harness,
@@ -71,7 +72,7 @@ public class ChatSpaceSessionCreation {
     this.probe = probe;
     this.access = access;
     this.authorization = authorization;
-    this.settings = settings;
+    this.agentRuntimes = agentRuntimes;
     this.turnPreparation = turnPreparation;
     this.acceptance = acceptance;
     this.harness = harness;
@@ -131,7 +132,7 @@ public class ChatSpaceSessionCreation {
             writes.execute(
                 status -> {
                   var grant = authorization.lockNewSession(actor, space, environment, cwd, agentId);
-                  var agent = settings.getObject().resolve(agentId, grant.agentOwnerId(), null);
+                  var agent = resolveAgent(agentId, grant);
                   if (message == null) {
                     TurnPreparation.requireBoundEnvironment(agent, grant.placement());
                   }
@@ -163,8 +164,8 @@ public class ChatSpaceSessionCreation {
               if (replay != null) {
                 return replay;
               }
-              var currentAgent = settings.getObject().resolve(agentId, grant.agentOwnerId(), null);
-              TurnIdentity.AgentSnapshot acceptedAgent = currentAgent;
+              var currentAgent = resolveAgent(agentId, grant);
+              String preparation = null;
               if (message != null) {
                 if (!initial.grant().equals(grant)) {
                   throw DomainException.conflict(
@@ -180,7 +181,7 @@ public class ChatSpaceSessionCreation {
                             grant.authorizationSource(),
                             grant.placement(),
                             currentAgent);
-                acceptedAgent = turnPreparation.getObject().freeze(prepared, currentSelection);
+                preparation = turnPreparation.getObject().freeze(prepared, currentSelection);
               } else if (!initial.grant().equals(grant) || !initial.agent().equals(currentAgent)) {
                 throw DomainException.conflict(
                     "TURN_SELECTION_CHANGED", "Agent or authorization changed");
@@ -194,11 +195,12 @@ public class ChatSpaceSessionCreation {
                       : new OpeningTurn(
                           actor,
                           key,
-                          null,
+                          currentAgent.executionOverride(),
                           message,
-                          acceptedAgent,
+                          currentAgent.ref(),
                           grant.placement(),
-                          grant.authorizationSource());
+                          grant.authorizationSource(),
+                          preparation);
               return createLocked(
                   actor,
                   space,
@@ -208,9 +210,9 @@ public class ChatSpaceSessionCreation {
                   title,
                   hash,
                   grant.placement(),
-                  acceptedAgent.settings(),
+                  new BranchSettings(currentAgent.agentId(), currentAgent.executionOverride()),
                   opening,
-                  opening == null ? null : limits.getObject().resolve(acceptedAgent));
+                  opening == null ? null : limits.getObject().resolve(currentAgent));
             }));
   }
 
@@ -232,8 +234,7 @@ public class ChatSpaceSessionCreation {
             writes.execute(
                 status -> {
                   var grant = authorization.lockStart(actor, source, request.agentId(), space);
-                  var agent =
-                      settings.getObject().resolve(request.agentId(), grant.agentOwnerId(), null);
+                  var agent = resolveAgent(request.agentId(), grant);
                   var sourceState = harness.getObject().findThreadState(source).orElseThrow();
                   var selection =
                       turnPreparation
@@ -256,8 +257,7 @@ public class ChatSpaceSessionCreation {
                 throw DomainException.conflict(
                     "TURN_SELECTION_CHANGED", "Agent or authorization changed");
               }
-              var currentAgent =
-                  settings.getObject().resolve(request.agentId(), grant.agentOwnerId(), null);
+              var currentAgent = resolveAgent(request.agentId(), grant);
               var sourceState = harness.getObject().findThreadState(source).orElseThrow();
               var currentSelection =
                   turnPreparation
@@ -269,16 +269,17 @@ public class ChatSpaceSessionCreation {
                           grant.authorizationSource(),
                           grant.placement(),
                           currentAgent);
-              var acceptedAgent = turnPreparation.getObject().freeze(prepared, currentSelection);
+              var preparation = turnPreparation.getObject().freeze(prepared, currentSelection);
               var opening =
                   new OpeningTurn(
                       actor,
                       key,
-                      null,
+                      currentAgent.executionOverride(),
                       message,
-                      acceptedAgent,
+                      currentAgent.ref(),
                       grant.placement(),
-                      grant.authorizationSource());
+                      grant.authorizationSource(),
+                      preparation);
               boolean replay = harness.getObject().findThreadState(branchThread).isPresent();
               var receipt =
                   acceptance
@@ -290,7 +291,7 @@ public class ChatSpaceSessionCreation {
                           branchThread,
                           title,
                           opening,
-                          limits.getObject().resolve(acceptedAgent));
+                          limits.getObject().resolve(currentAgent));
               if (!replay) {
                 spaces.advanceTree(space);
               }
@@ -416,8 +417,16 @@ public class ChatSpaceSessionCreation {
 
   private record Receipt(String requestHash, long createdTreeVersion) {}
 
+  private AgentRuntime resolveAgent(UUID agentId, HarnessTurnAuthorization.Grant grant) {
+    AgentRuntime agent = agentRuntimes.getObject().resolve(agentId, null);
+    if (!agent.ownerId().equals(grant.agentOwnerId())) {
+      throw DomainException.conflict("ASSET_OWNER_CHANGED", "Agent authorization changed");
+    }
+    return agent;
+  }
+
   private record Preparation(
       HarnessTurnAuthorization.Grant grant,
-      TurnIdentity.AgentSnapshot agent,
+      AgentRuntime agent,
       TurnPreparation.@Nullable Selection selection) {}
 }

@@ -183,6 +183,8 @@ class ExecutionSessionExportOperationTest {
   }
 
   private static BranchSettings settings() {
-    return new BranchSettings("agent", new ExecutionSelection("local", "{}"));
+    return new BranchSettings(
+        UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+        new ExecutionSelection("local", "{}"));
   }
 }

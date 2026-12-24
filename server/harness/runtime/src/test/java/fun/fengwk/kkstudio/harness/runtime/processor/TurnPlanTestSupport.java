@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -88,7 +89,9 @@ final class TurnPlanTestSupport {
   }
 
   private static BranchSettings settings() {
-    return new BranchSettings("agent", new ExecutionSelection("fake", "{}"));
+    return new BranchSettings(
+        UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+        new ExecutionSelection("fake", "{}"));
   }
 
   private static ThreadState threadState(UUID threadId, UUID sessionId, UUID headEntryId) {

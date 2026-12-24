@@ -34,7 +34,7 @@ import {
   waitForQuiescentThread,
 } from './lib/harness.mjs'
 import { cid, httpJson, HttpError, loginStudio } from './lib/http.mjs'
-import { resolveSessionPlacement, UI_LABELS } from './ui/chat-space-helpers.mjs'
+import { openSessionThread, resolveSessionPlacement, UI_LABELS } from './ui/chat-space-helpers.mjs'
 import { waitForSettledAssistantText } from './ui/assertions.mjs'
 import { runComposerMatrix } from './ui/composer-matrix.mjs'
 import { REPO_ROOT } from '../../lib/repo-root.mjs'
@@ -638,9 +638,7 @@ async function main(argv) {
         // 3. Select the explicit Session placement and send its first message in the UI.
         const directory = page.getByRole('tree', { name: /^(?:Directory|目录)$/ })
         await directory.waitFor({ state: 'visible', timeout: 15_000 })
-        const sessionItem = directory.locator(`[data-tree-row="${emptySession.sessionId}"]`)
-        await sessionItem.waitFor({ state: 'visible', timeout: 15_000 })
-        await sessionItem.click()
+        await openSessionThread(page, emptySession.sessionId, emptySession.threadId)
         await activePane.locator('.thread-dialogue').waitFor({ state: 'visible', timeout: 15_000 })
         const paneThreadTitle = (await paneTitle.innerText()).trim()
         assert(UI_LABELS.threadPaneTitle.test(paneThreadTitle),
@@ -698,7 +696,7 @@ async function main(argv) {
         await page.getByRole('button', { name: /^(?:Back|返回)$/ }).click()
         await page.waitForURL(new RegExp(`/spaces/${spaceId}$`), { timeout: 15_000 })
         await page.locator('.chat-space-shell').waitFor({ state: 'visible', timeout: 15_000 })
-        await sessionItem.waitFor({ state: 'visible', timeout: 15_000 })
+        await page.locator(`[data-tree-row="${emptySession.sessionId}"]`).waitFor({ state: 'visible', timeout: 15_000 })
         await shot(caseArt, 'chat-space-returned')
 
         expectNoFatal(pageErrors, consoleErrors)
@@ -743,8 +741,8 @@ async function main(argv) {
 
     const allLabels = [...collectedLabels, ...modalActionLabels]
     assert(
-      collectedLabels.length === 4 && modalActionLabels.length === 3 && allLabels.length === 7,
-      `active environment card and management modal must expose 4 and 3 actions respectively, got ${JSON.stringify({ card: collectedLabels, modal: modalActionLabels })}`,
+      collectedLabels.length === 4 && modalActionLabels.length === 2,
+      `active environment card and management modal must expose 4 and 2 actions respectively, got ${JSON.stringify({ card: collectedLabels, modal: modalActionLabels })}`,
     )
     const actionKinds = [
       ['Install', /安装|Install/],
@@ -752,6 +750,7 @@ async function main(argv) {
       ['Edit', /编辑|Edit/],
       ['Manage', /管理|Manage/],
       ['Update Daemon', /更新 Daemon|Update Daemon/],
+      ['Delete', /删除|Delete/],
     ]
     for (const [name, pattern] of actionKinds) {
       assert(
@@ -759,11 +758,6 @@ async function main(argv) {
         `environment actions must expose exactly one ${name} action, got ${JSON.stringify(allLabels)}`,
       )
     }
-    assert(
-      allLabels.filter((label) => /归档|Archive Environment/.test(label)).length === 2,
-      `environment card and management modal must each expose Archive, got ${JSON.stringify(allLabels)}`,
-    )
-    assert(!allLabels.some((label) => /删除|Delete/.test(label)), 'active environment must not expose Delete')
 
     await shot(caseArt, 'settings-environments')
     expectNoFatal(pageErrors, consoleErrors)
@@ -871,9 +865,7 @@ async function main(argv) {
         })
         createdSessionId = emptySession.sessionId
         await landInChatSpace(spaceId)
-        const sessionItem = page.locator(`[data-tree-row="${emptySession.sessionId}"]`)
-        await sessionItem.waitFor({ state: 'visible', timeout: 15_000 })
-        await sessionItem.click()
+        await openSessionThread(page, emptySession.sessionId, emptySession.threadId)
 
         const composer = page.getByRole('textbox', { name: UI_LABELS.composerInput })
         await composer.waitFor({ state: 'visible', timeout: 15_000 })

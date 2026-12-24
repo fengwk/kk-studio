@@ -4,13 +4,13 @@ import {
   type EntryProjectionContext,
 } from '@/features/thread/runtime/thread-timeline/entry-projection'
 import type { DialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
-import { getLocale, LOCALE_STORAGE_KEY, setLocale } from '@/shared/i18n'
 import { createBuiltinExecution } from '@/shared/api/contracts/ai-runtime'
 import {
   ENTRY_TYPE_VALUES,
-  type HarnessBranchSettingsDTO,
   type HarnessSessionEntryDTO,
 } from '@/shared/api/generated/contracts'
+import { parseSettingsSnapshot } from '@/features/thread/runtime/thread-timeline/entry-event-projection'
+import type { SettingsSnapshot } from '@/features/thread/runtime/thread-timeline/entry-event-projection'
 
 function projectionContext(): EntryProjectionContext {
   return { pendingTurnSummary: null, lastSettings: null }
@@ -44,58 +44,144 @@ describe('ASSISTANT_ABORTED entry projection', () => {
   })
 })
 
-const settings: HarnessBranchSettingsDTO = {
+const MODEL_A = '11111111-1111-4111-8111-111111111111'
+const MODEL_B = '22222222-2222-4222-8222-222222222222'
+
+const settings = {
+  agentId: 'agent-1',
   agentName: 'coder',
-  execution: createBuiltinExecution('gone', 'default'),
+  execution: createBuiltinExecution(MODEL_A, 'default', 'gone'),
 }
 
-function turnStart(executedSelection: unknown): HarnessSessionEntryDTO {
+function snapshotOf(overrides: Record<string, unknown> = {}): SettingsSnapshot {
+  return parseSettingsSnapshot({ ...settings, ...overrides })!
+}
+
+function turnStart(overrides: Record<string, unknown> = {}): HarnessSessionEntryDTO {
   return {
     entryId: 'turn-1',
     sessionId: 'session-1',
     parentEntryId: 'root-1',
     entryType: 'TURN_START',
-    payload: { reason: 'INPUT', settings, executedSelection },
+    payload: { reason: 'INPUT', settings, ...overrides },
     createdAt: 1792368000000,
     usageCost: null,
   }
 }
 
-function project(entry: HarnessSessionEntryDTO): DialogueMessage[] {
+function project(
+  entry: HarnessSessionEntryDTO,
+  before: SettingsSnapshot | null = snapshotOf(),
+): DialogueMessage[] {
   const messages: DialogueMessage[] = []
   projectDurableEntry(entry, messages, new Map(), {
     pendingTurnSummary: null,
-    lastSettings: settings,
+    lastSettings: before,
   })
   return messages
 }
 
-describe('TURN_START executedSelection fallback projection', () => {
-  // 模型失效改用 Agent 默认模型时，时间线说明本轮实际使用的模型，且不当作设置变更。
-  it('announces the default model that served the turn', () => {
-    const previousLocale = getLocale()
-    const storedLocale = localStorage.getItem(LOCALE_STORAGE_KEY)
-    try {
-      setLocale('en-US')
-      const messages = project(
-        turnStart(createBuiltinExecution('gpt-5', 'default')),
-      )
-      expect(messages).toHaveLength(1)
-      expect(messages[0]).toMatchObject({ id: 'entry:turn-1:model-fallback', kind: 'settings_change' })
-      expect(JSON.stringify(messages[0])).toContain('this turn used the agent default model')
-    } finally {
-      setLocale(previousLocale)
-      if (storedLocale === null) {
-        localStorage.removeItem(LOCALE_STORAGE_KEY)
-      } else {
-        localStorage.setItem(LOCALE_STORAGE_KEY, storedLocale)
-      }
-    }
+describe('TURN_START settings projection', () => {
+  it('announces Agent changes by agentId, not by name', () => {
+    const renamed = { ...settings, agentName: 'renamed' }
+    expect(project(turnStart({ settings: renamed }))).toEqual([])
+
+    const messages = project(turnStart({
+      settings: { ...settings, agentId: 'agent-2', agentName: 'other' },
+    }))
+    expect(messages).toHaveLength(1)
+    expect(messages[0]).toMatchObject({ id: 'entry:turn-1:agent', kind: 'settings_change' })
+    expect(JSON.stringify(messages[0])).toContain('other')
   })
 
-  it('stays silent when the turn ran on the thread model', () => {
-    expect(project(turnStart(null))).toEqual([])
-    expect(project(turnStart({ driver: 'builtin', settings: {} }))).toEqual([])
+  it('announces model changes and names the Agent default when the override is removed', () => {
+    const chosen = project(turnStart({
+      settings: {
+        ...settings,
+        execution: createBuiltinExecution(MODEL_B, 'high', 'vendor:model:free'),
+      },
+    }))
+    expect(chosen).toHaveLength(1)
+    expect(chosen[0]).toMatchObject({ id: 'entry:turn-1:model', kind: 'settings_change' })
+    expect(JSON.stringify(chosen[0])).toContain('vendor:model:free (high)')
+
+    const removed = project(turnStart({
+      settings: { ...settings, execution: null },
+    }))
+    expect(removed).toHaveLength(1)
+    expect(JSON.stringify(removed[0])).toContain('Agent 默认值')
+  })
+
+  it('does not announce a model change when only the model name changed', () => {
+    const renamed = {
+      ...settings,
+      execution: createBuiltinExecution(MODEL_A, 'default', 'renamed-model'),
+    }
+    expect(project(turnStart({ settings: renamed }))).toEqual([])
+  })
+
+  it('shows one Agent entry when Agent and override change together without a new override', () => {
+    const withOverride = {
+      ...settings,
+      execution: createBuiltinExecution(MODEL_A, 'default', 'gone'),
+    }
+    const messages = project(
+      turnStart({ settings: { agentId: 'agent-2', agentName: 'other', execution: null } }),
+      snapshotOf({ execution: createBuiltinExecution(MODEL_A, 'default', 'gone') }),
+    )
+    expect(messages.map((message) => message.id)).toEqual(['entry:turn-1:agent'])
+    expect(withOverride.execution).not.toBeNull()
+  })
+
+  it('shows Agent and model entries when the new turn has its own override', () => {
+    const messages = project(
+      turnStart({
+        settings: {
+          agentId: 'agent-2',
+          agentName: 'other',
+          execution: createBuiltinExecution(MODEL_B, 'high', 'chosen'),
+        },
+      }),
+      snapshotOf({ execution: createBuiltinExecution(MODEL_A, 'default', 'gone') }),
+    )
+    expect(messages.map((message) => message.id)).toEqual(['entry:turn-1:agent', 'entry:turn-1:model'])
+  })
+
+  it('formats deleted Agent and deleted model names', () => {
+    const deletedAgent = project(turnStart({
+      settings: { ...settings, agentId: 'agent-2', agentName: null },
+    }))
+    expect(JSON.stringify(deletedAgent[0])).toContain('已删除的 Agent')
+
+    const deletedModel = project(turnStart({
+      settings: {
+        ...settings,
+        execution: createBuiltinExecution(MODEL_B, null, null),
+      },
+    }))
+    expect(JSON.stringify(deletedModel[0])).toContain('已删除的模型')
+  })
+
+  it('projects root settings with the model in effect', () => {
+    const messages = project({
+      ...turnStart(),
+      entryId: 'root-1',
+      entryType: 'ROOT',
+      payload: { settings: { ...settings, execution: null } },
+    }, null)
+    expect(messages).toHaveLength(1)
+    expect(messages[0]).toMatchObject({ id: 'entry:root-1', kind: 'root' })
+    expect(JSON.stringify(messages[0])).toContain('coder')
+    expect(JSON.stringify(messages[0])).toContain('Agent 默认值')
+  })
+
+  it('rejects incomplete settings snapshots instead of diffing them', () => {
+    const messages = project(turnStart({
+      settings: { agentName: 'coder', execution: createBuiltinExecution(MODEL_A, 'default', 'gone') },
+    }))
+    expect(messages).toHaveLength(1)
+    expect(messages[0]).toMatchObject({ id: 'entry:turn-1', kind: 'invalid_settings' })
+    expect(JSON.stringify(messages[0])).toContain('配置快照不可解析')
   })
 })
 

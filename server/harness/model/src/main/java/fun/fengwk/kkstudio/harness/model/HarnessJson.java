@@ -3,10 +3,17 @@ package fun.fengwk.kkstudio.harness.model;
 import static fun.fengwk.kkstudio.common.json.JsonValues.strictBuilder;
 import static fun.fengwk.kkstudio.common.json.JsonValues.strictDecimalBuilder;
 
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.cfg.JsonNodeFeature;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
+
+import java.util.Iterator;
+import java.util.TreeSet;
 
 /**
  * Harness 共用的 JSON 读取器。
@@ -36,5 +43,36 @@ public final class HarnessJson {
           .enable(SerializationFeature.FAIL_ON_EMPTY_BEANS)
           .build();
 
+  private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
+
   private HarnessJson() {}
+
+  /**
+   * Returns a tree whose object keys are sorted recursively; array order and scalar values stay
+   * unchanged.
+   */
+  public static JsonNode canonicalTree(JsonNode node) {
+    if (node.isObject()) {
+      ObjectNode source = (ObjectNode) node;
+      ObjectNode sorted = NODES.objectNode();
+      TreeSet<String> keys = new TreeSet<>();
+      Iterator<String> iterator = source.propertyNames().iterator();
+      while (iterator.hasNext()) {
+        keys.add(iterator.next());
+      }
+      for (String key : keys) {
+        sorted.set(key, canonicalTree(source.get(key)));
+      }
+      return sorted;
+    }
+    if (node.isArray()) {
+      ArrayNode source = (ArrayNode) node;
+      ArrayNode normalized = NODES.arrayNode();
+      for (JsonNode child : source) {
+        normalized.add(canonicalTree(child));
+      }
+      return normalized;
+    }
+    return node;
+  }
 }

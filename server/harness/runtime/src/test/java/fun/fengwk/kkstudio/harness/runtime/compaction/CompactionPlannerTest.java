@@ -41,6 +41,7 @@ import fun.fengwk.kkstudio.harness.api.session.VideoMessageContent;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -50,7 +51,9 @@ import java.util.UUID;
 class CompactionPlannerTest {
 
   private static final BranchSettings SETTINGS =
-      new BranchSettings("agent", new ExecutionSelection("fake", "{}"));
+      new BranchSettings(
+          UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+          new ExecutionSelection("fake", "{}"));
   private static final Instant NOW = Instant.ofEpochSecond(1000L);
   private static final long CONTEXT_WINDOW = 200L;
 
@@ -414,8 +417,6 @@ class CompactionPlannerTest {
                   TurnStartReason.COMPACTION,
                   SETTINGS,
                   id(200L),
-                  null,
-                  null,
                   CompactionStart.pending(CompactionTrigger.MANUAL, cutEntryId),
                   null),
               NOW));

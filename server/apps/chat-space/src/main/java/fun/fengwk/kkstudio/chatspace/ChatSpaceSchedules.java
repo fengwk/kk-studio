@@ -26,11 +26,13 @@ import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.Names;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
-import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
@@ -41,7 +43,6 @@ import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrches
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization.Grant;
 import fun.fengwk.kkstudio.platform.orchestration.ModelImageCountLimitResolver;
-import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
@@ -68,7 +69,7 @@ public class ChatSpaceSchedules {
       @Nullable UUID sessionId,
       @Nullable UUID headEntryId,
       Grant grant,
-      TurnIdentity.AgentSnapshot agent,
+      AgentRuntime agent,
       UUID commandKey,
       Target target,
       TurnPreparation.Selection selection) {}
@@ -80,7 +81,7 @@ public class ChatSpaceSchedules {
   private final HarnessPlacementQuery placements;
   private final HarnessTurnAuthorization authorization;
   private final ChatSpaceSessionCreation sessions;
-  private final ObjectProvider<SessionInitialSettings> settings;
+  private final ObjectProvider<AgentRuntimeReader> agentRuntimes;
   private final ObjectProvider<TurnPreparation> turnPreparation;
   private final ObjectProvider<HarnessRuntime> harness;
   private final ObjectProvider<HarnessCommandAcceptanceOrchestrator> acceptance;
@@ -98,7 +99,7 @@ public class ChatSpaceSchedules {
       HarnessPlacementQuery placements,
       HarnessTurnAuthorization authorization,
       ChatSpaceSessionCreation sessions,
-      ObjectProvider<SessionInitialSettings> settings,
+      ObjectProvider<AgentRuntimeReader> agentRuntimes,
       ObjectProvider<TurnPreparation> turnPreparation,
       ObjectProvider<HarnessRuntime> harness,
       ObjectProvider<HarnessCommandAcceptanceOrchestrator> acceptance,
@@ -113,7 +114,7 @@ public class ChatSpaceSchedules {
     this.placements = placements;
     this.authorization = authorization;
     this.sessions = sessions;
-    this.settings = settings;
+    this.agentRuntimes = agentRuntimes;
     this.turnPreparation = turnPreparation;
     this.harness = harness;
     this.acceptance = acceptance;
@@ -430,8 +431,7 @@ public class ChatSpaceSchedules {
               throw DomainException.conflict(
                   "SCHEDULE_CHANGED", "Schedule changed before submission");
             }
-            TurnIdentity.AgentSnapshot currentAgent =
-                settings.getObject().resolve(current.agentId(), currentGrant.agentOwnerId(), null);
+            AgentRuntime currentAgent = resolveAgent(current.agentId(), currentGrant);
             if (!currentAgent.equals(initial.agent())) {
               throw DomainException.conflict(
                   "TURN_SELECTION_CHANGED", "Agent configuration changed");
@@ -446,8 +446,8 @@ public class ChatSpaceSchedules {
                         currentGrant.authorizationSource(),
                         currentGrant.placement(),
                         currentAgent);
-            var acceptedAgent = turnPreparation.getObject().freeze(prepared, currentSelection);
-            UUID output = submit(actor, current, initial, acceptedAgent, currentGrant);
+            String preparation = turnPreparation.getObject().freeze(prepared, currentSelection);
+            UUID output = submit(actor, current, initial, currentAgent, preparation, currentGrant);
             Instant after = repository.now();
             Instant next = claim == null ? null : following(current, after);
             var record =
@@ -510,8 +510,7 @@ public class ChatSpaceSchedules {
               && !harness.getObject().isTreeConverged(schedule.target().threadId())) {
             throw DomainException.conflict("TURN_BUSY", "Source has an active turn");
           }
-          TurnIdentity.AgentSnapshot agent =
-              settings.getObject().resolve(schedule.agentId(), grant.agentOwnerId(), null);
+          AgentRuntime agent = resolveAgent(schedule.agentId(), grant);
           UUID key =
               UUID.nameUUIDFromBytes(
                   (schedule.id() + ":" + occurrence).getBytes(StandardCharsets.UTF_8));
@@ -537,6 +536,14 @@ public class ChatSpaceSchedules {
                       agent);
           return new Preparation(sessionId, head, grant, agent, key, target, selection);
         });
+  }
+
+  private AgentRuntime resolveAgent(UUID agentId, Grant grant) {
+    AgentRuntime agent = agentRuntimes.getObject().resolve(agentId, null);
+    if (!agent.ownerId().equals(grant.agentOwnerId())) {
+      throw DomainException.conflict("ASSET_OWNER_CHANGED", "Agent authorization changed");
+    }
+    return agent;
   }
 
   private Grant lockTarget(
@@ -811,7 +818,7 @@ public class ChatSpaceSchedules {
     var source = source(target);
     UUID session = source == null ? null : source.sessionId();
     var grant = lockTarget(actor, spaceId, session, agentId, target, false);
-    var agent = settings.getObject().resolve(agentId, grant.agentOwnerId(), null);
+    var agent = resolveAgent(agentId, grant);
     TurnPreparation.requireBoundEnvironment(agent, grant.placement());
     return session;
   }
@@ -833,18 +840,20 @@ public class ChatSpaceSchedules {
       UUID actor,
       ChatSpaceScheduleDTO schedule,
       Preparation initial,
-      TurnIdentity.AgentSnapshot agent,
+      AgentRuntime agent,
+      String preparation,
       Grant grant) {
     UUID key = initial.commandKey();
     var opening =
         new OpeningTurn(
             actor,
             key,
-            null,
+            agent.executionOverride(),
             AgentMessage.user(schedule.message()),
-            agent,
+            agent.ref(),
             grant.placement(),
-            grant.authorizationSource());
+            grant.authorizationSource(),
+            preparation);
     var target = schedule.target();
     Integer limit = imageLimits.getObject().resolve(agent);
     UUID newThread = initial.target().threadId();
@@ -885,7 +894,7 @@ public class ChatSpaceSchedules {
               schedule.title(),
               ChatSpaceSessionCreation.sha256(key.toString()),
               grant.placement(),
-              agent.settings(),
+              new BranchSettings(agent.agentId(), agent.executionOverride()),
               opening,
               limit)
           .threadId();

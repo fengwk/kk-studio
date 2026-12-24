@@ -55,17 +55,16 @@ final class PostgresqlJoinStore implements JoinStore {
         """
         insert into harness_thread_join (
             invocation_id, request_hash, parent_thread_id, child_thread_id,
-            source_command_sequence, agent_name, max_turns, reminder_turn,
+            source_command_sequence, max_turns, reminder_turn,
             terminal_entry_id, final_answer_entry_id, delivery_command_sequence,
             created_at, updated_at, delivery, title, tool_call_id
-        ) values (?, ?, ?, ?, ?, ?, ?, ?, null, null, null, ?, ?, ?, ?, ?)
+        ) values (?, ?, ?, ?, ?, ?, ?, null, null, null, ?, ?, ?, ?, ?)
         """,
         join.invocationId(),
         join.requestHash(),
         join.parentThreadId(),
         join.childThreadId(),
         join.sourceCommandSequence(),
-        join.agent(),
         join.maxTurns(),
         join.reminderTurn(),
         PostgresqlHarnessRows.timestamp(join.createdAt()),
@@ -154,13 +153,20 @@ final class PostgresqlJoinStore implements JoinStore {
           where h.in_job or h.kind <> 'TURN_START'
         )
         select j.child_thread_id, j.execution_control = 'STOPPED' as stopped,
-          (select coalesce(settings ->> 'modelName', settings ->> 'model')
+          (select coalesce(execution.settings ->> 'modelId', execution.settings ->> 'model')
            from history h
-           cross join lateral (select (h.payload
-             #>> '{identity,agent,settings,execution,settingsJson}')::jsonb as settings) execution
+           cross join lateral (select h.payload #> '{settings,execution,settings}' as settings) execution
            where h.child_thread_id = j.child_thread_id and h.kind = 'TURN_START'
              and h.payload ->> 'ownerThreadId' = j.child_thread_id::text
            order by h.depth limit 1) as model,
+          (select case when execution.settings ->> 'modelId' is not null
+             then h.payload #>> '{identity,agent,ownerId}' || ':' || (execution.settings ->> 'modelId')
+             else null end
+           from history h
+           cross join lateral (select h.payload #> '{settings,execution,settings}' as settings) execution
+           where h.child_thread_id = j.child_thread_id and h.kind = 'TURN_START'
+             and h.payload ->> 'ownerThreadId' = j.child_thread_id::text
+           order by h.depth limit 1) as model_identity,
           (select count(*)::int from history h where h.child_thread_id = j.child_thread_id
              and h.in_job and h.kind = 'TURN_START' and h.payload ->> 'reason' not in ('COMPACTION','STOP')) as turns,
           ((select count(*) from history h where h.child_thread_id = j.child_thread_id
@@ -183,6 +189,7 @@ final class PostgresqlJoinStore implements JoinStore {
                 PostgresqlHarnessRows.uuid(rs, "child_thread_id"),
                 rs.getBoolean("stopped"),
                 rs.getString("model"),
+                rs.getString("model_identity"),
                 rs.getInt("turns"),
                 rs.getInt("tool_calls"),
                 rs.getString("tool_name"),

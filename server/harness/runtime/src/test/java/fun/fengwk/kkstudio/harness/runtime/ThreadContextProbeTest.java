@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContext;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContextProbe;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -67,7 +68,9 @@ class ThreadContextProbeTest {
                       SESSION_ID,
                       null,
                       new RootPayload(
-                          new BranchSettings("agent", new ExecutionSelection("fake", "{}"))),
+                          new BranchSettings(
+                              UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+                              new ExecutionSelection("fake", "{}"))),
                       NOW));
           tx.threads().insert(thread);
           return null;

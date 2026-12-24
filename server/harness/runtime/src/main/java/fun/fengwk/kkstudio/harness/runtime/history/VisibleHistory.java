@@ -223,15 +223,12 @@ public final class VisibleHistory {
           start.reason(),
           sharedSettings(start.settings()),
           start.ownerThreadId(),
-          start.contextWindow(),
-          start.maxOutputTokens(),
           start.compaction() == null
               ? null
               : start.compaction().mode() == CompactionMode.NATIVE
                   ? CompactionStart.nativeRequest()
                   : CompactionStart.pending(
                       start.compaction().trigger(), start.compaction().cutEntryId()),
-          publicExecutedSelection(start),
           null);
       case MessagePayload message -> sharedMessage(message);
       case AssistantAbortedPayload aborted -> new AssistantAbortedPayload(
@@ -253,7 +250,7 @@ public final class VisibleHistory {
     var result = JsonNodeFactory.instance.objectNode();
     List<String> fields =
         switch (selection.driver()) {
-          case "builtin" -> List.of("modelName", "variant");
+          case "builtin" -> List.of("modelId", "variant");
           case "local" -> List.of("model", "effort");
           default -> List.of();
         };
@@ -266,16 +263,10 @@ public final class VisibleHistory {
     return new ExecutionSelection(selection.driver(), result.toString());
   }
 
-  private static ExecutionSelection publicExecutedSelection(TurnStartPayload start) {
-    if (start.executedSelection() == null) {
-      return null;
-    }
-    ExecutionSelection selection = publicSelection(start.executedSelection());
-    return selection.equals(publicSelection(start.settings().execution())) ? null : selection;
-  }
-
   public static BranchSettings sharedSettings(BranchSettings settings) {
-    return new BranchSettings(settings.agentName(), publicSelection(settings.execution()));
+    return new BranchSettings(
+        settings.agentId(),
+        settings.execution() == null ? null : publicSelection(settings.execution()));
   }
 
   private static AssistantError publicError(AssistantError error) {

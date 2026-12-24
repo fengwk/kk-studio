@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionMode;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -37,6 +39,7 @@ import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.session.NativeStepMetadata;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
+import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
@@ -48,7 +51,6 @@ import fun.fengwk.kkstudio.platform.catalog.dto.ModelPricingDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelPricingRuleDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelRateSetDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelVariantDTO;
-import fun.fengwk.kkstudio.platform.catalog.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
@@ -85,7 +87,9 @@ class UsageCostProjectionServiceTest {
   private static final UUID ASSISTANT_B_ID = new UUID(0L, 8L);
 
   private static final BranchSettings LOCAL_SETTINGS =
-      new BranchSettings("local-agent", new ExecutionSelection("local", "{\"runtime\":\"pi\"}"));
+      new BranchSettings(
+          UUID.nameUUIDFromBytes("local-agent".getBytes(StandardCharsets.UTF_8)),
+          new ExecutionSelection("local", "{\"runtime\":\"pi\"}"));
 
   private static final ModelSelection MODEL_A = executionModel(OWNER_ID, "model-a");
   private static final ModelSelection MODEL_B = executionModel(OWNER_ID, "model-b");
@@ -149,6 +153,55 @@ class UsageCostProjectionServiceTest {
     verify(modelRepository).getById(OWNER_ID, modelId("model-a"));
     verify(modelRepository).getById(OWNER_ID, modelId("model-b"));
     verifyNoMoreInteractions(modelRepository);
+  }
+
+  /** 同一 Thread 的两条回复分别按各自模型计价；删除其中一个模型后仅该回复费用缺席，另一条不变。 */
+  @Test
+  void pricesTwoRepliesByTheirOwnModelsAndLeavesOnlyDeletedModelReplyAbsent() {
+    stubModel(
+        "provider-a",
+        "model-a",
+        pricing(new BigDecimal("3"), new BigDecimal("15"), new BigDecimal("0.3")));
+    Model modelB =
+        Model.builder()
+            .id(modelId("model-b"))
+            .ownerUserId(OWNER_ID)
+            .kind(ModelKind.MODEL)
+            .providerName("provider-b")
+            .name("model-b")
+            .configJson(
+                configParser.encode(
+                    config(pricing(new BigDecimal("1"), new BigDecimal("2"), BigDecimal.ZERO))))
+            .build();
+    when(modelRepository.getById(OWNER_ID, modelId("model-b"))).thenReturn(modelB);
+    List<Entry> entries =
+        List.of(
+            root(settings("provider-a", "model-a")),
+            turnStart(TURN_A_ID, ROOT_ID, settings("provider-a", "model-a")),
+            user(USER_A_ID, TURN_A_ID),
+            assistant(
+                ASSISTANT_A_ID,
+                USER_A_ID,
+                MODEL_A,
+                new ModelUsage(1_000_000, 1_000_000, 1_000_000, 0, Map.of(), 0L, 3_000_000L)),
+            turnStart(TURN_B_ID, ASSISTANT_A_ID, settings("provider-b", "model-b")),
+            user(USER_B_ID, TURN_B_ID),
+            assistant(
+                ASSISTANT_B_ID,
+                USER_B_ID,
+                MODEL_B,
+                new ModelUsage(2_000_000, 0, 0, 0, Map.of(), 0L, 2_000_000L)));
+
+    Map<UUID, HarnessUsageCostDTO> before = service.project(entries);
+    assertEquals("18.3", before.get(ASSISTANT_A_ID).getAmount());
+    assertEquals("2", before.get(ASSISTANT_B_ID).getAmount());
+
+    when(modelRepository.getById(OWNER_ID, modelId("model-b"))).thenReturn(null);
+    Map<UUID, HarnessUsageCostDTO> afterDelete = service.project(entries);
+    assertEquals("18.3", afterDelete.get(ASSISTANT_A_ID).getAmount());
+    assertFalse(afterDelete.get(ASSISTANT_A_ID).isEstimated());
+    assertNull(afterDelete.get(ASSISTANT_B_ID));
+    assertEquals(1, afterDelete.size());
   }
 
   /** 组选择只负责路由；费用必须使用 metadata 记录的实际成员型号，而不是按所选组计价。 */
@@ -377,7 +430,7 @@ class UsageCostProjectionServiceTest {
                     assistant(ASSISTANT_A_ID, TURN_B_ID, groupId, oneMillionInputTokens()),
                     assistant(ASSISTANT_B_ID, ASSISTANT_A_ID, MODEL_A, oneMillionInputTokens())))
             .isEmpty());
-    verifyNoInteractions(modelRepository);
+    verify(modelRepository, times(4)).getById(any(), any());
   }
 
   @Test
@@ -482,15 +535,10 @@ class UsageCostProjectionServiceTest {
                 LOCAL_SETTINGS,
                 THREAD_ID,
                 null,
-                null,
-                null,
-                null,
-                null,
                 new TurnIdentity(
                     TURN_A_ID,
                     OWNER_ID,
-                    new TurnIdentity.AgentSnapshot(
-                        AGENT_ID, OWNER_ID, "1", "local", LOCAL_SETTINGS, "{}"),
+                    new TurnIdentity.AgentRef(LOCAL_SETTINGS.agentId(), OWNER_ID, "local"),
                     null,
                     "accepted",
                     ROOT_ID,
@@ -633,7 +681,7 @@ class UsageCostProjectionServiceTest {
     assertEquals("2", costs.get(assistant.id()).getAmount());
   }
 
-  /** 实时增量在回合中途开始：用 head 处未关闭回合的冻结身份计价，结果与完整读取一致。 */
+  /** 实时增量在回合中途开始：用 head 处未关闭回合已接受的身份计价，结果与完整读取一致。 */
   @Test
   void pricesIncrementalAssistantUsingOpenTurn() {
     stubModel("provider-a", "model-a", pricing(BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO));
@@ -768,14 +816,15 @@ class UsageCostProjectionServiceTest {
 
   private static BranchSettings settings(String providerName, String modelName) {
     return new BranchSettings(
-        "assistant", BuiltinExecution.of(new ModelSelection(modelName, "default")));
+        UUID.nameUUIDFromBytes("assistant".getBytes(StandardCharsets.UTF_8)),
+        BuiltinExecution.of(modelId(modelName), "default"));
   }
 
   private static Entry root(BranchSettings settings) {
     return new Entry(ROOT_ID, SESSION_ID, null, new RootPayload(settings), NOW);
   }
 
-  /** COMPACTION Turn：settings 仍是用户所选 model，实际调用型号冻结在 compaction.executionModel。 */
+  /** COMPACTION Turn：settings 仍是用户所选 model，实际调用型号由当前 Agent 的模型决定。 */
   private static Entry compactionTurnStart(UUID id, UUID parentEntryId) {
     return new Entry(
         id,
@@ -785,17 +834,13 @@ class UsageCostProjectionServiceTest {
             TurnStartReason.COMPACTION,
             settings("provider-a", "model-a"),
             THREAD_ID,
-            null,
-            null,
             new CompactionStart(
+                CompactionMode.SUMMARY,
                 CompactionTrigger.THRESHOLD,
-                BuiltinExecution.of(MODEL_B),
                 1024L,
                 ROOT_ID,
                 new UUID(0L, 50L),
                 new UUID(0L, 51L)),
-            null,
-            null,
             turnIdentity(settings("provider-a", "model-b"))),
         NOW);
   }
@@ -806,48 +851,13 @@ class UsageCostProjectionServiceTest {
         SESSION_ID,
         parentEntryId,
         new TurnStartPayload(
-            TurnStartReason.INPUT,
-            settings,
-            THREAD_ID,
-            null,
-            null,
-            null,
-            null,
-            null,
-            turnIdentity(settings)),
+            TurnStartReason.INPUT, settings, THREAD_ID, null, turnIdentity(settings)),
         NOW);
   }
 
   private static TurnIdentity turnIdentity(BranchSettings settings) {
-    String selected = BuiltinExecution.model(settings.execution()).modelName();
-    String model;
-    if ("model-group".equals(selected)) {
-      model =
-          "{\"id\":\""
-              + modelId(selected)
-              + "\",\"ownerId\":\""
-              + OWNER_ID
-              + "\",\"name\":\""
-              + selected
-              + "\",\"kind\":\"GROUP\",\"members\":["
-              + "{\"modelId\":\""
-              + modelId("member-a")
-              + "\",\"ownerId\":\""
-              + OWNER_ID
-              + "\",\"name\":\"member-a\"}]}";
-    } else {
-      model =
-          "{\"id\":\""
-              + modelId(selected)
-              + "\",\"ownerId\":\""
-              + OWNER_ID
-              + "\",\"name\":\""
-              + selected
-              + "\",\"kind\":\"MODEL\"}";
-    }
-    String parameters = "{\"model\":" + model + "}";
-    TurnIdentity.AgentSnapshot agent =
-        new TurnIdentity.AgentSnapshot(AGENT_ID, OWNER_ID, "1", "builtin", settings, parameters);
+    TurnIdentity.AgentRef agent =
+        new TurnIdentity.AgentRef(settings.agentId(), OWNER_ID, "builtin");
     return new TurnIdentity(TURN_A_ID, OWNER_ID, agent, null, "accepted", ROOT_ID, 0);
   }
 

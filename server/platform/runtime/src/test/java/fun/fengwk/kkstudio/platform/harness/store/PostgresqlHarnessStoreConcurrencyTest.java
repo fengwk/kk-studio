@@ -500,7 +500,11 @@ class PostgresqlHarnessStoreConcurrencyTest {
                                     List.of(baseline.threadId()),
                                     builtinRegistry(
                                         store,
-                                        (threadId, rootSessionId, path, preparation) -> null))
+                                        (threadId,
+                                            rootSessionId,
+                                            path,
+                                            preparation,
+                                            preparationJson) -> null))
                             == 1;
                       }));
       try {

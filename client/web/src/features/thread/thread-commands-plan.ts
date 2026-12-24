@@ -1,6 +1,5 @@
-import {
-  type BranchDraft,
-} from '@/features/thread/thread-settings'
+import { modelOverrideOfExecution } from '@/shared/api/contracts/ai-runtime'
+import type { BranchDraft } from '@/features/thread/thread-settings'
 import { copyBranchDraft } from '@/features/thread/thread-commands-request'
 import {
   hasMessageContent,
@@ -29,27 +28,12 @@ export function createStopRequestId(): string {
   return createUuid()
 }
 
-function normalizeModelOverride(override?: HarnessModelOverrideDTO): HarnessModelOverrideDTO | undefined {
-  if (override?.type === 'BUILTIN') {
-    const modelName = override.modelName.trim()
-    const variant = override.variant?.trim()
-    return modelName ? { type: 'BUILTIN', modelName, ...(variant ? { variant } : {}) } : undefined
-  }
-  if (override?.type === 'LOCAL') {
-    const model = override.model?.trim()
-    const effort = override.effort?.trim()
-    return model || effort ? { type: 'LOCAL', ...(model ? { model } : {}), ...(effort ? { effort } : {}) } : undefined
-  }
-}
-
 export function buildMessageBatchPlan(options: {
   thread: HarnessThreadDTO
   draft: BranchDraft
   parts: ComposerPart[]
   createCommandId?: () => string
-  agentId?: string
   activeTurnId?: string | null
-  modelOverride?: HarnessModelOverrideDTO
 }): CommandBatchPlan {
   const createId = options.createCommandId ?? createCommandId
   const payloadParts = trimMessageParts(options.parts)
@@ -62,15 +46,17 @@ export function buildMessageBatchPlan(options: {
   }
   const idempotencyKey = createId()
   const activeTurnId = options.activeTurnId
-  const modelOverride = activeTurnId ? undefined : normalizeModelOverride(options.modelOverride)
-  if (!activeTurnId && !options.agentId) {
+  const modelOverride: HarnessModelOverrideDTO | undefined = activeTurnId
+    ? undefined
+    : modelOverrideOfExecution(options.draft.execution)
+  if (!activeTurnId && !options.draft.agentId) {
     throw new Error('A turn start requires an Agent ID')
   }
   const turnRequest: HarnessThreadTurnRequest = activeTurnId
     ? { turnId: activeTurnId, contents }
     : {
         expectedHeadEntryId: options.thread.headEntryId,
-        agentId: options.agentId!,
+        agentId: options.draft.agentId,
         ...(modelOverride ? { modelOverride } : {}),
         contents,
       }

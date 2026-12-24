@@ -13,7 +13,6 @@ public record JobReceipt(
     JobStatus status,
     String title,
     @Nullable String toolCallId,
-    @Nullable String agent,
     @Nullable UUID childThreadId,
     @Nullable String report,
     @Nullable String error) {

@@ -155,7 +155,6 @@ class TaskToolTest {
     assertEquals(INVOCATION_ID.toString(), details.get("jobId").stringValue());
     assertEquals("SUBAGENT", details.get("jobKind").stringValue());
     assertEquals("Review task", details.get("title").stringValue());
-    assertEquals("coder", details.get("agent").stringValue());
     assertEquals(CHILD_THREAD_ID.toString(), details.get("threadId").stringValue());
     assertTrue(text(outcome.result()).contains("Do not poll"));
   }
@@ -172,7 +171,6 @@ class TaskToolTest {
                     false,
                     accepted.jobId(),
                     accepted.title(),
-                    accepted.agent(),
                     true));
     ToolOutcome outcome =
         tool.execute(
@@ -262,7 +260,7 @@ class TaskToolTest {
 
   private static SubagentTaskAcceptance acceptance() {
     return new SubagentTaskAcceptance(
-        CHILD_SESSION_ID, CHILD_THREAD_ID, false, INVOCATION_ID, "Review task", "coder", false);
+        CHILD_SESSION_ID, CHILD_THREAD_ID, false, INVOCATION_ID, "Review task", false);
   }
 
   private static ToolResult execute(TaskTool tool) {

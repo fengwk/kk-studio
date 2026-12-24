@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.http;
 
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.json.StrictJson;
@@ -17,9 +18,12 @@ import fun.fengwk.kkstudio.harness.api.execution.UnconfirmedExecution;
 import fun.fengwk.kkstudio.harness.api.generation.FailureProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
+import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
@@ -34,7 +38,6 @@ import fun.fengwk.kkstudio.harness.codec.ToolApprovalJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
 import fun.fengwk.kkstudio.harness.tool.codec.ToolResultJsonCodec;
 import fun.fengwk.kkstudio.platform.catalog.dto.HarnessExecutionSelectionDTO;
-import fun.fengwk.kkstudio.platform.catalog.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessActiveAssistantOutputDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessActiveToolDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessAgentMessageContentDTO;
@@ -81,14 +84,17 @@ public final class HarnessRuntimeResponseMapper {
    * <p>只取名称、当前模型、运行状态和当前路径计数；不序列化 Entry、Command 或 Tool 载荷。
    */
   public static List<HarnessThreadTreeNodeDTO> toThreadTreeDtos(
-      List<ThreadTreeNode> nodes, Map<UUID, UUID> currentActorIds) {
+      List<ThreadTreeNode> nodes,
+      Map<UUID, UUID> currentActorIds,
+      HarnessResponseCatalog.Lookup lookup) {
     Objects.requireNonNull(nodes, "nodes");
     Objects.requireNonNull(currentActorIds, "currentActorIds");
-    return mapAll(nodes, node -> toThreadTreeNodeDto(node, currentActorIds));
+    Objects.requireNonNull(lookup, "lookup");
+    return mapAll(nodes, node -> toThreadTreeNodeDto(node, currentActorIds, lookup));
   }
 
   private static HarnessThreadTreeNodeDTO toThreadTreeNodeDto(
-      ThreadTreeNode node, Map<UUID, UUID> currentActorIds) {
+      ThreadTreeNode node, Map<UUID, UUID> currentActorIds, HarnessResponseCatalog.Lookup lookup) {
     Objects.requireNonNull(node, "node");
     HarnessThreadTreeNodeDTO dto = new HarnessThreadTreeNodeDTO();
     dto.setThreadId(node.thread().id().toString());
@@ -100,8 +106,12 @@ public final class HarnessRuntimeResponseMapper {
     dto.setParentThreadId(
         node.thread().parentThreadId() == null ? null : node.thread().parentThreadId().toString());
     dto.setName(node.thread().name());
-    dto.setAgentName(node.branchSettings().agentName());
-    dto.setExecution(toExecutionSelectionDto(node.branchSettings().execution()));
+    dto.setAgentId(node.branchSettings().agentId().toString());
+    dto.setAgentName(lookup.agentName(node.branchSettings().agentId()));
+    dto.setExecution(toExecutionSelectionDto(node.branchSettings(), lookup));
+    dto.setDriver(lookup.branchDriver(node.branchSettings()));
+    dto.setModelName(lookup.branchModelName(node.branchSettings()));
+    dto.setVariant(lookup.branchVariant(node.branchSettings()));
     dto.setStatus(node.status());
     dto.setExecutionControl(node.thread().executionControl());
     dto.setTurnCount(node.metrics().turnCount());
@@ -117,8 +127,10 @@ public final class HarnessRuntimeResponseMapper {
    * <p>对外状态完全来自 {@link ThreadSnapshot#runtimeStatus()}：不注入委派/子树状态，Thread API 的结果只取决于该 Thread 自己的
    * durable 事实。
    */
-  public static HarnessThreadDTO toThreadDto(ThreadSnapshot snapshot) {
+  public static HarnessThreadDTO toThreadDto(
+      ThreadSnapshot snapshot, HarnessResponseCatalog.Lookup lookup) {
     Objects.requireNonNull(snapshot, "snapshot");
+    Objects.requireNonNull(lookup, "lookup");
     HarnessThreadDTO dto = new HarnessThreadDTO();
     dto.setThreadId(snapshot.thread().id().toString());
     dto.setParentThreadId(
@@ -135,23 +147,33 @@ public final class HarnessRuntimeResponseMapper {
     ThreadRuntimeStatus status = snapshot.runtimeStatus();
     dto.setStatus(status);
     dto.setExecutionControl(snapshot.thread().executionControl());
-    dto.setBranchSettings(toBranchSettingsDto(snapshot.entryState().baseSettings()));
+    BranchSettings settings = snapshot.entryState().baseSettings();
+    dto.setBranchSettings(toBranchSettingsDto(settings, lookup));
+    dto.setContextWindow(lookup.contextWindow(settings));
     dto.setCreatedAt(snapshot.thread().createdAt());
     dto.setUpdatedAt(snapshot.thread().updatedAt());
     return dto;
   }
 
-  private static HarnessBranchSettingsDTO toBranchSettingsDto(BranchSettings settings) {
+  private static HarnessBranchSettingsDTO toBranchSettingsDto(
+      BranchSettings settings, HarnessResponseCatalog.Lookup lookup) {
     Objects.requireNonNull(settings, "settings");
     HarnessBranchSettingsDTO dto = new HarnessBranchSettingsDTO();
-    dto.setAgentName(settings.agentName());
-    dto.setExecution(toExecutionSelectionDto(settings.execution()));
+    dto.setAgentId(settings.agentId().toString());
+    dto.setAgentName(lookup.agentName(settings.agentId()));
+    dto.setExecution(toExecutionSelectionDto(settings, lookup));
+    dto.setDriver(lookup.branchDriver(settings));
+    dto.setModelName(lookup.branchModelName(settings));
+    dto.setVariant(lookup.branchVariant(settings));
     return dto;
   }
 
   private static HarnessExecutionSelectionDTO toExecutionSelectionDto(
-      ExecutionSelection selection) {
-    Objects.requireNonNull(selection, "selection");
+      BranchSettings settings, HarnessResponseCatalog.Lookup lookup) {
+    ExecutionSelection selection = settings.execution();
+    if (selection == null) {
+      return null;
+    }
     HarnessExecutionSelectionDTO dto = new HarnessExecutionSelectionDTO();
     dto.setDriver(selection.driver());
     dto.setSettings(
@@ -159,28 +181,28 @@ public final class HarnessRuntimeResponseMapper {
             VisibleHistory.publicSelection(selection).settingsJson(),
             JsonNode.class,
             "execution.settings"));
+    dto.setModelName(lookup.executionModelName(settings));
     return dto;
   }
 
   /** Entry 投影；{@code usageCost} 是读取时按当前目录价现算的费用（不可计价时为 null），绝不进入 {@code payload}。 */
-  public static HarnessSessionEntryDTO toEntryDto(Entry entry, HarnessUsageCostDTO usageCost) {
+  public static HarnessSessionEntryDTO toEntryDto(
+      Entry entry, HarnessUsageCostDTO usageCost, HarnessResponseCatalog.Lookup lookup) {
     Objects.requireNonNull(entry, "entry");
+    Objects.requireNonNull(lookup, "lookup");
     HarnessSessionEntryDTO dto = new HarnessSessionEntryDTO();
     dto.setEntryId(entry.id().toString());
     dto.setSessionId(entry.sessionId().toString());
     dto.setParentEntryId(entry.parentEntryId() == null ? null : entry.parentEntryId().toString());
     dto.setEntryType(entry.payload().type());
-    dto.setPayload(publicPayload(entry));
+    dto.setPayload(publicPayload(entry, lookup));
     dto.setCreatedAt(entry.createdAt());
     dto.setUsageCost(usageCost);
     return dto;
   }
 
-  /**
-   * TURN_START 的冻结身份不公开，只附带页面需要的两项：{@code turnId} 标识步骤所属的执行；{@code modelNames}
-   * 把步骤元数据中的冻结模型身份对照到公开名称（含模型组成员）。
-   */
-  private static ObjectNode publicPayload(Entry entry) {
+  /** TURN_START 的冻结身份不公开，只附带页面需要的 turnId。 */
+  private static ObjectNode publicPayload(Entry entry, HarnessResponseCatalog.Lookup lookup) {
     ObjectNode payload = VisibleHistory.publicPayload(entry.payload());
     if (entry.payload() instanceof TurnStartPayload start
         && start.compaction() != null
@@ -190,31 +212,57 @@ public final class HarnessRuntimeResponseMapper {
     }
     if (entry.payload() instanceof TurnStartPayload start && start.identity() != null) {
       payload.put("turnId", start.identity().turnId().toString());
-      JsonNode model =
-          JSON.read(
-                  start.identity().agent().effectiveParameters(),
-                  JsonNode.class,
-                  "agent.effectiveParameters")
-              .path("model");
-      ObjectNode names = payload.objectNode();
-      putModelName(names, model.path("ownerId"), model.path("id"), model.path("name"));
-      for (JsonNode member : model.path("members")) {
-        putModelName(names, member.path("ownerId"), member.path("modelId"), member.path("name"));
-      }
-      if (!names.isEmpty()) {
-        payload.set("modelNames", names);
+    }
+    BranchSettings branchSettings = HarnessResponseCatalog.branchSettings(entry.payload());
+    if (branchSettings != null) {
+      payload.set("settings", publicSettings(branchSettings, lookup));
+    }
+    if (entry.payload() instanceof MessagePayload message
+        && message.message().role() == AgentMessageRole.ASSISTANT) {
+      AssistantMessageMetadata metadata = message.assistantMetadata();
+      if (metadata != null && metadata.model() != null) {
+        String name = lookup.modelName(metadata.model().modelName());
+        if (name == null) {
+          payload.putNull("modelName");
+        } else {
+          payload.put("modelName", name);
+        }
       }
     }
     return payload;
   }
 
-  private static void putModelName(ObjectNode names, JsonNode owner, JsonNode id, JsonNode name) {
-    if (owner.isString() && id.isString() && name.isString()) {
-      names.put(
-          new FrozenModelIdentity(UUID.fromString(owner.asString()), UUID.fromString(id.asString()))
-              .encode(),
-          name.asString());
+  private static ObjectNode publicSettings(
+      BranchSettings settings, HarnessResponseCatalog.Lookup lookup) {
+    ObjectNode node = JsonNodeFactory.instance.objectNode();
+    node.put("agentId", settings.agentId().toString());
+    String agentName = lookup.agentName(settings.agentId());
+    if (agentName == null) {
+      node.putNull("agentName");
+    } else {
+      node.put("agentName", agentName);
     }
+    ExecutionSelection selection = settings.execution();
+    if (selection == null) {
+      node.putNull("execution");
+    } else {
+      ObjectNode execution = JsonNodeFactory.instance.objectNode();
+      execution.put("driver", selection.driver());
+      execution.set(
+          "settings",
+          JSON.read(
+              VisibleHistory.publicSelection(selection).settingsJson(),
+              JsonNode.class,
+              "execution.settings"));
+      String modelName = lookup.executionModelName(settings);
+      if (modelName == null) {
+        execution.putNull("modelName");
+      } else {
+        execution.put("modelName", modelName);
+      }
+      node.set("execution", execution);
+    }
+    return node;
   }
 
   static HarnessThreadCommandDTO toCommandDto(ThreadCommand command) {
@@ -228,6 +276,8 @@ public final class HarnessRuntimeResponseMapper {
     var payload = COMMAND_PAYLOADS.encodeNode(command.payload());
     payload.remove("identity");
     payload.remove("appendToTurnId");
+    payload.remove("settings");
+    payload.remove("preparation");
     dto.setPayload(payload);
     dto.setCancelledAt(command.cancelledAt());
     dto.setCreatedAt(command.createdAt());
@@ -356,12 +406,15 @@ public final class HarnessRuntimeResponseMapper {
    * <p>只投影本次返回的 Entry slice，并为这些 Entry 带上读取时费用。完整读取的 {@code baseEntryId} 为 null。
    */
   public static HarnessThreadSnapshotDTO toSnapshotDto(
-      ThreadSnapshot snapshot, Map<UUID, HarnessUsageCostDTO> usageCosts) {
+      ThreadSnapshot snapshot,
+      Map<UUID, HarnessUsageCostDTO> usageCosts,
+      HarnessResponseCatalog.Lookup lookup) {
     Objects.requireNonNull(snapshot, "snapshot");
     Objects.requireNonNull(usageCosts, "usageCosts");
+    Objects.requireNonNull(lookup, "lookup");
     HarnessThreadSnapshotDTO dto = new HarnessThreadSnapshotDTO();
     dto.setVersion(snapshot.thread().version());
-    dto.setThread(toThreadDto(snapshot));
+    dto.setThread(toThreadDto(snapshot, lookup));
     dto.setBaseEntryId(
         snapshot.entrySlice().baseEntryId() == null
             ? null
@@ -369,7 +422,7 @@ public final class HarnessRuntimeResponseMapper {
     dto.setEntries(
         mapAll(
             snapshot.entrySlice().entries(),
-            entry -> toEntryDto(entry, usageCosts.get(entry.id()))));
+            entry -> toEntryDto(entry, usageCosts.get(entry.id()), lookup)));
     dto.setQueuedCommands(
         mapAll(snapshot.queuedCommands(), HarnessRuntimeResponseMapper::toCommandDto));
     var turn = snapshot.activeIdentity();
@@ -384,7 +437,7 @@ public final class HarnessRuntimeResponseMapper {
     dto.setGenerationFailures(
         mapAll(
             snapshot.generationFailures(), failure -> toGenerationFailureDto(failure, generation)));
-    dto.setJobs(mapAll(snapshot.jobs(), HarnessRuntimeResponseMapper::toJobDto));
+    dto.setJobs(mapAll(snapshot.jobs(), job -> toJobDto(job, lookup)));
     dto.setStopReceipts(toStopReceiptDtos(snapshot.stopReceipts()));
     dto.setUnconfirmedExecutions(
         mapAll(snapshot.unconfirmedExecutions(), HarnessRuntimeResponseMapper::toExecutionExitDto));
@@ -403,15 +456,18 @@ public final class HarnessRuntimeResponseMapper {
 
   /** 映射手动压缩的提交结果，并使用提交后重新读取的当前 Thread snapshot 投影 Thread。 */
   public static HarnessThreadCompactResultDTO toCompactResultDto(
-      CompactThreadResult result, ThreadSnapshot currentSnapshot) {
+      CompactThreadResult result,
+      ThreadSnapshot currentSnapshot,
+      HarnessResponseCatalog.Lookup lookup) {
     Objects.requireNonNull(result, "result");
     Objects.requireNonNull(currentSnapshot, "currentSnapshot");
+    Objects.requireNonNull(lookup, "lookup");
     requireSameThread(
         result.thread().id(),
         currentSnapshot,
         "compact result and current snapshot thread do not match");
     HarnessThreadCompactResultDTO dto = new HarnessThreadCompactResultDTO();
-    dto.setThread(toThreadDto(currentSnapshot));
+    dto.setThread(toThreadDto(currentSnapshot, lookup));
     dto.setTurnId(result.turnId().toString());
     dto.setTurnStartEntryId(result.turnStartEntryId().toString());
     dto.setChildThreadId(result.childThreadId() == null ? null : result.childThreadId().toString());
@@ -425,9 +481,10 @@ public final class HarnessRuntimeResponseMapper {
    * 且版本不倒退；回读到的更新快照就是返回给调用方的权威当前状态。
    */
   public static HarnessThreadStopResultDTO toStopResultDto(
-      StopResult result, ThreadSnapshot postStopSnapshot) {
+      StopResult result, ThreadSnapshot postStopSnapshot, HarnessResponseCatalog.Lookup lookup) {
     Objects.requireNonNull(result, "result");
     Objects.requireNonNull(postStopSnapshot, "postStopSnapshot");
+    Objects.requireNonNull(lookup, "lookup");
     requireSameThread(
         result.thread().id(), postStopSnapshot, "post-stop snapshot does not match Stop result");
     if (postStopSnapshot.thread().version() < result.thread().version()) {
@@ -438,7 +495,7 @@ public final class HarnessRuntimeResponseMapper {
         result.replayed()
             ? HarnessThreadStopResultDTO.Status.REPLAYED
             : HarnessThreadStopResultDTO.Status.STOPPED);
-    dto.setThread(toThreadDto(postStopSnapshot));
+    dto.setThread(toThreadDto(postStopSnapshot, lookup));
     dto.setStoppedThreads(toStopReceiptDtos(result.stoppedThreads()));
     return dto;
   }
@@ -499,6 +556,8 @@ public final class HarnessRuntimeResponseMapper {
     var payload = COMMAND_PAYLOADS.encodeNode(input.payload());
     payload.remove("identity");
     payload.remove("appendToTurnId");
+    payload.remove("settings");
+    payload.remove("preparation");
     inputDto.setPayload(payload);
     return inputDto;
   }
@@ -542,15 +601,15 @@ public final class HarnessRuntimeResponseMapper {
     return dto;
   }
 
-  private static HarnessJobDTO toJobDto(JobView job) {
+  private static HarnessJobDTO toJobDto(JobView job, HarnessResponseCatalog.Lookup lookup) {
     var dto = new HarnessJobDTO();
+    dto.setAgent(job.childThreadId() == null ? null : lookup.childAgentName(job.childThreadId()));
     dto.setJobId(job.jobId());
     dto.setKind(job.kind());
     dto.setStatus(job.status());
     dto.setTitle(job.title());
     dto.setToolCallId(job.toolCallId());
-    dto.setAgent(job.agent());
-    dto.setModel(job.model());
+    dto.setModel(job.modelIdentity() == null ? job.model() : lookup.modelName(job.modelIdentity()));
     dto.setActivity(job.activity());
     dto.setWaitingJobs(job.waitingJobs());
     dto.setTurns(job.turns());

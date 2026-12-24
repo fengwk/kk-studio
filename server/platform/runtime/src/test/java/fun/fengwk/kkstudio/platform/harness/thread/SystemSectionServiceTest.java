@@ -31,7 +31,7 @@ class SystemSectionServiceTest {
   void authorizesEverySectionByFrozenSourceNotMembershipOrCurrentAssets() {
     var root = HarnessRuntimeTestFixtures.rootEntry();
     var identity = mock(TurnIdentity.class);
-    var agent = mock(TurnIdentity.AgentSnapshot.class);
+    var agent = mock(TurnIdentity.AgentRef.class);
     when(identity.actorId()).thenReturn(actor);
     when(identity.agent()).thenReturn(agent);
     when(agent.ownerId()).thenReturn(agentOwner);

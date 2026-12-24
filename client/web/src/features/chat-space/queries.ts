@@ -5,6 +5,5 @@ export const chatSpaceKeys = {
   tree: (spaceId: string) => [...chatSpaceKeys.space(spaceId), 'tree'] as const,
   schedules: (spaceId: string) => [...chatSpaceKeys.space(spaceId), 'schedules'] as const,
   agents: (spaceId: string) => [...chatSpaceKeys.space(spaceId), 'agents'] as const,
-  agentSummaries: () => ['chat-space-agent-summaries'] as const,
   threadEntries: (threadId: string) => ['chat-space-thread-entries', threadId] as const,
 }

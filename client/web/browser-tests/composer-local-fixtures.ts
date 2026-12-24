@@ -20,10 +20,21 @@ const LOCAL_COMPOSER_TURN_START_ID = '00000000-0000-4000-8000-000000000107'
 const LOCAL_COMPOSER_ACTIVE_TURN_START_ID = '00000000-0000-4000-8000-000000000108'
 export const LOCAL_COMPOSER_TURN_END_ID = '00000000-0000-4000-8000-000000000109'
 export const LOCAL_COMPOSER_GENERATION_ID = '00000000-0000-4000-8000-000000000110'
+const LOCAL_COMPOSER_AGENT_ID = '00000000-0000-4000-8000-000000000114'
 
 const LOCAL_COMPOSER_BRANCH_SETTINGS: HarnessBranchSettingsDTO = {
+  agentId: LOCAL_COMPOSER_AGENT_ID,
   agentName: 'Local Agent',
-  execution: { driver: 'local', settings: {} },
+  driver: 'local',
+  execution: null,
+  modelName: null,
+  variant: null,
+}
+
+const LOCAL_COMPOSER_ENTRY_SETTINGS = {
+  agentId: LOCAL_COMPOSER_BRANCH_SETTINGS.agentId,
+  agentName: LOCAL_COMPOSER_BRANCH_SETTINGS.agentName,
+  execution: LOCAL_COMPOSER_BRANCH_SETTINGS.execution,
 }
 
 const createdAt = 1767225600000
@@ -63,16 +74,15 @@ export const LOCAL_COMPOSER_SNAPSHOT: HarnessThreadSnapshotDTO = {
     status: 'RUNNING',
     executionControl: 'RUNNABLE',
     branchSettings: LOCAL_COMPOSER_BRANCH_SETTINGS,
+    contextWindow: 128_000,
     createdAt,
     updatedAt: createdAt,
   },
   entries: [
     entry(LOCAL_COMPOSER_TURN_START_ID, 'TURN_START', {
       reason: 'INPUT',
-      settings: LOCAL_COMPOSER_BRANCH_SETTINGS,
+      settings: LOCAL_COMPOSER_ENTRY_SETTINGS,
       ownerThreadId: LOCAL_COMPOSER_THREAD_ID,
-      contextWindow: 128000,
-      maxOutputTokens: 8192,
     }, null),
     entry('00000000-0000-4000-8000-000000000111', 'MESSAGE', {
       message: { role: 'USER', contents: [{ type: 'text', text: 'Completed request before the active local turn.' }] },
@@ -98,10 +108,8 @@ export const LOCAL_COMPOSER_SNAPSHOT: HarnessThreadSnapshotDTO = {
     }, '00000000-0000-4000-8000-000000000112'),
     entry(LOCAL_COMPOSER_ACTIVE_TURN_START_ID, 'TURN_START', {
       reason: 'INPUT',
-      settings: LOCAL_COMPOSER_BRANCH_SETTINGS,
+      settings: LOCAL_COMPOSER_ENTRY_SETTINGS,
       ownerThreadId: LOCAL_COMPOSER_THREAD_ID,
-      contextWindow: 128000,
-      maxOutputTokens: 8192,
     }, LOCAL_COMPOSER_TURN_END_ID),
     entry('00000000-0000-4000-8000-000000000113', 'MESSAGE', {
       message: { role: 'USER', contents: [{ type: 'text', text: 'Show the active Local assistant output.' }] },
@@ -138,8 +146,12 @@ export const LOCAL_COMPOSER_THREAD_TREE: HarnessThreadTreeNodeDTO[] = [{
   kind: 'USER',
   parentThreadId: null,
   name: 'Local composer example',
+  agentId: LOCAL_COMPOSER_AGENT_ID,
   agentName: 'Local Agent',
-  execution: { driver: 'local', settings: {} },
+  driver: 'local',
+  execution: null,
+  modelName: null,
+  variant: null,
   status: 'RUNNING',
   executionControl: 'RUNNABLE',
   turnCount: 2,

@@ -119,7 +119,6 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
                       parentId,
                       childId,
                       1L,
-                      "test-agent",
                       2,
                       0L,
                       null,
@@ -134,8 +133,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
         });
 
     // Turn 1: INPUT Turn 启动
-    fixture.resolver.results.add(
-        new TurnResolver.Resolved(tooledRequest(List.of("bash")), 100_000, 16_384));
+    fixture.resolver.results.add(new TurnResolver.Resolved(tooledRequest(List.of("bash"))));
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(childId));
     ModelInvocation model1 = loadOpenModel(fixture.store, childId);
     transitionModelToToolCall(fixture.store, model1, "call-1");
@@ -153,8 +151,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     assertEquals(0, countReminders(path(fixture.store, childId)));
 
     // Turn 2: CONTINUATION Turn 启动
-    fixture.resolver.results.add(
-        new TurnResolver.Resolved(tooledRequest(List.of("bash")), 100_000, 16_384));
+    fixture.resolver.results.add(new TurnResolver.Resolved(tooledRequest(List.of("bash"))));
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(childId));
     ModelInvocation model2 = loadOpenModel(fixture.store, childId);
     transitionModelToToolCall(fixture.store, model2, "call-2");
@@ -184,8 +181,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
         reminderText.text());
 
     // Turn 3: 提醒已在历史中作为上下文；后续继续边界不重复物化，reminderTurn 不倒退。
-    fixture.resolver.results.add(
-        new TurnResolver.Resolved(tooledRequest(List.of("bash")), 100_000, 16_384));
+    fixture.resolver.results.add(new TurnResolver.Resolved(tooledRequest(List.of("bash"))));
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(childId));
     assertEquals(2L, join(fixture, invocationId).reminderTurn());
     assertEquals(1, countReminders(path(fixture.store, childId)));
@@ -228,8 +224,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     assertEquals(1, countReminders(path(fixture.store, childId)));
 
     // 后续继续边界：提醒已在历史中，不物化第二条。
-    fixture.resolver.results.add(
-        new TurnResolver.Resolved(tooledRequest(List.of("bash")), 100_000, 16_384));
+    fixture.resolver.results.add(new TurnResolver.Resolved(tooledRequest(List.of("bash"))));
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(childId));
     ModelInvocation continued = loadOpenModel(fixture.store, childId);
     transitionModelToToolCall(fixture.store, continued, "call-2");
@@ -276,7 +271,6 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
                       parentId,
                       childId,
                       1L,
-                      "instant-agent",
                       1,
                       0L,
                       null,
@@ -291,8 +285,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
         });
 
     // Turn 1: INPUT Turn 启动
-    fixture.resolver.results.add(
-        new TurnResolver.Resolved(tooledRequest(List.of("bash")), 100_000, 16_384));
+    fixture.resolver.results.add(new TurnResolver.Resolved(tooledRequest(List.of("bash"))));
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(childId));
     ModelInvocation model = loadOpenModel(fixture.store, childId);
 
@@ -343,7 +336,6 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
                       parentId,
                       childId,
                       1L,
-                      "test-agent",
                       1,
                       0L,
                       null,
@@ -358,8 +350,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
         });
 
     // Turn 1: INPUT Turn 启动
-    fixture.resolver.results.add(
-        new TurnResolver.Resolved(tooledRequest(List.of("bash")), 100_000, 16_384));
+    fixture.resolver.results.add(new TurnResolver.Resolved(tooledRequest(List.of("bash"))));
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(childId));
     ModelInvocation model1 = loadOpenModel(fixture.store, childId);
     transitionModelToToolCall(fixture.store, model1, "call-1");
@@ -399,8 +390,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     // boundary are not due;
     // that boundary emits a distinct, stable notification, and retry does not duplicate it.
     for (int turn = 2; turn <= 6; turn++) {
-      fixture.resolver.results.add(
-          new TurnResolver.Resolved(tooledRequest(List.of("bash")), 100_000, 16_384));
+      fixture.resolver.results.add(new TurnResolver.Resolved(tooledRequest(List.of("bash"))));
       assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(childId));
       ModelInvocation model = loadOpenModel(fixture.store, childId);
       transitionModelToContinue(fixture.store, model, "continuing");
@@ -463,7 +453,6 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
                       parentId,
                       childId,
                       2L,
-                      "test-agent",
                       2,
                       0L,
                       null,
@@ -478,8 +467,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
         });
 
     // Turn 1: 消费首条消息（msg 1）
-    fixture.resolver.results.add(
-        new TurnResolver.Resolved(tooledRequest(List.of("bash")), 100_000, 16_384));
+    fixture.resolver.results.add(new TurnResolver.Resolved(tooledRequest(List.of("bash"))));
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(childId));
     ModelInvocation model1 = loadOpenModel(fixture.store, childId);
     transitionModelToToolCall(fixture.store, model1, "call-1");
@@ -519,7 +507,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
                           sessionId,
                           rootEntryId,
                           new TurnStartPayload(
-                              TurnStartReason.STOP, branchSettings(), pid, null, null, null, null),
+                              TurnStartReason.STOP, branchSettings(), pid, null, null),
                           NOW));
               tx.entries()
                   .insert(
@@ -584,7 +572,6 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
                       parentId,
                       childId,
                       1L,
-                      "test-agent",
                       1,
                       0L,
                       null,
@@ -599,8 +586,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
         });
 
     // Turn 1: INPUT Turn 启动
-    fixture.resolver.results.add(
-        new TurnResolver.Resolved(tooledRequest(List.of("bash")), 100_000, 16_384));
+    fixture.resolver.results.add(new TurnResolver.Resolved(tooledRequest(List.of("bash"))));
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(childId));
     ModelInvocation model1 = loadOpenModel(fixture.store, childId);
     transitionModelToToolCall(fixture.store, model1, "call-1");
@@ -669,13 +655,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
                       sessionId,
                       rootEntryId,
                       new TurnStartPayload(
-                          TurnStartReason.INPUT,
-                          branchSettings(),
-                          childId,
-                          100_000,
-                          16_384,
-                          null,
-                          null),
+                          TurnStartReason.INPUT, branchSettings(), childId, null, null),
                       NOW));
           tx.entries()
               .insert(
@@ -716,8 +696,6 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
                           TurnStartReason.COMPACTION,
                           branchSettings(),
                           childId,
-                          100_000,
-                          16_384,
                           CompactionStart.pending(CompactionTrigger.THRESHOLD, userEntry),
                           null),
                       NOW));
@@ -745,13 +723,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
                       sessionId,
                       compactionTurnEnd,
                       new TurnStartPayload(
-                          TurnStartReason.CONTINUATION,
-                          branchSettings(),
-                          childId,
-                          100_000,
-                          16_384,
-                          null,
-                          null),
+                          TurnStartReason.CONTINUATION, branchSettings(), childId, null, null),
                       NOW));
           tx.entries()
               .insert(
@@ -789,7 +761,6 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
             null,
             childId,
             1L,
-            "test-agent",
             3,
             0L,
             null,
@@ -840,7 +811,6 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
                       parentId,
                       childId,
                       1L,
-                      "test-agent",
                       1,
                       0L,
                       null,
@@ -855,8 +825,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
         });
 
     // Turn 1: INPUT Turn 启动
-    fixture.resolver.results.add(
-        new TurnResolver.Resolved(tooledRequest(List.of("bash")), 100_000, 16_384));
+    fixture.resolver.results.add(new TurnResolver.Resolved(tooledRequest(List.of("bash"))));
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(childId));
     ModelInvocation model = loadOpenModel(fixture.store, childId);
 
@@ -897,8 +866,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     assertTrue(join(fixture, firstJoin).reminderTurn() > 0);
     assertEquals(
         ThreadExecutionControl.RUNNABLE, thread(fixture.store, childId).executionControl());
-    fixture.resolver.results.add(
-        new TurnResolver.Resolved(tooledRequest(List.of("bash")), 100_000, 16_384));
+    fixture.resolver.results.add(new TurnResolver.Resolved(tooledRequest(List.of("bash"))));
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(childId));
     ModelInvocation reminded = loadOpenModel(fixture.store, childId);
     transitionModelToSucceeded(fixture.store, reminded, "old reminder consumed");
@@ -914,8 +882,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     UUID resumedJoin = UUID.randomUUID();
     insertJoin(fixture, resumedJoin, parentId, childId, resumedSource, 1);
 
-    fixture.resolver.results.add(
-        new TurnResolver.Resolved(tooledRequest(List.of("bash")), 100_000, 16_384));
+    fixture.resolver.results.add(new TurnResolver.Resolved(tooledRequest(List.of("bash"))));
     assertEquals(ThreadProcessResult.COMPLETED, claimChild(fixture, childId));
     ModelInvocation resumed = loadOpenModel(fixture.store, childId);
     transitionModelToToolCall(fixture.store, resumed, "call-2");
@@ -927,8 +894,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     assertTrue(join(fixture, resumedJoin).reminderTurn() > 0);
     assertEquals(2, countReminders(path(fixture.store, childId)));
 
-    fixture.resolver.results.add(
-        new TurnResolver.Resolved(tooledRequest(List.of("bash")), 100_000, 16_384));
+    fixture.resolver.results.add(new TurnResolver.Resolved(tooledRequest(List.of("bash"))));
     assertEquals(ThreadProcessResult.COMPLETED, claimChild(fixture, childId));
     ModelInvocation resumedModel = loadOpenModel(fixture.store, childId);
     transitionModelToSucceeded(fixture.store, resumedModel, "resumed reminder consumed");
@@ -1088,7 +1054,6 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
                       parentId,
                       childId,
                       sourceSequence,
-                      "test-agent",
                       maxTurns,
                       0L,
                       null,
@@ -1120,8 +1085,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
   }
 
   private void driveToolBoundary(Fixture fixture, UUID childId, String callId) {
-    fixture.resolver.results.add(
-        new TurnResolver.Resolved(tooledRequest(List.of("bash")), 100_000, 16_384));
+    fixture.resolver.results.add(new TurnResolver.Resolved(tooledRequest(List.of("bash"))));
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(childId));
     ModelInvocation model = loadOpenModel(fixture.store, childId);
     transitionModelToToolCall(fixture.store, model, callId);

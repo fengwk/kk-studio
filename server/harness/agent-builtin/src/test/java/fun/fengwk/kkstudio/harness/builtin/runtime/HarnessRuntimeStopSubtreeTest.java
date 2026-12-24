@@ -483,15 +483,7 @@ class HarnessRuntimeStopSubtreeTest {
             new AgentMessage(
                 AgentMessageRole.USER, List.of(new TextMessageContent("child-result"))),
             new JobReceipt(
-                "job",
-                JobKind.SUBAGENT,
-                JobStatus.COMPLETED,
-                "agent",
-                null,
-                null,
-                null,
-                null,
-                null)),
+                "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null)),
         TestIds.id(30));
 
     // 手工种入的 QUEUED notification 也须预留序列，保持 nextCommandSequence 领先于已用 sequence。
@@ -649,7 +641,6 @@ class HarnessRuntimeStopSubtreeTest {
                       root.threadId(),
                       childId,
                       1L,
-                      "agent",
                       10,
                       0L,
                       null,
@@ -742,7 +733,6 @@ class HarnessRuntimeStopSubtreeTest {
                       parentThreadId,
                       childThreadId,
                       1L,
-                      "agent",
                       10,
                       0L,
                       null,

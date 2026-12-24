@@ -139,7 +139,10 @@ public final class CompactionHistory {
   }
 
   /** 判断是否达到上下文边界/溢出墙（ProviderErrorKind.CONTEXT_LIMIT 或 ContextPressureDetector 判定）。 */
-  public static boolean isContextWall(TurnStartPayload start, Entry resultEntry) {
+  public static boolean isContextWall(Entry resultEntry, long contextWindow) {
+    if (contextWindow <= 0) {
+      throw new IllegalArgumentException("contextWindow must be positive");
+    }
     if (resultEntry == null) {
       return false;
     }
@@ -149,12 +152,11 @@ public final class CompactionHistory {
     if (resultEntry.payload() instanceof MessagePayload message
         && message.message().role() == AgentMessageRole.ASSISTANT
         && message.assistantMetadata() != null
-        && message.assistantMetadata().usage() != null
-        && start.contextWindow() != null) {
+        && message.assistantMetadata().usage() != null) {
       return ContextPressureDetector.detectResponse(
           message.assistantMetadata().stopReason(),
           message.assistantMetadata().usage(),
-          start.contextWindow());
+          contextWindow);
     }
     return false;
   }

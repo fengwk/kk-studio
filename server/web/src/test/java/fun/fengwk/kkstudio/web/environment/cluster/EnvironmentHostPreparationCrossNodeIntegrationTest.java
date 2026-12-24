@@ -313,20 +313,8 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
                 .POST(HttpRequest.BodyPublishers.ofString(turnBody)),
             200);
     awaitTurnEnd(sessionId);
-    String frozen =
-        jdbc.queryForObject(
-            "select payload #>> '{identity,agent,effectiveParameters}' from harness_entry where session_id=? and kind='TURN_START' order by sequence desc limit 1",
-            String.class,
-            sessionId);
-    JsonNode effective = JSON.readTree(frozen);
-    assertTrue(
-        effective
-            .path("builtinPromptHost")
-            .path("hostContext")
-            .path("rules")
-            .toString()
-            .contains("cross-node-host-rule-marker"),
-        effective.toString());
+    String effective = hostRules(sessionId);
+    assertTrue(effective.contains("cross-node-host-rule-marker"), effective);
     assertNotNull(started.required("turnId"));
 
     // The owner node produces the same host rule evidence when it handles its own request.
@@ -352,10 +340,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
                 .POST(HttpRequest.BodyPublishers.ofString(turnBody(ownerHead, agentId))),
             200);
     awaitTurnEnd(ownerSession);
-    JsonNode ownerFrozen = frozenAgentParameters(ownerSession);
-    assertEquals(
-        effective.path("builtinPromptHost").path("hostContext").path("rules"),
-        ownerFrozen.path("builtinPromptHost").path("hostContext").path("rules"));
+    assertEquals(effective, hostRules(ownerSession));
     assertNotNull(ownerTurn.required("turnId"));
 
     // Fork probes the same owner directly from the other Studio node.
@@ -430,10 +415,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         jdbc.queryForObject(
             "select session_id from harness_thread where id=?", UUID.class, scheduledThread);
     awaitTurnEnd(scheduledSession);
-    JsonNode scheduledFrozen = frozenAgentParameters(scheduledSession);
-    assertEquals(
-        effective.path("builtinPromptHost").path("hostContext").path("rules"),
-        scheduledFrozen.path("builtinPromptHost").path("hostContext").path("rules"));
+    assertEquals(effective, hostRules(scheduledSession));
 
     // Local execution work is environment-affine; keep its dispatcher on owner A only.
     if (workersStarted) {
@@ -452,8 +434,8 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             distribution.resolve("runtime/localagent"));
     awaitLocalCompletion(localTurn);
     JsonNode localEvidence = localTurnParameters(localTurn);
-    assertEquals("1.2.3", localEvidence.required("localRuntimeVersion").asString());
-    assertTrue(localEvidence.path("localRuntimeCapabilities").path("compact").asBoolean());
+    assertEquals("1.2.3", localEvidence.required("runtimeVersion").asString());
+    assertTrue(localEvidence.path("runtimeCapabilities").path("compact").asBoolean());
     String nativeSession = localFact(localTurn, "native_session_id");
     assertEquals("host-routing-native-session", nativeSession);
 
@@ -462,8 +444,8 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     assertEquals(nativeSession, localFact(compactTurn, "native_session_id"));
     assertEquals(List.of("NATIVE_COMPACTION"), nativeTurnEntries(compactTurn));
     JsonNode compactEvidence = localTurnParameters(compactTurn);
-    assertEquals("1.2.3", compactEvidence.required("localRuntimeVersion").asString());
-    assertTrue(compactEvidence.path("localRuntimeCapabilities").path("compact").asBoolean());
+    assertEquals("1.2.3", compactEvidence.required("runtimeVersion").asString());
+    assertTrue(compactEvidence.path("runtimeCapabilities").path("compact").asBoolean());
 
     String ownerThreadPath = "/api/harness/threads/" + ownerThread;
     String ownerLocal = startLocalTurn(ownerClient(), ownerOrigin, ownerThreadPath, localAgentId);
@@ -654,12 +636,11 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         .orElse(null);
   }
 
-  private JsonNode frozenAgentParameters(UUID session) throws Exception {
-    return JSON.readTree(
-        jdbc.queryForObject(
-            "select payload #>> '{identity,agent,effectiveParameters}' from harness_entry where session_id=? and kind='TURN_START' order by sequence desc limit 1",
-            String.class,
-            session));
+  private String hostRules(UUID session) throws Exception {
+    return jdbc.queryForObject(
+        "select payload #>> '{sections,6-host-rules}' from harness_entry where session_id=? and kind='SYSTEM' order by sequence desc limit 1",
+        String.class,
+        session);
   }
 
   private UUID localRunId(String turn) {
@@ -672,7 +653,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
   private JsonNode localTurnParameters(String turn) throws Exception {
     return JSON.readTree(
         jdbc.queryForObject(
-            "select e.payload #>> '{identity,agent,effectiveParameters}' from local_turn_execution l join harness_entry e on e.id=l.turn_start_entry_id where l.id=?",
+            "select b.preparation #> '{local}' from local_turn_execution l join local_thread_binding b on b.thread_id=l.thread_id where l.id=?",
             String.class,
             localRunId(turn)));
   }
@@ -867,9 +848,8 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
   }
 
   private static void assertSameRuntimeEvidence(JsonNode first, JsonNode second) {
-    assertEquals(first.required("localRuntimeVersion"), second.required("localRuntimeVersion"));
-    assertEquals(
-        first.required("localRuntimeCapabilities"), second.required("localRuntimeCapabilities"));
+    assertEquals(first.required("runtimeVersion"), second.required("runtimeVersion"));
+    assertEquals(first.required("runtimeCapabilities"), second.required("runtimeCapabilities"));
   }
 
   private String turnBody(String head, UUID agentId) {

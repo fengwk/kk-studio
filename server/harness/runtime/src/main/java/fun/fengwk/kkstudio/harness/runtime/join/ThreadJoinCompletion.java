@@ -75,7 +75,6 @@ public final class ThreadJoinCompletion {
                 },
                 matched.title(),
                 matched.toolCallId(),
-                receipt.agent(),
                 receipt.childThreadId(),
                 bounded(receipt.report() != null ? receipt.report() : receipt.partialResult()),
                 bounded(receipt.error())));

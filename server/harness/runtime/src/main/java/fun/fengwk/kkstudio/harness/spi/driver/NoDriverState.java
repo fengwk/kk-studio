@@ -1,15 +1,13 @@
-package fun.fengwk.kkstudio.harness.builtin.driver;
+package fun.fengwk.kkstudio.harness.spi.driver;
 
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
-import fun.fengwk.kkstudio.harness.spi.driver.DriverActivity;
-import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
 
 import java.util.UUID;
 
-/** 本 Thread 当前 open turn 没有 Builtin generation 时的中立状态：不参与任何 generation 生命周期。 */
-final class NoDriverState implements LockedDriverState {
+/** Neutral locked state for a Thread without a Driver-owned open turn. */
+public final class NoDriverState implements LockedDriverState {
 
-  static final NoDriverState INSTANCE = new NoDriverState();
+  public static final NoDriverState INSTANCE = new NoDriverState();
 
   private NoDriverState() {}
 

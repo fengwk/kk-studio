@@ -1,19 +1,19 @@
 package fun.fengwk.kkstudio.harness.builtin.port;
 
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 
 import java.util.Objects;
+import java.util.OptionalInt;
 import java.util.UUID;
 
 /**
- * 同步、无副作用、调用方事务内的 turn 解析端口：把调用方传入的 candidate {@link EntryPath} 解析为冻结的 {@link ModelRequestSpec} 与本次
- * turn 的 {@code contextWindow} / {@code maxOutputTokens}。
+ * 同步、无副作用、调用方事务内的 turn 解析端口：把调用方传入的 candidate {@link EntryPath} 与准入准备结果解析为当前 Agent 的 {@link
+ * ModelRequestSpec}。
  *
  * <p>调用方在同一个短事务内锁 Session / Thread、捕获 queued Command 快照、分配稳定 Entry ID、构造 candidate path，并直接调用本端口；
  * Resolver 不额外开启事务，也不要求调用方传入事务句柄（Spring 的既有事务传播会 join 当前物理事务）。candidate path 是 Thread 当前 head
@@ -24,10 +24,10 @@ import java.util.UUID;
  * reschedule；任何其它 RuntimeException、null 结果或 validator 契约失败都视为确定性失败，落成 durable AssistantError +
  * FAILED TURN_END 并结算 Join，绝不无限重排。
  *
- * <p>{@code compactionPreparation} 非空当且仅当本次是 owner COMPACTION turn：实现冻结压缩执行、摘要预算与子设置，且不把摘要输入写入
- * spec。 {@code threadKind=COMPACTION} 表示压缩分支自身的请求：它继承切点处的 SYSTEM 基线与工具定义，不重新解析
- * Agent。普通请求在冻结前估算输入；预计 加保留量超过冻结执行模型的上下文窗口时返回 {@link CompactionRequired}，由调用方先压缩再重试同一请求。YOLO
- * 不进入本端口。
+ * <p>{@code preparationJson} 是被消费用户输入携带的 Driver 解释准备结果。{@code compactionPreparation} 非空当且仅当本次是
+ * owner COMPACTION turn：实现按当前 Agent 的模型解析摘要预算，且不把摘要输入写入 spec。 {@code threadKind=COMPACTION}
+ * 表示压缩分支自身的请求：它继承切点处的 SYSTEM 基线与工具定义，不重新解析 Agent。普通请求在冻结前估算输入；预计 加保留量超过冻结执行模型的上下文窗口时返回 {@link
+ * CompactionRequired}，由调用方先压缩再重试同一请求。YOLO 不进入本端口。
  */
 public interface TurnResolver {
 
@@ -36,11 +36,18 @@ public interface TurnResolver {
       UUID threadId,
       UUID rootSessionId,
       EntryPath path,
-      CompactionPreparation compactionPreparation);
+      CompactionPreparation compactionPreparation,
+      String preparationJson);
 
   /** 解析压缩分支自身的 turn：继承切点处的 SYSTEM 基线与工具定义；默认实现按普通请求解析。 */
   default Result resolveCompactionBranch(UUID threadId, UUID rootSessionId, EntryPath path) {
-    return resolve(threadId, rootSessionId, path, null);
+    return resolve(threadId, rootSessionId, path, null, null);
+  }
+
+  /** 当前 Agent（含可选模型覆盖）的上下文窗口；无法解析时为空。 */
+  default OptionalInt contextWindow(
+      TurnIdentity.AgentRef agent, ExecutionSelection executionOverride) {
+    return OptionalInt.empty();
   }
 
   /** 解析结果：冻结请求、确定性拒绝、压缩执行或必须先压缩的请求预算事实。 */
@@ -50,29 +57,10 @@ public interface TurnResolver {
           TurnResolver.CompactionResolved,
           TurnResolver.CompactionRequired {}
 
-  /** The selection describes the branch choice; the spec carries the frozen routing identities. */
-  record Resolved(
-      ModelRequestSpec spec, int contextWindow, int maxOutputTokens, ModelSelection selection)
-      implements Result {
-    public Resolved(ModelRequestSpec spec, int contextWindow, int maxOutputTokens) {
-      this(
-          spec,
-          contextWindow,
-          maxOutputTokens,
-          spec.groupExecution() == null
-              ? ModelSelection.model(spec.model().modelName(), spec.variant().id())
-              : ModelSelection.group(spec.groupExecution().groupName()));
-    }
-
+  /** 本次调用的冻结请求；上限与模型选择已由规划事务按当前 Agent 解析进 spec。 */
+  record Resolved(ModelRequestSpec spec) implements Result {
     public Resolved {
       spec = Objects.requireNonNull(spec, "spec");
-      selection = Objects.requireNonNull(selection, "selection");
-      if (contextWindow <= 0) {
-        throw new IllegalArgumentException("contextWindow must be positive");
-      }
-      if (maxOutputTokens <= 0) {
-        throw new IllegalArgumentException("maxOutputTokens must be positive");
-      }
     }
   }
 
@@ -83,26 +71,12 @@ public interface TurnResolver {
     }
   }
 
-  /** 压缩 turn 解析成功：冻结压缩执行选择、输出预算、窗口与子 Thread 设置。 */
-  record CompactionResolved(
-      ExecutionSelection execution,
-      long outputBudget,
-      int contextWindow,
-      int maxOutputTokens,
-      BranchSettings childSettings)
-      implements Result {
+  /** 压缩 turn 解析成功：输出预算由当前 Agent 模型与压缩配置确定。 */
+  record CompactionResolved(long outputBudget) implements Result {
     public CompactionResolved {
-      execution = Objects.requireNonNull(execution, "execution");
       if (outputBudget <= 0L) {
         throw new IllegalArgumentException("outputBudget must be positive");
       }
-      if (contextWindow <= 0) {
-        throw new IllegalArgumentException("contextWindow must be positive");
-      }
-      if (maxOutputTokens <= 0) {
-        throw new IllegalArgumentException("maxOutputTokens must be positive");
-      }
-      childSettings = Objects.requireNonNull(childSettings, "childSettings");
     }
   }
 

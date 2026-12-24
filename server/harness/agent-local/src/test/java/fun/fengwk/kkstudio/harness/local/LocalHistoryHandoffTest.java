@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -30,7 +31,10 @@ class LocalHistoryHandoffTest {
     UUID startId = UUID.randomUUID();
     UUID userId = UUID.randomUUID();
     UUID ownerThreadId = UUID.randomUUID();
-    var settings = new BranchSettings("agent", new ExecutionSelection("local", "{}"));
+    var settings =
+        new BranchSettings(
+            UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+            new ExecutionSelection("local", "{}"));
     var entries =
         List.of(
             new Entry(rootId, sessionId, null, new RootPayload(settings), Instant.EPOCH),

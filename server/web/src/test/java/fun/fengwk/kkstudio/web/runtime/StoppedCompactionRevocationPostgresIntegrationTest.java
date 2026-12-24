@@ -346,12 +346,6 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     stopDispatcherAndAwaitWork(threadId);
 
     UUID expectedHead = threadHead(threadId);
-    String priorAgentVersion = priorAgentVersion(threadId);
-    jdbc.update("update agent set version = version + 1 where id = ?", agentId);
-    String currentAgentVersion =
-        Long.toString(
-            jdbc.queryForObject("select version from agent where id = ?", Long.class, agentId));
-    assertNotEquals(priorAgentVersion, currentAgentVersion);
     HOST_CAPABILITY_CALLS.set(0);
     var accepted =
         mvc.perform(compact(threadId, expectedHead, memberCookie))
@@ -362,7 +356,6 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     assertEquals(member.id(), parentStart.identity().actorId());
     assertEquals(agentId, parentStart.identity().agent().agentId());
     assertEquals(actorId, parentStart.identity().agent().ownerId());
-    assertEquals(currentAgentVersion, parentStart.identity().agent().version());
     assertEquals(expectedHead, parentStart.identity().acceptedHeadEntryId());
     assertEquals(0, HOST_CAPABILITY_CALLS.get(), "COMPACTION preparation must not call the host");
     var receipt = mapper.readTree(accepted.getResponse().getContentAsString());
@@ -581,22 +574,6 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
         .header("Origin", ORIGIN)
         .contentType(MediaType.APPLICATION_JSON)
         .content(mapper.writeValueAsString(Map.of("expectedHeadEntryId", expectedHead.toString())));
-  }
-
-  private String priorAgentVersion(UUID threadId) {
-    return store.readSnapshot(
-        tx ->
-            tx
-                .entries()
-                .loadPath(tx.threads().find(threadId).orElseThrow().headEntryId())
-                .entries()
-                .stream()
-                .filter(entry -> entry.payload() instanceof TurnStartPayload)
-                .map(entry -> (TurnStartPayload) entry.payload())
-                .filter(start -> start.identity() != null)
-                .map(start -> start.identity().agent().version())
-                .findFirst()
-                .orElseThrow());
   }
 
   private boolean completedBranchInput(UUID childId) {

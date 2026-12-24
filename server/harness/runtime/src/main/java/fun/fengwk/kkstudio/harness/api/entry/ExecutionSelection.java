@@ -3,15 +3,10 @@ package fun.fengwk.kkstudio.harness.api.entry;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.node.ArrayNode;
-import tools.jackson.databind.node.JsonNodeFactory;
-import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 
-import java.util.Iterator;
 import java.util.Objects;
-import java.util.TreeSet;
 import java.util.regex.Pattern;
 
 /**
@@ -23,8 +18,6 @@ import java.util.regex.Pattern;
 public record ExecutionSelection(String driver, String settingsJson) {
 
   private static final Pattern DRIVER_PATTERN = Pattern.compile("^[a-z][a-z0-9-]{0,31}$");
-  private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
-
   private static final ObjectMapper MAPPER = HarnessJson.STRICT_DECIMAL;
 
   public ExecutionSelection {
@@ -51,36 +44,11 @@ public record ExecutionSelection(String driver, String settingsJson) {
     if (node == null || !node.isObject()) {
       throw new IllegalArgumentException(field + " must be a JSON object");
     }
-    JsonNode normalized = normalizeNode(node);
+    JsonNode normalized = HarnessJson.canonicalTree(node);
     try {
       return MAPPER.writeValueAsString(normalized);
     } catch (JacksonException error) {
       throw new IllegalStateException("cannot normalize " + field, error);
-    }
-  }
-
-  private static JsonNode normalizeNode(JsonNode node) {
-    if (node.isObject()) {
-      ObjectNode source = (ObjectNode) node;
-      ObjectNode sorted = NODES.objectNode();
-      TreeSet<String> keys = new TreeSet<>();
-      Iterator<String> it = source.propertyNames().iterator();
-      while (it.hasNext()) {
-        keys.add(it.next());
-      }
-      for (String key : keys) {
-        sorted.set(key, normalizeNode(source.get(key)));
-      }
-      return sorted;
-    } else if (node.isArray()) {
-      ArrayNode source = (ArrayNode) node;
-      ArrayNode normalized = NODES.arrayNode();
-      for (JsonNode child : source) {
-        normalized.add(normalizeNode(child));
-      }
-      return normalized;
-    } else {
-      return node;
     }
   }
 }

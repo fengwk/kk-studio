@@ -125,14 +125,6 @@ final class InMemoryBuiltinModelStore implements BuiltinStore {
       throw new IllegalArgumentException(
           "turn start ownerThreadId must equal the model invocation threadId");
     }
-    if (start.contextWindow() == null || start.contextWindow() <= 0) {
-      throw new IllegalArgumentException(
-          "model invocations require a positive turn start contextWindow");
-    }
-    if (start.maxOutputTokens() == null || start.maxOutputTokens() <= 0) {
-      throw new IllegalArgumentException(
-          "model invocations require positive turn start maxOutputTokens");
-    }
     if (invocation.status() != ModelInvocationStatus.READY || invocation.attempt() != 0) {
       throw new IllegalArgumentException("new model invocations must be READY with attempt 0");
     }

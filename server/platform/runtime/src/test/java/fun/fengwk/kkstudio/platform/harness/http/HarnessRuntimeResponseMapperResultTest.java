@@ -57,7 +57,9 @@ class HarnessRuntimeResponseMapperResultTest {
         new CompactThreadResult(HarnessRuntimeTestFixtures.thread(id(1)), id(3), id(2), null);
     HarnessThreadCompactResultDTO nativeDto =
         HarnessRuntimeResponseMapper.toCompactResultDto(
-            nativeResult, HarnessRuntimeTestFixtures.idleSnapshot());
+            nativeResult,
+            HarnessRuntimeTestFixtures.idleSnapshot(),
+            HarnessResponseCatalog.Lookup.empty());
     assertEquals(idText(3), nativeDto.getTurnId());
     assertEquals(idText(2), nativeDto.getTurnStartEntryId());
     assertNull(nativeDto.getChildThreadId());
@@ -67,13 +69,17 @@ class HarnessRuntimeResponseMapperResultTest {
     assertEquals(
         idText(10),
         HarnessRuntimeResponseMapper.toCompactResultDto(
-                accepted, HarnessRuntimeTestFixtures.idleSnapshot())
+                accepted,
+                HarnessRuntimeTestFixtures.idleSnapshot(),
+                HarnessResponseCatalog.Lookup.empty())
             .getChildThreadId());
     assertThrows(
         IllegalArgumentException.class,
         () ->
             HarnessRuntimeResponseMapper.toCompactResultDto(
-                accepted, HarnessRuntimeTestFixtures.idleSnapshot(id(99))));
+                accepted,
+                HarnessRuntimeTestFixtures.idleSnapshot(id(99)),
+                HarnessResponseCatalog.Lookup.empty()));
   }
 
   @Test
@@ -101,7 +107,9 @@ class HarnessRuntimeResponseMapperResultTest {
         new StopResult(false, HarnessRuntimeTestFixtures.thread(id(1)), List.of(receipt));
     HarnessThreadStopResultDTO stoppedDto =
         HarnessRuntimeResponseMapper.toStopResultDto(
-            stopped, HarnessRuntimeTestFixtures.idleSnapshot());
+            stopped,
+            HarnessRuntimeTestFixtures.idleSnapshot(),
+            HarnessResponseCatalog.Lookup.empty());
 
     assertEquals(HarnessThreadStopResultDTO.Status.STOPPED, stoppedDto.getStatus());
     assertEquals(1, stoppedDto.getStoppedThreads().size());
@@ -122,7 +130,9 @@ class HarnessRuntimeResponseMapperResultTest {
     StopResult replay = new StopResult(true, stopped.thread(), stopped.stoppedThreads());
     HarnessThreadStopResultDTO replayDto =
         HarnessRuntimeResponseMapper.toStopResultDto(
-            replay, HarnessRuntimeTestFixtures.idleSnapshot());
+            replay,
+            HarnessRuntimeTestFixtures.idleSnapshot(),
+            HarnessResponseCatalog.Lookup.empty());
     assertEquals(HarnessThreadStopResultDTO.Status.REPLAYED, replayDto.getStatus());
     assertEquals(1, replayDto.getStoppedThreads().size());
   }
@@ -152,7 +162,9 @@ class HarnessRuntimeResponseMapperResultTest {
             null,
             List.of());
 
-    HarnessThreadSnapshotDTO dto = HarnessRuntimeResponseMapper.toSnapshotDto(snapshot, Map.of());
+    HarnessThreadSnapshotDTO dto =
+        HarnessRuntimeResponseMapper.toSnapshotDto(
+            snapshot, Map.of(), HarnessResponseCatalog.Lookup.empty());
 
     assertEquals(1, dto.getStopReceipts().size());
     HarnessStoppedThreadReceiptDTO receiptDto = dto.getStopReceipts().getFirst();
@@ -173,7 +185,9 @@ class HarnessRuntimeResponseMapperResultTest {
         new StopResult(false, HarnessRuntimeTestFixtures.thread(id(1)), List.of(receipt));
     ThreadSnapshot readBack = withVersion(HarnessRuntimeTestFixtures.idleSnapshot(), 4);
 
-    HarnessThreadStopResultDTO dto = HarnessRuntimeResponseMapper.toStopResultDto(result, readBack);
+    HarnessThreadStopResultDTO dto =
+        HarnessRuntimeResponseMapper.toStopResultDto(
+            result, readBack, HarnessResponseCatalog.Lookup.empty());
 
     assertEquals(HarnessThreadStopResultDTO.Status.STOPPED, dto.getStatus());
     // DTO 必须反映回读到的权威当前 Thread，而不是 Stop 事务内的历史 version。
@@ -189,11 +203,15 @@ class HarnessRuntimeResponseMapperResultTest {
         IllegalArgumentException.class,
         () ->
             HarnessRuntimeResponseMapper.toStopResultDto(
-                result, HarnessRuntimeTestFixtures.idleSnapshot(id(99))));
+                result,
+                HarnessRuntimeTestFixtures.idleSnapshot(id(99)),
+                HarnessResponseCatalog.Lookup.empty()));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             HarnessRuntimeResponseMapper.toStopResultDto(
-                result, withVersion(HarnessRuntimeTestFixtures.idleSnapshot(), 2)));
+                result,
+                withVersion(HarnessRuntimeTestFixtures.idleSnapshot(), 2),
+                HarnessResponseCatalog.Lookup.empty()));
   }
 }

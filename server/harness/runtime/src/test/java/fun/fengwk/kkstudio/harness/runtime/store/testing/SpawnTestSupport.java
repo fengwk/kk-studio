@@ -112,8 +112,8 @@ public final class SpawnTestSupport {
     return runtime.spawn(
         request(
             source.thread(), source.session(), settings, source.commands(), null, false, ticket),
-        (session, commands, copied, branchSettings) ->
-            preflight.prepare(session, commands, copied, branchSettings).stream()
+        (session, commands, copied) ->
+            preflight.prepare(session, commands, copied).stream()
                 .map(
                     command ->
                         command.payload() instanceof UserMessageCommandPayload message
@@ -125,7 +125,9 @@ public final class SpawnTestSupport {
                                         command.idempotencyKey(),
                                         source.thread(),
                                         source.thread(),
-                                        branchSettings),
+                                        settings),
+                                    null,
+                                    null,
                                     null))
                             : command)
                 .toList());
@@ -165,11 +167,10 @@ public final class SpawnTestSupport {
       boolean yoloEnabled,
       Ticket ticket) {
     boolean subagent = ticket.delivery() == JoinDelivery.NOTIFY_PARENT;
-    BranchSettings agentSettings = new BranchSettings(ticket.agent(), settings.execution());
     return new SpawnRequest(
         threadId,
         sessionId,
-        agentSettings,
+        settings,
         commands,
         ticket.parentThreadId(),
         subagent ? ticket.parentHeadEntryId() : null,

@@ -70,7 +70,7 @@ class TaskStopRacePostgresIntegrationTest {
     runtime =
         new HarnessRuntime(
             store,
-            builtinRegistry(store, (threadId, rootSessionId, path, prep) -> null),
+            builtinRegistry(store, (threadId, rootSessionId, path, prep, preparationJson) -> null),
             () -> new CompactionConfig(20_000));
   }
 
@@ -142,7 +142,8 @@ class TaskStopRacePostgresIntegrationTest {
 
           UUID childCommandKey = tx.nextId();
           UserMessageCommandPayload cmdPayload =
-              new UserMessageCommandPayload(AgentMessage.user("calculate 1+1"), identity, null);
+              new UserMessageCommandPayload(
+                  AgentMessage.user("calculate 1+1"), identity, null, null, null);
           ThreadCommand childCmd =
               new ThreadCommand(
                   childThreadId,
@@ -188,7 +189,6 @@ class TaskStopRacePostgresIntegrationTest {
                       parentThreadId,
                       childThreadId,
                       1L,
-                      "subagent-calculator",
                       10,
                       0L,
                       null,
@@ -217,7 +217,8 @@ class TaskStopRacePostgresIntegrationTest {
   }
 
   private ThreadProcessor createThreadProcessor() {
-    TurnResolver resolver = (threadId, rootSessionId, path, preparation) -> rejectUnexpectedModel();
+    TurnResolver resolver =
+        (threadId, rootSessionId, path, preparation, preparationJson) -> rejectUnexpectedModel();
     return new ThreadProcessor(
         store,
         builtinRegistry(store, resolver),

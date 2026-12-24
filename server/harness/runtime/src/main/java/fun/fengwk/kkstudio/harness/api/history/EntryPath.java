@@ -116,10 +116,7 @@ public record EntryPath(List<Entry> entries) {
       if (entries.get(index).payload() instanceof SystemPayload system && system.baseline()) {
         for (int next = index + 1; next < entries.size(); next++) {
           if (entries.get(next).payload() instanceof TurnStartPayload start) {
-            String owner =
-                start.identity() == null
-                    ? start.settings().execution().driver()
-                    : start.identity().agent().driverId();
+            String owner = start.identity() == null ? null : start.identity().agent().driverId();
             return driver.equals(owner) ? systemContext() : Optional.empty();
           }
         }

@@ -3,13 +3,12 @@ package fun.fengwk.kkstudio.platform.harness.dispatch;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -53,8 +52,8 @@ import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
-import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -206,16 +205,7 @@ final class DispatcherTestSupport {
                       turnStartEntryId,
                       sessionId,
                       rootEntryId,
-                      new TurnStartPayload(
-                          TurnStartReason.INPUT,
-                          branchSettings(),
-                          threadId,
-                          100_000,
-                          16_384,
-                          null,
-                          null,
-                          new TurnCapabilities(
-                              List.of(), TurnMediaCapabilities.NONE, ImageInputTier.P1080)),
+                      turnStartPayload(rootEntryId, threadId),
                       NOW));
           tx.entries().insert(userEntry(userEntryId, sessionId, turnStartEntryId));
           // SUCCEEDED assistant 由同一 request/response 经 mapper 派生（strict attach 校验要求全等）：请求带 bash
@@ -618,13 +608,25 @@ final class DispatcherTestSupport {
   }
 
   private static Entry turnStartEntry(UUID id, UUID sessionId, UUID parentId, UUID ownerThreadId) {
-    return new Entry(
-        id,
-        sessionId,
-        parentId,
-        new TurnStartPayload(
-            TurnStartReason.INPUT, branchSettings(), ownerThreadId, 100_000, 16_384, null, null),
-        NOW);
+    return new Entry(id, sessionId, parentId, turnStartPayload(parentId, ownerThreadId), NOW);
+  }
+
+  private static TurnStartPayload turnStartPayload(UUID acceptedHeadEntryId, UUID ownerThreadId) {
+    BranchSettings settings = branchSettings();
+    UUID actor = UUID.randomUUID();
+    return TurnStartPayload.execution(
+        TurnStartReason.INPUT,
+        settings,
+        ownerThreadId,
+        null,
+        new TurnIdentity(
+            UUID.randomUUID(),
+            actor,
+            new TurnIdentity.AgentRef(settings.agentId(), actor, "builtin"),
+            new TurnIdentity.Placement(ENV_ID.value(), "/work"),
+            "{}",
+            acceptedHeadEntryId,
+            0L));
   }
 
   private static Entry userEntry(UUID id, UUID sessionId, UUID parentId) {
@@ -677,7 +679,10 @@ final class DispatcherTestSupport {
   }
 
   private static BranchSettings branchSettings() {
-    return new BranchSettings("agent", BuiltinExecution.of(ModelSelection.model("model", "v1")));
+    return new BranchSettings(
+        UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+        BuiltinExecution.of(
+            UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v1"));
   }
 
   private static ModelRequestSpec modelRequest() {

@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionMode;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -49,6 +50,7 @@ import fun.fengwk.kkstudio.harness.spi.work.Work;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -64,7 +66,9 @@ import java.util.UUID;
 class OwnerTurnSettlementTest {
 
   private static final BranchSettings SETTINGS =
-      new BranchSettings("agent", new ExecutionSelection("fake", "{}"));
+      new BranchSettings(
+          UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+          new ExecutionSelection("fake", "{}"));
   private static final Instant NOW = Instant.parse("2026-07-01T00:00:00Z");
   private static final String HASH =
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -158,8 +162,8 @@ class OwnerTurnSettlementTest {
     Fixture fixture = fixture(CompactionTrigger.MANUAL, ChildTerminal.COMPLETED);
     CompactionStart compaction =
         new CompactionStart(
+            CompactionMode.SUMMARY,
             CompactionTrigger.MANUAL,
-            new ExecutionSelection("fake", "{}"),
             OUTPUT_BUDGET,
             id(1L),
             id(5_000L),
@@ -173,25 +177,13 @@ class OwnerTurnSettlementTest {
         OwnerTurnSettlement.ticketId(
             ownerThread(fixture),
             new TurnStartPayload(
-                TurnStartReason.COMPACTION,
-                SETTINGS,
-                id(9_000L),
-                CONTEXT_WINDOW,
-                MAX_OUTPUT_TOKENS,
-                compaction,
-                null)));
+                TurnStartReason.COMPACTION, SETTINGS, id(9_000L), compaction, null)));
     assertEquals(
         fixture.joinId(),
         OwnerTurnSettlement.ticketId(
             ownerThread(fixture),
             new TurnStartPayload(
-                TurnStartReason.COMPACTION,
-                SETTINGS,
-                fixture.ownerThreadId(),
-                CONTEXT_WINDOW,
-                MAX_OUTPUT_TOKENS,
-                compaction,
-                null)));
+                TurnStartReason.COMPACTION, SETTINGS, fixture.ownerThreadId(), compaction, null)));
   }
 
   private static void settle(Fixture fixture) {
@@ -356,12 +348,7 @@ class OwnerTurnSettlementTest {
     UUID compactionStartId = tx.nextId();
     CompactionStart compaction =
         new CompactionStart(
-            trigger,
-            new ExecutionSelection("fake", "{}"),
-            OUTPUT_BUDGET,
-            rootEntryId,
-            childThreadId,
-            joinId);
+            CompactionMode.SUMMARY, trigger, OUTPUT_BUDGET, rootEntryId, childThreadId, joinId);
     tx.entries()
         .insert(
             new Entry(
@@ -369,13 +356,7 @@ class OwnerTurnSettlementTest {
                 sessionId,
                 turnEndId,
                 new TurnStartPayload(
-                    TurnStartReason.COMPACTION,
-                    SETTINGS,
-                    ownerThreadId,
-                    CONTEXT_WINDOW,
-                    MAX_OUTPUT_TOKENS,
-                    compaction,
-                    null),
+                    TurnStartReason.COMPACTION, SETTINGS, ownerThreadId, compaction, null),
                 NOW));
     tx.threads().update(afterTurn.advanceHead(compactionStartId, NOW));
     return ownerThreadId;
@@ -523,7 +504,6 @@ class OwnerTurnSettlementTest {
         ownerThreadId,
         childThreadId,
         1L,
-        "compaction",
         null,
         0L,
         null,
@@ -537,14 +517,7 @@ class OwnerTurnSettlementTest {
   }
 
   private static TurnStartPayload turnStart(UUID ownerThreadId) {
-    return new TurnStartPayload(
-        TurnStartReason.INPUT,
-        SETTINGS,
-        ownerThreadId,
-        CONTEXT_WINDOW,
-        MAX_OUTPUT_TOKENS,
-        null,
-        null);
+    return new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, ownerThreadId, null, null);
   }
 
   private static MessagePayload userMessage(String text) {

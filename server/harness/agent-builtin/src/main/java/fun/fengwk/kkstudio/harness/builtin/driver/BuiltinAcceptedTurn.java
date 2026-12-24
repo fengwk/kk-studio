@@ -1,8 +1,6 @@
 package fun.fengwk.kkstudio.harness.builtin.driver;
 
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupExecution;
@@ -28,50 +26,16 @@ import java.util.UUID;
 final class BuiltinAcceptedTurn implements TurnResolution.Accepted {
 
   private final ModelRequestSpec spec;
-  private final Integer contextWindow;
-  private final Integer maxOutputTokens;
-  private final TurnCapabilities capabilities;
-  private final ExecutionSelection executedSelection;
   private final SystemPayload systemChange;
 
-  BuiltinAcceptedTurn(
-      ModelRequestSpec spec,
-      int contextWindow,
-      int maxOutputTokens,
-      TurnCapabilities capabilities,
-      ExecutionSelection executedSelection,
-      SystemPayload systemChange) {
+  BuiltinAcceptedTurn(ModelRequestSpec spec, SystemPayload systemChange) {
     this.spec = Objects.requireNonNull(spec, "spec");
-    this.contextWindow = contextWindow;
-    this.maxOutputTokens = maxOutputTokens;
-    this.capabilities = Objects.requireNonNull(capabilities, "capabilities");
-    this.executedSelection = Objects.requireNonNull(executedSelection, "executedSelection");
     this.systemChange = systemChange;
-  }
-
-  @Override
-  public Integer contextWindow() {
-    return contextWindow;
-  }
-
-  @Override
-  public Integer maxOutputTokens() {
-    return maxOutputTokens;
-  }
-
-  @Override
-  public TurnCapabilities capabilities() {
-    return capabilities;
   }
 
   @Override
   public SystemPayload systemChange() {
     return systemChange;
-  }
-
-  @Override
-  public ExecutionSelection executedSelection() {
-    return executedSelection;
   }
 
   @Override

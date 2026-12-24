@@ -9,7 +9,6 @@ import type {
   EnvironmentSummaryDTO,
   InteractionPageDTO,
   ModelDTO,
-  ModelSummaryDTO,
   StudioAccountDTO,
 } from '@/shared/api/generated/contracts'
 import {
@@ -187,10 +186,6 @@ test('renders the active Local turn and forks a completed turn to an online envi
     }
     if (method === 'GET' && pathname === '/api/platform/models') {
       await route.fulfill({ json: [] satisfies ModelDTO[] })
-      return
-    }
-    if (method === 'GET' && pathname === '/api/platform/model-summaries') {
-      await route.fulfill({ json: [] satisfies ModelSummaryDTO[] })
       return
     }
     if (method === 'GET' && pathname === `/api/chat-spaces/${SOURCE_SPACE_ID}/tree`) {

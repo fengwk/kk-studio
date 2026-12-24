@@ -47,19 +47,20 @@ class SubagentJobsTest {
                     first.childThreadId(),
                     false,
                     "model-a",
+                    null,
                     2,
                     3,
                     "read",
                     "{\"path\":\"src/  main\"}",
                     null),
-                new ChildJobFacts(second.childThreadId(), true, "model-b", 4, 5, null, null, 2)));
+                new ChildJobFacts(
+                    second.childThreadId(), true, "model-b", null, 4, 5, null, null, 2)));
     var jobs = SubagentJobs.read(tx, parent);
     var job = jobs.getFirst();
     assertEquals(first.invocationId().toString(), job.jobId());
     assertEquals(first.childThreadId(), job.childThreadId());
     assertEquals(first.title(), job.title());
     assertEquals(first.toolCallId(), job.toolCallId());
-    assertEquals(first.agent(), job.agent());
     assertEquals(first.createdAt(), job.startedAt());
     assertEquals("model-a", job.model());
     assertEquals(2, job.turns());
@@ -81,7 +82,6 @@ class SubagentJobsTest {
         parent,
         UUID.randomUUID(),
         1,
-        "coder",
         null,
         0,
         null,

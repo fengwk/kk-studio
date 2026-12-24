@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -32,7 +33,9 @@ class SpawnRequestTest {
   private static final UUID HEAD = id(4);
   private static final UUID TICKET = id(5);
   private static final BranchSettings SETTINGS =
-      new BranchSettings("agent", new ExecutionSelection("fake", "{}"));
+      new BranchSettings(
+          UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+          new ExecutionSelection("fake", "{}"));
 
   @Test
   void acceptsNewRootChildSettleAndContinuationTickets() {
@@ -65,7 +68,6 @@ class SpawnRequestTest {
     assertEquals(10, root.budget().maxTurns());
     assertEquals(TICKET, root.ticketId());
     assertEquals(HASH, root.requestHash());
-    assertEquals("agent", root.agent());
 
     for (ThreadKind trigger : ThreadKind.values()) {
       if (trigger == ThreadKind.USER) {

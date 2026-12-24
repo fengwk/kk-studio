@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime.entry;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
@@ -11,18 +12,20 @@ import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import java.lang.reflect.RecordComponent;
 import java.util.Arrays;
 import java.util.List;
+import java.util.UUID;
 
 class BranchSettingsTest {
 
+  private static final UUID AGENT_ID = new UUID(0L, 0xc0d1L);
   private static final ExecutionSelection EXECUTION = new ExecutionSelection("local", "{}");
 
   @Test
   void containsOnlyAgentAndExecutionSettings() {
-    BranchSettings settings = new BranchSettings("coding", EXECUTION);
-    assertEquals("coding", settings.agentName());
+    BranchSettings settings = new BranchSettings(AGENT_ID, EXECUTION);
+    assertEquals(AGENT_ID, settings.agentId());
     assertEquals(EXECUTION, settings.execution());
     assertEquals(
-        List.of("agentName", "execution"),
+        List.of("agentId", "execution"),
         Arrays.stream(BranchSettings.class.getRecordComponents())
             .map(RecordComponent::getName)
             .toList());
@@ -30,15 +33,14 @@ class BranchSettingsTest {
 
   @Test
   void copiesExecutionSelection() {
-    BranchSettings base = new BranchSettings("coding", EXECUTION);
+    BranchSettings base = new BranchSettings(AGENT_ID, EXECUTION);
     ExecutionSelection replacement = new ExecutionSelection("remote", "{}");
-    assertEquals(new BranchSettings("coding", replacement), base.withExecution(replacement));
+    assertEquals(new BranchSettings(AGENT_ID, replacement), base.withExecution(replacement));
   }
 
   @Test
-  void validatesAgentAndExecution() {
-    assertThrows(IllegalArgumentException.class, () -> new BranchSettings(" ", EXECUTION));
-    assertThrows(NullPointerException.class, () -> new BranchSettings("coding", null));
-    assertEquals("coding", new BranchSettings("coding", EXECUTION).agentName());
+  void acceptsNullExecutionAndRejectsNullAgent() {
+    assertNull(new BranchSettings(AGENT_ID, null).execution());
+    assertThrows(NullPointerException.class, () -> new BranchSettings(null, EXECUTION));
   }
 }

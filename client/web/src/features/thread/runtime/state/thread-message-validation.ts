@@ -6,14 +6,42 @@ export function isImageTier(value: unknown): value is ImageInputTier {
   return value === '720P' || value === '1080P' || value === 'ORIGINAL'
 }
 
-function isExecutionSelection(value: unknown) {
-  return isRecord(value) && hasExactKeys(value, ['driver', 'settings'])
-    && nonBlank(value.driver) && isRecord(value.settings)
+function isNullableText(value: unknown): boolean {
+  return value === null || nonBlank(value)
+}
+
+function isBuiltinSettings(value: unknown): boolean {
+  if (!isRecord(value)) return false
+  const keys = Object.keys(value)
+  return keys.every((key) => key === 'modelId' || key === 'variant')
+    && nonBlank(value.modelId)
+    && (value.variant === undefined || isNullableText(value.variant))
+}
+
+function isLocalSettings(value: unknown): boolean {
+  if (!isRecord(value)) return false
+  const keys = Object.keys(value)
+  return keys.every((key) => key === 'model' || key === 'effort')
+    && (value.model === undefined || isNullableText(value.model))
+    && (value.effort === undefined || isNullableText(value.effort))
+}
+
+function isExecutionSelection(value: unknown): boolean {
+  if (!isRecord(value) || !hasExactKeys(value, ['driver', 'settings', 'modelName'])) {
+    return false
+  }
+  if (!nonBlank(value.driver) || !isRecord(value.settings) || !isNullableText(value.modelName)) {
+    return false
+  }
+  if (value.driver === 'builtin') return isBuiltinSettings(value.settings)
+  if (value.driver === 'local') return isLocalSettings(value.settings)
+  return true
 }
 
 export function isBranchDraft(value: unknown): value is BranchDraft {
-  return isRecord(value) && hasExactKeys(value, ['agentName', 'execution', 'yoloEnabled'])
-    && nonBlank(value.agentName) && isExecutionSelection(value.execution)
+  return isRecord(value) && hasExactKeys(value, ['agentId', 'execution', 'yoloEnabled'])
+    && nonBlank(value.agentId)
+    && (value.execution === null || isExecutionSelection(value.execution))
     && typeof value.yoloEnabled === 'boolean'
 }
 

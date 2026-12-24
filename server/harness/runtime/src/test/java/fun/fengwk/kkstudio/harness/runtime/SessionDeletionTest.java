@@ -519,7 +519,6 @@ class SessionDeletionTest {
                       parentThreadId,
                       childThreadId,
                       1L,
-                      "executor",
                       10,
                       0L,
                       null,

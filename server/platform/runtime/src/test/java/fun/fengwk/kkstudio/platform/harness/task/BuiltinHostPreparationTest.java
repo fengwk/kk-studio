@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.platform.harness.task;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -15,12 +14,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.TurnIdentity.AgentSnapshot;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity.Placement;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
@@ -69,7 +67,7 @@ class BuiltinHostPreparationTest {
     TurnPreparation.Selection selection =
         fixture.select(agent("[]"), placement(), TurnPreparation.Purpose.MESSAGE);
     TurnPreparation.Prepared prepared = fixture.preparation().prepare(selection, fixture.stamp());
-    AgentSnapshot frozen = fixture.freeze(prepared, selection);
+    String frozen = fixture.freeze(prepared, selection);
 
     verify(fixture.queries(), never()).ready(ENVIRONMENT_ID);
     verify(fixture.queries())
@@ -79,20 +77,24 @@ class BuiltinHostPreparationTest {
             List.of("review", "not-installed"),
             List.of(BUILTIN_AGENTS_MD_PATH),
             false);
-    TurnPreparation.FrozenBuiltin result =
-        TurnPreparation.builtinContext(HarnessJson.STRICT.readTree(frozen.effectiveParameters()));
-    assertNotNull(result);
+    var frozenNode = HarnessJson.STRICT.readTree(frozen);
+    var builtin = frozenNode.required("builtin");
+    var host = builtin.required("host");
+    assertNotNull(host);
+    assertEquals("review", host.required("skills").get(0).required("name").asString());
     assertEquals(
-        List.of("review"),
-        result.hostContext().skills().stream().map(HostAgentContext.Skill::name).toList());
-    assertEquals("/work/skills/review/SKILL.md", result.hostContext().skills().getFirst().path());
-    assertEquals("Use concise diffs", result.hostContext().rules().getFirst().content());
-    assertEquals(List.of("not-installed"), result.hostContext().missingSkillNames());
-    assertTrue(
-        result.hostContext().skills().stream()
-            .noneMatch(skill -> skill.name().equals("not-installed")));
-    assertEquals("x86_64", result.collaboration().architecture());
-    assertEquals("Work environment", result.collaboration().environment().environmentName());
+        "/work/skills/review/SKILL.md", host.required("skills").get(0).required("path").asString());
+    assertEquals("Use concise diffs", host.required("rules").get(0).required("content").asString());
+    assertEquals("not-installed", host.required("missingSkillNames").get(0).asString());
+    assertEquals(1, host.required("skills").size());
+    assertEquals("x86_64", builtin.required("collaboration").required("architecture").asString());
+    assertEquals(
+        "Work environment",
+        builtin
+            .required("collaboration")
+            .required("environment")
+            .required("environmentName")
+            .asString());
   }
 
   @Test
@@ -157,13 +159,13 @@ class BuiltinHostPreparationTest {
   @Test
   void noSelectedEnvironmentSkipsHostPreparation() {
     Fixture fixture = fixture(false, true);
-    AgentSnapshot original = agent("[]");
+    AgentRuntime original = agent("[]");
     var selection = fixture.select(original, null, TurnPreparation.Purpose.MESSAGE);
 
     var prepared = fixture.preparation().prepare(selection);
-    AgentSnapshot frozen = fixture.freeze(prepared, selection);
+    String frozen = fixture.freeze(prepared, selection);
 
-    assertEquals(original, frozen);
+    assertEquals("{}", frozen);
     verifyNoInteractions(
         fixture.queries(), fixture.environmentRepository(), fixture.environmentRegistry());
   }
@@ -171,13 +173,13 @@ class BuiltinHostPreparationTest {
   @Test
   void compactionSkipsBuiltinHostPreparationEvenWithPlacement() {
     Fixture fixture = fixture(true, true);
-    AgentSnapshot original = agent("[\"shell\"]");
+    AgentRuntime original = agent("[\"shell\"]");
     var selection = fixture.select(original, placement(), TurnPreparation.Purpose.COMPACTION);
 
     TurnPreparation.Prepared prepared = fixture.preparation().prepare(selection);
-    AgentSnapshot frozen = fixture.freeze(prepared, selection);
+    String frozen = fixture.freeze(prepared, selection);
 
-    assertEquals(original, frozen);
+    assertEquals("{}", frozen);
     verifyNoInteractions(fixture.queries());
   }
 
@@ -266,14 +268,20 @@ class BuiltinHostPreparationTest {
         stamp);
   }
 
-  private static AgentSnapshot agent(String tools) {
-    return new AgentSnapshot(
-        UUID.randomUUID(),
-        UUID.randomUUID(),
-        "v1",
-        "builtin",
-        new BranchSettings("assistant", new ExecutionSelection("builtin", "{}")),
-        "{\"agent\":{\"skills\":[\"review\",\"not-installed\"],\"tools\":" + tools + "}}");
+  private static AgentRuntime agent(String tools) {
+    UUID owner = UUID.randomUUID();
+    UUID agentId = UUID.randomUUID();
+    Agent agent =
+        Agent.builder()
+            .id(agentId)
+            .ownerUserId(owner)
+            .name("assistant")
+            .driver("builtin")
+            .tools(tools.contains("shell") ? List.of("shell") : List.of())
+            .skills(List.of("review", "not-installed"))
+            .version(1L)
+            .build();
+    return new AgentRuntime(agent, owner, 1L, null, null, List.of(), null);
   }
 
   private static Placement placement() {
@@ -288,7 +296,7 @@ class BuiltinHostPreparationTest {
       HostStamp stamp) {
 
     private TurnPreparation.Selection select(
-        AgentSnapshot agent, Placement placement, TurnPreparation.Purpose purpose) {
+        AgentRuntime agent, Placement placement, TurnPreparation.Purpose purpose) {
       TransactionSynchronizationManager.setActualTransactionActive(true);
       try {
         return preparation.select(
@@ -303,8 +311,7 @@ class BuiltinHostPreparationTest {
       }
     }
 
-    private AgentSnapshot freeze(
-        TurnPreparation.Prepared prepared, TurnPreparation.Selection selection) {
+    private String freeze(TurnPreparation.Prepared prepared, TurnPreparation.Selection selection) {
       TransactionSynchronizationManager.setActualTransactionActive(true);
       try {
         return preparation.freeze(prepared, selection);

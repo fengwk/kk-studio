@@ -215,9 +215,7 @@ public final class HarnessRuntimeRequestMapper {
         () ->
             switch (requireNonNull(dto, "modelOverride")) {
               case HarnessModelOverrideDTO.BuiltinDTO builtin -> BuiltinExecution.of(
-                  new ModelSelection(
-                      requireText(builtin.modelName(), "modelOverride.modelName"),
-                      builtin.variant()));
+                  parseUuid(builtin.modelId(), "modelOverride.modelId"), builtin.variant());
               case HarnessModelOverrideDTO.LocalDTO local -> {
                 ObjectNode settings = JsonNodeFactory.instance.objectNode();
                 if (local.model() != null) {

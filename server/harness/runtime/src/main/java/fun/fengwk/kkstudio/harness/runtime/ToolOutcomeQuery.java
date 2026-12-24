@@ -2,7 +2,9 @@ package fun.fengwk.kkstudio.harness.runtime;
 
 import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.harness.api.ToolOutcomeView;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
@@ -17,6 +19,10 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.codec.HistoryPayloadMapper;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverCommits;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
+import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.ArrayList;
@@ -38,9 +44,10 @@ public final class ToolOutcomeQuery {
 
   /** 供已锁定 Thread 的控制路径复用；调用方仍须传入真实 owner Thread。 */
   public static Optional<ToolOutcomeView> find(
-      HarnessStore.Transaction tx, ThreadState thread, UUID invocationId) {
+      HarnessStore.Transaction tx, ThreadState thread, DriverRegistry drivers, UUID invocationId) {
     Objects.requireNonNull(tx, "tx");
     Objects.requireNonNull(thread, "thread");
+    Objects.requireNonNull(drivers, "drivers");
     Objects.requireNonNull(invocationId, "invocationId");
     ToolInvocation invocation = tx.tools().find(invocationId).orElse(null);
     if (invocation != null) {
@@ -51,11 +58,17 @@ public final class ToolOutcomeQuery {
       if (start == null) {
         return Optional.empty();
       }
-      if (start.capabilities() == null) {
+      TurnIdentity identity = start.identity();
+      if (identity == null) {
         throw new IllegalStateException(
-            "tool invocation " + invocation.id() + " has no frozen turn capabilities");
+            "tool invocation " + invocation.id() + " has no execution identity");
       }
-      ImageInputTier imageInputTier = start.capabilities().imageInputTier();
+      AgentDriver driver = drivers.of(identity);
+      EntryCurrentState current = tx.entries().loadCurrent(thread.headEntryId());
+      LockedDriverState driverState =
+          driver.readState(DriverCommits.storageOf(tx, driver.id()), thread, current);
+      ImageInputTier imageInputTier =
+          driverState.requireImageInputTier("tool invocation " + invocation.id());
       return Optional.of(
           fromPayload(
               thread.id(), PAYLOAD_MAPPER.toolResultPayload(invocation, imageInputTier), null));

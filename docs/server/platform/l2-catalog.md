@@ -44,7 +44,7 @@ erDiagram
   - `local`：无默认模型与系统提示词，绑定 `environmentId` 和该主机的 `runtime`，可配置模型、思考强度、`nativeAgent`（仅 `claude`）、`launchArgs` 和平台技能。该绑定存于 `agent.environment_id`，通过同所有者复合外键关联环境，不存入 `agent.config`。Builtin 的环境列为空，Local（含软删除行）的环境列必填。环境软删除后保留原绑定，直到所有者重新绑定；物理删除被引用环境会被拒绝。该绑定不授予环境使用权。
 - **技能选择**：两个驱动均保存有序名称，不保存安装路径和版本。按名称精确匹配，优先选用工作目录的同名技能；缺失项不注入，也不从配置移除。内置 Agent 需启用 `read`；本地 Agent 需支持追加系统提示词。
 - **子 Agent 引用**：关系表持久化 Agent ID，改名不会改变引用。一个父 Agent 内模型可见的子 Agent 名称必须唯一；本地子 Agent 的绑定必须与父执行环境一致。保存时校验可确定的冲突，执行委派时再次校验本地子 Agent 与父执行环境一致，失败返回 `LOCAL_ENVIRONMENT_MISMATCH`。冻结列表中的名称只供模型选择，目标身份使用冻结的 Agent ID。
-- **展示投影**：Agent 列表携带绑定环境的 ID、名称与在线状态。线程的 Agent 名称保留历史快照，环境名称按冻结执行身份中的环境 ID（尚无执行身份时为空）批量读取，不按 Agent 名称反查。
+- **展示投影**：Agent 列表携带绑定环境的 ID、名称与在线状态。线程的 Agent 名称按当前目录解析 Agent 身份引用，模型显示名与上下文上限按当前 Agent 配置与模型目录按模型 ID 批量解析，环境名称按执行身份中的环境 ID（尚无执行身份时为空）批量读取，不按 Agent 名称反查。Agent 或模型只有被删除或不存在时才没有展示值，所有者账号停用不影响名称展示。
 - **导入和导出**：配置文件使用 `environmentName` 表示 Local 绑定，先导入环境再按名称解析为 ID。本地 Agent 的选择、冲突检测和排序键是「环境名/Agent 名称」，内置 Agent 的键仍为名称。子 Agent 和插件的可移植引用中，内置 Agent 写名称，本地 Agent 写 `{name, environment}`，导入后解析为 ID。仅名称的引用优先匹配文档内的内置 Agent；文档内仅有一个同名本地定义时也可解析，多个同名本地定义必须明确环境。格式标识为 `kk-studio-user-config-v1`。不导出宿主机程序和技能文件。导出清单仅提供可选择条目：绑定环境已删除的本地 Agent，以及直接或间接引用它的父 Agent、插件，不进入清单；不影响其他条目的列出、单独导出、全选导出和导入预检。显式请求导出这些条目时返回 `AGENT_ENVIRONMENT_UNAVAILABLE`，提示先重新绑定环境。软删除环境的真实名称仅用于识别原引用，不导出该环境，也不将本地引用降为同名内置 Agent。
 - **委派更新**：子代理按集合比较，仅插入新增的边、删除移除的边。集合不变时不写委派关系；只对移除的边发出 `AgentDelegationRemoved`。
 - **直接删除与外键软删降级**：删除接口（`DELETE /api/platform/agents/{id}?expectedVersion=`）按三步完成：
@@ -55,8 +55,8 @@ erDiagram
 
 ## 运行时工具目录契约与 HTTP 入口
 
-- **冻结工具目录校验**：`catalog/tool` 定义与插件宿主解耦的工具查询接口（由 L2 `pluginhost` 实现）和冻结绑定校验器，执行前严格核对工具定义、贡献者与环境需求，防止定义漂移后按旧参数误执行。
-- **HTTP 入口**：`/api/platform/providers`、`/api/platform/models`、`/api/platform/agents` 提供完整个人目录 CRUD；`/api/platform/model-catalog` 提供模型目录分页查询，并通过 `POST /api/platform/model-catalog/refresh` 刷新目录；`/api/platform/agent-summaries`、`/api/platform/model-summaries` 与 `/api/platform/tools` 提供只读轻量投影与目录查询。
+- **工具目录校验**：`catalog/tool` 定义与插件宿主解耦的工具查询接口（由 L2 `pluginhost` 实现）和绑定校验器，执行前按当前 Agent 重新核对工具与子 Agent 权限，并严格核对工具定义、贡献者与环境需求，防止定义漂移后按旧参数误执行。
+- **HTTP 入口**：`/api/platform/providers`、`/api/platform/models`、`/api/platform/agents` 提供完整个人目录 CRUD；`/api/platform/model-catalog` 提供模型目录分页查询，并通过 `POST /api/platform/model-catalog/refresh` 刷新目录；`/api/platform/tools` 提供只读工具目录。
 
 ## 参考文档
 

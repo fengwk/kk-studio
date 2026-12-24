@@ -30,13 +30,15 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
@@ -50,6 +52,13 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
+import fun.fengwk.kkstudio.harness.builtin.ModelRequestSpecTestSupport;
+import fun.fengwk.kkstudio.harness.builtin.history.BuiltinHistoryPayloadMapper;
+import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
+import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
+import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
+import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
+import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCall;
@@ -62,7 +71,15 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityF
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
-import fun.fengwk.kkstudio.harness.model.ImageInputTier;
+import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
+import fun.fengwk.kkstudio.harness.model.ModelInputModality;
+import fun.fengwk.kkstudio.harness.model.ModelUsage;
+import fun.fengwk.kkstudio.harness.model.ModelVariant;
+import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
+import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.ShellJobs;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitConfirmer;
@@ -82,7 +99,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
-import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
@@ -1478,28 +1494,18 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
             ADMIN_ID);
     UUID agentOwnerId =
         jdbc.queryForObject("select owner_user_id from agent where id = ?", UUID.class, agentId);
-    var settings = StoreTestSupport.branchSettings();
+    var defaultSettings = StoreTestSupport.branchSettings();
+    var settings = new BranchSettings(agentId, defaultSettings.execution());
     var identity =
         new TurnIdentity(
             turnId,
             ADMIN_ID,
-            new TurnIdentity.AgentSnapshot(
-                agentId, agentOwnerId, "fixture-v1", "builtin", settings, "{}"),
+            new TurnIdentity.AgentRef(agentId, agentOwnerId, "builtin"),
             new TurnIdentity.Placement(environment, cwd),
             "{}",
             userEntryId,
             0);
-    var turnStart =
-        new TurnStartPayload(
-            TurnStartReason.INPUT,
-            settings,
-            threadId,
-            StoreTestSupport.CONTEXT_WINDOW,
-            StoreTestSupport.MAX_OUTPUT_TOKENS,
-            null,
-            null,
-            new TurnCapabilities(List.of(), TurnMediaCapabilities.NONE, ImageInputTier.P1080),
-            identity);
+    var turnStart = new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, null, identity);
     var binding = shellBinding(environment);
     var now = StoreTestSupport.T1;
     var invocation =
@@ -1543,18 +1549,79 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                   null,
                   null);
           tx.entries().insert(new Entry(userEntryId, sessionId, turnStartId, userPayload, now));
+          ModelRequestSpec requestSpec =
+              ModelRequestSpecTestSupport.spec(
+                  ProviderType.OPENAI,
+                  new ModelDescriptor(
+                      "provider",
+                      "test-model",
+                      "test-model",
+                      Set.of(ModelInputModality.TEXT),
+                      true,
+                      false,
+                      false,
+                      false),
+                  new ModelVariant("default", null, PromptCacheRetention.NONE, null),
+                  1024,
+                  "system",
+                  List.of(binding),
+                  List.of());
+          ProviderResponse response =
+              new ProviderResponse(
+                  "assistant reply",
+                  "",
+                  List.of(new ProviderToolCall("shell-call", "shell", "{}")),
+                  GenerationStopReason.COMPLETE,
+                  new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L),
+                  "req-1",
+                  null,
+                  null,
+                  null,
+                  null);
+          EntryPayload assistantPayload =
+              new BuiltinHistoryPayloadMapper()
+                  .assistantPayload(
+                      response,
+                      requestSpec.toolBindings(),
+                      ModelSelection.model("test-model", "default"),
+                      now,
+                      null);
           tx.entries()
-              .insert(
-                  new Entry(
-                      assistantId,
-                      sessionId,
-                      userEntryId,
-                      StoreTestSupport.assistantPayloadForTool("shell", "shell-call"),
-                      now));
+              .insert(new Entry(assistantId, sessionId, userEntryId, assistantPayload, now));
           tx.threads()
               .insert(
                   StoreTestSupport.threadState(
-                      threadId, sessionId, assistantId, 1, 0, StoreTestSupport.T0, now));
+                      threadId, sessionId, userEntryId, 1, 0, StoreTestSupport.T0, now));
+          ModelInvocation model =
+              new ModelInvocation(
+                  UUID.randomUUID(),
+                  threadId,
+                  turnStartId,
+                  userEntryId,
+                  requestSpec,
+                  ModelInvocationStatus.READY,
+                  0,
+                  null,
+                  null,
+                  null,
+                  null,
+                  List.of(),
+                  now,
+                  now,
+                  null,
+                  null);
+          BuiltinStore models = tx.driverStorage(BuiltinExecution.DRIVER, BuiltinStore.class);
+          models.insertModelInvocation(model);
+          ModelInvocation running = model.markRunning(now);
+          models.updateModelInvocation(running);
+          ModelInvocation succeeded = running.succeed(response, null, now);
+          models.updateModelInvocation(succeeded);
+          models.updateModelInvocation(succeeded.attachResultEntry(assistantId, now));
+          tx.threads()
+              .update(
+                  StoreTestSupport.threadState(
+                          threadId, sessionId, userEntryId, 1, 0, StoreTestSupport.T0, now)
+                      .advanceHead(assistantId, now));
           tx.tools().insert(List.of(invocation));
           tx.work()
               .request(

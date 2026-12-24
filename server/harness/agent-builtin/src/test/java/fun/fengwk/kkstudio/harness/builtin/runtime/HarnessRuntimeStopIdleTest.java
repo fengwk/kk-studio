@@ -20,12 +20,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.StopResult;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
@@ -37,6 +39,8 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.driver.TurnDrivers;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -88,6 +92,32 @@ class HarnessRuntimeStopIdleTest {
     assertTrue(snapshot.queuedCommands().isEmpty());
     assertFalse(snapshot.generation() != null);
     assertTrue(snapshot.toolSiblings().isEmpty());
+  }
+
+  @Test
+  void idleStopWithoutTargetIdentityKeepsPreviousOwnDriverRouting() {
+    HarnessRuntimeTestSupport.TurnBaseline baseline = HarnessRuntimeTestSupport.seedOpenTurn(store);
+    TurnIdentity original =
+        store.transaction(
+            tx ->
+                ((TurnStartPayload)
+                        tx.entries().find(baseline.turnStartEntryId()).orElseThrow().payload())
+                    .identity());
+
+    runtime.stopRoot(baseline.threadId());
+
+    EntryPath path = pathOf(baseline.threadId());
+    TurnIdentity latest =
+        TurnDrivers.latestOwnedIdentity(EntryCurrentState.from(path), baseline.threadId());
+    assertNotNull(latest, "STOP boundary must keep the previous own identity for driver routing");
+    assertEquals(original.agent(), latest.agent());
+    assertNotNull(
+        TurnDrivers.driver(
+            EntryCurrentState.from(path),
+            baseline.threadId(),
+            new DriverRegistry(
+                HarnessRuntimeTestSupport.driver(
+                    store, HarnessRuntimeTestSupport.UNUSED_RESOLVER))));
   }
 
   @Test

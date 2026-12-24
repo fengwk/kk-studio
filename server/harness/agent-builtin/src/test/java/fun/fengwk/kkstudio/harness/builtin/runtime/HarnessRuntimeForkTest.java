@@ -30,7 +30,6 @@ import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
@@ -52,6 +51,7 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -93,7 +93,9 @@ class HarnessRuntimeForkTest {
             source.lastEntryId(),
             ignored -> {},
             (id, entries) -> {});
-    ExecutionSelection switched = BuiltinExecution.of(ModelSelection.model("model-2", "v2"));
+    ExecutionSelection switched =
+        BuiltinExecution.of(
+            UUID.nameUUIDFromBytes("model-2".getBytes(StandardCharsets.UTF_8)), "v2");
     runtime.acceptCommands(
         new AcceptCommandsCommand(
             new AcceptCommandsTarget.Thread(

@@ -24,7 +24,7 @@ import java.util.UUID;
  * <p>{@code parentThreadId} 为空表示执行根（票据只冻结回执）；非空表示子 Thread，其有效约束是 {@code constraints} 与父约束的合并。{@code
  * delivery} 为 {@link JoinDelivery#NOTIFY_PARENT} 时必须给出父 Thread 当前的 head 作为准入 cursor；该交付计入子任务并发额度。
  *
- * @param settings 新 Thread 的 root settings；同时确定票据记录的 Agent 名
+ * @param settings 新 Thread 的 root settings
  * @param commands 首批命令（可含 SET_* 前缀，恰以一条 user-like 输入结尾）
  * @param yoloEnabled 新执行根的初始 YOLO 开关；子 Thread 与续用恒为 false
  */
@@ -156,11 +156,6 @@ public record SpawnRequest(
     public static Budget unlimited() {
       return new Budget(null, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE);
     }
-  }
-
-  /** 票据记录的 Agent 名，取自 settings。 */
-  public String agent() {
-    return settings.agentName();
   }
 
   private static List<NewThreadCommand> requireCommandBatch(List<NewThreadCommand> commands) {

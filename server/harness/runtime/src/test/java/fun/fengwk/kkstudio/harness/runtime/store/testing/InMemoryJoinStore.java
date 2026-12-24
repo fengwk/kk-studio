@@ -145,6 +145,7 @@ final class InMemoryJoinStore implements JoinStore {
               int calls = tools.size();
               boolean count = false;
               String model = null;
+              String modelIdentity = null;
               for (Entry entry : path.entries()) {
                 if (entry.id().equals(source.appliedEntryId())) {
                   count = true;
@@ -157,11 +158,18 @@ final class InMemoryJoinStore implements JoinStore {
                 if (entry.payload() instanceof TurnStartPayload start
                     && child.id().equals(start.ownerThreadId())
                     && start.identity() != null) {
-                  var settings =
-                      HarnessJson.STRICT.readTree(
-                          start.identity().agent().settings().execution().settingsJson());
-                  model =
-                      settings.path("modelName").asString(settings.path("model").asString(null));
+                  String execution =
+                      start.settings().execution() == null
+                          ? null
+                          : start.settings().execution().settingsJson();
+                  if (execution != null) {
+                    var settings = HarnessJson.STRICT.readTree(execution);
+                    String configured = settings.path("modelId").asString(null);
+                    model = configured != null ? configured : settings.path("model").asString(null);
+                    if (configured != null && start.identity() != null) {
+                      modelIdentity = start.identity().agent().ownerId() + ":" + configured;
+                    }
+                  }
                 }
               }
               int waiting = countIncompleteChildren(child.id());
@@ -176,6 +184,7 @@ final class InMemoryJoinStore implements JoinStore {
                   child.id(),
                   child.executionControl().isStopped(),
                   model,
+                  modelIdentity,
                   ThreadLifecycleCoordinator.countActualTurns(tx, path, join),
                   calls,
                   tool == null ? null : tool.call().toolName(),

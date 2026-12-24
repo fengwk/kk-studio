@@ -15,8 +15,7 @@ public sealed interface HarnessModelOverrideDTO {
 
   /** A Builtin Agent selects one of its owner's Models or ModelGroups. */
   @JsonTypeName("BUILTIN")
-  record BuiltinDTO(String modelName, @Nullable String variant)
-      implements HarnessModelOverrideDTO {}
+  record BuiltinDTO(String modelId, @Nullable String variant) implements HarnessModelOverrideDTO {}
 
   /** A Local Agent can override either native model setting independently. */
   @JsonTypeName("LOCAL")

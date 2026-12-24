@@ -1,9 +1,7 @@
 package fun.fengwk.kkstudio.harness.spi.driver;
 
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
 
 import java.util.List;
 import java.util.Objects;
@@ -47,20 +45,11 @@ public sealed interface TurnResolution
     }
   }
 
-  /** 普通生成 Turn：Runtime 冻结能力并调用 {@link #install} 提交 Driver 私有状态与 Work 请求声明。 */
+  /** 普通生成 Turn：Runtime 调用 {@link #install} 提交 Driver 私有状态与 Work 请求声明。 */
   non-sealed interface Accepted extends TurnResolution {
-
-    Integer contextWindow();
-
-    Integer maxOutputTokens();
-
-    TurnCapabilities capabilities();
 
     /** Baseline or append-only context change to insert before this turn's TURN_START. */
     SystemPayload systemChange();
-
-    /** 实际执行的执行选择；与设置一致时 Runtime 不写 executedSelection。 */
-    ExecutionSelection executedSelection();
 
     /**
      * 在 Runtime 已插入 TURN_START / 输入 Entry 并推进 Thread 后，由 Driver 创建私有 generation 状态并声明待请求的 Work。

@@ -23,7 +23,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceSessionCreation;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
-import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
@@ -45,6 +44,8 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
@@ -53,7 +54,6 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
-import fun.fengwk.kkstudio.platform.orchestration.AgentSnapshotResolver;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
 import java.time.Duration;
@@ -89,11 +89,11 @@ class JobToolsPostgresIntegrationTest extends WebPostgresTestSupport {
   @Autowired private ModelProcessor modelProcessor;
   @Autowired private ToolProcessor toolProcessor;
   @Autowired private JdbcTemplate jdbc;
-  @Autowired private AgentSnapshotResolver agentSnapshots;
+  @Autowired private AgentRuntimeReader agentSnapshots;
   @Autowired private AgentService agents;
   @Autowired private ChatSpaceService chatSpaces;
   @Autowired private PlatformTransactionManager transactionManager;
-  private TurnIdentity.AgentSnapshot frozenAgent;
+  private AgentRuntime frozenAgent;
   private final List<HarnessWorkDispatcher> testDispatchers = new ArrayList<>();
   private final List<ExecutorService> testExecutors = new ArrayList<>();
 

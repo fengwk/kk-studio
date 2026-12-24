@@ -117,8 +117,7 @@ final class AcceptCommandsControl {
     SpawnTickets.admit(tx, ticket, false);
     Instant now = tx.now();
     Session session = tx.sessions().find(thread.sessionId()).orElseThrow();
-    List<NewThreadCommand> prepared =
-        preflight.prepare(session, commands, List.of(), currentSettings);
+    List<NewThreadCommand> prepared = preflight.prepare(session, commands, List.of());
     AcceptCommandsValidation.requirePreflightShape(commands, prepared);
     long nextSeq = thread.nextCommandSequence();
     List<ThreadCommand> allInserted = new ArrayList<>(prepared.size());
@@ -170,8 +169,7 @@ final class AcceptCommandsControl {
       BranchSettings branchSettings,
       UUID submittedBy) {
     Session session = tx.sessions().find(thread.sessionId()).orElseThrow();
-    List<NewThreadCommand> prepared =
-        preflight.prepare(session, requests, List.of(), branchSettings);
+    List<NewThreadCommand> prepared = preflight.prepare(session, requests, List.of());
     AcceptCommandsValidation.requirePreflightShape(requests, prepared);
     List<ThreadCommand> inserted = new ArrayList<>(prepared.size());
     long nextSequence = thread.nextCommandSequence();

@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -26,7 +27,9 @@ class CommandHarvestReducerTest {
 
   private static final Instant CREATED = Instant.parse("2026-01-01T00:00:00Z");
   private static final BranchSettings BASE =
-      new BranchSettings("coding", new ExecutionSelection("builtin", "{}"));
+      new BranchSettings(
+          UUID.nameUUIDFromBytes("coding".getBytes(StandardCharsets.UTF_8)),
+          new ExecutionSelection("builtin", "{}"));
 
   @Test
   void appliesExecutionSettingsInSequenceAndIgnoresMessages() {

@@ -35,7 +35,6 @@ class ThreadJoinTest {
         parentThreadId,
         childThreadId,
         1L,
-        "test-agent",
         10,
         0L,
         null,
@@ -61,7 +60,6 @@ class ThreadJoinTest {
     assertEquals(parentId, join.parentThreadId());
     assertEquals(childId, join.childThreadId());
     assertEquals(1L, join.sourceCommandSequence());
-    assertEquals("test-agent", join.agent());
     assertEquals(10, join.maxTurns());
     assertEquals(0L, join.reminderTurn());
     assertNull(join.terminalEntryId());
@@ -84,7 +82,6 @@ class ThreadJoinTest {
             null,
             childId,
             1L,
-            "root-agent",
             null,
             0L,
             null,
@@ -120,7 +117,6 @@ class ThreadJoinTest {
             parentId,
             childId,
             1L,
-            "test-agent",
             10,
             2L,
             resultHead,
@@ -140,51 +136,6 @@ class ThreadJoinTest {
   }
 
   @Test
-  void acceptsBoundaryAgentLength() {
-    // 测试意图：验证 agent 字段在长度 1 与最大限制 256 字符时的边界行为。
-    ThreadJoin join1 =
-        new ThreadJoin(
-            id(1),
-            VALID_HASH,
-            id(2),
-            id(3),
-            1L,
-            "a",
-            null,
-            0L,
-            null,
-            null,
-            null,
-            T0,
-            T0,
-            JoinDelivery.NOTIFY_PARENT,
-            "Agent task",
-            null);
-    assertEquals("a", join1.agent());
-
-    String maxLenAgent = "x".repeat(256);
-    ThreadJoin join2 =
-        new ThreadJoin(
-            id(1),
-            VALID_HASH,
-            id(2),
-            id(3),
-            1L,
-            maxLenAgent,
-            null,
-            0L,
-            null,
-            null,
-            null,
-            T0,
-            T0,
-            JoinDelivery.NOTIFY_PARENT,
-            "Agent task",
-            null);
-    assertEquals(maxLenAgent, join2.agent());
-  }
-
-  @Test
   void acceptsBoundaryTimestamps() {
     // 测试意图：验证 updatedAt 等于 createdAt 或晚于 createdAt 时均合法。
     assertDoesNotThrow(
@@ -195,7 +146,6 @@ class ThreadJoinTest {
                 id(2),
                 id(3),
                 1L,
-                "agent",
                 null,
                 0L,
                 null,
@@ -215,7 +165,6 @@ class ThreadJoinTest {
                 id(2),
                 id(3),
                 1L,
-                "agent",
                 null,
                 0L,
                 null,
@@ -240,7 +189,6 @@ class ThreadJoinTest {
                 id(2),
                 id(3),
                 1L,
-                "agent",
                 10,
                 0L,
                 null,
@@ -261,7 +209,6 @@ class ThreadJoinTest {
                 id(2),
                 null,
                 1L,
-                "agent",
                 10,
                 0L,
                 null,
@@ -282,7 +229,6 @@ class ThreadJoinTest {
                 id(2),
                 id(3),
                 1L,
-                "agent",
                 10,
                 0L,
                 null,
@@ -303,7 +249,6 @@ class ThreadJoinTest {
                 id(2),
                 id(3),
                 1L,
-                "agent",
                 10,
                 0L,
                 null,
@@ -328,7 +273,6 @@ class ThreadJoinTest {
                 id(2),
                 id(3),
                 1L,
-                "agent",
                 10,
                 0L,
                 null,
@@ -349,7 +293,6 @@ class ThreadJoinTest {
                 id(2),
                 id(3),
                 1L,
-                "agent",
                 10,
                 0L,
                 null,
@@ -370,7 +313,6 @@ class ThreadJoinTest {
                 id(2),
                 id(3),
                 1L,
-                "agent",
                 10,
                 0L,
                 null,
@@ -391,7 +333,6 @@ class ThreadJoinTest {
                 id(2),
                 id(3),
                 1L,
-                "agent",
                 10,
                 0L,
                 null,
@@ -418,7 +359,6 @@ class ThreadJoinTest {
                     sameThreadId,
                     sameThreadId,
                     1L,
-                    "agent",
                     10,
                     0L,
                     null,
@@ -445,7 +385,6 @@ class ThreadJoinTest {
                 id(2),
                 id(3),
                 0L,
-                "agent",
                 10,
                 0L,
                 null,
@@ -467,7 +406,6 @@ class ThreadJoinTest {
                 id(2),
                 id(3),
                 -1L,
-                "agent",
                 10,
                 0L,
                 null,
@@ -489,97 +427,8 @@ class ThreadJoinTest {
                 id(2),
                 id(3),
                 1L,
-                "agent",
                 10,
                 -1L,
-                null,
-                null,
-                null,
-                T0,
-                T0,
-                JoinDelivery.NOTIFY_PARENT,
-                "Agent task",
-                null));
-  }
-
-  @Test
-  void rejectsInvalidAgent() {
-    // 测试意图：验证 agent 为 null、空白字符串或超过 256 字符时抛出异常。
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new ThreadJoin(
-                id(1),
-                VALID_HASH,
-                id(2),
-                id(3),
-                1L,
-                null,
-                10,
-                0L,
-                null,
-                null,
-                null,
-                T0,
-                T0,
-                JoinDelivery.NOTIFY_PARENT,
-                "Agent task",
-                null));
-
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new ThreadJoin(
-                id(1),
-                VALID_HASH,
-                id(2),
-                id(3),
-                1L,
-                "",
-                10,
-                0L,
-                null,
-                null,
-                null,
-                T0,
-                T0,
-                JoinDelivery.NOTIFY_PARENT,
-                "Agent task",
-                null));
-
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new ThreadJoin(
-                id(1),
-                VALID_HASH,
-                id(2),
-                id(3),
-                1L,
-                "   ",
-                10,
-                0L,
-                null,
-                null,
-                null,
-                T0,
-                T0,
-                JoinDelivery.NOTIFY_PARENT,
-                "Agent task",
-                null));
-
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new ThreadJoin(
-                id(1),
-                VALID_HASH,
-                id(2),
-                id(3),
-                1L,
-                "a".repeat(257),
-                10,
-                0L,
                 null,
                 null,
                 null,
@@ -602,7 +451,6 @@ class ThreadJoinTest {
                 id(2),
                 id(3),
                 1L,
-                "agent",
                 0,
                 0L,
                 null,
@@ -623,7 +471,6 @@ class ThreadJoinTest {
                 id(2),
                 id(3),
                 1L,
-                "agent",
                 -5,
                 0L,
                 null,
@@ -649,7 +496,6 @@ class ThreadJoinTest {
                 id(2),
                 id(3),
                 1L,
-                "agent",
                 10,
                 0L,
                 null,
@@ -675,7 +521,6 @@ class ThreadJoinTest {
                 null,
                 id(3),
                 1L,
-                "agent",
                 null,
                 0L,
                 id(4),
@@ -697,7 +542,6 @@ class ThreadJoinTest {
                 id(2),
                 id(3),
                 1L,
-                "agent",
                 10,
                 0L,
                 null,
@@ -719,7 +563,6 @@ class ThreadJoinTest {
                 id(2),
                 id(3),
                 1L,
-                "agent",
                 10,
                 0L,
                 id(4),
@@ -741,7 +584,6 @@ class ThreadJoinTest {
                 id(2),
                 id(3),
                 1L,
-                "agent",
                 10,
                 0L,
                 id(4),
@@ -772,7 +614,6 @@ class ThreadJoinTest {
     assertEquals(join.parentThreadId(), matched.parentThreadId());
     assertEquals(join.childThreadId(), matched.childThreadId());
     assertEquals(join.sourceCommandSequence(), matched.sourceCommandSequence());
-    assertEquals(join.agent(), matched.agent());
     assertEquals(join.maxTurns(), matched.maxTurns());
     assertEquals(join.reminderTurn(), matched.reminderTurn());
     assertEquals(join.createdAt(), matched.createdAt());
@@ -865,7 +706,6 @@ class ThreadJoinTest {
             delivered.parentThreadId(),
             delivered.childThreadId(),
             delivered.sourceCommandSequence(),
-            delivered.agent(),
             delivered.maxTurns(),
             delivered.reminderTurn(),
             delivered.terminalEntryId(),
@@ -886,7 +726,6 @@ class ThreadJoinTest {
             initial.parentThreadId(),
             initial.childThreadId(),
             initial.sourceCommandSequence(),
-            initial.agent(),
             initial.maxTurns(),
             initial.reminderTurn(),
             initial.terminalEntryId(),
@@ -907,7 +746,6 @@ class ThreadJoinTest {
             null,
             id(101),
             1L,
-            "root-agent",
             null,
             0L,
             null,
@@ -946,7 +784,6 @@ class ThreadJoinTest {
             old.parentThreadId(),
             old.childThreadId(),
             old.sourceCommandSequence(),
-            old.agent(),
             old.maxTurns(),
             old.reminderTurn(),
             null,
@@ -968,7 +805,6 @@ class ThreadJoinTest {
             old.parentThreadId(),
             old.childThreadId(),
             old.sourceCommandSequence(),
-            old.agent(),
             old.maxTurns(),
             old.reminderTurn(),
             null,
@@ -990,7 +826,6 @@ class ThreadJoinTest {
             null,
             old.childThreadId(),
             old.sourceCommandSequence(),
-            old.agent(),
             old.maxTurns(),
             old.reminderTurn(),
             null,
@@ -1013,7 +848,6 @@ class ThreadJoinTest {
             null,
             id(11),
             1L,
-            "agent",
             null,
             0L,
             null,
@@ -1031,7 +865,6 @@ class ThreadJoinTest {
             id(99),
             rootOld.childThreadId(),
             rootOld.sourceCommandSequence(),
-            rootOld.agent(),
             rootOld.maxTurns(),
             rootOld.reminderTurn(),
             null,
@@ -1054,7 +887,6 @@ class ThreadJoinTest {
             id(999),
             old.childThreadId(),
             old.sourceCommandSequence(),
-            old.agent(),
             old.maxTurns(),
             old.reminderTurn(),
             null,
@@ -1076,7 +908,6 @@ class ThreadJoinTest {
             old.parentThreadId(),
             id(999),
             old.sourceCommandSequence(),
-            old.agent(),
             old.maxTurns(),
             old.reminderTurn(),
             null,
@@ -1098,7 +929,6 @@ class ThreadJoinTest {
             old.parentThreadId(),
             old.childThreadId(),
             2L,
-            old.agent(),
             old.maxTurns(),
             old.reminderTurn(),
             null,
@@ -1112,15 +942,14 @@ class ThreadJoinTest {
     assertThrows(
         IllegalArgumentException.class, () -> ThreadJoin.validateTransition(old, mutateSeq));
 
-    // agent 篡改
-    ThreadJoin mutateAgent =
+    // title 篡改
+    ThreadJoin mutateTitle =
         new ThreadJoin(
             old.invocationId(),
             old.requestHash(),
             old.parentThreadId(),
             old.childThreadId(),
             old.sourceCommandSequence(),
-            "other-agent",
             old.maxTurns(),
             old.reminderTurn(),
             null,
@@ -1129,10 +958,10 @@ class ThreadJoinTest {
             old.createdAt(),
             T1,
             JoinDelivery.NOTIFY_PARENT,
-            "Agent task",
+            "Different task",
             null);
     assertThrows(
-        IllegalArgumentException.class, () -> ThreadJoin.validateTransition(old, mutateAgent));
+        IllegalArgumentException.class, () -> ThreadJoin.validateTransition(old, mutateTitle));
 
     // maxTurns 篡改（非空 -> null）
     ThreadJoin mutateMaxTurnsToNull =
@@ -1142,7 +971,6 @@ class ThreadJoinTest {
             old.parentThreadId(),
             old.childThreadId(),
             old.sourceCommandSequence(),
-            old.agent(),
             null,
             old.reminderTurn(),
             null,
@@ -1165,7 +993,6 @@ class ThreadJoinTest {
             rootOld.parentThreadId(),
             rootOld.childThreadId(),
             rootOld.sourceCommandSequence(),
-            rootOld.agent(),
             5,
             rootOld.reminderTurn(),
             null,
@@ -1188,7 +1015,6 @@ class ThreadJoinTest {
             old.parentThreadId(),
             old.childThreadId(),
             old.sourceCommandSequence(),
-            old.agent(),
             20,
             old.reminderTurn(),
             null,
@@ -1211,7 +1037,6 @@ class ThreadJoinTest {
             old.parentThreadId(),
             old.childThreadId(),
             old.sourceCommandSequence(),
-            old.agent(),
             old.maxTurns(),
             old.reminderTurn(),
             null,
@@ -1237,7 +1062,6 @@ class ThreadJoinTest {
             old.parentThreadId(),
             old.childThreadId(),
             old.sourceCommandSequence(),
-            old.agent(),
             old.maxTurns(),
             old.reminderTurn(),
             null,
@@ -1257,7 +1081,6 @@ class ThreadJoinTest {
             old.parentThreadId(),
             old.childThreadId(),
             old.sourceCommandSequence(),
-            old.agent(),
             old.maxTurns(),
             old.reminderTurn(),
             null,
@@ -1278,7 +1101,6 @@ class ThreadJoinTest {
             old.parentThreadId(),
             old.childThreadId(),
             old.sourceCommandSequence(),
-            old.agent(),
             old.maxTurns(),
             4L,
             null,
@@ -1311,7 +1133,6 @@ class ThreadJoinTest {
             matched.parentThreadId(),
             matched.childThreadId(),
             matched.sourceCommandSequence(),
-            matched.agent(),
             matched.maxTurns(),
             matched.reminderTurn(),
             matched.terminalEntryId(),
@@ -1337,7 +1158,6 @@ class ThreadJoinTest {
             matched.parentThreadId(),
             matched.childThreadId(),
             matched.sourceCommandSequence(),
-            matched.agent(),
             matched.maxTurns(),
             matched.reminderTurn(),
             id(51),
@@ -1363,7 +1183,6 @@ class ThreadJoinTest {
             matched.parentThreadId(),
             matched.childThreadId(),
             matched.sourceCommandSequence(),
-            matched.agent(),
             matched.maxTurns(),
             1L,
             matched.terminalEntryId(),
@@ -1390,7 +1209,6 @@ class ThreadJoinTest {
             delivered.parentThreadId(),
             delivered.childThreadId(),
             delivered.sourceCommandSequence(),
-            delivered.agent(),
             delivered.maxTurns(),
             delivered.reminderTurn(),
             delivered.terminalEntryId(),
@@ -1416,7 +1234,6 @@ class ThreadJoinTest {
             delivered.parentThreadId(),
             delivered.childThreadId(),
             delivered.sourceCommandSequence(),
-            delivered.agent(),
             delivered.maxTurns(),
             delivered.reminderTurn(),
             delivered.terminalEntryId(),
@@ -1469,7 +1286,6 @@ class ThreadJoinTest {
         parent,
         id(3),
         1L,
-        "test-agent",
         10,
         0L,
         null,
@@ -1494,7 +1310,6 @@ class ThreadJoinTest {
                 id(2),
                 id(3),
                 1L,
-                "test-agent",
                 10,
                 0L,
                 null,
@@ -1514,7 +1329,6 @@ class ThreadJoinTest {
             old.parentThreadId(),
             old.childThreadId(),
             old.sourceCommandSequence(),
-            old.agent(),
             old.maxTurns(),
             old.reminderTurn(),
             null,

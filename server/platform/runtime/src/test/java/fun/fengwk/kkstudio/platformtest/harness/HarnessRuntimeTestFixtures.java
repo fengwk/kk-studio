@@ -10,7 +10,6 @@ import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.execution.UnconfirmedExecution;
@@ -56,6 +55,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -67,6 +67,7 @@ import java.util.UUID;
 public final class HarnessRuntimeTestFixtures {
 
   public static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
+  public static final UUID DEFAULT_AGENT_ID = new UUID(0L, 42L);
   private static final UUID OWNER_THREAD_ID = id(10);
   private static final String CREATION_REQUEST_HASH =
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -94,7 +95,9 @@ public final class HarnessRuntimeTestFixtures {
 
   public static BranchSettings settings() {
     return new BranchSettings(
-        "default-assistant", BuiltinExecution.of(new ModelSelection("gpt-5", "default")));
+        DEFAULT_AGENT_ID,
+        BuiltinExecution.of(
+            UUID.nameUUIDFromBytes("gpt-5".getBytes(StandardCharsets.UTF_8)), "default"));
   }
 
   public static Entry rootEntry() {

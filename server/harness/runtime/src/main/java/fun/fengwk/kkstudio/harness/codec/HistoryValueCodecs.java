@@ -32,7 +32,7 @@ final class HistoryValueCodecs {
 
   static final JsonNodeFactory NODES = JsonNodeFactory.instance;
 
-  private static final Set<String> BRANCH_SETTINGS_FIELDS = orderedSet("agentName", "execution");
+  private static final Set<String> BRANCH_SETTINGS_FIELDS = orderedSet("agentId", "execution");
   private static final Set<String> MODEL_SELECTION_FIELDS = orderedSet("modelName", "variant");
   private static final Set<String> METADATA_FIELDS = orderedSet("stopReason", "usage");
 
@@ -62,17 +62,24 @@ final class HistoryValueCodecs {
 
   static ObjectNode encodeBranchSettings(BranchSettings settings) {
     ObjectNode node = NODES.objectNode();
-    node.put("agentName", settings.agentName());
-    node.set("execution", ExecutionSelectionJsonCodec.encode(settings.execution()));
+    node.put("agentId", settings.agentId().toString());
+    if (settings.execution() == null) {
+      node.putNull("execution");
+    } else {
+      node.set("execution", ExecutionSelectionJsonCodec.encode(settings.execution()));
+    }
     return node;
   }
 
   static BranchSettings decodeBranchSettings(JsonNode value, String context) {
     ObjectNode node = object(value, context);
     JsonCodecSupport.requireFields(node, BRANCH_SETTINGS_FIELDS, context);
+    JsonNode execution = node.get("execution");
     return new BranchSettings(
-        requiredText(node, "agentName", context),
-        ExecutionSelectionJsonCodec.decode(node.get("execution"), context + ".execution"));
+        requiredPositiveId(node, "agentId", context),
+        execution.isNull()
+            ? null
+            : ExecutionSelectionJsonCodec.decode(execution, context + ".execution"));
   }
 
   // ---------- ModelSelection ----------
@@ -332,18 +339,6 @@ final class HistoryValueCodecs {
       throw new IllegalArgumentException(context + "." + field + " must be positive");
     }
     return value;
-  }
-
-  static Integer nullablePositiveInt(ObjectNode node, String field, String context) {
-    JsonNode value = node.get(field);
-    if (value == null || value.isNull()) {
-      return null;
-    }
-    if (!value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() <= 0) {
-      throw new IllegalArgumentException(
-          context + "." + field + " must be a positive integer or null");
-    }
-    return value.intValue();
   }
 
   static Long nullablePositiveLong(ObjectNode node, String field, String context) {

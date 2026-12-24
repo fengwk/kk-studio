@@ -26,12 +26,12 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.runtime.StopNodeConverger.ThreadStopContext;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverCommits;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.driver.TurnDrivers;
 import fun.fengwk.kkstudio.harness.runtime.thread.ExecutionActivity;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContext;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContextClassifier;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadLifecycleCoordinator;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadTreeLocks;
-import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
@@ -231,8 +231,11 @@ final class StopControl {
         tx.threads()
             .lock(threadId)
             .orElseThrow(() -> DomainException.notFound("job", "Job not found"));
-    var driver = driverRegistry.of(tx.entries().loadCurrent(thread.headEntryId()).baseSettings());
-    if (driver.liveExecution(DriverCommits.storageOf(tx, driver.id()), thread).isEmpty()) {
+    var driver =
+        TurnDrivers.driver(
+            tx.entries().loadCurrent(thread.headEntryId()), thread.id(), driverRegistry);
+    if (driver == null
+        || driver.liveExecution(DriverCommits.storageOf(tx, driver.id()), thread).isEmpty()) {
       throw DomainException.notFound("job", "Job not found");
     }
     TurnAdmission.requireActor(tx, thread, turnId, actorId, driverRegistry);
@@ -594,10 +597,9 @@ final class StopControl {
     for (StopTreeCollector.Candidate candidate : toStop) {
       EntryPath path = pathsByThread.get(candidate.thread().id());
       EntryCurrentState state = statesByThread.get(candidate.thread().id());
-      AgentDriver driver = driverRegistry.of(path.baseSettings());
-      driverStatesByThread.put(
-          candidate.thread().id(),
-          driver.lockState(DriverCommits.storageOf(tx, driver.id()), candidate.thread(), state));
+      LockedDriverState lockedState =
+          TurnDrivers.lockState(tx, candidate.thread(), state, driverRegistry);
+      driverStatesByThread.put(candidate.thread().id(), lockedState);
     }
 
     List<ThreadStopContext> contexts = new ArrayList<>();

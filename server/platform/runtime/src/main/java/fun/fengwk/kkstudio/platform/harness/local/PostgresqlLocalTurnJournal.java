@@ -957,9 +957,11 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
     }
 
     boolean canSteer(Route route, Snapshot snapshot) {
-      return snapshot.state() == State.RUNNING
+      var binding = local.binding(thread.id()).orElse(null);
+      return binding != null
+          && snapshot.state() == State.RUNNING
           && route.instance().equals(turn.daemonInstanceId())
-          && LocalRuntimeEvidence.from(identity().agent()).steer(data.path("sessionCapabilities"));
+          && LocalRuntimeEvidence.from(binding).steer(data.path("sessionCapabilities"));
     }
 
     boolean stopped() {
@@ -978,7 +980,9 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
 
     void failRejected(String code) {
       String safeCode = code == null || code.isBlank() ? "LOCAL_TURN_REJECTED" : code;
-      terminate(safeCode, "The Local turn was rejected: " + safeCode);
+      String runtime =
+          local.binding(thread.id()).map(LocalTurnStore.Binding::runtime).orElse("unknown");
+      terminateWithoutPlan(safeCode, "The Local turn was rejected: " + safeCode, runtime);
     }
 
     LocalStepCheckpoint checkpoint() {
@@ -988,11 +992,14 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
     }
 
     LocalStepProjector projector() {
-      return new LocalStepProjector(
-          turn.id(), LocalRuntimeEvidence.from(identity().agent()).runtime());
+      return new LocalStepProjector(turn.id(), decodePlan().runtime());
     }
 
     void writeProjection(LocalStepProjector.Projection projection) {
+      writeProjection(projection, null);
+    }
+
+    void writeProjection(LocalStepProjector.Projection projection, String runtime) {
       if (!projection.actions().isEmpty()) {
         var result =
             new LocalHistoryWriter()
@@ -1007,7 +1014,8 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                             .findFirst()
                             .orElseThrow(),
                     null,
-                    TurnEndReason.USER_STOP);
+                    TurnEndReason.USER_STOP,
+                    runtime);
         thread = result.thread();
         turn = local.find(turn.id()).orElseThrow();
       }
@@ -1033,16 +1041,28 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
     }
 
     void terminate(String code, String message) {
+      terminateWithProjector(code, message, projector());
+    }
+
+    void terminateWithoutPlan(String code, String message, String runtime) {
+      terminateWithProjector(code, message, new LocalStepProjector(turn.id(), runtime), runtime);
+    }
+
+    private void terminateWithProjector(String code, String message, LocalStepProjector projector) {
+      terminateWithProjector(code, message, projector, null);
+    }
+
+    private void terminateWithProjector(
+        String code, String message, LocalStepProjector projector, String runtime) {
       if (turn.endEntryId() != null || stopped()) {
         return;
       }
       writeProjection(
-          projector()
-              .terminate(
-                  projector()
-                      .includePendingInputs(
-                          checkpoint(), LocalStepProjector.pendingInputs(data, queued)),
-                  new LocalStepFrame.Outcome("failed", code, message)));
+          projector.terminate(
+              projector.includePendingInputs(
+                  checkpoint(), LocalStepProjector.pendingInputs(data, queued)),
+              new LocalStepFrame.Outcome("failed", code, message)),
+          runtime);
       answers().closeQuestion();
     }
 
@@ -1055,29 +1075,32 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
       if (!stopped()
           && ended.endEntryId() != null
           && ended.nativeSessionId() != null
+          && !ended.nativeSessionId().isBlank()
           && "SUCCEEDED".equals(ended.terminalStatus())
           && fact.abandonedAt() == null
           && evidence == ExecutionExitState.REMOTE_ACKNOWLEDGED) {
         var start = start();
-        var identity = start.identity();
-        if (start.reason() == TurnStartReason.COMPACTION) {
-          // Compact never sends a reminder; retain the previous injection hash.
-          local
-              .binding(thread.id())
-              .filter(
-                  binding ->
-                      binding
-                          .head()
-                          .equals(
-                              LocalAgentDriver.runInputHead(
-                                  tx.entries().loadPath(turn.startEntryId()), turn.startEntryId())))
-              .filter(binding -> binding.nativeSessionId().equals(ended.nativeSessionId()))
-              .ifPresent(binding -> local.bind(binding.advanceHead(ended.lastStepEntryId())));
-        } else {
-          local.bind(
-              LocalAgentDriver.binding(
-                  thread, identity, ended.lastStepEntryId(), ended.nativeSessionId()));
-        }
+        local
+            .binding(thread.id())
+            .ifPresent(
+                binding -> {
+                  if (start.reason() == TurnStartReason.COMPACTION) {
+                    // Compact never sends a reminder; retain the previous injection hash.
+                    if (binding.head() != null
+                        && binding
+                            .head()
+                            .equals(
+                                LocalAgentDriver.runInputHead(
+                                    tx.entries().loadPath(turn.startEntryId()),
+                                    turn.startEntryId()))
+                        && ended.nativeSessionId().equals(binding.nativeSessionId())) {
+                      local.bind(binding.advanceHead(ended.lastStepEntryId()));
+                    }
+                  } else {
+                    local.bind(
+                        binding.establishSession(ended.lastStepEntryId(), ended.nativeSessionId()));
+                  }
+                });
       }
       ExecutionExitLedger.advanceAfterConfirmation(tx, thread.id(), confirmation, drivers.get());
       if (!stopped()) {

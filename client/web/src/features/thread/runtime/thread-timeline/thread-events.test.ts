@@ -1229,8 +1229,16 @@ describe('buildThreadEventTimeline', () => {
   it('recognizes SETTINGS events and preserves valid or malformed payloads for inspection', () => {
     // 已知类型保留原始事实；损坏快照也不冒充未知类型。
     const settings: HarnessBranchSettingsDTO = {
+      agentId: 'agent-architect',
       agentName: 'architect',
-      execution: { driver: 'builtin', settings: { modelName: 'glm-5.3-flash', variant: 'high' } },
+      driver: 'builtin',
+      execution: {
+        driver: 'builtin',
+        settings: { modelId: '11111111-1111-4111-8111-111111111111', variant: 'high' },
+        modelName: 'glm-5.3-flash',
+      },
+      modelName: 'glm-5.3-flash',
+      variant: 'high',
     }
     const validPayload = { settings, ownerThreadId: 't-root' }
     const validEntry = entry('settings-valid', 'SETTINGS', validPayload)

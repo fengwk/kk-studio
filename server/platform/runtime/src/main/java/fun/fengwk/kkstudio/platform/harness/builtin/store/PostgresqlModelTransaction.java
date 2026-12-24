@@ -131,11 +131,6 @@ final class PostgresqlModelTransaction implements PostgresqlDriverWorkStorage, B
       throw new IllegalArgumentException(
           "turn start ownerThreadId must equal the model invocation threadId");
     }
-    Integer contextWindow = turnStartPayload.contextWindow();
-    if (contextWindow == null || contextWindow <= 0) {
-      throw new IllegalArgumentException(
-          "model invocations require a positive turn start contextWindow");
-    }
     if (invocation.status() != ModelInvocationStatus.READY || invocation.attempt() != 0) {
       throw new IllegalArgumentException("new model invocations must be READY with attempt 0");
     }

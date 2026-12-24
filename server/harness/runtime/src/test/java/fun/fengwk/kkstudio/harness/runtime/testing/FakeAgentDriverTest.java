@@ -28,7 +28,7 @@ class FakeAgentDriverTest {
   void defaultsRemainInactiveAndAllowNullResolution() {
     FakeAgentDriver driver = new FakeAgentDriver();
 
-    assertNull(driver.resolveTurn(null, null, null, null));
+    assertNull(driver.resolveTurn(null, null, null, null, null));
     assertEquals(DriverActivity.NONE, driver.readState(null, null, null).activity());
     assertTrue(
         driver
@@ -55,7 +55,7 @@ class FakeAgentDriverTest {
             .withApplied(applied)
             .withStopResult(stop);
 
-    assertSame(resolution, driver.resolveTurn(id(1), null, null, null));
+    assertSame(resolution, driver.resolveTurn(id(1), null, null, null, null));
     assertSame(state, driver.lockState(null, null, null));
     assertSame(applied, driver.applyResponse(null, null, state, null));
     assertSame(stop, driver.stop(null, null, state, null, id(6), TurnEndReason.USER_STOP));

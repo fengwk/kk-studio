@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -120,7 +121,9 @@ class TurnSystemMessageProjectorTest {
   private static EntryPath path(SystemPayload... systemEntries) {
     UUID sessionId = new UUID(1, 0);
     BranchSettings settings =
-        new BranchSettings("assistant", new ExecutionSelection("builtin", "{}"));
+        new BranchSettings(
+            UUID.nameUUIDFromBytes("assistant".getBytes(StandardCharsets.UTF_8)),
+            new ExecutionSelection("builtin", "{}"));
     List<Entry> entries = new ArrayList<>();
     entries.add(
         new Entry(new UUID(0, 1), sessionId, null, new RootPayload(settings), Instant.EPOCH));

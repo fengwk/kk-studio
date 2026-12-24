@@ -4,6 +4,7 @@ import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionMode;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -40,17 +41,18 @@ public final class CompactionChildSpawn {
       CompactionResolution resolved,
       CompactionPreparation preparation,
       DriverRegistry driverRegistry,
-      TurnIdentity identity) {
+      TurnIdentity identity,
+      BranchSettings childSettings) {
     Objects.requireNonNull(tx, "tx");
     Objects.requireNonNull(parentThread, "parentThread");
     Objects.requireNonNull(resolved, "resolved");
     Objects.requireNonNull(preparation, "preparation");
     Objects.requireNonNull(driverRegistry, "driverRegistry");
+    Objects.requireNonNull(childSettings, "childSettings");
 
     UUID sessionId = parentThread.sessionId();
     UUID threadId = tx.nextId();
     UUID ticketId = tx.nextId();
-    BranchSettings childSettings = resolved.childSettings();
 
     String prompt = CompactionBranchPrompts.instruction(resolved.outputBudget());
     CustomMessageCommandPayload payload =
@@ -83,8 +85,8 @@ public final class CompactionChildSpawn {
         preparation.trigger());
 
     return new CompactionStart(
+        CompactionMode.SUMMARY,
         preparation.trigger(),
-        resolved.execution(),
         resolved.outputBudget(),
         preparation.cutEntryId(),
         threadId,

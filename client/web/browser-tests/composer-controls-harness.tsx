@@ -25,11 +25,13 @@ const MODEL_NAME = 'gpt-mock-large'
 
 const MODELS: readonly ThreadComposerModelOption[] = [
   {
+    id: 'model-gpt-mock-large',
     type: 'MODEL',
     name: MODEL_NAME,
     config: { defaultVariant: 'default', variants: [{ id: 'default' }, { id: 'fast' }] },
   },
   {
+    id: 'model-gpt-mock-fast',
     type: 'MODEL',
     name: 'gpt-mock-fast',
     config: { defaultVariant: 'fast', variants: [{ id: 'fast' }] },
@@ -39,6 +41,7 @@ const MODELS: readonly ThreadComposerModelOption[] = [
 export function ComposerControlsHarnessApp() {
   const [parts, setParts] = useState<ComposerPart[]>([])
   const [model, setModel] = useState<ThreadComposerModelSelection>({
+    modelId: 'model-gpt-mock-large',
     modelName: MODEL_NAME,
     variant: 'default',
   })

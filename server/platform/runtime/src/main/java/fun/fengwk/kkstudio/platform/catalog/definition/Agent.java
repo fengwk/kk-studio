@@ -2,8 +2,6 @@ package fun.fengwk.kkstudio.platform.catalog.definition;
 
 import lombok.Builder;
 
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -30,7 +28,6 @@ public record Agent(
     String nativeAgent,
     List<String> launchArgs,
     String configJson,
-    ExecutionSelection execution,
     Instant deletedAt,
     Long version,
     Instant createdAt,

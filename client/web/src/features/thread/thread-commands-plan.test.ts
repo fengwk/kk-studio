@@ -9,13 +9,17 @@ import {
   type ComposerPart,
 } from '@/features/thread/composer/composer-parts'
 import type { BranchDraft } from '@/features/thread/thread-settings'
-import { createBuiltinExecution } from '@/shared/api/contracts/ai-runtime'
+import { createBuiltinExecution, createLocalExecution } from '@/shared/api/contracts/ai-runtime'
 import type { HarnessBranchSettingsDTO, HarnessThreadDTO } from '@/shared/api/generated/contracts'
 
 function settings(overrides: Partial<HarnessBranchSettingsDTO> = {}): HarnessBranchSettingsDTO {
   return {
+    agentId: 'agent-1',
     agentName: 'assistant',
-    execution: createBuiltinExecution('MiniMax', 'default'),
+    driver: overrides.execution?.driver ?? 'builtin',
+    execution: null,
+    modelName: 'MiniMax',
+    variant: 'default',
     ...overrides,
   }
 }
@@ -34,6 +38,7 @@ function thread(overrides: Partial<HarnessThreadDTO> = {}): HarnessThreadDTO {
     status: 'IDLE',
     executionControl: 'RUNNABLE',
     branchSettings: settings(),
+    contextWindow: 200_000,
     createdAt: 0,
     updatedAt: 0,
     ...overrides,
@@ -42,8 +47,8 @@ function thread(overrides: Partial<HarnessThreadDTO> = {}): HarnessThreadDTO {
 
 function draftOf(overrides: Partial<BranchDraft> = {}): BranchDraft {
   return {
-    agentName: 'assistant',
-    execution: createBuiltinExecution('MiniMax', 'default'),
+    agentId: 'agent-1',
+    execution: null,
     yoloEnabled: false,
     ...overrides,
   }
@@ -61,7 +66,6 @@ function plan(
     draft: draftOf(),
     parts: partsOf(createTextPart('hello')),
     createCommandId: () => 'stable-command',
-    agentId: 'agent-1',
     ...options,
   })
 }
@@ -83,33 +87,49 @@ describe('turn submission identity', () => {
     const original = plan()
     expect(plan({ parts: partsOf(createTextPart('changed')) }).identity)
       .not.toBe(original.identity)
-    expect(plan({ draft: draftOf({ agentName: 'coder' }) }).identity)
+    expect(plan({ draft: draftOf({ agentId: 'agent-2' }) }).identity)
       .not.toBe(original.identity)
     expect(plan({ thread: thread({ threadId: 't2' }) }).identity)
       .not.toBe(original.identity)
   })
 
-  it('keeps agent and model selection in the turn request rather than settings commands', () => {
+  it('sends the explicit builtin override by modelId without the model name', () => {
+    const overrideId = '22222222-2222-4222-8222-222222222222'
     const result = plan({
-      modelOverride: { type: 'BUILTIN', modelName: 'GPT-5', variant: 'v2' },
-      draft: draftOf({ agentName: 'coder' }),
+      draft: draftOf({
+        agentId: 'agent-2',
+        execution: createBuiltinExecution(overrideId, 'v2', 'vendor:model:free'),
+      }),
     })
     expect(result.turnRequest).toMatchObject({
-      agentId: 'agent-1',
-      modelOverride: { type: 'BUILTIN', modelName: 'GPT-5', variant: 'v2' },
+      agentId: 'agent-2',
+      modelOverride: { type: 'BUILTIN', modelId: overrideId, variant: 'v2' },
       contents: [{ type: 'TEXT', text: 'hello' }],
     })
+    expect(result.turnRequest).not.toHaveProperty('modelOverride.modelName')
     expect(result.turnRequest).not.toHaveProperty('commands')
-    expect(result.targetDraft).toEqual(draftOf({ agentName: 'coder' }))
+    expect(result.targetDraft).toEqual(draftOf({
+      agentId: 'agent-2',
+      execution: createBuiltinExecution(overrideId, 'v2', 'vendor:model:free'),
+    }))
+  })
+
+  it('omits modelOverride by default when the draft has no explicit override', () => {
+    const result = plan()
+    expect(result.turnRequest).not.toHaveProperty('modelOverride')
+    expect(result.turnRequest).toMatchObject({ agentId: 'agent-1' })
   })
 
   it('omits an entirely blank Local override', () => {
-    expect(plan({ modelOverride: { type: 'LOCAL', model: '  ', effort: '\t' } }).turnRequest)
+    expect(plan({ draft: draftOf({ execution: createLocalExecution('  ', '\t') }) }).turnRequest)
       .not.toHaveProperty('modelOverride')
   })
 
   it('appends to the active turn without sending an agent id, cursor or override', () => {
-    const result = plan({ activeTurnId: 'turn-1', modelOverride: { type: 'LOCAL', effort: 'high' } })
+    const result = plan({
+      activeTurnId: 'turn-1',
+      draft: draftOf({ execution: createLocalExecution(null, 'high') }),
+    })
     expect(result.turnRequest).toEqual({ turnId: 'turn-1', contents: [{ type: 'TEXT', text: 'hello' }] })
     expect(result.turnRequest).not.toHaveProperty('agentId')
     expect(result.turnRequest).not.toHaveProperty('expectedHeadEntryId')

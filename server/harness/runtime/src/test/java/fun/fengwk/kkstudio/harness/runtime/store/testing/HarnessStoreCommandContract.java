@@ -1259,7 +1259,6 @@ public abstract class HarnessStoreCommandContract {
                 JobStatus.CANCELLED,
                 "Review task",
                 "call-1",
-                "agent",
                 baseline.threadId(),
                 null,
                 "cancelled"));

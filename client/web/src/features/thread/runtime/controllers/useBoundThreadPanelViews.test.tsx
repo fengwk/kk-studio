@@ -28,7 +28,7 @@ const DEBUG: HarnessModelRequestDebugDTO = {
 
 function boundController(): BoundThreadPanelController {
   return {
-    bodyRef: { current: null }, sessionId: 'session', models: [],
+    bodyRef: { current: null }, sessionId: 'session',
     events: [{
       id: 'entry:a', entryId: 'a', source: 'entry', turnStartEntryId: null, turnNumber: 1,
       kind: 'TOOL_CALL', title: 'ASSISTANT', status: 'completed', summary: 'tool_call',
@@ -39,8 +39,13 @@ function boundController(): BoundThreadPanelController {
       parentThreadId: null, rootThreadId: 'thread', yoloEnabled: false,
       nextCommandSequence: '1', version: '1', status: 'RUNNING',
       executionControl: 'RUNNABLE', branchSettings: {
-        agentName: 'agent', execution: createBuiltinExecution(DEBUG.model.modelName, DEBUG.model.variant),
-      }, createdAt: 1790504400, updatedAt: 1790504400,
+        agentId: 'agent-1',
+        agentName: 'agent',
+        driver: 'builtin',
+        execution: createBuiltinExecution('model-m', DEBUG.model.variant ?? null, DEBUG.model.modelName),
+        modelName: DEBUG.model.modelName,
+        variant: DEBUG.model.variant ?? null,
+      }, contextWindow: null, createdAt: 1790504400, updatedAt: 1790504400,
     },
     activeAssistantOutput: {
       generationId: 'generation-1', turnStartEntryId: 'turn', requestHeadEntryId: 'head',
@@ -68,7 +73,7 @@ it('refreshes authoritative invocation, phase, version and planner settings with
     { ...initial, activeAssistantOutput: null },
     { ...initial, activeAssistantOutput: { ...initial.activeAssistantOutput!, generationId: 'generation-2' } },
     { ...initial, thread: { ...initial.thread!, version: '2' } },
-    { ...initial, thread: { ...initial.thread!, branchSettings: { ...initial.thread!.branchSettings, agentName: 'other' } } },
+    { ...initial, thread: { ...initial.thread!, branchSettings: { ...initial.thread!.branchSettings, agentId: 'agent-2' } } },
   ]
   for (const controller of changes) {
     let finish!: (data: HarnessModelRequestDebugDTO) => void
@@ -144,7 +149,6 @@ describe('useBoundThreadPanelViews view identity', () => {
       sessionId: 'session',
       thread: undefined,
       activeAssistantOutput: null,
-      models: [],
     }
     return renderHook(
       ({ threadId }: { threadId: string }) => useBoundThreadPanelViews(threadId, controller),

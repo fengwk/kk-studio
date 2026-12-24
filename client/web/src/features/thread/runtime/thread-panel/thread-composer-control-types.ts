@@ -8,6 +8,8 @@ import type { SelectOption } from '@/shared/ui/controls/select-option'
  * 放在组件文件里会让「组件文件只导出组件」的约束被类型导出打破。
  */
 export interface ThreadComposerModelSelection {
+  /** 另选模型的 UUID；展示当前生效模型但无显式覆盖时缺省。 */
+  modelId?: string | null
   /** 全局唯一逻辑模型名（单 Model 或组）。 */
   modelName: string
   /** 单 Model 的可选 Variant；组为空。 */
@@ -15,6 +17,7 @@ export interface ThreadComposerModelSelection {
 }
 
 export interface ThreadComposerModelOption {
+  id: string
   name: string
   type: ModelDTO['type']
   config?: {
@@ -22,12 +25,6 @@ export interface ThreadComposerModelOption {
     variants?: ReadonlyArray<{ id: string }>
   } | null
 }
-
-/**
- * 设置选择的状态：draft=本地草稿，将随下一条消息一起生效；pending=已提交，等待安全点生效；
- * null=无需要展示的差异（已生效或未编辑）。applied 不做常驻提示。
- */
-type ThreadComposerSettingsStatus = 'draft' | 'pending' | null
 
 export interface ThreadComposerSettingsInput {
   modelSelection: ThreadComposerModelSelection | null
@@ -50,9 +47,12 @@ export interface ThreadComposerSettingsInput {
     selection: { model?: string | null; effort?: string | null } | null
     onChange: (model: string, effort: string | null) => void
   }
+  /** 当前草稿是否存在显式模型覆盖；false 时菜单中的 Agent 默认项为当前项。 */
+  overrideActive?: boolean
+  /** 清除显式覆盖，回到跟随 Agent 默认模型。 */
+  onUseAgentDefault?: () => void
   showModel?: boolean
   showImageTiers?: boolean
-  status?: ThreadComposerSettingsStatus
   onModelChange: (model: ThreadComposerModelSelection) => void
 }
 

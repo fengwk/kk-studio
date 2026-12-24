@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
@@ -356,7 +357,7 @@ class HarnessAccountEligibilityPostgresTest {
                             child,
                             sequence,
                             new UserMessageCommandPayload(
-                                AgentMessage.user("input"), identity, null),
+                                AgentMessage.user("input"), identity, null, null, null),
                             tx.nextId(),
                             "0".repeat(64),
                             null,
@@ -372,7 +373,6 @@ class HarnessAccountEligibilityPostgresTest {
                           root,
                           child,
                           sequence,
-                          "agent",
                           null,
                           0,
                           null,
@@ -512,7 +512,7 @@ class HarnessAccountEligibilityPostgresTest {
                               childId,
                               1,
                               new UserMessageCommandPayload(
-                                  AgentMessage.user("child"), identity, null),
+                                  AgentMessage.user("child"), identity, null, null, null),
                               tx.nextId(),
                               "0".repeat(64),
                               null,
@@ -527,7 +527,6 @@ class HarnessAccountEligibilityPostgresTest {
                           root,
                           childId,
                           1,
-                          "child",
                           null,
                           0,
                           null,
@@ -610,7 +609,7 @@ class HarnessAccountEligibilityPostgresTest {
                   root.rootEntryId(),
                   TurnStartPayload.execution(
                       TurnStartReason.INPUT,
-                      identity.agent().settings(),
+                      new BranchSettings(agent.agentId(), null),
                       root.threadId(),
                       null,
                       identity),
@@ -625,16 +624,9 @@ class HarnessAccountEligibilityPostgresTest {
     return root.threadId();
   }
 
-  private TurnIdentity.AgentSnapshot agent(UUID root) {
+  private TurnIdentity.AgentRef agent(UUID root) {
     return store.transaction(
-        tx ->
-            new TurnIdentity.AgentSnapshot(
-                UUID.randomUUID(),
-                agentOwner,
-                "v1",
-                "builtin",
-                tx.entries().loadBranchSettings(root),
-                "{}"));
+        tx -> new TurnIdentity.AgentRef(UUID.randomUUID(), agentOwner, "builtin"));
   }
 
   private UUID user(String username) {

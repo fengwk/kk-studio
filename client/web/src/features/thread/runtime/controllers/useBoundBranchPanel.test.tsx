@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AccountContext } from '@/features/account/account-context'
 import { useBoundBranchPanel } from '@/features/thread/runtime/controllers/useBoundBranchPanel'
 import { useThreadProjection, type ThreadProjection } from '@/features/thread/runtime/useThreadProjection'
-import type { ThreadCommandType } from '@/shared/api/generated/contracts'
 import type { ComposerPart } from '@/features/thread/composer/composer-parts'
 
 function useTestBoundBranchPanel({
@@ -27,13 +26,13 @@ import { agentService } from '@/shared/api/agent-service'
 import { harnessService } from '@/shared/api/harness-service'
 import {
   createBuiltinExecution,
+  createLocalExecution,
+  modelOverrideOfExecution,
 } from '@/shared/api/contracts/ai-runtime'
 import type {
   AgentDTO,
   ModelDTO,
   HarnessBranchSettingsDTO,
-  HarnessModelSelectionDTO,
-  HarnessThreadCommandDTO,
   HarnessThreadDTO,
   HarnessThreadSnapshotDTO,
 } from '@/shared/api/generated/contracts'
@@ -75,12 +74,13 @@ vi.mock('@/shared/api/harness-service', () => ({
   },
 }))
 
-function modelSelection(
-  overrides: Partial<HarnessModelSelectionDTO> = {},
-): HarnessModelSelectionDTO {
+function modelChoice(
+  overrides: Partial<{ modelId: string; modelName: string; variant: string | null }> = {},
+) {
   return {
-        modelName: 'MiniMax',
-    variant: 'default',
+    modelId: 'model-custom',
+    modelName: 'CustomModel',
+    variant: 'v1',
     ...overrides,
   }
 }
@@ -89,8 +89,12 @@ function branchSettings(
   overrides: Partial<HarnessBranchSettingsDTO> = {},
 ): HarnessBranchSettingsDTO {
   return {
+    agentId: 'agent-assistant',
     agentName: 'assistant',
-    execution: createBuiltinExecution('MiniMax', 'default'),
+    driver: overrides.execution?.driver ?? 'builtin',
+    execution: createBuiltinExecution('model-minimax', 'default', 'MiniMax'),
+    modelName: 'MiniMax',
+    variant: 'default',
     ...overrides,
   }
 }
@@ -114,6 +118,7 @@ function threadFixture(
     status: 'IDLE',
     executionControl: 'RUNNABLE',
     branchSettings: branchSettings(),
+    contextWindow: 128_000,
     createdAt: 1767225600,
     updatedAt: 1767312000,
     ...rest,
@@ -138,23 +143,6 @@ function snapshotOf(
     stopReceipts: [],
     unconfirmedExecutions: [],
     ...extras,
-  }
-}
-
-function queuedSettingCommand(
-  sequence: string,
-  type: ThreadCommandType,
-  payload: Record<string, unknown>,
-): HarnessThreadCommandDTO {
-  return {
-    threadId: THREAD_ID,
-    sequence,
-    type,
-    state: 'QUEUED',
-    idempotencyKey: `queued-${sequence}`,
-    payload,
-    cancelledAt: null,
-    createdAt: 0,
   }
 }
 
@@ -279,21 +267,18 @@ describe('useBoundBranchPanel', () => {
 
   afterEach(() => vi.unstubAllGlobals())
 
-  it('initializes the draft from the snapshot with queued SET_* projected, then appends only message content', async () => {
-    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
-      snapshotOf(threadFixture(THREAD_ID), {
-        queuedCommands: [queuedSettingCommand('1', 'SET_EXECUTION', { execution: createBuiltinExecution('Claude', 'fast') })],
-      }),
-    )
+  it('initializes the draft from the snapshot and appends only message content to an active turn', async () => {
     const { result } = renderHook(() => useTestBoundBranchPanel({ threadId: THREAD_ID }), {
       wrapper: clientWrapper(createClient()),
     })
 
     await waitFor(() => expect(result.current.controller.thread?.threadId).toBe(THREAD_ID))
-    // base 跟随快照事实；draft 投影 queued SET_EXECUTION（绝不重复携带在途 settings）。
-    expect(result.current.branchState?.base.agentName).toBe('assistant')
-    expect(result.current.draft?.execution).toEqual(createBuiltinExecution('Claude', 'fast'))
-    expect(result.current.effectiveBase?.execution).toEqual(createBuiltinExecution('Claude', 'fast'))
+    expect(result.current.branchState?.base.agentId).toBe('agent-assistant')
+    expect(result.current.draft?.agentId).toBe('agent-assistant')
+    expect(result.current.draft?.execution).toEqual(
+      createBuiltinExecution('model-minimax', 'default', 'MiniMax'),
+    )
+    expect(result.current.effectiveBase?.agentId).toBe('agent-assistant')
     expect(result.current.dirty).toBe(false)
 
     await send(result)
@@ -301,7 +286,6 @@ describe('useBoundBranchPanel', () => {
     expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(1)
     const [sentThreadId, request, idempotencyKey] = vi.mocked(harnessService.sendThreadTurn).mock.calls[0]!
     expect(sentThreadId).toBe(THREAD_ID)
-    // 当前 turn 仅接受 turnId + 新内容；branch settings 不再随客户端追加覆盖。
     expect(request).toEqual({ turnId: 'turn-1', contents: [{ type: 'TEXT', text: 'hello world' }] })
     expect(idempotencyKey).toBeTruthy()
     expect(request).not.toHaveProperty('agentId')
@@ -319,21 +303,41 @@ describe('useBoundBranchPanel', () => {
     act(() => {
       result.current.selectAgent('agent-coder')
     })
-    act(() => result.current.selectModel({ modelName: 'GPT-5', variant: 'v2' }))
+    act(() => result.current.selectModel(modelChoice({ modelId: 'model-gpt5', modelName: 'GPT-5', variant: 'v2' })))
 
     expect(result.current.draft).toEqual({
-      agentName: 'coder',
-      execution: { driver: 'builtin', settings: {} },
+      agentId: 'agent-coder',
+      execution: createBuiltinExecution('model-gpt5', 'v2', 'GPT-5'),
       yoloEnabled: false,
     })
-    expect(result.current.modelOverride).toEqual({ type: 'BUILTIN', modelName: 'GPT-5', variant: 'v2' })
-    expect(result.current.effectiveBase?.agentName).toBe('assistant')
+    expect(modelOverrideOfExecution(result.current.draft?.execution ?? null)).toEqual({
+      type: 'BUILTIN', modelId: 'model-gpt5', variant: 'v2',
+    })
+    expect(result.current.effectiveBase?.agentId).toBe('agent-assistant')
     expect(result.current.dirty).toBe(true)
     expect(harnessService.sendThreadTurn).not.toHaveBeenCalled()
     expect(harnessService.setThreadYolo).not.toHaveBeenCalled()
   })
 
-  it('switches the execution draft to the selected Local Agent defaults', async () => {
+  it('clears an explicit override when choosing another Agent', async () => {
+    const { result } = renderHook(() => useTestBoundBranchPanel({ threadId: THREAD_ID }), {
+      wrapper: clientWrapper(createClient()),
+    })
+    await waitFor(() => expect(result.current.branchState).not.toBeNull())
+
+    act(() => result.current.selectModel(modelChoice()))
+    expect(result.current.draft?.execution).not.toBeNull()
+    act(() => result.current.selectAgent('agent-coder'))
+
+    expect(result.current.draft).toEqual({
+      agentId: 'agent-coder',
+      execution: null,
+      yoloEnabled: false,
+    })
+    expect(result.current.selectedAgent?.id).toBe('agent-coder')
+  })
+
+  it('switches to a Local Agent without synthesizing a default execution, then records an explicit Local override', async () => {
     const localAgent: AgentDTO = {
       ...agents[0]!,
       id: 'agent-local',
@@ -352,14 +356,15 @@ describe('useBoundBranchPanel', () => {
     await waitFor(() => expect(result.current.branchState).not.toBeNull())
 
     act(() => result.current.selectAgent('agent-local'))
-
     expect(result.current.draft).toEqual({
-      agentName: 'local-agent',
-      execution: { driver: 'local', settings: { model: 'sonnet', effort: 'high' } },
+      agentId: 'agent-local',
+      execution: null,
       yoloEnabled: false,
     })
-    expect(result.current.modelOverride).toBeUndefined()
     expect(result.current.selectedAgent?.id).toBe('agent-local')
+
+    act(() => result.current.selectLocalModel('opus', 'low'))
+    expect(result.current.draft?.execution).toEqual(createLocalExecution('opus', 'low'))
   })
 
   it('optimistically updates yolo through the active turn without touching local model edits', async () => {
@@ -369,12 +374,12 @@ describe('useBoundBranchPanel', () => {
 
     await waitFor(() => expect(result.current.branchState).not.toBeNull())
     act(() => {
-      result.current.selectModel({ modelName: 'CustomModel', variant: 'v1' })
+      result.current.selectModel(modelChoice())
       result.current.setYoloEnabled(true)
     })
     // 乐观：draft 立即变脏（yolo 目标值 + 未发送的模型设置），base 保持快照。
     expect(result.current.draft?.yoloEnabled).toBe(true)
-    expect(result.current.modelOverride).toMatchObject({ type: 'BUILTIN', modelName: 'CustomModel' })
+    expect(modelOverrideOfExecution(result.current.draft?.execution ?? null)).toEqual({ type: 'BUILTIN', modelId: 'model-custom', variant: 'v1' })
     expect(result.current.branchState?.base.yoloEnabled).toBe(false)
 
     await act(async () => {
@@ -383,7 +388,7 @@ describe('useBoundBranchPanel', () => {
     // 成功：base + draft 的 yolo 对齐服务器权威值；未发送的模型编辑原样保留。
     expect(result.current.branchState?.base.yoloEnabled).toBe(true)
     expect(result.current.draft?.yoloEnabled).toBe(true)
-    expect(result.current.modelOverride).toMatchObject({ type: 'BUILTIN', modelName: 'CustomModel' })
+    expect(modelOverrideOfExecution(result.current.draft?.execution ?? null)).toEqual({ type: 'BUILTIN', modelId: 'model-custom', variant: 'v1' })
     expect(result.current.yoloError).toBeNull()
     expect(harnessService.setThreadYolo).toHaveBeenCalledWith(THREAD_ID, {
       yoloEnabled: true,
@@ -606,7 +611,7 @@ describe('useBoundBranchPanel', () => {
           threadFixture(THREAD_ID, {
             yoloEnabled: false,
             version: BIG_LOW,
-            branchSettings: branchSettings({ agentName: 'stale' }),
+            branchSettings: branchSettings({ agentId: 'agent-stale', agentName: 'stale' }),
           }),
         ),
       )
@@ -614,7 +619,7 @@ describe('useBoundBranchPanel', () => {
     // 回退 snapshot 被整体忽略：base/draft 不被改写、权威 version 不下降。
     expect(result.current.draft?.yoloEnabled).toBe(true)
     expect(result.current.branchState?.base.yoloEnabled).toBe(true)
-    expect(result.current.branchState?.base.agentName).toBe('assistant')
+    expect(result.current.branchState?.base.agentId).toBe('agent-assistant')
 
     act(() => {
       result.current.setYoloEnabled(false)
@@ -697,7 +702,7 @@ describe('useBoundBranchPanel', () => {
           ? snapshotOf(
               threadFixture(THREAD_ID_2, {
                 yoloEnabled: true,
-                branchSettings: branchSettings({ agentName: 'assistant2' }),
+                branchSettings: branchSettings({ agentId: 'agent-assistant2', agentName: 'assistant2' }),
               }),
             )
           : snapshotOf(threadFixture(THREAD_ID)),
@@ -716,7 +721,7 @@ describe('useBoundBranchPanel', () => {
     expect(result.current.draft?.yoloEnabled).toBe(true)
 
     rerender({ threadId: THREAD_ID_2 })
-    await waitFor(() => expect(result.current.draft?.agentName).toBe('assistant2'))
+    await waitFor(() => expect(result.current.draft?.agentId).toBe('agent-assistant2'))
     // 重绑后新面板干净，无陈旧错误。
     expect(result.current.yoloError).toBeNull()
 
@@ -730,7 +735,7 @@ describe('useBoundBranchPanel', () => {
     // 迟到失败不污染新面板：无 yoloError，draft/base 保持新 Thread 权威值。
     expect(result.current.yoloError).toBeNull()
     expect(result.current.draft?.yoloEnabled).toBe(true)
-    expect(result.current.draft?.agentName).toBe('assistant2')
+    expect(result.current.draft?.agentId).toBe('agent-assistant2')
   })
 
   it('resets the pane-local draft on thread rebind and re-initializes from the new snapshot', async () => {
@@ -741,8 +746,9 @@ describe('useBoundBranchPanel', () => {
               threadFixture(THREAD_ID_2, {
                 yoloEnabled: true,
                 branchSettings: branchSettings({
+                  agentId: 'agent-assistant2',
                   agentName: 'assistant2',
-                  execution: createBuiltinExecution('Claude', 'v1'),
+                  execution: createBuiltinExecution('model-claude', 'v1', 'Claude'),
                 }),
               }),
             )
@@ -757,19 +763,19 @@ describe('useBoundBranchPanel', () => {
 
     await waitFor(() => expect(result.current.branchState).not.toBeNull())
     act(() => {
-      result.current.selectModel({ modelName: 'CustomModel', variant: 'v1' })
+      result.current.selectModel(modelChoice())
       result.current.setYoloEnabled(true)
     })
     expect(result.current.dirty).toBe(true)
 
     rerender({ threadId: THREAD_ID_2 })
     await waitFor(() =>
-      expect(result.current.branchState?.base.agentName).toBe('assistant2'),
+      expect(result.current.branchState?.base.agentId).toBe('agent-assistant2'),
     )
     // 旧 Thread 的 draft 编辑绝不泄漏：draft 完全来自新 snapshot，且恢复干净。
     expect(result.current.draft).toEqual({
-      agentName: 'assistant2',
-      execution: createBuiltinExecution('Claude', 'v1'),
+      agentId: 'agent-assistant2',
+      execution: createBuiltinExecution('model-claude', 'v1', 'Claude'),
       yoloEnabled: true,
     })
     expect(result.current.dirty).toBe(false)
@@ -794,10 +800,10 @@ describe('useBoundBranchPanel', () => {
 
     await waitFor(() => expect(result.current.branchState).not.toBeNull())
     act(() => {
-      result.current.selectModel({ modelName: 'CustomModel', variant: 'v1' })
+      result.current.selectModel(modelChoice())
       result.current.setYoloEnabled(true)
     })
-    expect(result.current.modelOverride).toMatchObject({ type: 'BUILTIN', modelName: 'CustomModel' })
+    expect(modelOverrideOfExecution(result.current.draft?.execution ?? null)).toEqual({ type: 'BUILTIN', modelId: 'model-custom', variant: 'v1' })
     expect(result.current.dirty).toBe(true)
 
     rerender({ threadId: THREAD_ID_2 })
@@ -810,7 +816,7 @@ describe('useBoundBranchPanel', () => {
     // 即使是旧 Thread 的 snapshot 也绝不会被当作新 Thread 的状态初始化。
     expect(result.current.controller.thread).toBeUndefined()
     act(() => {
-      result.current.selectModel({ modelName: 'CustomModel', variant: 'v1' })
+      result.current.selectModel(modelChoice())
     })
     expect(result.current.draft).toBeUndefined()
 
@@ -826,17 +832,18 @@ describe('useBoundBranchPanel', () => {
           threadFixture(THREAD_ID_2, {
             yoloEnabled: true,
             branchSettings: branchSettings({
+              agentId: 'agent-assistant2',
               agentName: 'assistant2',
-              execution: createBuiltinExecution('Claude', 'v1'),
+              execution: createBuiltinExecution('model-claude', 'v1', 'Claude'),
             }),
           }),
         ),
       )
     })
-    await waitFor(() => expect(result.current.draft?.agentName).toBe('assistant2'))
+    await waitFor(() => expect(result.current.draft?.agentId).toBe('agent-assistant2'))
     expect(result.current.draft).toEqual({
-      agentName: 'assistant2',
-      execution: createBuiltinExecution('Claude', 'v1'),
+      agentId: 'agent-assistant2',
+      execution: createBuiltinExecution('model-claude', 'v1', 'Claude'),
       yoloEnabled: true,
     })
     expect(result.current.dirty).toBe(false)
@@ -894,9 +901,9 @@ describe('useBoundBranchPanel', () => {
 
     await waitFor(() => expect(result.current.branchState).not.toBeNull())
     act(() => {
-      result.current.selectModel({ modelName: 'CustomModel', variant: 'v1' })
+      result.current.selectModel(modelChoice())
     })
-    expect(result.current.modelOverride).toMatchObject({ type: 'BUILTIN', modelName: 'CustomModel' })
+    expect(modelOverrideOfExecution(result.current.draft?.execution ?? null)).toEqual({ type: 'BUILTIN', modelId: 'model-custom', variant: 'v1' })
 
     // 更新的权威 snapshot（settings 变化 + version 前进）：base 跟随，draft 保留本地编辑。
     await act(async () => {
@@ -910,8 +917,8 @@ describe('useBoundBranchPanel', () => {
         ),
       )
     })
-    await waitFor(() => expect(result.current.branchState?.base.agentName).toBe('updated'))
-    expect(result.current.modelOverride).toMatchObject({ type: 'BUILTIN', modelName: 'CustomModel' })
+    await waitFor(() => expect(result.current.branchState?.base.agentId).toBe('agent-assistant'))
+    expect(modelOverrideOfExecution(result.current.draft?.execution ?? null)).toEqual({ type: 'BUILTIN', modelId: 'model-custom', variant: 'v1' })
     expect(result.current.dirty).toBe(true)
   })
 
@@ -930,7 +937,7 @@ describe('useBoundBranchPanel', () => {
 
     await waitFor(() => expect(result.current.branchState).not.toBeNull())
     act(() => {
-      result.current.selectModel(modelSelection({ modelName: 'CustomModel' }))
+      result.current.selectModel(modelChoice())
       result.current.setYoloEnabled(true)
     })
     await act(async () => {
@@ -945,7 +952,7 @@ describe('useBoundBranchPanel', () => {
 
     expect(result.current.branchState?.base.yoloEnabled).toBe(false)
     expect(result.current.draft?.yoloEnabled).toBe(false)
-    expect(result.current.modelOverride).toMatchObject({ type: 'BUILTIN', modelName: 'CustomModel' })
+    expect(modelOverrideOfExecution(result.current.draft?.execution ?? null)).toEqual({ type: 'BUILTIN', modelId: 'model-custom', variant: 'v1' })
     expect(result.current.yoloError).toBeNull()
   })
 
@@ -955,7 +962,7 @@ describe('useBoundBranchPanel', () => {
       wrapper: clientWrapper(client),
     })
     await waitFor(() => expect(result.current.branchState).not.toBeNull())
-    act(() => result.current.selectModel(modelSelection({ modelName: 'CustomModel' })))
+    act(() => result.current.selectModel(modelChoice()))
     await act(async () => {
       client.setQueryData(
         queryKeys.threads.snapshot(THREAD_ID),
@@ -964,7 +971,7 @@ describe('useBoundBranchPanel', () => {
     })
     await waitFor(() => expect(result.current.branchState?.base.yoloEnabled).toBe(true))
     expect(result.current.draft?.yoloEnabled).toBe(true)
-    expect(result.current.modelOverride).toMatchObject({ type: 'BUILTIN', modelName: 'CustomModel' })
+    expect(modelOverrideOfExecution(result.current.draft?.execution ?? null)).toEqual({ type: 'BUILTIN', modelId: 'model-custom', variant: 'v1' })
     expect(harnessService.setThreadYolo).not.toHaveBeenCalled()
   })
 
@@ -975,7 +982,7 @@ describe('useBoundBranchPanel', () => {
 
     await waitFor(() => expect(result.current.branchState).not.toBeNull())
     act(() => {
-      result.current.selectModel({ modelName: 'CustomModel', variant: 'v1' })
+      result.current.selectModel(modelChoice())
     })
     expect(result.current.dirty).toBe(true)
 
@@ -983,11 +990,11 @@ describe('useBoundBranchPanel', () => {
     act(() => {
       result.current.resetDraftFromThread(
         threadFixture(THREAD_ID_2, {
-          branchSettings: branchSettings({ agentName: 'foreign' }),
+          branchSettings: branchSettings({ agentId: 'agent-foreign', agentName: 'foreign' }),
         }),
       )
     })
-    expect(result.current.modelOverride).toMatchObject({ type: 'BUILTIN', modelName: 'CustomModel' })
+    expect(modelOverrideOfExecution(result.current.draft?.execution ?? null)).toEqual({ type: 'BUILTIN', modelId: 'model-custom', variant: 'v1' })
 
     // 当前 Thread 的权威 DTO：base === draft === snapshot（干净），并采纳其 yolo/version。
     act(() => {
@@ -995,19 +1002,19 @@ describe('useBoundBranchPanel', () => {
         threadFixture(THREAD_ID, {
           version: '3',
           yoloEnabled: true,
-          branchSettings: branchSettings({ agentName: 'fresh' }),
+          branchSettings: branchSettings({ agentId: 'agent-fresh', agentName: 'fresh' }),
         }),
       )
     })
     expect(result.current.draft).toEqual({
-      agentName: 'fresh',
-      execution: createBuiltinExecution('MiniMax', 'default'),
+      agentId: 'agent-fresh',
+      execution: createBuiltinExecution('model-minimax', 'default', 'MiniMax'),
       yoloEnabled: true,
     })
     expect(result.current.dirty).toBe(false)
   })
 
-  it('returns to the recorded branch-head defaults after a turn uses a one-turn model override', async () => {
+  it('records the explicit model override on the next branch head and stays clean once adopted', async () => {
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
       snapshotOf(threadFixture(THREAD_ID), { activeTurnId: null }),
     )
@@ -1017,12 +1024,12 @@ describe('useBoundBranchPanel', () => {
     })
     await waitFor(() => expect(result.current.branchState).not.toBeNull())
 
-    act(() => result.current.selectModel({ modelName: 'OneTurnModel', variant: 'thinking' }))
+    act(() => result.current.selectModel(modelChoice({ modelId: 'model-one', modelName: 'OneTurnModel', variant: 'thinking' })))
     await send(result)
     expect(vi.mocked(harnessService.sendThreadTurn).mock.calls[0]![1]).toMatchObject({
-      modelOverride: { type: 'BUILTIN', modelName: 'OneTurnModel', variant: 'thinking' },
+      modelOverride: { type: 'BUILTIN', modelId: 'model-one', variant: 'thinking' },
     })
-    expect(result.current.modelOverride).toBeUndefined()
+    expect(result.current.dirty).toBe(true)
 
     await act(async () => {
       client.setQueryData(
@@ -1030,13 +1037,16 @@ describe('useBoundBranchPanel', () => {
         snapshotOf(threadFixture(THREAD_ID, {
           headEntryId: 'entry-after-override',
           version: '1',
-          branchSettings: branchSettings({ execution: createBuiltinExecution('MiniMax', 'default') }),
+          branchSettings: branchSettings({
+            execution: createBuiltinExecution('model-one', 'thinking', 'OneTurnModel'),
+            modelName: 'OneTurnModel',
+            variant: 'thinking',
+          }),
         }), { activeTurnId: null }),
       )
     })
     await waitFor(() => expect(result.current.branchState?.headEntryId).toBe('entry-after-override'))
-    expect(result.current.draft?.execution).toEqual(createBuiltinExecution('MiniMax', 'default'))
-    expect(result.current.modelOverride).toBeUndefined()
+    expect(result.current.draft?.execution).toEqual(createBuiltinExecution('model-one', 'thinking', 'OneTurnModel'))
     expect(result.current.dirty).toBe(false)
   })
 
@@ -1047,7 +1057,7 @@ describe('useBoundBranchPanel', () => {
     })
     await waitFor(() => expect(result.current.branchState).not.toBeNull())
     act(() => result.current.selectAgent('agent-coder'))
-    expect(result.current.draft?.agentName).toBe('coder')
+    expect(result.current.draft?.agentId).toBe('agent-coder')
 
     await act(async () => {
       client.setQueryData(
@@ -1056,16 +1066,17 @@ describe('useBoundBranchPanel', () => {
           headEntryId: 'earlier-entry',
           version: '1',
           branchSettings: branchSettings({
+            agentId: 'agent-assistant',
             agentName: 'assistant',
-            execution: createBuiltinExecution('Claude', 'fast'),
+            execution: createBuiltinExecution('model-claude', 'fast', 'Claude'),
           }),
         })),
       )
     })
     await waitFor(() => expect(result.current.branchState?.headEntryId).toBe('earlier-entry'))
     expect(result.current.draft).toEqual({
-      agentName: 'assistant',
-      execution: createBuiltinExecution('Claude', 'fast'),
+      agentId: 'agent-assistant',
+      execution: createBuiltinExecution('model-claude', 'fast', 'Claude'),
       yoloEnabled: false,
     })
     expect(result.current.selectedAgent?.id).toBe('agent-assistant')
@@ -1089,13 +1100,13 @@ describe('useBoundBranchPanel', () => {
 
   it.each([null, 'RUNNING', 'WAITING'] as const)('sends an owned Local override only on turn start (status: %s)', async (status) => {
     const turnId = status ? 'turn-1' : null
-    const recordedExecution = { driver: 'local', settings: { model: 'sonnet', effort: 'high' } }
+    const recordedExecution = createLocalExecution('sonnet', 'high')
     vi.mocked(agentService.listAgents).mockResolvedValue([{
       ...agents[0]!, id: 'agent-local', name: 'local', driver: 'local', model: 'sonnet', effort: 'high',
     }])
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshotOf(threadFixture(THREAD_ID, {
       status: status ?? 'IDLE',
-      branchSettings: branchSettings({ agentName: 'local', execution: recordedExecution }),
+      branchSettings: branchSettings({ agentId: 'agent-local', agentName: 'local', driver: 'local', execution: recordedExecution }),
     }), { activeTurnId: turnId }))
     const client = createClient()
     const { result } = renderHook(() => useTestBoundBranchPanel({ threadId: THREAD_ID }), {
@@ -1115,14 +1126,15 @@ describe('useBoundBranchPanel', () => {
     })
     if (turnId) return
 
-    const completedExecution = { driver: 'local', settings: { model: 'opus', effort: 'low' } }
+    const completedExecution = createLocalExecution('opus', 'low')
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshotOf(threadFixture(THREAD_ID, {
       version: '2', headEntryId: 'local-completed',
-      branchSettings: branchSettings({ agentName: 'local', execution: completedExecution }),
+      branchSettings: branchSettings({ agentId: 'agent-local', agentName: 'local', driver: 'local', execution: completedExecution }),
     }), { activeTurnId: null }))
     await act(() => client.invalidateQueries({ queryKey: queryKeys.threads.snapshot(THREAD_ID) }))
-    await waitFor(() => expect(result.current.draft?.execution).toEqual(completedExecution))
-    expect(result.current.modelOverride).toBeUndefined()
+    await waitFor(() => expect(result.current.branchState?.headEntryId).toBe('local-completed'))
+    expect(result.current.draft?.execution).toEqual(completedExecution)
+    expect(result.current.dirty).toBe(false)
   })
 
   it('starts a turn using the selected owned Agent ID and builtin model override', async () => {
@@ -1137,7 +1149,7 @@ describe('useBoundBranchPanel', () => {
     act(() => {
       result.current.selectAgent('agent-coder')
     })
-    act(() => result.current.selectModel({ modelName: 'GPT-5', variant: 'v2' }))
+    act(() => result.current.selectModel(modelChoice({ modelId: 'model-gpt5', modelName: 'GPT-5', variant: 'v2' })))
     expect(harnessService.sendThreadTurn).not.toHaveBeenCalled()
 
     await send(result)
@@ -1146,11 +1158,74 @@ describe('useBoundBranchPanel', () => {
       {
         expectedHeadEntryId: 'e-assistant',
         agentId: 'agent-coder',
-        modelOverride: { type: 'BUILTIN', modelName: 'GPT-5', variant: 'v2' },
+        modelOverride: { type: 'BUILTIN', modelId: 'model-gpt5', variant: 'v2' },
         contents: [{ type: 'TEXT', text: 'hello world' }],
       },
       expect.any(String),
     )
   })
+  it('clears the explicit override when returning to Agent default', async () => {
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshotOf(threadFixture(THREAD_ID, {
+      branchSettings: branchSettings({ execution: null }),
+    }), { activeTurnId: null }))
+    const { result } = renderHook(() => useTestBoundBranchPanel({ threadId: THREAD_ID }), {
+      wrapper: clientWrapper(createClient()),
+    })
+    await waitFor(() => expect(result.current.branchState).not.toBeNull())
+    act(() => result.current.selectModel(modelChoice()))
+    expect(result.current.draft?.execution).not.toBeNull()
+    expect(result.current.dirty).toBe(true)
+    act(() => result.current.clearModelOverride())
+    expect(result.current.draft?.execution).toBeNull()
+    expect(result.current.dirty).toBe(false)
+  })
+
+  it('drops a persisted override for a shared Agent once ownership is known and sends no override', async () => {
+    vi.mocked(agentService.listAgents).mockResolvedValue([])
+    vi.mocked(fetch).mockImplementation(async () => Response.json([
+      { id: 'agent-shared', name: 'shared', driver: 'builtin', ownerId: 'other', sharedInSpace: true },
+    ]))
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshotOf(threadFixture(THREAD_ID, {
+      branchSettings: branchSettings({
+        agentId: 'agent-shared',
+        agentName: 'shared',
+        execution: createBuiltinExecution('model-shared', 'high', 'Shared model'),
+      }),
+    }), { activeTurnId: null }))
+    const { result } = renderHook(() => useTestBoundBranchPanel({ threadId: THREAD_ID }), {
+      wrapper: clientWrapper(createClient()),
+    })
+    await waitFor(() => expect(result.current.selectedAgent?.owned).toBe(false))
+    expect(result.current.draft?.execution).toBeNull()
+    expect(result.current.effectiveBase?.execution).toBeNull()
+    expect(result.current.dirty).toBe(false)
+
+    await send(result)
+    expect(vi.mocked(harnessService.sendThreadTurn).mock.calls[0]?.[1]).toEqual({
+      expectedHeadEntryId: 'e-assistant',
+      agentId: 'agent-shared',
+      contents: [{ type: 'TEXT', text: 'hello world' }],
+    })
+  })
+
+  it('does not submit a turn while the Agent is deleted', async () => {
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshotOf(threadFixture(THREAD_ID, {
+      branchSettings: branchSettings({
+        agentId: 'agent-deleted',
+        agentName: null,
+        driver: null,
+        execution: null,
+        modelName: null,
+        variant: null,
+      }),
+    }), { activeTurnId: null }))
+    const { result } = renderHook(() => useTestBoundBranchPanel({ threadId: THREAD_ID }), {
+      wrapper: clientWrapper(createClient()),
+    })
+    await waitFor(() => expect(result.current.agentOptionsLoaded).toBe(true))
+    await send(result)
+    expect(harnessService.sendThreadTurn).not.toHaveBeenCalled()
+  })
+
 })
 

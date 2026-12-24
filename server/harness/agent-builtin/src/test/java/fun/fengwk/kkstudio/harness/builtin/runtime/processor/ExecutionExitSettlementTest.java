@@ -24,7 +24,6 @@ import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -46,6 +45,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.FakeRun;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.Fixture;
+import fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionLifecycle;
@@ -68,6 +68,7 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.HashSet;
 import java.util.List;
@@ -253,7 +254,9 @@ class ExecutionExitSettlementTest {
                   Runnable::run,
                   ToolProcessorTestSupport.testLifecycle(processorStore, fixture.clock),
                   TestExecutionExitConfirmer.create(processorStore, fixture.clock),
-                  ToolProcessorTestSupport.STABLE_MATERIALIZER);
+                  ToolProcessorTestSupport.STABLE_MATERIALIZER,
+                  BuiltinTestTransactions.builtinRegistry(),
+                  (identity, request) -> Optional.empty());
           AutoCloseable execution =
               executionCleanup(held, delegate, "released tool execution must exit in cleanup")) {
         fixture.gateway.admitResults.clear();
@@ -265,7 +268,11 @@ class ExecutionExitSettlementTest {
                     List.of(
                         HarnessRuntimeTestSupport.driver(
                             fixture.store,
-                            (threadId, rootSessionId, candidatePath, preparation) -> null))),
+                            (threadId,
+                                rootSessionId,
+                                candidatePath,
+                                preparation,
+                                preparationJson) -> null))),
                 () -> new CompactionConfig(20_000),
                 ignored -> {},
                 processor::cancel,
@@ -409,7 +416,9 @@ class ExecutionExitSettlementTest {
               List.of(
                   new NewThreadCommand(
                       new SetExecutionCommandPayload(
-                          BuiltinExecution.of(ModelSelection.model("test-model", "default"))),
+                          BuiltinExecution.of(
+                              UUID.nameUUIDFromBytes("test-model".getBytes(StandardCharsets.UTF_8)),
+                              "default")),
                       TestIds.id(92)))),
           AcceptancePreflight.IDENTITY);
       assertEquals(
@@ -424,7 +433,8 @@ class ExecutionExitSettlementTest {
         new DriverRegistry(
             List.of(
                 HarnessRuntimeTestSupport.driver(
-                    fixture.store, (threadId, rootSessionId, path, preparation) -> null))),
+                    fixture.store,
+                    (threadId, rootSessionId, path, preparation, preparationJson) -> null))),
         () -> new CompactionConfig(20_000),
         ignored -> {},
         fixture.processor::cancel,
@@ -485,7 +495,8 @@ class ExecutionExitSettlementTest {
             new DriverRegistry(
                 List.of(
                     HarnessRuntimeTestSupport.driver(
-                        fixture.store, (threadId1, rootSessionId, path, preparation) -> null))),
+                        fixture.store,
+                        (threadId1, rootSessionId, path, preparation, preparationJson) -> null))),
             new ThreadProcessorConfig(
                 () -> Duration.ofSeconds(1), () -> new CompactionConfig(20_000)));
     ClaimedWork claim = ThreadProcessorTestSupport.claimThreadWork(fixture.store, threadId, NOW);
@@ -559,7 +570,6 @@ class ExecutionExitSettlementTest {
                       child.parentThreadId(),
                       child.id(),
                       1L,
-                      "agent",
                       10,
                       0L,
                       null,

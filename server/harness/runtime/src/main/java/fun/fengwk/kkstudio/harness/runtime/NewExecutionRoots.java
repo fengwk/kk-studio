@@ -66,7 +66,7 @@ final class NewExecutionRoots {
     var settings =
         firstTurn == null
             ? Objects.requireNonNull(initialSettings, "initialSettings")
-            : firstTurn.agent().settings();
+            : new BranchSettings(firstTurn.agent().agentId(), firstTurn.modelOverride());
     long authorizationEpoch = firstTurn == null ? 0 : tx.freezeAuthorizationEpoch();
     var thread =
         createSession(

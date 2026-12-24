@@ -22,7 +22,6 @@ class JobReceiptJsonCodecTest {
             JobStatus.FAILED,
             "agent",
             "model-call",
-            "agent",
             UUID.randomUUID(),
             "partial",
             "error");

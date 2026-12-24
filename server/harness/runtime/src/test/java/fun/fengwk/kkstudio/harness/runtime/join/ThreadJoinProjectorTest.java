@@ -47,6 +47,7 @@ import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -72,7 +73,9 @@ class ThreadJoinProjectorTest {
   private static final String VALID_HASH =
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
   private static final BranchSettings SETTINGS =
-      new BranchSettings("assistant", new ExecutionSelection("fake", "{}"));
+      new BranchSettings(
+          UUID.nameUUIDFromBytes("assistant".getBytes(StandardCharsets.UTF_8)),
+          new ExecutionSelection("fake", "{}"));
   private static final Instant T0 = Instant.parse("2026-01-01T00:00:00Z");
   private static final Instant T1 = Instant.parse("2026-01-01T00:00:01Z");
   private static final Instant T2 = Instant.parse("2026-01-01T00:00:02Z");
@@ -127,7 +130,6 @@ class ThreadJoinProjectorTest {
             id(11),
             childThreadId,
             1L,
-            "coder",
             10,
             0L,
             null,
@@ -157,7 +159,6 @@ class ThreadJoinProjectorTest {
             id(11),
             childThreadId,
             99L,
-            "coder",
             10,
             0L,
             rootEntryId,
@@ -223,7 +224,6 @@ class ThreadJoinProjectorTest {
             id(11),
             childThreadId,
             2L,
-            "coder",
             10,
             0L,
             turnEnd1,
@@ -243,7 +243,6 @@ class ThreadJoinProjectorTest {
 
           assertEquals(id(20), receipt.invocationId());
           assertEquals(childThreadId, receipt.childThreadId());
-          assertEquals("coder", receipt.agent());
           assertEquals(ThreadJoinOutcome.CANCELLED, receipt.outcome());
           assertEquals("second prompt", receipt.prompt());
           assertNull(receipt.report());
@@ -269,7 +268,6 @@ class ThreadJoinProjectorTest {
             id(11),
             childThreadId,
             1L,
-            "coder",
             10,
             0L,
             rootEntryId,
@@ -338,7 +336,6 @@ class ThreadJoinProjectorTest {
             id(11),
             childThreadId,
             1L,
-            "coder",
             10,
             0L,
             rootEntryId,
@@ -428,7 +425,6 @@ class ThreadJoinProjectorTest {
             id(11),
             childThreadId,
             1L,
-            "coder",
             10,
             0L,
             turnEnd2,
@@ -501,7 +497,6 @@ class ThreadJoinProjectorTest {
             id(11),
             childThreadId,
             1L,
-            "coder",
             10,
             0L,
             turnEnd,
@@ -608,7 +603,6 @@ class ThreadJoinProjectorTest {
             id(11),
             childThreadId,
             1L,
-            "coder",
             10,
             0L,
             turnEnd2,
@@ -684,7 +678,6 @@ class ThreadJoinProjectorTest {
             id(11),
             childThreadId,
             1L,
-            "coder",
             10,
             0L,
             turnEnd,
@@ -760,7 +753,6 @@ class ThreadJoinProjectorTest {
             id(11),
             childThreadId,
             1L,
-            "coder",
             10,
             0L,
             turnEnd,
@@ -838,7 +830,6 @@ class ThreadJoinProjectorTest {
             id(11),
             childThreadId,
             1L,
-            "coder",
             10,
             0L,
             turnEnd,
@@ -920,7 +911,6 @@ class ThreadJoinProjectorTest {
             id(11),
             childThreadId,
             1L,
-            "coder",
             10,
             0L,
             turnEnd,
@@ -1022,7 +1012,6 @@ class ThreadJoinProjectorTest {
             id(11),
             childThreadId,
             1L,
-            "coder",
             10,
             0L,
             turnEnd2,
@@ -1095,7 +1084,6 @@ class ThreadJoinProjectorTest {
             id(11),
             childThreadId,
             1L,
-            "coder",
             10,
             0L,
             turnEnd,
@@ -1193,7 +1181,6 @@ class ThreadJoinProjectorTest {
             id(11),
             childThreadId,
             2L,
-            "coder",
             10,
             0L,
             turnEnd2,
@@ -1266,7 +1253,6 @@ class ThreadJoinProjectorTest {
             id(11),
             childThreadId,
             1L,
-            "coder",
             10,
             0L,
             turnEnd1,
@@ -1420,7 +1406,6 @@ class ThreadJoinProjectorTest {
                   id(11),
                   childThreadId,
                   1L,
-                  "coder",
                   10,
                   0L,
                   turnEnd,
@@ -1438,7 +1423,6 @@ class ThreadJoinProjectorTest {
                   id(11),
                   childThreadId,
                   2L,
-                  "coder",
                   10,
                   0L,
                   turnEnd,
@@ -1518,7 +1502,6 @@ class ThreadJoinProjectorTest {
             id(11),
             childThreadId,
             1L,
-            "coder",
             10,
             0L,
             turnEnd,
@@ -1571,7 +1554,6 @@ class ThreadJoinProjectorTest {
             id(11),
             childThreadId,
             1L,
-            "coder",
             10,
             0L,
             assistant,
@@ -1707,7 +1689,6 @@ class ThreadJoinProjectorTest {
         parentThreadId,
         childThreadId,
         1L,
-        "test-agent",
         10,
         0L,
         null,

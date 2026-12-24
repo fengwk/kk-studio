@@ -98,11 +98,11 @@ test('heartbeat case rejects heartbeat with unexpected fields after a valid iden
   await assert.rejects(heartbeat([identity, { version: 2, type: 'heartbeat' }]), /invalid heartbeat/)
 })
 
-const ids = [
-  'fs.read', 'fs.write', 'fs.edit', 'fs.edit.preview', 'fs.write.preview',
-  'process.exec', 'fs.grep', 'fs.find-files', 'lsp.goto-definition', 'lsp.workspace-symbols',
-  'lsp.java-decompile', 'agent.context', 'host.directories',
-]
+const capabilities = [
+  'agent.context', 'exec', 'file', 'fs.edit', 'fs.edit.preview', 'fs.find-files', 'fs.grep',
+  'fs.read', 'fs.write', 'fs.write.preview', 'host.directories', 'ide', 'local-agent', 'lsp',
+  'lsp.goto-definition', 'lsp.java-decompile', 'lsp.workspace-symbols', 'mcp', 'process.exec',
+].map((name) => ({ name, enabled: name !== 'ide' }))
 const environment = {
   id: identity.eventNodeId, name: 'fixture', status: 'READY', ready: true,
   daemonConfig: {
@@ -114,7 +114,8 @@ const environment = {
   },
   userName: 'test', homeDirectory: '/home/test', statusExpiresAt: Date.parse('2099-01-01T00:00:00Z'),
   version: '0', createdAt: Date.parse('2026-01-01T00:00:00Z'), updatedAt: Date.parse('2026-01-01T00:00:00Z'),
-  capabilities: ids.map((id) => ({ id })),
+  configurationProblems: [], relayOnly: false,
+  capabilities,
 }
 
 test('daemon.ready requires the full capability catalog including internal capabilities', async () => {
@@ -124,7 +125,11 @@ test('daemon.ready requires the full capability catalog including internal capab
   })
   await run(environment)
   await assert.rejects(run({
-    ...environment, capabilities: ids.filter((id) => id !== 'fs.read').map((id) => ({ id })),
+    ...environment, capabilities: capabilities.filter(({ name }) => name !== 'fs.read'),
+  }))
+  await assert.rejects(run({
+    ...environment,
+    capabilities: capabilities.map((item) => (item.name === 'fs.read' ? { ...item, enabled: false } : item)),
   }))
   await assert.rejects(run({ ...environment, unexpected: true }), /environment fields/)
 })
@@ -193,7 +198,6 @@ test('distributed lease projection compares capability name/enabled state and re
     }),
     writeArtifact() {},
   })
-  const capabilities = ids.map((name) => ({ name, enabled: true }))
   await run({ a: capabilities, b: capabilities })
   await assert.rejects(
     run({

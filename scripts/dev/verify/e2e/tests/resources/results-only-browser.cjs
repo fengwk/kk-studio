@@ -11,12 +11,12 @@ function newPage() {
   const grid = { waitFor, getByRole: () => ({ count: async () => 0 }) }
   const card = {
     count: async () => 1,
-    locator: () => ({ allInnerTexts: async () => ['Install', 'Manage', 'Edit', 'Archive Environment'] }),
+    locator: () => ({ allInnerTexts: async () => ['Install', 'Manage', 'Edit', 'Delete Environment'] }),
     getByRole: () => button,
   }
   const manageDialog = {
     waitFor,
-    locator: () => ({ allInnerTexts: async () => ['Update Daemon', 'Uninstall', 'Archive Environment'] }),
+    locator: () => ({ allInnerTexts: async () => ['Update Daemon', 'Uninstall'] }),
     getByRole: () => button,
   }
   return {

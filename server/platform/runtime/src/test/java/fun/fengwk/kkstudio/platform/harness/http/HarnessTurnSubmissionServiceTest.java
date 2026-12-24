@@ -20,20 +20,18 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
-import fun.fengwk.kkstudio.platform.orchestration.CatalogAgentSnapshotAdapter;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.ModelImageCountLimitResolver;
-import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
-import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -51,16 +49,17 @@ class HarnessTurnSubmissionServiceTest {
   private static final UUID HEAD = UUID.randomUUID();
   private static final UUID AGENT_ID = UUID.randomUUID();
   private static final UUID SESSION_ID = UUID.randomUUID();
+  private static final String PREPARATION = "{\"prepared\":true}";
 
   private HarnessTurnAuthorization authorization;
-  private SessionInitialSettings settings;
+  private AgentRuntimeReader agents;
   private HarnessCommandAcceptanceOrchestrator acceptance;
   private TurnPreparation turnPreparation;
   private TurnStartProbe probe;
   private TurnPreparation.Selection selection;
   private TurnPreparation.Prepared prepared;
   private HarnessTurnSubmissionService service;
-  private TurnIdentity.AgentSnapshot snapshot;
+  private AgentRuntime runtimeAgent;
   private AtomicInteger authorizationLocks;
   private AtomicBoolean authorizationLockHeld;
 
@@ -73,16 +72,16 @@ class HarnessTurnSubmissionServiceTest {
         new DataSourceTransactionManager(new SingleConnectionDataSource(connection, true));
 
     authorization = mock(HarnessTurnAuthorization.class);
-    settings = mock(SessionInitialSettings.class);
+    agents = mock(AgentRuntimeReader.class);
     acceptance = mock(HarnessCommandAcceptanceOrchestrator.class);
     turnPreparation = mock(TurnPreparation.class);
     selection = mock(TurnPreparation.Selection.class);
     prepared = mock(TurnPreparation.Prepared.class);
     probe = mock(TurnStartProbe.class);
     when(probe.replayOrCheckHead(THREAD, KEY, HEAD)).thenReturn(false);
-    snapshot = snapshot("v1", "{}");
+    runtimeAgent = runtimeAgent(1L);
     var grant = new HarnessTurnAuthorization.Grant(ACTOR, null, "grant");
-    when(selection.agent()).thenReturn(snapshot);
+    when(selection.agent()).thenReturn(runtimeAgent);
     when(selection.authorizationSource()).thenReturn(grant.authorizationSource());
     authorizationLocks = new AtomicInteger();
     authorizationLockHeld = new AtomicBoolean();
@@ -101,7 +100,7 @@ class HarnessTurnSubmissionServiceTest {
                   });
               return grant;
             });
-    when(settings.resolve(AGENT_ID, ACTOR, null)).thenReturn(snapshot);
+    when(agents.resolve(AGENT_ID, null)).thenReturn(runtimeAgent);
     when(turnPreparation.select(
             eq(TurnPreparation.Purpose.MESSAGE),
             eq(ACTOR),
@@ -123,7 +122,7 @@ class HarnessTurnSubmissionServiceTest {
               assertEquals(1, authorizationLocks.get());
               return prepared;
             });
-    when(turnPreparation.freeze(prepared, selection)).thenReturn(snapshot);
+    when(turnPreparation.freeze(prepared, selection)).thenReturn(PREPARATION);
     when(acceptance.submitTurn(any(), any(), any()))
         .thenReturn(new TurnReceipt(UUID.randomUUID(), THREAD, 1, UUID.randomUUID()));
 
@@ -133,8 +132,7 @@ class HarnessTurnSubmissionServiceTest {
         new HarnessTurnSubmissionService(
             runtime,
             authorization,
-            mock(CatalogAgentSnapshotAdapter.class),
-            settings,
+            agents,
             acceptance,
             mock(ModelImageCountLimitResolver.class),
             transactions,
@@ -182,7 +180,7 @@ class HarnessTurnSubmissionServiceTest {
             new TurnPreparation.Target(SESSION_ID, THREAD),
             "grant",
             null,
-            snapshot);
+            runtimeAgent);
     verify(turnPreparation, never()).prepare(any());
     verify(turnPreparation, never()).freeze(any(), any());
     verify(acceptance).submitTurn(any(), any(), any());
@@ -190,9 +188,9 @@ class HarnessTurnSubmissionServiceTest {
 
   @Test
   void changedAgentConfigurationStopsSubmissionAfterHostPreparation() {
-    var changed = snapshot("v2", "{\"changed\":true}");
+    var changed = runtimeAgent(2L);
     var current = mock(TurnPreparation.Selection.class);
-    when(settings.resolve(AGENT_ID, ACTOR, null)).thenReturn(snapshot, changed);
+    when(agents.resolve(AGENT_ID, null)).thenReturn(runtimeAgent, changed);
     when(turnPreparation.select(
             eq(TurnPreparation.Purpose.MESSAGE),
             eq(ACTOR),
@@ -224,9 +222,15 @@ class HarnessTurnSubmissionServiceTest {
         new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("hello"))));
   }
 
-  private static TurnIdentity.AgentSnapshot snapshot(String version, String parameters) {
-    BranchSettings branchSettings = HarnessRuntimeTestFixtures.settings();
-    return new TurnIdentity.AgentSnapshot(
-        AGENT_ID, ACTOR, version, "builtin", branchSettings, parameters);
+  private static AgentRuntime runtimeAgent(long version) {
+    Agent agent =
+        Agent.builder()
+            .id(AGENT_ID)
+            .ownerUserId(ACTOR)
+            .name("fixture")
+            .driver("builtin")
+            .version(version)
+            .build();
+    return new AgentRuntime(agent, ACTOR, version, null, null, List.of(), null);
   }
 }

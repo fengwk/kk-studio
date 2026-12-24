@@ -31,6 +31,8 @@ const PERSONAL_ENVIRONMENT_ID = 'f6000000-0000-4000-8000-000000000002'
 const SHARING_OWNER_ID = 'f2000000-0000-4000-8000-000000000002'
 const ENVIRONMENT_NAME = 'Test environment'
 const AGENT_ID = 'f7000000-0000-4000-8000-000000000001'
+const TEST_MODEL_ID = 'f9000000-0000-4000-8000-000000000011'
+const TEST_GROUP_MODEL_ID = 'f9000000-0000-4000-8000-000000000012'
 const ROOT_ENTRY_ID = 'f8000000-0000-4000-8000-000000000001'
 const MESSAGE_ENTRY_ID = 'f8000000-0000-4000-8000-000000000002'
 const TURN_END_ENTRY_ID = 'f8000000-0000-4000-8000-000000000003'
@@ -47,12 +49,24 @@ const LOCAL_ASSISTANT_TEXT = 'The workspace scan is complete.'
 const LOCAL_USER_TEXT = 'Inspect the workspace and summarize the changes.'
 
 const BRANCH_SETTINGS: HarnessBranchSettingsDTO = {
+  agentId: AGENT_ID,
   agentName: 'assistant',
-  execution: { driver: 'builtin', settings: { modelName: 'Test model', variant: 'default' } },
+  driver: 'builtin',
+  execution: null,
+  modelName: 'Test model',
+  variant: 'default',
 }
 const LOCAL_BRANCH_SETTINGS: HarnessBranchSettingsDTO = {
+  agentId: AGENT_ID,
   agentName: 'assistant',
-  execution: { driver: 'local', settings: { runtime: 'claude' } },
+  driver: 'local',
+  execution: null,
+  modelName: 'sonnet',
+  variant: 'high',
+}
+
+function entrySettings(settings: HarnessBranchSettingsDTO) {
+  return { agentId: settings.agentId, agentName: settings.agentName, execution: settings.execution }
 }
 const tree = {
   treeVersion: '1',
@@ -128,11 +142,12 @@ function mockThreadSnapshot(
       version: threadVersion, status: localTurn && !abandoned ? 'EXIT_PENDING' : 'IDLE',
       executionControl: localTurn ? 'STOPPED' : 'RUNNABLE',
       branchSettings,
+      contextWindow: 128_000,
       createdAt: 1, updatedAt: 1,
     },
     baseEntryId: null,
     entries: [{ entryId: ROOT_ENTRY_ID, sessionId, parentEntryId: null, entryType: 'ROOT',
-      payload: { settings: branchSettings }, createdAt: 0, usageCost: null },
+      payload: { settings: entrySettings(branchSettings) }, createdAt: 0, usageCost: null },
     ...(localTurn ? localEntries : tempAttachment ? tempEntries : messageEntries)],
     queuedCommands: [], activeAssistantOutput: null, generationFailures: [], toolInvocations: [], stopReceipts: [],
     unconfirmedExecutions: localTurn && !abandoned ? [{ executionId: LOCAL_EXECUTION_ID, turnId: LOCAL_TURN_ID, actorId,
@@ -142,7 +157,8 @@ function mockThreadSnapshot(
 
 function mockThreadTreeNode(threadId: string) {
   return [{ threadId, headEntryId: ROOT_ENTRY_ID, version: '1', currentActorId: null, kind: 'USER',
-    parentThreadId: null, name: 'assistant', agentName: 'assistant', execution: BRANCH_SETTINGS.execution,
+    parentThreadId: null, name: 'assistant', agentId: BRANCH_SETTINGS.agentId, agentName: 'assistant',
+    driver: BRANCH_SETTINGS.driver, execution: BRANCH_SETTINGS.execution, modelName: BRANCH_SETTINGS.modelName, variant: BRANCH_SETTINGS.variant,
     status: 'IDLE', executionControl: 'RUNNABLE', turnCount: 0, toolCallCount: 0, outcome: null, updatedAt: 1 }]
 }
 
@@ -338,12 +354,32 @@ async function mockChatSpace(
       ]
       return json(summaries)
     }
-    if (path === '/api/platform/agent-summaries' && method === 'GET') return json([
-      { name: 'assistant', driver: localTurn ? 'local' : 'builtin' },
-    ])
-    if (path === '/api/platform/model-summaries' && method === 'GET') {
-      return json([{ name: 'Test model', type: 'MODEL', defaultVariant: 'default', variantIds: ['default', 'fast'] },
-        { name: 'Test group', type: 'GROUP', variantIds: [] }])
+    if (path === '/api/platform/models' && method === 'GET') {
+      return json([
+        {
+          id: TEST_MODEL_ID, type: 'MODEL', name: 'Test model', providerName: 'test', modelId: 'test/model',
+          description: null, version: '1', createdAt: 1, updatedAt: 1,
+          config: {
+            limit: { context: 128_000, output: 8192 },
+            abilities: { tools: true, reasoning: false, midConversationSystemMessages: false, messageLevelEffort: false, inputModalities: ['TEXT'] },
+            pricing: null,
+            defaultVariant: 'default',
+            variants: [{ id: 'default', promptCacheRetention: 'NONE' }, { id: 'fast', promptCacheRetention: 'NONE' }],
+          },
+        },
+        {
+          id: TEST_GROUP_MODEL_ID, type: 'GROUP', name: 'Test group',
+          description: null, version: '1', createdAt: 1, updatedAt: 1,
+          group: { members: [], fallbackStatusCodes: [], cooldownSeconds: 0 },
+          config: {
+            limit: { context: 128_000, output: 8192 },
+            abilities: { tools: true, reasoning: false, midConversationSystemMessages: false, messageLevelEffort: false, inputModalities: ['TEXT'] },
+            pricing: null,
+            defaultVariant: null,
+            variants: [],
+          },
+        },
+      ])
     }
     if (path === `/api/harness/threads/${THREAD_ID}/local-models` && method === 'GET') {
       const agentId = url.searchParams.get('agentId')
@@ -439,12 +475,39 @@ async function mockChatSpace(
         sentRequests.push({ threadId, body })
         const contents = body.contents as Array<{ type: string; text?: string }>
         const text = contents.map(content => content.text ?? '').join('')
-        const modelOverride = body.modelOverride as { type?: string; model?: string | null; effort?: string | null } | undefined
+        const modelOverride = body.modelOverride as {
+          type?: string; modelId?: string; variant?: string | null; model?: string | null; effort?: string | null
+        } | undefined
         if (threadId === THREAD_ID && modelOverride?.type === 'LOCAL') {
-          headBranchSettings = { agentName: 'local owner', execution: { driver: 'local', settings: {
-            runtime: 'claude', ...(modelOverride.model ? { model: modelOverride.model } : {}),
-            ...(modelOverride.effort ? { effort: modelOverride.effort } : {}),
-          } } }
+          headBranchSettings = {
+            agentId: String(body.agentId ?? AGENT_ID),
+            agentName: 'local owner',
+            driver: 'local',
+            execution: {
+              driver: 'local',
+              settings: {
+                ...(modelOverride.model ? { model: modelOverride.model } : {}),
+                ...(modelOverride.effort ? { effort: modelOverride.effort } : {}),
+              },
+              modelName: modelOverride.model ?? null,
+            },
+            modelName: modelOverride.model ?? null,
+            variant: modelOverride.effort ?? null,
+          }
+        } else if (threadId === THREAD_ID && modelOverride?.type === 'BUILTIN' && modelOverride.modelId) {
+          const modelName = modelOverride.modelId === TEST_GROUP_MODEL_ID ? 'Test group' : 'Test model'
+          headBranchSettings = {
+            agentId: String(body.agentId ?? AGENT_ID),
+            agentName: 'assistant',
+            driver: 'builtin',
+            execution: {
+              driver: 'builtin',
+              settings: { modelId: modelOverride.modelId, variant: modelOverride.variant ?? null },
+              modelName,
+            },
+            modelName,
+            variant: modelOverride.variant ?? null,
+          }
         }
         snapshots.set(threadId, { ...current, text })
         const updated = { type: 'event', resource: { kind: 'thread', id: threadId }, name: 'snapshot',
@@ -580,7 +643,7 @@ test('production ChatSpace opens and sends to a directory thread, then creates a
     const threadPane = page.locator('.chat-space-thread-view')
     await expect(threadPane).toBeVisible()
     await expect.poll(() => mock.threadSubscriptions.has(THREAD_ID)).toBe(true)
-    await expect(threadPane.getByText('Conversation started · Agent: assistant · Model: Test model (default)', { exact: true })).toBeVisible()
+    await expect(threadPane.getByText('Conversation started · Agent: assistant · Model: Agent default', { exact: true })).toBeVisible()
     const editor = threadPane.getByRole('textbox')
     await editor.fill(MESSAGE)
     await threadPane.getByRole('button', { name: 'Send message' }).click()
@@ -726,11 +789,14 @@ test('production Thread sends builtin and Local model-effort overrides only on t
   await pane.getByRole('option', { name: 'Test model' }).click()
   await pane.getByRole('option', { name: 'fast' }).click()
   expect(writes).toEqual([])
-  await send('Builtin variant', AGENT_ID, { type: 'BUILTIN', modelName: 'Test model', variant: 'fast' })
+  await send('Builtin variant', AGENT_ID, { type: 'BUILTIN', modelId: TEST_MODEL_ID, variant: 'fast' })
   await model.click()
   await pane.getByRole('option', { name: 'Test group' }).click()
-  await send('Builtin group', AGENT_ID, { type: 'BUILTIN', modelName: 'Test group' })
-  await send('Builtin defaults again', AGENT_ID)
+  await send('Builtin group', AGENT_ID, { type: 'BUILTIN', modelId: TEST_GROUP_MODEL_ID })
+  await send('Builtin group persists', AGENT_ID, { type: 'BUILTIN', modelId: TEST_GROUP_MODEL_ID })
+  await model.click()
+  await pane.getByRole('option', { name: 'Agent default', exact: true }).click()
+  await send('Builtin follows the Agent again', AGENT_ID)
 
   await selectAgent(/^local owner/)
   await expect(model).toHaveText('sonnet (high)')
@@ -797,7 +863,7 @@ test('production Thread sends builtin and Local model-effort overrides only on t
   await selectAgent(/^shared/)
   await expect(model).toHaveText('Agent default')
   await expect(model).toBeDisabled()
-  expect(writes).toEqual(Array(4).fill(`/api/harness/threads/${THREAD_ID}/turns`))
+  expect(writes).toEqual(Array(5).fill(`/api/harness/threads/${THREAD_ID}/turns`))
   await send('Shared defaults only', SHARED_AGENT_ID)
   await selectAgent(/^local owner/)
   await page.setViewportSize({ width: 390, height: 844 })

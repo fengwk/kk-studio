@@ -4,10 +4,13 @@ import { useAccount } from '@/features/account/account-context'
 import {
   branchDraftFromThread,
   branchDraftsEqual,
-  executionForAgent,
-  projectPendingTarget,
   type BranchDraft,
 } from '@/features/thread/thread-settings'
+import {
+  createBuiltinExecution,
+  createLocalExecution,
+  getLocalModelSelection,
+} from '@/shared/api/contracts/ai-runtime'
 import {
   buildMessageBatchPlan,
   type CommandBatchPlan,
@@ -21,17 +24,18 @@ import { chatSpaceKeys } from '@/features/chat-space/queries'
 import { ApiError, request } from '@/shared/api/client'
 import { agentSelectOptions } from '@/shared/lib/agent-groups'
 import { agentService } from '@/shared/api/agent-service'
-import { harnessService, type HarnessThreadTurnRequest } from '@/shared/api/harness-service'
+import { harnessService } from '@/shared/api/harness-service'
 import { errorDetailMessage } from '@/shared/lib/user-facing-error'
 import { translate, useI18n } from '@/shared/i18n'
 import { compareDecimal } from '@/shared/lib/decimal'
 import type { ConflictPresentation } from '@/shared/conflict/conflict-presenter'
-import type { HarnessModelOverrideDTO, HarnessThreadDTO } from '@/shared/api/generated/contracts'
+import type { HarnessThreadDTO } from '@/shared/api/generated/contracts'
+import type { ThreadAgentOption } from '@/features/thread/runtime/thread-panel/thread-display-model'
 
 /**
  * 面板本地 branch draft：从持久化的 Thread snapshot 初始化，面板本地编辑，
- * 与下一条 message batch 一起原子应用。base 跟随 snapshot；queued SET_*
- * command 投影 effective base，避免连续发送时重复携带在途中的 settings。
+ * 与下一条 message batch 一起原子应用。base 跟随 snapshot，draft 只保存 Agent ID
+ * 与可空的显式模型覆盖。
  *
  * state 携带其所属 threadId：重绑后、reset effect 与新 snapshot 到达之前，
  * 旧 state 不会通过任何返回值或 batch 构建器泄漏到新 Thread。
@@ -41,8 +45,6 @@ interface BoundBranchState {
   headEntryId: string
   base: BranchDraft
   draft: BranchDraft
-  selectedAgentId?: string
-  modelOverride?: HarnessModelOverrideDTO
 }
 
 /** 请求失败时把原始错误映射为可读 message（与 controller 同风格）。 */
@@ -55,10 +57,9 @@ function errorMessage(error: unknown): string {
  *
   * - `buildBatchRef` 转发 + `useAgentThreadController` 的循环桥接
  *   （submit handler 事件驱动地读取最新 batch 构建器）；
- * - branch base/draft 从 snapshot 初始化、thread 重绑重置，以及 queued SET_*
- *   pending projection 出的 effectiveBase；
+ * - branch base/draft 从 snapshot 初始化、thread 重绑重置；
   * - 通过 `buildMessageBatchPlan` 构建原子 thread command batch；
- * - Agent 和一次性开轮覆盖仅在本地编辑；覆盖随持久化发送请求移交，不写 Agent 配置；
+ * - Agent 与模型覆盖仅在本地编辑；覆盖随持久化发送请求移交，不写 Agent 配置；
  * - YOLO 走单字段策略控制面：写请求串行并合并快速连点（latest wins），
  *   重绑时以 generation 使旧 Thread 的迟到响应/错误整体失效。
  *
@@ -109,13 +110,36 @@ export function useBoundBranchPanel({
     ),
     enabled: user != null,
   })
-  const agents = useMemo(() => {
+  const agents = useMemo<ThreadAgentOption[]>(() => {
     const own = agentIdentities.data ?? []
     const ownIds = new Set(own.map(({ id }) => id))
     return [
-      ...own.map(agent => ({ ...agent, owned: true })),
-      ...(spaceAgents.data ?? []).filter(({ id }) => !ownIds.has(id))
-        .map(agent => ({ ...agent, owned: agent.ownerId === user?.id })),
+      ...own.map(agent => ({
+        id: agent.id,
+        name: agent.name,
+        driver: agent.driver,
+        environmentId: agent.environmentId ?? null,
+        environmentName: agent.environmentName ?? null,
+        environmentReady: agent.environmentReady ?? null,
+        owned: true,
+        defaultModelId: agent.defaultModelId ?? null,
+        variant: agent.variant ?? null,
+        model: agent.model ?? null,
+        effort: agent.effort ?? null,
+      })),
+      ...(spaceAgents.data ?? []).filter(({ id }) => !ownIds.has(id)).map(agent => ({
+        id: agent.id,
+        name: agent.name,
+        driver: agent.driver,
+        environmentId: agent.environmentId ?? null,
+        environmentName: agent.environmentName ?? null,
+        environmentReady: agent.environmentReady ?? null,
+        owned: agent.ownerId === user?.id,
+        defaultModelId: null,
+        variant: null,
+        model: null,
+        effort: null,
+      })),
     ]
   }, [agentIdentities.data, spaceAgents.data, user?.id])
   // YOLO 直接控制面的权威 Thread 状态（version + yolo policy）：来自 /yolo 成功
@@ -172,30 +196,26 @@ export function useBoundBranchPanel({
           threadId,
           headEntryId: thread.headEntryId,
           base: snapshotDraft,
-          draft: projectPendingTarget(snapshotDraft, projection.queuedCommands),
+          draft: snapshotDraft,
         }
       }
       const headChanged = current.headEntryId !== thread.headEntryId
       const hasPendingYolo = yoloDrainingRef.current || yoloPendingRef.current != null
-      const selectedAgentStillMatches = agents.find(({ id }) => id === current.selectedAgentId)?.name
-        === snapshotDraft.agentName
       return {
         ...current,
         headEntryId: thread.headEntryId,
         base: snapshotDraft,
         draft: headChanged
           ? {
-              ...projectPendingTarget(snapshotDraft, projection.queuedCommands),
+              ...snapshotDraft,
               ...(hasPendingYolo ? { yoloEnabled: current.draft.yoloEnabled } : {}),
             }
           : hasPendingYolo
             ? current.draft
             : { ...current.draft, yoloEnabled: snapshotDraft.yoloEnabled },
-        ...(headChanged ? { modelOverride: undefined } : {}),
-        ...(headChanged && !selectedAgentStillMatches ? { selectedAgentId: undefined } : {}),
       }
     })
-  }, [agents, projection.queuedCommands, projection.thread, threadId])
+  }, [projection.thread, threadId])
 
   // render-time fail-closed：state 与 snapshot 必须都属于当前 threadId。
   const boundThread = projection.thread?.threadId === threadId ? projection.thread : null
@@ -204,38 +224,30 @@ export function useBoundBranchPanel({
     draftRef.current = boundBranchState?.draft ?? null
   }, [boundBranchState])
 
-  const queuedForProjection = projection.queuedCommands
+  const effectiveBase = boundBranchState != null && boundThread != null ? boundBranchState.base : null
+  const selectedAgent = boundBranchState == null
+    ? undefined
+    : agents.find(({ id }) => id === boundBranchState.draft.agentId)
 
-  const effectiveBase = useMemo(
-    () => (boundBranchState == null || boundThread == null
-      ? null
-      : projectPendingTarget(boundBranchState.base, [...queuedForProjection])),
-    [boundBranchState, boundThread, queuedForProjection],
-  )
-
-  const matchingAgents = agents.filter(({ name }) => name === boundBranchState?.draft.agentName)
-  const selectedAgent = boundBranchState?.selectedAgentId
-    ? agents.find(({ id }) => id === boundBranchState.selectedAgentId)
-    : matchingAgents.length === 1 ? matchingAgents[0] : undefined
-  const selectedAgentId = selectedAgent?.id
-  const overrideType = selectedAgent?.owned
-    ? selectedAgent.driver === 'builtin' ? 'BUILTIN' : selectedAgent.driver === 'local' ? 'LOCAL' : undefined
-    : undefined
-  const overrideDraft = boundBranchState?.modelOverride
-  const modelOverride = overrideDraft?.type === overrideType ? overrideDraft : undefined
-
-  const clearModelOverride = useCallback((override: HarnessModelOverrideDTO) => {
-    setBranchState(current => current?.threadId === threadId && current.modelOverride === override
-      ? { ...current, modelOverride: undefined } : current)
-  }, [threadId])
-
+  // 共享 Agent 不能另选模型：所有权明确后把 base/draft 中的历史覆盖归一为空。
   useEffect(() => {
-    if (overrideDraft && !modelOverride) clearModelOverride(overrideDraft)
-  }, [overrideDraft, modelOverride, clearModelOverride])
-
-  function onMessageStaged(request: HarnessThreadTurnRequest) {
-    if (!('turnId' in request) && overrideDraft) clearModelOverride(overrideDraft)
-  }
+    if (boundBranchState == null || selectedAgent == null || selectedAgent.owned) {
+      return
+    }
+    if (boundBranchState.base.execution == null && boundBranchState.draft.execution == null) {
+      return
+    }
+    setBranchState((current) => {
+      if (current == null || current.threadId !== threadId) {
+        return current
+      }
+      return {
+        ...current,
+        base: current.base.execution == null ? current.base : { ...current.base, execution: null },
+        draft: current.draft.execution == null ? current.draft : { ...current.draft, execution: null },
+      }
+    })
+  }, [boundBranchState, selectedAgent, threadId])
 
   const buildBatch = useCallback(
     (parts: ComposerPart[]): CommandBatchPlan | null => {
@@ -244,42 +256,30 @@ export function useBoundBranchPanel({
       }
       const activeTurnId = activeTurnIdRef.current
       if (boundThread.status !== 'IDLE' && (!activeTurnId || boundThread.executionControl === 'STOPPED' || boundThread.status === 'EXIT_PENDING')) return null
-      if (!selectedAgentId && !activeTurnId) return null
+      if (!selectedAgent && !activeTurnId) return null
+      const draft = selectedAgent?.owned === false
+        ? { ...boundBranchState.draft, execution: null }
+        : boundBranchState.draft
       return buildMessageBatchPlan({
         thread: boundThread,
-        draft: boundBranchState.draft,
+        draft,
         parts,
-        agentId: selectedAgentId,
         activeTurnId,
-        modelOverride,
       })
     },
-    [selectedAgentId, boundBranchState, boundThread, modelOverride],
+    [selectedAgent, boundBranchState, boundThread],
   )
   const controller = useAgentThreadController(
     projection,
     initialParts,
     buildBatch,
-    onMessageStaged,
   )
 
   const dirty =
     boundBranchState != null
     && boundThread != null
     && effectiveBase != null
-    && (modelOverride != null || !branchDraftsEqual(effectiveBase, boundBranchState.draft))
-
-  // 待生效：仍有 SET_* 命令排队（服务器已回读或本地 overlay 尚未回读）。
-  const settingsPending = queuedForProjection.some((command) =>
-    command.state === 'QUEUED' && command.type.startsWith('SET_'))
-  const settingsStatus: 'draft' | 'pending' | null =
-    boundBranchState == null || boundThread == null
-      ? null
-      : settingsPending
-        ? 'pending'
-        : dirty
-          ? 'draft'
-          : null
+    && !branchDraftsEqual(effectiveBase, boundBranchState.draft)
 
   /**
    * 同步更新本地 draft 的 state 与 ref 镜像：同一批次内连续选择（setState 尚未提交）也能
@@ -435,10 +435,30 @@ export function useBoundBranchPanel({
     }
   }
 
-  function selectModelOverride(override: HarnessModelOverrideDTO) {
-    if (!selectedAgentId || overrideType !== override.type) return
-    setBranchState(current => current?.threadId === threadId
-      ? { ...current, selectedAgentId, modelOverride: override } : current)
+  function selectModel(model: { modelId?: string | null; modelName: string; variant?: string | null }) {
+    if (!selectedAgent?.owned || selectedAgent.driver !== 'builtin' || !model.modelId) return
+    const current = draftRef.current
+    if (current == null) return
+    applyDraft({
+      ...current,
+      execution: createBuiltinExecution(model.modelId, model.variant, model.modelName),
+    })
+  }
+
+  function selectLocalModel(model: string, effort: string | null) {
+    if (!selectedAgent?.owned || selectedAgent.driver !== 'local') return
+    const current = draftRef.current
+    if (current == null) return
+    const execution = createLocalExecution(model, effort)
+    if (!getLocalModelSelection(execution)?.model && !getLocalModelSelection(execution)?.effort) return
+    applyDraft({ ...current, execution })
+  }
+
+  function clearModelOverride() {
+    if (!selectedAgent?.owned) return
+    const current = draftRef.current
+    if (current == null || current.execution == null) return
+    applyDraft({ ...current, execution: null })
   }
 
   /**
@@ -461,7 +481,6 @@ export function useBoundBranchPanel({
     effectiveBase,
     draft: boundBranchState?.draft,
     dirty,
-    settingsStatus,
     settingsError,
     dismissSettingsError: () => setSettingsError(null),
     settingsConflict,
@@ -472,20 +491,14 @@ export function useBoundBranchPanel({
     conflict: settingsConflict,
     dismissConflict: () => setSettingsConflict(null),
     setYoloEnabled,
-    selectModel: (model: { modelName: string; variant?: string | null }) => selectModelOverride({ type: 'BUILTIN', ...model }),
-    selectLocalModel: (model: string, effort: string | null) => selectModelOverride({ type: 'LOCAL', model, effort }),
-    modelOverride,
+    selectModel,
+    selectLocalModel,
+    clearModelOverride,
     selectAgent: (agentId: string) => {
       const agent = agents.find(({ id }) => id === agentId)
-      if (!agent || !boundBranchState || agentId === selectedAgentId) return
-      const draft = {
-        ...boundBranchState.draft,
-        agentName: agent.name,
-        execution: executionForAgent(agent, projection.models),
-      }
-      draftRef.current = draft
-      setBranchState((current) => current?.threadId === threadId
-        ? { ...current, draft, selectedAgentId: agent.id, modelOverride: undefined } : current)
+      const current = draftRef.current
+      if (!agent || current == null || agentId === current.agentId) return
+      applyDraft({ ...current, agentId: agent.id, execution: null })
     },
     selectedAgent,
     agentOptionsLoaded: agentIdentities.isSuccess && (spaceId == null || spaceAgents.isSuccess),
@@ -494,7 +507,7 @@ export function useBoundBranchPanel({
         if (agent.driver !== 'local' || !environmentId) return true
         const bound = agent.environmentId ?? null
         if (!bound || bound === environmentId) return true
-        return agent.id === selectedAgentId
+        return agent.id === selectedAgent?.id
       }),
       environments.data ?? [],
       {

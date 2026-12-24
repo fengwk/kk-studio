@@ -62,6 +62,10 @@ public class HarnessThreadDTO {
   /** head Entry 分支的完整设置快照。 */
   private HarnessBranchSettingsDTO branchSettings;
 
+  /** 当前模型上下文上限；模型或 Agent 已不存在时为 null。 */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  private @Nullable Integer contextWindow;
+
   /** Thread 创建时间（UTC Instant）。 */
   private Instant createdAt;
 

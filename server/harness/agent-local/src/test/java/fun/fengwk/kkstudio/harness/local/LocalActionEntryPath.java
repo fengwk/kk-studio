@@ -5,6 +5,7 @@ import fun.fengwk.kkstudio.harness.api.history.*;
 import fun.fengwk.kkstudio.harness.api.session.*;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.*;
 
@@ -12,7 +13,9 @@ import java.util.*;
 final class LocalActionEntryPath {
   private final List<Entry> entries = new ArrayList<>();
   private final BranchSettings settings =
-      new BranchSettings("fixture", new ExecutionSelection("local", "{}"));
+      new BranchSettings(
+          UUID.nameUUIDFromBytes("fixture".getBytes(StandardCharsets.UTF_8)),
+          new ExecutionSelection("local", "{}"));
   private UUID start;
 
   LocalActionEntryPath() {

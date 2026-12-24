@@ -18,6 +18,32 @@ public class HarnessThreadTreeActorQuery {
     this.jdbc = jdbc;
   }
 
+  private static final String CURRENT_IDENTITY_CTE =
+      """
+      with recursive path as (
+        select t.id thread_id, e.id, e.parent_entry_id, e.kind, e.payload, 0 depth
+        from harness_thread t join harness_entry e on e.id=t.head_entry_id
+        where t.id in (:ids)
+        union all
+        select p.thread_id, e.id, e.parent_entry_id, e.kind, e.payload, p.depth+1
+        from path p join harness_entry e on e.id=p.parent_entry_id
+        where p.kind <> 'TURN_START'
+      ), latest as (
+        select distinct on (thread_id) thread_id, payload
+        from path where kind='TURN_START' order by thread_id, depth
+      ), queued as (
+        select distinct on (thread_id) thread_id, payload
+        from harness_thread_command where thread_id in (:ids)
+          and applied_entry_id is null and cancelled_at is null
+          and kind in ('USER_MESSAGE', 'CUSTOM_MESSAGE')
+        order by thread_id, sequence
+      ), identity as (
+        select t.id, coalesce(q.payload->'identity', l.payload->'identity') facts
+        from harness_thread t left join latest l on l.thread_id=t.id
+        left join queued q on q.thread_id=t.id where t.id in (:ids)
+      )
+      """;
+
   /**
    * Reads all Actors in one query. The caller supplies public nodes and owns the repeatable-read
    * transaction shared with the Runtime tree projection.
@@ -100,6 +126,28 @@ public class HarnessThreadTreeActorQuery {
     return Map.copyOf(actors);
   }
 
+  /** One bulk query resolves each Thread's current reference Agent without matching Agent names. */
+  public Map<UUID, UUID> currentAgentIds(Collection<UUID> threadIds) {
+    if (threadIds.isEmpty()) {
+      return Map.of();
+    }
+    Map<UUID, UUID> agentIds = new LinkedHashMap<>();
+    jdbc.sql(
+            CURRENT_IDENTITY_CTE
+                + """
+                select i.id, i.facts #>> '{agent,agentId}' agent_id from identity i
+                where i.facts #>> '{agent,agentId}' is not null
+                """)
+        .param("ids", threadIds)
+        .query(
+            (rs, row) ->
+                Map.entry(
+                    rs.getObject("id", UUID.class), UUID.fromString(rs.getString("agent_id"))))
+        .list()
+        .forEach(entry -> agentIds.put(entry.getKey(), entry.getValue()));
+    return Map.copyOf(agentIds);
+  }
+
   /** One bulk query resolves frozen local execution placement without matching Agent names. */
   public Map<UUID, String> agentEnvironmentNames(Collection<UUID> threadIds) {
     if (threadIds.isEmpty()) {
@@ -107,34 +155,13 @@ public class HarnessThreadTreeActorQuery {
     }
     Map<UUID, String> names = new LinkedHashMap<>();
     jdbc.sql(
-            """
-      with recursive path as (
-        select t.id thread_id, e.id, e.parent_entry_id, e.kind, e.payload, 0 depth
-        from harness_thread t join harness_entry e on e.id=t.head_entry_id
-        where t.id in (:ids)
-        union all
-        select p.thread_id, e.id, e.parent_entry_id, e.kind, e.payload, p.depth+1
-        from path p join harness_entry e on e.id=p.parent_entry_id
-        where p.kind <> 'TURN_START'
-      ), latest as (
-        select distinct on (thread_id) thread_id, payload
-        from path where kind='TURN_START' order by thread_id, depth
-      ), queued as (
-        select distinct on (thread_id) thread_id, payload
-        from harness_thread_command where thread_id in (:ids)
-          and applied_entry_id is null and cancelled_at is null
-          and kind in ('USER_MESSAGE', 'CUSTOM_MESSAGE')
-        order by thread_id, sequence
-      ), identity as (
-        select t.id, coalesce(q.payload->'identity', l.payload->'identity') facts
-        from harness_thread t left join latest l on l.thread_id=t.id
-        left join queued q on q.thread_id=t.id where t.id in (:ids)
-      )
-      select i.id, e.name from identity i
-      join environment e on e.id::text=case
-        when i.facts #>> '{agent,driverId}'='local' then i.facts #>> '{placement,environmentId}'
-        end
-      """)
+            CURRENT_IDENTITY_CTE
+                + """
+                select i.id, e.name from identity i
+                join environment e on e.id::text=case
+                  when i.facts #>> '{agent,driverId}'='local' then i.facts #>> '{placement,environmentId}'
+                  end
+                """)
         .param("ids", threadIds)
         .query((rs, row) -> Map.entry(rs.getObject("id", UUID.class), rs.getString("name")))
         .list()

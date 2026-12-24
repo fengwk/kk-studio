@@ -58,42 +58,41 @@ class HarnessRuntimeApiRecordsTest {
         ManualCompactionAvailability.DisabledReason.THREAD_BUSY, disabled.disabledReason());
     assertThrows(NullPointerException.class, () -> ManualCompactionAvailability.disabled(null));
 
-    TurnIdentity.AgentSnapshot agent =
-        new TurnIdentity.AgentSnapshot(
-            TestIds.id(7), TestIds.id(8), "v1", "builtin", settings(), "{}");
+    TurnIdentity.AgentRef agent =
+        new TurnIdentity.AgentRef(TestIds.id(7), TestIds.id(8), "builtin");
     TurnIdentity.Placement placement = new TurnIdentity.Placement(TestIds.id(9), "/work");
     assertThrows(
         NullPointerException.class,
         () ->
             new CompactThreadCommand.Idle(
-                null, TestIds.id(8), TestIds.id(11), agent, placement, "grant"));
+                null, TestIds.id(8), TestIds.id(11), agent, placement, "grant", null));
     assertThrows(
         NullPointerException.class,
         () ->
             new CompactThreadCommand.Idle(
-                TestIds.id(10), null, TestIds.id(11), agent, placement, "grant"));
+                TestIds.id(10), null, TestIds.id(11), agent, placement, "grant", null));
     assertThrows(
         NullPointerException.class,
         () ->
             new CompactThreadCommand.Idle(
-                TestIds.id(10), TestIds.id(8), null, agent, placement, "grant"));
+                TestIds.id(10), TestIds.id(8), null, agent, placement, "grant", null));
     assertThrows(
         NullPointerException.class,
         () ->
             new CompactThreadCommand.Idle(
-                TestIds.id(10), TestIds.id(8), TestIds.id(11), null, placement, "grant"));
+                TestIds.id(10), TestIds.id(8), TestIds.id(11), null, placement, "grant", null));
     CompactThreadCommand.Idle unplaced =
         new CompactThreadCommand.Idle(
-            TestIds.id(10), TestIds.id(8), TestIds.id(11), agent, null, "grant");
+            TestIds.id(10), TestIds.id(8), TestIds.id(11), agent, null, "grant", null);
     assertNull(unplaced.placement());
     assertThrows(
         NullPointerException.class,
         () ->
             new CompactThreadCommand.Idle(
-                TestIds.id(10), TestIds.id(8), TestIds.id(11), agent, placement, null));
+                TestIds.id(10), TestIds.id(8), TestIds.id(11), agent, placement, null, null));
     CompactThreadCommand.Idle idle =
         new CompactThreadCommand.Idle(
-            TestIds.id(10), TestIds.id(8), TestIds.id(11), agent, placement, "grant");
+            TestIds.id(10), TestIds.id(8), TestIds.id(11), agent, placement, "grant", null);
     assertEquals(TestIds.id(10), idle.threadId());
     assertEquals(TestIds.id(8), idle.actorId());
     assertEquals(TestIds.id(11), idle.expectedHeadEntryId());

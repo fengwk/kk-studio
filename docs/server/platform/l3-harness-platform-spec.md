@@ -9,11 +9,11 @@
 | 分组 | 核心表 | 职责 |
 | --- | --- | --- |
 | **公共历史与线程** | `harness_session`、`harness_entry`、`harness_thread`、`harness_thread_command` | 不可变分支树历史（含 `path_turn_count` / `path_tool_call_count`）、线程控制与 `yolo_enabled_by_user_id`、带 `submitted_by_user_id` 的命令邮箱 |
-| **工具、委派与实时** | `harness_tool_invocation`、`harness_thread_join`、`realtime_subscription` | 工具 8 态与审批/输入载荷、父子线程持久 Join 契约（`agent_name` 保存名称，`invocation_id` 为 Tool 或独立 Ticket 的多态身份，无工具调用外键）、跨节点实时订阅租约 |
+| **工具、委派与实时** | `harness_tool_invocation`、`harness_thread_join`、`realtime_subscription` | 工具 8 态与审批/输入载荷、父子线程持久 Join 契约（`invocation_id` 为 Tool 或独立 Ticket 的多态身份，无工具调用外键）、跨节点实时订阅租约 |
 | **退出账本与停止** | `harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit` | 停止回执、4 类物理执行退出账本（`DRIVER` / `TOOL` / `LOCAL_TURN` / `REMOTE`）、跨环境操作证据（`execution_id` 关联通用退出事实，源环境经 `source_execution_id` 读取；退出生命周期列为 `status`） |
 | **资源与归档**（引用边由 L2 `storage` 写入；临时上传和归档由 L3 `orchestration` 写入） | `session_blob_ref`、`temp_upload`、`temp_upload_archive` | 会话级 Blob 持有引用边、受管 Temp 附件归档映射 |
 | **调度邮箱**（Server 基础层 [`server/work`](../../../server/work/pom.xml) 写权） | `durable_work` | 共享后台工作队列，Harness 使用 `THREAD` / `MODEL` / `TOOL` / `LOCAL_TURN` |
-| **Driver 私有表** | `builtin_model_invocation`、`local_thread_binding`、`local_turn_execution` | Builtin 调用快照与检查点；Local 原生会话绑定与回合对账账本 |
+| **Driver 私有表** | `builtin_model_invocation`、`local_thread_binding`、`local_turn_execution` | Builtin 每次调用的请求规格与检查点；Local 准入准备、原生会话绑定与回合对账账本 |
 
 **强制锁阶梯**（逆序加锁即刻拒绝）：
 
@@ -29,7 +29,7 @@
 
 ## 本地 Agent 的目标与技能
 
-创建空会话、保存排期及准备执行时，Local 目标必须匹配 `agent.environmentId`，绑定错误返回 `LOCAL_ENVIRONMENT_MISMATCH`。权限仍分别核验。只在指定环境与目录请求 `skillsOnly=true`，把按声明顺序渲染的追加文本冻结到回合。`append_system_prompt` 独立于用户输入和历史交接；仅变更技能正文且清单字节相同时不因该变化重开会话。
+创建空会话、保存排期及准备执行时，Local 目标必须匹配 `agent.environmentId`，绑定错误返回 `LOCAL_ENVIRONMENT_MISMATCH`。权限仍分别核验。只在指定环境与目录请求 `skillsOnly=true`，把按声明顺序渲染的追加文本和运行时能力写入准备结果；准备结果随回合保存在 `local_thread_binding`，首轮运行中即可读取能力，配置指纹变化时不续接或压缩旧会话。线程快照只在当前或最近一次自有回合由 Local 执行时返回这些能力。另选的模型不写入准备结果，由 Local 驱动在生成计划时应用，因此发消息和压缩得到相同的配置指纹。`append_system_prompt` 独立于用户输入和历史交接，仅变更技能正文且清单字节相同时不因该变化重开会话。
 
 ## `WorkTargetType` 锁序与职责
 
@@ -96,7 +96,7 @@
 
 `SYSTEM` 保存当次系统上下文的命名段落正文；首次记录为基线，后续记录仅保存变化段落、移除段落及工具变化。它属于紧随其后的 `TURN_START`，不使用上一步的身份。
 
-快照与历史接口不返回 `TURN_START` 的冻结身份，只在 payload 中附带 `turnId`（步骤所属的执行）和 `modelNames`（冻结模型身份到公开名称的对照，模型组含全部成员）。页面用前者判断相邻步骤是否属于同一执行，用后者显示步骤实际使用的模型。压缩回合另附 `compaction.childThreadId`，压缩卡片据此打开执行过程。
+快照与历史接口不返回 `TURN_START` 的冻结身份，只在 payload 中附带 `turnId`（步骤所属的执行）。HTTP 分支设置（线程快照 `branchSettings`、执行树节点与分页历史的 Entry `settings`）统一为 `{agentId, agentName, execution}`；`execution` 仅在用户另选模型时存在，形如 `{driver, settings, modelName}`，模型名为另选模型的当前名称（Builtin 按模型 ID 查目录，Local 取选择的模型）。线程快照、树节点与分支设置额外返回当前执行方式 `driver`（Agent 已删除且未另选模型时为 `null`）和实际生效模型的 `modelName` 与 `variant`：Builtin 取目录中的当前名称和变体（变体未设置时仅当规划会使用模型默认变体才返回），Local 取模型与 effort，未设置时为 `null`；历史 Entry 的 `settings` 不包含这些当前值，当时使用的模型看每条回复的 `MESSAGE.modelName`。助手消息按回复记录的模型 ID 查询当前模型目录并附带 `modelName`（模型已删除时为 `null`）。线程快照附带 `contextWindow`（当前分支执行设置对应模型的上下文窗口）。Agent 或模型只有被删除或不存在时才没有名称或上限；所有者账号停用不影响名称、模型名与上下文上限。压缩回合另附 `compaction.childThreadId`，压缩卡片据此打开执行过程。Builtin 执行设置与请求覆盖使用 `modelId`（UUID）与 `variant`，不按模型名称解析。
 
 HTTP 快照、分页历史与事件的 `payload.sections` 均为 `[{name, bytes}]`，`bytes` 是正文 UTF-8 字节数，所有者也不接收正文；保留 `baseline`、`removedSections` 与工具增删信息，其中新增工具只给名称，不含说明与参数结构。Markdown 历史导出和执行内的历史读取不输出 SYSTEM 正文。模型内部上下文重建不受此投影影响；模型请求诊断仅提供结构摘要。
 
@@ -104,10 +104,10 @@ HTTP 快照、分页历史与事件的 `payload.sections` 均为 `[{name, bytes}
 
 | 段落 | 正文读取者 |
 |---|---|
-| `1-role` | 冻结 Agent 所有者 |
-| `4-skills`、`6-host-rules` | 冻结环境授权的所有者 |
-| `2-collaboration`、`3-kk-cli`、`5-subagents`、`platform` | 冻结执行发起人 |
+| `1-role` | 回合身份中的 Agent 所有者 |
+| `4-skills`、`6-host-rules` | 回合身份授权来源中的环境所有者 |
+| `2-collaboration`、`3-kk-cli`、`5-subagents`、`platform` | 回合发起人 |
 
-正文直接取该 Entry 的保存值，不重建，也不回填增量中未保存的段落。Agent 或环境删除不改变已保存的所有者授权；未知段落拒绝读取。`platform` 为本地段落保留名称，当前不在本地写入。
+正文直接取该 Entry 的保存值，不重建，也不回填增量中未保存的段落。Agent 或环境删除不改变已保存的回合身份所有者授权；未知段落拒绝读取。`platform` 为本地段落保留名称，当前不在本地写入。
 
 上级：[L3 Harness 平台适配与执行协调](l3-harness-platform.md) · [Platform](README.md) · [Server](../README.md) · [系统设计](../../system-design.md)

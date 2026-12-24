@@ -1,11 +1,12 @@
 package fun.fengwk.kkstudio.harness.builtin.driver;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
@@ -33,15 +34,16 @@ import fun.fengwk.kkstudio.harness.spi.driver.DriverStopResult;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverStorage;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverWork;
 import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
+import fun.fengwk.kkstudio.harness.spi.driver.NoDriverState;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
-import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.OptionalInt;
 import java.util.UUID;
 
 /**
@@ -124,13 +126,15 @@ public final class BuiltinAgentDriver implements AgentDriver {
       UUID rootSessionId,
       ThreadState thread,
       EntryPath candidatePath,
-      CompactionPreparation preparation) {
+      CompactionPreparation preparation,
+      String preparationJson) {
     TurnResolver.Result result;
     try {
       result =
           thread.kind() == ThreadKind.COMPACTION && preparation == null
               ? resolver.resolveCompactionBranch(thread.id(), rootSessionId, candidatePath)
-              : resolver.resolve(thread.id(), rootSessionId, candidatePath, preparation);
+              : resolver.resolve(
+                  thread.id(), rootSessionId, candidatePath, preparation, preparationJson);
     } catch (TurnResolveTransientException transientFailure) {
       throw transientFailure;
     }
@@ -140,16 +144,17 @@ public final class BuiltinAgentDriver implements AgentDriver {
     return switch (result) {
       case TurnResolver.Rejected rejected -> new TurnResolution.Rejected(rejected.error());
       case TurnResolver.CompactionResolved resolved -> new TurnResolution.Compaction(
-          new CompactionResolution(
-              resolved.execution(),
-              resolved.outputBudget(),
-              resolved.contextWindow(),
-              resolved.maxOutputTokens(),
-              resolved.childSettings()));
+          new CompactionResolution(resolved.outputBudget()));
       case TurnResolver.CompactionRequired required -> new TurnResolution.CompactionRequired(
           required.conversationContextWindow());
       case TurnResolver.Resolved resolved -> accepted(thread, candidatePath, resolved);
     };
+  }
+
+  @Override
+  public OptionalInt contextWindow(
+      TurnIdentity.AgentRef agent, ExecutionSelection executionOverride) {
+    return resolver.contextWindow(agent, executionOverride);
   }
 
   private TurnResolution accepted(
@@ -161,19 +166,7 @@ public final class BuiltinAgentDriver implements AgentDriver {
           "builtin resolved request violated the contract", contractFailure);
     }
     ModelRequestSpec spec = capOutputTokens(resolved.spec(), thread.constraints());
-    // 无 cap 时保留 resolver 的模型上限元数据；有 cap 时不得超过实际请求预算。
-    int maxOutputTokens =
-        thread.constraints().maxOutputTokens() == null
-            ? resolved.maxOutputTokens()
-            : Math.min(resolved.maxOutputTokens(), spec.outputTokens());
-    return new BuiltinAcceptedTurn(
-        spec,
-        resolved.contextWindow(),
-        maxOutputTokens,
-        new TurnCapabilities(
-            spec.subagentBindings(), mediaCapabilities(spec), spec.imageInputTier()),
-        BuiltinExecution.of(resolved.selection()),
-        systemChange(thread, candidatePath, spec));
+    return new BuiltinAcceptedTurn(spec, systemChange(thread, candidatePath, spec));
   }
 
   /** Thread 级输出上限只收紧请求预算，不改变冻结的模型身份。 */
@@ -194,13 +187,6 @@ public final class BuiltinAgentDriver implements AgentDriver {
         spec.groupExecution(),
         spec.systemSections(),
         spec.imageInputTier());
-  }
-
-  private static TurnMediaCapabilities mediaCapabilities(ModelRequestSpec spec) {
-    return new TurnMediaCapabilities(
-        spec.model().inputModalities(),
-        spec.providerType().mediaCapabilities().userModalities(),
-        spec.providerType().mediaCapabilities().toolResultModalities());
   }
 
   static SystemPayload systemChange(ThreadState thread, EntryPath path, ModelRequestSpec spec) {

@@ -22,14 +22,23 @@ const TURN_END_ENTRY_ID = 'f8000000-0000-4000-8000-000000000003'
 const ROOT_ENTRY_ID = 'f8000000-0000-4000-8000-000000000001'
 const ENVIRONMENT_ID = 'f6000000-0000-4000-8000-000000000001'
 const AGENT_ID = 'f7000000-0000-4000-8000-000000000001'
+const TEST_MODEL_ID = 'f9000000-0000-4000-8000-000000000011'
 const BRANCHED_THREAD_ID = 'f5000000-0000-4000-8000-000000000002'
 const FORKED_THREAD_ID = 'f5000000-0000-4000-8000-000000000004'
 const FORKED_SESSION_ID = 'f5000000-0000-4000-8000-000000000003'
 const HISTORY_MESSAGE = 'Earlier durable prompt'
 
 const BRANCH_SETTINGS: HarnessBranchSettingsDTO = {
+  agentId: AGENT_ID,
   agentName: 'assistant',
-  execution: { driver: 'builtin', settings: { modelName: 'Test model', variant: 'fast' } },
+  driver: 'builtin',
+  execution: {
+    driver: 'builtin',
+    settings: { modelId: TEST_MODEL_ID, variant: 'fast' },
+    modelName: 'Test model',
+  },
+  modelName: 'Test model',
+  variant: 'fast',
 }
 
 function snapshot(
@@ -56,13 +65,14 @@ function snapshot(
       status: 'IDLE',
       executionControl: 'RUNNABLE',
       branchSettings,
+      contextWindow: 128_000,
       createdAt: 1,
       updatedAt: 1,
     },
     baseEntryId: null,
     entries: [
       { entryId: ROOT_ENTRY_ID, sessionId, parentEntryId: null, entryType: 'ROOT',
-        payload: { settings: branchSettings }, createdAt: 0, usageCost: null },
+        payload: { settings: { agentId: branchSettings.agentId, agentName: branchSettings.agentName, execution: branchSettings.execution } }, createdAt: 0, usageCost: null },
       { entryId: MESSAGE_ENTRY_ID, sessionId, parentEntryId: ROOT_ENTRY_ID, entryType: 'MESSAGE',
         payload: { message: { role: 'USER', contents: [{ type: 'text', text: message }] } }, createdAt: 1, usageCost: null },
       { entryId: TURN_END_ENTRY_ID, sessionId, parentEntryId: MESSAGE_ENTRY_ID, entryType: 'TURN_END',
@@ -79,7 +89,8 @@ function snapshot(
 
 function threadTreeNode(threadId: string) {
   return [{ threadId, headEntryId: ROOT_ENTRY_ID, version: '1', currentActorId: null, kind: 'USER',
-    parentThreadId: null, name: 'assistant', agentName: 'assistant', execution: BRANCH_SETTINGS.execution,
+    parentThreadId: null, name: 'assistant', agentId: BRANCH_SETTINGS.agentId, agentName: 'assistant',
+    driver: BRANCH_SETTINGS.driver, execution: BRANCH_SETTINGS.execution, modelName: BRANCH_SETTINGS.modelName, variant: BRANCH_SETTINGS.variant,
     status: 'IDLE', executionControl: 'RUNNABLE', turnCount: 1, toolCallCount: 0, outcome: null, updatedAt: 1 }]
 }
 
@@ -154,11 +165,18 @@ async function mockHistorySpace(context: BrowserContext) {
       ]
       return json(summaries)
     }
-    if (path === '/api/platform/agent-summaries' && method === 'GET') return json([
-      { name: 'assistant', driver: 'builtin' },
-    ])
-    if (path === '/api/platform/model-summaries' && method === 'GET') return json([
-      { name: 'Test model', type: 'MODEL', defaultVariant: 'default', variantIds: ['default', 'fast'] },
+    if (path === '/api/platform/models' && method === 'GET') return json([
+      {
+        id: TEST_MODEL_ID, type: 'MODEL', name: 'Test model', providerName: 'test', modelId: 'test/model',
+        description: null, version: '1', createdAt: 1, updatedAt: 1,
+        config: {
+          limit: { context: 128_000, output: 8192 },
+          abilities: { tools: true, reasoning: false, midConversationSystemMessages: false, messageLevelEffort: false, inputModalities: ['TEXT'] },
+          pricing: null,
+          defaultVariant: 'default',
+          variants: [{ id: 'default', promptCacheRetention: 'NONE' }, { id: 'fast', promptCacheRetention: 'NONE' }],
+        },
+      },
     ])
     if (path === '/api/harness/interactions' && method === 'GET') return json({ items: [], nextCursor: null, total: 0, freshnessAt: null })
     if (path === '/api/platform/agents' && method === 'GET') return json([

@@ -2,15 +2,12 @@ package fun.fengwk.kkstudio.platform.harness.thread.command;
 
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.JsonNode;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -21,7 +18,6 @@ import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupMemberExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
-import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
@@ -29,11 +25,12 @@ import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
 import fun.fengwk.kkstudio.harness.spi.TurnResolveTransientException;
 import fun.fengwk.kkstudio.harness.spi.compaction.CompactionConfigProvider;
 import fun.fengwk.kkstudio.harness.spi.compaction.RequestTokenEstimator;
-import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
+import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
+import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
-import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
-import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.harness.builtin.BuiltinModelBudget;
 import fun.fengwk.kkstudio.platform.harness.thread.command.TurnModelSelectionResolver.MemberRuntime;
 import fun.fengwk.kkstudio.platform.harness.thread.command.TurnModelSelectionResolver.SelectionSnapshot;
@@ -42,9 +39,10 @@ import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.OptionalInt;
 import java.util.UUID;
 
-/** Builds a Builtin request only from the current open turn's accepted identity and snapshot. */
+/** Builds a Builtin request from the current Agent and the accepted turn identity. */
 @Component
 public final class DatabaseTurnResolver implements TurnResolver {
 
@@ -56,11 +54,11 @@ public final class DatabaseTurnResolver implements TurnResolver {
   private final DatabaseAgentTurnContextResolver contextResolver;
   private final RequestTokenEstimator requestTokenEstimator;
   private final SystemSettingsSnapshot systemSettings;
+  private final AgentRuntimeReader agentRuntimeReader;
 
   public DatabaseTurnResolver(
-      AgentRepository agentRepository,
-      ModelRepository modelRepository,
-      ProviderRepository providerRepository,
+      AgentRuntimeReader agentRuntimeReader,
+      AgentAccessQuery access,
       ModelRuntimeConfigParser modelConfigParser,
       ModelGroupConfigCodec groupConfigCodec,
       Map<ProviderType, ProviderFactory> providerFactories,
@@ -68,8 +66,10 @@ public final class DatabaseTurnResolver implements TurnResolver {
       DatabaseAgentTurnContextResolver contextResolver,
       RequestTokenEstimator requestTokenEstimator,
       SystemSettingsSnapshot systemSettings) {
+    this.agentRuntimeReader = Objects.requireNonNull(agentRuntimeReader, "agentRuntimeReader");
     this.selectionResolver =
-        new TurnModelSelectionResolver(modelConfigParser, groupConfigCodec, providerFactories);
+        new TurnModelSelectionResolver(
+            modelConfigParser, groupConfigCodec, providerFactories, access);
     this.compactionConfigProvider =
         Objects.requireNonNull(compactionConfigProvider, "compactionConfigProvider");
     this.contextResolver = Objects.requireNonNull(contextResolver, "contextResolver");
@@ -83,29 +83,28 @@ public final class DatabaseTurnResolver implements TurnResolver {
       UUID threadId,
       UUID rootSessionId,
       EntryPath path,
-      CompactionPreparation compactionPreparation) {
+      CompactionPreparation compactionPreparation,
+      String preparationJson) {
     Objects.requireNonNull(path, "path");
     try {
       if (compactionPreparation != null) {
-        return resolveCompaction(path, compactionPreparation);
+        return resolveCompaction(path);
       }
       Objects.requireNonNull(threadId, "threadId");
       Objects.requireNonNull(rootSessionId, "rootSessionId");
-      RequestPlan request = planRequest(threadId, rootSessionId, path);
-      CompactionConfig compaction = compactionConfigProvider.compactionConfig();
-      long reserve = compaction.effectiveReserve(request.conversationMaxOutputTokens());
+      RequestPlan request = planRequest(threadId, rootSessionId, path, preparationJson);
+      long reserve =
+          compactionConfigProvider
+              .compactionConfig()
+              .effectiveReserve(request.conversationMaxOutputTokens());
       int contextWindow = request.conversationContextWindow();
       if (request.estimatedInputTokens() + reserve > contextWindow) {
         return new CompactionRequired(contextWindow);
       }
-      return new TurnResolver.Resolved(
-          request.spec(), contextWindow, request.spec().outputTokens(), request.selection());
-    } catch (TurnRejection | AgentTurnContextException rejection) {
-      // 只把显式构造的确定性拒绝转为 typed Rejected；repository/registry 等基础设施异常按类型分别处理。
+      return new TurnResolver.Resolved(request.spec());
+    } catch (DomainException | TurnRejection | AgentTurnContextException rejection) {
       return rejected(rejection.getMessage());
     } catch (DataAccessException failure) {
-      // 解析在调用方 turn 事务内执行：任何 SQL 访问异常都可能已把该事务标记为 rollback-only，绝不能继续在同一事务里写
-      // Rejected/FAILED。统一适配为显式 typed transient，由 Processor 整体回滚后在事务边界外受控 reschedule。
       throw new TurnResolveTransientException(
           "turn resolution infrastructure unavailable", failure);
     }
@@ -116,36 +115,78 @@ public final class DatabaseTurnResolver implements TurnResolver {
     Objects.requireNonNull(path, "path");
     try {
       return resolveCompactionBranch(path);
-    } catch (TurnRejection rejection) {
+    } catch (DomainException | TurnRejection | AgentTurnContextException rejection) {
       return rejected(rejection.getMessage());
+    } catch (DataAccessException failure) {
+      throw new TurnResolveTransientException(
+          "turn resolution infrastructure unavailable", failure);
     }
   }
 
-  /** 普通请求的完整规划事实：冻结 spec 与触发阈值判定所需的输入/输出估算。 */
+  @Override
+  public OptionalInt contextWindow(
+      TurnIdentity.AgentRef agent, ExecutionSelection executionOverride) {
+    try {
+      AgentRuntime runtime =
+          agentRuntimeReader.readCurrent(agent.agentId(), agent.ownerId(), executionOverride);
+      if (!BuiltinExecution.DRIVER.equals(runtime.driverId())) {
+        return OptionalInt.empty();
+      }
+      if (runtime.model() == null) {
+        return OptionalInt.empty();
+      }
+      SelectionSnapshot resolved =
+          selectionResolver.resolve(runtime.ownerId(), runtime.model(), runtime.effectiveVariant());
+      return OptionalInt.of(resolved.contextWindow());
+    } catch (DomainException | TurnRejection failure) {
+      return OptionalInt.empty();
+    }
+  }
+
   private record RequestPlan(
       ModelRequestSpec spec,
-      ModelSelection selection,
       long estimatedInputTokens,
       long conversationMaxOutputTokens,
       int conversationContextWindow) {}
 
-  private RequestPlan planRequest(UUID threadId, UUID rootSessionId, EntryPath path) {
+  private AgentRuntime currentAgent(EntryPath path, TurnIdentity identity) {
+    TurnStartPayload start = openStart(path);
+    BranchSettings settings = start.settings();
+    AgentRuntime runtime =
+        agentRuntimeReader.readCurrent(
+            identity.agent().agentId(), identity.agent().ownerId(), settings.execution());
+    if (!runtime.agentId().equals(identity.agent().agentId())
+        || !runtime.ownerId().equals(identity.agent().ownerId())) {
+      throw TurnRejection.of("current Agent does not match the turn identity");
+    }
+    if (!runtime.driverId().equals(identity.agent().driverId())) {
+      throw TurnRejection.of(
+          "Agent driver changed from " + identity.agent().driverId() + " to " + runtime.driverId());
+    }
+    return runtime;
+  }
+
+  private RequestPlan planRequest(
+      UUID threadId, UUID rootSessionId, EntryPath path, String preparationJson) {
     TurnIdentity identity = requiredIdentity(path);
-    JsonNode parameters = parameters(identity);
-    AgentTurnContext context =
-        contextResolver.resolve(threadId, rootSessionId, path, identity, parameters);
-    JsonNode model = parameters.path("model");
-    SelectionSnapshot resolved = selectionResolver.resolveFrozen(identity.agent().ownerId(), model);
+    AgentRuntime runtime = currentAgent(path, identity);
+    Model model = runtime.model();
+    if (model == null) {
+      throw TurnRejection.of("current Agent has no Builtin model");
+    }
+    SelectionSnapshot resolved =
+        selectionResolver.resolve(runtime.ownerId(), model, runtime.effectiveVariant());
     MemberRuntime first = resolved.members().getFirst();
     EntryPath requestPath = VisibleHistory.forExecution(path, resolved.group() != null);
-
+    AgentTurnContext context =
+        contextResolver.resolve(
+            threadId, rootSessionId, requestPath, identity, runtime, preparationJson);
     for (MemberRuntime member : resolved.members()) {
       if (!context.toolBindings().isEmpty() && !member.parsed().tools()) {
         throw TurnRejection.of("model does not support tools: " + member.modelName());
       }
       requireReasoningSupport(member);
     }
-
     String systemInstruction = context.systemInstruction();
     int contextWindow = resolved.contextWindow();
     List<String> requestSystemMessages =
@@ -153,7 +194,6 @@ public final class DatabaseTurnResolver implements TurnResolver {
             requestPath, context, first.providerType(), resolved.descriptor());
     long estimatedInputTokens =
         requestTokenEstimator.estimateRequestTokens(requestPath, requestSystemMessages);
-    // 组内每个成员都必须容纳这次请求：输出预算取所有成员可提供预算的最小值。
     int outputTokens =
         resolved.members().stream()
             .mapToInt(
@@ -181,9 +221,6 @@ public final class DatabaseTurnResolver implements TurnResolver {
             resolved.group(),
             context.systemSections(),
             systemSettings.get().storageMedia().imageTier()),
-        resolved.group() == null
-            ? ModelSelection.model(first.modelName(), first.variant().id())
-            : ModelSelection.group(model.path("name").asText()),
         estimatedInputTokens,
         conversationMaxOutputTokens,
         contextWindow);
@@ -195,18 +232,18 @@ public final class DatabaseTurnResolver implements TurnResolver {
     }
   }
 
-  /** Compaction may use the same frozen model only after admission propagates a turn identity. */
-  private Result resolveCompaction(EntryPath path, CompactionPreparation preparation) {
-    Objects.requireNonNull(preparation, "preparation");
+  private Result resolveCompaction(EntryPath path) {
     TurnIdentity identity = requiredIdentity(path);
-    JsonNode model = parameters(identity).path("model");
-    BranchSettings conversationSettings = identity.agent().settings();
-    SelectionSnapshot resolved = selectionResolver.resolveFrozen(identity.agent().ownerId(), model);
+    AgentRuntime runtime = currentAgent(path, identity);
+    Model model = runtime.model();
+    if (model == null) {
+      throw TurnRejection.of("current Agent has no Builtin model");
+    }
+    SelectionSnapshot resolved =
+        selectionResolver.resolve(runtime.ownerId(), model, runtime.effectiveVariant());
     for (MemberRuntime member : resolved.members()) {
       requireReasoningSupport(member);
     }
-    ExecutionSelection compactorExecution =
-        BuiltinExecution.of(TurnModelSelectionResolver.toSelection(resolved));
     int maxOutputTokens =
         resolved.members().stream()
             .mapToInt(member -> TurnModelBudget.outputTokens(member.parsed()))
@@ -220,27 +257,22 @@ public final class DatabaseTurnResolver implements TurnResolver {
     } catch (IllegalArgumentException error) {
       throw TurnRejection.of(error.getMessage());
     }
-    // 分支继承 owner Agent 身份；压缩执行模型独立，环境与工具面来自切点处的 SYSTEM 基线而不是现场解析。
-    BranchSettings childSettings =
-        new BranchSettings(conversationSettings.agentName(), compactorExecution);
-    return new TurnResolver.CompactionResolved(
-        compactorExecution, outputBudget, resolved.contextWindow(), maxOutputTokens, childSettings);
+    return new TurnResolver.CompactionResolved(outputBudget);
   }
 
-  /**
-   * 压缩分支自身的请求：SYSTEM instruction 与工具定义继承切点处的基线，模型来自分支冻结执行。
-   *
-   * <p>分支不重新解析 Agent/Environment，也不执行工具；工具调用由 Driver 以固定错误拒绝。分支超出压缩模型窗口时直接拒绝，压缩失败。
-   */
   private Result resolveCompactionBranch(EntryPath path) {
     TurnIdentity identity = requiredIdentity(path);
-    JsonNode model = parameters(identity).path("model");
-    SelectionSnapshot resolved = selectionResolver.resolveFrozen(identity.agent().ownerId(), model);
+    AgentRuntime runtime = currentAgent(path, identity);
+    Model model = runtime.model();
+    if (model == null) {
+      throw TurnRejection.of("current Agent has no Builtin model");
+    }
+    SelectionSnapshot resolved =
+        selectionResolver.resolve(runtime.ownerId(), model, runtime.effectiveVariant());
     for (MemberRuntime member : resolved.members()) {
       requireReasoningSupport(member);
     }
     EntryPath requestPath = VisibleHistory.forExecution(path, resolved.group() != null);
-    // A different Actor/Agent snapshot (or a model group) cannot replay private SYSTEM history.
     SystemContext inherited =
         requestPath
             .systemContext()
@@ -268,7 +300,6 @@ public final class DatabaseTurnResolver implements TurnResolver {
     MemberRuntime first = resolved.members().getFirst();
     ModelVariant requestVariant = first.variant();
     ModelGroupExecution group = resolved.group();
-    // Group dispatch uses the selected member variant, not the top-level variant.
     if (resolved.descriptor().reasoning() && resolved.descriptor().messageLevelEffort()) {
       requestVariant = lowEffort(requestVariant);
       if (group != null) {
@@ -293,17 +324,11 @@ public final class DatabaseTurnResolver implements TurnResolver {
             requestVariant,
             outputTokens,
             systemInstruction,
-            // 分支工具面来自切点 SYSTEM 基线（SystemContext.tools），不需要也不应重新冻结 ToolBinding。
             List.of(),
             List.of(),
             group,
             inherited.sections(),
-            systemSettings.get().storageMedia().imageTier()),
-        resolved.contextWindow(),
-        outputTokens,
-        resolved.group() == null
-            ? ModelSelection.model(first.modelName(), first.variant().id())
-            : BuiltinExecution.model(identity.agent().settings().execution()));
+            systemSettings.get().storageMedia().imageTier()));
   }
 
   private static ModelVariant lowEffort(ModelVariant variant) {
@@ -311,32 +336,27 @@ public final class DatabaseTurnResolver implements TurnResolver {
         variant.id(), "low", variant.promptCacheRetention(), variant.protocolOptions());
   }
 
-  private static TurnIdentity requiredIdentity(EntryPath path) {
+  private static TurnStartPayload openStart(EntryPath path) {
     Entry open = path.openTurnStart().orElse(null);
-    if (open == null
-        || !(open.payload() instanceof TurnStartPayload start)
-        || start.identity() == null
+    if (open == null || !(open.payload() instanceof TurnStartPayload start)) {
+      throw TurnRejection.of("open turn start is unavailable");
+    }
+    return start;
+  }
+
+  private static TurnIdentity requiredIdentity(EntryPath path) {
+    TurnStartPayload start = openStart(path);
+    if (start.identity() == null
         || !BuiltinExecution.DRIVER.equals(start.identity().agent().driverId())) {
-      throw TurnRejection.of("frozen Builtin Agent identity is unavailable for this turn");
+      throw TurnRejection.of("Builtin Agent identity is unavailable for this turn");
     }
     return start.identity();
   }
 
-  private static JsonNode parameters(TurnIdentity identity) {
-    try {
-      JsonNode parameters =
-          HarnessJson.STRICT_DECIMAL.readTree(identity.agent().effectiveParameters());
-      if (parameters != null && parameters.isObject()) {
-        return parameters;
-      }
-    } catch (JacksonException invalid) {
-      throw TurnRejection.of("frozen Builtin Agent parameters are invalid");
-    }
-    throw TurnRejection.of("frozen Builtin Agent parameters are missing");
-  }
-
-  /** 确定性拒绝：只由显式调用产生，绝不捕获外部基础设施异常。 */
   private static Result rejected(String message) {
-    return new TurnResolver.Rejected(new AssistantError(REJECTION_CODE, message));
+    return new TurnResolver.Rejected(
+        new AssistantError(
+            REJECTION_CODE,
+            message == null || message.isBlank() ? "turn planning rejected" : message));
   }
 }

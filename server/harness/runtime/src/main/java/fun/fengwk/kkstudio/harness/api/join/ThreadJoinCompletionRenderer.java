@@ -10,9 +10,8 @@ import java.util.UUID;
 /**
  * 将 ThreadJoinReceipt 渲染为父 Thread 接收的 subagent completion XML 消息。
  *
- * <p>外层为 {@code <subagent_result>}（含 {@code thread_id}、{@code agent}、{@code state} 属性），
- * 内部依次为历史提示词说明、{@code <task>} 本次任务原文与 {@code <result>} 结果； 失败/取消时分离 {@code <error>} 与 {@code
- * <partial_result>}。
+ * <p>外层为 {@code <subagent_result>}（含 {@code thread_id}、{@code state} 属性）， 内部依次为历史提示词说明、{@code
+ * <task>} 本次任务原文与 {@code <result>} 结果； 失败/取消时分离 {@code <error>} 与 {@code <partial_result>}。
  *
  * <p>属性值与正文均执行标准 XML 转义，确保输出中的特殊字符不会闭合或逃逸标签；说明文字中的 {@code <task>} 同样以实体形式写出，保证整封信封可被标准 XML
  * 解析器逐字往返解析。
@@ -65,7 +64,6 @@ public final class ThreadJoinCompletionRenderer {
     Objects.requireNonNull(receipt, "receipt");
     return render(
         receipt.childThreadId(),
-        receipt.agent(),
         receipt.outcome(),
         receipt.prompt(),
         receipt.report(),
@@ -77,7 +75,6 @@ public final class ThreadJoinCompletionRenderer {
    * 渲染子线程委派结果为 completion XML 消息。
    *
    * @param childThreadId 子 Thread UUID
-   * @param agent 本次执行的目标 Agent 名
    * @param outcome 终态
    * @param prompt 本次任务的完整 prompt 原文
    * @param report 完成时的报告（COMPLETED 必填，空白回退为明确占位）
@@ -87,7 +84,6 @@ public final class ThreadJoinCompletionRenderer {
    */
   public static String render(
       UUID childThreadId,
-      String agent,
       ThreadJoinOutcome outcome,
       String prompt,
       String report,
@@ -95,13 +91,11 @@ public final class ThreadJoinCompletionRenderer {
       String error) {
     Objects.requireNonNull(childThreadId, "childThreadId");
     Objects.requireNonNull(outcome, "outcome");
-    requireText(agent, "agent");
     requireText(prompt, "prompt");
     return PromptRenderer.render(
             ROOT + "task-completion.md",
             Map.of(
                 "threadId", escapeAttribute(childThreadId.toString()),
-                "agent", escapeAttribute(agent),
                 "state", escapeAttribute(outcome.wireName()),
                 "prompt", escapeText(prompt),
                 "completed", outcome == ThreadJoinOutcome.COMPLETED,
@@ -109,16 +103,14 @@ public final class ThreadJoinCompletionRenderer {
                 "error", escapeText(boundedError(error)),
                 "hasPartial", partialResult != null && !partialResult.isBlank(),
                 "partial", partialResult == null ? "" : escapeText(partialResult),
-                "resume", escapeText(resumeHint(childThreadId, agent))))
+                "resume", escapeText(resumeHint(childThreadId))))
         .stripTrailing();
   }
 
-  /** 失败/取消的恢复提示：给出保留的 thread_id 与具体的 task(thread_id, subagent_type, prompt) 继续参数。 */
-  public static String resumeHint(UUID childThreadId, String agent) {
+  /** 失败/取消的恢复提示：给出保留的 thread_id 与具体的 task(thread_id, prompt) 继续参数。 */
+  public static String resumeHint(UUID childThreadId) {
     Objects.requireNonNull(childThreadId, "childThreadId");
-    requireText(agent, "agent");
-    return PromptRenderer.render(
-            ROOT + "task-resume.md", Map.of("threadId", childThreadId, "agent", agent))
+    return PromptRenderer.render(ROOT + "task-resume.md", Map.of("threadId", childThreadId))
         .stripTrailing();
   }
 

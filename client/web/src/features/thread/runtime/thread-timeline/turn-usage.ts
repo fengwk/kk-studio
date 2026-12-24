@@ -22,11 +22,10 @@ export function aggregateEntryUsage(
   let total: TurnUsage | null = null
   let closedSteps = 0, missingSteps = 0
   let stepKnown = false
-  let contextWindow: number | null = null
   let excludesJobs = false
   for (const entry of entries) {
     const payload = asRecord(entry.payload)
-    if (entry.entryType === 'TURN_START') { stepKnown = false; contextWindow = typeof payload.contextWindow === 'number' && payload.contextWindow > 0 ? payload.contextWindow : null }
+    if (entry.entryType === 'TURN_START') { stepKnown = false }
     if (entry.entryType === 'TURN_END') { closedSteps++; if (!stepKnown) missingSteps++ }
     if (entry.entryType === 'NOTIFICATION' && payload.kind === 'JOB_RESULT') excludesJobs = true
     for (const content of getRecordList(asRecord(payload.message).contents)) {
@@ -47,7 +46,6 @@ export function aggregateEntryUsage(
       continue
     }
     const usage = parseAssistantUsage(metadata, entry.usageCost ?? null)
-    if (usage && usage.contextWindow == null) usage.contextWindow = contextWindow
     if (usage?.input != null && usage.output != null) stepKnown = true
     total = accumulateTurnUsage(total, usage)
   }

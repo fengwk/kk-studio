@@ -1,25 +1,35 @@
 package fun.fengwk.kkstudio.platform.harness.thread.command;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
-import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
+import fun.fengwk.kkstudio.harness.model.ModelInputModality;
+import fun.fengwk.kkstudio.harness.model.ModelVariant;
+import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
-import fun.fengwk.kkstudio.platform.catalog.model.FrozenModelIdentity;
+import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery.GroupMemberReference;
+import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
-import fun.fengwk.kkstudio.platform.catalog.model.ModelTestData;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser.ParsedAgentModelConfig;
 
-import java.util.Locale;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
-/** Frozen turn model selections resolve only their captured identity and protocol facts. */
+/** Current turn model selections resolve owner-scoped Model rows into runtime protocol facts. */
 class TurnFrozenModelSelectionTest {
 
   private static final UUID OWNER_ID = UUID.fromString("a1111111-1111-1111-1111-111111111111");
@@ -27,21 +37,38 @@ class TurnFrozenModelSelectionTest {
       UUID.fromString("22222222-2222-2222-2222-222222222222");
   private static final UUID MODEL_ID = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
   private static final UUID PROVIDER_ID = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+  private static final String CONFIG = "model-config";
 
   private final JsonMapper mapper = JsonMapper.builder().build();
+  private final ModelRuntimeConfigParser parser = mock(ModelRuntimeConfigParser.class);
+  private final AgentAccessQuery access = mock(AgentAccessQuery.class);
   private final TurnModelSelectionResolver resolver =
       new TurnModelSelectionResolver(
-          new ModelRuntimeConfigParser(mapper),
+          parser,
           new ModelGroupConfigCodec(mapper),
-          Map.of(ProviderType.OPENAI_RESPONSES, mock(ProviderFactory.class)));
+          Map.of(ProviderType.OPENAI_RESPONSES, mock(ProviderFactory.class)),
+          access);
 
-  /**
-   * A frozen snapshot keeps its owner-scoped IDs, selected provider protocol, and upstream wire ID.
-   */
   @Test
-  void resolvesFrozenModelIdentityProtocolAndWireId() throws Exception {
+  void resolvesOwnerScopedModelIdentityProtocolAndWireId() {
+    when(parser.parse(CONFIG))
+        .thenReturn(
+            new ParsedAgentModelConfig(
+                4096,
+                1024,
+                Set.of(ModelInputModality.TEXT),
+                true,
+                true,
+                false,
+                false,
+                List.of(new ModelVariant("default", null, PromptCacheRetention.NONE, null)),
+                "default",
+                null));
+    when(access.providerType(OWNER_ID, PROVIDER_ID))
+        .thenReturn(ProviderType.OPENAI_RESPONSES.wireValue());
+
     TurnModelSelectionResolver.SelectionSnapshot selection =
-        resolver.resolveFrozen(OWNER_ID, frozenModel(OWNER_ID));
+        resolver.resolve(OWNER_ID, model(OWNER_ID, PROVIDER_ID, "upstream-model-v7"), "default");
 
     TurnModelSelectionResolver.MemberRuntime member = selection.members().getFirst();
     assertEquals(
@@ -52,55 +79,174 @@ class TurnFrozenModelSelectionTest {
     assertEquals("upstream-model-v7", selection.descriptor().modelId());
     assertEquals(ProviderType.OPENAI_RESPONSES, member.providerType());
     assertEquals("default", member.variant().id());
+    assertNull(selection.group());
   }
 
-  /** Frozen model ownership is checked before configuration parsing or provider resolution. */
   @Test
-  void rejectsFrozenModelOwnedByAnotherUser() throws Exception {
+  void rejectsModelOwnedByAnotherUser() {
     TurnRejection rejection =
         assertThrows(
             TurnRejection.class,
-            () -> resolver.resolveFrozen(OWNER_ID, frozenModel(OTHER_OWNER_ID)));
+            () ->
+                resolver.resolve(OWNER_ID, model(OTHER_OWNER_ID, PROVIDER_ID, "wire"), "default"));
 
-    assertEquals("frozen model owner does not match requested owner", rejection.getMessage());
+    assertEquals("current model owner does not match Agent owner", rejection.getMessage());
   }
 
-  /** Non-canonical UUID text is rejected instead of being normalized into a frozen owner ID. */
   @Test
-  void rejectsNonCanonicalFrozenOwnerUuid() throws Exception {
-    ObjectNode model = frozenModel(OWNER_ID);
-    model.put("ownerId", OWNER_ID.toString().toUpperCase(Locale.ROOT));
+  void rejectsModelWithoutProviderOrWireModelId() {
+    TurnRejection missingProvider =
+        assertThrows(
+            TurnRejection.class,
+            () -> resolver.resolve(OWNER_ID, model(OWNER_ID, null, "wire"), "default"));
+    assertEquals("model provider is unavailable: catalog-name", missingProvider.getMessage());
+
+    when(parser.parse(CONFIG))
+        .thenReturn(
+            new ParsedAgentModelConfig(
+                4096,
+                1024,
+                Set.of(ModelInputModality.TEXT),
+                true,
+                true,
+                false,
+                false,
+                List.of(new ModelVariant("default", null, PromptCacheRetention.NONE, null)),
+                "default",
+                null));
+    when(access.providerType(OWNER_ID, PROVIDER_ID))
+        .thenReturn(ProviderType.OPENAI_RESPONSES.wireValue());
+    TurnRejection missingWireId =
+        assertThrows(
+            TurnRejection.class,
+            () -> resolver.resolve(OWNER_ID, model(OWNER_ID, PROVIDER_ID, null), "default"));
+    assertEquals("invalid model wire ID: catalog-name", missingWireId.getMessage());
+  }
+
+  @Test
+  void rejectsUnknownVariant() {
+    when(parser.parse(CONFIG))
+        .thenReturn(
+            new ParsedAgentModelConfig(
+                4096,
+                1024,
+                Set.of(ModelInputModality.TEXT),
+                true,
+                true,
+                false,
+                false,
+                List.of(new ModelVariant("default", null, PromptCacheRetention.NONE, null)),
+                "default",
+                null));
+    when(access.providerType(OWNER_ID, PROVIDER_ID))
+        .thenReturn(ProviderType.OPENAI_RESPONSES.wireValue());
 
     TurnRejection rejection =
-        assertThrows(TurnRejection.class, () -> resolver.resolveFrozen(OWNER_ID, model));
+        assertThrows(
+            TurnRejection.class,
+            () -> resolver.resolve(OWNER_ID, model(OWNER_ID, PROVIDER_ID, "wire"), "missing"));
 
-    assertEquals("invalid frozen ownerId UUID", rejection.getMessage());
+    assertEquals("model variant not found: catalog-name variant=missing", rejection.getMessage());
   }
 
-  /** The catalog asset UUID cannot stand in for a missing upstream wire model ID. */
   @Test
-  void rejectsFrozenModelWithoutWireModelId() throws Exception {
-    ObjectNode model = frozenModel(OWNER_ID);
-    model.remove("modelId");
+  void groupUsesSmallestContextAndOnlySharedInputModalities() {
+    when(parser.parse("wide"))
+        .thenReturn(
+            config(8192, Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE), "high"));
+    when(parser.parse("narrow")).thenReturn(config(4096, Set.of(ModelInputModality.TEXT), "low"));
+    when(access.groupMemberReferences(OWNER_ID, MODEL_ID))
+        .thenReturn(List.of(member("first", "high", "wide"), member("second", "low", "narrow")));
 
-    TurnRejection rejection =
-        assertThrows(TurnRejection.class, () -> resolver.resolveFrozen(OWNER_ID, model));
+    TurnModelSelectionResolver.SelectionSnapshot selection =
+        resolver.resolve(
+            OWNER_ID, group("{\"fallbackStatusCodes\":[429],\"cooldownSeconds\":30}"), null);
 
-    assertEquals("invalid frozen wire model ID", rejection.getMessage());
+    assertEquals(
+        List.of("high", "low"),
+        selection.members().stream().map(member -> member.variant().id()).toList());
+    assertEquals(4096, selection.contextWindow());
+    assertEquals(Set.of(ModelInputModality.TEXT), selection.descriptor().inputModalities());
+    assertEquals(
+        new FrozenModelIdentity(OWNER_ID, MODEL_ID).encode(), selection.descriptor().modelName());
+    assertEquals(30, selection.group().cooldownSeconds());
   }
 
-  private ObjectNode frozenModel(UUID ownerId) throws Exception {
-    return (ObjectNode)
-        mapper.readTree(
-            """
-        {"ownerId":"%s","id":"%s","name":"catalog-name","kind":"MODEL","version":7,
-         "providerId":"%s","providerType":"openai_responses","modelId":"upstream-model-v7",
-         "effectiveVariant":"default","config":%s}
-        """
-                .formatted(
-                    ownerId,
-                    MODEL_ID,
-                    PROVIDER_ID,
-                    new ModelRuntimeConfigParser(mapper).encode(ModelTestData.executableConfig())));
+  @Test
+  void rejectsGroupThatCannotRun() {
+    String valid = "{\"fallbackStatusCodes\":[429],\"cooldownSeconds\":30}";
+    when(parser.parse("text")).thenReturn(config(4096, Set.of(ModelInputModality.TEXT), "default"));
+    when(parser.parse("image"))
+        .thenReturn(config(4096, Set.of(ModelInputModality.IMAGE), "default"));
+
+    when(access.groupMemberReferences(OWNER_ID, MODEL_ID))
+        .thenReturn(List.of(member("first", "default", "text"), member("second", "gone", "text")));
+    assertEquals(
+        "model variant not found: second variant=gone", groupRejection(valid).getMessage());
+
+    when(access.groupMemberReferences(OWNER_ID, MODEL_ID))
+        .thenReturn(
+            List.of(member("first", "default", "text"), member("second", "default", "image")));
+    assertEquals(
+        "model group members have no common input modality: catalog-name",
+        groupRejection(valid).getMessage());
+    assertEquals(
+        "invalid model group configuration: group.cooldownSeconds must be a non-negative integer",
+        groupRejection("{\"fallbackStatusCodes\":[429],\"cooldownSeconds\":-1}").getMessage());
+  }
+
+  private TurnRejection groupRejection(String configJson) {
+    return assertThrows(
+        TurnRejection.class, () -> resolver.resolve(OWNER_ID, group(configJson), null));
+  }
+
+  private static ParsedAgentModelConfig config(
+      int context, Set<ModelInputModality> modalities, String variant) {
+    return new ParsedAgentModelConfig(
+        context,
+        1024,
+        modalities,
+        true,
+        true,
+        false,
+        false,
+        List.of(new ModelVariant(variant, null, PromptCacheRetention.NONE, null)),
+        variant,
+        null);
+  }
+
+  private static GroupMemberReference member(String name, String variant, String config) {
+    return new GroupMemberReference(
+        UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8)),
+        name,
+        variant,
+        PROVIDER_ID,
+        ProviderType.OPENAI_RESPONSES.wireValue(),
+        "wire-" + name,
+        config);
+  }
+
+  private static Model group(String configJson) {
+    return Model.builder()
+        .id(MODEL_ID)
+        .ownerUserId(OWNER_ID)
+        .name("catalog-name")
+        .kind(ModelKind.GROUP)
+        .version(7L)
+        .groupConfigJson(configJson)
+        .build();
+  }
+
+  private static Model model(UUID owner, UUID providerId, String wireModelId) {
+    return Model.builder()
+        .id(MODEL_ID)
+        .ownerUserId(owner)
+        .name("catalog-name")
+        .kind(ModelKind.MODEL)
+        .version(7L)
+        .providerId(providerId)
+        .modelId(wireModelId)
+        .configJson(CONFIG)
+        .build();
   }
 }

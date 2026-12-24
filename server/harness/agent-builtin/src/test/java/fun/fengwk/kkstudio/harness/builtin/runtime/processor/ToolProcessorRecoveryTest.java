@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolApprovalDecision;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
+import fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
 import fun.fengwk.kkstudio.harness.runtime.execution.TestExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolExecution;
@@ -36,6 +37,7 @@ import java.lang.reflect.Proxy;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.RejectedExecutionException;
@@ -720,7 +722,9 @@ class ToolProcessorRecoveryTest {
             Runnable::run,
             ToolProcessorTestSupport.testLifecycle(fixture.store, fixture.clock),
             TestExecutionExitConfirmer.create(fixture.store, fixture.clock),
-            ToolProcessorTestSupport.STABLE_MATERIALIZER);
+            ToolProcessorTestSupport.STABLE_MATERIALIZER,
+            BuiltinTestTransactions.builtinRegistry(),
+            (identity, request) -> Optional.empty());
     fixture.gateway.queueRun(progress -> ToolProcessorTestSupport.blockUntilInterrupted());
 
     assertEquals(ProcessResult.LOST_OWNERSHIP, processor.process(claimed));
@@ -870,7 +874,9 @@ class ToolProcessorRecoveryTest {
                 Runnable::run,
                 ToolProcessorTestSupport.testLifecycle(fixture.store, fixture.clock),
                 TestExecutionExitConfirmer.create(fixture.store, fixture.clock),
-                ToolProcessorTestSupport.STABLE_MATERIALIZER));
+                ToolProcessorTestSupport.STABLE_MATERIALIZER,
+                BuiltinTestTransactions.builtinRegistry(),
+                (identity, request) -> Optional.empty()));
   }
 
   /** scheduler 拒绝 heartbeat 提交：视为无法维持 lease，bounce 为 RESCHEDULED 且不调用 Gateway。 */
@@ -900,7 +906,9 @@ class ToolProcessorRecoveryTest {
             Runnable::run,
             ToolProcessorTestSupport.testLifecycle(fixture.store, fixture.clock),
             TestExecutionExitConfirmer.create(fixture.store, fixture.clock),
-            ToolProcessorTestSupport.STABLE_MATERIALIZER);
+            ToolProcessorTestSupport.STABLE_MATERIALIZER,
+            BuiltinTestTransactions.builtinRegistry(),
+            (identity, request) -> Optional.empty());
     fixture.gateway.queueRun(progress -> ToolProcessorTestSupport.blockUntilInterrupted());
 
     assertEquals(

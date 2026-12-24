@@ -72,8 +72,8 @@ public interface ToolGateway {
    * 一次 Tool execution 所属的冻结 Harness 上下文事实：Thread、会话、执行根、该调用 assistant 分支的入口 Entry 与消费者媒体能力。
    *
    * <p>全部事实来自 Processor 对 own Thread、执行根与该调用 assistant path 的同一事务读取。执行网关、Plugin 与产品不得为了这些事实 再查询
-   * Harness 存储：{@code assistantEntryId} 是该调用在 Thread 历史中的真实位置，{@code mediaCapabilities} 唯一来源是冻结的
-   * TURN_START 能力快照。
+   * Harness 存储：{@code assistantEntryId} 是该调用在 Thread 历史中的真实位置，{@code mediaCapabilities}
+   * 来自发起该调用的模型请求。
    */
   record ExecutionScope(
       UUID threadId,

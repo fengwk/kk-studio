@@ -378,20 +378,20 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
   String awaitRuntimeEvidence(UUID threadId) throws Exception {
     long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
     while (System.nanoTime() < deadline) {
-      String parameters =
+      String preparation =
           jdbc.query(
-              "select e.payload #>> '{identity,agent,effectiveParameters}' from local_turn_execution l join harness_entry e on e.id = l.turn_start_entry_id where l.thread_id = ? order by e.sequence desc limit 1",
+              "select b.preparation #>> '{local}' from local_thread_binding b join harness_thread t on t.id = b.thread_id where t.id = ?",
               result -> result.next() ? result.getString(1) : null,
               threadId);
-      if (parameters != null) {
-        var json = HarnessJson.STRICT_DECIMAL.readTree(parameters);
-        assertEquals(RUNTIME_VERSION, json.path("localRuntimeVersion").asString());
-        var capabilities = json.path("localRuntimeCapabilities");
+      if (preparation != null) {
+        var json = HarnessJson.STRICT_DECIMAL.readTree(preparation);
+        assertEquals(RUNTIME_VERSION, json.path("runtimeVersion").asString());
+        var capabilities = json.path("runtimeCapabilities");
         assertTrue(capabilities.path("answer").asBoolean());
         assertTrue(capabilities.path("compact").asBoolean());
         assertTrue(capabilities.path("nativeAgent").asBoolean());
         assertEquals("steer", capabilities.path("steer").asString());
-        return json.path("localRuntimeVersion").asString();
+        return json.path("runtimeVersion").asString();
       }
       Thread.sleep(25);
     }

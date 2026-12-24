@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.branchSettings;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -127,8 +126,7 @@ class HarnessTurnAuthorizationTest {
         new TurnIdentity(
             new UUID(0, 8),
             ACTOR,
-            new TurnIdentity.AgentSnapshot(
-                AGENT, AGENT_OWNER, "1", "builtin", branchSettings(), "{}"),
+            new TurnIdentity.AgentRef(AGENT, AGENT_OWNER, "builtin"),
             grant.placement(),
             grant.authorizationSource(),
             new UUID(0, 9),

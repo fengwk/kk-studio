@@ -7,6 +7,7 @@ public record ChildJobFacts(
     UUID childThreadId,
     boolean stopped,
     String model,
+    String modelIdentity,
     int turns,
     int toolCalls,
     String toolName,

@@ -22,6 +22,8 @@ import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.history.JsonObjects;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 
@@ -140,9 +142,15 @@ public final class ThreadCommandPayloadJsonCodec {
                 : MESSAGE_CODEC.encodeNode(value.message()));
         if (!requestForm && value.identity() != null) {
           node.set("identity", MAPPER.valueToTree(value.identity()));
-          if (value.appendToTurnId() != null) {
-            node.put("appendToTurnId", value.appendToTurnId().toString());
-          }
+        }
+        if (!requestForm && value.appendToTurnId() != null) {
+          node.put("appendToTurnId", value.appendToTurnId().toString());
+        }
+        if (!requestForm && value.settings() != null) {
+          node.set("settings", HistoryValueCodecs.encodeBranchSettings(value.settings()));
+        }
+        if (!requestForm && value.preparationJson() != null) {
+          node.set("preparation", JsonObjects.parseObject(value.preparationJson(), "preparation"));
         }
         yield node;
       }
@@ -177,11 +185,25 @@ public final class ThreadCommandPayloadJsonCodec {
 
   private static UserMessageCommandPayload decodeUserMessage(JsonNode value) {
     ObjectNode node = object(value, "USER_MESSAGE");
-    requireFields(node, USER_MESSAGE_FIELDS, Set.of("identity", "appendToTurnId"), "USER_MESSAGE");
+    requireFields(
+        node,
+        USER_MESSAGE_FIELDS,
+        Set.of("identity", "appendToTurnId", "settings", "preparation"),
+        "USER_MESSAGE");
+    BranchSettings settings =
+        node.has("settings")
+            ? HistoryValueCodecs.decodeBranchSettings(node.get("settings"), "USER_MESSAGE.settings")
+            : null;
+    String preparationJson =
+        node.has("preparation")
+            ? JsonObjects.write(object(node.get("preparation"), "USER_MESSAGE.preparation"))
+            : null;
     return new UserMessageCommandPayload(
         MESSAGE_CODEC.decodeNode(node.get("message")),
         node.has("identity") ? MAPPER.treeToValue(node.get("identity"), TurnIdentity.class) : null,
-        node.has("appendToTurnId") ? requiredUuid(node, "appendToTurnId", "USER_MESSAGE") : null);
+        node.has("appendToTurnId") ? requiredUuid(node, "appendToTurnId", "USER_MESSAGE") : null,
+        settings,
+        preparationJson);
   }
 
   private static CustomMessageCommandPayload decodeCustomMessage(JsonNode value) {

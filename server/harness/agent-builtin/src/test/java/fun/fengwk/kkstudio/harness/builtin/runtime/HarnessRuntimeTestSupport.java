@@ -22,15 +22,16 @@ import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
@@ -64,7 +65,6 @@ import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessS
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.ModelCost;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
@@ -92,10 +92,10 @@ import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
-import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 
 import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -105,6 +105,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -117,7 +118,23 @@ import java.util.function.Function;
 public final class HarnessRuntimeTestSupport {
 
   static final TurnResolver UNUSED_RESOLVER =
-      (threadId, rootSessionId, candidatePath, preparation) -> null;
+      new TurnResolver() {
+        @Override
+        public OptionalInt contextWindow(
+            TurnIdentity.AgentRef agent, ExecutionSelection executionOverride) {
+          return OptionalInt.of(100_000);
+        }
+
+        @Override
+        public Result resolve(
+            UUID threadId,
+            UUID rootSessionId,
+            EntryPath path,
+            CompactionPreparation preparation,
+            String preparationJson) {
+          return null;
+        }
+      };
   static final CompactionConfigProvider DEFAULT_COMPACTION_PROVIDER =
       () -> new CompactionConfig(20_000);
 
@@ -245,7 +262,8 @@ public final class HarnessRuntimeTestSupport {
       UUID turnStartEntryId,
       UUID threadId,
       UUID assistantEntryId,
-      List<UUID> toolIds) {}
+      List<UUID> toolIds,
+      UUID modelId) {}
 
   record ContinuationBaseline(
       UUID sessionId, UUID rootEntryId, UUID turnEndEntryId, UUID threadId) {}
@@ -356,10 +374,6 @@ public final class HarnessRuntimeTestSupport {
                           TurnStartReason.CONTINUATION,
                           settings(),
                           threadId,
-                          100_000,
-                          16_384,
-                          null,
-                          null,
                           null,
                           TurnControlCommands.identity(
                               turnStartEntryId, threadId, rootEntryId, settings())),
@@ -434,14 +448,7 @@ public final class HarnessRuntimeTestSupport {
           tx.sessions().insert(session(sessionId));
           tx.entries().insert(rootEntry(rootEntryId, sessionId));
           tx.entries()
-              .insert(
-                  turnStartEntry(
-                      turnStartEntryId,
-                      sessionId,
-                      rootEntryId,
-                      T1,
-                      threadId,
-                      capabilities(hostBinding())));
+              .insert(turnStartEntry(turnStartEntryId, sessionId, rootEntryId, T1, threadId));
           ThreadState thread = thread(threadId, sessionId, turnStartEntryId);
           tx.threads().insert(thread);
           UUID userEntryId = tx.nextId();
@@ -540,13 +547,7 @@ public final class HarnessRuntimeTestSupport {
           tx.entries()
               .insert(
                   turnStartEntry(
-                      turnStartEntryId,
-                      sessionId,
-                      rootEntryId,
-                      T1,
-                      threadId,
-                      branchSettings,
-                      capabilities(hostBinding())));
+                      turnStartEntryId, sessionId, rootEntryId, T1, threadId, branchSettings));
           ThreadState thread = thread(threadId, sessionId, turnStartEntryId);
           tx.threads().insert(thread);
           UUID userEntryId = tx.nextId();
@@ -558,6 +559,20 @@ public final class HarnessRuntimeTestSupport {
               .insert(
                   mappedAssistantEntry(
                       assistantEntryId, sessionId, userEntryId, T1, requestSpec, response));
+          UUID modelId = null;
+          if (branchSettings.execution() == null
+              || BuiltinExecution.DRIVER.equals(branchSettings.execution().driver())) {
+            modelId = tx.nextId();
+            ModelInvocation model =
+                modelInvocationWithRequest(
+                    modelId, threadId, turnStartEntryId, turnStartEntryId, requestSpec, T1);
+            builtin(store, tx).insertModelInvocation(model);
+            ModelInvocation succeeded = model.markRunning(T2).succeed(response, null, T2);
+            builtin(store, tx).updateModelInvocation(model.markRunning(T2));
+            builtin(store, tx).updateModelInvocation(succeeded);
+            builtin(store, tx)
+                .updateModelInvocation(succeeded.attachResultEntry(assistantEntryId, T2));
+          }
           List<UUID> toolIds = new ArrayList<>(toolCount);
           List<ToolInvocation> invocations = new ArrayList<>(toolCount);
           for (int i = 0; i < toolCount; i++) {
@@ -575,7 +590,8 @@ public final class HarnessRuntimeTestSupport {
               turnStartEntryId,
               threadId,
               assistantEntryId,
-              List.copyOf(toolIds));
+              List.copyOf(toolIds),
+              modelId);
         });
   }
 
@@ -613,14 +629,7 @@ public final class HarnessRuntimeTestSupport {
           tx.sessions().insert(session(sessionId));
           tx.entries().insert(rootEntry(rootEntryId, sessionId));
           tx.entries()
-              .insert(
-                  turnStartEntry(
-                      turnStartEntryId,
-                      sessionId,
-                      rootEntryId,
-                      T1,
-                      threadId,
-                      capabilities(askUserBinding())));
+              .insert(turnStartEntry(turnStartEntryId, sessionId, rootEntryId, T1, threadId));
           ThreadState thread =
               new ThreadState(
                   threadId,
@@ -1034,6 +1043,8 @@ public final class HarnessRuntimeTestSupport {
                       message.message(),
                       TurnControlCommands.identity(
                           idempotencyKey, threadId, thread.headEntryId(), settings()),
+                      null,
+                      null,
                       null)
                   : payload;
           tx.commands()
@@ -1110,7 +1121,7 @@ public final class HarnessRuntimeTestSupport {
 
   static Entry turnStartEntry(
       UUID id, UUID sessionId, UUID parentId, Instant createdAt, UUID ownerThreadId) {
-    return turnStartEntry(id, sessionId, parentId, createdAt, ownerThreadId, null);
+    return turnStartEntry(id, sessionId, parentId, createdAt, ownerThreadId, settings());
   }
 
   static Entry turnStartEntry(
@@ -1119,32 +1130,16 @@ public final class HarnessRuntimeTestSupport {
       UUID parentId,
       Instant createdAt,
       UUID ownerThreadId,
-      TurnCapabilities capabilities) {
-    return turnStartEntry(
-        id, sessionId, parentId, createdAt, ownerThreadId, settings(), capabilities);
-  }
-
-  static Entry turnStartEntry(
-      UUID id,
-      UUID sessionId,
-      UUID parentId,
-      Instant createdAt,
-      UUID ownerThreadId,
-      BranchSettings settings,
-      TurnCapabilities capabilities) {
+      BranchSettings settings) {
     return new Entry(
         id,
         sessionId,
         parentId,
-        new TurnStartPayload(
+        TurnStartPayload.execution(
             TurnStartReason.INPUT,
             settings,
             ownerThreadId,
-            100_000,
-            16_384,
             null,
-            null,
-            capabilities,
             TurnControlCommands.identity(id, ownerThreadId, parentId, settings)),
         createdAt);
   }
@@ -1156,10 +1151,10 @@ public final class HarnessRuntimeTestSupport {
         threadId,
         actorId,
         headEntryId,
-        new TurnIdentity.AgentSnapshot(
-            new UUID(1, 2), actorId, "test", "builtin", settings(), "{}"),
+        new TurnIdentity.AgentRef(new UUID(1, 2), actorId, "builtin"),
         new TurnIdentity.Placement(new UUID(1, 3), "/"),
-        "test-trusted-runtime-command");
+        "test-trusted-runtime-command",
+        null);
   }
 
   static TurnStartPayload resolvedCompactionFixtureInput(
@@ -1167,13 +1162,9 @@ public final class HarnessRuntimeTestSupport {
     var input = manualCompactionCommand(threadId, parentEntryId);
     return new TurnStartPayload(
         TurnStartReason.INPUT,
-        input.agent().settings(),
+        new BranchSettings(input.agent().agentId(), null),
         threadId,
-        contextWindow,
-        maxOutputTokens,
         null,
-        null,
-        capabilities(),
         new TurnIdentity(
             turnId,
             input.actorId(),
@@ -1182,10 +1173,6 @@ public final class HarnessRuntimeTestSupport {
             input.authorizationSource(),
             parentEntryId,
             0));
-  }
-
-  static TurnCapabilities capabilities(ToolBinding... bindings) {
-    return new TurnCapabilities(List.of(), TurnMediaCapabilities.NONE, ImageInputTier.P1080);
   }
 
   static Entry userMessageEntry(UUID id, UUID sessionId, UUID parentId, Instant createdAt) {
@@ -1437,11 +1424,13 @@ public final class HarnessRuntimeTestSupport {
   }
 
   static ExecutionSelection executionSelection() {
-    return BuiltinExecution.of(ModelSelection.model("model", "v1"));
+    return BuiltinExecution.of(
+        UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v1");
   }
 
   static BranchSettings settings() {
-    return new BranchSettings("agent", executionSelection());
+    return new BranchSettings(
+        UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)), executionSelection());
   }
 
   static ModelRequestSpec modelRequest() {

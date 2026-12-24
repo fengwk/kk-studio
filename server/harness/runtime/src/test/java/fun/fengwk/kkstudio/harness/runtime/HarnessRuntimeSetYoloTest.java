@@ -8,7 +8,6 @@ import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.Test
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedToolBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.setWaitingApproval;
-import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.settings;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -239,7 +238,7 @@ class HarnessRuntimeSetYoloTest {
 
   private TurnCommand.Start turnCommand(HarnessRuntimeTestSupport.Baseline baseline, UUID actorId) {
     UUID agentId = TestIds.id(703);
-    var agent = new TurnIdentity.AgentSnapshot(agentId, actorId, "v1", "fake", settings(), "{}");
+    var agent = new TurnIdentity.AgentRef(agentId, actorId, "fake");
     return new TurnCommand.Start(
         baseline.threadId(),
         actorId,

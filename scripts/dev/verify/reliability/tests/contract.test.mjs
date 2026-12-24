@@ -106,7 +106,7 @@ test('run-agent-matrix contract: accepted snapshot assertions enforce the canoni
   const model = fakeModel()
   const accepted = acceptedEnvelope(chat, model)
   assert.doesNotThrow(() =>
-    assertThreadSettings(accepted, fakeCase(model), chat.agentName),
+    assertThreadSettings(accepted, fakeCase(model), chat),
   )
   // 不匹配的 agentName 必须拒绝。
   const mismatchedAgent = structuredClone(accepted)
@@ -115,18 +115,22 @@ test('run-agent-matrix contract: accepted snapshot assertions enforce the canoni
     () => assertThreadSettings(
       mismatchedAgent,
       fakeCase(model),
-      chat.agentName,
+      chat,
     ),
     /Thread Agent mismatch/,
   )
   // 非规范执行字段必须被精确的 execution 校验拒绝。
   const invalidExecution = structuredClone(accepted)
-  invalidExecution.thread.branchSettings.execution.invalidField = 'unexpected'
+  invalidExecution.thread.branchSettings.execution = {
+    driver: 'builtin',
+    settings: { modelId: chat.defaultModelId, variant: 'high', invalidField: 'unexpected' },
+    modelName: model.modelName,
+  }
   assert.throws(
     () => assertThreadSettings(
       invalidExecution,
       fakeCase(model),
-      chat.agentName,
+      chat,
     ),
     /Thread execution mismatch/,
   )
@@ -137,7 +141,7 @@ test('run-agent-matrix contract: accepted snapshot assertions enforce the canoni
     () => assertThreadSettings(
       unexpectedShape,
       fakeCase(model),
-      chat.agentName,
+      chat,
     ),
     /Thread branch settings shape mismatch/,
   )
@@ -145,7 +149,7 @@ test('run-agent-matrix contract: accepted snapshot assertions enforce the canoni
   const nonAtomic = structuredClone(accepted)
   nonAtomic.acceptedCommands = []
   assert.throws(
-    () => assertThreadSettings(nonAtomic, fakeCase(model), chat.agentName),
+    () => assertThreadSettings(nonAtomic, fakeCase(model), chat),
     /Thread identity mismatch/,
   )
 })
@@ -163,14 +167,18 @@ test('accepted Thread requires an enabled root YOLO switch', () => {
   ]) {
     const invalid = structuredClone(accepted)
     corrupt(invalid.thread)
-    assert.throws(() => assertThreadSettings(invalid, fakeCase(model), chat.agentName))
+    assert.throws(() => assertThreadSettings(invalid, fakeCase(model), chat))
   }
 })
 
 // ---------- 最小保真 fixture（只承载被测函数真正读取的字段） ----------
 
 function fakeChat() {
-  return { id: cid(), agentName: 'reliability-probe' }
+  return {
+    agentId: cid(),
+    agentName: 'reliability-probe',
+    defaultModelId: '11111111-1111-4111-8111-111111111111',
+  }
 }
 
 function fakeModel() {
@@ -181,7 +189,7 @@ function fakeCase(model) {
   return { model }
 }
 
-function acceptedEnvelope(_chat, model) {
+function acceptedEnvelope(chat, model) {
   const threadId = cid()
   return {
     thread: {
@@ -194,8 +202,12 @@ function acceptedEnvelope(_chat, model) {
       rootThreadId: threadId,
       yoloEnabled: true,
       branchSettings: {
-        agentName: 'reliability-probe',
-        execution: { driver: 'builtin', settings: { modelName: model.modelName, variant: model.variant ?? 'default' } },
+        agentId: chat.agentId,
+        agentName: chat.agentName,
+        driver: 'builtin',
+        execution: null,
+        modelName: model.modelName,
+        variant: model.variant ?? 'default',
       },
       status: 'RUNNING',
       executionControl: 'RUNNABLE',

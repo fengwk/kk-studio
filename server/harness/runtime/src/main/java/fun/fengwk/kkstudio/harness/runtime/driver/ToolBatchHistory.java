@@ -6,6 +6,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
 import fun.fengwk.kkstudio.harness.spi.driver.ToolOutcomeAppender;
@@ -40,9 +41,13 @@ public final class ToolBatchHistory {
         path.openTurnStart()
             .orElseThrow(() -> new IllegalStateException("tool batch requires an open TURN_START"))
             .id();
+    ImageInputTier imageInputTier =
+        driverState.requireImageInputTier("tool batch for thread " + thread.id());
     UUID parentId = path.head().id();
     for (ToolInvocation sibling : siblings) {
-      parentId = ToolOutcomeAppender.append(tx, sessionId, parentId, sibling, now).headEntryId();
+      parentId =
+          ToolOutcomeAppender.append(tx, sessionId, parentId, sibling, imageInputTier, now)
+              .headEntryId();
     }
     UUID turnEndId = tx.nextId();
     tx.entries()

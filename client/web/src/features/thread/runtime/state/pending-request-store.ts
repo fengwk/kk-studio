@@ -76,8 +76,8 @@ function isThreadTurnRequest(value: unknown): value is HarnessThreadTurnRequest 
 function isModelOverride(value: unknown): boolean {
   if (!isRecord(value)) return false
   if (value.type === 'BUILTIN') {
-    return nonBlank(value.modelName) && (hasExactKeys(value, ['type', 'modelName'])
-      || (hasExactKeys(value, ['type', 'modelName', 'variant']) && nonBlank(value.variant)))
+    return nonBlank(value.modelId) && (hasExactKeys(value, ['type', 'modelId'])
+      || (hasExactKeys(value, ['type', 'modelId', 'variant']) && nonBlank(value.variant)))
   }
   if (value.type === 'LOCAL') {
     return (hasExactKeys(value, ['type', 'model']) && nonBlank(value.model))

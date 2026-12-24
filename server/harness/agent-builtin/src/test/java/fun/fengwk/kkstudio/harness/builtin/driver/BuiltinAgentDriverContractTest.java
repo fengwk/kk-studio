@@ -14,9 +14,9 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.SchemaJsonCodec;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
@@ -60,6 +60,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverCommits;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverActivity;
 import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
@@ -67,6 +68,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -89,7 +91,7 @@ class BuiltinAgentDriverContractTest {
 
   /** 本测试不解析 turn：resolver 永不参与锁定路径。 */
   private static final TurnResolver UNUSED_RESOLVER =
-      (threadId, rootSessionId, path, preparation) -> null;
+      (threadId, rootSessionId, path, preparation, preparationJson) -> null;
 
   private InMemoryBuiltinHarnessStore store;
   private BuiltinAgentDriver driver;
@@ -118,7 +120,7 @@ class BuiltinAgentDriverContractTest {
             sessionId,
             baseline.id(),
             new TurnStartPayload(
-                TurnStartReason.INPUT, settings(), threadId, 4096, 1024, null, null, null),
+                TurnStartReason.INPUT, settings(), threadId, null, identity(threadId)),
             T0);
     Entry user = userEntry(new UUID(0L, 4L), sessionId, turnStart.id());
     Entry pausedAssistant =
@@ -139,15 +141,25 @@ class BuiltinAgentDriverContractTest {
             pausedAssistant.id(),
             new TurnEndPayload(turnStart.id(), TurnEndOutcome.COMPLETED, true, null, null),
             T0);
+    Entry continuationStart =
+        new Entry(
+            new UUID(0L, 8L),
+            sessionId,
+            pausedEnd.id(),
+            new TurnStartPayload(
+                TurnStartReason.CONTINUATION, settings(), threadId, null, identity(threadId)),
+            T0);
     EntryPath pausedPath =
-        new EntryPath(List.of(root, baseline, turnStart, user, pausedAssistant, pausedEnd));
+        new EntryPath(
+            List.of(
+                root, baseline, turnStart, user, pausedAssistant, pausedEnd, continuationStart));
     ToolBinding addedTool = toolBinding();
     ProviderToolDefinition addedToolDefinition = definitionOf(addedTool);
     ModelRequestSpec updated = updatedRequest(addedTool);
 
     SystemPayload textChange =
         BuiltinAgentDriver.systemChange(
-            thread(threadId, sessionId, pausedEnd.id(), "paused"), pausedPath, updated);
+            thread(threadId, sessionId, continuationStart.id(), "paused"), pausedPath, updated);
 
     assertEquals(Map.of("agent", "[agent] new"), textChange.sections());
     assertTrue(textChange.addedTools().isEmpty());
@@ -156,14 +168,6 @@ class BuiltinAgentDriverContractTest {
     assertTrue(textChange.removedHostedTools().isEmpty());
 
     Entry textEntry = new Entry(new UUID(0L, 7L), sessionId, pausedEnd.id(), textChange, T0);
-    Entry continuationStart =
-        new Entry(
-            new UUID(0L, 8L),
-            sessionId,
-            textEntry.id(),
-            new TurnStartPayload(
-                TurnStartReason.CONTINUATION, settings(), threadId, 4096, 1024, null, null, null),
-            T0);
     Entry continuationAssistant =
         new Entry(
             new UUID(0L, 9L),
@@ -182,6 +186,21 @@ class BuiltinAgentDriverContractTest {
             continuationAssistant.id(),
             new TurnEndPayload(continuationStart.id(), TurnEndOutcome.COMPLETED, false, null, null),
             T0);
+    Entry nextContinuationStart =
+        new Entry(
+            new UUID(0L, 11L),
+            sessionId,
+            continuationEnd.id(),
+            new TurnStartPayload(
+                TurnStartReason.CONTINUATION, settings(), threadId, null, identity(threadId)),
+            T0);
+    Entry committedContinuationStart =
+        new Entry(
+            continuationStart.id(),
+            sessionId,
+            textEntry.id(),
+            continuationStart.payload(),
+            continuationStart.createdAt());
     EntryPath completedPath =
         new EntryPath(
             List.of(
@@ -192,13 +211,16 @@ class BuiltinAgentDriverContractTest {
                 pausedAssistant,
                 pausedEnd,
                 textEntry,
-                continuationStart,
+                committedContinuationStart,
                 continuationAssistant,
-                continuationEnd));
+                continuationEnd,
+                nextContinuationStart));
 
     SystemPayload deferredTools =
         BuiltinAgentDriver.systemChange(
-            thread(threadId, sessionId, continuationEnd.id(), "complete"), completedPath, updated);
+            thread(threadId, sessionId, nextContinuationStart.id(), "complete"),
+            completedPath,
+            updated);
 
     assertTrue(deferredTools.sections().isEmpty());
     assertEquals(List.of(addedToolDefinition), deferredTools.addedTools());
@@ -351,7 +373,10 @@ class BuiltinAgentDriverContractTest {
           UUID modelId = tx.nextId();
           tx.sessions().insert(new Session(sessionId, "session-" + sessionId, T0));
           tx.entries().insert(rootEntry(rootEntryId, sessionId));
-          tx.entries().insert(turnStartEntry(turnStartEntryId, sessionId, rootEntryId, threadId));
+          tx.entries()
+              .insert(
+                  executableTurnStartEntry(
+                      turnStartEntryId, sessionId, rootEntryId, threadId, TurnStartReason.INPUT));
           tx.entries().insert(userEntry(requestHeadEntryId, sessionId, turnStartEntryId));
           tx.threads().insert(thread(threadId, sessionId, requestHeadEntryId, "owner"));
           builtin(store, tx)
@@ -375,7 +400,10 @@ class BuiltinAgentDriverContractTest {
           UUID turnStartEntryId = tx.nextId();
           UUID requestHeadEntryId = tx.nextId();
           UUID threadId = tx.nextId();
-          tx.entries().insert(turnStartEntry(turnStartEntryId, sessionId, rootEntryId, threadId));
+          tx.entries()
+              .insert(
+                  executableTurnStartEntry(
+                      turnStartEntryId, sessionId, rootEntryId, threadId, TurnStartReason.INPUT));
           tx.entries().insert(userEntry(requestHeadEntryId, sessionId, turnStartEntryId));
           tx.threads().insert(thread(threadId, sessionId, requestHeadEntryId, "other"));
           return new Seed(
@@ -440,8 +468,22 @@ class BuiltinAgentDriverContractTest {
         id,
         sessionId,
         parentEntryId,
-        new TurnStartPayload(
-            TurnStartReason.INPUT, settings(), ownerThreadId, 100_000, 16_384, null, null, null),
+        new TurnStartPayload(TurnStartReason.INPUT, settings(), ownerThreadId, null, null),
+        T0);
+  }
+
+  private static Entry executableTurnStartEntry(
+      UUID id, UUID sessionId, UUID parentEntryId, UUID ownerThreadId, TurnStartReason reason) {
+    return new Entry(
+        id,
+        sessionId,
+        parentEntryId,
+        TurnStartPayload.execution(
+            reason,
+            settings(),
+            ownerThreadId,
+            null,
+            TurnControlCommands.identity(id, ownerThreadId, parentEntryId, settings())),
         T0);
   }
 
@@ -595,7 +637,22 @@ class BuiltinAgentDriverContractTest {
     return new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L);
   }
 
+  private static TurnIdentity identity(UUID ownerThreadId) {
+    return new TurnIdentity(
+        UUID.randomUUID(),
+        new UUID(0L, 42L),
+        new TurnIdentity.AgentRef(
+            settings().agentId(), new UUID(0L, 43L), settings().execution().driver()),
+        new TurnIdentity.Placement(new UUID(0L, 44L), "/"),
+        "test",
+        ownerThreadId,
+        0);
+  }
+
   private static BranchSettings settings() {
-    return new BranchSettings("agent", BuiltinExecution.of(ModelSelection.model("model", "v1")));
+    return new BranchSettings(
+        UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+        BuiltinExecution.of(
+            UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v1"));
   }
 }

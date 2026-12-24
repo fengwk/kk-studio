@@ -47,7 +47,7 @@ class ProviderRequestPreviewServiceTest {
         new TurnIdentity(
             id(146),
             id(145),
-            new TurnIdentity.AgentSnapshot(id(147), owner, "v1", "builtin", settings, "{}"),
+            new TurnIdentity.AgentRef(settings.agentId(), owner, "builtin"),
             null,
             "shared",
             root.id(),
@@ -57,8 +57,7 @@ class ProviderRequestPreviewServiceTest {
             id(148),
             root.sessionId(),
             root.id(),
-            new TurnStartPayload(
-                TurnStartReason.INPUT, settings, id(1), null, null, null, null, null, identity),
+            new TurnStartPayload(TurnStartReason.INPUT, settings, id(1), null, identity),
             root.createdAt());
     var input =
         new Entry(
@@ -114,8 +113,7 @@ class ProviderRequestPreviewServiceTest {
         new TurnIdentity(
             id(157),
             id(145),
-            new TurnIdentity.AgentSnapshot(
-                id(158), compactionOwner, "v2", "builtin", settings, "{}"),
+            new TurnIdentity.AgentRef(settings.agentId(), compactionOwner, "builtin"),
             null,
             "shared",
             retainedEnd.id(),
@@ -129,11 +127,7 @@ class ProviderRequestPreviewServiceTest {
                 TurnStartReason.COMPACTION,
                 settings,
                 id(1),
-                100_000,
-                16_384,
                 CompactionStart.pending(CompactionTrigger.MANUAL, normalEnd.id()),
-                null,
-                null,
                 compactionIdentity),
             root.createdAt());
     var compressed =
@@ -196,7 +190,7 @@ class ProviderRequestPreviewServiceTest {
         new TurnIdentity(
             id(46),
             actor,
-            new TurnIdentity.AgentSnapshot(id(47), owner, "v1", "builtin", settings, "{}"),
+            new TurnIdentity.AgentRef(settings.agentId(), owner, "builtin"),
             null,
             "shared",
             root.id(),
@@ -213,8 +207,7 @@ class ProviderRequestPreviewServiceTest {
             user.parentEntryId(),
             root.sessionId(),
             system.id(),
-            new TurnStartPayload(
-                TurnStartReason.INPUT, settings, id(1), null, null, null, null, null, identity),
+            new TurnStartPayload(TurnStartReason.INPUT, settings, id(1), null, identity),
             root.createdAt());
     var output =
         new Entry(

@@ -22,6 +22,7 @@ import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
@@ -551,7 +552,10 @@ class WorkHeartbeatTest {
                             sessionId,
                             null,
                             new RootPayload(
-                                new BranchSettings("agent", new ExecutionSelection("fake", "{}"))),
+                                new BranchSettings(
+                                    UUID.nameUUIDFromBytes(
+                                        "agent".getBytes(StandardCharsets.UTF_8)),
+                                    new ExecutionSelection("fake", "{}"))),
                             NOW));
                 tx.threads()
                     .insert(

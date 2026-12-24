@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.harness.runtime.driver;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverWork;
@@ -22,7 +21,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Consumer;
 
-/** 集中管理全部装配的 AgentDriver，按 Thread 的执行选择路由到对应的 Driver。 */
+/** 集中管理全部装配的 AgentDriver，按 Turn 身份中的 Driver 标识路由。 */
 public final class DriverRegistry implements DriverThreadDeletion {
 
   private final Map<String, AgentDriver> drivers;
@@ -44,15 +43,16 @@ public final class DriverRegistry implements DriverThreadDeletion {
     this(List.of(drivers));
   }
 
-  public AgentDriver of(BranchSettings settings) {
-    Objects.requireNonNull(settings, "settings");
-    return of(settings.execution().driver());
-  }
-
   /** Selects the driver frozen for an executable turn identity. */
   public AgentDriver of(TurnIdentity identity) {
     Objects.requireNonNull(identity, "identity");
     return of(identity.agent().driverId());
+  }
+
+  /** Selects the driver of an Agent reference. */
+  public AgentDriver of(TurnIdentity.AgentRef agent) {
+    Objects.requireNonNull(agent, "agent");
+    return of(agent.driverId());
   }
 
   public AgentDriver of(String driverId) {

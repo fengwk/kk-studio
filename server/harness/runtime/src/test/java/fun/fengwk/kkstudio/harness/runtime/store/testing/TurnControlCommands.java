@@ -22,8 +22,10 @@ public final class TurnControlCommands {
     return new TurnIdentity(
         entryId,
         threadId,
-        new TurnIdentity.AgentSnapshot(
-            threadId, threadId, "test", settings.execution().driver(), settings, "{}"),
+        new TurnIdentity.AgentRef(
+            settings.agentId(),
+            threadId,
+            settings.execution() == null ? "fake" : settings.execution().driver()),
         new TurnIdentity.Placement(threadId, "/"),
         "test-trusted-turn",
         acceptedHead,

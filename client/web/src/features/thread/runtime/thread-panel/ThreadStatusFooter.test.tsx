@@ -315,3 +315,21 @@ describe('ThreadStatusFooter', () => {
 function lineOf(footer: HTMLElement): HTMLElement {
   return footer.querySelector('.thread-status-line') as HTMLElement
 }
+
+describe('ThreadStatusFooter context window', () => {
+  it('shows context usage without a limit when contextWindow is null', () => {
+    render(
+      <ThreadStatusFooter
+        contextWindow={null}
+        branchUsage={{
+          input: 61, output: 9, cacheRead: 0, cacheWrite: 0,
+          reasoning: 0, providerTotal: 70, cost: null,
+          contextInputTokens: 61,
+        }}
+      />,
+    )
+    const footer = screen.getByLabelText('Thread 状态')
+    expect(footer).toHaveTextContent('上下文 61')
+    expect(footer).not.toHaveTextContent('上下文 61%')
+  })
+})

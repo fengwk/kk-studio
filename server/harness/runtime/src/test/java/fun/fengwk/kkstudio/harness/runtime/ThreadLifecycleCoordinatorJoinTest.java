@@ -89,7 +89,6 @@ class ThreadLifecycleCoordinatorJoinTest {
                       root.threadId(),
                       childId,
                       1L,
-                      "agent",
                       10,
                       0L,
                       null,
@@ -460,7 +459,6 @@ class ThreadLifecycleCoordinatorJoinTest {
                       parentThreadId,
                       childThreadId,
                       1L,
-                      "agent",
                       10,
                       0L,
                       null,
@@ -563,7 +561,6 @@ class ThreadLifecycleCoordinatorJoinTest {
                       null,
                       null,
                       null,
-                      null,
                       null));
           tx.commands()
               .insert(
@@ -604,7 +601,6 @@ class ThreadLifecycleCoordinatorJoinTest {
                       null,
                       null,
                       null,
-                      null,
                       null));
           ThreadCommand command =
               new ThreadCommand(
@@ -635,7 +631,6 @@ class ThreadLifecycleCoordinatorJoinTest {
                               JobKind.SUBAGENT,
                               JobStatus.COMPLETED,
                               "agent",
-                              null,
                               null,
                               null,
                               null,
@@ -703,7 +698,6 @@ class ThreadLifecycleCoordinatorJoinTest {
                       root.threadId(),
                       compactionChildId,
                       1L,
-                      "compactor",
                       10,
                       0L,
                       null,

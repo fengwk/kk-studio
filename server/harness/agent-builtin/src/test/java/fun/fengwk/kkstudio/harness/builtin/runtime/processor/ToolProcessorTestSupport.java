@@ -21,7 +21,6 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryBackoffStrategy;
@@ -46,11 +45,11 @@ import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
+import fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
-import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
@@ -87,7 +86,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
-import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -99,6 +97,7 @@ import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -337,7 +336,9 @@ public final class ToolProcessorTestSupport {
               Runnable::run,
               lifecycle,
               TestExecutionExitConfirmer.create(store, clock),
-              STABLE_MATERIALIZER);
+              STABLE_MATERIALIZER,
+              BuiltinTestTransactions.builtinRegistry(),
+              (identity, request) -> Optional.empty());
     }
 
     /** 额外种子第二条完整 Tool 链（复用同一 request 的 call-1）。 */
@@ -477,17 +478,7 @@ public final class ToolProcessorTestSupport {
                           TurnStartReason.INPUT,
                           branchSettings(),
                           threadId,
-                          100_000,
-                          16_384,
                           null,
-                          null,
-                          new TurnCapabilities(
-                              List.of(),
-                              new TurnMediaCapabilities(
-                                  Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE),
-                                  Set.of(ModelInputModality.TEXT),
-                                  Set.of(ModelInputModality.IMAGE)),
-                              ImageInputTier.P1080),
                           TurnControlCommands.identity(
                               turnStartEntryId, threadId, rootEntryId, branchSettings())),
                       now.plusMillis(1)));
@@ -580,17 +571,7 @@ public final class ToolProcessorTestSupport {
                           TurnStartReason.INPUT,
                           branchSettings(),
                           threadId,
-                          100_000,
-                          16_384,
                           null,
-                          null,
-                          new TurnCapabilities(
-                              List.of(),
-                              new TurnMediaCapabilities(
-                                  Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE),
-                                  Set.of(ModelInputModality.TEXT),
-                                  Set.of(ModelInputModality.IMAGE)),
-                              ImageInputTier.P1080),
                           TurnControlCommands.identity(
                               turnStartEntryId, threadId, rootEntryId, branchSettings())),
                       now.plusMillis(1)));
@@ -623,7 +604,7 @@ public final class ToolProcessorTestSupport {
                       threadId,
                       sessionId,
                       root ? null : parent.threadId(),
-                      request == null ? userEntryId : assistantEntryId,
+                      userEntryId,
                       ThreadProcessorTestSupport.CREATION_REQUEST_HASH,
                       root ? "main" : "child",
                       rootThreadId,
@@ -639,6 +620,36 @@ public final class ToolProcessorTestSupport {
           // 锁序与生产一致：own Thread -> Tool -> Work。
           tx.threads().lock(threadId).orElseThrow();
           if (request != null) {
+            ProviderResponse response = successResponse(scenario, request.call().id());
+            UUID modelId = tx.nextId();
+            ModelInvocation model =
+                new ModelInvocation(
+                    modelId,
+                    threadId,
+                    turnStartEntryId,
+                    userEntryId,
+                    modelRequest,
+                    ModelInvocationStatus.READY,
+                    0,
+                    null,
+                    null,
+                    null,
+                    null,
+                    List.of(),
+                    now,
+                    now,
+                    null,
+                    null);
+            builtin(store, tx).insertModelInvocation(model);
+            ModelInvocation running = model.markRunning(now);
+            builtin(store, tx).updateModelInvocation(running);
+            ModelInvocation succeeded = running.succeed(response, null, now);
+            builtin(store, tx).updateModelInvocation(succeeded);
+            builtin(store, tx)
+                .updateModelInvocation(succeeded.attachResultEntry(assistantEntryId, now));
+            tx.threads()
+                .update(
+                    tx.threads().lock(threadId).orElseThrow().advanceHead(assistantEntryId, now));
             tx.tools()
                 .insert(
                     List.of(
@@ -1006,11 +1017,21 @@ public final class ToolProcessorTestSupport {
 
   private static ModelDescriptor modelDescriptor() {
     return new ModelDescriptor(
-        "provider", "model", "model", Set.of(ModelInputModality.TEXT), true, true, false, false);
+        "provider",
+        "model",
+        "model",
+        Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE),
+        true,
+        true,
+        false,
+        false);
   }
 
   private static BranchSettings branchSettings() {
-    return new BranchSettings("agent", BuiltinExecution.of(ModelSelection.model("model", "v1")));
+    return new BranchSettings(
+        UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+        BuiltinExecution.of(
+            UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v1"));
   }
 
   private static EntryPayload userMessagePayload() {

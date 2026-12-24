@@ -19,7 +19,6 @@ import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultReason;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
-import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
@@ -46,7 +45,6 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
@@ -59,7 +57,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
-import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -248,15 +245,13 @@ public final class StoreTestSupport {
 
   public static EntryPayload resolvedTurnStartPayload(
       UUID ownerThreadId, List<ToolBinding> toolBindings) {
-    return new TurnStartPayload(
+    return TurnStartPayload.execution(
         TurnStartReason.INPUT,
         branchSettings(),
         ownerThreadId,
-        CONTEXT_WINDOW,
-        MAX_OUTPUT_TOKENS,
         null,
-        null,
-        new TurnCapabilities(List.of(), TurnMediaCapabilities.NONE, ImageInputTier.P1080));
+        TurnControlCommands.identity(
+            ownerThreadId, ownerThreadId, ownerThreadId, branchSettings()));
   }
 
   /** ASSISTANT MESSAGE payload；{@code toolCallIds} 会按顺序变成 ToolCall 内容。 */
@@ -532,7 +527,6 @@ public final class StoreTestSupport {
         JobStatus.COMPLETED,
         "job",
         null,
-        null,
         sourceThreadId,
         null,
         null);
@@ -659,11 +653,14 @@ public final class StoreTestSupport {
   }
 
   public static ExecutionSelection executionSelection() {
-    return new ExecutionSelection("builtin", "{\"modelName\":\"model\",\"variant\":\"v1\"}");
+    return new ExecutionSelection(
+        "builtin", "{\"modelId\":\"00000000-0000-0000-0000-000000000001\",\"variant\":\"v1\"}");
   }
 
+  public static final UUID AGENT_ID = new UUID(0L, 901L);
+
   public static BranchSettings branchSettings() {
-    return new BranchSettings("agent", executionSelection());
+    return new BranchSettings(AGENT_ID, executionSelection());
   }
 
   public static ToolCall toolCall(String toolCallId) {

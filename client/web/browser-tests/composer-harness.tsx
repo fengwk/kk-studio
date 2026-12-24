@@ -16,6 +16,7 @@ setLocale('zh-CN')
 
 const INITIAL_MODELS: readonly ThreadComposerModelOption[] = [
   {
+    id: 'model-minimax',
     type: 'MODEL',
     name: 'MiniMax-M2.7',
     config: {
@@ -24,6 +25,7 @@ const INITIAL_MODELS: readonly ThreadComposerModelOption[] = [
     },
   },
   {
+    id: 'model-gpt-4o',
     type: 'MODEL',
     name: 'gpt-4o',
     config: {
@@ -52,7 +54,7 @@ export function ComposerHarnessApp() {
   const pane1ComposerRef = useRef<ThreadComposerHandle | null>(null)
 
   const [agent, setAgent] = useState('Codex')
-  const [model, setModel] = useState<ThreadComposerModelSelection>({ modelName: 'MiniMax-M2.7', variant: 'default' })
+  const [model, setModel] = useState<ThreadComposerModelSelection>({ modelId: 'model-minimax', modelName: 'MiniMax-M2.7', variant: 'default' })
   const [modalOpen, setModalOpen] = useState(false)
   const [lastCommand, setLastCommand] = useState<string | null>(null)
   const [submitPayloads, setSubmitPayloads] = useState<string[]>([])

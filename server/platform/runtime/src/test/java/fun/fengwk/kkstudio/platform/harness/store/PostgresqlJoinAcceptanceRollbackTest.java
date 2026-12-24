@@ -94,7 +94,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
     runtime =
         new HarnessRuntime(
             store,
-            builtinRegistry(store, (threadId, rootSessionId, path, prep) -> null),
+            builtinRegistry(store, (threadId, rootSessionId, path, prep, preparationJson) -> null),
             () -> new CompactionConfig(20_000));
     jdbcTemplate = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
   }
@@ -116,7 +116,8 @@ class PostgresqlJoinAcceptanceRollbackTest {
         parentThreadId,
         List.of(
             new NewThreadCommand(
-                new UserMessageCommandPayload(AgentMessage.user(prompt), identity, null),
+                new UserMessageCommandPayload(
+                    AgentMessage.user(prompt), identity, null, null, null),
                 UUID.randomUUID())));
   }
 
@@ -160,7 +161,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
                 runtime,
                 command,
                 join,
-                (current, commands, copiedEntries, branchSettings) -> {
+                (current, commands, copiedEntries) -> {
                   throw new IllegalStateException(
                       "preflight rejected: insufficient balance or policy denial");
                 }));
@@ -349,7 +350,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
                       newSessionChild(
                           child1SessionId, child1ThreadId, baseline.threadId(), "task 1"),
                       joinRequest(join1Id, baseline.threadId(), baseline.rootEntryId(), 5, 5),
-                      (current, commands, copiedEntries, branchSettings) -> {
+                      (current, commands, copiedEntries) -> {
                         tx1HoldingLock.countDown();
                         try {
                           if (!tx1CanCommit.await(10, TimeUnit.SECONDS)) {
@@ -470,7 +471,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
                       runtime,
                       request,
                       join,
-                      (current, commands, copiedEntries, branchSettings) -> {
+                      (current, commands, copiedEntries) -> {
                         tx1HoldingTreeLock.countDown();
                         awaitOrFail(tx1CanCommit);
                         return commands;
@@ -533,7 +534,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
                       runtime,
                       request,
                       ticket,
-                      (current, commands, copiedEntries, branchSettings) -> {
+                      (current, commands, copiedEntries) -> {
                         tx1HoldingTreeLock.countDown();
                         awaitOrFail(tx1CanCommit);
                         return commands;
@@ -621,11 +622,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
         SpawnTestSupport.acceptAndJoin(
             runtime,
             newSessionChild(
-                childSessionId,
-                childThreadId,
-                baseline.threadId(),
-                "calculate factorial(5)",
-                baseline.identity()),
+                childSessionId, childThreadId, baseline.threadId(), "calculate factorial(5)"),
             joinRequest(joinInvocationId, baseline.threadId(), parentHeadEntryId, 5, 3),
             AcceptancePreflight.IDENTITY);
     assertNotNull(accepted);
@@ -641,7 +638,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
                 runtime,
                 newSessionChild(abortedSessionId, abortedThreadId, baseline.threadId(), "garbage"),
                 joinRequest(abortedJoinId, baseline.threadId(), parentHeadEntryId, 5, 3),
-                (current, commands, copiedEntries, branchSettings) -> {
+                (current, commands, copiedEntries) -> {
                   throw new RuntimeException("abort");
                 }));
     assertEquals(
@@ -659,8 +656,9 @@ class PostgresqlJoinAcceptanceRollbackTest {
     ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
     try {
       TurnResolver resolver =
-          (threadId, rootSessionId, path, preparation) ->
-              new TurnResolver.Resolved(modelRequest(), 100_000, 16_384);
+          (threadId, rootSessionId, path, preparation, preparationJson) ->
+              new TurnResolver.Resolved(
+                  PostgresqlThreadProcessorTestSupport.consistentRequest(path, modelRequest()));
       ThreadProcessor processor =
           new ThreadProcessor(
               store,
@@ -813,7 +811,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
                       runtime,
                       requestA,
                       joinA,
-                      (current, commands, copiedEntries, branchSettings) -> {
+                      (current, commands, copiedEntries) -> {
                         tx1HoldingAdmission.countDown();
                         awaitOrFail(tx1CanCommit);
                         return commands;

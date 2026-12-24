@@ -8,7 +8,6 @@ import {
 import { useModelRequestDebug, useHistoricalRequestPreview } from '@/features/thread/runtime/queries/useModelRequestDebug'
 import type { DebugInspectorSelection } from '@/features/thread/runtime/thread-panel/ThreadDebugInspector'
 import type { ThreadProjection } from '@/features/thread/runtime/useThreadProjection'
-import { getBuiltinModelSelection } from '@/shared/api/contracts/ai-runtime'
 import type { HarnessModelRequestDebugRequestDTO } from '@/shared/api/generated/contracts'
 
 /**
@@ -17,7 +16,7 @@ import type { HarnessModelRequestDebugRequestDTO } from '@/shared/api/generated/
  */
 export type BoundThreadPanelController = Pick<
   ThreadProjection,
-  'bodyRef' | 'events' | 'sessionId' | 'thread' | 'activeAssistantOutput' | 'models'
+  'bodyRef' | 'events' | 'sessionId' | 'thread' | 'activeAssistantOutput'
 >
 
 /** Bound Thread 共用的 Conversation/Debug 只读视图状态。 */
@@ -34,9 +33,12 @@ export function useBoundThreadPanelViews(threadId: string, controller: BoundThre
     initialEventsScrollTop,
   } = useThreadPanelViewState(viewKey, controller.bodyRef, controller.events)
 
-  const rawDebugModel = getBuiltinModelSelection(controller.thread?.branchSettings?.execution)
-  const debugModelName = rawDebugModel?.modelName ?? null
-  const debugModelVariant = rawDebugModel?.variant ?? null
+  const branchSettings = controller.thread?.branchSettings
+  const debugLocal = branchSettings?.execution?.driver === 'local'
+    || (branchSettings?.execution == null
+      && Boolean(controller.thread?.agentEnvironmentName ?? branchSettings?.agentEnvironmentName))
+  const debugModelName = !debugLocal ? branchSettings?.modelName ?? null : null
+  const debugModelVariant = !debugLocal ? branchSettings?.variant ?? null : null
   const debugEnvironmentName = null
 
   const debugRequest = useMemo<HarnessModelRequestDebugRequestDTO | null>(() => {
@@ -57,11 +59,8 @@ export function useBoundThreadPanelViews(threadId: string, controller: BoundThre
   // 因此 revision 必须由这些事实构成，而不是 working 的一次 true/false。
   const debugRevision = useMemo(() => {
     const settings = controller.thread?.branchSettings
-    const model = debugRequest?.model ?? getBuiltinModelSelection(settings?.execution)
+    const model = debugRequest?.model
     const environmentName = debugRequest?.environmentName ?? null
-    const catalog = controller.models
-      .map((item) => item.name)
-      .join(',')
     return [
       viewKey,
       controller.thread?.threadId ?? '',
@@ -73,11 +72,10 @@ export function useBoundThreadPanelViews(threadId: string, controller: BoundThre
       controller.activeAssistantOutput?.requestHeadEntryId ?? '',
       model?.modelName ?? '',
       model?.variant ?? '',
-      settings?.agentName ?? '',
+      settings?.agentId ?? '',
       environmentName ?? '',
-      catalog,
     ].join('|')
-  }, [controller.activeAssistantOutput, controller.thread, controller.models, debugRequest, viewKey])
+  }, [controller.activeAssistantOutput, controller.thread, debugRequest, viewKey])
 
   const {
     debug,

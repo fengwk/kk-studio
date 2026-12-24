@@ -63,23 +63,6 @@
   flex: 0 0 13px;
 }
 
-.thread-composer-settings-status {
-  flex: 0 0 auto;
-  padding: 0 6px;
-  font-size: var(--font-size-xs);
-  line-height: 18px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  color: var(--fg-muted);
-  white-space: nowrap;
-  cursor: default;
-}
-
-.thread-composer-settings-status[data-settings-status='pending'] {
-  border-color: var(--border-hover);
-  color: var(--fg);
-}
-
 .thread-composer-agent-control {
   flex: 0 1 auto;
 }

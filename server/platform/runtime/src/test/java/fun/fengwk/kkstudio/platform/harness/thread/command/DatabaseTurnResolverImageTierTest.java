@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.harness.thread.command;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -11,7 +12,6 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -27,14 +27,16 @@ import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.runtime.compaction.TokenEstimator;
+import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
-import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
+import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
-import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser.ParsedAgentModelConfig;
-import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.harness.task.CurrentEnvironmentContext;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
@@ -60,7 +62,7 @@ class DatabaseTurnResolverImageTierTest {
   private static final Instant NOW = Instant.parse("2026-08-02T00:00:00Z");
 
   @Test
-  void readsCurrentImageTierForEachFrozenRequestWithoutChangingOlderSpec() {
+  void readsCurrentImageTierForEachRequestWithoutChangingOlderSpec() {
     SystemSettingsSnapshot settings = new SystemSettingsSnapshot(settings(ImageInputTier.P720));
     ModelRuntimeConfigParser modelConfigParser = mock(ModelRuntimeConfigParser.class);
     DatabaseAgentTurnContextResolver contextResolver = mock(DatabaseAgentTurnContextResolver.class);
@@ -79,13 +81,39 @@ class DatabaseTurnResolverImageTierTest {
             "default",
             null);
     when(modelConfigParser.parse("{\"frozen\":\"config\"}")).thenReturn(parsed);
-    when(contextResolver.resolve(any(), any(), any(), any(), any())).thenReturn(context());
+    when(contextResolver.resolve(any(), any(), any(), any(), any(), nullable(String.class)))
+        .thenReturn(context());
+
+    Model model =
+        Model.builder()
+            .id(MODEL_ID)
+            .ownerUserId(ACTOR_ID)
+            .name("model")
+            .kind(ModelKind.MODEL)
+            .providerId(PROVIDER_ID)
+            .modelId("wire-model")
+            .configJson("{\"frozen\":\"config\"}")
+            .version(1L)
+            .build();
+    Agent agent =
+        Agent.builder()
+            .id(AGENT_ID)
+            .ownerUserId(ACTOR_ID)
+            .name("assistant")
+            .driver(BuiltinExecution.DRIVER)
+            .defaultModelId(MODEL_ID)
+            .version(1L)
+            .build();
+    AgentRuntimeReader agentRuntimes = mock(AgentRuntimeReader.class);
+    when(agentRuntimes.readCurrent(AGENT_ID, ACTOR_ID, null))
+        .thenReturn(new AgentRuntime(agent, ACTOR_ID, 1L, model, "default", List.of(), null));
+    AgentAccessQuery access = mock(AgentAccessQuery.class);
+    when(access.providerType(ACTOR_ID, PROVIDER_ID)).thenReturn(ProviderType.OPENAI.wireValue());
 
     DatabaseTurnResolver resolver =
         new DatabaseTurnResolver(
-            mock(AgentRepository.class),
-            mock(ModelRepository.class),
-            mock(ProviderRepository.class),
+            agentRuntimes,
+            access,
             modelConfigParser,
             mock(ModelGroupConfigCodec.class),
             Map.of(ProviderType.OPENAI, providerFactory),
@@ -95,7 +123,8 @@ class DatabaseTurnResolverImageTierTest {
             settings);
 
     EntryPath acceptedPath = acceptedPath();
-    TurnResolver.Result firstResult = resolver.resolve(THREAD_ID, SESSION_ID, acceptedPath, null);
+    TurnResolver.Result firstResult =
+        resolver.resolve(THREAD_ID, SESSION_ID, acceptedPath, null, null);
     ModelRequestSpec first =
         assertInstanceOf(TurnResolver.Resolved.class, firstResult, firstResult.toString()).spec();
     assertEquals(ImageInputTier.P720, first.imageInputTier());
@@ -104,7 +133,7 @@ class DatabaseTurnResolverImageTierTest {
     ModelRequestSpec next =
         assertInstanceOf(
                 TurnResolver.Resolved.class,
-                resolver.resolve(THREAD_ID, SESSION_ID, acceptedPath, null))
+                resolver.resolve(THREAD_ID, SESSION_ID, acceptedPath, null, null))
             .spec();
 
     assertEquals(ImageInputTier.P1080, next.imageInputTier());
@@ -112,7 +141,13 @@ class DatabaseTurnResolverImageTierTest {
   }
 
   private static AgentTurnContext context() {
-    Agent agent = Agent.builder().ownerUserId(ACTOR_ID).name("assistant").build();
+    Agent agent =
+        Agent.builder()
+            .id(AGENT_ID)
+            .ownerUserId(ACTOR_ID)
+            .name("assistant")
+            .driver(BuiltinExecution.DRIVER)
+            .build();
     return new AgentTurnContext(
         agent,
         new AgentConfigDTO(),
@@ -123,26 +158,12 @@ class DatabaseTurnResolverImageTierTest {
   }
 
   private static EntryPath acceptedPath() {
-    BranchSettings branchSettings =
-        new BranchSettings(
-            "assistant", BuiltinExecution.of(new ModelSelection("model", "default")));
+    BranchSettings branchSettings = new BranchSettings(AGENT_ID, null);
     TurnIdentity identity =
         new TurnIdentity(
             TURN_ID,
             ACTOR_ID,
-            new TurnIdentity.AgentSnapshot(
-                AGENT_ID,
-                ACTOR_ID,
-                "1",
-                BuiltinExecution.DRIVER,
-                branchSettings,
-                "{\"model\":{\"ownerId\":\""
-                    + ACTOR_ID
-                    + "\",\"id\":\""
-                    + MODEL_ID
-                    + "\",\"kind\":\"MODEL\",\"version\":1,\"name\":\"model\",\"providerId\":\""
-                    + PROVIDER_ID
-                    + "\",\"providerType\":\"openai\",\"config\":{\"frozen\":\"config\"},\"variant\":\"default\",\"wireModelId\":\"wire-model\"}}"),
+            new TurnIdentity.AgentRef(AGENT_ID, ACTOR_ID, BuiltinExecution.DRIVER),
             null,
             "accepted",
             ROOT_ID,
@@ -155,15 +176,7 @@ class DatabaseTurnResolverImageTierTest {
                 SESSION_ID,
                 ROOT_ID,
                 new TurnStartPayload(
-                    TurnStartReason.INPUT,
-                    branchSettings,
-                    THREAD_ID,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    identity),
+                    TurnStartReason.INPUT, branchSettings, THREAD_ID, null, identity),
                 NOW.plusSeconds(1))));
   }
 

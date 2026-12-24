@@ -14,22 +14,26 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionHistory;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionPlanner;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.spi.compaction.CompactionConfigProvider;
 
 import java.util.Objects;
+import java.util.OptionalInt;
 
 /**
  * 压缩启动的判定：在什么历史与 Thread 状态下允许一次自动压缩，以及压缩切分事实。
  *
- * <p>只读取 path 与 Thread 的冻结状态，不写任何 durable 状态；触发压缩的 Turn 写入由 {@link ThreadProcessor} 在同一事务内完成。
+ * <p>只读取 path、Thread 与当前模型的上下文窗口，不写任何 durable 状态；触发压缩的 Turn 写入由 {@link ThreadProcessor} 在同一事务内完成。
  */
 final class CompactionGate {
 
   private final CompactionConfigProvider compactionConfigProvider;
+  private final DriverRegistry driverRegistry;
 
-  CompactionGate(CompactionConfigProvider compactionConfigProvider) {
+  CompactionGate(CompactionConfigProvider compactionConfigProvider, DriverRegistry driverRegistry) {
     this.compactionConfigProvider =
         Objects.requireNonNull(compactionConfigProvider, "compactionConfigProvider");
+    this.driverRegistry = Objects.requireNonNull(driverRegistry, "driverRegistry");
   }
 
   /**
@@ -46,16 +50,20 @@ final class CompactionGate {
       return null;
     }
     TurnStartPayload start = (TurnStartPayload) latest.start().payload();
-    if (!thread.id().equals(start.ownerThreadId()) || start.contextWindow() == null) {
+    if (!thread.id().equals(start.ownerThreadId())) {
+      return null;
+    }
+    OptionalInt contextWindow = currentContextWindow(start);
+    if (contextWindow.isEmpty()) {
       return null;
     }
     Entry result = CompactionHistory.turnResultEntry(path, latest.start());
-    if (!CompactionHistory.isContextWall(start, result)
+    if (!CompactionHistory.isContextWall(result, contextWindow.getAsInt())
         || CompactionHistory.isPostCompactionRetry(
             path, CompactionHistory.previousClosedTurn(path, latest))) {
       return null;
     }
-    return preparation(path, CompactionTrigger.OVERFLOW, start.contextWindow());
+    return preparation(path, CompactionTrigger.OVERFLOW, contextWindow.getAsInt());
   }
 
   /**
@@ -77,12 +85,22 @@ final class CompactionGate {
       if (!thread.id().equals(start.ownerThreadId())) {
         return null;
       }
-      if (start.contextWindow() != null) {
-        return preparation(path, CompactionTrigger.MANUAL, start.contextWindow());
+      OptionalInt contextWindow = currentContextWindow(start);
+      if (contextWindow.isPresent()) {
+        return preparation(path, CompactionTrigger.MANUAL, contextWindow.getAsInt());
       }
       candidate = CompactionHistory.previousClosedTurn(path, candidate);
     }
     return null;
+  }
+
+  private OptionalInt currentContextWindow(TurnStartPayload start) {
+    if (start.identity() == null) {
+      return OptionalInt.empty();
+    }
+    return driverRegistry
+        .of(start.identity())
+        .contextWindow(start.identity().agent(), start.settings().execution());
   }
 
   CompactionPreparation preparation(EntryPath path, CompactionTrigger trigger, int contextWindow) {

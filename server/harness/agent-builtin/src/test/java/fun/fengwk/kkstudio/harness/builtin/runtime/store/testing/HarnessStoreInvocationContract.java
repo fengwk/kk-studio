@@ -8,8 +8,6 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.StoreTes
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.StoreTestSupport.modelRequest;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.StoreTestSupport.succeededRequest;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.ASK_USER_QUESTIONNAIRE;
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.CONTEXT_WINDOW;
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.MAX_OUTPUT_TOKENS;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T0;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T1;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T2;
@@ -21,7 +19,6 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.assistantPayload;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.assistantResponse;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.branchSettings;
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.executionSelection;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.hostBinding;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.inTransaction;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.insertChildEntry;
@@ -48,6 +45,7 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.node.JsonNodeFactory;
 
 import fun.fengwk.kkstudio.common.result.JsonResultContent;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionMode;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
@@ -461,7 +459,7 @@ public abstract class HarnessStoreInvocationContract {
   }
 
   @Test
-  void modelInvocationRejectsOwnerMismatchAndMissingContextWindow() {
+  void modelInvocationRejectsOwnerMismatch() {
     Baseline root = seedThreadBaseline(store);
     UUID foreignOwner = TestIds.id(99);
     UUID mismatchedStart =
@@ -475,13 +473,7 @@ public abstract class HarnessStoreInvocationContract {
                           root.sessionId(),
                           root.rootEntryId(),
                           new TurnStartPayload(
-                              TurnStartReason.INPUT,
-                              branchSettings(),
-                              foreignOwner,
-                              CONTEXT_WINDOW,
-                              MAX_OUTPUT_TOKENS,
-                              null,
-                              null),
+                              TurnStartReason.INPUT, branchSettings(), foreignOwner, null, null),
                           T1));
               ThreadState locked = tx.threads().lock(root.threadId()).orElseThrow();
               tx.threads().update(locked.advanceHead(id, T1));
@@ -501,43 +493,6 @@ public abstract class HarnessStoreInvocationContract {
                               root.threadId(),
                               mismatchedStart,
                               mismatchedStart,
-                              ModelInvocationStatus.READY,
-                              null,
-                              T2));
-                }));
-
-    Baseline otherRoot = seedThreadBaseline(store);
-    UUID missingWindowStart =
-        store.transaction(
-            tx -> {
-              UUID id = tx.nextId();
-              tx.entries()
-                  .insert(
-                      new Entry(
-                          id,
-                          otherRoot.sessionId(),
-                          otherRoot.rootEntryId(),
-                          new TurnStartPayload(
-                              TurnStartReason.INPUT, branchSettings(), otherRoot.threadId()),
-                          T1));
-              ThreadState locked = tx.threads().lock(otherRoot.threadId()).orElseThrow();
-              tx.threads().update(locked.advanceHead(id, T1));
-              return id;
-            });
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            inTransaction(
-                store,
-                tx -> {
-                  tx.threads().lock(otherRoot.threadId());
-                  builtin(store, tx)
-                      .insertModelInvocation(
-                          modelInvocation(
-                              TestIds.id(2),
-                              otherRoot.threadId(),
-                              missingWindowStart,
-                              missingWindowStart,
                               ModelInvocationStatus.READY,
                               null,
                               T2));
@@ -2571,8 +2526,6 @@ public abstract class HarnessStoreInvocationContract {
                           TurnStartReason.COMPACTION,
                           branchSettings(),
                           baseline.threadId(),
-                          CONTEXT_WINDOW,
-                          16_384,
                           compaction,
                           null),
                       T1));
@@ -2646,8 +2599,8 @@ public abstract class HarnessStoreInvocationContract {
           UUID joinInvocationId = tx.nextId();
           CompactionStart compaction =
               new CompactionStart(
+                  CompactionMode.SUMMARY,
                   CompactionTrigger.THRESHOLD,
-                  executionSelection(),
                   4096L,
                   cutEntryId,
                   childThreadId,
@@ -2662,8 +2615,6 @@ public abstract class HarnessStoreInvocationContract {
                           TurnStartReason.COMPACTION,
                           branchSettings(),
                           baseline.threadId(),
-                          CONTEXT_WINDOW,
-                          16_384,
                           compaction,
                           null),
                       T1));

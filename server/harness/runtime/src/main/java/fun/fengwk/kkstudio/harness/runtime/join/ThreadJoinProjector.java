@@ -98,7 +98,6 @@ public final class ThreadJoinProjector {
     return new ThreadJoinReceipt(
         join.invocationId(),
         join.childThreadId(),
-        join.agent(),
         ThreadJoinOutcome.CANCELLED,
         prompt,
         null,
@@ -140,7 +139,6 @@ public final class ThreadJoinProjector {
       case COMPLETED -> new ThreadJoinReceipt(
           join.invocationId(),
           join.childThreadId(),
-          join.agent(),
           ThreadJoinOutcome.COMPLETED,
           prompt,
           extractFinalAnswerText(path, join.finalAnswerEntryId()),
@@ -149,7 +147,6 @@ public final class ThreadJoinProjector {
       case FAILED -> new ThreadJoinReceipt(
           join.invocationId(),
           join.childThreadId(),
-          join.agent(),
           ThreadJoinOutcome.ERROR,
           prompt,
           null,
@@ -158,7 +155,6 @@ public final class ThreadJoinProjector {
       case STOPPED -> new ThreadJoinReceipt(
           join.invocationId(),
           join.childThreadId(),
-          join.agent(),
           ThreadJoinOutcome.CANCELLED,
           prompt,
           null,
@@ -167,7 +163,6 @@ public final class ThreadJoinProjector {
       case CANCELLED -> new ThreadJoinReceipt(
           join.invocationId(),
           join.childThreadId(),
-          join.agent(),
           ThreadJoinOutcome.CANCELLED,
           prompt,
           null,

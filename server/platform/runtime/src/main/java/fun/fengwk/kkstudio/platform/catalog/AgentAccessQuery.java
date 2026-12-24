@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.AssetAccessState;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -17,8 +18,6 @@ import java.util.UUID;
 @Component
 public class AgentAccessQuery {
 
-  public record OwnerRevisionDriver(long revision, String driver) {}
-
   public record GroupMemberReference(
       UUID modelId,
       String modelName,
@@ -27,6 +26,18 @@ public class AgentAccessQuery {
       String providerType,
       String wireModelId,
       String config) {}
+
+  /** Batched response-only Agent facts. */
+  public record DisplayRow(
+      UUID id,
+      UUID ownerUserId,
+      String name,
+      String driver,
+      UUID defaultModelId,
+      String variant,
+      String model,
+      String effort,
+      boolean deleted) {}
 
   private final JdbcClient jdbcClient;
 
@@ -49,17 +60,36 @@ public class AgentAccessQuery {
         .isPresent();
   }
 
-  /** Reads active Agent revision and driver only within its owner scope. */
-  public Optional<OwnerRevisionDriver> findOwnerRevisionDriver(UUID owner, UUID id) {
+  /** Reads display facts for the requested Agent identities within one read transaction. */
+  public List<DisplayRow> findDisplayRows(Collection<UUID> ids) {
+    if (ids.isEmpty()) {
+      return List.of();
+    }
     return jdbcClient
         .sql(
-            "select version, driver from agent where owner_user_id = :owner and id = :id"
-                + " and deleted_at is null")
-        .param("owner", owner)
-        .param("id", id)
+            """
+            select a.id, a.owner_user_id, a.name, a.driver, a.default_model_id,
+                   a.config ->> 'variant' as variant,
+                   a.config ->> 'model' as model,
+                   a.config ->> 'effort' as effort,
+                   a.deleted_at is not null as deleted
+            from agent a
+            where a.id in (:ids)
+            """)
+        .param("ids", ids)
         .query(
-            (rs, rowNum) -> new OwnerRevisionDriver(rs.getLong("version"), rs.getString("driver")))
-        .optional();
+            (rs, rowNum) ->
+                new DisplayRow(
+                    rs.getObject("id", UUID.class),
+                    rs.getObject("owner_user_id", UUID.class),
+                    rs.getString("name"),
+                    rs.getString("driver"),
+                    rs.getObject("default_model_id", UUID.class),
+                    rs.getString("variant"),
+                    rs.getString("model"),
+                    rs.getString("effort"),
+                    rs.getBoolean("deleted")))
+        .list();
   }
 
   /** Reads the current Agent owner, deletion state, and owner account state. */

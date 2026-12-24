@@ -41,8 +41,10 @@ class OwnJobsPostgresIntegrationTest {
             List.of(
                 builtinDriver(
                     store,
-                    (thread, session, path, preparation) ->
-                        new TurnResolver.Resolved(succeededRequest(), 100_000, 16_384))));
+                    (thread, session, path, preparation, preparationJson) ->
+                        new TurnResolver.Resolved(
+                            PostgresqlThreadProcessorTestSupport.consistentRequest(
+                                path, succeededRequest())))));
     var runtime = new HarnessRuntime(store, drivers, () -> new CompactionConfig(20_000));
     var parent = PostgresqlThreadProcessorTestSupport.seedAdmittedRoot(store, runtime, "parent");
     var foreign = PostgresqlThreadProcessorTestSupport.seedAdmittedRoot(store, runtime, "other");

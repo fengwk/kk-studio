@@ -1,14 +1,11 @@
-import { copyExecutionSettings } from '@/shared/api/contracts/ai-runtime'
+import { copyExecutionSelection } from '@/shared/api/contracts/ai-runtime'
 import type { BranchDraft } from '@/features/thread/thread-settings'
 import { ApiError } from '@/shared/api/client'
 
 export function copyBranchDraft(draft: BranchDraft): BranchDraft {
   return {
     ...draft,
-    execution: {
-      driver: draft.execution.driver,
-      settings: copyExecutionSettings(draft.execution.settings),
-    },
+    execution: copyExecutionSelection(draft.execution),
   }
 }
 

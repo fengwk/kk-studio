@@ -13,6 +13,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -30,10 +31,11 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.thread.command.DatabaseTurnResolver;
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
-import fun.fengwk.kkstudio.platform.orchestration.CatalogAgentSnapshotAdapter;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 
 import javax.sql.DataSource;
@@ -46,7 +48,7 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
 
   @Autowired private JdbcTemplate jdbc;
   @Autowired private DatabaseTurnResolver resolver;
-  @Autowired private CatalogAgentSnapshotAdapter agentSnapshots;
+  @Autowired private AgentRuntimeReader agentSnapshots;
   @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private DataSource dataSource;
   @Autowired private PostgresNotificationBus notificationBus;
@@ -95,8 +97,12 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
             () -> new CompactionConfig(20_000));
     EntryPath path = admit(runtime, store, session, thread, agentId, ownerUserId);
     ModelRequestSpec frozen =
-        assertInstanceOf(TurnResolver.Resolved.class, resolver.resolve(thread, session, path, null))
-            .spec();
+        store.transaction(
+            tx ->
+                assertInstanceOf(
+                        TurnResolver.Resolved.class,
+                        resolver.resolve(thread, session, path, null, null))
+                    .spec());
     assertEquals(PromptCacheRetention.SHORT, frozen.variant().promptCacheRetention());
 
     // Persist the accepted invocation before changing the catalog, then read its durable snapshot.
@@ -137,10 +143,12 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
         ProviderCacheControl.session(PromptCacheRetention.SHORT, session.toString()),
         new ModelRequestMaterializer().materialize(path, durable).cacheControl());
     ModelRequestSpec next =
-        assertInstanceOf(
-                TurnResolver.Resolved.class,
-                resolver.resolve(nextThread, nextSession, nextPath, null))
-            .spec();
+        store.transaction(
+            tx ->
+                assertInstanceOf(
+                        TurnResolver.Resolved.class,
+                        resolver.resolve(nextThread, nextSession, nextPath, null, null))
+                    .spec());
     assertEquals(PromptCacheRetention.LONG, next.variant().promptCacheRetention());
     assertEquals(
         ProviderCacheControl.session(PromptCacheRetention.LONG, nextSession.toString()),
@@ -154,16 +162,23 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
       UUID threadId,
       UUID agentId,
       UUID actorId) {
-    TurnIdentity.AgentSnapshot agent =
+    AgentRuntime agent =
         new TransactionTemplate(transactionManager)
             .execute(status -> agentSnapshots.resolve(agentId, null));
     runtime.createSession(
         sessionId,
         threadId,
         "cache",
-        agent.settings(),
+        new BranchSettings(agent.agentId(), agent.executionOverride()),
         new OpeningTurn(
-            actorId, UUID.randomUUID(), null, AgentMessage.user("Cache test"), agent, null, "{}"),
+            actorId,
+            UUID.randomUUID(),
+            agent.executionOverride(),
+            AgentMessage.user("Cache test"),
+            agent.ref(),
+            null,
+            "{}",
+            null),
         ignored -> {},
         AcceptancePreflight.IDENTITY);
     TurnIdentity identity = runtime.findActiveTurn(threadId).orElseThrow();
@@ -176,7 +191,11 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
                   sessionId,
                   root.id(),
                   TurnStartPayload.execution(
-                      TurnStartReason.INPUT, identity.agent().settings(), threadId, null, identity),
+                      TurnStartReason.INPUT,
+                      new BranchSettings(identity.agent().agentId(), null),
+                      threadId,
+                      null,
+                      identity),
                   tx.now());
           return new EntryPath(List.of(root, candidate));
         });

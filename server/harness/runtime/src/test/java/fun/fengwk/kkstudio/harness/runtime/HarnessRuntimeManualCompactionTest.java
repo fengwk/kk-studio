@@ -38,7 +38,6 @@ import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
@@ -285,15 +284,7 @@ class HarnessRuntimeManualCompactionTest {
                       owner.sessionId(),
                       owner.headEntryId(),
                       new TurnStartPayload(
-                          TurnStartReason.INPUT,
-                          identity.agent().settings(),
-                          owner.id(),
-                          CONTEXT_WINDOW,
-                          MAX_OUTPUT_TOKENS,
-                          null,
-                          null,
-                          null,
-                          identity),
+                          TurnStartReason.INPUT, input.settings(), owner.id(), null, identity),
                       NOW));
           tx.entries().insert(message(user, owner.sessionId(), start, input.message(), null));
           tx.entries()
@@ -383,13 +374,7 @@ class HarnessRuntimeManualCompactionTest {
                   sid,
                   thread.headEntryId(),
                   new TurnStartPayload(
-                      TurnStartReason.COMPACTION_BRANCH_INPUT,
-                      settings,
-                      thread.id(),
-                      CONTEXT_WINDOW,
-                      MAX_OUTPUT_TOKENS,
-                      null,
-                      null),
+                      TurnStartReason.COMPACTION_BRANCH_INPUT, settings, thread.id(), null, null),
                   NOW));
       tx.entries()
           .insert(
@@ -464,10 +449,6 @@ class HarnessRuntimeManualCompactionTest {
     assertEquals(0, fixture.resolver.calls, "availability must not resolve a turn");
 
     var accepted = mock(TurnResolution.Accepted.class);
-    when(accepted.contextWindow()).thenReturn(CONTEXT_WINDOW);
-    when(accepted.maxOutputTokens()).thenReturn(MAX_OUTPUT_TOKENS);
-    var capabilities = HarnessRuntimeTestSupport.capabilities();
-    when(accepted.capabilities()).thenReturn(capabilities);
     when(accepted.install(any(), eq(threadId), any(), any())).thenReturn(List.of());
     doAnswer(
             call -> {
@@ -490,9 +471,6 @@ class HarnessRuntimeManualCompactionTest {
     assertEquals(TurnStartReason.COMPACTION, start.reason());
     assertEquals(threadId, start.ownerThreadId());
     assertEquals(CompactionStart.nativeRequest(), start.compaction());
-    assertEquals(Integer.valueOf(CONTEXT_WINDOW), start.contextWindow());
-    assertEquals(Integer.valueOf(MAX_OUTPUT_TOKENS), start.maxOutputTokens());
-    assertEquals(capabilities, start.capabilities());
     assertEquals(
         new TurnIdentity(
             result.turnId(),
@@ -554,8 +532,7 @@ class HarnessRuntimeManualCompactionTest {
   }
 
   @Test
-  void rejectedInputLeavesNoResolvedContextForSummaryCompaction() {
-    // A rejected admission still freezes its agent, but it cannot supply a context window.
+  void rejectedInputStillUsesCurrentAgentContextForCompactionAvailability() {
     Fixture fixture = fixture();
     UUID threadId = HarnessRuntimeTestSupport.seedBaseline(fixture.store).threadId();
     fixture.resolver.results.add(rejection());
@@ -563,14 +540,13 @@ class HarnessRuntimeManualCompactionTest {
     processThread(fixture, threadId);
 
     assertEquals(
-        ManualCompactionAvailability.disabled(DisabledReason.NO_RESOLVED_CONTEXT),
+        ManualCompactionAvailability.disabled(DisabledReason.NOTHING_TO_COMPACT),
         fixture.runtime.manualCompactionAvailability(manualCommand(fixture, threadId)));
     assertEquals(1, fixture.resolver.calls);
   }
 
   @Test
-  void summaryCompactionCannotUseResolvedContextOwnedByTheBranchSource() {
-    // After an owned rejected turn, the closest resolved turn belongs to the branch source.
+  void rejectedBranchInputUsesCurrentAgentContextWithoutBorrowingSourceSnapshot() {
     Fixture fixture = fixture();
     ClosedTurnBaseline source = seedSmallClosedTurn(fixture);
     UUID branchId = UUID.randomUUID();
@@ -598,7 +574,7 @@ class HarnessRuntimeManualCompactionTest {
     processThread(fixture, branchId);
 
     assertEquals(
-        ManualCompactionAvailability.disabled(DisabledReason.OWNERSHIP_BARRIER),
+        ManualCompactionAvailability.disabled(DisabledReason.NOTHING_TO_COMPACT),
         fixture.runtime.manualCompactionAvailability(manualCommand(fixture, branchId)));
     assertEquals(1, fixture.resolver.calls);
   }
@@ -610,13 +586,8 @@ class HarnessRuntimeManualCompactionTest {
     UUID threadId = seedCompactionReadyClosedTurn(fixture).threadId();
     var valid = manualCommand(fixture, threadId);
     var wrongAgent =
-        new TurnIdentity.AgentSnapshot(
-            UUID.randomUUID(),
-            valid.agent().ownerId(),
-            valid.agent().version(),
-            valid.agent().driverId(),
-            valid.agent().settings(),
-            valid.agent().effectiveParameters());
+        new TurnIdentity.AgentRef(
+            UUID.randomUUID(), valid.agent().ownerId(), valid.agent().driverId());
     var command =
         new CompactThreadCommand.Idle(
             threadId,
@@ -624,7 +595,8 @@ class HarnessRuntimeManualCompactionTest {
             valid.expectedHeadEntryId(),
             wrongAgent,
             valid.placement(),
-            valid.authorizationSource());
+            valid.authorizationSource(),
+            null);
     ThreadState before = thread(fixture.store, threadId);
 
     var failure = assertThrows(DomainException.class, () -> fixture.runtime.compactThread(command));
@@ -657,9 +629,6 @@ class HarnessRuntimeManualCompactionTest {
     TurnStartPayload start = (TurnStartPayload) path.head().payload();
     assertEquals(result.turnStartEntryId(), path.head().id());
     assertEquals(CompactionTrigger.USER_REQUEST, start.compaction().trigger());
-    assertEquals(HarnessRuntimeTestSupport.executionSelection(), start.compaction().execution());
-    assertNotNull(start.contextWindow());
-    assertNotNull(start.maxOutputTokens());
     assertNotNull(
         work(fixture.store, new WorkTarget(WorkTargetType.THREAD, result.childThreadId())));
     assertNull(work(fixture.store, new WorkTarget(WorkTargetType.THREAD, baseline.threadId())));
@@ -1182,7 +1151,7 @@ class HarnessRuntimeManualCompactionTest {
   private static CompactThreadCommand.Idle manualCommand(
       Fixture fixture, UUID threadId, UUID expectedHeadEntryId) {
     ThreadState thread = fixture.store.transaction(tx -> tx.threads().find(threadId).orElse(null));
-    TurnIdentity.AgentSnapshot agent =
+    TurnIdentity.AgentRef agent =
         thread == null
             ? null
             : path(fixture.store, threadId).entries().reversed().stream()
@@ -1206,7 +1175,8 @@ class HarnessRuntimeManualCompactionTest {
         expectedHeadEntryId,
         agent,
         new TurnIdentity.Placement(UUID.randomUUID(), "/"),
-        "test-trusted-runtime-command");
+        "test-trusted-runtime-command",
+        null);
   }
 
   private static Fixture fixture() {
@@ -1216,7 +1186,11 @@ class HarnessRuntimeManualCompactionTest {
 
   private static Fixture fixture(InMemoryHarnessStore store, HarnessStore runtimeStore) {
     FakeTurnResolver resolver = new FakeTurnResolver();
-    return fixture(store, runtimeStore, resolver, new FakeAgentDriver(resolver::resolve));
+    return fixture(
+        store,
+        runtimeStore,
+        resolver,
+        new FakeAgentDriver(resolver::resolve).withContextWindow(CONTEXT_WINDOW));
   }
 
   private static Fixture nativeFixture() {
@@ -1242,7 +1216,8 @@ class HarnessRuntimeManualCompactionTest {
         settled.head().id(),
         identity.agent(),
         identity.placement(),
-        identity.authorizationSource());
+        identity.authorizationSource(),
+        null);
   }
 
   private static Fixture fixture(
@@ -1422,13 +1397,7 @@ class HarnessRuntimeManualCompactionTest {
         sessionId,
         parentId,
         new TurnStartPayload(
-            TurnStartReason.INPUT,
-            HarnessRuntimeTestSupport.settings(),
-            threadId,
-            CONTEXT_WINDOW,
-            MAX_OUTPUT_TOKENS,
-            null,
-            null),
+            TurnStartReason.INPUT, HarnessRuntimeTestSupport.settings(), threadId, null, null),
         NOW);
   }
 
@@ -1587,7 +1556,6 @@ class HarnessRuntimeManualCompactionTest {
                   parentThreadId,
                   threadId,
                   1L,
-                  "child",
                   null,
                   0L,
                   null,
@@ -1627,9 +1595,8 @@ class HarnessRuntimeManualCompactionTest {
 
   /** Synthetic platform facts for explicit turn admission in these kernel tests. */
   private record TestTurnInputs(UUID actorId) {
-    public TurnIdentity.AgentSnapshot agent(UUID agentId, ExecutionSelection modelOverride) {
-      return new TurnIdentity.AgentSnapshot(
-          agentId, actorId, "test", "fake", HarnessRuntimeTestSupport.settings(), "{}");
+    public TurnIdentity.AgentRef agent(UUID agentId, ExecutionSelection modelOverride) {
+      return new TurnIdentity.AgentRef(agentId, actorId, "fake");
     }
 
     public TurnIdentity.Placement placement(UUID sessionId) {
@@ -1655,13 +1622,7 @@ class HarnessRuntimeManualCompactionTest {
     }
 
     static TurnResolution.Compaction compaction() {
-      return new TurnResolution.Compaction(
-          new CompactionResolution(
-              HarnessRuntimeTestSupport.executionSelection(),
-              4096L,
-              CONTEXT_WINDOW,
-              MAX_OUTPUT_TOKENS,
-              new BranchSettings("compaction", HarnessRuntimeTestSupport.executionSelection())));
+      return new TurnResolution.Compaction(new CompactionResolution(4096L));
     }
   }
 }

@@ -40,24 +40,36 @@ class LocalPlatformPlanTest {
     UUID environment = UUID.randomUUID();
     var settings =
         new BranchSettings(
-            "agent",
+            UUID.fromString("00000000-0000-0000-0000-0000000000a1"),
             new ExecutionSelection("local", "{\"runtime\":\"" + runtime + "\",\"launchArgs\":[]}"));
-    var parameters = HarnessJson.STRICT_DECIMAL.createObjectNode();
-    parameters.putObject("agent").put("environmentId", environment.toString());
-    parameters.put("localRuntimeVersion", "1");
-    parameters.put("localPlatformPrompt", "platform text");
-    parameters.put("localSkillsPrompt", prefix ? "" : "skills text");
+    var preparation = HarnessJson.STRICT_DECIMAL.createObjectNode();
+    var local = preparation.putObject("local");
+    local.put("environmentId", environment.toString());
+    local.put("runtimeVersion", "1");
+    local.put("platformPrompt", "platform text");
+    local.put("skillsPrompt", prefix ? "" : "skills text");
+    local.set("skills", HarnessJson.STRICT_DECIMAL.createArrayNode());
+    local
+        .putObject("runtimeCapabilities")
+        .put("answer", false)
+        .put("compact", false)
+        .put("nativeAgent", false)
+        .put("steer", false);
+    local
+        .putObject("settings")
+        .put("runtime", runtime)
+        .putNull("model")
+        .putNull("effort")
+        .putNull("nativeAgent");
+    local
+        .withObjectProperty("settings")
+        .set("launchArgs", HarnessJson.STRICT_DECIMAL.createArrayNode());
+    String preparationJson = HarnessJson.STRICT_DECIMAL.writeValueAsString(preparation);
     var identity =
         new TurnIdentity(
             UUID.randomUUID(),
             UUID.randomUUID(),
-            new TurnIdentity.AgentSnapshot(
-                UUID.randomUUID(),
-                UUID.randomUUID(),
-                "1",
-                "local",
-                settings,
-                parameters.toString()),
+            new TurnIdentity.AgentRef(settings.agentId(), UUID.randomUUID(), "local"),
             new TurnIdentity.Placement(environment, "/work"),
             "{}",
             UUID.randomUUID(),
@@ -69,8 +81,7 @@ class LocalPlatformPlanTest {
             UUID.randomUUID(),
             session,
             root.id(),
-            new TurnStartPayload(
-                TurnStartReason.INPUT, settings, threadId, null, null, null, null, null, identity),
+            new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, null, identity),
             Instant.EPOCH);
     var input =
         new Entry(
@@ -102,7 +113,8 @@ class LocalPlatformPlanTest {
         new LocalAgentDriver(new LocalTurnWorker(gateway, proxy(LocalTurnWorker.Journal.class)));
     var accepted =
         (TurnResolution.Accepted)
-            driver.resolveTurn(session, thread, new EntryPath(List.of(root, start, input)), null);
+            driver.resolveTurn(
+                session, thread, new EntryPath(List.of(root, start, input)), null, preparationJson);
     assertTrue(accepted.systemChange().baseline());
     assertEquals("platform text", accepted.systemChange().sections().get("platform"));
     assertEquals(!prefix, accepted.systemChange().sections().containsKey("4-skills"));
@@ -126,6 +138,9 @@ class LocalPlatformPlanTest {
                             frozen.set(((LocalTurnStore.Turn) a[0]).plan());
                             return null;
                           }
+                          if (m.getName().equals("bind")) {
+                            return null;
+                          }
                           throw new AssertionError(m.getName());
                         });
                   }
@@ -139,7 +154,22 @@ class LocalPlatformPlanTest {
     assertEquals(
         prefix ? "" : "platform text\n\nskills text", plan.path("appendSystemPrompt").asString());
     assertEquals("original input", plan.path("inputs").get(0).path("value").asString());
-    var binding = LocalAgentDriver.binding(thread, identity, root.id(), "native-session");
+    LocalTurnPlan frozenPlan =
+        HarnessJson.STRICT_DECIMAL.readValue(frozen.get(), LocalTurnPlan.class);
+    String configHash = LocalAgentDriver.configHash(preparationJson, settings.execution());
+    var binding =
+        new LocalTurnStore.Binding(
+            threadId,
+            session,
+            identity.actorId(),
+            identity.agent().agentId(),
+            environment,
+            "/work",
+            frozenPlan.runtime(),
+            preparationJson,
+            configHash,
+            root.id(),
+            "native-session");
     DriverStorage storage =
         new DriverStorage() {
           @Override
@@ -159,7 +189,12 @@ class LocalPlatformPlanTest {
     var reused =
         (TurnResolution.Accepted)
             driver.resolveTurn(
-                session, thread, new EntryPath(List.of(root, start, input)), null, storage);
+                session,
+                thread,
+                new EntryPath(List.of(root, start, input)),
+                null,
+                preparationJson,
+                storage);
     assertNull(reused.systemChange());
     reused.install(commit, threadId, start.id(), input.id());
     assertEquals(

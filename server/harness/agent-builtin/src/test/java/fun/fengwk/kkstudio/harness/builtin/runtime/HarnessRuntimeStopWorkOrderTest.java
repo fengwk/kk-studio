@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
+import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
@@ -65,6 +66,7 @@ class HarnessRuntimeStopWorkOrderTest {
     List<WorkTarget> expected =
         List.of(
             new WorkTarget(WorkTargetType.THREAD, baseline.threadId()),
+            new WorkTarget(BuiltinWorkType.MODEL, baseline.modelId()),
             new WorkTarget(WorkTargetType.TOOL, baseline.toolIds().get(0)),
             new WorkTarget(WorkTargetType.TOOL, baseline.toolIds().get(1)),
             new WorkTarget(WorkTargetType.TOOL, baseline.toolIds().get(2)));

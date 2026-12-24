@@ -84,10 +84,13 @@ final class TurnPlanBuilder {
     if (reason == TurnStartReason.INPUT && consumedCommands.size() < plannedCommands.size()) {
       cutoffSequence = plannedCommands.get(consumedCommands.size()).sequence() - 1;
     }
+    BranchSettings explicitSettings = startSettings(consumedCommands);
     BranchSettings settings =
-        identity != null
-            ? identity.agent().settings()
-            : harvestReducer.reduce(threadId, sourcePath.baseSettings(), consumedCommands);
+        harvestReducer.reduce(
+            threadId,
+            explicitSettings != null ? explicitSettings : sourcePath.baseSettings(),
+            consumedCommands);
+    String preparationJson = inputPreparation(reason, consumedCommands);
     UUID sessionId = sourcePath.root().sessionId();
     CandidateEntries candidates =
         new CandidateEntries(sessionId, sourcePath.head().id(), idAllocator, now);
@@ -107,7 +110,34 @@ final class TurnPlanBuilder {
         turnStartEntryId,
         candidates.parentId(),
         reason,
-        preparation);
+        preparation,
+        preparationJson);
+  }
+
+  /** 显式 start 输入携带的新分支设置；没有时由 base settings 与已消费设置命令归约。 */
+  private static BranchSettings startSettings(List<ThreadCommand> consumedCommands) {
+    for (ThreadCommand command : consumedCommands) {
+      if (command.payload() instanceof UserMessageCommandPayload message
+          && message.settings() != null) {
+        return message.settings();
+      }
+    }
+    return null;
+  }
+
+  /** INPUT 只从 Start 输入消息取准入准备结果；其它 turn 不携带新的宿主内容。 */
+  private static String inputPreparation(
+      TurnStartReason reason, List<ThreadCommand> consumedCommands) {
+    if (reason != TurnStartReason.INPUT) {
+      return null;
+    }
+    for (ThreadCommand command : consumedCommands) {
+      if (command.payload() instanceof UserMessageCommandPayload message
+          && message.settings() != null) {
+        return message.preparationJson();
+      }
+    }
+    return null;
   }
 
   /** 按 reason 过滤出本轮消费的 Command，并拒绝没有任何消息/通知的 INPUT 规划。 */
@@ -215,11 +245,7 @@ final class TurnPlanBuilder {
             reason,
             settings,
             threadId,
-            null,
-            null,
             preparation == null ? null : preparation.pendingStart(),
-            null,
-            null,
             null));
   }
 

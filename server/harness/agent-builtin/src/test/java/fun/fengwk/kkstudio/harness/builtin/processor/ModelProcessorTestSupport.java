@@ -608,10 +608,6 @@ abstract class ModelProcessorTestSupport {
                           TurnStartReason.INPUT,
                           branchSettings(),
                           threadId,
-                          100_000,
-                          16_384,
-                          null,
-                          null,
                           null,
                           TurnControlCommands.identity(
                               turnStartEntryId, threadId, rootEntryId, branchSettings())),
@@ -733,7 +729,6 @@ abstract class ModelProcessorTestSupport {
                       parentThreadId,
                       threadId,
                       1,
-                      "Compaction",
                       null,
                       0,
                       null,
@@ -773,10 +768,6 @@ abstract class ModelProcessorTestSupport {
                           TurnStartReason.INPUT,
                           branchSettings(),
                           threadId,
-                          100_000,
-                          16_384,
-                          null,
-                          null,
                           null,
                           TurnControlCommands.identity(
                               turnStartEntryId, threadId, rootEntryId, branchSettings())),
@@ -1047,7 +1038,10 @@ abstract class ModelProcessorTestSupport {
   }
 
   static BranchSettings branchSettings() {
-    return new BranchSettings("agent", BuiltinExecution.of(ModelSelection.model("model", "v1")));
+    return new BranchSettings(
+        UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+        BuiltinExecution.of(
+            UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v1"));
   }
 
   /**

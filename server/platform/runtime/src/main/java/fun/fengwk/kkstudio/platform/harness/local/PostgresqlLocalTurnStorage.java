@@ -310,6 +310,7 @@ public final class PostgresqlLocalTurnStorage
                 rs.getObject("environment_id", UUID.class),
                 rs.getString("cwd"),
                 rs.getString("runtime"),
+                rs.getString("preparation"),
                 rs.getString("config_hash"),
                 rs.getObject("last_head_entry_id", UUID.class),
                 rs.getString("native_session_id")),
@@ -323,11 +324,12 @@ public final class PostgresqlLocalTurnStorage
     tx.updateJdbc(
         """
         insert into local_thread_binding (thread_id, session_id, actor_user_id, agent_id,
-            environment_id, cwd, runtime, config_hash, last_head_entry_id,
-            native_session_id) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        on conflict (thread_id) do update set actor_user_id = excluded.actor_user_id,
+            environment_id, cwd, runtime, preparation, config_hash,
+            last_head_entry_id, native_session_id) values (?, ?, ?, ?, ?, ?, ?, cast(? as jsonb), ?, ?, ?)
+        on conflict (thread_id) do update set session_id = excluded.session_id,
+            actor_user_id = excluded.actor_user_id,
             agent_id = excluded.agent_id, environment_id = excluded.environment_id, cwd = excluded.cwd,
-            runtime = excluded.runtime, config_hash = excluded.config_hash,
+            runtime = excluded.runtime, preparation = excluded.preparation, config_hash = excluded.config_hash,
             last_head_entry_id = excluded.last_head_entry_id, native_session_id = excluded.native_session_id,
             updated_at = current_timestamp
         """,
@@ -338,7 +340,8 @@ public final class PostgresqlLocalTurnStorage
         b.environmentId(),
         b.cwd(),
         b.runtime(),
-        b.fingerprint(),
+        b.preparation(),
+        b.configHash(),
         b.head(),
         b.nativeSessionId());
   }

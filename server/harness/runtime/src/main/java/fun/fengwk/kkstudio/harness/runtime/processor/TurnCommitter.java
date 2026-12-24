@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.harness.runtime.processor;
 
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
@@ -59,19 +58,15 @@ final class TurnCommitter {
       TurnPlan plan,
       TurnResolution resolution) {
     Instant now = tx.now();
-    Integer contextWindow = null;
-    Integer maxOutputTokens = null;
     CompactionStart compactionStart = null;
     TurnResolution.Accepted accepted = null;
     CompactionResolution compaction = null;
     if (resolution instanceof TurnResolution.Accepted acceptedTurn) {
       accepted = acceptedTurn;
-      contextWindow = accepted.contextWindow();
-      maxOutputTokens = accepted.maxOutputTokens();
     } else if (resolution instanceof TurnResolution.Compaction compactionTurn) {
       compaction = compactionTurn.resolution();
-      contextWindow = compaction.contextWindow();
-      maxOutputTokens = compaction.maxOutputTokens();
+      TurnStartPayload candidateStart =
+          (TurnStartPayload) plan.candidatePath().openTurnStart().orElseThrow().payload();
       compactionStart =
           CompactionChildSpawn.start(
               tx,
@@ -79,8 +74,8 @@ final class TurnCommitter {
               compaction,
               plan.preparation(),
               driverRegistry,
-              ((TurnStartPayload) plan.candidatePath().openTurnStart().orElseThrow().payload())
-                  .identity());
+              candidateStart.identity(),
+              candidateStart.settings());
     }
     List<Entry> candidateEntries = plan.candidateEntries();
     if (accepted != null && accepted.systemChange() != null) {
@@ -88,12 +83,7 @@ final class TurnCommitter {
           insertSystemChange(tx, plan, candidateEntries, accepted.systemChange(), now);
     }
     for (Entry entry : candidateEntries) {
-      tx.entries()
-          .insert(
-              withCreatedAt(
-                  withResolvedTurnStart(
-                      entry, plan, contextWindow, maxOutputTokens, compactionStart, accepted),
-                  now));
+      tx.entries().insert(withCreatedAt(withResolvedTurnStart(entry, plan, compactionStart), now));
     }
     markCommandsApplied(tx, plan);
     if (accepted != null) {
@@ -238,23 +228,12 @@ final class TurnCommitter {
         entry.id(), entry.sessionId(), entry.parentEntryId(), entry.payload(), createdAt);
   }
 
-  /**
-   * 插入前补齐 Driver 解析成功时的 contextWindow/maxOutputTokens/compactionStart；rejected 保持 null。Driver
-   * 实际执行的模型不同于 Thread 设置时记为 fallbackModel。
-   */
-  static Entry withResolvedTurnStart(
-      Entry entry,
-      TurnPlan plan,
-      Integer contextWindow,
-      Integer maxOutputTokens,
-      CompactionStart compactionStart,
-      TurnResolution.Accepted accepted) {
+  /** 插入前补齐 Driver 解析成功时的 compactionStart；rejected 保持 null。 */
+  static Entry withResolvedTurnStart(Entry entry, TurnPlan plan, CompactionStart compactionStart) {
     if (!entry.id().equals(plan.turnStartEntryId())
         || !(entry.payload() instanceof TurnStartPayload start)) {
       return entry;
     }
-    ExecutionSelection executed = accepted == null ? null : accepted.executedSelection();
-    ExecutionSelection selectedExecution = start.settings().execution();
     return new Entry(
         entry.id(),
         entry.sessionId(),
@@ -263,13 +242,7 @@ final class TurnCommitter {
             start.reason(),
             start.settings(),
             start.ownerThreadId(),
-            contextWindow,
-            maxOutputTokens,
             compactionStart != null ? compactionStart : start.compaction(),
-            executed == null || selectedExecution == null || executed.equals(selectedExecution)
-                ? null
-                : executed,
-            accepted == null ? null : accepted.capabilities(),
             start.identity()),
         entry.createdAt());
   }

@@ -17,7 +17,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
@@ -51,6 +50,7 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import javax.sql.DataSource;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -184,8 +184,6 @@ class PostgresqlEntryCurrentQueryTest {
                 TurnStartReason.COMPACTION,
                 settings("poison"),
                 baseline.threadId(),
-                null,
-                null,
                 CompactionStart.pending(CompactionTrigger.MANUAL, baseline.rootEntryId()),
                 null),
             4);
@@ -306,8 +304,6 @@ class PostgresqlEntryCurrentQueryTest {
                 TurnStartReason.COMPACTION,
                 settings("poison"),
                 baseline.threadId(),
-                null,
-                null,
                 CompactionStart.pending(CompactionTrigger.MANUAL, baseline.rootEntryId()),
                 null),
             9);
@@ -387,8 +383,6 @@ class PostgresqlEntryCurrentQueryTest {
                 TurnStartReason.COMPACTION,
                 settings("compaction"),
                 baseline.threadId(),
-                null,
-                null,
                 CompactionStart.pending(CompactionTrigger.MANUAL, baseline.rootEntryId()),
                 null),
             13);
@@ -507,6 +501,8 @@ class PostgresqlEntryCurrentQueryTest {
 
   private static BranchSettings settings(String agent) {
     return new BranchSettings(
-        agent, BuiltinExecution.of(ModelSelection.model("claude", "default")));
+        UUID.nameUUIDFromBytes(agent.getBytes(StandardCharsets.UTF_8)),
+        BuiltinExecution.of(
+            UUID.nameUUIDFromBytes("claude".getBytes(StandardCharsets.UTF_8)), "default"));
   }
 }

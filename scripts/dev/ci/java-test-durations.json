@@ -495,7 +495,6 @@
   "fun.fengwk.kkstudio.platform.catalog.definition.AgentConfigCodecTest": 0.225,
   "fun.fengwk.kkstudio.platform.catalog.dto.ModelPricingDtoJsonTest": 0.081,
   "fun.fengwk.kkstudio.platform.catalog.dto.ToolCatalogDtoContractTest": 0.046,
-  "fun.fengwk.kkstudio.platform.catalog.http.CatalogSummaryControllerTest": 0.498,
   "fun.fengwk.kkstudio.platform.catalog.http.ModelControllerTest": 1.089,
   "fun.fengwk.kkstudio.platform.catalog.http.ProviderControllerTest": 0.401,
   "fun.fengwk.kkstudio.platform.catalog.model.ModelDefaultVariantResolverTest": 0.004,

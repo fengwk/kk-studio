@@ -33,7 +33,6 @@ import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
@@ -52,6 +51,7 @@ import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodePresence;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -221,7 +221,10 @@ class HarnessStreamCatchupServiceTest {
     when(foreignThread.id()).thenReturn(foreignThreadId);
     when(foreignThread.headEntryId()).thenReturn(foreignTurnId);
     BranchSettings settings =
-        new BranchSettings("agent", BuiltinExecution.of(new ModelSelection("model", "v1")));
+        new BranchSettings(
+            UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+            BuiltinExecution.of(
+                UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v1"));
     Entry foreignTurn = mock(Entry.class);
     when(foreignTurn.id()).thenReturn(foreignTurnId);
     when(foreignTurn.payload())

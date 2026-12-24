@@ -59,6 +59,6 @@ class JobReceiptTest {
 
   private static JobReceipt receipt(
       String id, JobStatus status, String title, String report, String error) {
-    return new JobReceipt(id, JobKind.SUBAGENT, status, title, null, null, null, report, error);
+    return new JobReceipt(id, JobKind.SUBAGENT, status, title, null, null, report, error);
   }
 }

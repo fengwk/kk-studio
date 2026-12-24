@@ -29,6 +29,7 @@ import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionHistory;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverCommits;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.driver.ToolBatchHistory;
+import fun.fengwk.kkstudio.harness.runtime.driver.TurnDrivers;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.thread.NotificationHistory;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContext;
@@ -142,7 +143,7 @@ public final class ThreadProcessor {
     this.config = Objects.requireNonNull(config, "config");
     this.turnCommitter = new TurnCommitter(driverRegistry);
     this.threadContextProbe = new ThreadContextProbe(driverRegistry);
-    this.compactionGate = new CompactionGate(config.compactionProvider());
+    this.compactionGate = new CompactionGate(config.compactionProvider(), driverRegistry);
     this.ownerTurnSettlement = new OwnerTurnSettlement(driverRegistry);
   }
 
@@ -219,10 +220,12 @@ public final class ThreadProcessor {
         return;
       }
     }
-    AgentDriver liveDriver = driverRegistry.of(path.baseSettings());
-    if (liveDriver
-        .liveExecution(DriverCommits.storageOf(tx, liveDriver.id()), thread)
-        .isPresent()) {
+    EntryCurrentState routeState = EntryCurrentState.from(path);
+    AgentDriver liveDriver = TurnDrivers.driver(routeState, thread.id(), driverRegistry);
+    if (liveDriver != null
+        && liveDriver
+            .liveExecution(DriverCommits.storageOf(tx, liveDriver.id()), thread)
+            .isPresent()) {
       WorkClaims.complete(tx, claim);
       return;
     }
@@ -263,13 +266,16 @@ public final class ThreadProcessor {
     // 唯一的 live/historical 适用性来源：不变量被破坏的形状由分类器以 ISE 拒绝，绝不降级为业务上下文。
     EntryCurrentState currentState = EntryCurrentState.from(path);
     ThreadContext context = threadContextProbe.probe(tx, thread, currentState);
-    AgentDriver driver = driverRegistry.of(path.baseSettings());
     switch (context) {
       case ThreadContext.GenerationTerminalPending pending -> {
         // 锁序 Thread -> Commands -> Driver：判断 pre-existing queued message 必须在 lock Driver 前加载。
         boolean hasQueuedMessage =
             tx.commands().loadQueued(thread.id()).stream()
                 .anyMatch(command -> command.type().isMessage() || command.type().isNotification());
+        AgentDriver driver = TurnDrivers.driver(currentState, thread.id(), driverRegistry);
+        if (driver == null) {
+          throw new IllegalStateException("thread has no executable driver identity");
+        }
         LockedDriverState driverState =
             driver.lockState(DriverCommits.storageOf(tx, driver.id()), thread, currentState);
         GenerationProjection projection = driverState.projection();
@@ -289,6 +295,10 @@ public final class ThreadProcessor {
       case ThreadContext.GenerationActive ignored -> WorkClaims.complete(tx, claim);
       case ThreadContext.ToolTerminalPending pending -> {
         // 锁序 Thread -> Driver -> Tools：公共工具批次不要求 Driver generation；Driver 只在存在时参与附加校验。
+        AgentDriver driver = TurnDrivers.driver(currentState, thread.id(), driverRegistry);
+        if (driver == null) {
+          throw new IllegalStateException("thread has no executable driver identity");
+        }
         LockedDriverState driverState =
             driver.lockState(DriverCommits.storageOf(tx, driver.id()), thread, currentState);
         List<ToolInvocation> lockedSiblings =
@@ -361,7 +371,6 @@ public final class ThreadProcessor {
       EntryPath path,
       Instant now) {
     List<ThreadCommand> queued = tx.commands().loadQueued(thread.id());
-    AgentDriver driver = driverRegistry.of(path.baseSettings());
     List<ThreadCommand> settings = new ArrayList<>();
     for (ThreadCommand command : queued) {
       if (isStandaloneSetting(command.type())) {
@@ -632,6 +641,7 @@ public final class ThreadProcessor {
               thread,
               plan.candidatePath(),
               plan.preparation(),
+              plan.preparationJson(),
               DriverCommits.storageOf(tx, driver.id()));
     } catch (TurnResolveTransientException transientFailure) {
       throw transientFailure;

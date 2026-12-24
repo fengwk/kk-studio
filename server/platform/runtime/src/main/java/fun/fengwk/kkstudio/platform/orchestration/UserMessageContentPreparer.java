@@ -102,7 +102,12 @@ public final class UserMessageContentPreparer {
       }
       prepared.add(
           command.withPayload(
-              new UserMessageCommandPayload(new AgentMessage(AgentMessageRole.USER, contents))));
+              new UserMessageCommandPayload(
+                  new AgentMessage(AgentMessageRole.USER, contents),
+                  user.identity(),
+                  user.appendToTurnId(),
+                  user.settings(),
+                  user.preparationJson())));
     }
     return List.copyOf(prepared);
   }

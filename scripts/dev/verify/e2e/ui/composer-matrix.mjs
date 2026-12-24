@@ -22,6 +22,7 @@ import {
   composerMetrics,
   expectComposerText as expectChatSpaceComposerText,
   expectStorage as expectChatSpaceStorage,
+  openSessionThread,
   previewDialogLabel,
   resolveCatalogTarget as resolveChatSpaceCatalogTarget,
   setCaretOffset,
@@ -286,9 +287,7 @@ export async function runComposerMatrix(ui) {
           await expectChatSpaceComposerText(page, editedDraft)
 
           await page.reload({ waitUntil: 'networkidle', timeout: 30_000 })
-          const sessionRow = page.locator(`[data-tree-row="${fixture.sessionId}"]`)
-          await sessionRow.waitFor({ state: 'visible', timeout: 15_000 })
-          await sessionRow.click()
+          await openSessionThread(page, fixture.sessionId, fixture.threadId)
           composer = await waitForChatSpaceComposer(page)
           await expectChatSpaceStorage(page, draftKey, editedDraft)
           await expectChatSpaceComposerText(page, editedDraft)
@@ -323,9 +322,7 @@ export async function runComposerMatrix(ui) {
           await page.keyboard.type('second line  ')
           await expectChatSpaceStorage(page, draftKey, exactDraft)
           await page.reload({ waitUntil: 'networkidle', timeout: 30_000 })
-          const sessionRow = page.locator(`[data-tree-row="${fixture.sessionId}"]`)
-          await sessionRow.waitFor({ state: 'visible', timeout: 15_000 })
-          await sessionRow.click()
+          await openSessionThread(page, fixture.sessionId, fixture.threadId)
           composer = await waitForChatSpaceComposer(page)
           await expectChatSpaceComposerText(page, exactDraft)
           await expectChatSpaceStorage(page, draftKey, exactDraft)
@@ -561,7 +558,7 @@ export async function runComposerMatrix(ui) {
               (async () => {
                 const response = await page.reload({ waitUntil: 'domcontentloaded', timeout: 15_000 })
                 // Reload restores the space, then the directory entry selects the Thread pane.
-                await page.locator(`[data-tree-row="${fixture.sessionId}"]`).click()
+                await openSessionThread(page, fixture.sessionId, fixture.threadId)
                 return response
               })(),
             ])

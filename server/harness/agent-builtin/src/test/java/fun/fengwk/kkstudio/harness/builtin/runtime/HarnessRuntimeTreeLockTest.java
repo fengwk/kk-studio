@@ -20,10 +20,13 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.ToolApprovalCommand;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
@@ -66,6 +69,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
@@ -572,17 +576,25 @@ class HarnessRuntimeTreeLockTest {
     InMemoryBuiltinHarnessStore store = new InMemoryBuiltinHarnessStore();
     Clock clock = Clock.fixed(T0, ZoneOffset.UTC);
     TurnResolver resolver =
-        (threadId, rootSessionId, candidatePath, preparation) -> {
-          if (preparation != null) {
-            return new TurnResolver.CompactionResolved(
-                HarnessRuntimeTestSupport.executionSelection(),
-                4096L,
-                100_000,
-                16_384,
-                new BranchSettings("compaction", HarnessRuntimeTestSupport.executionSelection()));
+        new TurnResolver() {
+          @Override
+          public OptionalInt contextWindow(
+              TurnIdentity.AgentRef agent, ExecutionSelection executionOverride) {
+            return OptionalInt.of(100_000);
           }
-          return new TurnResolver.Resolved(
-              HarnessRuntimeTestSupport.modelRequest(), 100_000, 16_384);
+
+          @Override
+          public Result resolve(
+              UUID threadId,
+              UUID rootSessionId,
+              EntryPath path,
+              CompactionPreparation preparation,
+              String preparationJson) {
+            if (preparation != null) {
+              return new TurnResolver.CompactionResolved(4096L);
+            }
+            return new TurnResolver.Resolved(HarnessRuntimeTestSupport.modelRequest());
+          }
         };
     CompactionConfigProvider provider = () -> new CompactionConfig(20_000);
     return new Fixture(store, clock, resolver, provider);

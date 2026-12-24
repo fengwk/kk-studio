@@ -56,6 +56,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
+import fun.fengwk.kkstudio.platform.harness.http.HarnessResponseCatalog;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapper;
 import fun.fengwk.kkstudio.platform.harness.thread.query.UsageCostProjectionService;
 
@@ -235,7 +236,9 @@ class LocalHistoryWriterPostgresqlTest {
                         new EntrySlice(null, path.entries()),
                         tx.entries().loadCurrent(thread.headEntryId()));
             for (var entry : path.entries()) {
-              var dto = HarnessRuntimeResponseMapper.toEntryDto(entry, costs.get(entry.id()));
+              var dto =
+                  HarnessRuntimeResponseMapper.toEntryDto(
+                      entry, costs.get(entry.id()), HarnessResponseCatalog.Lookup.empty());
               if (entry.payload() instanceof MessagePayload toolMessage
                   && toolMessage.toolResultMetadata() != null) {
                 var content =

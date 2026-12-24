@@ -37,7 +37,8 @@ export interface ThreadStatusModelInput {
   environmentReady?: boolean
   /** 当前 root-to-head 累计 usage；null 表示 branch 上没有模型调用。 */
   branchUsage?: TurnUsage | null
-  contextWindow?: number
+  /** 当前模型上下文上限；null 表示模型或 Agent 已不存在。 */
+  contextWindow?: number | null
 }
 
 /** 规范化空白占位字符串；对 null/undefined/'undefined'/'null'/'-' 返回 ""。 */
@@ -82,7 +83,7 @@ export function buildThreadStatusModel(
   if (!usage) return { segments }
 
   // 累计用量与回合摘要共用 U+00B7 统计项分隔；主行保持紧凑，hover 给完整数字与全称明细。
-  const text = formatTurnUsageText({ ...usage, contextWindow: input.contextWindow ?? usage.contextWindow } as TurnUsage, t)
+  const text = formatTurnUsageText({ ...usage, contextWindow: input.contextWindow ?? null } as TurnUsage, t)
   const title = formatUsageDetails(usage, t)
   if (text) segments.push({ key: 'usage', text, title })
   else if (title) segments[segments.length - 1].title += `\n${title}`

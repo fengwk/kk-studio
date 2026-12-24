@@ -43,11 +43,13 @@ import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessorConfig;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelStreamConfig;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.SingleModelGateway;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.RealtimeEventSink;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
@@ -74,6 +76,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -444,7 +447,7 @@ class HarnessWorkDispatcherHandoffTest {
             store,
             builtinRegistry(
                 store,
-                (threadId, rootSessionId, path, preparation) -> {
+                (threadId, rootSessionId, path, preparation, preparationJson) -> {
                   throw new AssertionError("resolver must not be called for a quiescent thread");
                 }),
             new ThreadProcessorConfig(
@@ -482,7 +485,9 @@ class HarnessWorkDispatcherHandoffTest {
             Runnable::run,
             ExecutionExitTestSupport.lifecycle(store, clock),
             ExecutionExitTestSupport.confirmer(store, clock),
-            (sessionId, toolName, result) -> result);
+            (sessionId, toolName, result) -> result,
+            new DriverRegistry(new FakeAgentDriver("builtin")),
+            (identity, request) -> Optional.empty());
     HarnessWorkDispatcher dispatcher =
         new HarnessWorkDispatcher(
             store,
@@ -600,7 +605,9 @@ class HarnessWorkDispatcherHandoffTest {
             Runnable::run,
             ExecutionExitTestSupport.lifecycle(store, clock),
             ExecutionExitTestSupport.confirmer(store, clock),
-            (sessionId, toolName, result) -> result);
+            (sessionId, toolName, result) -> result,
+            new DriverRegistry(new FakeAgentDriver("builtin")),
+            (identity, request) -> Optional.empty());
     CopyOnWriteArrayList<UUID> threadHandoffs = new CopyOnWriteArrayList<>();
     Consumer<ClaimedWork> recordThreadHandoff =
         claim -> {

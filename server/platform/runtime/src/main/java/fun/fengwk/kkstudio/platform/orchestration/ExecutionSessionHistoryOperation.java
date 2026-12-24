@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessSessionEntryDTO;
+import fun.fengwk.kkstudio.platform.harness.http.HarnessResponseCatalog;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapper;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
 
@@ -20,10 +21,13 @@ import java.util.UUID;
 class ExecutionSessionHistoryOperation implements ExecutionOperations.Operation {
   private static final int PAGE_SIZE = 100;
   private final ExecutionSessionHistory histories;
+  private final HarnessResponseCatalog catalog;
   private final ObjectMapper json;
 
-  ExecutionSessionHistoryOperation(ExecutionSessionHistory histories, ObjectMapper json) {
+  ExecutionSessionHistoryOperation(
+      ExecutionSessionHistory histories, HarnessResponseCatalog catalog, ObjectMapper json) {
     this.histories = histories;
+    this.catalog = catalog;
     this.json = json;
   }
 
@@ -58,9 +62,11 @@ class ExecutionSessionHistoryOperation implements ExecutionOperations.Operation 
       }
     }
     int end = Math.min(entries.size(), start + PAGE_SIZE);
+    List<Entry> page = entries.subList(start, end);
+    var lookup = catalog.lookup(List.of(), page, List.of(), List.of());
     List<HarnessSessionEntryDTO> items =
-        entries.subList(start, end).stream()
-            .map(entry -> HarnessRuntimeResponseMapper.toEntryDto(entry, null))
+        page.stream()
+            .map(entry -> HarnessRuntimeResponseMapper.toEntryDto(entry, null, lookup))
             .toList();
     String nextCursor = end < entries.size() ? entries.get(end - 1).id().toString() : null;
     Map<String, Object> response = new LinkedHashMap<>();

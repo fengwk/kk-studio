@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.runtime;
 
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
@@ -16,6 +17,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.runtime.history.HistoryNormalization;
 import fun.fengwk.kkstudio.harness.runtime.thread.NotificationHistory;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContext;
@@ -175,22 +177,18 @@ final class StopTurnWrites {
       TurnEndReason reason) {
     UUID sessionId = path.root().sessionId();
     UUID turnStartId = tx.nextId();
+    BranchSettings base = path.baseSettings();
+    BranchSettings settings =
+        identity == null || base.agentId().equals(identity.agent().agentId())
+            ? base
+            : new BranchSettings(identity.agent().agentId(), null);
     tx.entries()
         .insert(
             new Entry(
                 turnStartId,
                 sessionId,
                 path.head().id(),
-                new TurnStartPayload(
-                    startReason,
-                    path.baseSettings(),
-                    thread.id(),
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    identity),
+                new TurnStartPayload(startReason, settings, thread.id(), null, identity),
                 now));
     UUID barrierId = insertCancelBarrier(tx, sessionId, turnStartId, now, reason);
     return closeStopped(
@@ -320,6 +318,7 @@ final class StopTurnWrites {
       HarnessStore.Transaction tx,
       EntryPath path,
       ThreadContext.ToolActive active,
+      ImageInputTier imageInputTier,
       Instant now,
       TurnEndReason reason) {
     ToolInvocationError cancelledError =
@@ -339,7 +338,8 @@ final class StopTurnWrites {
             case SUCCEEDED, FAILED, CANCELLED, UNKNOWN -> sibling;
           };
       ToolOutcomeAppender.Applied applied =
-          ToolOutcomeAppender.append(tx, path.root().sessionId(), parentId, terminal, now);
+          ToolOutcomeAppender.append(
+              tx, path.root().sessionId(), parentId, terminal, imageInputTier, now);
       parentId = applied.headEntryId();
     }
     tx.tools().deleteByIds(active.siblings().stream().map(ToolInvocation::id).toList());

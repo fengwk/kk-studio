@@ -168,8 +168,6 @@ final class SessionForkCopy {
           start.reason(),
           start.settings(),
           start.ownerThreadId(),
-          start.contextWindow(),
-          start.maxOutputTokens(),
           CompactionStart.pending(
               compaction.trigger(), requireMapped(compaction.cutEntryId(), newIds)),
           null);

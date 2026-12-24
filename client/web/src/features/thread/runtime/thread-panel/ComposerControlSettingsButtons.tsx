@@ -22,7 +22,6 @@ export function ComposerControlSettingsButtons({
   onMenuChange: (menu: ThreadComposerControlMenu, restoreComposerFocus?: boolean) => void
 }) {
   const { t } = useI18n()
-  const settingsStatus = settings.status ?? null
   const modelExpanded = menu === 'model' || menu === 'variant'
   return (
     <>
@@ -44,34 +43,27 @@ export function ComposerControlSettingsButtons({
             <ChevronDown aria-hidden="true" />
           </Button>
         ) : null}
-        {settingsStatus === 'pending' ? (
-          <span
-            className="thread-composer-settings-status"
-            data-settings-status="pending"
-            title={t('ai.runtime.composer.settingsPendingTitle')}
-          >
-            {t('ai.runtime.composer.settingsPendingLabel')}
-          </span>
-        ) : null}
       </div>
       <div className="thread-composer-controls-right">
-        <Button
-          variant="secondary"
-          size="compact"
-          className="thread-composer-control thread-composer-model-control"
-          data-ui-focus="control"
-          title={modelLabel}
-          aria-label={`${t(settings.isLocal || settings.localModel != null
-            ? 'ai.runtime.composer.localModelEffort'
-            : 'ai.runtime.composer.modelVariant')}: ${modelLabel}`}
-          aria-haspopup="listbox"
-          aria-expanded={modelExpanded}
-          disabled={disabled || settings.showModel === false || !modelEnabled}
-          onClick={() => onMenuChange(modelExpanded ? null : 'model')}
-        >
-          <span>{modelLabel}</span>
-          <ChevronDown aria-hidden="true" />
-        </Button>
+        {modelLabel === '' ? null : (
+          <Button
+            variant="secondary"
+            size="compact"
+            className="thread-composer-control thread-composer-model-control"
+            data-ui-focus="control"
+            title={modelLabel}
+            aria-label={`${t(settings.isLocal || settings.localModel != null
+              ? 'ai.runtime.composer.localModelEffort'
+              : 'ai.runtime.composer.modelVariant')}: ${modelLabel}`}
+            aria-haspopup="listbox"
+            aria-expanded={modelExpanded}
+            disabled={disabled || settings.showModel === false || !modelEnabled}
+            onClick={() => onMenuChange(modelExpanded ? null : 'model')}
+          >
+            <span>{modelLabel}</span>
+            <ChevronDown aria-hidden="true" />
+          </Button>
+        )}
       </div>
     </>
   )

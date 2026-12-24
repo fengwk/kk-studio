@@ -1,7 +1,9 @@
 package fun.fengwk.kkstudio.harness.spi.driver;
 
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
@@ -13,14 +15,16 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
 
 /**
  * Runtime 的窄 Agent Driver 契约。
  *
  * <p>Driver 是 Runtime 端口的实现者：只按锁定 Thread 视图准备 Turn、推进已完成响应、投影中立活动/诊断与停止私有执行。组合根向 {@link
- * fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry} 注册所有可用 Driver，Runtime 按 {@code
- * ExecutionSelection.driver} 路由。Runtime 不动态加载 Driver，不传递 ServiceLocator，也不读取 Driver 私有状态类型。
+ * fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry} 注册所有可用 Driver，Runtime 按当前 Turn 的
+ * {@link TurnIdentity.AgentRef#driverId()} 路由。Runtime 不动态加载 Driver，不传递 ServiceLocator，也不读取 Driver
+ * 私有状态类型。
  *
  * <p>所有方法都在调用方已有事务内执行：不得开启新事务、不得执行外部 I/O、不得执行工具或绕过历史校验。
  */
@@ -86,12 +90,17 @@ public interface AgentDriver {
         ManualCompactionAvailability.DisabledReason.EXECUTION_UNSUPPORTED);
   }
 
-  /** 解析 candidate Turn；成功时只返回语义计划，具体私有状态由 {@code install} 提交。 */
+  /**
+   * 解析 candidate Turn；成功时只返回语义计划，具体私有状态由 {@code install} 提交。
+   *
+   * @param preparationJson 被消费的用户输入命令携带的 Driver 解释准备结果；没有时为 null
+   */
   TurnResolution resolveTurn(
       UUID rootSessionId,
       ThreadState thread,
       EntryPath candidatePath,
-      CompactionPreparation preparation);
+      CompactionPreparation preparation,
+      String preparationJson);
 
   /** Resolves a candidate using this Driver's private read view in the planning transaction. */
   default TurnResolution resolveTurn(
@@ -99,8 +108,19 @@ public interface AgentDriver {
       ThreadState thread,
       EntryPath candidatePath,
       CompactionPreparation preparation,
+      String preparationJson,
       DriverStorage storage) {
-    return resolveTurn(rootSessionId, thread, candidatePath, preparation);
+    return resolveTurn(rootSessionId, thread, candidatePath, preparation, preparationJson);
+  }
+
+  /**
+   * 当前模型上下文窗口，用于压缩预算判断；没有有限窗口或无法解析时返回空。
+   *
+   * <p>实现只能读取当前 Agent/模型，不写状态、不做外部 I/O、不在规划事务外开启事务。
+   */
+  default OptionalInt contextWindow(
+      TurnIdentity.AgentRef agent, ExecutionSelection executionOverride) {
+    return OptionalInt.empty();
   }
 
   /** 只读取当前 open Turn 的 Driver 状态，不取得 Driver 私有行锁。调用方须已锁定 Thread； 返回值仅用于读取投影，不授予执行或变更权限。 */

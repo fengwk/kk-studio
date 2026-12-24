@@ -36,6 +36,7 @@ import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.history.HistoryNormalization.StopClose;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -192,7 +193,9 @@ class HistoryNormalizationTest {
   }
 
   private static BranchSettings settings() {
-    return new BranchSettings("assistant", new ExecutionSelection("fake", "{}"));
+    return new BranchSettings(
+        UUID.nameUUIDFromBytes("assistant".getBytes(StandardCharsets.UTF_8)),
+        new ExecutionSelection("fake", "{}"));
   }
 
   /** 逐条追加 Entry 的 builder：保证 Session / 父链 / id 唯一性与 EntryPath 不变式一致。 */
@@ -220,8 +223,6 @@ class HistoryNormalizationTest {
               TurnStartReason.COMPACTION,
               settings(),
               OWNER_THREAD_ID,
-              null,
-              null,
               CompactionStart.pending(CompactionTrigger.THRESHOLD, new UUID(0L, 3L)),
               null));
     }

@@ -10,7 +10,6 @@ import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.LocalRuntimeIds;
@@ -177,19 +176,9 @@ public class AgentService {
         new PlatformAccessRevokedEvent.AssetUnavailable(AssetType.AGENT, agent.id(), owner));
   }
 
-  /**
-   * Resolve active configuration at the accepted version. The caller must authorize use and lock
-   * the participating accounts first.
-   */
-  @Transactional
-  public AgentSnapshot resolveSnapshot(
-      UUID agentId, UUID expectedOwnerUserId, long expectedVersion) {
-    return resolveSnapshot(agentId, expectedOwnerUserId, expectedVersion, null);
-  }
-
-  /** Resolves an active Agent's default snapshot for a caller-authorized owner, without locks. */
+  /** Resolves the current Agent tools and active subagents without resolving its model. */
   @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
-  public AgentSnapshot resolveDefaultSnapshot(UUID agentId, UUID authorizedOwnerId) {
+  public AgentRuntime resolveCurrentAgent(UUID agentId, UUID authorizedOwnerId) {
     var state = access.find(agentId).orElseThrow(() -> DomainException.notFound(RESOURCE));
     if (!authorizedOwnerId.equals(state.ownerUserId())
         || state.deleted()
@@ -197,13 +186,28 @@ public class AgentService {
       throw DomainException.notFound(RESOURCE);
     }
     Agent agent = requireActiveSnapshotAgent(repository.getById(authorizedOwnerId, agentId));
-    SnapshotSelection selection = selectSnapshot(agent, null);
-    return snapshot(agent, selection.model(), selection.variant(), selection.local());
+    return new AgentRuntime(
+        agent, agent.ownerUserId(), agent.version(), null, null, subagents(agent), null);
+  }
+
+  /** Resolves the current Agent and selected model inside the caller's planning transaction. */
+  @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+  public AgentRuntime resolveCurrentRuntime(
+      UUID agentId, UUID authorizedOwnerId, ExecutionSelection modelOverride) {
+    var state = access.find(agentId).orElseThrow(() -> DomainException.notFound(RESOURCE));
+    if (!authorizedOwnerId.equals(state.ownerUserId())
+        || state.deleted()
+        || !state.ownerEnabled()) {
+      throw DomainException.notFound(RESOURCE);
+    }
+    Agent agent = requireActiveSnapshotAgent(repository.getById(authorizedOwnerId, agentId));
+    SnapshotSelection selection = selectSnapshot(agent, modelOverride);
+    return runtime(agent, selection.model(), selection.variant(), modelOverride);
   }
 
   /** Resolves the selected default or overridden model under the same trusted Agent owner. */
   @Transactional
-  public AgentSnapshot resolveSnapshot(
+  public AgentRuntime resolveRuntime(
       UUID agentId,
       UUID expectedOwnerUserId,
       long expectedVersion,
@@ -228,7 +232,7 @@ public class AgentService {
       }
       selected = locked;
     }
-    return snapshot(agent, selected, selection.variant(), selection.local());
+    return runtime(agent, selected, selection.variant(), modelOverride);
   }
 
   private static Agent requireActiveSnapshotAgent(Agent agent) {
@@ -238,13 +242,30 @@ public class AgentService {
     return agent;
   }
 
+  private List<AgentRuntime.SubagentRuntime> subagents(Agent agent) {
+    List<AgentRuntime.SubagentRuntime> subagents = new ArrayList<>();
+    for (UUID subagentId : agent.subagentIds()) {
+      Agent subagent = repository.getById(agent.ownerUserId(), subagentId);
+      if (subagent == null || subagent.deleted()) {
+        throw DomainException.conflict(
+            "AGENT_REFERENCE_UNAVAILABLE", "Agent references are no longer active");
+      }
+      subagents.add(
+          new AgentRuntime.SubagentRuntime(
+              subagent.id(), subagent.name(), subagent.description(), subagent.environmentId()));
+    }
+    return List.copyOf(subagents);
+  }
+
   private SnapshotSelection selectSnapshot(Agent agent, ExecutionSelection modelOverride) {
     if (modelOverride != null && !agent.driver().equals(modelOverride.driver())) {
       throw DomainException.validation(RESOURCE, "model override does not match Agent driver");
     }
     if (!"builtin".equals(agent.driver())) {
-      return new SnapshotSelection(
-          null, null, modelOverride == null ? null : parseLocalOverride(modelOverride));
+      if (modelOverride != null) {
+        validateLocalOverride(modelOverride);
+      }
+      return new SnapshotSelection(null, null);
     }
     Model model;
     String variant;
@@ -256,62 +277,53 @@ public class AgentService {
       }
       variant = agent.variant();
     } else {
-      ModelSelection selection;
+      BuiltinExecution.Selection selection;
       try {
-        selection = BuiltinExecution.model(modelOverride);
+        selection = BuiltinExecution.parse(modelOverride);
       } catch (IllegalArgumentException ex) {
         throw DomainException.validation(RESOURCE, "model override is invalid", ex);
       }
-      model = modelRepository.getByName(agent.ownerUserId(), selection.modelName());
-      if (model == null) {
+      model = modelRepository.getById(agent.ownerUserId(), selection.modelId());
+      if (model == null || !agent.ownerUserId().equals(model.ownerUserId())) {
         throw DomainException.validation(RESOURCE, "model override is unavailable");
       }
       variant = selection.variant();
     }
-    return new SnapshotSelection(model, effectiveVariant(model, variant), null);
+    return new SnapshotSelection(model, effectiveVariant(model, variant));
   }
 
-  private AgentSnapshot snapshot(Agent agent, Model model, String variant, LocalOverride local) {
+  /** The Agent keeps its own configuration; the Driver applies the separate override. */
+  private AgentRuntime runtime(
+      Agent agent, Model model, String variant, ExecutionSelection override) {
     validateSubagentSelection(agent.ownerUserId(), agent.subagentIds(), agent.environmentId());
-    // Subagents are projected here; actual delegation locks and authorizes the edge separately.
     if (!repository.activeSubagents(agent.ownerUserId(), agent.subagentIds())) {
       throw DomainException.conflict(
           "AGENT_REFERENCE_UNAVAILABLE", "Agent references are no longer active");
     }
-    if (model != null) {
-      AgentConfigDTO config = new AgentConfigDTO();
-      config.setEnvironmentId(agent.environmentId());
-      config.setTools(agent.tools());
-      config.setSkills(agent.skills());
-      config.setSubagents(agent.subagentNames());
-      configValidator.validate(config);
-      if (model.kind() == ModelKind.GROUP) {
-        model =
-            model.toBuilder()
-                .groupMembers(modelRepository.listGroupMembers(agent.ownerUserId(), model.id()))
-                .build();
-      }
-    } else {
-      AgentConfigDTO config = new AgentConfigDTO();
-      config.setEnvironmentId(agent.environmentId());
-      config.setTools(agent.tools());
-      config.setSkills(agent.skills());
-      config.setSubagents(agent.subagentNames());
-      configValidator.validate(config);
-      if (local != null) {
-        agent =
-            agent.toBuilder()
-                .model(local.model() == null ? agent.model() : local.model())
-                .effort(local.effort() == null ? agent.effort() : local.effort())
-                .build();
-      }
+    AgentConfigDTO config = new AgentConfigDTO();
+    config.setEnvironmentId(agent.environmentId());
+    config.setTools(agent.tools());
+    config.setSkills(agent.skills());
+    config.setSubagents(agent.subagentNames());
+    configValidator.validate(config);
+    if (model != null && model.kind() == ModelKind.GROUP) {
+      model =
+          model.toBuilder()
+              .groupMembers(modelRepository.listGroupMembers(agent.ownerUserId(), model.id()))
+              .build();
     }
-    return new AgentSnapshot(agent, agent.ownerUserId(), agent.version(), model, variant);
+    List<AgentRuntime.SubagentRuntime> subagents = subagents(agent);
+    ExecutionSelection canonicalOverride = null;
+    if (override != null) {
+      canonicalOverride = model != null ? BuiltinExecution.of(model.id(), variant) : override;
+    }
+    return new AgentRuntime(
+        agent, agent.ownerUserId(), agent.version(), model, variant, subagents, canonicalOverride);
   }
 
-  private record SnapshotSelection(Model model, String variant, LocalOverride local) {}
+  private record SnapshotSelection(Model model, String variant) {}
 
-  private LocalOverride parseLocalOverride(ExecutionSelection selection) {
+  private void validateLocalOverride(ExecutionSelection selection) {
     JsonNode settings;
     try {
       settings = HarnessJson.STRICT_DECIMAL.readTree(selection.settingsJson());
@@ -334,7 +346,6 @@ public class AgentService {
     if (model == null && effort == null) {
       throw DomainException.validation(RESOURCE, "local override must include model or effort");
     }
-    return new LocalOverride(model, effort);
   }
 
   private String localOverrideValue(JsonNode settings, String field) {
@@ -347,8 +358,6 @@ public class AgentService {
     }
     return value.asText();
   }
-
-  private record LocalOverride(String model, String effort) {}
 
   /** Projects matching, unarchived Agents in input order; callers authorize the keys. */
   public List<AgentSharedProjection> sharedProjections(List<AgentSharedProjection.Key> keys) {
@@ -552,7 +561,6 @@ public class AgentService {
           .nativeAgent(nativeAgent)
           .launchArgs(args)
           .configJson("{}")
-          .execution(null)
           .version(old == null ? 0L : old.version())
           .createdAt(createdAt)
           .build();
@@ -576,7 +584,6 @@ public class AgentService {
         .nativeAgent(null)
         .launchArgs(List.of())
         .configJson("{}")
-        .execution(execution(modelId, variant, owner))
         .version(old == null ? 0L : old.version())
         .createdAt(createdAt)
         .build();
@@ -603,14 +610,6 @@ public class AgentService {
     } catch (IllegalArgumentException | IllegalStateException ex) {
       throw DomainException.validation(RESOURCE, ex.getMessage(), ex);
     }
-  }
-
-  private ExecutionSelection execution(UUID modelId, String variant, UUID owner) {
-    Model model = modelRepository.getById(owner, modelId);
-    if (model == null || !owner.equals(model.ownerUserId())) {
-      throw DomainException.validation(RESOURCE, "default model is unavailable");
-    }
-    return BuiltinExecution.of(new ModelSelection(model.name(), variant));
   }
 
   private void validateSubagentSelection(UUID owner, List<UUID> ids, UUID parentEnvironment) {

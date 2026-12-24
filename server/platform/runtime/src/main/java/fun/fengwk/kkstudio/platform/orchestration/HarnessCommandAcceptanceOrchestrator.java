@@ -158,7 +158,7 @@ public class HarnessCommandAcceptanceOrchestrator {
             threadId,
             name,
             firstTurn,
-            (session, commands, copiedEntries, settings) ->
+            (session, commands, copiedEntries) ->
                 contentPreparer.prepare(
                     firstTurn.actorId(),
                     session.id(),
@@ -179,7 +179,7 @@ public class HarnessCommandAcceptanceOrchestrator {
       OpeningTurn firstTurn, Integer protocolMaxImages, Binding tempBinding) {
     return firstTurn == null
         ? AcceptancePreflight.IDENTITY
-        : (session, commands, copiedEntries, branchSettings) ->
+        : (session, commands, copiedEntries) ->
             contentPreparer.prepare(
                 firstTurn.actorId(),
                 session.id(),
@@ -198,7 +198,7 @@ public class HarnessCommandAcceptanceOrchestrator {
     return requireRuntime()
         .submitTurn(
             command,
-            (session, commands, copiedEntries, branchSettings) ->
+            (session, commands, copiedEntries) ->
                 contentPreparer.prepare(
                     command.actorId(),
                     session.id(),

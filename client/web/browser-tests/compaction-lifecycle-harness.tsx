@@ -13,10 +13,7 @@ import { useChatTranscriptAutoScroll } from '@/features/thread/runtime/panes/use
 import { setLocale } from '@/shared/i18n'
 import { ApplicationEventProvider } from '@/platform/app-events'
 import type { EntryType } from '@/shared/api/contracts/ai-runtime'
-import type {
-  HarnessBranchSettingsDTO,
-  HarnessSessionEntryDTO,
-} from '@/shared/api/generated/contracts'
+import type { HarnessSessionEntryDTO } from '@/shared/api/generated/contracts'
 
 setLocale('zh-CN')
 
@@ -24,9 +21,15 @@ setLocale('zh-CN')
 const RUNNING_CHILD_ID = '00000000-0000-4000-8000-000000000010'
 const RUNNING_CUT_ID = '00000000-0000-4000-8000-000000000011'
 const RETAINED_USER_ID = '00000000-0000-4000-8000-000000000002'
-const BRANCH_SETTINGS: HarnessBranchSettingsDTO = {
+const MODEL_ID = '11111111-1111-4111-8111-111111111111'
+const BRANCH_SETTINGS = {
+  agentId: 'agent-coder',
   agentName: 'coder',
-  execution: { driver: 'builtin', settings: { modelName: 'gpt', variant: 'high' } },
+  execution: {
+    driver: 'builtin',
+    settings: { modelId: MODEL_ID, variant: 'high' },
+    modelName: 'gpt',
+  },
 }
 
 function entry(
@@ -61,11 +64,9 @@ function compactionStart(
     reason: 'COMPACTION',
     settings: BRANCH_SETTINGS,
     ownerThreadId: 'thread-1',
-    contextWindow: 200000,
-    maxOutputTokens: 8192,
     compaction: {
+      mode: 'MANUAL',
       trigger: 'THRESHOLD',
-      execution: { driver: 'builtin', settings: { modelName: 'gpt', variant: 'high' } },
       outputBudget: 4096,
       cutEntryId,
       childThreadId,

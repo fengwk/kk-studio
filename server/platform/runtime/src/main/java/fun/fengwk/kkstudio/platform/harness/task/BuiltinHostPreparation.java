@@ -2,9 +2,8 @@ package fun.fengwk.kkstudio.platform.harness.task;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
-import tools.jackson.databind.JsonNode;
 
-import fun.fengwk.kkstudio.harness.api.TurnIdentity.AgentSnapshot;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
@@ -23,17 +22,11 @@ public class BuiltinHostPreparation {
 
   HostAgentContext read(
       HostStamp stamp,
-      AgentSnapshot agent,
+      AgentRuntime agent,
       String cwd,
-      JsonNode skillNames,
+      List<String> skillNames,
       List<String> builtinAgentsMdPaths) {
-    var context =
-        queries.agentContext(
-            stamp,
-            cwd,
-            skillNames.valueStream().map(JsonNode::asString).toList(),
-            builtinAgentsMdPaths,
-            false);
+    var context = queries.agentContext(stamp, cwd, skillNames, builtinAgentsMdPaths, false);
     if (!context.missingSkillNames().isEmpty()) {
       log.debug(
           "Agent {} version {}: {} selected skills were not found in Environment {}",

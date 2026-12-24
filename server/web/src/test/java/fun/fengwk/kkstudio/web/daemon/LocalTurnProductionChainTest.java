@@ -849,7 +849,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
               localRunId(revokedChild)));
       assertOpenCodeCapabilities(actor, environment, cwd, files.resolve("fixture-opencode-v1"));
 
-      // A reusable override-backed session must not be compacted with another Agent revision.
+      // The hint does not compare configuration; submission rejects a changed runtime setting.
       assertTrue(
           request(compactThread + "/compaction-availability", null, null, 200)
               .required("available")
@@ -865,14 +865,10 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       versionChange.setEnvironmentId(environment);
       versionChange.setRuntime("claude");
       versionChange.setNativeAgent("fixture-profile");
-      versionChange.setDescription("new revision");
+      versionChange.setEffort("low".equals(currentLocal.getEffort()) ? "high" : "low");
       var changedLocal = agents.updateAgent(actor, currentLocal.getId(), versionChange);
       assertRejectedCompactionWithoutWrites(
-          compactThread,
-          compactRoot.thread(),
-          "EXECUTION_UNSUPPORTED",
-          adminCookieHeader(),
-          nativeCompactions);
+          compactThread, compactRoot.thread(), null, adminCookieHeader(), nativeCompactions);
 
       agents.deleteAgent(actor, changedLocal.getId(), changedLocal.getVersion());
       assertEquals(
@@ -947,7 +943,9 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
           """
               .formatted(root.thread()));
       var initial = await(() -> nextSnapshot(socket), "initial Local WS snapshot");
-      assertFalse(initial.required("localRuntimeCapabilities").required("steer").asBoolean());
+      assertTrue(
+          initial.path("localRuntimeCapabilities").isMissingNode(),
+          "a Thread without a Local turn has no runtime capabilities yet");
       String turn =
           startWithAttachment(thread, agent, root.head().toString(), attachment, resource);
       JsonNode opened;
@@ -1985,22 +1983,20 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
   private JsonNode localExecutionSettings(String turn) throws Exception {
     String settings =
         jdbc.queryForObject(
-            "select e.payload #>> '{identity,agent,settings,execution,settingsJson}' from harness_entry e join local_turn_execution l on e.id = l.turn_start_entry_id where l.id = ?",
+            "select e.payload #>> '{settings,execution,settings}' from harness_entry e join local_turn_execution l on e.id = l.turn_start_entry_id where l.id = ?",
             String.class,
             localRunId(turn));
     return json.readTree(settings);
   }
 
   private String runtimeVersion(String turn) {
-    String parameters =
-        jdbc.queryForObject(
-            """
-        select e.payload #>> '{identity,agent,effectiveParameters}' from harness_entry e
-          join local_turn_execution l on e.id = l.turn_start_entry_id where l.id = ?
+    return jdbc.queryForObject(
+        """
+        select b.preparation #>> '{local,runtimeVersion}' from local_turn_execution l
+          join local_thread_binding b on b.thread_id = l.thread_id where l.id = ?
         """,
-            String.class,
-            localRunId(turn));
-    return json.readTree(parameters).path("localRuntimeVersion").asString();
+        String.class,
+        localRunId(turn));
   }
 
   private UploadedResource uploadResource(String filename, String text) throws Exception {
@@ -2132,7 +2128,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     UUID head = UUID.randomUUID();
     var settings =
         new BranchSettings(
-            "local-fixture",
+            UUID.fromString("81093e33-bae6-91ab-4afa-a64599475ac4"),
             new ExecutionSelection(
                 "local", "{\"runtime\":\"claude\",\"nativeAgent\":\"fixture-profile\"}"));
     store.transaction(

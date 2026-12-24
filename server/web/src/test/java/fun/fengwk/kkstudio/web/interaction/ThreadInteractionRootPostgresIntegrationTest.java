@@ -43,7 +43,6 @@ import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
@@ -51,7 +50,6 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
@@ -103,7 +101,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
-import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
@@ -175,8 +172,10 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
 
   private static final BranchSettings SETTINGS =
       new BranchSettings(
-          "default-assistant",
-          BuiltinExecution.of(new ModelSelection("acceptance-stub", "default")));
+          UUID.fromString("81093e33-bae6-91ab-4afa-a64599475ac4"),
+          BuiltinExecution.of(
+              UUID.nameUUIDFromBytes("acceptance-stub".getBytes(StandardCharsets.UTF_8)),
+              "default"));
 
   private static final String AGENT = "default-assistant";
   private static final String HASH = "a".repeat(64);
@@ -291,7 +290,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     var command =
         new NewThreadCommand(
             new UserMessageCommandPayload(
-                AgentMessage.user("status"), frozenTurnIdentity(root), null),
+                AgentMessage.user("status"), frozenTurnIdentity(root), null, null, null),
             UUID.randomUUID());
     try (var client = HttpClient.newHttpClient()) {
       var request =
@@ -929,6 +928,9 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
    */
   @Test
   void yoloEnabledRootNeverAutoAnswersAskUser() {
+    jdbc.update(
+        "update agent set config=jsonb_set(config,'{tools}','[\"ask_user\",\"shell\"]'::jsonb) where id=?",
+        SETTINGS.agentId());
     Seed seed = seedStandaloneRoot(true, QUESTIONNAIRE, false, true, true);
     UUID workspaceId = bindChatSpace(seed.sessionId());
 
@@ -1478,7 +1480,17 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
    */
   private UUID attachWaiting(
       UUID threadId, boolean humanInput, String argumentsJson, boolean freeze) {
-    TurnIdentity identity = freeze ? frozenTurnIdentity(threadId) : null;
+    TurnIdentity identity =
+        freeze
+            ? frozenTurnIdentity(threadId)
+            : new TurnIdentity(
+                UUID.randomUUID(),
+                PRINCIPAL.userId(),
+                new TurnIdentity.AgentRef(SETTINGS.agentId(), PRINCIPAL.userId(), "builtin"),
+                null,
+                "{}",
+                threadState(threadId).headEntryId(),
+                0);
     return store.transaction(
         tx -> {
           ThreadState thread = tx.threads().lock(threadId).orElseThrow();
@@ -1560,6 +1572,15 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                   now,
                   now);
           tx.threads().insert(thread);
+          TurnIdentity identity =
+              new TurnIdentity(
+                  UUID.randomUUID(),
+                  PRINCIPAL.userId(),
+                  new TurnIdentity.AgentRef(SETTINGS.agentId(), PRINCIPAL.userId(), "builtin"),
+                  null,
+                  "{}",
+                  rootEntryId,
+                  0);
           UUID invocationId =
               attachWaiting(
                   tx,
@@ -1569,7 +1590,9 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                   freeze,
                   requestToolWork,
                   now,
-                  requiredEnvironmentId);
+                  requiredEnvironmentId,
+                  identity);
+          turnIdentities.put(invocationId, identity);
           return new Seed(threadId, sessionId, invocationId);
         });
   }
@@ -1635,18 +1658,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                 turnStartEntryId,
                 sessionId,
                 thread.headEntryId(),
-                new TurnStartPayload(
-                    TurnStartReason.INPUT,
-                    SETTINGS,
-                    threadId,
-                    100_000,
-                    16_384,
-                    null,
-                    null,
-                    // Tool outcomes read the image tier frozen with the turn.
-                    new TurnCapabilities(
-                        List.of(), TurnMediaCapabilities.NONE, ImageInputTier.P1080),
-                    identity),
+                new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, threadId, null, identity),
                 now));
     ThreadState afterTurnStart = thread.advanceHead(turnStartEntryId, now);
     tx.threads().update(afterTurnStart);
@@ -1759,8 +1771,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     return new TurnIdentity(
         UUID.randomUUID(),
         PRINCIPAL.userId(),
-        new TurnIdentity.AgentSnapshot(
-            agentId, grant.agentOwnerId(), "fixture-v1", "builtin", SETTINGS, "{}"),
+        new TurnIdentity.AgentRef(agentId, grant.agentOwnerId(), "builtin"),
         grant.placement(),
         grant.authorizationSource(),
         threadState(threadId).headEntryId(),

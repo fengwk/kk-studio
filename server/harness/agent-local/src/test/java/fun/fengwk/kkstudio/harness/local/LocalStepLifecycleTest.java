@@ -168,7 +168,6 @@ class LocalStepLifecycleTest {
     assertEquals("call", view.toolCallId());
     assertEquals(2, view.turns());
     assertEquals(3, view.toolCalls());
-    assertEquals("agent", view.agent());
     assertEquals("model", view.model());
     assertEquals("work", view.activity());
     assertTrue(view.stoppable());

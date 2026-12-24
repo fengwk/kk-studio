@@ -59,7 +59,7 @@ class PostgresqlAcceptCommandsRootQueryTest {
     runtime =
         new HarnessRuntime(
             store,
-            builtinRegistry(store, (threadId, rootSessionId, path, prep) -> null),
+            builtinRegistry(store, (threadId, rootSessionId, path, prep, preparationJson) -> null),
             () -> new CompactionConfig(20_000));
   }
 

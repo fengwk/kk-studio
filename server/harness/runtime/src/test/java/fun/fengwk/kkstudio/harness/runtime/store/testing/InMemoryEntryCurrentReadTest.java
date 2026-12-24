@@ -35,6 +35,7 @@ import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -124,8 +125,6 @@ class InMemoryEntryCurrentReadTest {
                 TurnStartReason.COMPACTION,
                 settings("poison"),
                 baseline.threadId(),
-                null,
-                null,
                 CompactionStart.pending(CompactionTrigger.MANUAL, baseline.rootEntryId()),
                 null),
             4);
@@ -270,6 +269,8 @@ class InMemoryEntryCurrentReadTest {
   }
 
   private static BranchSettings settings(String agent) {
-    return new BranchSettings(agent, new ExecutionSelection("fake", "{}"));
+    return new BranchSettings(
+        UUID.nameUUIDFromBytes(agent.getBytes(StandardCharsets.UTF_8)),
+        new ExecutionSelection("fake", "{}"));
   }
 }

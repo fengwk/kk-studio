@@ -24,9 +24,10 @@ public sealed interface TurnCommand {
       UUID agentId,
       ExecutionSelection modelOverride,
       AgentMessage message,
-      TurnIdentity.AgentSnapshot agent,
+      TurnIdentity.AgentRef agent,
       TurnIdentity.Placement placement,
-      String authorizationSource)
+      String authorizationSource,
+      String preparationJson)
       implements TurnCommand {
 
     public Start {
@@ -39,8 +40,33 @@ public sealed interface TurnCommand {
       Objects.requireNonNull(agent, "agent");
       Objects.requireNonNull(authorizationSource, "authorizationSource");
       if (!agentId.equals(agent.agentId())) {
-        throw new IllegalArgumentException("snapshot does not match the selected agentId");
+        throw new IllegalArgumentException("agent reference does not match the selected agentId");
       }
+    }
+
+    public Start(
+        UUID threadId,
+        UUID actorId,
+        UUID idempotencyKey,
+        UUID expectedHeadEntryId,
+        UUID agentId,
+        ExecutionSelection modelOverride,
+        AgentMessage message,
+        TurnIdentity.AgentRef agent,
+        TurnIdentity.Placement placement,
+        String authorizationSource) {
+      this(
+          threadId,
+          actorId,
+          idempotencyKey,
+          expectedHeadEntryId,
+          agentId,
+          modelOverride,
+          message,
+          agent,
+          placement,
+          authorizationSource,
+          null);
     }
   }
 

@@ -1,6 +1,8 @@
 package fun.fengwk.kkstudio.harness.runtime.testing;
 
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
@@ -10,6 +12,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverActivity;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverApplied;
@@ -22,10 +25,12 @@ import fun.fengwk.kkstudio.harness.spi.driver.DriverStorage;
 import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
+import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -42,7 +47,15 @@ import java.util.function.Supplier;
 public final class FakeAgentDriver implements AgentDriver {
 
   private static final LockedDriverState NONE_STATE =
-      new FakeLockedDriverState(DriverActivity.NONE, null, null, null, null);
+      new FakeLockedDriverState(
+          DriverActivity.NONE,
+          null,
+          null,
+          null,
+          null,
+          false,
+          TurnMediaCapabilities.NONE,
+          ImageInputTier.P1080);
 
   private final Supplier<TurnResolution> turnResolution;
   private String id = "fake";
@@ -51,6 +64,7 @@ public final class FakeAgentDriver implements AgentDriver {
   private LockedDriverState state = NONE_STATE;
   private DriverApplied applied;
   private DriverStopResult stopResult = new DriverStopResult(null, List.of());
+  private Integer contextWindow;
 
   public FakeAgentDriver() {
     this(() -> null);
@@ -99,6 +113,17 @@ public final class FakeAgentDriver implements AgentDriver {
     return this;
   }
 
+  public FakeAgentDriver withContextWindow(Integer contextWindow) {
+    this.contextWindow = contextWindow;
+    return this;
+  }
+
+  @Override
+  public OptionalInt contextWindow(
+      TurnIdentity.AgentRef agent, ExecutionSelection executionOverride) {
+    return contextWindow == null ? OptionalInt.empty() : OptionalInt.of(contextWindow);
+  }
+
   @Override
   public String id() {
     return id;
@@ -117,7 +142,8 @@ public final class FakeAgentDriver implements AgentDriver {
       UUID rootSessionId,
       ThreadState thread,
       EntryPath candidatePath,
-      CompactionPreparation preparation) {
+      CompactionPreparation preparation,
+      String preparationJson) {
     return turnResolution.get();
   }
 
@@ -201,11 +227,33 @@ public final class FakeAgentDriver implements AgentDriver {
       UUID resultEntryId,
       GenerationProjection projection,
       WorkTarget workTarget,
-      boolean cancelsToolBatch)
+      boolean cancelsToolBatch,
+      TurnMediaCapabilities mediaCapabilities,
+      ImageInputTier imageInputTier)
       implements LockedDriverState {
 
     public FakeLockedDriverState {
       activity = Objects.requireNonNull(activity, "activity");
+      mediaCapabilities =
+          mediaCapabilities == null ? TurnMediaCapabilities.NONE : mediaCapabilities;
+    }
+
+    public FakeLockedDriverState(
+        DriverActivity activity,
+        UUID requestHeadEntryId,
+        UUID resultEntryId,
+        GenerationProjection projection,
+        WorkTarget workTarget,
+        boolean cancelsToolBatch) {
+      this(
+          activity,
+          requestHeadEntryId,
+          resultEntryId,
+          projection,
+          workTarget,
+          cancelsToolBatch,
+          TurnMediaCapabilities.NONE,
+          ImageInputTier.P1080);
     }
 
     public FakeLockedDriverState(

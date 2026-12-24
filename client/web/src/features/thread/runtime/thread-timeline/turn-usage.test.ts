@@ -309,12 +309,13 @@ describe('aggregateEntryUsage', () => {
   })
 })
 
-it('tracks missing steps, the latest frozen cloud window, and excluded jobs', () => {
+it('tracks missing steps and excluded jobs without deriving a context window from entries', () => {
   const result = aggregateEntryUsage([
     { ...otherEntry('start', 'TURN_START'), payload: { contextWindow: 1000 } },
     assistantEntry('known', { inputTokens: 100, outputTokens: 10 }),
     otherEntry('end', 'TURN_END'), otherEntry('start2', 'TURN_START'), otherEntry('end2', 'TURN_END'),
     { ...otherEntry('notification', 'NOTIFICATION'), payload: { kind: 'JOB_RESULT' } },
   ])
-  expect(result).toMatchObject({ input: 100, output: 10, missingSteps: 1, contextWindow: 1000, excludesJobs: true })
+  expect(result).toMatchObject({ input: 100, output: 10, missingSteps: 1, excludesJobs: true })
+  expect(result?.contextWindow).toBeUndefined()
 })

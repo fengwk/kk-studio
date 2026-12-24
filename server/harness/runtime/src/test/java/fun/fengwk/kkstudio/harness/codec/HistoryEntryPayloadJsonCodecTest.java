@@ -11,6 +11,8 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.SchemaJsonCodec;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionMode;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -36,7 +38,6 @@ import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultReason;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
-import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -53,7 +54,6 @@ import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInputReceipt;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
-import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
@@ -62,7 +62,6 @@ import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
-import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -74,6 +73,8 @@ import java.util.UUID;
 /** history Entry payload codec：标准形态、严格边界拒绝与老字段拒绝。 */
 class HistoryEntryPayloadJsonCodecTest {
   private static final UUID OWNER_THREAD_ID = new UUID(0L, 1L);
+  private static final UUID CODING_AGENT_ID = new UUID(0L, 0xa1L);
+  private static final String CODING_AGENT_ID_JSON = "00000000-0000-0000-0000-0000000000a1";
 
   private static final String UUID_2 = "00000000-0000-0000-0000-000000000002";
   private static final String UUID_7 = "00000000-0000-0000-0000-000000000007";
@@ -521,21 +522,20 @@ class HistoryEntryPayloadJsonCodecTest {
   @Test
   void encodesCanonicalFieldOrder() {
     assertEquals(
-        "{\"settings\":{\"agentName\":\"coding\",\"execution\":{"
+        "{\"settings\":{\"agentId\":\""
+            + CODING_AGENT_ID_JSON
+            + "\",\"execution\":{"
             + "\"driver\":\"fake\",\"settings\":{}}"
             + "}}",
         CODEC.encode(new RootPayload(settings())));
     assertEquals(
-        "{\"reason\":\"INPUT\",\"settings\":{\"agentName\":\"coding\",\"execution\":{"
-            + "\"driver\":\"fake\",\"settings\":{}}"
-            + "},"
+        "{\"reason\":\"INPUT\",\"settings\":{\"agentId\":\""
+            + CODING_AGENT_ID_JSON
+            + "\",\"execution\":{\"driver\":\"fake\",\"settings\":{}}},"
             + "\"ownerThreadId\":\""
             + OWNER_THREAD_ID
-            + "\",\"contextWindow\":4096,\"maxOutputTokens\":1024,\"compaction\":null"
-            + ",\"executedSelection\":null,\"capabilities\":null}",
-        CODEC.encode(
-            new TurnStartPayload(
-                TurnStartReason.INPUT, settings(), OWNER_THREAD_ID, 4096, 1024, null, null)));
+            + "\",\"compaction\":null}",
+        CODEC.encode(new TurnStartPayload(TurnStartReason.INPUT, settings(), OWNER_THREAD_ID)));
     assertEquals(
         "{\"contributorId\":\"core\",\"customType\":\"message\",\"rendererKey\":\"message\","
             + "\"message\":{\"role\":\"USER\",\"contents\":[{\"type\":\"text\",\"text\":\"sys\"}]},"
@@ -580,53 +580,61 @@ class HistoryEntryPayloadJsonCodecTest {
   }
 
   @Test
-  void turnCapabilitiesStoreTheFrozenImageInputTier() {
+  void turnStartRoundTripsIdentityAndRejectsRemovedSnapshotFields() {
+    TurnIdentity identity =
+        new TurnIdentity(
+            id(3L),
+            id(4L),
+            new TurnIdentity.AgentRef(CODING_AGENT_ID, id(5L), "fake"),
+            new TurnIdentity.Placement(id(6L), "/work"),
+            "trusted",
+            id(7L),
+            11L);
     TurnStartPayload payload =
-        new TurnStartPayload(
-            TurnStartReason.INPUT,
-            settings(),
-            OWNER_THREAD_ID,
-            4096,
-            1024,
-            null,
-            null,
-            new TurnCapabilities(List.of(), TurnMediaCapabilities.NONE, ImageInputTier.P720));
+        TurnStartPayload.execution(
+            TurnStartReason.INPUT, settings(), OWNER_THREAD_ID, null, identity);
 
     String encoded = CODEC.encode(payload);
-    assertFalse(encoded.contains("toolNames"));
-    assertFalse(encoded.contains("toolBindings"));
-    assertTrue(encoded.contains("\"imageInputTier\":\"720P\""));
+    assertTrue(encoded.contains("\"identity\":{"));
+    assertFalse(encoded.contains("systemPrompt"));
+    assertFalse(encoded.contains("tools"));
+    assertFalse(encoded.contains("model"));
+    assertFalse(encoded.contains("contextWindow"));
+    assertFalse(encoded.contains("maxOutputTokens"));
     assertEquals(payload, CODEC.decode(EntryType.TURN_START, encoded));
 
-    // 非空能力对象缺少冻结档位时不能解码成 1080P。
-    var error =
-        assertThrows(
-            IllegalArgumentException.class,
-            () ->
-                CODEC.decode(
-                    EntryType.TURN_START, encoded.replace(",\"imageInputTier\":\"720P\"", "")));
-    assertTrue(error.getMessage().contains("imageInputTier"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            CODEC.decode(
+                EntryType.TURN_START,
+                encoded.replace(
+                    "\"compaction\":null", "\"compaction\":null,\"contextWindow\":4096")));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            CODEC.decode(
+                EntryType.TURN_START,
+                encoded.replace(
+                    "\"compaction\":null", "\"compaction\":null,\"capabilities\":null")));
   }
 
-  /** 模型回退的 turn 记录实际调用的型号；settings 保持 Thread 自己的设置。 */
   @Test
-  void roundTripsTurnStartFallbackModelAndRejectsInvalidShapes() {
-    ExecutionSelection fallback = new ExecutionSelection("fake", "{\"model\":\"gpt-5\"}");
-    TurnStartPayload resolved =
-        new TurnStartPayload(
-            TurnStartReason.INPUT, settings(), OWNER_THREAD_ID, 4096, 1024, null, fallback);
-    assertEquals(resolved, CODEC.decode(EntryType.TURN_START, CODEC.encode(resolved)));
-
+  void turnStartRejectsSettingsThatDoNotMatchIdentityAgent() {
+    TurnIdentity identity =
+        new TurnIdentity(
+            id(3L),
+            id(4L),
+            new TurnIdentity.AgentRef(id(99L), id(5L), "fake"),
+            null,
+            "trusted",
+            id(7L),
+            11L);
     assertThrows(
         IllegalArgumentException.class,
         () ->
-            new TurnStartPayload(
-                TurnStartReason.INPUT, settings(), OWNER_THREAD_ID, null, null, null, fallback));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new TurnStartPayload(
-                TurnStartReason.INPUT, settings(), OWNER_THREAD_ID, 4096, 1024, null, MODEL));
+            TurnStartPayload.execution(
+                TurnStartReason.INPUT, settings(), OWNER_THREAD_ID, null, identity));
   }
 
   @Test
@@ -657,10 +665,10 @@ class HistoryEntryPayloadJsonCodecTest {
     // A completed compaction freezes its trigger, execution, budget, and branch identities on
     // TURN_START.
     CompactionStart start =
-        new CompactionStart(CompactionTrigger.MANUAL, MODEL, 2048L, id(50L), id(3L), id(2L));
+        new CompactionStart(
+            CompactionMode.SUMMARY, CompactionTrigger.MANUAL, 2048L, id(50L), id(3L), id(2L));
     TurnStartPayload payload =
-        new TurnStartPayload(
-            TurnStartReason.COMPACTION, settings(), OWNER_THREAD_ID, 4096, 1024, start, null);
+        new TurnStartPayload(TurnStartReason.COMPACTION, settings(), OWNER_THREAD_ID, start, null);
 
     assertEquals(payload, CODEC.decode(EntryType.TURN_START, CODEC.encode(payload)));
     assertEquals(payload, CODEC.decodeNode(EntryType.TURN_START, CODEC.encodeNode(payload)));
@@ -669,7 +677,7 @@ class HistoryEntryPayloadJsonCodecTest {
     CompactionStart pending = CompactionStart.pending(CompactionTrigger.MANUAL, id(4L));
     TurnStartPayload pendingPayload =
         new TurnStartPayload(
-            TurnStartReason.COMPACTION, settings(), OWNER_THREAD_ID, 4096, 1024, pending, null);
+            TurnStartReason.COMPACTION, settings(), OWNER_THREAD_ID, pending, null);
 
     assertEquals(pendingPayload, CODEC.decode(EntryType.TURN_START, CODEC.encode(pendingPayload)));
     assertEquals(
@@ -678,13 +686,7 @@ class HistoryEntryPayloadJsonCodecTest {
     CompactionStart nativeRequest = CompactionStart.nativeRequest();
     TurnStartPayload nativePayload =
         new TurnStartPayload(
-            TurnStartReason.COMPACTION,
-            settings(),
-            OWNER_THREAD_ID,
-            null,
-            null,
-            nativeRequest,
-            null);
+            TurnStartReason.COMPACTION, settings(), OWNER_THREAD_ID, nativeRequest, null);
     assertEquals(nativePayload, CODEC.decode(EntryType.TURN_START, CODEC.encode(nativePayload)));
     assertEquals(
         nativePayload, CODEC.decodeNode(EntryType.TURN_START, CODEC.encodeNode(nativePayload)));
@@ -734,51 +736,43 @@ class HistoryEntryPayloadJsonCodecTest {
         () ->
             CODEC.decode(
                 EntryType.ROOT,
-                "{\"settings\":{\"agentName\":\"a\",\"model\":{"
-                    + "\"modelName\":\"m\",\"variant\":\"v\"},"
-                    + "\"environmentName\":null,"
-                    + "\"settings\":{\"agentName\":\"b\",\"model\":{"
-                    + "\"modelName\":\"m\",\"variant\":\"v\"},"
-                    + "\"environmentName\":null}}"));
+                "{\"settings\":{\"agentId\":\""
+                    + CODING_AGENT_ID_JSON
+                    + "\",\"execution\":null},"
+                    + "\"settings\":{\"agentId\":\""
+                    + CODING_AGENT_ID_JSON
+                    + "\",\"execution\":null}}"));
     assertThrows(
         IllegalArgumentException.class, () -> CODEC.decode(EntryType.ROOT, "{\"settings\":{}} {}"));
   }
 
-  /** 测试意图：branch settings 缺失 environmentName 或格式非法必须严格拒绝。 */
   @Test
-  void rejectsBranchSettingsWithoutEnvironmentNameOrInvalidFormat() {
+  void rejectsBranchSettingsWithoutAgentIdOrInvalidFormat() {
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            CODEC.decode(
+                EntryType.ROOT, "{\"settings\":{\"agentId\":\"" + CODING_AGENT_ID_JSON + "\"}}"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            CODEC.decode(EntryType.ROOT, "{\"settings\":{\"agentId\":\"a\",\"execution\":null}}"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> CODEC.decode(EntryType.ROOT, "{\"settings\":{\"agentId\":5,\"execution\":null}}"));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             CODEC.decode(
                 EntryType.ROOT,
-                "{\"settings\":{\"agentName\":\"a\",\"model\":{"
-                    + "\"modelName\":\"m\",\"variant\":\"v\"}}}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                EntryType.ROOT,
-                "{\"settings\":{\"agentName\":\"a\",\"model\":{"
-                    + "\"modelName\":\"m\",\"variant\":\"v\"}"
-                    + ",\"environmentName\":\" \"}}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                EntryType.ROOT,
-                "{\"settings\":{\"agentName\":\"a\",\"model\":{"
-                    + "\"modelName\":\"m\",\"variant\":\"v\"}"
-                    + ",\"environmentName\":\"env/a\"}}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                EntryType.ROOT,
-                "{\"settings\":{\"agentName\":\"a\",\"model\":{"
-                    + "\"modelName\":\"m\",\"variant\":\"v\"}"
-                    + ",\"environmentName\":5}}"));
-    // 正例：canonical 环境名往返，且 null 与文本都会被精确保留。
+                "{\"settings\":{\"agentId\":\""
+                    + CODING_AGENT_ID_JSON
+                    + "\",\"execution\":{\"driver\":\"fake\"}}}"));
+    assertEquals(
+        new RootPayload(new BranchSettings(CODING_AGENT_ID, null)),
+        CODEC.decode(
+            EntryType.ROOT,
+            "{\"settings\":{\"agentId\":\"" + CODING_AGENT_ID_JSON + "\",\"execution\":null}}"));
     assertEquals(
         new RootPayload(settings()),
         CODEC.decode(EntryType.ROOT, CODEC.encode(new RootPayload(settings()))));
@@ -794,9 +788,9 @@ class HistoryEntryPayloadJsonCodecTest {
         () ->
             CODEC.decode(
                 EntryType.ROOT,
-                "{\"settings\":{\"agentName\":\"a\",\"model\":{"
-                    + "\"modelName\":\"m\",\"variant\":\"v\"},"
-                    + "\"unexpected\":null},\"subagentContext\":null}"));
+                "{\"settings\":{\"agentId\":\""
+                    + CODING_AGENT_ID_JSON
+                    + "\",\"execution\":null,\"unexpected\":null}}"));
     assertThrows(IllegalArgumentException.class, () -> CODEC.decode(EntryType.ROOT, "{}"));
     assertThrows(IllegalArgumentException.class, () -> CODEC.decode(EntryType.ROOT, "[]"));
     assertThrows(
@@ -806,49 +800,50 @@ class HistoryEntryPayloadJsonCodecTest {
         () ->
             CODEC.decode(
                 EntryType.TURN_START,
-                "{\"reason\":5,\"settings\":{\"agentName\":\"a\","
-                    + "\"model\":{"
-                    + "\"modelName\":\"m\",\"variant\":\"v\"}}"));
+                "{\"reason\":5,\"settings\":{\"agentId\":\""
+                    + CODING_AGENT_ID_JSON
+                    + "\",\"execution\":null},\"ownerThreadId\":\""
+                    + OWNER_THREAD_ID
+                    + "\",\"compaction\":null}"));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             CODEC.decode(
                 EntryType.TURN_START,
-                "{\"reason\":\"INPUT\",\"settings\":{\"agentName\":\"a\","
-                    + "\"model\":[\"p\"]}}"));
+                "{\"reason\":\"INPUT\",\"settings\":{\"agentId\":\""
+                    + CODING_AGENT_ID_JSON
+                    + "\",\"execution\":[]},\"ownerThreadId\":\""
+                    + OWNER_THREAD_ID
+                    + "\",\"compaction\":null}"));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             CODEC.decode(
                 EntryType.TURN_START,
-                "{\"reason\":\"INPUT\",\"settings\":{\"agentName\":5,"
-                    + "\"model\":{"
-                    + "\"modelName\":\"m\",\"variant\":\"v\"}}"));
-    // 未知字段严格拒绝
+                "{\"reason\":\"INPUT\",\"settings\":{\"agentId\":5,\"execution\":null},"
+                    + "\"ownerThreadId\":\""
+                    + OWNER_THREAD_ID
+                    + "\",\"compaction\":null}"));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             CODEC.decode(
                 EntryType.TURN_START,
-                "{\"reason\":\"INPUT\",\"settings\":{\"unknownField\":\"../outside\","
-                    + "\"agentName\":\"a\",\"model\":{\"modelName\":\"m\","
-                    + "\"variant\":\"v\"}}"));
+                "{\"reason\":\"INPUT\",\"settings\":{\"agentId\":\""
+                    + CODING_AGENT_ID_JSON
+                    + "\",\"execution\":null,\"unknownField\":\"../outside\"},"
+                    + "\"ownerThreadId\":\""
+                    + OWNER_THREAD_ID
+                    + "\",\"compaction\":null}"));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             CODEC.decode(
                 EntryType.TURN_START,
-                "{\"reason\":\"INPUT\",\"settings\":{\"unknownField\":5,"
-                    + "\"agentName\":\"a\","
-                    + "\"model\":{\"modelName\":\"m\",\"variant\":\"v\"}}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                EntryType.TURN_START,
-                "{\"reason\":\"INPUT\",\"settings\":{\"agentName\":\" \","
-                    + "\"model\":{"
-                    + "\"modelName\":\"m\",\"variant\":\"v\"}}"));
+                "{\"reason\":\"INPUT\",\"settings\":{\"agentId\":\" \",\"execution\":null},"
+                    + "\"ownerThreadId\":\""
+                    + OWNER_THREAD_ID
+                    + "\",\"compaction\":null}"));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -868,36 +863,7 @@ class HistoryEntryPayloadJsonCodecTest {
             CODEC.decode(
                 EntryType.MESSAGE,
                 "{\"message\":{\"role\":\"USER\",\"contents\":[{\"type\":\"text\",\"text\":\"x\"}]},"
-                    + "\"assistantMetadata\":null,\"toolResultMetadata\":5}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(EntryType.ASSISTANT_ERROR, "{\"error\":{\"code\":5,\"message\":\"m\"}}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                EntryType.ASSISTANT_ERROR,
-                "{\"error\":{\"code\":\"lowercase\",\"message\":\"m\"}}"));
-    // message 仅要求非 blank：首尾空白与长度均原样保留（与 ModelInvocationError 契约一致）。
-    AssistantErrorPayload padded =
-        (AssistantErrorPayload)
-            CODEC.decode(
-                EntryType.ASSISTANT_ERROR,
-                "{\"error\":{\"code\":\"CODE\",\"message\":\" m\"},\"attempt\":null}");
-    assertEquals(" m", padded.error().message());
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> CODEC.decode(EntryType.ASSISTANT_ERROR, "{\"error\":[]}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                EntryType.TURN_END,
-                "{\"turnStartEntryId\":\""
-                    + UUID_7
-                    + "\",\"outcome\":\"COMPLETED\","
-                    + "\"continueModel\":\"yes\",\"reason\":null,\"closeRequestId\":null}"));
+                    + "\"assistantMetadata\":null,\"toolResultMetadata\":\"x\"}"));
   }
 
   @Test
@@ -1226,15 +1192,7 @@ class HistoryEntryPayloadJsonCodecTest {
             new UUID(0L, 7L),
             user("child finished"),
             new JobReceipt(
-                "job",
-                JobKind.SUBAGENT,
-                JobStatus.COMPLETED,
-                "agent",
-                null,
-                null,
-                null,
-                null,
-                null));
+                "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null));
     String json = CODEC.encode(payload);
     assertEquals(
         "{\"notificationId\":\"00000000-0000-0000-0000-000000000015\","
@@ -1277,7 +1235,6 @@ class HistoryEntryPayloadJsonCodecTest {
                     JobKind.SUBAGENT,
                     JobStatus.COMPLETED,
                     "agent",
-                    null,
                     null,
                     null,
                     null,
@@ -1352,8 +1309,9 @@ class HistoryEntryPayloadJsonCodecTest {
 
   private static String rootSettingsWith(String reasonField) {
     return reasonField
-        + "\"settings\":{\"agentName\":\"a\","
-        + "\"model\":{\"modelName\":\"m\",\"variant\":\"v\"}}";
+        + "\"settings\":{\"agentId\":\""
+        + CODING_AGENT_ID_JSON
+        + "\",\"execution\":null}";
   }
 
   private static String turnEndWith(String prefix) {
@@ -1390,7 +1348,7 @@ class HistoryEntryPayloadJsonCodecTest {
   private static final ExecutionSelection MODEL = new ExecutionSelection("fake", "{}");
 
   private static BranchSettings settings() {
-    return new BranchSettings("coding", MODEL);
+    return new BranchSettings(CODING_AGENT_ID, MODEL);
   }
 
   /** CUSTOM_MESSAGE 的 details 自由 JSON number 以 BigDecimal 保留精度，1e309/1e-324 不得失真。 */

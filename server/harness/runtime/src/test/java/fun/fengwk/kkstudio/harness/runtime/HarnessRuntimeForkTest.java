@@ -140,13 +140,8 @@ class HarnessRuntimeForkTest {
                   new TurnIdentity(
                       tx.nextId(),
                       tx.nextId(),
-                      new TurnIdentity.AgentSnapshot(
-                          tx.nextId(),
-                          tx.nextId(),
-                          "v1",
-                          settings.execution().driver(),
-                          settings,
-                          "{}"),
+                      new TurnIdentity.AgentRef(
+                          settings.agentId(), tx.nextId(), settings.execution().driver()),
                       null,
                       "source-grant",
                       root.id(),
@@ -157,15 +152,7 @@ class HarnessRuntimeForkTest {
                       sessionId,
                       system.id(),
                       new TurnStartPayload(
-                          TurnStartReason.INPUT,
-                          settings,
-                          threadId,
-                          null,
-                          null,
-                          null,
-                          null,
-                          null,
-                          identity),
+                          TurnStartReason.INPUT, settings, threadId, null, identity),
                       T0);
               var input =
                   new Entry(
@@ -257,8 +244,6 @@ class HarnessRuntimeForkTest {
                 TurnStartReason.COMPACTION,
                 settings,
                 sourceThread,
-                100_000,
-                16_384,
                 CompactionStart.pending(CompactionTrigger.MANUAL, answer.id()),
                 null),
             T0);
@@ -360,8 +345,6 @@ class HarnessRuntimeForkTest {
                 TurnStartReason.COMPACTION,
                 settings,
                 sourceThread,
-                null,
-                null,
                 CompactionStart.nativeRequest(),
                 null),
             T0);

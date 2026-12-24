@@ -18,6 +18,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.SchemaJsonCodec;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -99,6 +100,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -116,15 +118,23 @@ import java.util.stream.Stream;
 /** ModelRequestMaterializer 纯投影：相同 spec+path 可确定重放，编码体积与普通历史长度无关，压缩只使用 Entry IDs。 */
 class ModelRequestMaterializerTest {
   private static final UUID OWNER = id(1L);
+  private static final UUID ACTOR_ID = id(4L);
+  private static final UUID ENVIRONMENT_ID = id(9L);
   private static final Instant T0 = Instant.parse("2026-08-01T00:00:00Z");
   private static final BranchSettings SETTINGS =
-      new BranchSettings("agent", BuiltinExecution.of(ModelSelection.model("model", "v1")));
+      new BranchSettings(
+          UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+          BuiltinExecution.of(
+              UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v1"));
   private static final ModelRequestMaterializer MATERIALIZER = new ModelRequestMaterializer();
   private static final ModelRequestSpecJsonCodec CODEC = new ModelRequestSpecJsonCodec();
 
   @Test
   void localCloudLocalBaselinesDoNotLeakIntoCloudRequestsIncludingBranchHistory() {
-    var local = new BranchSettings("local", new ExecutionSelection("local", "{}"));
+    var local =
+        new BranchSettings(
+            UUID.nameUUIDFromBytes("local".getBytes(StandardCharsets.UTF_8)),
+            new ExecutionSelection("local", "{}"));
     for (boolean branch : List.of(false, true)) {
       List<Entry> entries = new ArrayList<>();
       entries.add(entry(1, 0, new RootPayload(local)));
@@ -137,7 +147,7 @@ class ModelRequestMaterializerTest {
                   List.of(),
                   List.of(),
                   true)));
-      entries.add(entry(3, 2, new TurnStartPayload(TurnStartReason.INPUT, local, OWNER)));
+      entries.add(entry(3, 2, start(TurnStartReason.INPUT, local, OWNER, null)));
       entries.add(entry(4, 3, user("local question")));
       entries.add(entry(5, 4, assistant("local answer")));
       entries.add(
@@ -181,7 +191,7 @@ class ModelRequestMaterializerTest {
               12,
               new SystemPayload(
                   Map.of("platform", "NEW_LOCAL_PLATFORM"), List.of(), List.of(), true)));
-      entries.add(entry(14, 13, new TurnStartPayload(TurnStartReason.INPUT, local, OWNER)));
+      entries.add(entry(14, 13, start(TurnStartReason.INPUT, local, OWNER, null)));
       var localPath = new EntryPath(entries);
       assertTrue(localPath.systemContext("builtin").isEmpty());
       assertEquals(
@@ -246,7 +256,8 @@ class ModelRequestMaterializerTest {
                         5,
                         6,
                         new TurnEndPayload(id(4), TurnEndOutcome.COMPLETED, false, null, null)),
-                    entry(3, 5, change.payload()))),
+                    entry(3, 5, change.payload()),
+                    entry(8, 3, resolvedStart(TurnStartReason.INPUT, null)))),
             spec(
                 ProviderType.OPENAI,
                 descriptor(),
@@ -308,7 +319,7 @@ class ModelRequestMaterializerTest {
         appendHistory(entries, new SystemPayload(sections.reversed(), List.of(), List.of(), false));
       }
       long start = entries.size() + 1L;
-      appendHistory(entries, new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, OWNER));
+      appendHistory(entries, start(TurnStartReason.INPUT, SETTINGS, OWNER, null));
       appendHistory(entries, user("Question " + turn));
       ProviderRequest request = MATERIALIZER.materialize(new EntryPath(entries), spec);
       JsonNode wire =
@@ -405,7 +416,8 @@ class ModelRequestMaterializerTest {
                         5,
                         6,
                         new TurnEndPayload(id(4), TurnEndOutcome.COMPLETED, false, null, null)),
-                    entry(3, 5, change.payload()))),
+                    entry(3, 5, change.payload()),
+                    entry(8, 3, resolvedStart(TurnStartReason.INPUT, null)))),
             spec);
 
     assertEquals("[agent]\nold", request.systemInstruction());
@@ -495,7 +507,8 @@ class ModelRequestMaterializerTest {
                         5,
                         6,
                         new TurnEndPayload(id(4), TurnEndOutcome.COMPLETED, false, null, null)),
-                    entry(3, 5, change.payload()))),
+                    entry(3, 5, change.payload()),
+                    entry(8, 3, resolvedStart(TurnStartReason.INPUT, null)))),
             spec);
 
     assertTrue(request.baselineHasClientTools());
@@ -983,7 +996,9 @@ class ModelRequestMaterializerTest {
             id(6L),
             new SettingsPayload(
                 new BranchSettings(
-                    "agent", BuiltinExecution.of(ModelSelection.model("model", "v1"))),
+                    UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+                    BuiltinExecution.of(
+                        UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v1")),
                 OWNER),
             instructionAt));
     entries.add(
@@ -991,8 +1006,7 @@ class ModelRequestMaterializerTest {
             id(8L),
             id(100L),
             id(7L),
-            new TurnStartPayload(
-                TurnStartReason.COMPACTION_BRANCH_INPUT, SETTINGS, OWNER, 4096, 1024, null, null),
+            start(TurnStartReason.COMPACTION_BRANCH_INPUT, SETTINGS, OWNER, null),
             instructionAt));
     entries.add(
         new Entry(
@@ -1220,9 +1234,26 @@ class ModelRequestMaterializerTest {
     return text.toString();
   }
 
+  private static TurnStartPayload start(
+      TurnStartReason reason,
+      BranchSettings settings,
+      UUID ownerThreadId,
+      CompactionStart compaction) {
+    var identity =
+        new TurnIdentity(
+            UUID.randomUUID(),
+            ACTOR_ID,
+            new TurnIdentity.AgentRef(settings.agentId(), OWNER, settings.execution().driver()),
+            new TurnIdentity.Placement(ENVIRONMENT_ID, "/work"),
+            "test",
+            id(1L),
+            0);
+    return new TurnStartPayload(reason, settings, ownerThreadId, compaction, identity);
+  }
+
   private static TurnStartPayload resolvedStart(
       TurnStartReason reason, CompactionStart compaction) {
-    return new TurnStartPayload(reason, SETTINGS, OWNER, 4096, 1024, compaction, null);
+    return start(reason, SETTINGS, OWNER, compaction);
   }
 
   private static ToolBinding toolBinding(String name) {
@@ -1321,20 +1352,12 @@ class ModelRequestMaterializerTest {
             id(98L),
             durableMessage,
             new JobReceipt(
-                "job",
-                JobKind.SUBAGENT,
-                JobStatus.COMPLETED,
-                "agent",
-                null,
-                null,
-                null,
-                null,
-                null));
+                "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null));
 
     List<Entry> entries =
         List.of(
             entry(1L, 0L, new RootPayload(SETTINGS)),
-            entry(2L, 1L, new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, id(100L))),
+            entry(2L, 1L, start(TurnStartReason.INPUT, SETTINGS, id(100L), null)),
             entry(3L, 2L, notificationPayload));
 
     ProviderRequest request =
@@ -1364,19 +1387,11 @@ class ModelRequestMaterializerTest {
             id(96L),
             alreadyWrappedMessage,
             new JobReceipt(
-                "job",
-                JobKind.SUBAGENT,
-                JobStatus.COMPLETED,
-                "agent",
-                null,
-                null,
-                null,
-                null,
-                null));
+                "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null));
     List<Entry> wrappedEntries =
         List.of(
             entry(1L, 0L, new RootPayload(SETTINGS)),
-            entry(2L, 1L, new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, id(100L))),
+            entry(2L, 1L, start(TurnStartReason.INPUT, SETTINGS, id(100L), null)),
             entry(4L, 2L, alreadyWrappedPayload));
 
     ProviderRequest wrappedRequest =
@@ -1513,20 +1528,19 @@ class ModelRequestMaterializerTest {
                     null,
                     null,
                     null,
-                    null,
                     null))));
     entries.add(entry(15, 14, assistant("notification reply")));
     entries.add(
         entry(16, 15, new TurnEndPayload(id(13L), TurnEndOutcome.COMPLETED, false, null, null)));
 
-    // 3) Incremental SYSTEM + ForkPayload + TurnStart(INPUT) + USER + ASSISTANT
+    // 3) ForkPayload + Incremental SYSTEM + TurnStart(INPUT) + USER + ASSISTANT
+    entries.add(entry(18, 16, ForkPayload.branch(id(16L))));
     entries.add(
         entry(
             17,
-            16,
+            18,
             new SystemPayload(Map.of(), List.of(definitionOf(toolAfterFork)), List.of(), false)));
-    entries.add(entry(18, 17, ForkPayload.branch(id(16L))));
-    entries.add(entry(19, 18, resolvedStart(TurnStartReason.INPUT, null)));
+    entries.add(entry(19, 17, resolvedStart(TurnStartReason.INPUT, null)));
     entries.add(entry(20, 19, user("after fork")));
     entries.add(entry(21, 20, assistant("fork reply")));
 
@@ -1562,12 +1576,12 @@ class ModelRequestMaterializerTest {
             ProviderMessageRole.SYSTEM,
             ProviderMessageRole.ASSISTANT,
             ProviderMessageRole.USER,
-            ProviderMessageRole.SYSTEM,
             ProviderMessageRole.USER,
+            ProviderMessageRole.SYSTEM,
             ProviderMessageRole.ASSISTANT),
         request.messages().stream().map(ProviderMessage::role).toList());
     assertEquals(ForkPayload.NOTICE, textOf(request.messages().get(8)));
-    assertEquals("after fork", textOf(request.messages().get(10)));
+    assertEquals("after fork", textOf(request.messages().get(9)));
 
     ProviderDescriptor provider =
         new ProviderDescriptor(

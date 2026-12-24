@@ -64,7 +64,8 @@ class PostgresqlJoinCasMissTest {
     runtime =
         new HarnessRuntime(
             seedStore,
-            builtinRegistry(seedStore, (threadId, rootSessionId, path, preparation) -> null),
+            builtinRegistry(
+                seedStore, (threadId, rootSessionId, path, preparation, preparationJson) -> null),
             () -> new CompactionConfig(20_000));
   }
 

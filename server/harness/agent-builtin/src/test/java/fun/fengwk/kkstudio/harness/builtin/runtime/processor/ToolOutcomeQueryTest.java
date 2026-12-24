@@ -16,6 +16,7 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProces
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.userMessagePayload;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -41,6 +42,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.ClosedTurnBaseline;
+import fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
 import fun.fengwk.kkstudio.harness.codec.HistoryPayloadMapper;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
@@ -83,7 +85,13 @@ class ToolOutcomeQueryTest {
     UUID resultEntryId =
         store.transaction(
             tx ->
-                ToolOutcomeAppender.append(tx, sessionId, chain.assistantEntryId(), invocation, NOW)
+                ToolOutcomeAppender.append(
+                        tx,
+                        sessionId,
+                        chain.assistantEntryId(),
+                        invocation,
+                        ImageInputTier.P1080,
+                        NOW)
                     .headEntryId());
     advanceHead(store, chain.turn().threadId(), resultEntryId);
     store.transaction(
@@ -105,14 +113,14 @@ class ToolOutcomeQueryTest {
 
   /** 终态工具没有冻结能力时，读取和落历史都必须拒绝，而不是猜测档位。 */
   @Test
-  void rejectsTerminalOutcomeWithoutFrozenTurnCapabilities() {
+  void rejectsTerminalOutcomeWithoutModelRequestCapabilities() {
     var store = new InMemoryBuiltinHarnessStore();
     var turn =
         seedOpenInputTurn(
             store,
             threadId ->
                 new TurnStartPayload(
-                    TurnStartReason.INPUT, branchSettings(), threadId, 4096, 1024, null, null));
+                    TurnStartReason.INPUT, branchSettings(), threadId, null, null));
     UUID assistantId = insertAssistantWithCalls(store, turn, List.of("call-1"));
     UUID toolId =
         seedToolInvocation(
@@ -124,21 +132,16 @@ class ToolOutcomeQueryTest {
             "call-1",
             ToolInvocationStatus.FAILED);
     var invocation = tool(store, toolId);
-    String expected = "tool invocation " + toolId + " has no frozen turn capabilities";
+    String expected = "tool invocation " + toolId + " has no model request capabilities";
     assertEquals(
         expected,
         assertThrows(IllegalStateException.class, () -> find(store, turn.threadId(), toolId))
             .getMessage());
-    assertEquals(
-        expected,
-        assertThrows(
-                IllegalStateException.class,
-                () ->
-                    store.transaction(
-                        tx ->
-                            ToolOutcomeAppender.append(
-                                tx, turn.sessionId(), assistantId, invocation, NOW)))
-            .getMessage());
+    assertNotNull(
+        store.transaction(
+            tx ->
+                ToolOutcomeAppender.append(
+                    tx, turn.sessionId(), assistantId, invocation, ImageInputTier.P1080, NOW)));
   }
 
   @Test
@@ -168,7 +171,13 @@ class ToolOutcomeQueryTest {
     UUID resultEntryId =
         store.transaction(
             tx ->
-                ToolOutcomeAppender.append(tx, sessionId, chain.assistantEntryId(), invocation, NOW)
+                ToolOutcomeAppender.append(
+                        tx,
+                        sessionId,
+                        chain.assistantEntryId(),
+                        invocation,
+                        ImageInputTier.P1080,
+                        NOW)
                     .headEntryId());
     advanceHead(store, chain.turn().threadId(), resultEntryId);
     store.transaction(
@@ -299,7 +308,9 @@ class ToolOutcomeQueryTest {
     UUID sessionId = path(store, chain.turn().threadId()).root().sessionId();
     var invocation = tool(store, toolId);
     store.transaction(
-        tx -> ToolOutcomeAppender.append(tx, sessionId, chain.assistantEntryId(), invocation, NOW));
+        tx ->
+            ToolOutcomeAppender.append(
+                tx, sessionId, chain.assistantEntryId(), invocation, ImageInputTier.P1080, NOW));
     store.transaction(
         tx -> {
           tx.tools().lockByAssistantEntry(chain.assistantEntryId());
@@ -399,7 +410,12 @@ class ToolOutcomeQueryTest {
   private static Optional<ToolOutcomeView> find(
       InMemoryBuiltinHarnessStore store, UUID threadId, UUID invocationId) {
     return store.transaction(
-        tx -> ToolOutcomeQuery.find(tx, tx.threads().find(threadId).orElseThrow(), invocationId));
+        tx ->
+            ToolOutcomeQuery.find(
+                tx,
+                tx.threads().find(threadId).orElseThrow(),
+                BuiltinTestTransactions.builtinRegistry(),
+                invocationId));
   }
 
   private static ToolOutcomeView view(

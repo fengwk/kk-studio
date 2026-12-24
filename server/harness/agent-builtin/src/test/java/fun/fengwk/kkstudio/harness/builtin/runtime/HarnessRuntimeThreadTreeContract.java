@@ -730,8 +730,6 @@ public abstract class HarnessRuntimeThreadTreeContract {
             TurnStartReason.COMPACTION,
             settings(),
             ownerThreadId,
-            100_000,
-            16_384,
             CompactionStart.pending(CompactionTrigger.MANUAL, cutEntryId),
             null),
         createdAt);
@@ -749,7 +747,7 @@ public abstract class HarnessRuntimeThreadTreeContract {
         id,
         sessionId,
         parentId,
-        new TurnStartPayload(reason, branchSettings, ownerThreadId, 100_000, 16_384, null, null),
+        new TurnStartPayload(reason, branchSettings, ownerThreadId, null, null),
         createdAt);
   }
 

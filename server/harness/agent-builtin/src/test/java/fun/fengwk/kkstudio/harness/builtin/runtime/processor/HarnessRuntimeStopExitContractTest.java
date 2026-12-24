@@ -110,7 +110,11 @@ class HarnessRuntimeStopExitContractTest {
                     List.of(
                         HarnessRuntimeTestSupport.driver(
                             fixture.store,
-                            (threadId, rootSessionId, candidatePath, preparation) -> null))),
+                            (threadId,
+                                rootSessionId,
+                                candidatePath,
+                                preparation,
+                                preparationJson) -> null))),
                 () -> new CompactionConfig(20_000),
                 ignored -> {},
                 fixture.processor::cancel,
@@ -292,7 +296,11 @@ class HarnessRuntimeStopExitContractTest {
                     List.of(
                         HarnessRuntimeTestSupport.driver(
                             fixture.store,
-                            (threadId, rootSessionId, candidatePath, preparation) -> null))),
+                            (threadId,
+                                rootSessionId,
+                                candidatePath,
+                                preparation,
+                                preparationJson) -> null))),
                 () -> new CompactionConfig(20_000),
                 ignored -> {},
                 fixture.processor::cancel,
@@ -623,7 +631,6 @@ class HarnessRuntimeStopExitContractTest {
                       child.parentThreadId(),
                       fixture.baseline.threadId(),
                       1L,
-                      "agent",
                       10,
                       0L,
                       null,

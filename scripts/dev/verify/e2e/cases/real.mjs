@@ -1527,39 +1527,28 @@ registerCase({
       typeof match.homeDirectory === 'string' && match.homeDirectory.startsWith('/'),
       safeDiagnosticJson(match),
     )
-    // 目录浏览能力不是 catalog 的一部分。
-    const modelCapabilityIds = [
-      'fs.read',
-      'fs.write',
-      'fs.edit',
-      'process.exec',
-      'fs.grep',
-      'fs.find-files',
-      'lsp.goto-definition',
-      'lsp.workspace-symbols',
-      'lsp.java-decompile',
+    // READY 环境公布全部细粒度能力和能力分组；ide 取决于宿主是否安装扩展，只核对存在。
+    const expectedNames = [
+      'agent.context', 'exec', 'file', 'fs.edit', 'fs.edit.preview', 'fs.find-files', 'fs.grep',
+      'fs.read', 'fs.write', 'fs.write.preview', 'host.directories', 'ide', 'local-agent', 'lsp',
+      'lsp.goto-definition', 'lsp.java-decompile', 'lsp.workspace-symbols', 'mcp', 'process.exec',
     ]
-    // 内部预览与宿主上下文能力也包含在 canonical 投影中。
-    const expectedIds = [...modelCapabilityIds, 'agent.context', 'host.directories']
-    expectedIds.splice(3, 0, 'fs.edit.preview', 'fs.write.preview')
-    const expectedCapabilities = expectedIds.map((id) => ({
-      id,
-    }))
-    const actualCapabilities = match.capabilities || []
-    const actualIdentity = actualCapabilities.map(({ id }) => ({ id }))
-    const ids = actualIdentity.map(({ id }) => id)
+    const capabilities = match.capabilities || []
     assert(
-      JSON.stringify(actualIdentity) === JSON.stringify(expectedCapabilities),
-      safeDiagnosticJson({ expectedCapabilities, actualCapabilities }),
+      JSON.stringify(capabilities.map(({ name }) => name).sort()) === JSON.stringify(expectedNames),
+      safeDiagnosticJson({ expectedNames, capabilities }),
     )
-    assert(!ids.includes('fs.list-directory'), safeDiagnosticJson(actualCapabilities))
+    assert(
+      capabilities.every(({ name, enabled }) => name === 'ide' ? typeof enabled === 'boolean' : enabled === true),
+      safeDiagnosticJson(capabilities),
+    )
     // Environment 只投影公开字段；nullable 字段按 NON_NULL 规则可省略，凭据绝不属于读取结果。
     const optionalFields = [
       'note', 'lastSeenAt', 'operatingSystem', 'timeZone', 'userName',
       'homeDirectory', 'daemonVersion',
     ]
     assertExactFields(match, [
-      'id', 'name', 'daemonConfig', 'status', 'ready', 'statusExpiresAt', 'capabilities', 'version',
+      'id', 'name', 'daemonConfig', 'configurationProblems', 'relayOnly', 'status', 'ready', 'statusExpiresAt', 'capabilities', 'version',
       'createdAt', 'updatedAt', ...optionalFields.filter((key) => Object.hasOwn(match, key)),
     ], 'environment')
     assertExactFields(
@@ -1662,7 +1651,7 @@ registerCase({
       sessionId = created.sessionId
       tid = created.threadId
       const createdThread = await getThread(ctx, tid)
-      assertExactFields(createdThread.branchSettings, ['agentName', 'execution'], 'thread branchSettings')
+      assertExactFields(createdThread.branchSettings, ['agentId', 'agentName', 'driver', 'execution', 'modelName', 'variant'], 'thread branchSettings')
       await assertChatSpaceSessionPlacement(ctx, space.id, sessionId, placement)
       let waiting = null
       let readInvocation = null

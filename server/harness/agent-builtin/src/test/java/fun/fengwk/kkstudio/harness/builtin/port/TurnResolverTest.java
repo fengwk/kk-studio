@@ -26,20 +26,10 @@ class TurnResolverTest {
   }
 
   @Test
-  void resolvedRequiresSpecAndPositiveBudgets() {
-    TurnResolver.Resolved resolved =
-        new TurnResolver.Resolved(PortTestData.modelRequest(), 100_000, 16_384);
+  void resolvedRequiresSpec() {
+    TurnResolver.Resolved resolved = new TurnResolver.Resolved(PortTestData.modelRequest());
     assertEquals(PortTestData.modelRequest(), resolved.spec());
-    assertEquals(100_000, resolved.contextWindow());
-    assertEquals(16_384, resolved.maxOutputTokens());
-    assertThrows(
-        NullPointerException.class, () -> new TurnResolver.Resolved(null, 100_000, 16_384));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new TurnResolver.Resolved(PortTestData.modelRequest(), 0, 16_384));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new TurnResolver.Resolved(PortTestData.modelRequest(), 100_000, 0));
+    assertThrows(NullPointerException.class, () -> new TurnResolver.Resolved(null));
   }
 
   @Test
@@ -53,9 +43,9 @@ class TurnResolverTest {
   @Test
   void resolveIsASynchronousNoSideEffectContractMethod() {
     TurnResolver resolver =
-        (threadId, rootSessionId, path, preparation) ->
+        (threadId, rootSessionId, path, preparation, preparationJson) ->
             new TurnResolver.Rejected(new AssistantError("PLANNING_FAILED", "rejected"));
-    TurnResolver.Result result = resolver.resolve(id(1L), id(2L), null, null);
+    TurnResolver.Result result = resolver.resolve(id(1L), id(2L), null, null, null);
     assertTrue(result instanceof TurnResolver.Rejected);
     assertEquals("rejected", ((TurnResolver.Rejected) result).error().message());
   }
@@ -63,7 +53,7 @@ class TurnResolverTest {
   @Test
   void modelRequestSpecStaysFrozenInTheResult() {
     ModelRequestSpec spec = PortTestData.modelRequest();
-    TurnResolver.Resolved resolved = new TurnResolver.Resolved(spec, 100_000, 16_384);
+    TurnResolver.Resolved resolved = new TurnResolver.Resolved(spec);
     assertEquals(spec, resolved.spec());
   }
 }

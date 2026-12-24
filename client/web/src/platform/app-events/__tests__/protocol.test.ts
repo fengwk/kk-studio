@@ -23,6 +23,8 @@ const VIEW_ID = 'ffffffff-ffff-4fff-8fff-ffffffffffff'
 const CLAIM_ID = '99999999-9999-4999-8999-999999999999'
 const HEAD_ID = '11111111-2222-4333-8444-555555555556'
 const SESSION_ID = '11111111-2222-4333-8444-555555555557'
+const AGENT_ID = '11111111-2222-4333-8444-555555555558'
+const MODEL_ID = '11111111-2222-4333-8444-555555555559'
 
 function threadSnapshot(version = '43') {
   return {
@@ -32,8 +34,8 @@ function threadSnapshot(version = '43') {
       parentThreadId: null, headEntryId: HEAD_ID, version, yoloEnabled: false,
       nextCommandSequence: '1', status: 'IDLE', executionControl: 'RUNNABLE',
       branchSettings: {
-        agentName: 'agent', execution: { driver: 'builtin', settings: {} },
-      }, createdAt: 0, updatedAt: 0,
+        agentId: AGENT_ID, agentName: 'agent', driver: 'builtin', execution: null, modelName: null, variant: null,
+      }, contextWindow: 200_000, createdAt: 0, updatedAt: 0,
     },
     activeTurnId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     baseEntryId: null, entries: [], queuedCommands: [], activeAssistantOutput: null,
@@ -68,6 +70,35 @@ it('decodes the Local runtime capability update and rejects a non-boolean capabi
     ...frame,
     data: { ...frame.data, localRuntimeCapabilities: { ...localRuntimeCapabilities, steer: 'true' } },
   }))).toEqual(invalidPayload(threadResource, 'thread', 'snapshot'))
+})
+
+it('accepts a live thread update with null execution and rejects old settings shapes', () => {
+  const snapshot = threadSnapshot('44')
+  const frame = (data: unknown) => ({ type: 'event', resource: threadResource, name: 'snapshot', data })
+  expect(decodeServerMessage(JSON.stringify(frame(snapshot)))).toEqual(frame(snapshot))
+
+  const oldBranch = {
+    ...snapshot,
+    thread: {
+      ...snapshot.thread,
+      branchSettings: { agentName: 'agent', execution: { driver: 'builtin', settings: { modelName: 'model' } } },
+    },
+  }
+  expect(decodeServerMessage(JSON.stringify(frame(oldBranch))))
+    .toEqual(invalidPayload(threadResource, 'thread', 'snapshot'))
+
+  const oldBuiltin = {
+    ...snapshot,
+    thread: {
+      ...snapshot.thread,
+      branchSettings: {
+        ...snapshot.thread.branchSettings,
+        execution: { driver: 'builtin', settings: { modelName: 'model' }, modelName: 'model' },
+      },
+    },
+  }
+  expect(decodeServerMessage(JSON.stringify(frame(oldBuiltin))))
+    .toEqual(invalidPayload(threadResource, 'thread', 'snapshot'))
 })
 
 it('validates native tool contents, jobs and estimated cost', () => {
@@ -337,8 +368,12 @@ describe('decodeServerMessage', () => {
       kind: 'USER',
       parentThreadId: null,
       name: 'root',
+      agentId: AGENT_ID,
       agentName: 'agent',
-      execution: { driver: 'builtin', settings: {} },
+      driver: 'builtin',
+      execution: { driver: 'builtin', settings: { modelId: MODEL_ID, variant: null }, modelName: 'model' },
+      modelName: 'model',
+      variant: null,
       status: 'IDLE',
       executionControl: 'RUNNABLE',
       turnCount: 0,
@@ -515,8 +550,9 @@ describe('decodeServerMessage', () => {
 
     const node = {
       agentEnvironmentName: 'archlinux', threadId: THREAD_ID, headEntryId: THREAD_ID, version: '3',
-      currentActorId: null, kind: 'USER', parentThreadId: null, name: 'root', agentName: 'agent',
-      execution: { driver: 'local', settings: {} }, status: 'RUNNING', executionControl: 'RUNNABLE',
+      currentActorId: null, kind: 'USER', parentThreadId: null, name: 'root',
+      agentId: AGENT_ID, agentName: 'agent', driver: 'local', execution: { driver: 'local', settings: { model: 'local-model' }, modelName: 'local-model' },
+      modelName: 'local-model', variant: null, status: 'RUNNING', executionControl: 'RUNNABLE',
       turnCount: 1, toolCallCount: 0, outcome: null, updatedAt: 0,
     }
     const tree = (value: unknown) => ({

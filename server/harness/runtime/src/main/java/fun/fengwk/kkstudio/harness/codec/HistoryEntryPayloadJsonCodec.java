@@ -76,15 +76,7 @@ public final class HistoryEntryPayloadJsonCodec {
 
   private static final Set<String> ROOT_FIELDS = orderedSet("settings");
   private static final Set<String> TURN_START_FIELDS =
-      orderedSet(
-          "reason",
-          "settings",
-          "ownerThreadId",
-          "contextWindow",
-          "maxOutputTokens",
-          "compaction",
-          "executedSelection",
-          "capabilities");
+      orderedSet("reason", "settings", "ownerThreadId", "compaction");
   private static final Set<String> MESSAGE_FIELDS =
       orderedSet("message", "assistantMetadata", "toolResultMetadata");
   private static final Set<String> MODEL_ATTEMPT_FAILURE_FIELDS =
@@ -225,31 +217,10 @@ public final class HistoryEntryPayloadJsonCodec {
     node.put("reason", value.reason().name());
     node.set("settings", HistoryValueCodecs.encodeBranchSettings(value.settings()));
     node.put("ownerThreadId", value.ownerThreadId().toString());
-    if (value.contextWindow() == null) {
-      node.putNull("contextWindow");
-    } else {
-      node.put("contextWindow", value.contextWindow());
-    }
-    if (value.maxOutputTokens() == null) {
-      node.putNull("maxOutputTokens");
-    } else {
-      node.put("maxOutputTokens", value.maxOutputTokens());
-    }
     if (value.compaction() == null) {
       node.putNull("compaction");
     } else {
       node.set("compaction", HistoryTurnStartJsonCodec.encodeCompactionStart(value.compaction()));
-    }
-    if (value.executedSelection() == null) {
-      node.putNull("executedSelection");
-    } else {
-      node.set("executedSelection", ExecutionSelectionJsonCodec.encode(value.executedSelection()));
-    }
-    if (value.capabilities() == null) {
-      node.putNull("capabilities");
-    } else {
-      node.set(
-          "capabilities", HistoryTurnStartJsonCodec.encodeTurnCapabilities(value.capabilities()));
     }
     if (value.identity() != null) {
       node.set("identity", MAPPER.valueToTree(value.identity()));
@@ -485,16 +456,7 @@ public final class HistoryEntryPayloadJsonCodec {
             TurnStartReason.class, HistoryValueCodecs.text(node, "reason"), "TURN_START.reason"),
         HistoryValueCodecs.decodeBranchSettings(node.get("settings"), "TURN_START.settings"),
         HistoryValueCodecs.requiredPositiveId(node, "ownerThreadId", "TURN_START"),
-        HistoryValueCodecs.nullablePositiveInt(node, "contextWindow", "TURN_START"),
-        HistoryValueCodecs.nullablePositiveInt(node, "maxOutputTokens", "TURN_START"),
         HistoryTurnStartJsonCodec.decodeNullableCompactionStart(node.get("compaction")),
-        node.get("executedSelection").isNull()
-            ? null
-            : ExecutionSelectionJsonCodec.decode(
-                node.get("executedSelection"), "TURN_START.executedSelection"),
-        node.get("capabilities").isNull()
-            ? null
-            : HistoryTurnStartJsonCodec.decodeTurnCapabilities(node.get("capabilities")),
         node.has("identity") ? MAPPER.treeToValue(node.get("identity"), TurnIdentity.class) : null);
   }
 

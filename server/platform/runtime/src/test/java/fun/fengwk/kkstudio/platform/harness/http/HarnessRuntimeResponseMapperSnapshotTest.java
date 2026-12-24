@@ -25,6 +25,7 @@ import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionMode;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -88,7 +89,7 @@ class HarnessRuntimeResponseMapperSnapshotTest {
             "build",
             "call",
             "agent",
-            "model",
+            "owner:model-id",
             "compiling",
             null,
             2,
@@ -111,7 +112,12 @@ class HarnessRuntimeResponseMapperSnapshotTest {
             ThreadRuntimeStatus.WAITING,
             null,
             List.of(job));
-    var dto = HarnessRuntimeResponseMapper.toSnapshotDto(snapshot, Map.of());
+    var dto =
+        HarnessRuntimeResponseMapper.toSnapshotDto(
+            snapshot,
+            Map.of(),
+            new HarnessResponseCatalog.Lookup(
+                Map.of(), Map.of("owner:model-id", "Current Model"), Map.of(), Map.of()));
     assertEquals(ThreadRuntimeStatus.WAITING, dto.getThread().getStatus());
     var mapped = dto.getJobs().getFirst();
     assertEquals(job.jobId(), mapped.getJobId());
@@ -119,8 +125,7 @@ class HarnessRuntimeResponseMapperSnapshotTest {
     assertEquals(job.status(), mapped.getStatus());
     assertEquals(job.title(), mapped.getTitle());
     assertEquals(job.toolCallId(), mapped.getToolCallId());
-    assertEquals(job.agent(), mapped.getAgent());
-    assertEquals(job.model(), mapped.getModel());
+    assertEquals("Current Model", mapped.getModel());
     assertEquals(job.activity(), mapped.getActivity());
     assertEquals(job.turns(), mapped.getTurns());
     assertEquals(job.toolCalls(), mapped.getToolCalls());
@@ -156,8 +161,12 @@ class HarnessRuntimeResponseMapperSnapshotTest {
                 null),
             NOW);
 
-    var userProjection = HarnessRuntimeResponseMapper.toEntryDto(userEntry, null);
-    var assistantProjection = HarnessRuntimeResponseMapper.toEntryDto(assistantEntry, null);
+    var userProjection =
+        HarnessRuntimeResponseMapper.toEntryDto(
+            userEntry, null, HarnessResponseCatalog.Lookup.empty());
+    var assistantProjection =
+        HarnessRuntimeResponseMapper.toEntryDto(
+            assistantEntry, null, HarnessResponseCatalog.Lookup.empty());
 
     assertTrue(userProjection.getPayload().toString().contains("request"));
     assertTrue(assistantProjection.getPayload().has("message"));
@@ -174,7 +183,9 @@ class HarnessRuntimeResponseMapperSnapshotTest {
             root.id(),
             new SystemPayload(Map.of("agent", "private instructions"), List.of(), List.of(), true),
             NOW);
-    var dto = HarnessRuntimeResponseMapper.toEntryDto(system, null);
+    var dto =
+        HarnessRuntimeResponseMapper.toEntryDto(
+            system, null, HarnessResponseCatalog.Lookup.empty());
     assertEquals(EntryType.SYSTEM, dto.getEntryType());
     assertEquals(root.id().toString(), dto.getParentEntryId());
     assertEquals(idText(80), dto.getEntryId());
@@ -183,22 +194,14 @@ class HarnessRuntimeResponseMapperSnapshotTest {
   }
 
   @Test
-  void turnStartExposesItsExecutionAndModelNamesWithoutTheFrozenIdentity() {
-    // 步骤脚注按实际执行的冻结身份查公开名称；模型组需要成员名称，私有参数不得随之公开。
-    String owner = idText(70);
-    String parameters =
-        """
-        {"model":{"ownerId":"%s","id":"%s","name":"Team","kind":"GROUP","members":[
-          {"ownerId":"%s","modelId":"%s","name":"Member","config":{"secret":"private"}}]}}
-        """
-            .formatted(owner, idText(71), owner, idText(72));
+  void turnStartExposesOnlyTurnIdWithoutTheFrozenIdentity() {
     Entry root = HarnessRuntimeTestFixtures.rootEntry();
     BranchSettings settings = ((RootPayload) root.payload()).settings();
     var identity =
         new TurnIdentity(
             id(73),
             id(70),
-            new TurnIdentity.AgentSnapshot(id(74), id(70), "1", "builtin", settings, parameters),
+            new TurnIdentity.AgentRef(settings.agentId(), id(70), "builtin"),
             null,
             "test",
             root.id(),
@@ -208,17 +211,70 @@ class HarnessRuntimeResponseMapperSnapshotTest {
             id(75),
             root.sessionId(),
             root.id(),
-            new TurnStartPayload(
-                TurnStartReason.INPUT, settings, id(76), null, null, null, null, null, identity),
+            new TurnStartPayload(TurnStartReason.INPUT, settings, id(76), null, identity),
             NOW);
 
-    var payload = HarnessRuntimeResponseMapper.toEntryDto(start, null).getPayload();
+    var payload =
+        HarnessRuntimeResponseMapper.toEntryDto(start, null, HarnessResponseCatalog.Lookup.empty())
+            .getPayload();
 
     assertEquals(idText(73), payload.path("turnId").asString());
-    assertEquals("Team", payload.path("modelNames").path(owner + ":" + idText(71)).asString());
-    assertEquals("Member", payload.path("modelNames").path(owner + ":" + idText(72)).asString());
-    assertEquals(2, payload.path("modelNames").size());
-    assertFalse(payload.toString().contains("private"));
+    assertFalse(payload.has("modelNames"));
+    assertFalse(payload.has("identity"));
+  }
+
+  @Test
+  void snapshotAndTurnStartExposeCurrentNamesWithoutEffectiveModelInEntrySettings() {
+    Entry root = HarnessRuntimeTestFixtures.rootEntry();
+    BranchSettings settings = ((RootPayload) root.payload()).settings();
+    Entry start =
+        new Entry(
+            id(75),
+            root.sessionId(),
+            root.id(),
+            new TurnStartPayload(TurnStartReason.INPUT, settings, id(76), null, null),
+            NOW);
+    HarnessResponseCatalog.Lookup lookup =
+        new HarnessResponseCatalog.Lookup(
+            Map.of(settings.agentId(), "assistant"),
+            Map.of(),
+            Map.of(),
+            Map.of(
+                settings,
+                new HarnessResponseCatalog.BranchView(
+                    "builtin", "Current Model", "default", "Current Model", 128000)));
+    ThreadSnapshot snapshot =
+        snapshot(
+            HarnessRuntimeTestFixtures.thread(id(1), start.id()),
+            new EntryPath(List.of(root, start)),
+            List.of(),
+            null,
+            List.of(),
+            List.of(),
+            List.of(),
+            ThreadRuntimeStatus.IDLE,
+            null,
+            List.of());
+
+    HarnessThreadSnapshotDTO dto =
+        HarnessRuntimeResponseMapper.toSnapshotDto(snapshot, Map.of(), lookup);
+
+    assertEquals("assistant", dto.getThread().getBranchSettings().getAgentName());
+    assertEquals("Current Model", dto.getThread().getBranchSettings().getModelName());
+    assertEquals("default", dto.getThread().getBranchSettings().getVariant());
+    assertEquals(
+        "Current Model", dto.getThread().getBranchSettings().getExecution().getModelName());
+    assertEquals(128000, dto.getThread().getContextWindow());
+    for (HarnessSessionEntryDTO entry : dto.getEntries()) {
+      var entrySettings = entry.getPayload().path("settings");
+      assertEquals(settings.agentId().toString(), entrySettings.path("agentId").asString());
+      assertEquals("assistant", entrySettings.path("agentName").asString());
+      assertEquals("builtin", entrySettings.path("execution").path("driver").asString());
+      assertEquals("Current Model", entrySettings.path("execution").path("modelName").asString());
+      assertFalse(entrySettings.has("modelName"));
+      assertFalse(entrySettings.has("variant"));
+      assertFalse(entry.getPayload().has("identity"));
+    }
   }
 
   @Test
@@ -235,39 +291,40 @@ class HarnessRuntimeResponseMapperSnapshotTest {
                 TurnStartReason.COMPACTION,
                 settings,
                 id(76),
-                null,
-                null,
                 new CompactionStart(
+                    CompactionMode.SUMMARY,
                     CompactionTrigger.USER_REQUEST,
-                    settings.execution(),
                     1024L,
                     root.id(),
                     id(77),
                     id(78)),
-                null,
-                null,
                 null),
             NOW);
 
     var compaction =
-        HarnessRuntimeResponseMapper.toEntryDto(start, null).getPayload().path("compaction");
+        HarnessRuntimeResponseMapper.toEntryDto(start, null, HarnessResponseCatalog.Lookup.empty())
+            .getPayload()
+            .path("compaction");
 
     assertEquals(idText(77), compaction.path("childThreadId").asString());
     assertTrue(compaction.path("joinInvocationId").isNull());
-    assertTrue(compaction.path("execution").isNull());
+    assertFalse(compaction.has("execution"));
   }
 
   @Test
   void projectsEntriesAndQueuedCommandsFromSnapshot() {
     // Entry parent、费用投影与快照内仍待处理的命令都保持 durable facts。
     HarnessSessionEntryDTO root =
-        HarnessRuntimeResponseMapper.toEntryDto(HarnessRuntimeTestFixtures.rootEntry(), null);
+        HarnessRuntimeResponseMapper.toEntryDto(
+            HarnessRuntimeTestFixtures.rootEntry(), null, HarnessResponseCatalog.Lookup.empty());
     HarnessUsageCostDTO usageCost = new HarnessUsageCostDTO();
     usageCost.setCurrency("USD");
     usageCost.setAmount("0.010000000000");
     HarnessSessionEntryDTO user =
         HarnessRuntimeResponseMapper.toEntryDto(
-            HarnessRuntimeTestFixtures.userMessageEntry(), usageCost);
+            HarnessRuntimeTestFixtures.userMessageEntry(),
+            usageCost,
+            HarnessResponseCatalog.Lookup.empty());
     assertNull(root.getParentEntryId());
     assertEquals(EntryType.ROOT, root.getEntryType());
     assertNull(root.getUsageCost());
@@ -291,7 +348,8 @@ class HarnessRuntimeResponseMapperSnapshotTest {
             null,
             List.of());
     HarnessThreadCommandDTO queuedDto =
-        HarnessRuntimeResponseMapper.toSnapshotDto(withQueued, Map.of())
+        HarnessRuntimeResponseMapper.toSnapshotDto(
+                withQueued, Map.of(), HarnessResponseCatalog.Lookup.empty())
             .getQueuedCommands()
             .getFirst();
 
@@ -314,7 +372,8 @@ class HarnessRuntimeResponseMapperSnapshotTest {
             null,
             List.of());
     HarnessActiveAssistantOutputDTO runningDto =
-        HarnessRuntimeResponseMapper.toSnapshotDto(modelSnapshot(running, List.of()), Map.of())
+        HarnessRuntimeResponseMapper.toSnapshotDto(
+                modelSnapshot(running, List.of()), Map.of(), HarnessResponseCatalog.Lookup.empty())
             .getActiveAssistantOutput();
     assertEquals(idText(10), runningDto.getGenerationId());
     assertEquals(idText(2), runningDto.getTurnStartEntryId());
@@ -343,7 +402,10 @@ class HarnessRuntimeResponseMapperSnapshotTest {
             id(4),
             List.of());
     HarnessActiveAssistantOutputDTO succeededDto =
-        HarnessRuntimeResponseMapper.toSnapshotDto(modelSnapshot(succeeded, List.of()), Map.of())
+        HarnessRuntimeResponseMapper.toSnapshotDto(
+                modelSnapshot(succeeded, List.of()),
+                Map.of(),
+                HarnessResponseCatalog.Lookup.empty())
             .getActiveAssistantOutput();
     assertEquals(GenerationStatus.SUCCEEDED, succeededDto.getStatus());
     assertEquals(8L, succeededDto.getSequence());
@@ -355,7 +417,8 @@ class HarnessRuntimeResponseMapperSnapshotTest {
     GenerationProjection failed =
         generation(GenerationStatus.FAILED, 3, 9L, List.of(), error, null, List.of());
     HarnessActiveAssistantOutputDTO failedDto =
-        HarnessRuntimeResponseMapper.toSnapshotDto(modelSnapshot(failed, List.of()), Map.of())
+        HarnessRuntimeResponseMapper.toSnapshotDto(
+                modelSnapshot(failed, List.of()), Map.of(), HarnessResponseCatalog.Lookup.empty())
             .getActiveAssistantOutput();
     assertEquals(GenerationStatus.FAILED, failedDto.getStatus());
     assertEquals("TRANSIENT", failedDto.getError().getCode());
@@ -435,7 +498,9 @@ class HarnessRuntimeResponseMapperSnapshotTest {
     usageCost.setCurrency("USD");
     usageCost.setAmount("0.010000000000");
     Map<UUID, HarnessUsageCostDTO> usageCosts = Map.of(id(3), usageCost);
-    HarnessThreadSnapshotDTO dto = HarnessRuntimeResponseMapper.toSnapshotDto(snapshot, usageCosts);
+    HarnessThreadSnapshotDTO dto =
+        HarnessRuntimeResponseMapper.toSnapshotDto(
+            snapshot, usageCosts, HarnessResponseCatalog.Lookup.empty());
 
     assertEquals(3L, dto.getVersion());
     assertEquals(3, dto.getEntries().size());
@@ -479,7 +544,9 @@ class HarnessRuntimeResponseMapperSnapshotTest {
                 fileMutationInvocation(4, "call-5", "edit", "{\"path\":\"/a/b\"}")));
     when(snapshot.toolSiblings().get(4).assistantEntryId()).thenReturn(id(9));
 
-    HarnessThreadSnapshotDTO dto = HarnessRuntimeResponseMapper.toSnapshotDto(snapshot, Map.of());
+    HarnessThreadSnapshotDTO dto =
+        HarnessRuntimeResponseMapper.toSnapshotDto(
+            snapshot, Map.of(), HarnessResponseCatalog.Lookup.empty());
 
     assertNull(dto.getToolInvocations().get(0).getQueuedBehindToolCallId());
     assertNull(dto.getToolInvocations().get(1).getQueuedBehindToolCallId());
@@ -493,7 +560,9 @@ class HarnessRuntimeResponseMapperSnapshotTest {
     // Tool phase snapshot 必须同时暴露已成功 Model 与完整 sibling，并清空 disabledReason。
     ThreadSnapshot snapshot = toolSnapshot(ToolInvocationStatus.WAITING_APPROVAL);
 
-    HarnessThreadSnapshotDTO dto = HarnessRuntimeResponseMapper.toSnapshotDto(snapshot, Map.of());
+    HarnessThreadSnapshotDTO dto =
+        HarnessRuntimeResponseMapper.toSnapshotDto(
+            snapshot, Map.of(), HarnessResponseCatalog.Lookup.empty());
 
     assertEquals(4, dto.getEntries().size());
     assertEquals(GenerationStatus.SUCCEEDED, dto.getActiveAssistantOutput().getStatus());

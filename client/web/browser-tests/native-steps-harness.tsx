@@ -8,13 +8,13 @@ import '@/styles.css'
 const locale = new URLSearchParams(location.search).get('locale') === 'en-US' ? 'en-US' : 'zh-CN'
 setLocale(locale)
 const entries: HarnessSessionEntryDTO[] = []
-const settings = { agentName: 'pi', agentEnvironmentName: 'desktop', execution: { driver: 'local', settings: { model: 'native-model' } } }
+const settings = { agentId: 'agent-pi', agentName: 'pi', execution: { driver: 'local', settings: { model: 'native-model' }, modelName: 'native-model' } }
 function add(entryType: HarnessSessionEntryDTO['entryType'], payload: unknown) {
   entries.push({ entryId: `entry-${entries.length}`, sessionId: 'session', parentEntryId: entries.at(-1)?.entryId ?? null, createdAt: 0, entryType, payload, usageCost: null })
 }
 add('ROOT', { settings })
 for (const [index, code] of ['LOCAL_INPUT_UNANSWERED', 'LOCAL_INPUT_HANDLED', 'HISTORY_GAP', 'LOCAL_PROTOCOL_ERROR', 'RUNTIME_EXITED', null].entries()) {
-  add('TURN_START', { settings, identity: { turnId: index < 3 ? 'first' : 'second' } })
+  add('TURN_START', { settings, turnId: index < 3 ? 'first' : 'second' })
   add('MESSAGE', { message: { role: 'ASSISTANT', contents: index === 5 ? [{ type: 'text', text: '  ' }] : [{ type: 'text', text: `Step ${index + 1}` }, { type: 'tool_call', toolName: 'read', toolCallId: `call-${index}`, argumentsJson: '{"path":"src/main.ts"}', rendererKey: 'native' }] }, assistantMetadata: { nativeStep: { model: 'native-model', gapBefore: index === 0, truncated: index === 0 } } })
   if (index < 5) {
     add('MESSAGE', { message: { role: 'TOOL', contents: [{ type: 'tool_result', toolName: 'read', rendererKey: 'native', toolCallId: `call-${index}`, contents: [{ type: 'text', text: 'export const ready = true' }] }] }, toolResultMetadata: { status: 'SUCCEEDED' } })

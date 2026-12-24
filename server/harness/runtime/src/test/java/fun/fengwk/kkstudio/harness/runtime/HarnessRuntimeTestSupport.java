@@ -24,7 +24,6 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
@@ -47,7 +46,6 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.ModelCost;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
@@ -73,7 +71,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
-import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 
 import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
@@ -111,6 +108,7 @@ public final class HarnessRuntimeTestSupport {
   public static final String CREATION_REQUEST_HASH =
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
+  static final UUID AGENT_ID = new UUID(0L, 900L);
   static final EnvironmentId ENV = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
   static final EnvironmentId ENV2 = EnvironmentId.parse("22222222-2222-2222-2222-222222222222");
 
@@ -159,9 +157,10 @@ public final class HarnessRuntimeTestSupport {
         threadId,
         null,
         AgentMessage.user("branch first turn"),
-        new TurnIdentity.AgentSnapshot(threadId, threadId, "test", "fake", settings(), "{}"),
+        new TurnIdentity.AgentRef(AGENT_ID, threadId, "fake"),
         new TurnIdentity.Placement(threadId, "/"),
-        "test-harness-branch");
+        "test-harness-branch",
+        null);
   }
 
   /** 创建带指定 Driver 与 compaction provider 的测试 Runtime。 */
@@ -363,9 +362,7 @@ public final class HarnessRuntimeTestSupport {
           tx.sessions().insert(session(sessionId));
           tx.entries().insert(rootEntry(rootEntryId, sessionId));
           tx.entries()
-              .insert(
-                  turnStartEntry(
-                      turnStartEntryId, sessionId, rootEntryId, T1, threadId, capabilities()));
+              .insert(turnStartEntry(turnStartEntryId, sessionId, rootEntryId, T1, threadId));
           ThreadState thread = thread(threadId, sessionId, turnStartEntryId);
           tx.threads().insert(thread);
           UUID userEntryId = tx.nextId();
@@ -688,6 +685,8 @@ public final class HarnessRuntimeTestSupport {
                       message.message(),
                       TurnControlCommands.identity(
                           idempotencyKey, threadId, thread.headEntryId(), settings()),
+                      null,
+                      null,
                       null)
                   : payload;
           tx.commands()
@@ -753,35 +752,17 @@ public final class HarnessRuntimeTestSupport {
 
   static Entry turnStartEntry(
       UUID id, UUID sessionId, UUID parentId, Instant createdAt, UUID ownerThreadId) {
-    return turnStartEntry(id, sessionId, parentId, createdAt, ownerThreadId, null);
-  }
-
-  static Entry turnStartEntry(
-      UUID id,
-      UUID sessionId,
-      UUID parentId,
-      Instant createdAt,
-      UUID ownerThreadId,
-      TurnCapabilities capabilities) {
     return new Entry(
         id,
         sessionId,
         parentId,
-        new TurnStartPayload(
+        TurnStartPayload.execution(
             TurnStartReason.INPUT,
             settings(),
             ownerThreadId,
-            100_000,
-            16_384,
             null,
-            null,
-            capabilities,
             TurnControlCommands.identity(id, ownerThreadId, parentId, settings())),
         createdAt);
-  }
-
-  static TurnCapabilities capabilities() {
-    return new TurnCapabilities(List.of(), TurnMediaCapabilities.NONE, ImageInputTier.P1080);
   }
 
   static Entry userMessageEntry(UUID id, UUID sessionId, UUID parentId, Instant createdAt) {
@@ -958,7 +939,7 @@ public final class HarnessRuntimeTestSupport {
   }
 
   static BranchSettings settings() {
-    return new BranchSettings("agent", executionSelection());
+    return new BranchSettings(AGENT_ID, executionSelection());
   }
 
   static ToolInvocationError toolError() {

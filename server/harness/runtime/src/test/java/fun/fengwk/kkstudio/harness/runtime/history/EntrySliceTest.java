@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -26,7 +27,9 @@ class EntrySliceTest {
   private static final UUID SESSION_ID = id(1L);
   private static final Instant BASE = Instant.parse("2026-10-31T00:00:00Z");
   private static final BranchSettings SETTINGS =
-      new BranchSettings("agent", new ExecutionSelection("fake", "{}"));
+      new BranchSettings(
+          UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+          new ExecutionSelection("fake", "{}"));
 
   @Test
   void nullBaseRequiresCompleteEntryPathAndEmptyBaseIsHead() {

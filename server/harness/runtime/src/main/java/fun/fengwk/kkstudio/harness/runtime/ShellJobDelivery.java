@@ -94,7 +94,6 @@ public final class ShellJobDelivery implements ShellJobs.TerminalListener {
         job.title(),
         job.toolCallId(),
         null,
-        null,
         tail(report),
         job.status() == ShellJobStatus.SUCCEEDED ? null : tail(error));
   }

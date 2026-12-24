@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessSystemSectionDTO;
 import fun.fengwk.kkstudio.platform.harness.thread.SystemSectionService;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -27,12 +28,17 @@ public class HarnessSessionHistoryController {
   private final HarnessRuntime runtime;
   private final HarnessVisibility visibility;
   private final SystemSectionService sections;
+  private final HarnessResponseCatalog catalog;
 
   public HarnessSessionHistoryController(
-      HarnessRuntime runtime, HarnessVisibility visibility, SystemSectionService sections) {
+      HarnessRuntime runtime,
+      HarnessVisibility visibility,
+      SystemSectionService sections,
+      HarnessResponseCatalog catalog) {
     this.sections = sections;
     this.runtime = runtime;
     this.visibility = visibility;
+    this.catalog = catalog;
   }
 
   @GetMapping("/{entryId}/system/{section}")
@@ -56,10 +62,11 @@ public class HarnessSessionHistoryController {
       throw DomainException.validation("limit", "limit must be between 1 and 200");
     }
     var page = runtime.listSessionEntryPage(sessionId, cursor, limit);
+    var lookup = catalog.lookup(List.of(), page.entries(), List.of(), List.of());
     var dto = new HarnessSessionEntryPageDTO();
     dto.setItems(
         page.entries().stream()
-            .map(entry -> HarnessRuntimeResponseMapper.toEntryDto(entry, null))
+            .map(entry -> HarnessRuntimeResponseMapper.toEntryDto(entry, null, lookup))
             .toList());
     dto.setNextCursor(page.hasMore() ? page.entries().getLast().id().toString() : null);
     return dto;

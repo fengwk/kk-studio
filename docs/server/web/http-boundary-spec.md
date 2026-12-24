@@ -19,7 +19,7 @@
 3. **会话认证**：`POST /api/auth/login` 通过来源检查后进入登录处理。其余 `/api/**` 与 `/ws/client` 要求有效登录 Cookie，失败返回 **401**（`code=unauthorized`，`reason=NOT_AUTHENTICATED`）。
 4. **管理员门禁（`ADMIN`）**：`/api/users/**`、`/api/admin/**` 及 `/api/platform/**` 要求 `ADMIN` 角色（失败返回 **403**（`code=forbidden`，`reason=ADMIN_REQUIRED`）），以下个人作用域与只读目录路径除外：
    - 个人作用域：`/api/platform/{environments,storage/uploads,providers,models,agents}/**`
-   - 只读摘要与目录：`GET/HEAD /api/platform/{agent-summaries,model-summaries,environment-summaries,settings/image-input,tools,model-catalog}`
+   - 只读摘要与目录：`GET/HEAD /api/platform/{environment-summaries,settings/image-input,tools,model-catalog}`
 
 ## HTTP 路由前缀归属
 

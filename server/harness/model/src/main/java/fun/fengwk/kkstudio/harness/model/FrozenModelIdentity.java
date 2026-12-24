@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.platform.catalog.model;
+package fun.fengwk.kkstudio.harness.model;
 
 import java.util.Objects;
 import java.util.UUID;

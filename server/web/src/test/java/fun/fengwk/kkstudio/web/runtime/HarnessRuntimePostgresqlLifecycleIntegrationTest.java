@@ -142,8 +142,8 @@ class HarnessRuntimePostgresqlLifecycleIntegrationTest {
   // ROOT payload 必须是 canonical 完整快照。
   private static final String ROOT_PAYLOAD_JSON =
       """
-      {"settings": {"agentName": "lifecycle-test", "execution": \
-      {"driver": "builtin", "settings": {"modelName": "gpt-test", "variant": "default"}}}}
+      {"settings": {"agentId": "00000000-0000-0000-0000-0000000000ac", "execution": \
+      {"driver": "builtin", "settings": {"modelId": "00000000-0000-0000-0000-0000000000ad", "variant": "default"}}}}
       """;
 
   private void seedDueThreadWork() {

@@ -195,7 +195,7 @@ final class ToolInputControl {
       UUID actorId,
       UUID turnId) {
     ToolOutcomeView outcome =
-        ToolOutcomeQuery.find(tx, thread, command.toolInvocationId())
+        ToolOutcomeQuery.find(tx, thread, driverRegistry, command.toolInvocationId())
             .orElseThrow(
                 () ->
                     notApplicable(

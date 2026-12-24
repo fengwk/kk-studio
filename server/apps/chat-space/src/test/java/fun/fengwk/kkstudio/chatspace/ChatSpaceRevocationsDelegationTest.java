@@ -7,8 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.platform.orchestration.RevokedDependencies;
 
 import java.util.List;
@@ -63,13 +61,7 @@ class ChatSpaceRevocationsDelegationTest {
     return new TurnIdentity(
         UUID.randomUUID(),
         UUID.randomUUID(),
-        new TurnIdentity.AgentSnapshot(
-            ROOT_AGENT_ID,
-            OWNER_ID,
-            "1",
-            "builtin",
-            new BranchSettings("agent", new ExecutionSelection("builtin", "{}")),
-            "{}"),
+        new TurnIdentity.AgentRef(ROOT_AGENT_ID, OWNER_ID, "builtin"),
         null,
         source,
         UUID.randomUUID(),

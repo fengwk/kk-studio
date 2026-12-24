@@ -250,6 +250,7 @@ registerCase({
     }
     const chosenAnswer = '1080P'
     const finalText = `E2E_INTERACTION_ANSWERED ${suffix}`
+    const title = `interaction-pending-${suffix}`
     const mock = new AskUserMock({ marker, questionnaire, finalText })
 
     const catalog = {}

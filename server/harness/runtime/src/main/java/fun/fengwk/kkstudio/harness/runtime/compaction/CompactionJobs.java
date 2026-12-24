@@ -30,8 +30,6 @@ public final class CompactionJobs {
                         job.title(),
                         "kind",
                         "SUBAGENT",
-                        "agent",
-                        job.agent(),
                         "thread_id",
                         job.childThreadId().toString()))
             .toList());

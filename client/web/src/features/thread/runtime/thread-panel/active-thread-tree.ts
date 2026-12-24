@@ -94,8 +94,9 @@ export function projectThreadTree(nodes: readonly ActiveThreadTreeNode[]) {
 
 function signature(node: ActiveThreadTreeNode): string {
   return JSON.stringify([
-    node.threadId, node.parentThreadId, node.updatedAt, node.name, node.agentName,
-    node.execution.driver, node.execution.settings,
+    node.threadId, node.parentThreadId, node.updatedAt, node.name, node.agentId,
+    node.execution?.driver ?? null, node.execution?.settings ?? null,
+    node.modelName, node.variant,
     node.status, node.executionControl, node.turnCount, node.toolCallCount, node.outcome,
   ])
 }

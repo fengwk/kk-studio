@@ -19,9 +19,12 @@ import org.springframework.mock.web.MockCookie;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.JsonNode;
 
+import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
+import fun.fengwk.kkstudio.platform.catalog.dto.ModelConfigDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.ModelVariantDTO;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncYaml;
 
 import java.util.ArrayList;
@@ -413,6 +416,77 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
         List.of(agent(target.cookie(), "portable-child").path("id").asText()),
         textList(parent.path("subagentIds")));
     assertNotEquals(agent(null, "portable-root").path("id").asText(), parent.path("id").asText());
+  }
+
+  @Test
+  void builtinAgentExportsCurrentModelNameAndRoundTripsToEmptyOwner() throws Exception {
+    User target = createUser("sync-colon-target");
+    var yaml = new ConfigSyncYaml();
+    ModelConfigDTO modelConfig = modelConfig("{}", "1.25");
+    ModelVariantDTO defaultVariant = modelConfig.getVariants().getFirst();
+    ModelVariantDTO highVariant = new ModelVariantDTO();
+    highVariant.setId("high");
+    highVariant.setPromptCacheRetention(PromptCacheRetention.NONE);
+    highVariant.setProtocolOptionsJson("{}");
+    modelConfig.setVariants(List.of(defaultVariant, highVariant));
+    Map<String, Object> document =
+        Map.of(
+            "format", "kk-studio-user-config-v1",
+            "providers", List.of(Map.of("name", "colon-provider", "providerType", "openai")),
+            "models",
+                List.of(
+                    Map.of(
+                        "kind",
+                        "MODEL",
+                        "name",
+                        "llama3:8b",
+                        "providerName",
+                        "colon-provider",
+                        "modelId",
+                        "wire:llama",
+                        "config",
+                        yaml.toMap(modelConfig, "model.config"))),
+            "environments", List.of(Map.of("name", "colon-env", "daemonConfig", Map.of())),
+            "agents",
+                List.of(
+                    Map.of(
+                        "name",
+                        "colon-root",
+                        "driver",
+                        "builtin",
+                        "defaultModelName",
+                        "llama3:8b",
+                        "variant",
+                        "high",
+                        "systemPrompt",
+                        "colon prompt",
+                        "subagents",
+                        List.of("colon-child")),
+                    Map.of(
+                        "name",
+                        "colon-child",
+                        "driver",
+                        "local",
+                        "environmentName",
+                        "colon-env",
+                        "runtime",
+                        "claude")));
+    importYaml(null, yaml.dump(document), false);
+    String exported = exportYaml(null, "agents", "colon-root");
+    assertTrue(exported.contains("defaultModelName: llama3:8b"), exported);
+    assertTrue(exported.contains("variant: high"), exported);
+    assertTrue(exported.contains("name: colon-child"), exported);
+
+    JsonNode imported = importYaml(target.cookie(), exported, false);
+    assertEquals(5, imported.path("imported").size());
+    JsonNode model = findModel(target.cookie(), "llama3:8b");
+    assertNotNull(model, "imported model must keep its colon-containing name");
+    JsonNode parent = agent(target.cookie(), "colon-root");
+    assertEquals(model.path("id").asText(), parent.path("defaultModelId").asText());
+    assertEquals("high", parent.path("variant").asText());
+    assertEquals(
+        List.of(agent(target.cookie(), "colon-child").path("id").asText()),
+        textList(parent.path("subagentIds")));
   }
 
   @Test

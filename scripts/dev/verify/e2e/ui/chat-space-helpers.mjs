@@ -22,7 +22,7 @@ export const UI_LABELS = {
   environmentButton: /^(?:Environment|环境)$/,
   environmentOptions: /^(?:Environment options|环境选项)$/,
   environmentNone: /^(?:None|无)$/,
-  modelButton: /^(?:Model and Variant|模型与预设|Model & Variant|Model 与 Variant)$/,
+  modelButton: /^(?:Model and Variant|模型与预设)(?:[:：]|$)/,
   modelOptions: /^(?:Model options|模型选项)$/,
   variantOptions: /^(?:Variant options|预设选项)$/,
   eventsTab: /^(?:Events|事件)$/,
@@ -32,8 +32,11 @@ export const UI_LABELS = {
   splitRightButton: /^(?:Split right|向右拆分)$/,
   threadStatusFooter: /^(?:Thread status|Thread 状态)$/,
   emptyPaneTitle: /^(?:Empty pane|空窗格)$/,
-  threadPaneTitle: /^Thread$/,
+  threadPaneTitle: /^main$/,
   threadToolProposedChanges: /^(?:Proposed changes|拟修改内容)$/,
+  toolEdit: /^(?:Edit|编辑)$/,
+  toolWrite: /^(?:Write|写入)$/,
+  toolShell: /^\$$/,
   allowButton: /^(?:Allow|允许)$/,
   denyButton: /^(?:Deny|拒绝)$/,
   settingsRouteAiRuntime: /^(?:AI Runtime|AI 运行时)$/,
@@ -296,6 +299,17 @@ export async function waitForComposer(page, scope = page) {
   return composer
 }
 
+/** A Session row only expands the directory; its Thread row opens the conversation. */
+export async function openSessionThread(page, sessionId, threadId) {
+  const sessionRow = page.locator(`[data-tree-row="${sessionId}"]`)
+  const threadRow = page.locator(`[data-tree-row="${threadId}"]`)
+  await sessionRow.waitFor({ state: 'visible', timeout: 15_000 })
+  if (await sessionRow.getAttribute('aria-expanded') !== 'true') {
+    await sessionRow.click()
+  }
+  await threadRow.click({ timeout: 15_000 })
+}
+
 export async function bindThreadComposer(page, goto, fixture) {
   assert(fixture.space?.id, 'fixture lacks space.id')
   assert(fixture.sessionId, `fixture lacks sessionId for space ${fixture.space?.id}`)
@@ -305,20 +319,16 @@ export async function bindThreadComposer(page, goto, fixture) {
   }
   await goto(`/spaces/${encodeURIComponent(fixture.space.id)}`)
   await page.locator('.chat-space-shell').waitFor({ state: 'visible', timeout: 15_000 })
-  const sessionRow = page.locator(`[data-tree-row="${fixture.sessionId}"]`)
-  await sessionRow.waitFor({ state: 'visible', timeout: 15_000 })
-  await sessionRow.click()
+  await openSessionThread(page, fixture.sessionId, fixture.threadId)
   const activePane = page.locator('[data-pane-active]').first()
   await activePane.locator('.thread-dialogue').waitFor({ state: 'visible', timeout: 15_000 })
   return waitForComposer(page, activePane)
 }
 
-export async function bindSplitThreads(page, goto, spaceId, firstSessionId, secondSessionId) {
+export async function bindSplitThreads(page, goto, spaceId, first, second) {
   await goto(`/spaces/${encodeURIComponent(spaceId)}`)
   await page.locator('.chat-space-shell').waitFor({ state: 'visible', timeout: 15_000 })
-  const firstSessionRow = page.locator(`[data-tree-row="${firstSessionId}"]`)
-  await firstSessionRow.waitFor({ state: 'visible', timeout: 15_000 })
-  await firstSessionRow.click()
+  await openSessionThread(page, first.sessionId, first.threadId)
   const firstPane = page.locator('[data-pane-active]').first()
   await firstPane.locator('.thread-dialogue').waitFor({ state: 'visible', timeout: 15_000 })
   await waitForComposer(page, firstPane)
@@ -342,9 +352,7 @@ export async function bindSplitThreads(page, goto, spaceId, firstSessionId, seco
     { timeout: 10_000 },
   )
 
-  const sessionRow = page.locator(`[data-tree-row="${secondSessionId}"]`)
-  await sessionRow.waitFor({ state: 'visible', timeout: 10_000 })
-  await sessionRow.click()
+  await openSessionThread(page, second.sessionId, second.threadId)
 
   const pane1 = page.locator(`[data-pane-id="${pane1Id}"]`)
   const pane2 = page.locator(`[data-pane-id="${pane2Id}"]`)

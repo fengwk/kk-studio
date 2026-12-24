@@ -66,6 +66,8 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentDTO;
@@ -75,7 +77,6 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
-import fun.fengwk.kkstudio.platform.orchestration.AgentSnapshotResolver;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
@@ -126,7 +127,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
   @Autowired private ToolProcessor toolProcessor;
   @Autowired private ShellJobProcessor shellJobProcessor;
   @Autowired private JdbcTemplate jdbc;
-  @Autowired private AgentSnapshotResolver agentSnapshots;
+  @Autowired private AgentRuntimeReader agentSnapshots;
   @Autowired private AgentService agents;
   @Autowired private ChatSpaceService chatSpaces;
   @Autowired private PlatformTransactionManager transactionManager;
@@ -135,7 +136,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
   @Qualifier("nodeInstanceId")
   private UUID nodeInstanceId;
 
-  private TurnIdentity.AgentSnapshot frozenAgent;
+  private AgentRuntime frozenAgent;
   private UUID parentId;
   private AgentDTO worker;
   private final List<HarnessWorkDispatcher> testDispatchers = new ArrayList<>();
@@ -752,7 +753,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
     return dto;
   }
 
-  private TurnIdentity.AgentSnapshot resolveAgent(UUID agentId) {
+  private AgentRuntime resolveAgent(UUID agentId) {
     return new TransactionTemplate(transactionManager)
         .execute(status -> agentSnapshots.resolve(agentId, null));
   }

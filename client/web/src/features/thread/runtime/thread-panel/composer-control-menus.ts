@@ -65,7 +65,7 @@ export function menuItems({
       if (needle && !model.name.toLowerCase().includes(needle)) {
         return []
       }
-      return [{ id: model.name, label: model.name }]
+      return [{ id: model.id, label: model.name }]
     })
   }
   if (menu === 'variant' && variantTarget != null && variantTarget.type === 'MODEL') {

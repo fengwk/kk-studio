@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 
@@ -94,15 +95,14 @@ class ThreadCommandPayloadJsonCodecTest {
   }
 
   private static TurnIdentity identity() {
-    BranchSettings settings = new BranchSettings("agent", EXECUTION);
+    BranchSettings settings =
+        new BranchSettings(
+            UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)), EXECUTION);
     var agent =
-        new TurnIdentity.AgentSnapshot(
+        new TurnIdentity.AgentRef(
             UUID.fromString("00000000-0000-0000-0000-000000000001"),
             UUID.fromString("00000000-0000-0000-0000-000000000002"),
-            "1",
-            "builtin",
-            settings,
-            "{}");
+            "builtin");
     return new TurnIdentity(
         UUID.fromString("00000000-0000-0000-0000-000000000003"),
         UUID.fromString("00000000-0000-0000-0000-000000000004"),

@@ -43,4 +43,12 @@ public final class BuiltinTestTransactions {
   public static DriverRegistry builtinRegistry(HarnessStore store, TurnResolver resolver) {
     return new DriverRegistry(List.of(builtinDriver(store, resolver), new FakeAgentDriver()));
   }
+
+  public static DriverRegistry builtinRegistry() {
+    return new DriverRegistry(
+        List.of(
+            new BuiltinAgentDriver(
+                (threadId, rootSessionId, path, preparation, preparationJson) -> null,
+                mock(ModelProcessor.class))));
+  }
 }

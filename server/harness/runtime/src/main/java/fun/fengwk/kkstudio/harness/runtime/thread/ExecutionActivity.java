@@ -5,6 +5,7 @@ import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadLiveState;
@@ -12,6 +13,9 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverCommits;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.driver.TurnDrivers;
+import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverExecution;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.List;
@@ -67,10 +71,10 @@ public record ExecutionActivity(
   /** 在同一事务内读取；不获取领域锁、不缓存，包含本事务刚写入的事实。 */
   public static ExecutionActivity read(
       HarnessStore.Transaction tx, ThreadState thread, DriverRegistry drivers) {
-    var state = tx.entries().loadCurrent(thread.headEntryId());
+    EntryCurrentState state = tx.entries().loadCurrent(thread.headEntryId());
     var queued = tx.commands().listQueued(thread.id());
-    var driver = drivers.of(state.baseSettings());
-    var live = driver.liveExecution(DriverCommits.storageOf(tx, driver.id()), thread).orElse(null);
+    var driver = TurnDrivers.driver(state, thread.id(), drivers);
+    var live = driver == null ? null : liveExecution(tx, thread, driver);
     ThreadLiveState flow =
         ThreadContext.liveStateOf(new ThreadContextProbe(drivers).probe(tx, thread, state));
     boolean active =
@@ -136,6 +140,11 @@ public record ExecutionActivity(
       }
     }
     return new ExecutionActivity(status, identity, live == null ? List.of() : live.jobs());
+  }
+
+  private static DriverExecution liveExecution(
+      HarnessStore.Transaction tx, ThreadState thread, AgentDriver driver) {
+    return driver.liveExecution(DriverCommits.storageOf(tx, driver.id()), thread).orElse(null);
   }
 
   private static TurnIdentity ownIdentity(Entry entry, UUID threadId) {

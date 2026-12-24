@@ -76,9 +76,6 @@ final class TaskAppends {
       return Optional.empty();
     }
     ThreadJoin job = live.get();
-    if (request.subagentType() != null && !request.subagentType().equals(job.agent())) {
-      throw new IllegalArgumentException("cannot change the role of an existing subagent thread");
-    }
     if (request.maxTurns() != null) {
       throw new IllegalArgumentException(
           "max_turns does not apply when appending to a running task");
@@ -91,7 +88,7 @@ final class TaskAppends {
     }
     var payload =
         new UserMessageCommandPayload(
-            AgentMessage.user(request.prompt()), identity, identity.turnId());
+            AgentMessage.user(request.prompt()), identity, identity.turnId(), null, null);
     AcceptCommandsControl.acceptOnLockedThread(
         tx,
         child,
