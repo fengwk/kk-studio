@@ -104,12 +104,12 @@
 
 HTTP 快照、分页历史与事件的 `payload.sections` 均为 `[{name, bytes}]`，`bytes` 是正文 UTF-8 字节数，所有者也不接收正文；保留 `baseline`、`removedSections` 与工具增删信息，其中新增工具只给名称，不含说明与参数结构。Markdown 历史导出和执行内的历史读取不输出 SYSTEM 正文。模型内部上下文重建不受此投影影响；模型请求诊断仅提供结构摘要，subagent 只给名称、工具、技能与子 Agent 声明，不返回 canonical config。
 
-`GET /api/harness/sessions/{sessionId}/entries/{entryId}/system/{section}` 返回 `{text}`。服务先验证会话可见性、Entry 归属、SYSTEM 类型及段落存在性，不存在返回 404；再按该 Entry 对应执行的冻结来源授权，无权或无法确定所有者返回 403：
+`GET /api/harness/sessions/{sessionId}/entries/{entryId}/system/{section}` 返回 `{text}`。服务先验证会话可见性、Entry 归属、SYSTEM 类型及段落存在性，不存在返回 404；再按该 Entry 对应执行的冻结回合身份核对所有者，无权或无法确定所有者返回 403：
 
 | 段落 | 正文读取者 |
 |---|---|
 | `1-role` | 回合身份中的 Agent 所有者 |
-| `4-skills`、`6-host-rules` | 回合身份授权来源中的环境所有者 |
+| `4-skills`、`6-host-rules` | 回合身份放置环境中的环境所有者 |
 | `2-collaboration`、`3-kk-cli`、`5-subagents`、`platform` | 回合发起人 |
 
 正文直接取该 Entry 的保存值，不重建，也不回填增量中未保存的段落。Agent 或环境删除不改变已保存的回合身份所有者授权；未知段落拒绝读取。`platform` 是本地 Agent 的平台说明段落，新建原生会话时写入。

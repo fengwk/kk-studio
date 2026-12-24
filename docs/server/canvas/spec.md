@@ -21,7 +21,7 @@
 
 ## 运行授权与撤权
 
-- **撤权顺序**：源事务提交后，Canvas 撤权处理以 `@Order(30)` 入本机队列，于专用线程的短事务中执行。同一事件的 Canvas 处理先于 Harness（`@Order(40)`）；源事务不等待处理结果。
+- **撤权顺序**：源事务提交后，Canvas 撤权处理以 `@Order(30)` 入本机队列，于专用线程的短事务中执行。同一事件的 Canvas 处理先于 Harness（`@Order(40)`），此时从活动执行根取出的 Prompt 任务线程 ID 仍可匹配所选空间内的活动运行；源事务不等待处理结果。
 - **账号授权代次**：首次启动或替换已结束的运行（Run）时，在持有账号及画布放置授权锁的启动事务中读取 `coalesce(pg_sequence_last_value('studio_authorization_epoch'), 0)`，不调用 `nextval`。同一 `requestId` 重放和后续状态迁移保留原值。
 - **账号停用复核**：监听器先共享锁定事件账号，再按 `document → node → run` 加锁并核对当前请求。直接与 Prompt 衍生目标都只有在该账号仍停用，或账号最新停用代次严格大于 Run 的 `actor_authorization_epoch` 时才停止。Worker 在执行和写回时复核发起账号，不依赖通知到达。
 
