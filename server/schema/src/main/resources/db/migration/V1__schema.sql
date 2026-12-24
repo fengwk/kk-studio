@@ -87,6 +87,7 @@ create table storage_upload (
 
 create index idx_storage_upload_cleanup_claim
     on storage_upload (cleanup_requested_at, created_at, cleanup_lease_until, id);
+create index idx_storage_upload_blob on storage_upload (blob_id) where blob_id is not null;
 
 comment on table storage_upload is '持有 Blob 引用的上传流程';
 comment on column storage_upload.id is '上传预约唯一标识';
@@ -108,6 +109,7 @@ comment on column storage_upload.cleanup_lease_until is '清理租约到期时�
 comment on column storage_upload.created_at is '创建时间';
 comment on column storage_upload.updated_at is '最后更新时间';
 comment on index uk_storage_upload_candidate is '每个上传预分配不同的候选 Blob 标识，待上传行不会争用同一个 Blob 标识';
+comment on index idx_storage_upload_blob is '回收 Blob 时检查仍引用它的上传';
 comment on index idx_storage_upload_cleanup_claim is '存储维护认领扫描：查找已请求清理、已认领或已过期且租约为空或已到期的上传；按 created_at 早于当前时间减现行 TTL 判断过期';
 
 create table storage_image_model_view (
@@ -131,6 +133,8 @@ create table storage_image_model_view (
         references storage_blob (id) on delete restrict
 );
 
+create index idx_storage_image_model_view_blob on storage_image_model_view (view_blob_id);
+
 comment on table storage_image_model_view is '模型图片档位派生视图';
 comment on column storage_image_model_view.source_blob_id is '原图 Blob ID';
 comment on column storage_image_model_view.image_tier is '派生档位（如 `720P` / `1080P`）';
@@ -140,6 +144,7 @@ comment on column storage_image_model_view.original_height is '原图高';
 comment on column storage_image_model_view.display_width is '派生图展示宽';
 comment on column storage_image_model_view.display_height is '派生图展示高';
 comment on column storage_image_model_view.created_at is '创建时间';
+comment on index idx_storage_image_model_view_blob is '回收 Blob 时检查仍引用它的派生视图';
 
 create table storage_object_cleanup (
     key              varchar(512)    not null,

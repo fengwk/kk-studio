@@ -440,6 +440,37 @@ class HarnessAccountEligibilityPostgresTest {
     assertTrue(plan.contains("idx_harness_entry_revocation_keys"), plan);
   }
 
+  /** Every revocation evaluates these lookups; without index conditions they read whole tables. */
+  @Test
+  void revocationFindsTurnEndsAndWaitingLocalTurnsThroughTheirIndexes() {
+    var start = runtime.findThreadState(openTurn(false)).orElseThrow().headEntryId();
+    jdbc.update(
+        """
+        insert into harness_entry(id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count)
+        select gen_random_uuid(), session_id, id, 'TURN_END',
+            jsonb_build_object('turnStartEntryId', gen_random_uuid(), 'reason', 'COMPLETED', 'continueModel', false),
+            path_turn_count, path_tool_call_count
+        from harness_entry cross join generate_series(1, 4000) where id = ?
+        """,
+        start);
+    jdbc.execute("analyze harness_entry");
+    var query =
+        HarnessRevocationQuery.SELECT
+            .formatted(
+                HarnessRevocationQuery.KEYS + " && array['actor:" + actor + "']",
+                HarnessRevocationQuery.ACTIVE_TURNS,
+                LiveJobThreads.SQL)
+            .replace(":remoteIds", "'{}'::uuid[]");
+    var plan =
+        store.transaction(
+            tx -> {
+              jdbc.execute("set local enable_seqscan = off");
+              return String.join("\n", jdbc.queryForList("explain " + query, String.class));
+            });
+    assertTrue(plan.contains("Index Cond: ((payload #>> '{turnStartEntryId}'::text[]) ="), plan);
+    assertTrue(plan.contains("idx_local_turn_execution_thread_open"), plan);
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"ACTOR", "AGENT_SHARE", "ENVIRONMENT"})
   void revokingWaitingExecutionStopsItsChild(String kind) {

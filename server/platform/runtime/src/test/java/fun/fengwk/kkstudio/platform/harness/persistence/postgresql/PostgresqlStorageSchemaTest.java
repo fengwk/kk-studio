@@ -149,6 +149,29 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
     }
   }
 
+  /** Deleting a Blob checks every reference, so each one needs an index led by its column. */
+  @Test
+  void everyBlobReferenceIsIndexed() throws SQLException {
+    try (Connection conn = newConnection();
+        Statement st = conn.createStatement();
+        ResultSet rs =
+            st.executeQuery(
+                """
+                select c.conrelid::regclass || '.' || a.attname from pg_constraint c
+                join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
+                where c.contype = 'f' and c.confrelid = 'storage_blob'::regclass
+                  and not exists (select 1 from pg_index i
+                    where i.indrelid = c.conrelid and i.indkey[0] = c.conkey[1])
+                order by 1
+                """)) {
+      Set<String> unindexed = new HashSet<>();
+      while (rs.next()) {
+        unindexed.add(rs.getString(1));
+      }
+      assertEquals(Set.of(), unindexed);
+    }
+  }
+
   /** 对象清理记录以 key 为主键：空 key、空 retirable_at 与非幂等重复登记都必须被数据库拒绝。 */
   @Test
   void storageObjectCleanupRejectsInvalidKeysAndStaysUniquePerKey() throws SQLException {
@@ -229,7 +252,9 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
         new String[] {
           "uk_storage_blob_positive_hash",
           "uk_storage_upload_candidate",
+          "idx_storage_upload_blob",
           "idx_storage_upload_cleanup_claim",
+          "idx_storage_image_model_view_blob",
           "idx_storage_object_cleanup_due"
         }) {
       try (Connection conn = newConnection()) {

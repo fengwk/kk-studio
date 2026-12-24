@@ -92,7 +92,7 @@ public class HarnessRevocationQuery {
           select thread_id from matched_entries m
           where not exists (
               select 1 from harness_entry e where e.kind = 'TURN_END'
-                and e.payload ->> 'turnStartEntryId' = m.id::text
+                and e.payload #>> '{turnStartEntryId}' = m.id::text
                 and e.payload ->> 'continueModel' = 'false'
           ) or exists (select 1 from (%3$s) live_jobs where live_jobs.thread_id = m.thread_id)
           union

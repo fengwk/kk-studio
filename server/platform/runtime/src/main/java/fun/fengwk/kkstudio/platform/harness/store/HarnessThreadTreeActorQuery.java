@@ -82,7 +82,7 @@ public class HarnessThreadTreeActorQuery {
           join harness_entry s
             on b.kind = 'TURN_END'
            and b.payload ->> 'continueModel' = 'true'
-           and s.id::text = b.payload ->> 'turnStartEntryId'
+           and s.id = (b.payload ->> 'turnStartEntryId')::uuid
            and s.kind = 'TURN_START'
            and s.payload ->> 'ownerThreadId' = b.thread_id::text
         ),
@@ -158,8 +158,9 @@ public class HarnessThreadTreeActorQuery {
             CURRENT_IDENTITY_CTE
                 + """
                 select i.id, e.name from identity i
-                join environment e on e.id::text=case
-                  when i.facts #>> '{agent,driverId}'='local' then i.facts #>> '{placement,environmentId}'
+                join environment e on e.id=case
+                  when i.facts #>> '{agent,driverId}'='local'
+                    then (i.facts #>> '{placement,environmentId}')::uuid
                   end
                 """)
         .param("ids", threadIds)

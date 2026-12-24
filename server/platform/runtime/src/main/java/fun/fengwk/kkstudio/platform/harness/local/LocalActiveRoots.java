@@ -11,7 +11,7 @@ public class LocalActiveRoots {
   public static final String WAITING_THREADS_SQL =
       """
       select thread_id from local_turn_execution
-      where turn_end_entry_id is null and journal ->> 'stop' is distinct from 'true'
+      where terminal_status is null and journal ->> 'stop' is distinct from 'true'
         and journal ->> 'waiting' = 'true'
       """;
 
