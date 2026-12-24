@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.platform.orchestration;
+package fun.fengwk.kkstudio.platform.orchestration.skill;
 
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;

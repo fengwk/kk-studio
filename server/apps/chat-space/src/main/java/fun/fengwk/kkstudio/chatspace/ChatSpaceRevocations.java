@@ -16,8 +16,8 @@ import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
 import fun.fengwk.kkstudio.platform.events.PlatformAccountEnabledEvent;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
-import fun.fengwk.kkstudio.platform.orchestration.EnvironmentSkillRefresh.SharingChanged;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
+import fun.fengwk.kkstudio.platform.orchestration.skill.EnvironmentSkillRefresh.SharingChanged;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
 import java.util.List;

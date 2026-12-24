@@ -27,7 +27,7 @@ import fun.fengwk.kkstudio.harness.runtime.execution.RemoteExitReconciler;
 import fun.fengwk.kkstudio.ide.view.IdeLeaseCoordinator;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
-import fun.fengwk.kkstudio.platform.orchestration.EnvironmentSkillRefresh;
+import fun.fengwk.kkstudio.platform.orchestration.skill.EnvironmentSkillRefresh;
 
 import java.util.List;
 import java.util.Set;
