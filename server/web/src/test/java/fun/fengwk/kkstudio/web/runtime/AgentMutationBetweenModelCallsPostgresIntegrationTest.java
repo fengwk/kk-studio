@@ -43,9 +43,11 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.SingleModelGateway;
+import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
@@ -71,7 +73,9 @@ import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -284,6 +288,91 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
     assertLastTurnEnd(threadId, TurnEndOutcome.COMPLETED);
     assertEquals(2, gateway.calls());
     assertLastTurnAgent(threadId, usableAgentId);
+  }
+
+  @Test
+  void switchingToSmallContextModelBetweenCallsCompactsWithPreviousModelThenContinues()
+      throws Exception {
+    UUID smallModelId = createSmallContextModel();
+    UUID agentId = createBuiltinAgent("small-window-compaction", List.of("shell"));
+    UUID threadId = createThread(agentId);
+
+    gateway.reset();
+    gateway.scriptText("first seed answer");
+    gateway.scriptText("second seed answer");
+    gateway.scriptToolCall("call-job-list", "job_list", "{}");
+    gateway.scriptText("compaction summary");
+    gateway.scriptText("small model answer");
+    CountDownLatch continuationReady = new CountDownLatch(1);
+    CountDownLatch mutationApplied = new CountDownLatch(1);
+    AtomicBoolean gated = new AtomicBoolean(false);
+    startDispatcher(
+        claim -> {
+          if (gateway.calls() >= 3 && gated.compareAndSet(false, true)) {
+            continuationReady.countDown();
+            awaitLatch(mutationApplied, "Agent mutation release");
+          }
+          threadProcessor.process(claim);
+        });
+
+    submit(threadId, agentId, "word ".repeat(8_000));
+    await(() -> closedTurnCount(threadId) >= 1, "first seed turn", threadId);
+    submit(threadId, agentId, "word ".repeat(2_000));
+    await(() -> closedTurnCount(threadId) >= 2, "second seed turn", threadId);
+    submit(threadId, agentId, "use a tool");
+    assertTrue(
+        continuationReady.await(AWAIT_SECONDS, TimeUnit.SECONDS),
+        () -> "continuation never reached; calls=" + gateway.calls() + describeHistory(threadId));
+    assertEquals(3, gateway.calls());
+
+    AgentDTO current = agents.getAgent(actorId, agentId);
+    AgentUpdateDTO update = new AgentUpdateDTO();
+    update.setExpectedVersion(current.getVersion());
+    update.setDriver("builtin");
+    update.setDefaultModelId(smallModelId);
+    update.setVariant("default");
+    update.setTools(List.of("shell"));
+    update.setSkillIds(List.of());
+    update.setSubagentIds(List.of());
+    agents.updateAgent(actorId, agentId, update);
+    mutationApplied.countDown();
+
+    await(() -> gateway.calls() >= 5, "small-model continuation after compaction", threadId);
+    await(
+        () -> runtime.getThreadSnapshot(threadId).runtimeStatus() == ThreadRuntimeStatus.IDLE,
+        "idle after small-model continuation",
+        threadId);
+    assertLastTurnEnd(threadId, TurnEndOutcome.COMPLETED);
+    assertEquals(5, gateway.calls());
+    String large = new FrozenModelIdentity(actorId, modelId).encode();
+    String small = new FrozenModelIdentity(actorId, smallModelId).encode();
+    assertEquals(
+        List.of(large, large, large, large, small),
+        gateway.requests().stream().map(request -> request.model().modelName()).toList());
+  }
+
+  private UUID createSmallContextModel() {
+    UUID smallModelId = UUID.randomUUID();
+    jdbc.update(
+        """
+        insert into model (id, owner_user_id, name, kind, provider_id, upstream_model_id,
+          description, config)
+        select ?, owner_user_id, ?, kind, provider_id, upstream_model_id, ?,
+          jsonb_set(jsonb_set(config, '{limit,context}', '4096'::jsonb), '{limit,output}', '512'::jsonb)
+        from model where id = ?
+        """,
+        smallModelId,
+        "small-" + smallModelId,
+        "small window model",
+        modelId);
+    return smallModelId;
+  }
+
+  private int closedTurnCount(UUID threadId) {
+    return (int)
+        history(threadId).stream()
+            .filter(entry -> entry.payload() instanceof TurnEndPayload)
+            .count();
   }
 
   private UUID createBuiltinAgent(String name, List<String> tools) {
@@ -507,57 +596,74 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
 
   static final class ControlledGateway extends SingleModelGateway {
     private final AtomicInteger calls = new AtomicInteger();
+    private final Deque<ProviderResponse> scripted = new ArrayDeque<>();
+    private final List<ProviderRequest> requests = new ArrayList<>();
     private volatile String text = "scripted answer";
 
     int calls() {
       return calls.get();
     }
 
+    synchronized List<ProviderRequest> requests() {
+      return List.copyOf(requests);
+    }
+
     void replyText(String value) {
       text = value;
     }
 
-    void reset() {
+    synchronized void scriptText(String value) {
+      scripted.add(response(value, List.of()));
+    }
+
+    synchronized void scriptToolCall(String callId, String toolName, String argumentsJson) {
+      scripted.add(response(null, List.of(new ProviderToolCall(callId, toolName, argumentsJson))));
+    }
+
+    synchronized void reset() {
       calls.set(0);
+      scripted.clear();
+      requests.clear();
       text = "scripted answer";
     }
 
     @Override
     public Admission admit(Execution execution) {
-      int call = calls.incrementAndGet();
+      int call;
       ProviderResponse response;
-      if (call == 1) {
-        response =
-            new ProviderResponse(
-                null,
-                null,
-                List.of(new ProviderToolCall("call-job-list", "job_list", "{}")),
-                GenerationStopReason.COMPLETE,
-                new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L),
-                null,
-                null,
-                "{}");
-      } else {
-        response =
-            new ProviderResponse(
-                text,
-                null,
-                List.of(),
-                GenerationStopReason.COMPLETE,
-                new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L),
-                null,
-                null,
-                "{}");
+      synchronized (this) {
+        requests.add(execution.request());
+        call = calls.incrementAndGet();
+        response = scripted.poll();
+        if (response == null) {
+          response =
+              call == 1
+                  ? response(null, List.of(new ProviderToolCall("call-job-list", "job_list", "{}")))
+                  : response(text, List.of());
+        }
       }
+      ProviderResponse selected = response;
       return new Admitted() {
         @Override
         public Outcome run(Sink sink) {
-          return new Succeeded(new ProviderCompletion(response));
+          return new Succeeded(new ProviderCompletion(selected));
         }
 
         @Override
         public void close() {}
       };
+    }
+
+    private static ProviderResponse response(String text, List<ProviderToolCall> toolCalls) {
+      return new ProviderResponse(
+          text,
+          null,
+          toolCalls,
+          GenerationStopReason.COMPLETE,
+          new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L),
+          null,
+          null,
+          "{}");
     }
   }
 }
