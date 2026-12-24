@@ -40,6 +40,66 @@ function environmentDiagnostics(files) {
   }
 }
 
+test('virtual thread wait/notify gate rejects Object waits and notifies in server production code', () => {
+  const root = createRoot({
+    'server/web/src/main/java/example/WaitUser.java': `package example;
+class WaitUser {
+  void run(Object monitor) throws Exception {
+    monitor.wait();
+    monitor.notify();
+    monitor.notifyAll();
+  }
+}
+`,
+    'server/harness/runtime/src/main/java/example/HarnessWait.java': `package example;
+class HarnessWait {
+  void run() throws Exception {
+    wait();
+  }
+}
+`,
+  })
+  try {
+    const messages = diagnostics(root).filter(
+      (message) => message.includes('WaitUser.java') || message.includes('HarnessWait.java'),
+    )
+    assert.deepEqual(messages, [
+      'server/harness/runtime/src/main/java/example/HarnessWait.java:4: Object.wait is forbidden in server production code; use ReentrantLock/Condition',
+      'server/web/src/main/java/example/WaitUser.java:4: Object.wait is forbidden in server production code; use ReentrantLock/Condition',
+      'server/web/src/main/java/example/WaitUser.java:5: Object.notify is forbidden in server production code; use ReentrantLock/Condition',
+      'server/web/src/main/java/example/WaitUser.java:6: Object.notifyAll is forbidden in server production code; use ReentrantLock/Condition',
+    ])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('virtual thread wait/notify gate accepts Condition.await, Process.waitFor, strings and comments', () => {
+  const root = createRoot({
+    'server/web/src/main/java/example/SafeWait.java': `package example;
+class SafeWait {
+  void run(Condition condition, Process process) throws Exception {
+    condition.await();
+    process.waitFor();
+    String text = "monitor.wait();";
+    char c = 'w';
+    // monitor.notifyAll();
+    /* monitor.wait(); */
+    String block = """
+        monitor.notify();
+        """;
+  }
+}
+`,
+  })
+  try {
+    const messages = diagnostics(root).filter((message) => message.includes('SafeWait.java'))
+    assert.deepEqual(messages, [])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('Environment Go layering rejects upward and L1 internal imports', () => {
   assert.deepEqual(environmentDiagnostics({
     'environment/internal/config/load.go': `package config

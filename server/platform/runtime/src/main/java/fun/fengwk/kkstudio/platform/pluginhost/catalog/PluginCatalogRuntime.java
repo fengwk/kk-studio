@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.platform.pluginhost.catalog;
 
+import lombok.extern.slf4j.Slf4j;
+
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
@@ -17,9 +19,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 
 /** Owns the node's bounded, versioned instances. Only the host catalog has no user. */
+@Slf4j
 public final class PluginCatalogRuntime implements AutoCloseable {
 
   private final PluginRegistry registry;
@@ -30,6 +34,7 @@ public final class PluginCatalogRuntime implements AutoCloseable {
   private final int maxEntries;
   private final Duration idleTimeout;
   private final Clock clock;
+  private final ReentrantLock lock = new ReentrantLock();
   private final Map<Key, Entry> current = new LinkedHashMap<>(16, 0.75f, true);
   private int liveEntries;
   private boolean closed;
@@ -70,9 +75,14 @@ public final class PluginCatalogRuntime implements AutoCloseable {
   }
 
   /** Host contributors and built-in product adapters only. */
-  public synchronized Lease acquire() {
-    requireOpen();
-    return new Lease(host, List.of());
+  public Lease acquire() {
+    lock.lock();
+    try {
+      requireOpenLocked();
+      return new Lease(host, List.of());
+    } finally {
+      lock.unlock();
+    }
   }
 
   /** Lease all of the actor's installed plugins for product discovery. */
@@ -107,13 +117,17 @@ public final class PluginCatalogRuntime implements AutoCloseable {
     String pluginId = plugin.descriptor().pluginId();
     Key key = new Key(ownerUserId, pluginId);
     PluginConfig desired = readConfig(key, plugin);
-    synchronized (this) {
-      requireOpen();
-      reapIdle();
-      Entry existing = retainMatchingEntry(key, desired);
-      if (existing != null) {
-        return existing;
-      }
+    reapIdle();
+    Entry existing;
+    lock.lock();
+    try {
+      requireOpenLocked();
+      existing = retainMatchingEntry(key, desired);
+    } finally {
+      lock.unlock();
+    }
+    if (existing != null) {
+      return existing;
     }
     PluginCatalogSnapshot snapshot;
     try {
@@ -159,40 +173,50 @@ public final class PluginCatalogRuntime implements AutoCloseable {
     return null;
   }
 
-  private synchronized Entry installOrReuse(
-      Key key, PluginConfig desired, PluginCatalogSnapshot snapshot) {
-    requireOpen();
-    Entry matching = retainMatchingEntry(key, desired);
-    if (matching != null) {
-      return matching;
-    }
-    Entry existing = current.get(key);
-    if (existing != null) {
-      // A newer revision can be installed between the configuration recheck and this lock.
-      if (existing.config.revision() > desired.revision()) {
-        throw configurationChanged();
-      }
-      current.remove(key);
-      retire(existing);
-    }
-    if (liveEntries >= maxEntries) {
-      var iterator = current.values().iterator();
-      while (iterator.hasNext()) {
-        Entry victim = iterator.next();
-        if (victim.holders == 0) {
-          iterator.remove();
-          retire(victim);
-          break;
+  private Entry installOrReuse(Key key, PluginConfig desired, PluginCatalogSnapshot snapshot) {
+    while (true) {
+      List<PluginCatalogSnapshot> closing = new ArrayList<>();
+      lock.lock();
+      try {
+        requireOpenLocked();
+        Entry matching = retainMatchingEntry(key, desired);
+        if (matching != null) {
+          return matching;
         }
+        Entry existing = current.get(key);
+        if (existing != null) {
+          // A newer revision can be installed between the configuration recheck and this lock.
+          if (existing.config.revision() > desired.revision()) {
+            throw configurationChanged();
+          }
+          current.remove(key);
+          retireLocked(existing, closing);
+        }
+        if (liveEntries >= maxEntries) {
+          var iterator = current.values().iterator();
+          while (iterator.hasNext()) {
+            Entry victim = iterator.next();
+            if (victim.holders == 0) {
+              iterator.remove();
+              retireLocked(victim, closing);
+              break;
+            }
+          }
+        }
+        if (liveEntries >= maxEntries) {
+          throw DomainException.unavailable("PLUGIN_CACHE_BUSY", "all plugin instances are in use");
+        }
+        if (closing.isEmpty()) {
+          Entry created = new Entry(desired, snapshot);
+          current.put(key, created);
+          liveEntries++;
+          return created;
+        }
+      } finally {
+        lock.unlock();
       }
+      closeSnapshots(closing);
     }
-    if (liveEntries >= maxEntries) {
-      throw DomainException.unavailable("PLUGIN_CACHE_BUSY", "all plugin instances are in use");
-    }
-    Entry created = new Entry(desired, snapshot);
-    current.put(key, created);
-    liveEntries++;
-    return created;
   }
 
   private static DomainException configurationChanged() {
@@ -207,60 +231,121 @@ public final class PluginCatalogRuntime implements AutoCloseable {
         .orElseGet(() -> new PluginConfig(1, plugin.configurationSchema().defaultsJson()));
   }
 
-  public synchronized void reapIdle() {
-    Instant cutoff = clock.instant().minus(idleTimeout);
-    var iterator = current.values().iterator();
-    while (iterator.hasNext()) {
-      Entry entry = iterator.next();
-      if (entry.holders == 0 && !entry.idleSince.isAfter(cutoff)) {
-        iterator.remove();
-        retire(entry);
+  public void reapIdle() {
+    List<PluginCatalogSnapshot> closing = new ArrayList<>();
+    lock.lock();
+    try {
+      Instant cutoff = clock.instant().minus(idleTimeout);
+      var iterator = current.values().iterator();
+      while (iterator.hasNext()) {
+        Entry entry = iterator.next();
+        if (entry.holders == 0 && !entry.idleSince.isAfter(cutoff)) {
+          iterator.remove();
+          retireLocked(entry, closing);
+        }
       }
+    } finally {
+      lock.unlock();
     }
+    closeSnapshots(closing);
   }
 
   /** Retire cached instances without interrupting any outstanding lease. */
-  public synchronized void clear() {
-    List<Entry> entries = List.copyOf(current.values());
-    current.clear();
-    entries.forEach(this::retire);
+  public void clear() {
+    List<PluginCatalogSnapshot> closing = new ArrayList<>();
+    lock.lock();
+    try {
+      clearLocked(closing);
+    } finally {
+      lock.unlock();
+    }
+    closeSnapshots(closing);
   }
 
-  private void retire(Entry entry) {
+  private void clearLocked(List<PluginCatalogSnapshot> closing) {
+    List<Entry> entries = List.copyOf(current.values());
+    current.clear();
+    entries.forEach(entry -> retireLocked(entry, closing));
+  }
+
+  private void retireLocked(Entry entry, List<PluginCatalogSnapshot> closing) {
     entry.retired = true;
     if (entry.holders == 0) {
-      closeEntry(entry);
+      liveEntries--;
+      closing.add(entry.snapshot);
     }
   }
 
-  private synchronized void release(Entry entry) {
+  private void release(Entry entry) {
+    List<PluginCatalogSnapshot> closing = new ArrayList<>();
+    lock.lock();
+    try {
+      releaseLocked(entry, closing);
+    } finally {
+      lock.unlock();
+    }
+    closeSnapshots(closing);
+  }
+
+  private void releaseLocked(Entry entry, List<PluginCatalogSnapshot> closing) {
     if (--entry.holders == 0) {
       if (entry.retired) {
-        closeEntry(entry);
+        liveEntries--;
+        closing.add(entry.snapshot);
       } else {
         entry.idleSince = clock.instant();
       }
     }
   }
 
-  private void closeEntry(Entry entry) {
-    liveEntries--;
-    entry.snapshot.close();
+  private void closeSnapshots(List<PluginCatalogSnapshot> closing) {
+    Error fatal = null;
+    for (PluginCatalogSnapshot snapshot : closing) {
+      try {
+        snapshot.close();
+      } catch (RuntimeException error) {
+        log.warn("Plugin catalog snapshot close failed; exception={}", error.getClass().getName());
+      } catch (Error error) {
+        if (fatal == null) {
+          fatal = error;
+        }
+      }
+    }
+    if (fatal != null) {
+      throw fatal;
+    }
   }
 
-  private synchronized void requireOpen() {
+  private void requireOpen() {
+    lock.lock();
+    try {
+      requireOpenLocked();
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  private void requireOpenLocked() {
     if (closed) {
       throw new IllegalStateException("plugin catalog runtime is closed");
     }
   }
 
   @Override
-  public synchronized void close() {
-    if (!closed) {
+  public void close() {
+    List<PluginCatalogSnapshot> closing = new ArrayList<>();
+    lock.lock();
+    try {
+      if (closed) {
+        return;
+      }
       closed = true;
-      clear();
-      host.close();
+      clearLocked(closing);
+      closing.add(host);
+    } finally {
+      lock.unlock();
     }
+    closeSnapshots(closing);
   }
 
   private record Key(UUID ownerUserId, String pluginId) {}
@@ -294,12 +379,17 @@ public final class PluginCatalogRuntime implements AutoCloseable {
 
     @Override
     public void close() {
-      synchronized (PluginCatalogRuntime.this) {
+      List<PluginCatalogSnapshot> closing = new ArrayList<>();
+      lock.lock();
+      try {
         if (!released) {
           released = true;
-          entries.forEach(PluginCatalogRuntime.this::release);
+          entries.forEach(entry -> releaseLocked(entry, closing));
         }
+      } finally {
+        lock.unlock();
       }
+      closeSnapshots(closing);
     }
   }
 }

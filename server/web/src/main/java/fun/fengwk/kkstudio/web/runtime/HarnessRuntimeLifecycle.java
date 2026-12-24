@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
 /**
@@ -44,7 +45,7 @@ final class HarnessRuntimeLifecycle implements SmartLifecycle {
   private final Duration drainTimeout;
   private final Supplier<Duration> leaseDurationProvider;
 
-  private final Object lifecycleLock = new Object();
+  private final ReentrantLock lifecycleLock = new ReentrantLock();
   private boolean started;
   private boolean running;
 
@@ -76,7 +77,8 @@ final class HarnessRuntimeLifecycle implements SmartLifecycle {
 
   @Override
   public void start() {
-    synchronized (lifecycleLock) {
+    lifecycleLock.lock();
+    try {
       if (!started) {
         executionLifecycle.start();
         started = true;
@@ -95,12 +97,15 @@ final class HarnessRuntimeLifecycle implements SmartLifecycle {
         }
         throw failure;
       }
+    } finally {
+      lifecycleLock.unlock();
     }
   }
 
   @Override
   public void stop() {
-    synchronized (lifecycleLock) {
+    lifecycleLock.lock();
+    try {
       if (!started) {
         return;
       }
@@ -156,6 +161,8 @@ final class HarnessRuntimeLifecycle implements SmartLifecycle {
       if (failure != null) {
         throw propagate(failure);
       }
+    } finally {
+      lifecycleLock.unlock();
     }
   }
 
@@ -228,8 +235,11 @@ final class HarnessRuntimeLifecycle implements SmartLifecycle {
 
   @Override
   public boolean isRunning() {
-    synchronized (lifecycleLock) {
+    lifecycleLock.lock();
+    try {
       return running;
+    } finally {
+      lifecycleLock.unlock();
     }
   }
 

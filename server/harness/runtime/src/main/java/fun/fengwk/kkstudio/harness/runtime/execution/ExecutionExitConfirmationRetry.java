@@ -11,6 +11,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * 基于本机 journal 的退出确认重试调度。
@@ -28,6 +29,7 @@ public final class ExecutionExitConfirmationRetry implements AutoCloseable {
   private final ExecutorService worker;
   private final AtomicBoolean closed = new AtomicBoolean();
   private final AtomicBoolean replayInFlight = new AtomicBoolean();
+  private final ReentrantLock lifecycleLock = new ReentrantLock();
   private ScheduledFuture<?> task;
 
   public ExecutionExitConfirmationRetry(ExecutionExitConfirmer confirmer) {
@@ -54,13 +56,18 @@ public final class ExecutionExitConfirmationRetry implements AutoCloseable {
   }
 
   /** 启动周期重放；重复调用幂等。 */
-  public synchronized void start() {
-    if (task != null || closed.get()) {
-      return;
+  public void start() {
+    lifecycleLock.lock();
+    try {
+      if (task != null || closed.get()) {
+        return;
+      }
+      task =
+          timer.scheduleWithFixedDelay(
+              this::dispatch, INTERVAL.toMillis(), INTERVAL.toMillis(), TimeUnit.MILLISECONDS);
+    } finally {
+      lifecycleLock.unlock();
     }
-    task =
-        timer.scheduleWithFixedDelay(
-            this::dispatch, INTERVAL.toMillis(), INTERVAL.toMillis(), TimeUnit.MILLISECONDS);
   }
 
   private void dispatch() {
@@ -91,15 +98,20 @@ public final class ExecutionExitConfirmationRetry implements AutoCloseable {
   }
 
   @Override
-  public synchronized void close() {
+  public void close() {
     if (!closed.compareAndSet(false, true)) {
       return;
     }
-    if (task != null) {
-      task.cancel(false);
+    lifecycleLock.lock();
+    try {
+      if (task != null) {
+        task.cancel(false);
+      }
+      timer.shutdownNow();
+      worker.shutdownNow();
+    } finally {
+      lifecycleLock.unlock();
     }
-    timer.shutdownNow();
-    worker.shutdownNow();
     await(timer, worker);
   }
 

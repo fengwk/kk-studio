@@ -19,8 +19,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * 本地执行物理生命周期的实现：一个两阶段执行日志、一个进程内物理句柄集合、一个退出确认器。
@@ -44,13 +45,14 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
   private final HarnessStore store;
   private final ExecutionExitJournal journal;
   private final ExecutionExitConfirmer confirmer;
-  private final Object monitor = new Object();
+  private final ReentrantLock lock = new ReentrantLock();
+  private final Condition changed = lock.newCondition();
   private final Map<UUID, Handle> active = new HashMap<>();
   private final AtomicBoolean started = new AtomicBoolean();
   private final AtomicBoolean accepting = new AtomicBoolean();
   private final AtomicBoolean closed = new AtomicBoolean();
 
-  /** 仍有物理执行或未证明退出；只在持有 monitor 时读取或推进。 */
+  /** 仍有物理执行或未证明退出；只在持有 lock 时读取或推进。 */
   private boolean retainsJournalLock;
 
   public ExecutionLifecycle(
@@ -79,7 +81,8 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
     Objects.requireNonNull(identity, "identity");
     Objects.requireNonNull(registration, "registration");
     Handle handle;
-    synchronized (monitor) {
+    lock.lock();
+    try {
       if (!accepting.get()) {
         throw new IllegalStateException("local execution lifecycle does not accept new executions");
       }
@@ -88,6 +91,8 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
         throw new IllegalStateException(
             "local execution " + identity.executionId() + " already holds a physical handle");
       }
+    } finally {
+      lock.unlock();
     }
     try {
       journal.write(ExecutionExitJournalRecord.prepared(identity));
@@ -179,14 +184,15 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
     accepting.set(false);
     // 物理等待必须使用单调时钟且有界：可固定的业务 Clock 不能决定排空是否结束。
     long deadline = System.nanoTime() + timeout.toNanos();
-    synchronized (monitor) {
+    lock.lock();
+    try {
       while (!active.isEmpty()) {
         long remaining = deadline - System.nanoTime();
         if (remaining <= 0) {
           break;
         }
         try {
-          TimeUnit.NANOSECONDS.timedWait(monitor, remaining);
+          changed.awaitNanos(remaining);
         } catch (InterruptedException error) {
           Thread.currentThread().interrupt();
           break;
@@ -203,6 +209,8 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
       List<UUID> unfinished = new ArrayList<>(active.keySet());
       unfinished.sort(null);
       return new LocalExecutionDrain(unfinished, retainsJournalLock);
+    } finally {
+      lock.unlock();
     }
   }
 
@@ -212,7 +220,8 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
       return;
     }
     accepting.set(false);
-    synchronized (monitor) {
+    lock.lock();
+    try {
       if (!active.isEmpty() || retainsJournalLock) {
         retainsJournalLock = true;
         journal.holdUntilProcessExit();
@@ -221,14 +230,19 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
                 + " active={}; the journal directory lock is retained until process exit",
             active.size());
       }
+    } finally {
+      lock.unlock();
     }
   }
 
   /** 从物理集合移除并唤醒排空等待；只删除同一 executionId 的对应句柄。 */
   private void finish(Handle handle) {
-    synchronized (monitor) {
+    lock.lock();
+    try {
       active.remove(handle.identity.executionId(), handle);
-      monitor.notifyAll();
+      changed.signalAll();
+    } finally {
+      lock.unlock();
     }
   }
 
@@ -238,8 +252,11 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
    * <p>目录锁已随 journal 关闭而释放时如实记录错误，不假装锁仍被持有。
    */
   private void retainJournalLock(UUID executionId, Throwable failure) {
-    synchronized (monitor) {
+    lock.lock();
+    try {
       retainsJournalLock = true;
+    } finally {
+      lock.unlock();
     }
     try {
       journal.holdUntilProcessExit();
@@ -263,7 +280,7 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
 
     private final LocalExecutionIdentity identity;
     private final AtomicBoolean settled = new AtomicBoolean();
-    private final Object bodyMonitor = new Object();
+    private final ReentrantLock bodyLock = new ReentrantLock();
     private volatile ExecutionExitFact fact;
     private volatile boolean registered;
     private volatile RegistrationLookup registrationLookup = RegistrationLookup.undetermined();
@@ -287,29 +304,38 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
     @Override
     public boolean attachBody(Thread body) {
       Objects.requireNonNull(body, "body");
-      synchronized (bodyMonitor) {
+      bodyLock.lock();
+      try {
         // 取消在 attach 之前也必须生效：否则先 requestCancel 再 attach 会丢掉取消并放行 body。
         if (cancelRequested || settled.get() || !registered) {
           return false;
         }
         this.body = body;
         return true;
+      } finally {
+        bodyLock.unlock();
       }
     }
 
     @Override
     public void detachBody() {
-      synchronized (bodyMonitor) {
+      bodyLock.lock();
+      try {
         body = null;
+      } finally {
+        bodyLock.unlock();
       }
     }
 
     @Override
     public void requestCancel() {
       Thread target;
-      synchronized (bodyMonitor) {
+      bodyLock.lock();
+      try {
         cancelRequested = true;
         target = body;
+      } finally {
+        bodyLock.unlock();
       }
       if (target != null) {
         target.interrupt();
@@ -329,7 +355,8 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
                 + identity.executionId()
                 + " was not registered and cannot claim studio exit");
       }
-      synchronized (bodyMonitor) {
+      bodyLock.lock();
+      try {
         if (body != null && body.isAlive()) {
           throw new IllegalStateException(
               "execution "
@@ -340,6 +367,8 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
         if (!settled.compareAndSet(false, true)) {
           return;
         }
+      } finally {
+        bodyLock.unlock();
       }
       try {
         if (registered || fact != null) {
@@ -361,7 +390,8 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
     public void exitNotProven() {
       boolean liveBody;
       boolean settledHere;
-      synchronized (bodyMonitor) {
+      bodyLock.lock();
+      try {
         liveBody = body != null && body.isAlive();
         if (liveBody) {
           settledHere = false;
@@ -369,6 +399,8 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
           body = null;
           settledHere = settled.compareAndSet(false, true);
         }
+      } finally {
+        bodyLock.unlock();
       }
       if (liveBody) {
         // 物理 body 仍存活：保留引用和物理句柄，只保留目录锁，等待 body 自己结束或排空。

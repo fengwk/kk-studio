@@ -13,6 +13,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
@@ -27,6 +29,8 @@ final class EventStreamSender {
   private final ApplicationEventSettings settings;
   private final ScheduledExecutorService scheduler;
   private final Thread reader;
+  private final ReentrantLock lock = new ReentrantLock();
+  private final Condition changed = lock.newCondition();
   private final ArrayDeque<Event> queued = new ArrayDeque<>();
   private long queuedBytes;
   private Event current;
@@ -46,51 +50,75 @@ final class EventStreamSender {
     this.reader = reader;
   }
 
-  synchronized void start() {
-    started = true;
-    Thread.startVirtualThread(this::sendLoop);
+  void start() {
+    lock.lock();
+    try {
+      started = true;
+      Thread.startVirtualThread(this::sendLoop);
+    } finally {
+      lock.unlock();
+    }
   }
 
   boolean enqueue(String frame) {
     return enqueue(frame, null);
   }
 
-  synchronized boolean enqueue(String frame, BooleanSupplier admission) {
-    if (finished || queued.size() + (current == null ? 0 : 1) >= settings.queueCapacity()) {
-      return false;
+  boolean enqueue(String frame, BooleanSupplier admission) {
+    lock.lock();
+    try {
+      if (finished || queued.size() + (current == null ? 0 : 1) >= settings.queueCapacity()) {
+        return false;
+      }
+      byte[] bytes = utf8(frame);
+      if (bytes.length > settings.maxBytes() - queuedBytes) {
+        return false;
+      }
+      queued.addLast(new Event(bytes, admission));
+      queuedBytes += bytes.length;
+      changed.signalAll();
+      return true;
+    } finally {
+      lock.unlock();
     }
-    byte[] bytes = utf8(frame);
-    if (bytes.length > settings.maxBytes() - queuedBytes) {
-      return false;
-    }
-    queued.addLast(new Event(bytes, admission));
-    queuedBytes += bytes.length;
-    notifyAll();
-    return true;
   }
 
   boolean exceedsFrameBudget(String frame) {
     return utf8(frame).length > settings.maxBytes();
   }
 
-  synchronized void discardMatching(Predicate<BooleanSupplier> matches) {
-    queued.removeIf(
-        event -> {
-          if (event.admission() == null || !matches.test(event.admission())) {
-            return false;
-          }
-          queuedBytes -= event.payload().length;
-          return true;
-        });
-    if (!writing
-        && current != null
-        && current.admission() != null
-        && matches.test(current.admission())) {
-      clearCurrent();
+  void discardMatching(Predicate<BooleanSupplier> matches) {
+    lock.lock();
+    try {
+      queued.removeIf(
+          event -> {
+            if (event.admission() == null || !matches.test(event.admission())) {
+              return false;
+            }
+            queuedBytes -= event.payload().length;
+            return true;
+          });
+      if (!writing
+          && current != null
+          && current.admission() != null
+          && matches.test(current.admission())) {
+        clearCurrent();
+      }
+    } finally {
+      lock.unlock();
     }
   }
 
-  synchronized void discard() {
+  void discard() {
+    lock.lock();
+    try {
+      discardLocked();
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  private void discardLocked() {
     queued.clear();
     queuedBytes = current == null ? 0 : current.payload().length;
     if (!writing) {
@@ -98,30 +126,40 @@ final class EventStreamSender {
     }
   }
 
-  synchronized void fail(String frame, int closeCode, String reason) {
-    if (finished) {
-      return;
+  void fail(String frame, int closeCode, String reason) {
+    lock.lock();
+    try {
+      if (finished) {
+        return;
+      }
+      finished = true;
+      discardLocked();
+      byte[] error = utf8(frame);
+      if (closeCode == StatusCode.TRY_AGAIN_LATER) {
+        reset(MuxException.CANCEL, reason);
+      } else if (error.length <= settings.maxBytes()) {
+        terminalError = error;
+      } else {
+        reset(MuxException.INTERNAL_ERROR, reason);
+      }
+      changed.signalAll();
+    } finally {
+      lock.unlock();
     }
-    finished = true;
-    discard();
-    byte[] error = utf8(frame);
-    if (closeCode == StatusCode.TRY_AGAIN_LATER) {
-      reset(MuxException.CANCEL, reason);
-    } else if (error.length <= settings.maxBytes()) {
-      terminalError = error;
-    } else {
-      reset(MuxException.INTERNAL_ERROR, reason);
-    }
-    notifyAll();
   }
 
-  synchronized void finish() {
-    finished = true;
-    discard();
-    if (!started) {
-      reset(MuxException.CANCEL, "events ended before start");
+  void finish() {
+    lock.lock();
+    try {
+      finished = true;
+      discardLocked();
+      if (!started) {
+        reset(MuxException.CANCEL, "events ended before start");
+      }
+      changed.signalAll();
+    } finally {
+      lock.unlock();
     }
-    notifyAll();
   }
 
   private void sendLoop() {
@@ -129,17 +167,21 @@ final class EventStreamSender {
       OutputStream output = stream.output();
       while (true) {
         Event event;
-        synchronized (this) {
+        lock.lock();
+        try {
           while (queued.isEmpty() && !finished) {
-            wait();
+            changed.await();
           }
           if (finished) {
             break;
           }
           event = current = queued.removeFirst();
+        } finally {
+          lock.unlock();
         }
         boolean allowed = event.admission() == null || event.admission().getAsBoolean();
-        synchronized (this) {
+        lock.lock();
+        try {
           if (current != event) {
             continue;
           }
@@ -148,12 +190,17 @@ final class EventStreamSender {
             continue;
           }
           writing = true;
+        } finally {
+          lock.unlock();
         }
         try {
           write(output, event.payload());
         } finally {
-          synchronized (this) {
+          lock.lock();
+          try {
             clearCurrent();
+          } finally {
+            lock.unlock();
           }
         }
       }
@@ -173,9 +220,12 @@ final class EventStreamSender {
       log.warn("Browser events writer failed", failure);
       reset(MuxException.INTERNAL_ERROR, "events write failed");
     } finally {
-      synchronized (this) {
+      lock.lock();
+      try {
         finished = true;
-        discard();
+        discardLocked();
+      } finally {
+        lock.unlock();
       }
     }
   }

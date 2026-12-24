@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 
 /**
@@ -27,13 +29,15 @@ public final class PostgresqlRealtimeEventSource implements RealtimeEventSource 
   private static final Logger log = LoggerFactory.getLogger(PostgresqlRealtimeEventSource.class);
 
   private final Map<UUID, List<Subscriber>> subscribersByThread = new HashMap<>();
-  private final Object lifecycleFence = new Object();
+  private final ReentrantLock lifecycleLock = new ReentrantLock();
 
   /**
-   * Source-wide callback 完成围栏。唯一嵌套顺序是 Subscriber callbackFence -> sourceCallbackFence； source close
+   * Source-wide callback 完成围栏。唯一嵌套顺序是 Subscriber callbackLock -> sourceCallbackLock； source close
    * 会先逐个关闭 Subscriber 围栏，再单独等待本围栏，禁止反向持锁。
    */
-  private final Object sourceCallbackFence = new Object();
+  private final ReentrantLock sourceCallbackLock = new ReentrantLock();
+
+  private final Condition sourceCallbacksChanged = sourceCallbackLock.newCondition();
 
   private final ThreadLocal<Integer> sourceCallbackDepth = ThreadLocal.withInitial(() -> 0);
 
@@ -48,11 +52,14 @@ public final class PostgresqlRealtimeEventSource implements RealtimeEventSource 
     Objects.requireNonNull(onEvent, "onEvent");
     Objects.requireNonNull(onResync, "onResync");
     Subscriber subscriber = new Subscriber(threadId, onEvent, onResync);
-    synchronized (lifecycleFence) {
+    lifecycleLock.lock();
+    try {
       if (closed) {
         throw new IllegalStateException("PostgresqlRealtimeEventSource is already closed");
       }
       subscribersByThread.computeIfAbsent(threadId, ignored -> new ArrayList<>()).add(subscriber);
+    } finally {
+      lifecycleLock.unlock();
     }
     return subscriber::close;
   }
@@ -61,7 +68,8 @@ public final class PostgresqlRealtimeEventSource implements RealtimeEventSource 
   public void onEnvelope(RealtimeNotificationCodec.Envelope envelope) {
     Objects.requireNonNull(envelope, "envelope");
     List<Subscriber> subscribers;
-    synchronized (lifecycleFence) {
+    lifecycleLock.lock();
+    try {
       if (closed) {
         return;
       }
@@ -72,6 +80,8 @@ public final class PostgresqlRealtimeEventSource implements RealtimeEventSource 
       } else {
         return;
       }
+    } finally {
+      lifecycleLock.unlock();
     }
     if (envelope instanceof RealtimeNotificationCodec.Envelope.Event event) {
       dispatchEvent(subscribers, event.event());
@@ -84,11 +94,14 @@ public final class PostgresqlRealtimeEventSource implements RealtimeEventSource 
   public void onEvent(RealtimeEvent event) {
     Objects.requireNonNull(event, "event");
     List<Subscriber> subscribers;
-    synchronized (lifecycleFence) {
+    lifecycleLock.lock();
+    try {
       if (closed) {
         return;
       }
       subscribers = snapshot(event.threadId());
+    } finally {
+      lifecycleLock.unlock();
     }
     dispatchEvent(subscribers, event);
   }
@@ -96,11 +109,14 @@ public final class PostgresqlRealtimeEventSource implements RealtimeEventSource 
   /** 由统一 listener 在显式建立或重建连接后触发全部本地订阅恢复。 */
   public void onResync() {
     List<Subscriber> subscribers;
-    synchronized (lifecycleFence) {
+    lifecycleLock.lock();
+    try {
       if (closed) {
         return;
       }
       subscribers = snapshotAll();
+    } finally {
+      lifecycleLock.unlock();
     }
     dispatchResync(subscribers);
   }
@@ -109,21 +125,27 @@ public final class PostgresqlRealtimeEventSource implements RealtimeEventSource 
   public void close() {
     List<Subscriber> subscribers = List.of();
     boolean firstCloser = false;
-    synchronized (lifecycleFence) {
+    lifecycleLock.lock();
+    try {
       if (!closed) {
         closed = true;
         subscribers = snapshotAll();
         subscribersByThread.clear();
         firstCloser = true;
       }
+    } finally {
+      lifecycleLock.unlock();
     }
     if (firstCloser) {
       for (Subscriber subscriber : subscribers) {
         subscriber.disable();
       }
-      synchronized (sourceCallbackFence) {
+      sourceCallbackLock.lock();
+      try {
         subscriberFencesClosed = true;
-        sourceCallbackFence.notifyAll();
+        sourceCallbacksChanged.signalAll();
+      } finally {
+        sourceCallbackLock.unlock();
       }
       awaitCallbacks(sourceCallbackDepth.get());
     } else if (sourceCallbackDepth.get() > 0) {
@@ -133,7 +155,7 @@ public final class PostgresqlRealtimeEventSource implements RealtimeEventSource 
     }
   }
 
-  /** 仅在 lifecycleFence 内调用，复制目标 Thread 当前 subscriber 快照。 */
+  /** 仅在 lifecycleLock 内调用，复制目标 Thread 当前 subscriber 快照。 */
   private List<Subscriber> snapshot(UUID threadId) {
     List<Subscriber> subscribers = subscribersByThread.get(threadId);
     if (subscribers == null) {
@@ -142,7 +164,7 @@ public final class PostgresqlRealtimeEventSource implements RealtimeEventSource 
     return List.copyOf(subscribers);
   }
 
-  /** 仅在 lifecycleFence 内调用，复制全部当前 subscriber 快照。 */
+  /** 仅在 lifecycleLock 内调用，复制全部当前 subscriber 快照。 */
   private List<Subscriber> snapshotAll() {
     List<Subscriber> snapshot = new ArrayList<>();
     for (List<Subscriber> subscribers : subscribersByThread.values()) {
@@ -164,8 +186,11 @@ public final class PostgresqlRealtimeEventSource implements RealtimeEventSource 
   }
 
   private void callbackStarted() {
-    synchronized (sourceCallbackFence) {
+    sourceCallbackLock.lock();
+    try {
       activeSourceCallbacks++;
+    } finally {
+      sourceCallbackLock.unlock();
     }
     sourceCallbackDepth.set(sourceCallbackDepth.get() + 1);
   }
@@ -177,22 +202,28 @@ public final class PostgresqlRealtimeEventSource implements RealtimeEventSource 
     } else {
       sourceCallbackDepth.set(depth);
     }
-    synchronized (sourceCallbackFence) {
+    sourceCallbackLock.lock();
+    try {
       activeSourceCallbacks--;
-      sourceCallbackFence.notifyAll();
+      sourceCallbacksChanged.signalAll();
+    } finally {
+      sourceCallbackLock.unlock();
     }
   }
 
   private void awaitSubscriberFences() {
     boolean interrupted = false;
-    synchronized (sourceCallbackFence) {
+    sourceCallbackLock.lock();
+    try {
       while (!subscriberFencesClosed) {
         try {
-          sourceCallbackFence.wait();
+          sourceCallbacksChanged.await();
         } catch (InterruptedException ignored) {
           interrupted = true;
         }
       }
+    } finally {
+      sourceCallbackLock.unlock();
     }
     if (interrupted) {
       Thread.currentThread().interrupt();
@@ -201,14 +232,17 @@ public final class PostgresqlRealtimeEventSource implements RealtimeEventSource 
 
   private void awaitCallbacks(int callbacksOwnedByCurrentThread) {
     boolean interrupted = false;
-    synchronized (sourceCallbackFence) {
+    sourceCallbackLock.lock();
+    try {
       while (!subscriberFencesClosed || activeSourceCallbacks > callbacksOwnedByCurrentThread) {
         try {
-          sourceCallbackFence.wait();
+          sourceCallbacksChanged.await();
         } catch (InterruptedException ignored) {
           interrupted = true;
         }
       }
+    } finally {
+      sourceCallbackLock.unlock();
     }
     if (interrupted) {
       Thread.currentThread().interrupt();
@@ -220,7 +254,8 @@ public final class PostgresqlRealtimeEventSource implements RealtimeEventSource 
     private final UUID threadId;
     private final Consumer<RealtimeEvent> onEvent;
     private final Runnable onResync;
-    private final Object callbackFence = new Object();
+    private final ReentrantLock callbackLock = new ReentrantLock();
+    private final Condition callbacksChanged = callbackLock.newCondition();
     private final ThreadLocal<Integer> callbackDepth = ThreadLocal.withInitial(() -> 0);
 
     private boolean closed;
@@ -260,7 +295,8 @@ public final class PostgresqlRealtimeEventSource implements RealtimeEventSource 
 
     private void close() {
       disableAndAwaitCallbacks();
-      synchronized (lifecycleFence) {
+      lifecycleLock.lock();
+      try {
         List<Subscriber> subscribers = subscribersByThread.get(threadId);
         if (subscribers == null) {
           return;
@@ -269,11 +305,14 @@ public final class PostgresqlRealtimeEventSource implements RealtimeEventSource 
         if (subscribers.isEmpty()) {
           subscribersByThread.remove(threadId);
         }
+      } finally {
+        lifecycleLock.unlock();
       }
     }
 
     private boolean startCallback() {
-      synchronized (callbackFence) {
+      callbackLock.lock();
+      try {
         if (closed) {
           return false;
         }
@@ -281,11 +320,14 @@ public final class PostgresqlRealtimeEventSource implements RealtimeEventSource 
         callbackDepth.set(callbackDepth.get() + 1);
         PostgresqlRealtimeEventSource.this.callbackStarted();
         return true;
+      } finally {
+        callbackLock.unlock();
       }
     }
 
     private void finishCallback() {
-      synchronized (callbackFence) {
+      callbackLock.lock();
+      try {
         int depth = callbackDepth.get() - 1;
         if (depth == 0) {
           callbackDepth.remove();
@@ -293,30 +335,38 @@ public final class PostgresqlRealtimeEventSource implements RealtimeEventSource 
           callbackDepth.set(depth);
         }
         activeCallbacks--;
-        callbackFence.notifyAll();
+        callbacksChanged.signalAll();
+      } finally {
+        callbackLock.unlock();
       }
       PostgresqlRealtimeEventSource.this.callbackFinished();
     }
 
     private void disable() {
-      synchronized (callbackFence) {
+      callbackLock.lock();
+      try {
         closed = true;
+      } finally {
+        callbackLock.unlock();
       }
     }
 
     private void disableAndAwaitCallbacks() {
       boolean interrupted = false;
-      synchronized (callbackFence) {
+      callbackLock.lock();
+      try {
         closed = true;
         if (callbackDepth.get() == 0) {
           while (activeCallbacks > 0) {
             try {
-              callbackFence.wait();
+              callbacksChanged.await();
             } catch (InterruptedException ignored) {
               interrupted = true;
             }
           }
         }
+      } finally {
+        callbackLock.unlock();
       }
       if (interrupted) {
         Thread.currentThread().interrupt();

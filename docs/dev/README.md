@@ -27,7 +27,7 @@ flowchart TD
 | **Docker & 工具** | Docker + Compose v2、`curl`、`jq`、`lsof`；数据库维护脚本需要 PostgreSQL 客户端工具；其测试要求 PostgreSQL 17 或更高且各工具主版本一致的客户端 |
 | **宿主媒体探针** | 运行媒体探针/上传测试时 `PATH` 须包含 `ffprobe` 与编译自 [`kk-studio-heif-probe.c`](../../deploy/local/media/kk-studio-heif-probe.c) 的 `kk-studio-heif-probe` |
 
-**JDK 21 虚拟线程约束**：Daemon 连接、Mux 与 WebSocket 路径上的阻塞等待须使用 `ReentrantLock` / `Condition`，禁止在 `synchronized` 块内阻塞；[`server/web/pom.xml`](../../server/web/pom.xml) Surefire 固定 `-Djdk.virtualThreadScheduler.parallelism=2` 模拟双核宿主机。
+**JDK 21 虚拟线程约束**：全部服务端生产代码适用，阻塞等待须使用 `ReentrantLock` / `Condition`，禁止在 `synchronized` 或 `ConcurrentHashMap` 的 `compute` / `computeIfAbsent` / `merge` 计算函数内等待锁、条件、future、数据库或网络。
 
 ## 日常开发循环
 

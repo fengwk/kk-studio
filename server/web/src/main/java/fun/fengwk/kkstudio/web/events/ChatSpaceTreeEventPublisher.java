@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.concurrent.locks.ReentrantLock;
 
 /** Builds bounded, actor-isolated resumable deltas from authoritative ChatSpace projections. */
 @Component
@@ -38,6 +39,8 @@ final class ChatSpaceTreeEventPublisher {
     private final UUID actor;
     private final UUID space;
     private ChatSpaceTreeDTO current;
+
+    final ReentrantLock lock = new ReentrantLock();
 
     private State(UUID actor, UUID space, ChatSpaceTreeDTO current) {
       this.actor = actor;

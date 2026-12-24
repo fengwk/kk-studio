@@ -1535,6 +1535,117 @@ function checkHarnessCatalogBoundary() {
   }
 }
 
+function stripJavaCommentsAndLiterals(source) {
+  const output = new Array(source.length)
+  let state = 'code'
+  for (let index = 0; index < source.length; index++) {
+    const char = source[index]
+    const next = source[index + 1]
+    if (state === 'code') {
+      if (char === '/' && next === '/') {
+        output[index] = ' '
+        output[index + 1] = ' '
+        index++
+        state = 'line'
+      } else if (char === '/' && next === '*') {
+        output[index] = ' '
+        output[index + 1] = ' '
+        index++
+        state = 'block'
+      } else if (char === '"' && source.startsWith('"""', index)) {
+        output[index] = ' '
+        output[index + 1] = ' '
+        output[index + 2] = ' '
+        index += 2
+        state = 'textblock'
+      } else if (char === '"') {
+        output[index] = ' '
+        state = 'string'
+      } else if (char === "'") {
+        output[index] = ' '
+        state = 'char'
+      } else {
+        output[index] = char
+      }
+      continue
+    }
+    if (state === 'line') {
+      if (char === '\n' || char === '\r') {
+        output[index] = char
+        state = 'code'
+      } else {
+        output[index] = ' '
+      }
+      continue
+    }
+    if (state === 'block') {
+      if (char === '*' && next === '/') {
+        output[index] = ' '
+        output[index + 1] = ' '
+        index++
+        state = 'code'
+      } else {
+        output[index] = char === '\n' || char === '\r' ? char : ' '
+      }
+      continue
+    }
+    if (state === 'string' || state === 'char') {
+      if (char === '\\') {
+        output[index] = ' '
+        if (index + 1 < source.length) {
+          const escaped = source[index + 1]
+          output[index + 1] = escaped === '\n' || escaped === '\r' ? escaped : ' '
+          index++
+        }
+      } else if ((state === 'string' && char === '"') || (state === 'char' && char === "'")) {
+        output[index] = ' '
+        state = 'code'
+      } else {
+        output[index] = char === '\n' || char === '\r' ? char : ' '
+      }
+      continue
+    }
+    if (state === 'textblock') {
+      if (char === '"' && source.startsWith('"""', index)) {
+        output[index] = ' '
+        output[index + 1] = ' '
+        output[index + 2] = ' '
+        index += 2
+        state = 'code'
+      } else if (char === '\\') {
+        output[index] = ' '
+        if (index + 1 < source.length) {
+          const escaped = source[index + 1]
+          output[index + 1] = escaped === '\n' || escaped === '\r' ? escaped : ' '
+          index++
+        }
+      } else {
+        output[index] = char === '\n' || char === '\r' ? char : ' '
+      }
+    }
+  }
+  return output.join('')
+}
+
+/** 服务端生产代码禁止 Object.wait/notify/notifyAll；虚拟线程等待统一使用 Condition。 */
+function checkVirtualThreadWaitNotifyBoundary() {
+  const forbidden = /\b(wait|notifyAll|notify)\s*\(/gu
+  const productionJava = walkFiles(path.join(repositoryRoot, 'server'))
+    .filter((filePath) => filePath.endsWith('.java'))
+    .map((filePath) => relativeFromRoot(filePath))
+    .filter((relativePath) => relativePath.includes('/src/main/java/') && !relativePath.includes('/target/'))
+  for (const relativePath of productionJava) {
+    const lines = stripJavaCommentsAndLiterals(read(relativePath)).split(/\r?\n/u)
+    for (let index = 0; index < lines.length; index++) {
+      for (const match of lines[index].matchAll(forbidden)) {
+        addError(
+          `${relativePath}:${index + 1}: Object.${match[1]} is forbidden in server production code; use ReentrantLock/Condition`,
+        )
+      }
+    }
+  }
+}
+
 /** 阻塞执行必须经过显式准入；无界 per-task executor 只属于 Model 网关。 */
 function checkExecutionAdmissionBoundary() {
   const platformMain = path.join(repositoryRoot, 'server/platform/runtime/src/main/java')
@@ -2471,6 +2582,7 @@ checkPackageRoots()
 checkPlatformLayering()
 checkEnvironmentLayering()
 checkHarnessCatalogBoundary()
+checkVirtualThreadWaitNotifyBoundary()
 checkExecutionAdmissionBoundary()
 checkPlatformCompositionBoundary()
 checkUniquePackages()

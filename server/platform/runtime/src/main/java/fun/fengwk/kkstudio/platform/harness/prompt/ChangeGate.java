@@ -1,5 +1,8 @@
 package fun.fengwk.kkstudio.platform.harness.prompt;
 
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.ReentrantLock;
+
 /**
  * 观察循环的信号门：计数信号并支持带超时的等待。
  *
@@ -10,41 +13,53 @@ package fun.fengwk.kkstudio.platform.harness.prompt;
  */
 public final class ChangeGate {
 
+  private final ReentrantLock lock = new ReentrantLock();
+  private final Condition changed = lock.newCondition();
   private long version;
 
   /** durable version / resync 唤醒。 */
-  public synchronized void version() {
-    version++;
-    notifyAll();
+  public void version() {
+    lock.lock();
+    try {
+      version++;
+      changed.signalAll();
+    } finally {
+      lock.unlock();
+    }
   }
 
-  public synchronized State snapshot() {
-    return new State(version);
+  public State snapshot() {
+    lock.lock();
+    try {
+      return new State(version);
+    } finally {
+      lock.unlock();
+    }
   }
 
   /**
    * 等待计数相对 {@code since} 前进；返回 false 表示 timeoutNanos 内无信号（调用方按自家 deadline 结束）。
    *
-   * <p>timeoutNanos 非正时只做一次立即检查（不等待）；计时用相对 elapsed（wait 实际流逝累减），无绝对 deadline，避免 nanoTime + timeout
+   * <p>timeoutNanos 非正时只做一次立即检查（不等待）；计时用相对 elapsed（实际等待消耗的时间累减），无绝对 deadline，避免 nanoTime + timeout
    * 溢出；spurious wake 后按剩余时间继续等待，不 busy-loop。
    */
-  public synchronized boolean awaitChange(State since, long timeoutNanos)
-      throws InterruptedException {
-    if (timeoutNanos <= 0L) {
-      return changed(since);
-    }
-    long remaining = timeoutNanos;
-    while (!changed(since)) {
-      if (remaining <= 0) {
-        return false;
+  public boolean awaitChange(State since, long timeoutNanos) throws InterruptedException {
+    lock.lock();
+    try {
+      if (timeoutNanos <= 0L) {
+        return changed(since);
       }
-      long started = System.nanoTime();
-      // 毫秒数钳制到 Long.MAX/1e6，保证 Object.wait 内部 ns 换算不溢出。
-      long millis = Math.min(remaining / 1_000_000, Long.MAX_VALUE / 1_000_000);
-      wait(millis, (int) (remaining % 1_000_000));
-      remaining -= System.nanoTime() - started;
+      long remaining = timeoutNanos;
+      while (!changed(since)) {
+        if (remaining <= 0) {
+          return false;
+        }
+        remaining = changed.awaitNanos(remaining);
+      }
+      return true;
+    } finally {
+      lock.unlock();
     }
-    return true;
   }
 
   private boolean changed(State since) {
