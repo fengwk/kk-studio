@@ -142,6 +142,10 @@ public class EnvironmentSkillRefresh {
             .list());
   }
 
+  /**
+   * Runs on the committing thread, before later listeners remove the shares that identify the
+   * affected environments.
+   */
   private void resolve(Supplier<Set<UUID>> affected, boolean refresh) {
     Set<UUID> ids;
     try {
