@@ -96,7 +96,7 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp validate
 - **生成契约同步**：变更 HTTP 控制器、Protobuf 控制协议或 Harness 能力 Schema 时，用 [`write.sh`](../../scripts/dev/verify/generated-contracts/write.sh) 刷新并用 [`check.sh`](../../scripts/dev/verify/generated-contracts/check.sh) 校验（按需递增 [`capability-versions.json`](../../server/platform/daemon-server/src/main/protocol/capability-versions.json) 版本）；
 - **敏感数据与版本一致**：
   - 敏感数据门禁：`node scripts/dev/verify/repository/check-sensitive-data.mjs`（命中只报规则与位置，不回显值）；
-  - 版本一致性门禁：`node scripts/dev/verify/repository/check-version-alignment.mjs`。
+  - 版本一致性门禁：`node scripts/dev/verify/repository/check-version-alignment.mjs`。前端需同步修改 `package.json`，以及 `package-lock.json` 的 `version` 和 `packages[""].version`；依赖包的版本不参与比较。
 
 ## 构建产物与版本发布
 

@@ -17,6 +17,19 @@ const POM = (version, property = version) => `<project>
 </project>`
 const IDE_EXTENSION_PACKAGE = (version) => JSON.stringify({ name: 'kk-studio-ide-bridge', version })
 const FRONTEND_PACKAGE = (version) => JSON.stringify({ name: 'kk-studio-frontend', version })
+const FRONTEND_LOCK = (version, workspaceVersion = version) => JSON.stringify({
+  name: 'kk-studio-frontend',
+  version,
+  lockfileVersion: 3,
+  packages: {
+    '': {
+      name: 'kk-studio-frontend',
+      version: workspaceVersion,
+      dependencies: { react: '^19.0.0' },
+    },
+    'node_modules/react': { version: '19.9.9' },
+  },
+})
 const GO_CONFIG = (version) => `package config\n\nvar DaemonVersion = "${version}"\n`
 const inputs = (
   version,
@@ -24,12 +37,16 @@ const inputs = (
     property = version,
     ideExtensionPackageVersion = version,
     frontendPackageVersion = version,
+    frontendLockVersion = version,
+    frontendLockWorkspaceVersion = frontendLockVersion,
+    frontendLockJson = FRONTEND_LOCK(frontendLockVersion, frontendLockWorkspaceVersion),
     goVersion = version,
   } = {},
 ) => ({
   pomXml: POM(version, property),
   ideExtensionPackageJson: IDE_EXTENSION_PACKAGE(ideExtensionPackageVersion),
   frontendPackageJson: FRONTEND_PACKAGE(frontendPackageVersion),
+  frontendPackageLockJson: frontendLockJson,
   daemonConfig: GO_CONFIG(goVersion),
 })
 
@@ -41,14 +58,23 @@ test('test intent: aligned Go and application versions pass and the tag must car
 
 test('test intent: each active runtime and package version source is compared to the root version', () => {
   const result = checkAlignment({
-    ...inputs('1.2.3', { property: '1.2.4', goVersion: '1.2.2', ideExtensionPackageVersion: '1.2.0', frontendPackageVersion: '1.2.6' }),
+    ...inputs('1.2.3', {
+      property: '1.2.4',
+      goVersion: '1.2.2',
+      ideExtensionPackageVersion: '1.2.0',
+      frontendPackageVersion: '1.2.6',
+      frontendLockVersion: '1.2.7',
+      frontendLockWorkspaceVersion: '1.2.8',
+    }),
     tag: 'v1.2.5',
   })
-  assert.equal(result.mismatches.length, 5)
+  assert.equal(result.mismatches.length, 7)
   assert.ok(result.mismatches.some((line) => line.startsWith('server/pom.xml kk-studio.version is "1.2.4"')))
   assert.ok(result.mismatches.some((line) => line.startsWith('environment/internal/config/version.go DaemonVersion is "1.2.2"')))
   assert.ok(result.mismatches.some((line) => line.startsWith('environment/ide-extension/package.json version is "1.2.0"')))
   assert.ok(result.mismatches.some((line) => line.startsWith('client/web/package.json version is "1.2.6"')))
+  assert.ok(result.mismatches.some((line) => line.startsWith('client/web/package-lock.json version is "1.2.7"')))
+  assert.ok(result.mismatches.some((line) => line.startsWith('client/web/package-lock.json packages[""].version is "1.2.8"')))
   assert.ok(result.mismatches.some((line) => line.startsWith('release tag "v1.2.5" is "1.2.5"')))
 })
 
@@ -56,6 +82,19 @@ test('test intent: missing or ambiguous Go and package versions and invalid tags
   assert.throws(() => checkAlignment({ ...inputs('1'), pomXml: '<project></project>' }), /root <version>/)
   assert.throws(() => checkAlignment({ ...inputs('1'), ideExtensionPackageJson: '{}' }), /daemon IDE extension package version/)
   assert.throws(() => checkAlignment({ ...inputs('1'), frontendPackageJson: '{}' }), /frontend package version/)
+  const lockCases = [
+    [{ frontendPackageLockJson: undefined }, /cannot read client\/web\/package-lock\.json/],
+    [{ frontendPackageLockJson: '{' }, SyntaxError],
+    [{ frontendPackageLockJson: JSON.stringify({ packages: { '': { version: '1' } } }) }, /frontend lock file version/],
+    [{ frontendPackageLockJson: JSON.stringify({ version: ' ', packages: { '': { version: '1' } } }) }, /frontend lock file version/],
+    [{ frontendPackageLockJson: JSON.stringify({ version: '1' }) }, /packages\[""\]/],
+    [{ frontendPackageLockJson: JSON.stringify({ version: '1', packages: [] }) }, /packages\[""\]/],
+    [{ frontendPackageLockJson: JSON.stringify({ version: '1', packages: { '': { name: 'kk-studio-frontend' } } }) }, /lock file workspace version/],
+    [{ frontendPackageLockJson: JSON.stringify({ version: '1', packages: { '': { version: '' } } }) }, /lock file workspace version/],
+  ]
+  for (const [override, expected] of lockCases) {
+    assert.throws(() => checkAlignment({ ...inputs('1'), ...override }), expected, JSON.stringify(override))
+  }
   assert.throws(
     () => checkAlignment({ ...inputs('1'), daemonConfig: undefined }),
     /cannot read the daemon version from environment\/internal\/config\/version\.go/,
@@ -83,6 +122,9 @@ test('test intent: CLI lists only daemon sources and available optional package 
     'kk-studio.version',
     ...(requireExists(root, 'environment/ide-extension/package.json') ? ['environment/ide-extension/package.json'] : []),
     ...(requireExists(root, 'client/web/package.json') ? ['client/web/package.json'] : []),
+    ...(requireExists(root, 'client/web/package.json') && requireExists(root, 'client/web/package-lock.json')
+      ? ['client/web/package-lock.json']
+      : []),
     'environment/internal/config/version.go',
   ]
   assert.equal(result.stdout, `repository version ${version} is aligned across ${sources.slice(0, -1).join(', ')} and ${sources.at(-1)}\n`)
@@ -120,6 +162,52 @@ test('test intent: a launcher that pins a release JAR version fails the alignmen
     writeFileSync(launcher, 'BACKEND_JAR="$REPO_ROOT/web/target/kk-studio-web-$version.jar"\n')
     result = runAlignmentGate(root)
     assert.equal(result.status, 0, result.stderr)
+  })
+})
+
+test('test intent: the lock file checks only the project version fields and ignores dependency versions', () => {
+  const lock = (version, workspaceVersion, dependencyVersion) => JSON.stringify({
+    name: 'kk-studio-frontend',
+    version,
+    lockfileVersion: 3,
+    packages: {
+      '': { name: 'kk-studio-frontend', version: workspaceVersion },
+      'node_modules/react': { version: dependencyVersion },
+      'node_modules/@scope/pkg': { version: dependencyVersion },
+    },
+  })
+  const aligned = { ...inputs('1.2.3'), frontendPackageLockJson: lock('1.2.3', '1.2.3', '999.0.0') }
+  assert.deepEqual(checkAlignment(aligned), { expected: '1.2.3', mismatches: [] })
+  const rootDrift = checkAlignment({ ...aligned, frontendPackageLockJson: lock('1.2.4', '1.2.3', '1.2.3') })
+  assert.deepEqual(rootDrift.mismatches, ['client/web/package-lock.json version is "1.2.4", expected "1.2.3"'])
+  const workspaceDrift = checkAlignment({ ...aligned, frontendPackageLockJson: lock('1.2.3', '1.2.2', '1.2.3') })
+  assert.deepEqual(workspaceDrift.mismatches, [
+    'client/web/package-lock.json packages[""].version is "1.2.2", expected "1.2.3"',
+  ])
+})
+
+test('test intent: CLI fails when the frontend lock file is missing or either project version drifts', () => {
+  withVersionFixture((root) => {
+    mkdirSync(path.join(root, 'client/web'), { recursive: true })
+    writeFileSync(path.join(root, 'client/web/package.json'), FRONTEND_PACKAGE('1.2.3'))
+    let result = runAlignmentGate(root)
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /cannot read client\/web\/package-lock\.json/)
+
+    writeFileSync(path.join(root, 'client/web/package-lock.json'), FRONTEND_LOCK('1.2.3'))
+    result = runAlignmentGate(root)
+    assert.equal(result.status, 0, result.stderr)
+    assert.ok(result.stdout.includes('client/web/package.json, client/web/package-lock.json and environment/internal/config/version.go'))
+
+    writeFileSync(path.join(root, 'client/web/package-lock.json'), FRONTEND_LOCK('1.2.4'))
+    result = runAlignmentGate(root)
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /client\/web\/package-lock\.json version is "1\.2\.4"/)
+
+    writeFileSync(path.join(root, 'client/web/package-lock.json'), FRONTEND_LOCK('1.2.3', '1.2.5'))
+    result = runAlignmentGate(root)
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /client\/web\/package-lock\.json packages\[""\]\.version is "1\.2\.5"/)
   })
 })
 

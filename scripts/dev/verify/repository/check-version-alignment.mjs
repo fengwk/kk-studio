@@ -2,7 +2,9 @@
 /**
  * Verify that the repository version is aligned: the root POM `<version>`, its
  * `kk-studio.version` property, the daemon version, the daemon IDE extension package version,
- * the frontend package version and, when `RELEASE_TAG` is provided, the release tag must match.
+ * the frontend package version, the project's own two version fields in the frontend lock file and,
+ * when `RELEASE_TAG` is provided, the release tag must match. Dependency entries in the lock file
+ * are not project versions and are never compared.
  * No version is hard-coded here, so bumping the version never requires editing this script or the
  * workflow that runs it.
  *
@@ -38,6 +40,14 @@ function requiredText(xml, name, label) {
   return value
 }
 
+/** 缺失、空值或非字符串的版本字段无法判定，直接失败。 */
+function requiredVersion(value, label) {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new Error(`cannot read ${label}`)
+  }
+  return value.trim()
+}
+
 /** 版本常量必须恰好声明一次字面量；缺失、重复或非字面量都无法可靠判定，直接失败。 */
 function requiredDaemonVersion(source) {
   const matches = [...source.matchAll(DAEMON_VERSION_DECLARATION)]
@@ -48,7 +58,14 @@ function requiredDaemonVersion(source) {
 }
 
 /** 返回 `{ expected, mismatches }`；未提供 tag 时只比较仓库内部版本。 */
-export function checkAlignment({ pomXml, ideExtensionPackageJson, frontendPackageJson, daemonConfig, tag }) {
+export function checkAlignment({
+  pomXml,
+  ideExtensionPackageJson,
+  frontendPackageJson,
+  frontendPackageLockJson,
+  daemonConfig,
+  tag,
+}) {
   // The project's own coordinates come before its dependencies; the parent block carries a different version.
   const withoutParent = pomXml.replace(/<!--[\s\S]*?-->/g, '').replace(/<parent>[\s\S]*?<\/parent>/, '')
   const expected = requiredText(withoutParent, 'version', 'the root <version>')
@@ -67,10 +84,21 @@ export function checkAlignment({ pomXml, ideExtensionPackageJson, frontendPackag
   }
   if (frontendPackageJson !== undefined) {
     const frontendVersion = JSON.parse(frontendPackageJson).version
-    if (typeof frontendVersion !== 'string' || frontendVersion.trim() === '') {
-      throw new Error('cannot read the frontend package version')
+    sources['client/web/package.json version'] = requiredVersion(frontendVersion, 'the frontend package version')
+    if (frontendPackageLockJson === undefined) {
+      throw new Error('cannot read client/web/package-lock.json')
     }
-    sources['client/web/package.json version'] = frontendVersion.trim()
+    const lock = JSON.parse(frontendPackageLockJson)
+    sources['client/web/package-lock.json version'] =
+      requiredVersion(lock?.version, 'the frontend lock file version')
+    const workspace = lock?.packages && typeof lock.packages === 'object' && !Array.isArray(lock.packages)
+      ? lock.packages['']
+      : undefined
+    if (!workspace || typeof workspace !== 'object' || Array.isArray(workspace)) {
+      throw new Error('cannot read the frontend lock file workspace entry packages[""]')
+    }
+    sources['client/web/package-lock.json packages[""].version'] =
+      requiredVersion(workspace.version, 'the frontend lock file workspace version')
   }
   if (daemonConfig === undefined) {
     throw new Error('cannot read the daemon version from environment/internal/config/version.go')
@@ -129,6 +157,7 @@ export function main(root = repositoryRoot(), tag = process.env.RELEASE_TAG) {
   let result
   let ideExtensionChecked = false
   let frontendChecked = false
+  let frontendLockChecked = false
   try {
     const ideExtensionPath = path.join(root, 'environment/ide-extension/package.json')
     const ideExtensionPackageJson = existsSync(ideExtensionPath)
@@ -140,12 +169,18 @@ export function main(root = repositoryRoot(), tag = process.env.RELEASE_TAG) {
       ? readFileSync(frontendPath, 'utf8')
       : undefined
     frontendChecked = frontendPackageJson !== undefined
+    const frontendLockPath = path.join(root, 'client/web/package-lock.json')
+    const frontendPackageLockJson = existsSync(frontendLockPath)
+      ? readFileSync(frontendLockPath, 'utf8')
+      : undefined
+    frontendLockChecked = frontendChecked && frontendPackageLockJson !== undefined
     const daemonVersionPath = path.join(root, 'environment/internal/config/version.go')
     const daemonConfig = readFileSync(daemonVersionPath, 'utf8')
     result = checkAlignment({
       pomXml: readFileSync(path.join(root, 'server/pom.xml'), 'utf8'),
       ideExtensionPackageJson,
       frontendPackageJson,
+      frontendPackageLockJson,
       daemonConfig,
       tag,
     })
@@ -163,6 +198,7 @@ export function main(root = repositoryRoot(), tag = process.env.RELEASE_TAG) {
     'kk-studio.version',
     ...(ideExtensionChecked ? ['environment/ide-extension/package.json'] : []),
     ...(frontendChecked ? ['client/web/package.json'] : []),
+    ...(frontendLockChecked ? ['client/web/package-lock.json'] : []),
     'environment/internal/config/version.go',
   ]
   const sources = `${sourceList.slice(0, -1).join(', ')} and ${sourceList[sourceList.length - 1]}`
