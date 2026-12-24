@@ -1,7 +1,8 @@
-package fun.fengwk.kkstudio.platform.harness.model;
+package fun.fengwk.kkstudio.platform.harness.builtin.query;
 
 import static fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -26,6 +27,7 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadHistory;
 import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
@@ -33,18 +35,83 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
-import fun.fengwk.kkstudio.platform.harness.builtin.query.ProviderRequestPreviewService;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessRequestSummaryMessageDTO;
 import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
-class ProviderRequestPreviewServiceTest {
+class RequestSummaryServiceTest {
+
+  @Test
+  void returnsNoThreadSummaryWithoutFrozenOwnership() {
+    // A visible Thread without an open, attributed turn cannot disclose a request.
+    var runtime = mock(HarnessRuntime.class);
+    var thread = HarnessRuntimeTestFixtures.thread(HarnessRuntimeTestFixtures.rootEntry().id());
+    when(runtime.getThreadHistory(thread.id()))
+        .thenReturn(
+            new ThreadHistory(
+                thread, new EntryPath(List.of(HarnessRuntimeTestFixtures.rootEntry()))));
+    var service = new RequestSummaryService(runtime, mock(ModelRepository.class));
+
+    assertNull(service.getThreadRequestSummary(new UUID(0, 8), thread.id()).getMessages());
+  }
+
+  @Test
+  void returnsTypedMessagesForOwnedOpenTurn() {
+    var runtime = mock(HarnessRuntime.class);
+    var service = new RequestSummaryService(runtime, mock(ModelRepository.class));
+    Entry root = HarnessRuntimeTestFixtures.rootEntry();
+    var settings = HarnessRuntimeTestFixtures.settings();
+    var owner = id(144);
+    var identity =
+        new TurnIdentity(
+            id(146),
+            id(145),
+            new TurnIdentity.AgentRef(settings.agentId(), owner, "builtin"),
+            null,
+            "shared",
+            root.id(),
+            0);
+    var start =
+        new Entry(
+            id(148),
+            root.sessionId(),
+            root.id(),
+            new TurnStartPayload(TurnStartReason.INPUT, settings, id(1), null, identity),
+            root.createdAt());
+    var userFixture = HarnessRuntimeTestFixtures.userMessageEntry();
+    var user =
+        new Entry(
+            userFixture.id(),
+            root.sessionId(),
+            start.id(),
+            userFixture.payload(),
+            root.createdAt());
+    var answerFixture = HarnessRuntimeTestFixtures.plainAssistantEntry();
+    var answer =
+        new Entry(
+            answerFixture.id(),
+            root.sessionId(),
+            user.id(),
+            answerFixture.payload(),
+            root.createdAt());
+    var thread = HarnessRuntimeTestFixtures.thread(answer.id());
+    when(runtime.getThreadHistory(thread.id()))
+        .thenReturn(new ThreadHistory(thread, new EntryPath(List.of(root, start, user, answer))));
+
+    assertEquals(
+        List.of(message(AgentMessageRole.USER, 1), message(AgentMessageRole.ASSISTANT, 1)),
+        service.getThreadRequestSummary(owner, thread.id()).getMessages());
+    assertNull(service.getThreadRequestSummary(id(99), thread.id()).getMessages());
+  }
+
   @Test
   void compactionOutputCanPreviewItsHistoricalRequest() {
     var runtime = mock(HarnessRuntime.class);
     var modelRepository = mock(ModelRepository.class);
-    var service = new ProviderRequestPreviewService(runtime, modelRepository);
+    var service = new RequestSummaryService(runtime, modelRepository);
     Entry root = HarnessRuntimeTestFixtures.rootEntry();
     Entry userFixture = HarnessRuntimeTestFixtures.userMessageEntry();
     Entry assistantFixture = HarnessRuntimeTestFixtures.plainAssistantEntry();
@@ -189,15 +256,15 @@ class ProviderRequestPreviewServiceTest {
     assertEquals(compactionStart.id().toString(), preview.getSourceHeadEntryId());
     assertEquals(root.createdAt(), preview.getRecordedAt());
     assertEquals(
-        "{\"messages\":[{\"role\":\"USER\",\"contentCount\":1},{\"role\":\"ASSISTANT\",\"contentCount\":1}]}",
-        preview.getHistorySummary().toString());
+        List.of(message(AgentMessageRole.USER, 1), message(AgentMessageRole.ASSISTANT, 1)),
+        preview.getMessages());
   }
 
   @Test
   void onlyHistoricalConfigurationOwnerGetsAStructuralSummary() {
     // The authenticated actor executed a shared Agent, but only its frozen owner can inspect it.
     var runtime = mock(HarnessRuntime.class);
-    var service = new ProviderRequestPreviewService(runtime, mock(ModelRepository.class));
+    var service = new RequestSummaryService(runtime, mock(ModelRepository.class));
     Entry root = HarnessRuntimeTestFixtures.rootEntry();
     Entry user = HarnessRuntimeTestFixtures.userMessageEntry();
     Entry assistant = HarnessRuntimeTestFixtures.plainAssistantEntry();
@@ -244,16 +311,14 @@ class ProviderRequestPreviewServiceTest {
     assertEquals("REQUEST_PREVIEW_PRIVATE", failure.reason());
     var summary = service.previewHistorical(owner, root.sessionId(), output.id());
     assertEquals(user.id().toString(), summary.getSourceHeadEntryId());
-    assertEquals(
-        "{\"messages\":[{\"role\":\"USER\",\"contentCount\":1}]}",
-        summary.getHistorySummary().toString());
+    assertEquals(List.of(message(AgentMessageRole.USER, 1)), summary.getMessages());
   }
 
   @Test
   void assistantPreviewShowsCurrentModelNameAndEmptyAfterDeletion() {
     var runtime = mock(HarnessRuntime.class);
     var modelRepository = mock(ModelRepository.class);
-    var service = new ProviderRequestPreviewService(runtime, modelRepository);
+    var service = new RequestSummaryService(runtime, modelRepository);
     Entry root = HarnessRuntimeTestFixtures.rootEntry();
     var settings = HarnessRuntimeTestFixtures.settings();
     var owner = id(61);
@@ -316,5 +381,12 @@ class ProviderRequestPreviewServiceTest {
     when(modelRepository.getById(owner, modelId)).thenReturn(null);
     assertEquals(
         null, service.previewHistorical(owner, root.sessionId(), answer.id()).getModelName());
+  }
+
+  private static HarnessRequestSummaryMessageDTO message(AgentMessageRole role, int contentCount) {
+    HarnessRequestSummaryMessageDTO dto = new HarnessRequestSummaryMessageDTO();
+    dto.setRole(role);
+    dto.setContentCount(contentCount);
+    return dto;
   }
 }

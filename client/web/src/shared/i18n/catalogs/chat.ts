@@ -1186,10 +1186,6 @@ export const chatCatalog = {
     'en-US': 'Model',
     'zh-CN': '模型',
   },
-  'ai.runtime.debug.environmentLabel': {
-    'en-US': 'Environment',
-    'zh-CN': '环境',
-  },
   'ai.runtime.debug.title': {
     'en-US': 'Debug',
     'zh-CN': 'Debug',
@@ -1201,10 +1197,6 @@ export const chatCatalog = {
   'ai.runtime.debug.backToDetail': {
     'en-US': 'Back to detail',
     'zh-CN': '返回详情',
-  },
-  'ai.runtime.debug.noEnvironmentSelected': {
-    'en-US': 'No environment selected',
-    'zh-CN': '未选择环境',
   },
   'ai.runtime.debug.none': {
     'en-US': 'none',

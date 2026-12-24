@@ -37,9 +37,9 @@ export function ThreadEventView({
   onSelectedEventIdChange,
   initialScrollTop = null,
   bodyRef: bodyRefProp,
-  debug,
-  debugLoading = false,
-  debugError = null,
+  summary,
+  summaryLoading = false,
+  summaryError = null,
   historicalPreview = null,
   historicalPreviewLoading = false,
   historicalPreviewError = null,
@@ -139,9 +139,9 @@ export function ThreadEventView({
           tabId={`${baseId}-tab-preview`}
           tabPanelId={`${baseId}-panel-preview`}
           wide={isWide}
-          debug={debug}
-          loading={debugLoading}
-          error={debugError}
+          summary={summary}
+          loading={summaryLoading}
+          error={summaryError}
         />
 
         <section

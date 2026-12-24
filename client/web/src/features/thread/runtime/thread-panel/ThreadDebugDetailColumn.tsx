@@ -151,7 +151,7 @@ function HistoricalRequestPreview({
           <Mono>{preview.sourceHeadEntryId}</Mono>
         </KeyValueRow>
       </KeyValue>
-      <RequestHistorySummary summary={preview.historySummary} testId="preview-request-body" />
+      <RequestHistorySummary messages={preview.messages} testId="preview-request-body" />
     </section>
   )
 }

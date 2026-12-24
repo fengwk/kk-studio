@@ -10,28 +10,27 @@ import { useThreadPanelViewState } from '@/features/thread/runtime/thread-panel/
 import { buildThreadEventTimeline, type ThreadEventRecord } from '@/features/thread/runtime/thread-timeline/thread-events'
 import type { HarnessSessionEntryDTO } from '@/shared/api/generated/contracts'
 import type {
-  ThreadModelRequestDebugData,
   ThreadProviderRequestPreviewData,
+  ThreadRequestSummaryData,
 } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 
 // 默认中文；视觉矩阵按 ?locale=en-US 覆盖，事件列几何断言与语言无关。
 const harnessLocale = new URLSearchParams(window.location.search).get('locale') === 'en-US' ? 'en-US' : 'zh-CN'
 setLocale(harnessLocale)
 
-function createDebugData(): ThreadModelRequestDebugData {
+function entryUuid(index: number): string {
+  return `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`
+}
+
+function createRequestSummary(): ThreadRequestSummaryData {
   const idle = new URLSearchParams(window.location.search).get('idle') === '1'
   return {
-    generatedAt: 1790424000,
-    model: { modelName: 'MiniMax-M2.7', variant: 'default' },
-    environmentName: 'dev-node',
-    historySummary: idle
+    messages: idle
       ? null
-      : {
-          messages: Array.from({ length: 32 }, (_, index) => ({
-            role: index % 2 === 0 ? 'USER' : 'ASSISTANT',
-            contentCount: (index % 3) + 1,
-          })),
-        },
+      : Array.from({ length: 32 }, (_, index) => ({
+          role: index % 2 === 0 ? 'USER' as const : 'ASSISTANT' as const,
+          contentCount: (index % 3) + 1,
+        })),
   }
 }
 
@@ -40,12 +39,10 @@ function createHistoricalPreview(entryId: string): ThreadProviderRequestPreviewD
     modelName: 'MiniMax-M2.7',
     sourceHeadEntryId: entryId,
     recordedAt: 1790424000000,
-    historySummary: {
-      messages: Array.from({ length: 8 }, (_, index) => ({
-        role: index % 2 === 0 ? 'USER' : 'ASSISTANT',
-        contentCount: (index % 3) + 1,
-      })),
-    },
+    messages: Array.from({ length: 8 }, (_, index) => ({
+      role: index % 2 === 0 ? 'USER' as const : 'ASSISTANT' as const,
+      contentCount: (index % 3) + 1,
+    })),
   }
 }
 
@@ -54,14 +51,16 @@ function betweenTurnEvents(): ThreadEventRecord[] {
   const entry = (entryId: string, entryType: HarnessSessionEntryDTO['entryType'], payload: unknown): HarnessSessionEntryDTO =>
     ({ entryId, sessionId: 'session', parentEntryId: null, entryType, payload, createdAt: 1790424000000, usageCost: null })
   const system = (id: string) => entry(id, 'SYSTEM', { baseline: true, sections: [{ name: '4-skills', bytes: 312 }] })
-  const turn = (id: string) => [
-    entry(`turn-${id}`, 'TURN_START', { reason: 'USER_MESSAGE' }),
-    entry(`user-${id}`, 'MESSAGE', { message: { role: 'USER', contents: [{ type: 'text', text: 'hello' }] } }),
-    entry(`assistant-${id}`, 'MESSAGE', { message: { role: 'ASSISTANT', contents: [{ type: 'text', text: 'done' }] } }),
-    entry(`end-${id}`, 'TURN_END', { outcome: 'COMPLETED' }),
+  const turn = (base: number) => [
+    entry(entryUuid(base), 'TURN_START', { reason: 'USER_MESSAGE' }),
+    entry(entryUuid(base + 1), 'MESSAGE', { message: { role: 'USER', contents: [{ type: 'text', text: 'hello' }] } }),
+    entry(entryUuid(base + 2), 'MESSAGE', { message: { role: 'ASSISTANT', contents: [{ type: 'text', text: 'done' }] } }),
+    entry(entryUuid(base + 3), 'TURN_END', { outcome: 'COMPLETED' }),
   ]
   return buildThreadEventTimeline({
-    entries: [system('system-1'), ...turn('1'), system('system-2'), ...turn('2')],
+    entries: [
+      system(entryUuid(101)), ...turn(111), system(entryUuid(102)), ...turn(121),
+    ],
     activeAssistantOutput: null, toolInvocations: [],
   })
 }
@@ -71,13 +70,13 @@ function createEvents(): ThreadEventRecord[] {
   return Array.from({ length: 48 }, (_, i) => ({
     id: `ev-${i + 1}`,
     source: 'entry' as const,
-    entryId: `entry-${i + 1}`,
+    entryId: entryUuid(i + 1),
     turnStartEntryId: null,
     turnNumber: Math.floor(i / 4) + 1,
     kind: (['TOOL_CALL', 'ASSISTANT_MESSAGE', 'TOOL_RESULT', 'TURN_START'] as const)[i % 4]!,
     historicalPreviewEligible: i % 4 === 1,
     // 前几轮没有技能，之后由同一条 SYSTEM 提供。
-    turnSkills: i < 4 ? null : { sessionId: 'session', entryId: 'entry-system', bytes: 312 },
+    turnSkills: i < 4 ? null : { sessionId: 'session', entryId: entryUuid(200), bytes: 312 },
     createdAt: new Date(Date.now() - (48 - i) * 1000).getTime(),
     status: (i === 2 ? 'running' : i === 7 ? 'failed' : 'completed') as ThreadEventRecord['status'],
     title: i % 4 === 0 ? `TOOL_CALL · Step ${i + 1}` : i % 4 === 1 ? `ASSISTANT · Turn ${i + 1}` : i % 4 === 2 ? `TOOL_RESULT · Step ${i + 1}` : `TURN_START · Turn ${i + 1}`,
@@ -123,7 +122,7 @@ function SinglePaneHarness({
   style?: React.CSSProperties
 }) {
   const [events, setEvents] = useState<ThreadEventRecord[]>(createEvents)
-  const [debug] = useState<ThreadModelRequestDebugData>(createDebugData)
+  const [requestSummary] = useState<ThreadRequestSummaryData>(createRequestSummary)
   const transcriptRef = useRef<HTMLDivElement>(null)
   const view = useThreadPanelViewState(paneId, transcriptRef, events)
   const exerciseViewState = new URLSearchParams(window.location.search).get('viewState') === '1'
@@ -184,7 +183,7 @@ function SinglePaneHarness({
               }}
               bodyRef={view.eventsBodyRef}
               initialScrollTop={view.initialEventsScrollTop}
-              debug={debug}
+              summary={requestSummary}
               historicalPreview={historicalPreview}
               onRequestHistoricalPreview={(entryId) => setHistoricalPreview(createHistoricalPreview(entryId))}
               onDismissHistoricalPreview={() => setHistoricalPreview(null)}

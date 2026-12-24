@@ -20,8 +20,7 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.catalog.tool.TestRuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
-import fun.fengwk.kkstudio.platform.harness.builtin.query.ModelRequestDebugService;
-import fun.fengwk.kkstudio.platform.harness.builtin.query.ProviderRequestPreviewService;
+import fun.fengwk.kkstudio.platform.harness.builtin.query.RequestSummaryService;
 import fun.fengwk.kkstudio.platform.harness.builtin.realtime.HarnessStreamCatchupService;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 
@@ -92,23 +91,13 @@ public class PlatformHarnessTestConfiguration {
   }
 
   /**
-   * Thread Debug 服务由 web 组合根装配（需要完整的 Harness 规划链）；platform 测试上下文给出占位 bean 仅为满足 {@code
-   * HarnessModelRequestDebugController} 的构造依赖，真实投影由 service 自身与 web 的测试覆盖。
+   * 请求摘要服务由 web 组合根装配（需要完整的 Harness 历史读取）；platform 测试上下文给出占位 bean 仅为满足 {@code
+   * HarnessRequestSummaryController} 的构造依赖，真实摘要由 service 自身与 web 的测试覆盖。
    */
   @Bean
-  @ConditionalOnMissingBean(ModelRequestDebugService.class)
-  public ModelRequestDebugService platformModelRequestDebugService() {
-    return mock(ModelRequestDebugService.class);
-  }
-
-  /**
-   * Provider 请求预览服务同样由 web 组合根装配；platform 测试上下文用占位 bean 满足 {@code HarnessProviderRequestController}
-   * 的构造依赖，真实预览由 service 自身与 web 的测试覆盖。
-   */
-  @Bean
-  @ConditionalOnMissingBean(ProviderRequestPreviewService.class)
-  public ProviderRequestPreviewService platformProviderRequestPreviewService() {
-    return mock(ProviderRequestPreviewService.class);
+  @ConditionalOnMissingBean(RequestSummaryService.class)
+  public RequestSummaryService platformRequestSummaryService() {
+    return mock(RequestSummaryService.class);
   }
 
   /**

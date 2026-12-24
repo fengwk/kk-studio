@@ -153,15 +153,6 @@
 }
 
 /* 请求预览列内部样式 */
-.thread-model-request-debug {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  width: 100%;
-  flex: 0 0 auto;
-  min-height: 0;
-}
-
 .thread-debug-preview-error {
   margin-top: 4px;
 }

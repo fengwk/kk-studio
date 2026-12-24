@@ -196,11 +196,12 @@ test.describe('Responsive Debug Layout Real React Component Regression', () => {
     await composerInput.fill('测试任务指令')
     expect(await composerInput.inputValue()).toBe('测试任务指令')
 
-    // 8. 预览列展示结构摘要、模型与环境，不渲染已删除的分区与动作
+    // 8. 预览列只展示请求历史摘要，不渲染模型/环境行、旧分区与动作
     await colPreview.evaluate((el) => { el.scrollTop = 0 })
     await expect(colPreview.getByText('请求历史摘要 · JSON')).toBeVisible()
-    await expect(colPreview.getByText('MiniMax-M2.7 (default)')).toBeVisible()
-    await expect(colPreview.getByText('dev-node', { exact: true })).toHaveClass('ui-badge is-neutral')
+    await expect(colPreview.getByText(/"contentCount": 1/)).toBeVisible()
+    await expect(colPreview.getByText('模型')).toHaveCount(0)
+    await expect(colPreview.getByText('环境')).toHaveCount(0)
     await expect(colPreview.getByRole('button')).toHaveCount(0)
 
     // 9. 保存截图
@@ -326,10 +327,11 @@ test.describe('Responsive Debug Layout Real React Component Regression', () => {
     // 切到预览页签检查滚动归属
     await page.getByRole('tab', { name: /请求预览|Request Preview/ }).click()
     await expectSinglePreviewScroll(page)
-    const planning = page.locator('.thread-debug-col-preview')
-    expect(await planning.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
-    await expect(planning.getByText('MiniMax-M2.7 (default)')).toBeVisible()
-    await expect(planning.getByText('dev-node', { exact: true })).toHaveClass('ui-badge is-neutral')
+    const previewColumn = page.locator('.thread-debug-col-preview')
+    expect(await previewColumn.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    await expect(previewColumn.getByText('请求历史摘要 · JSON')).toBeVisible()
+    await expect(previewColumn.getByText('模型')).toHaveCount(0)
+    await expect(previewColumn.getByText('环境')).toHaveCount(0)
     await page.getByRole('tab', { name: '事件' }).click()
     await page.locator('.thread-event').first().click()
     const detail = page.locator('.thread-debug-col-detail')
@@ -613,10 +615,8 @@ test.describe('Responsive Debug Layout Real React Component Regression', () => {
         const preview = page.locator('.thread-debug-col-preview')
         await expect(preview.locator('[role="alert"]')).toHaveCount(0)
         await expect(preview.getByText(locale === 'en-US' ? 'No request summary' : '暂无请求摘要')).toBeVisible()
-        await expect(preview.getByText(locale === 'en-US' ? 'Model' : '模型')).toBeVisible()
-        await expect(preview.getByText(locale === 'en-US' ? 'Environment' : '环境')).toBeVisible()
-        await expect(preview.getByText('dev-node', { exact: true })).toHaveCount(1)
-        await expect(preview.getByText('MiniMax-M2.7 (default)')).toHaveCount(1)
+        await expect(preview.getByText(locale === 'en-US' ? 'Model' : '模型')).toHaveCount(0)
+        await expect(preview.getByText(locale === 'en-US' ? 'Environment' : '环境')).toHaveCount(0)
         const shell = page.locator('.thread-events-shell')
         expect(await shell.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
       })

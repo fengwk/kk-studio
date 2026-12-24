@@ -1,11 +1,11 @@
 import { AlertCircle } from 'lucide-react'
-import { ThreadModelRequestDebug } from '@/features/thread/runtime/thread-panel/ThreadModelRequestDebug'
-import type { ThreadModelRequestDebugData } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
+import { RequestHistorySummary } from '@/features/thread/runtime/thread-panel/RequestHistorySummary'
+import type { ThreadRequestSummaryData } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import { useI18n } from '@/shared/i18n'
 import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 
 /**
- * Debug 预览列：模型与环境选择、请求结构摘要。
+ * Debug 预览列：只展示当前请求历史摘要。
  *
  * loading/error 是独立的读取状态，不被吞成「暂无请求摘要」空态。
  */
@@ -13,14 +13,14 @@ export function ThreadDebugPreviewColumn({
   tabId,
   tabPanelId,
   wide,
-  debug,
+  summary,
   loading,
   error,
 }: {
   tabId: string
   tabPanelId: string
   wide: boolean
-  debug?: ThreadModelRequestDebugData | null
+  summary?: ThreadRequestSummaryData | null
   loading: boolean
   error: string | null
 }) {
@@ -33,8 +33,8 @@ export function ThreadDebugPreviewColumn({
       aria-label={wide ? t('ai.runtime.debug.tabPreview') : undefined}
       className="thread-debug-col thread-debug-col-preview"
     >
-      {debug ? (
-        <ThreadModelRequestDebug debug={debug} />
+      {summary?.messages != null ? (
+        <RequestHistorySummary messages={summary.messages} />
       ) : loading ? (
         <div className="thread-debug-placeholder" data-testid="thread-debug-preview-loading">
           <LoadingIndicator label={t('ai.runtime.debug.previewLoading')} />
@@ -49,7 +49,7 @@ export function ThreadDebugPreviewColumn({
           <p>{error}</p>
         </div>
       ) : (
-        <div className="thread-debug-placeholder">
+        <div className="thread-debug-placeholder" data-testid="thread-debug-summary-empty">
           <p>{t('ai.runtime.debug.noSummary')}</p>
         </div>
       )}

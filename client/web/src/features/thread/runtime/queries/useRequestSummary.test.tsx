@@ -2,36 +2,27 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { useModelRequestDebug, useHistoricalRequestPreview } from '@/features/thread/runtime/queries/useModelRequestDebug'
+import { useRequestSummary, useHistoricalRequestPreview } from '@/features/thread/runtime/queries/useRequestSummary'
 import { harnessService } from '@/shared/api/harness-service'
 import type {
-  HarnessModelRequestDebugDTO,
-  HarnessModelRequestDebugRequestDTO,
   HarnessProviderRequestPreviewDTO,
+  HarnessRequestSummaryDTO,
 } from '@/shared/api/generated/contracts'
 
 vi.mock('@/shared/api/harness-service', () => ({
   harnessService: {
-    getModelRequestDebug: vi.fn(),
+    getRequestSummary: vi.fn(),
     previewHistoricalRequest: vi.fn(),
   },
 }))
 
-function sampleDebug(): HarnessModelRequestDebugDTO {
+function sampleSummary(): HarnessRequestSummaryDTO {
   return {
-    generatedAt: 1790504400,
-    model: { modelName: 'MiniMax-M2.7', variant: 'default' },
-    environmentName: null,
-    historySummary: { messages: [{ role: 'USER', contentCount: 1 }] },
+    messages: [{ role: 'USER', contentCount: 1 }],
   }
 }
 
-const sampleRequest = {
-  model: { modelName: 'MiniMax-M2.7', variant: 'default' },
-  environmentName: null,
-}
-
-describe('useModelRequestDebug', () => {
+describe('useRequestSummary', () => {
   let queryClient: QueryClient
 
   beforeEach(() => {
@@ -41,103 +32,80 @@ describe('useModelRequestDebug', () => {
         queries: { retry: false, gcTime: 0 },
       },
     })
-    vi.mocked(harnessService.getModelRequestDebug).mockResolvedValue(sampleDebug())
+    vi.mocked(harnessService.getRequestSummary).mockResolvedValue(sampleSummary())
   })
 
   function wrapper({ children }: { children: ReactNode }) {
     return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   }
 
-  it('follows invocation and phase while execution stays continuously working', async () => {
+  it('follows invocation identity while execution stays continuously working', async () => {
     const { result, rerender } = renderHook(
-      ({ revision }) => useModelRequestDebug('thread-1', true, revision, sampleRequest),
+      ({ revision }) => useRequestSummary('thread-1', true, revision),
       {
         wrapper,
-        initialProps: { revision: 'model-1:READY' },
+        initialProps: { revision: 'v1|head-1|model-1' },
       },
     )
 
     await waitFor(() => {
-      expect(result.current.debug?.model.modelName).toBe('MiniMax-M2.7')
+      expect(result.current.summary?.messages).toEqual([{ role: 'USER', contentCount: 1 }])
     })
-    expect(harnessService.getModelRequestDebug).toHaveBeenCalledTimes(1)
+    expect(harnessService.getRequestSummary).toHaveBeenCalledTimes(1)
 
-    // 同一调用开始执行，working 仍为 true。
-    rerender({ revision: 'model-1:RUNNING' })
-    await waitFor(() => {
-      expect(harnessService.getModelRequestDebug).toHaveBeenCalledTimes(2)
-    })
+    // 同一调用进入下一阶段：历史未变，不重新读取。
+    rerender({ revision: 'v1|head-1|model-1' })
+    expect(harnessService.getRequestSummary).toHaveBeenCalledTimes(1)
 
-    // 下一模型调用开始，working 没有经过 false。
-    rerender({ revision: 'model-2:READY' })
+    // 下一模型调用开始，working 没有经过 false，但调用身份已经改变。
+    rerender({ revision: 'v2|head-2|model-2' })
     await waitFor(() => {
-      expect(harnessService.getModelRequestDebug).toHaveBeenCalledTimes(3)
+      expect(harnessService.getRequestSummary).toHaveBeenCalledTimes(2)
     })
   })
 
-  it('disables query and does not send requests when request is null', () => {
+  it('disables query and does not send requests when disabled', () => {
     const { result } = renderHook(
-      () => useModelRequestDebug('thread-1', true, 'idle:v1', null),
+      () => useRequestSummary('thread-1', false, 'v1|head-1|'),
       { wrapper },
     )
-    expect(harnessService.getModelRequestDebug).not.toHaveBeenCalled()
-    expect(result.current.debug).toBeNull()
+    expect(harnessService.getRequestSummary).not.toHaveBeenCalled()
+    expect(result.current.summary).toBeNull()
     expect(result.current.loading).toBe(false)
   })
 
-  it('posts draft model/environment selections and isolates late responses from earlier selections', async () => {
-    let finishFirst!: (value: HarnessModelRequestDebugDTO) => void
-    let finishSecond!: (value: HarnessModelRequestDebugDTO) => void
-    vi.mocked(harnessService.getModelRequestDebug)
+  it('isolates late responses from earlier identities', async () => {
+    let finishFirst!: (value: HarnessRequestSummaryDTO) => void
+    let finishSecond!: (value: HarnessRequestSummaryDTO) => void
+    vi.mocked(harnessService.getRequestSummary)
       .mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve }))
       .mockImplementationOnce(() => new Promise((resolve) => { finishSecond = resolve }))
 
-    const firstSelection: HarnessModelRequestDebugRequestDTO = {
-      model: { modelName: 'MiniMax-M2.7', variant: 'default' },
-      environmentName: null,
-    }
-    const secondSelection: HarnessModelRequestDebugRequestDTO = {
-      model: { modelName: 'gpt-4o', variant: 'high' },
-      environmentName: 'dev-node',
-    }
-
     const { result, rerender } = renderHook(
-      ({ selection }) => useModelRequestDebug('thread-1', true, 'idle:v1', selection),
+      ({ revision }) => useRequestSummary('thread-1', true, revision),
       {
         wrapper,
-        initialProps: { selection: firstSelection },
+        initialProps: { revision: 'v1|head-1|model-1' },
       },
     )
 
-    expect(harnessService.getModelRequestDebug).toHaveBeenNthCalledWith(1, 'thread-1', firstSelection)
+    expect(harnessService.getRequestSummary).toHaveBeenNthCalledWith(1, 'thread-1')
     expect(result.current.loading).toBe(true)
 
-    // 切换草稿 model + environment：立即以新身份发起第二次 POST，不等待第一次返回
-    rerender({ selection: secondSelection })
-    expect(harnessService.getModelRequestDebug).toHaveBeenNthCalledWith(2, 'thread-1', secondSelection)
-    expect(result.current.debug).toBeNull()
+    rerender({ revision: 'v2|head-2|model-2' })
+    expect(harnessService.getRequestSummary).toHaveBeenNthCalledWith(2, 'thread-1')
+    expect(result.current.summary).toBeNull()
 
-    // 新选择先返回
     await act(async () => {
-      finishSecond({
-        ...sampleDebug(),
-        model: secondSelection.model,
-        environmentName: 'dev-node',
-      })
+      finishSecond({ messages: [{ role: 'ASSISTANT', contentCount: 2 }] })
     })
-    await waitFor(() => expect(result.current.debug?.model.modelName).toBe('gpt-4o'))
-    expect(result.current.debug?.environmentName).toBe('dev-node')
+    await waitFor(() => expect(result.current.summary?.messages?.[0]?.role).toBe('ASSISTANT'))
 
-    // 旧选择的慢响应随后到达：只落在已废弃的旧 queryKey 上，绝不覆盖当前数据
+    // 旧身份的慢响应随后到达：只落在已废弃的旧 queryKey 上，绝不覆盖当前数据。
     await act(async () => {
-      finishFirst({
-        ...sampleDebug(),
-        model: firstSelection.model,
-        environmentName: null,
-      })
+      finishFirst({ messages: [{ role: 'USER', contentCount: 1 }] })
     })
-    expect(result.current.debug?.model.modelName).toBe('gpt-4o')
-    expect(result.current.debug?.environmentName).toBe('dev-node')
+    expect(result.current.summary?.messages).toEqual([{ role: 'ASSISTANT', contentCount: 2 }])
   })
 })
 
@@ -160,7 +128,7 @@ describe('useHistoricalRequestPreview', () => {
     return {
       recordedAt: 1789948800,
       modelName: 'm',
-      historySummary: { messages: [] },
+      messages: [{ role: 'USER', contentCount: 1 }],
       sourceHeadEntryId: 'head-1',
     }
   }
@@ -213,54 +181,36 @@ describe('request source fences', () => {
 
   it('isolates late invocation results and separates read errors', async () => {
     const { wrapper } = setup()
-    let finish!: (value: HarnessModelRequestDebugDTO) => void
-    vi.mocked(harnessService.getModelRequestDebug)
+    let finish!: (value: HarnessRequestSummaryDTO) => void
+    vi.mocked(harnessService.getRequestSummary)
       .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
       .mockRejectedValueOnce(new Error('read failed'))
     const { result, rerender } = renderHook(
-      ({ id, enabled }) => useModelRequestDebug(id, enabled, id, sampleRequest),
+      ({ id, enabled }) => useRequestSummary(id, enabled, id),
       { wrapper, initialProps: { id: 'old', enabled: true } },
     )
     expect(result.current.loading).toBe(true)
     rerender({ id: 'new', enabled: true })
     await waitFor(() => expect(result.current.error).toBeInstanceOf(Error))
-    await act(async () => finish(sampleDebug()))
-    expect(result.current.debug).toBeNull()
+    await act(async () => finish(sampleSummary()))
+    expect(result.current.summary).toBeNull()
     rerender({ id: 'new', enabled: false })
     expect(result.current.loading).toBe(false)
-    expect(result.current.debug).toBeNull()
-  })
-
-  it.each(['agents', 'models', 'providers', 'tools', 'environments'])('refreshes %s only while enabled', async (root) => {
-    const { client, wrapper } = setup()
-    client.setQueryDefaults([root], { gcTime: Infinity })
-    client.setQueryData([root, 'list'], {})
-    vi.mocked(harnessService.getModelRequestDebug).mockResolvedValue(sampleDebug())
-    const { result, rerender } = renderHook(
-      ({ enabled }) => useModelRequestDebug('t', enabled, 'same', sampleRequest),
-      { wrapper, initialProps: { enabled: true } },
-    )
-    await waitFor(() => expect(result.current.debug).not.toBeNull())
-    act(() => { void client.invalidateQueries({ queryKey: [root] }) })
-    await waitFor(() => expect(harnessService.getModelRequestDebug).toHaveBeenCalledTimes(2))
-    act(() => client.setQueryData(['unrelated'], {}))
-    expect(harnessService.getModelRequestDebug).toHaveBeenCalledTimes(2)
-    act(() => client.setQueryData([root, 'list'], { changed: true }))
-    await waitFor(() => expect(harnessService.getModelRequestDebug).toHaveBeenCalledTimes(3))
-    rerender({ enabled: false })
-    act(() => client.setQueryData([root, 'list'], { changed: 'again' }))
-    expect(harnessService.getModelRequestDebug).toHaveBeenCalledTimes(3)
+    expect(result.current.summary).toBeNull()
   })
 
   it.each(['session', 'view', 'entry', 'dismiss'])('rejects late historical results after %s changes', async (change) => {
     const { wrapper } = setup()
     const preview: HarnessProviderRequestPreviewDTO = {
-      modelName: 'm', historySummary: {}, sourceHeadEntryId: 'head', recordedAt: 1790504400,
+      modelName: 'm',
+      messages: [{ role: 'USER', contentCount: 1 }],
+      sourceHeadEntryId: 'head',
+      recordedAt: 1790504400,
     }
     let finish!: (value: HarnessProviderRequestPreviewDTO) => void
     vi.mocked(harnessService.previewHistoricalRequest)
       .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
-      .mockResolvedValue({ ...preview, historySummary: { new: true } })
+      .mockResolvedValue({ ...preview, messages: [{ role: 'ASSISTANT', contentCount: 2 }] })
     const { result, rerender } = renderHook(
       ({ session, view }) => useHistoricalRequestPreview(session, view),
       { wrapper, initialProps: { session: 's1', view: 'v1' } },
@@ -271,12 +221,12 @@ describe('request source fences', () => {
     if (change === 'view') rerender({ session: 's1', view: 'v2' })
     if (change === 'entry') {
       act(() => result.current.request('new'))
-      await waitFor(() => expect(result.current.preview?.historySummary).toEqual({ new: true }))
+      await waitFor(() => expect(result.current.preview?.messages).toEqual([{ role: 'ASSISTANT', contentCount: 2 }]))
     }
     if (change === 'dismiss') act(() => result.current.dismiss())
     await act(async () => finish(preview))
-    expect(JSON.stringify(result.current.preview?.historySummary ?? null)).toBe(
-      change === 'entry' ? '{"new":true}' : 'null',
+    expect(JSON.stringify(result.current.preview?.messages ?? null)).toBe(
+      change === 'entry' ? '[{"role":"ASSISTANT","contentCount":2}]' : 'null',
     )
   })
 

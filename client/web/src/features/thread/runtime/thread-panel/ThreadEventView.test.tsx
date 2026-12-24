@@ -6,7 +6,7 @@ import { ThreadEventView } from '@/features/thread/runtime/thread-panel/ThreadEv
 import { ThreadEventDetail } from '@/features/thread/runtime/thread-panel/ThreadEventDetail'
 import { useThreadPanelViewState } from '@/features/thread/runtime/thread-panel/useThreadPanelViewState'
 import type { ThreadEventRecord } from '@/features/thread/runtime/thread-timeline/thread-events'
-import type { ThreadModelRequestDebugData } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
+import type { ThreadRequestSummaryData } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import { setLocale } from '@/shared/i18n'
 import { formatBackendDate } from '@/shared/lib/date-format'
 
@@ -89,11 +89,8 @@ describe('ThreadEventView', () => {
         events={[record('e1')]}
         selectedEventId={null}
         onSelectedEventIdChange={vi.fn()}
-        debug={{
-          generatedAt: 1789948800,
-          model: { modelName: 'MiniMax-M2.7', variant: 'default' },
-          environmentName: null,
-          historySummary: { messages: [{ role: 'USER', contentCount: 1 }] },
+        summary={{
+          messages: [{ role: 'USER', contentCount: 1 }],
         }}
       />,
     )
@@ -111,7 +108,7 @@ describe('ThreadEventView', () => {
     const onRequest = vi.fn()
     const preview = {
       modelName: 'claude',
-      historySummary: { reconstructed: true },
+      messages: [{ role: 'USER' as const, contentCount: 2 }],
       sourceHeadEntryId: 'head-1',
       recordedAt: 1789948800000,
     }
@@ -149,7 +146,7 @@ describe('ThreadEventView', () => {
     expect(screen.getByText('记录时间')).toBeInTheDocument()
     expect(screen.getByText(formatBackendDate(1789948800000))).toBeInTheDocument()
     expect(screen.queryByText('1789948800000')).not.toBeInTheDocument()
-    expect(screen.getByTestId('preview-request-body')).toHaveTextContent('"reconstructed": true')
+    expect(screen.getByTestId('preview-request-body')).toHaveTextContent('"contentCount": 2')
   })
 
   it('renders a pulse dot only for running rows and failed rows keep the danger class', () => {
@@ -316,24 +313,21 @@ describe('ThreadEventView', () => {
       })
     }
 
-    function sampleDebugData(
-      overrides: Partial<ThreadModelRequestDebugData> = {},
-    ): ThreadModelRequestDebugData {
+    function sampleSummaryData(
+      overrides: Partial<ThreadRequestSummaryData> = {},
+    ): ThreadRequestSummaryData {
       return {
-        generatedAt: 1789948800,
-        model: { modelName: 'MiniMax-M2.7', variant: 'default' },
-        environmentName: 'dev-box',
-        historySummary: { messages: [{ role: 'USER', contentCount: 1 }] },
+        messages: [{ role: 'USER', contentCount: 1 }],
         ...overrides,
       }
     }
 
     function ResponsiveHarness({
       initialEvents = [record('e1', { title: 'First Event' }), record('e2', { title: 'Second Event' })],
-      initialDebug = sampleDebugData(),
+      initialSummary = sampleSummaryData(),
     }: {
       initialEvents?: ThreadEventRecord[]
-      initialDebug?: ThreadModelRequestDebugData | null
+      initialSummary?: ThreadRequestSummaryData | null
     }) {
       const [events] = useState(initialEvents)
       const [selectedEventId, setSelectedEventId] = useState<string | null>(null)
@@ -348,7 +342,7 @@ describe('ThreadEventView', () => {
             events={events}
             selectedEventId={selectedEventId}
             onSelectedEventIdChange={setSelectedEventId}
-            debug={initialDebug}
+            summary={initialSummary}
           />
         </div>
       )
@@ -516,7 +510,7 @@ describe('ThreadEventView', () => {
     })
 
     it('displays events normally when debug data is not loaded or null', () => {
-      render(<ResponsiveHarness initialDebug={null} />)
+      render(<ResponsiveHarness initialSummary={null} />)
       expect(screen.getByRole('option', { name: /First Event/ })).toBeInTheDocument()
       expect(screen.getByRole('option', { name: /Second Event/ })).toBeInTheDocument()
       expect(screen.getByText('暂无请求摘要')).toBeInTheDocument()
@@ -600,7 +594,7 @@ describe('ThreadEventView', () => {
         const [selectedEventId, setSelectedEventId] = useState<string | null>(null)
         const [preview, setPreview] = useState<{
           modelName: string
-          historySummary: unknown
+          messages: { role: 'USER' | 'ASSISTANT' | 'TOOL'; contentCount: number }[]
           sourceHeadEntryId: string
           recordedAt: number
         } | null>(null)
@@ -614,7 +608,7 @@ describe('ThreadEventView', () => {
               historicalPreview={preview}
               onRequestHistoricalPreview={() => setPreview({
                 modelName: 'MiniMax',
-                historySummary: { msg: 'hist' },
+                messages: [{ role: 'ASSISTANT', contentCount: 2 }],
                 sourceHeadEntryId: 'head-1',
                 recordedAt: 1790488800000,
               })}
@@ -688,7 +682,7 @@ describe('ThreadEventView', () => {
       // 测试意图：历史请求预览在宽模式占据第三列，在窄屏模式下位于「详情」tabpanel。
       const mockPreview = {
         modelName: 'MiniMax',
-        historySummary: { prompt: 'hello responsive preview' },
+        messages: [{ role: 'USER' as const, contentCount: 2 }],
         sourceHeadEntryId: 'head-1',
         recordedAt: 1790488800000,
       }
@@ -719,7 +713,7 @@ describe('ThreadEventView', () => {
       // 宽模式下设置 preview
       await user.click(screen.getByRole('button', { name: 'Set Preview' }))
       expect(screen.getByTestId('thread-debug-historical-preview')).toBeInTheDocument()
-      expect(screen.getByTestId('preview-request-body')).toHaveTextContent('hello responsive preview')
+      expect(screen.getByTestId('preview-request-body')).toHaveTextContent('"contentCount": 2')
 
       // 切到窄模式：详情页签仍可见
       await user.click(screen.getByRole('button', { name: 'Trigger Narrow' }))
@@ -730,12 +724,12 @@ describe('ThreadEventView', () => {
 })
 it('distinguishes request loading and read errors from an empty projection', () => {
   const { rerender } = render(
-    <ThreadEventView events={[]} selectedEventId={null} onSelectedEventIdChange={vi.fn()} debugLoading />,
+    <ThreadEventView events={[]} selectedEventId={null} onSelectedEventIdChange={vi.fn()} summaryLoading />,
   )
   expect(screen.getByTestId('thread-debug-preview-loading')).toHaveTextContent('正在加载请求预览')
   expect(screen.queryByText('暂无请求摘要')).toBeNull()
   rerender(
-    <ThreadEventView events={[]} selectedEventId={null} onSelectedEventIdChange={vi.fn()} debugError="请求预览加载失败" />,
+    <ThreadEventView events={[]} selectedEventId={null} onSelectedEventIdChange={vi.fn()} summaryError="请求预览加载失败" />,
   )
   expect(screen.getByRole('alert')).toHaveTextContent('请求预览加载失败')
   expect(screen.queryByText('暂无请求摘要')).toBeNull()

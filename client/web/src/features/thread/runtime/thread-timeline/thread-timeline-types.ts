@@ -355,15 +355,14 @@ export interface ThreadTimeline {
   compactionInProgress: boolean
 }
 
-/** Portable Thread Panel 消费的结构化模型请求 Debug 投影；不依赖 API DTO。 */
-export interface ThreadModelRequestDebugData {
-  generatedAt: number
-  model: {
-    modelName: string
-    variant?: string | null
-  }
-  environmentName: string | null
-  historySummary: unknown | null
+/** Portable Thread Panel 消费的请求摘要投影；不依赖 API DTO。 */
+export interface ThreadRequestSummaryMessage {
+  role: 'USER' | 'ASSISTANT' | 'TOOL'
+  contentCount: number
+}
+
+export interface ThreadRequestSummaryData {
+  messages: ThreadRequestSummaryMessage[] | null
 }
 
 /**
@@ -372,7 +371,7 @@ export interface ThreadModelRequestDebugData {
  */
 export interface ThreadProviderRequestPreviewData {
   modelName?: string | null
-  historySummary: unknown
+  messages: ThreadRequestSummaryMessage[]
   sourceHeadEntryId: string
   recordedAt: number
 }

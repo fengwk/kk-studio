@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptFailurePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptSnapshot;
 import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.RequestSummaryMessage;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
@@ -56,23 +57,21 @@ public final class VisibleHistory {
    * Owner-scoped request diagnostics. Use structure rather than trying to redact arbitrary prompt,
    * tool or Provider text, which may contain secrets even in the owner's view.
    */
-  public static Optional<ObjectNode> requestSummary(EntryPath path, UUID viewerId) {
+  public static Optional<List<RequestSummaryMessage>> requestSummary(
+      EntryPath path, UUID viewerId) {
     EntryPath requestPath = requestSummaryPath(path, viewerId).orElse(null);
     if (requestPath == null) {
       return Optional.empty();
     }
-    var result = JsonNodeFactory.instance.objectNode();
-    var messages = result.putArray("messages");
+    List<RequestSummaryMessage> messages = new ArrayList<>();
     for (Entry entry : requestPath.entries()) {
       if (entry.payload() instanceof MessagePayload source) {
         MessagePayload shared = sharedMessage(source);
-        messages
-            .addObject()
-            .put("role", shared.message().role().name())
-            .put("contentCount", shared.message().contents().size());
+        messages.add(
+            new RequestSummaryMessage(shared.message().role(), shared.message().contents().size()));
       }
     }
-    return Optional.of(result);
+    return Optional.of(List.copyOf(messages));
   }
 
   /** Restricts a compaction summary to its frozen cut, after authorizing the request owner. */

@@ -53,6 +53,18 @@ export interface AgentDTO {
   updatedAt: number
 }
 
+/** Java：fun.fengwk.kkstudio.harness.api.session.AgentMessageRole */
+export type AgentMessageRole =
+  | 'USER'
+  | 'ASSISTANT'
+  | 'TOOL'
+
+export const AGENT_MESSAGE_ROLE_VALUES: readonly AgentMessageRole[] = [
+  'USER',
+  'ASSISTANT',
+  'TOOL',
+]
+
 /** Java：fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO */
 export interface AgentUpdateDTO {
   description?: string | null
@@ -1629,32 +1641,23 @@ export type HarnessModelOverrideDTO =
   | HarnessModelOverrideBuiltinDTO
   | HarnessModelOverrideLocalDTO
 
-/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessModelRequestDebugDTO */
-export interface HarnessModelRequestDebugDTO {
-  generatedAt: number
-  model: HarnessModelSelectionDTO
-  environmentName: string | null
-  historySummary: unknown | null
-}
-
-/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessModelRequestDebugRequestDTO */
-export interface HarnessModelRequestDebugRequestDTO {
-  model: HarnessModelSelectionDTO
-  environmentName?: string | null
-}
-
-/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessModelSelectionDTO */
-export interface HarnessModelSelectionDTO {
-  modelName: string
-  variant?: string | null
-}
-
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessProviderRequestPreviewDTO */
 export interface HarnessProviderRequestPreviewDTO {
   recordedAt: number
   modelName?: string | null
-  historySummary: unknown
   sourceHeadEntryId: string
+  messages: HarnessRequestSummaryMessageDTO[]
+}
+
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessRequestSummaryDTO */
+export interface HarnessRequestSummaryDTO {
+  messages: HarnessRequestSummaryMessageDTO[] | null
+}
+
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessRequestSummaryMessageDTO */
+export interface HarnessRequestSummaryMessageDTO {
+  role: AgentMessageRole
+  contentCount: number
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessSessionEntryDTO */
@@ -3353,6 +3356,10 @@ export interface ApiRoutes {
     path: { entryId: string; sessionId: string }
     response: HarnessProviderRequestPreviewDTO
   }
+  'GET /api/harness/builtin/threads/{threadId}/request-summary': {
+    path: { threadId: string }
+    response: HarnessRequestSummaryDTO
+  }
   'GET /api/harness/interactions': {
     query: { cursor?: string; limit?: number; rootThreadId?: string }
     response: InteractionPageDTO
@@ -3613,11 +3620,6 @@ export interface ApiRoutes {
   }
   'POST /api/daemon/bind': {
     response: EnvironmentBindResponseDTO
-  }
-  'POST /api/harness/builtin/threads/{threadId}/model-request-debug': {
-    path: { threadId: string }
-    body: HarnessModelRequestDebugRequestDTO
-    response: HarnessModelRequestDebugDTO
   }
   'POST /api/harness/builtin/threads/{threadId}/stream-catchup': {
     path: { threadId: string }

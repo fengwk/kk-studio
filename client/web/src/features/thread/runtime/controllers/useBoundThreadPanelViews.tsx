@@ -5,9 +5,8 @@ import {
   useThreadPanelViewState,
   type ThreadPanelMainView,
 } from '@/features/thread/runtime/thread-panel'
-import { useModelRequestDebug, useHistoricalRequestPreview } from '@/features/thread/runtime/queries/useModelRequestDebug'
+import { useRequestSummary, useHistoricalRequestPreview } from '@/features/thread/runtime/queries/useRequestSummary'
 import type { ThreadProjection } from '@/features/thread/runtime/useThreadProjection'
-import type { HarnessModelRequestDebugRequestDTO } from '@/shared/api/generated/contracts'
 
 /**
  * Bound Thread 只读视图需要的投影字段；生产 root/readOnly 都传入完整 {@link ThreadProjection}
@@ -32,53 +31,27 @@ export function useBoundThreadPanelViews(threadId: string, controller: BoundThre
     initialEventsScrollTop,
   } = useThreadPanelViewState(viewKey, controller.bodyRef, controller.events)
 
-  const branchSettings = controller.thread?.branchSettings
-  const debugLocal = branchSettings?.driver === 'local'
-  const debugModelName = !debugLocal ? branchSettings?.modelName ?? null : null
-  const debugModelVariant = !debugLocal ? branchSettings?.variant ?? null : null
-  const debugEnvironmentName = null
+  const localThread = controller.thread?.branchSettings?.driver === 'local'
+  const summaryEnabled = mode === 'debug' && controller.thread != null && !localThread
 
-  const debugRequest = useMemo<HarnessModelRequestDebugRequestDTO | null>(() => {
-    if (!debugModelName) {
-      return null
-    }
-    return {
-      model: {
-        modelName: debugModelName,
-        variant: debugModelVariant,
-      },
-      environmentName: debugEnvironmentName,
-    }
-  }, [debugModelName, debugModelVariant, debugEnvironmentName])
-
-  // Debug 请求投影的读取身份：调用 id/phase/requestHead、head 与规划 settings/目录事实。
-  // working 一直为 true 的连续 model -> tool -> 下一 model 期间，调用身份已经改变，
-  // 因此 revision 必须由这些事实构成，而不是 working 的一次 true/false。
-  const debugRevision = useMemo(() => {
-    const settings = controller.thread?.branchSettings
-    const model = debugRequest?.model
-    const environmentName = debugRequest?.environmentName ?? null
-    return [
-      viewKey,
-      controller.thread?.threadId ?? '',
-      controller.thread?.version ?? '',
-      controller.thread?.status ?? '',
-      controller.thread?.headEntryId ?? '',
-      controller.activeAssistantOutput?.generationId ?? '',
-      controller.activeAssistantOutput?.status ?? '',
-      controller.activeAssistantOutput?.requestHeadEntryId ?? '',
-      model?.modelName ?? '',
-      model?.variant ?? '',
-      settings?.agentId ?? '',
-      environmentName ?? '',
-    ].join('|')
-  }, [controller.activeAssistantOutput, controller.thread, debugRequest, viewKey])
+  // 请求摘要只取决于线程历史：身份由版本、head 与当前活动调用身份构成，
+  // 不跟随目录、模型或环境草稿变化；连续 model -> tool -> 下一 model 期间调用身份改变仍会刷新。
+  const summaryIdentity = useMemo(
+    () =>
+      [
+        controller.thread?.version ?? '',
+        controller.thread?.headEntryId ?? '',
+        controller.activeAssistantOutput?.generationId ?? '',
+        controller.activeAssistantOutput?.requestHeadEntryId ?? '',
+      ].join('|'),
+    [controller.activeAssistantOutput, controller.thread],
+  )
 
   const {
-    debug,
-    loading: debugLoading,
-    error: debugError,
-  } = useModelRequestDebug(threadId, mode === 'debug', debugRevision, debugRequest)
+    summary,
+    loading: summaryLoading,
+    error: summaryError,
+  } = useRequestSummary(threadId, summaryEnabled, summaryIdentity)
   const historicalPreview = useHistoricalRequestPreview(controller.sessionId, viewKey)
   const lastSelectedRef = useRef(selectedEventId)
   useEffect(() => {
@@ -102,9 +75,9 @@ export function useBoundThreadPanelViews(threadId: string, controller: BoundThre
           onSelectedEventIdChange={selectEvent}
           bodyRef={eventsBodyRef}
           initialScrollTop={initialEventsScrollTop}
-          debug={debug}
-          debugLoading={debugLoading}
-          debugError={debugError ? t('ai.runtime.debug.previewLoadFailed') : null}
+          summary={summary}
+          summaryLoading={summaryLoading}
+          summaryError={summaryError ? t('ai.runtime.debug.previewLoadFailed') : null}
           historicalPreview={historicalPreview.preview}
           historicalPreviewLoading={historicalPreview.loading}
           historicalPreviewError={
@@ -124,7 +97,7 @@ export function useBoundThreadPanelViews(threadId: string, controller: BoundThre
     eventsBodyRef,
     initialConversationScrollTop,
     initialEventsScrollTop,
-    debug,
+    summary,
     mainView,
   }
 }

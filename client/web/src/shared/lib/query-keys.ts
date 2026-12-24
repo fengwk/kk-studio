@@ -39,7 +39,7 @@ export const queryKeys = {
       ['threads', 'compaction-branch', threadId, afterEntryId] as const,
     tree: (threadId: string) => ['threads', 'tree', threadId] as const,
     entries: (threadId: string) => ['threads', 'entries', threadId] as const,
-    modelRequestDebug: (threadId: string) => ['threads', 'model-request-debug', threadId] as const,
+    requestSummary: (threadId: string) => ['threads', 'request-summary', threadId] as const,
   },
   sessions: {
     all: ['sessions'] as const,

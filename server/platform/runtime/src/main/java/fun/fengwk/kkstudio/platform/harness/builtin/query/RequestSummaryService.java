@@ -4,6 +4,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.RequestSummaryMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
@@ -12,18 +13,34 @@ import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessProviderRequestPreviewDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessRequestSummaryDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessRequestSummaryMessageDTO;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Owner-scoped preview of a recorded output's input history. Never contacts the Provider. */
-public final class ProviderRequestPreviewService {
+/**
+ * Owner-scoped structural request summaries from visible history; never materializes a Provider
+ * request.
+ */
+public final class RequestSummaryService {
   private final HarnessRuntime runtime;
   private final ModelRepository modelRepository;
 
-  public ProviderRequestPreviewService(HarnessRuntime runtime, ModelRepository modelRepository) {
+  public RequestSummaryService(HarnessRuntime runtime, ModelRepository modelRepository) {
     this.runtime = Objects.requireNonNull(runtime, "runtime");
     this.modelRepository = Objects.requireNonNull(modelRepository, "modelRepository");
+  }
+
+  public HarnessRequestSummaryDTO getThreadRequestSummary(UUID actorId, UUID threadId) {
+    var path = runtime.getThreadHistory(threadId).path();
+    HarnessRequestSummaryDTO dto = new HarnessRequestSummaryDTO();
+    dto.setMessages(
+        VisibleHistory.requestSummary(path, actorId)
+            .map(RequestSummaryService::toMessageDtos)
+            .orElse(null));
+    return dto;
   }
 
   public HarnessProviderRequestPreviewDTO previewHistorical(
@@ -43,7 +60,7 @@ public final class ProviderRequestPreviewService {
           "REQUEST_PREVIEW_UNAVAILABLE", "Entry has no supported model request preview");
     }
     var prefix = new EntryPath(path.entries().subList(0, path.entries().size() - 1));
-    var summary =
+    List<RequestSummaryMessage> summary =
         VisibleHistory.requestSummary(prefix, actorId)
             .orElseThrow(
                 () ->
@@ -53,8 +70,20 @@ public final class ProviderRequestPreviewService {
     var dto = new HarnessProviderRequestPreviewDTO();
     dto.setRecordedAt(head.createdAt());
     dto.setModelName(modelName);
-    dto.setHistorySummary(summary);
     dto.setSourceHeadEntryId(prefix.head().id().toString());
+    dto.setMessages(toMessageDtos(summary));
+    return dto;
+  }
+
+  private static List<HarnessRequestSummaryMessageDTO> toMessageDtos(
+      List<RequestSummaryMessage> messages) {
+    return messages.stream().map(RequestSummaryService::toMessageDto).toList();
+  }
+
+  private static HarnessRequestSummaryMessageDTO toMessageDto(RequestSummaryMessage message) {
+    HarnessRequestSummaryMessageDTO dto = new HarnessRequestSummaryMessageDTO();
+    dto.setRole(message.role());
+    dto.setContentCount(message.contentCount());
     return dto;
   }
 
