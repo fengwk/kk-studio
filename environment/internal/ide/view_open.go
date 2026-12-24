@@ -140,7 +140,7 @@ func (s *Service) prepareOpenWorkspace(parsed parsedOpen) (string, string, int64
 // registerOpenView rejects a drifted registration and decides how to retain the failed view.
 func (s *Service) registerOpenView(ctx context.Context, parsed parsedOpen, epoch int64, directory, workspacePath string, crashAtStart uint64, session *CodeServerSession) error {
 	registered, registerErr := s.manager.RegisterView(ctx, parsed.viewID, epoch, workspacePath)
-	if registerErr == nil && registered != nil && registered.State == ManagedViewOpen && registered.BindingEpoch == strconv.FormatInt(epoch, 10) && registered.WorkspacePath == workspacePath && s.currentCrashEpoch() == crashAtStart && currentGeneration(s.manager) == session.Generation {
+	if registerErr == nil && s.registrationConfirmed(registered, epoch, workspacePath, crashAtStart, session) {
 		return nil
 	}
 	reason := registerErr
@@ -169,6 +169,11 @@ func (s *Service) registerOpenView(ctx context.Context, parsed parsedOpen, epoch
 		_ = os.Remove(workspacePath)
 	}
 	return reason
+}
+
+// registrationConfirmed reports whether the manager accepted this epoch, workspace and generation.
+func (s *Service) registrationConfirmed(registered *ManagedViewInspection, epoch int64, workspacePath string, crashAtStart uint64, session *CodeServerSession) bool {
+	return registered != nil && registered.State == ManagedViewOpen && registered.BindingEpoch == strconv.FormatInt(epoch, 10) && registered.WorkspacePath == workspacePath && s.currentCrashEpoch() == crashAtStart && currentGeneration(s.manager) == session.Generation
 }
 
 // resumeBinding carries the epoch pair and workspace fixed at the start of one resume attempt.
@@ -211,7 +216,7 @@ func (s *Service) resumeView(ctx context.Context, command parsedOpen, view *view
 	}
 	s.abortViewStreams(view)
 	registered, registerErr := s.manager.RegisterView(ctx, view.viewID, binding.newEpoch, binding.workspacePath)
-	if registerErr == nil && registered != nil && registered.State == ManagedViewOpen && registered.BindingEpoch == strconv.FormatInt(binding.newEpoch, 10) && registered.WorkspacePath == binding.workspacePath && s.currentCrashEpoch() == binding.crashAtStart && currentGeneration(s.manager) == binding.session.Generation {
+	if registerErr == nil && s.registrationConfirmed(registered, binding.newEpoch, binding.workspacePath, binding.crashAtStart, binding.session) {
 		if reply, err := s.commitResumedBinding(binding, true); reply != nil || err != nil {
 			return reply, err
 		}
@@ -333,6 +338,12 @@ func (s *Service) reconcileResume(binding resumeBinding, registerErr error) (*pr
 	return nil, s.markResumeUnverified(binding.view, registerErr)
 }
 
+// resumedBindingCurrent reports whether the pending binding still owns the same view and crash epoch.
+// The caller holds s.mu.
+func (s *Service) resumedBindingCurrent(view *viewRecord, oldEpoch int64, crashAtStart uint64) bool {
+	return s.views[view.viewID] == view && view.state == viewOpen && view.bindingPending && view.bindingEpoch == oldEpoch && s.crashEpoch == crashAtStart
+}
+
 // commitResumedBinding installs the new epoch under the same liveness checks as the caller.
 // assignDirectory is false for the reconciliation path, which leaves the directory untouched.
 func (s *Service) commitResumedBinding(binding resumeBinding, assignDirectory bool) (*protocol.IdeResult, error) {
@@ -340,7 +351,7 @@ func (s *Service) commitResumedBinding(binding resumeBinding, assignDirectory bo
 	newEpoch, oldEpoch, crashAtStart := binding.newEpoch, binding.oldEpoch, binding.crashAtStart
 	workspacePath, directory := binding.workspacePath, binding.directory
 	s.mu.Lock()
-	current := s.views[view.viewID] == view && view.state == viewOpen && view.bindingPending && view.bindingEpoch == oldEpoch && s.crashEpoch == crashAtStart
+	current := s.resumedBindingCurrent(view, oldEpoch, crashAtStart)
 	s.mu.Unlock()
 	if !current {
 		return nil, nil
@@ -352,7 +363,7 @@ func (s *Service) commitResumedBinding(binding resumeBinding, assignDirectory bo
 	s.resolver.BindView(view.viewID, newEpoch, session.Port, session.Cookie)
 
 	s.mu.Lock()
-	current = s.views[view.viewID] == view && view.state == viewOpen && view.bindingPending && view.bindingEpoch == oldEpoch && s.crashEpoch == crashAtStart
+	current = s.resumedBindingCurrent(view, oldEpoch, crashAtStart)
 	var err error
 	if current {
 		_, err = s.commitRevisionLocked()
