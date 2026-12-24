@@ -1,9 +1,6 @@
 package fun.fengwk.kkstudio.platform.daemon.server;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCancelledException;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityFailedException;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilitySendUncertainException;
 import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationError;
 import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationStatus;
@@ -86,7 +83,6 @@ final class DaemonConnectionSession implements DaemonSession {
   private final EnvironmentUpdateListener updateListener;
   private final DaemonResourceTicketService ticketService;
   private final Supplier<EnvironmentServerSettings> settingsSupplier;
-  private final ExecutionExitReceiptLookup exitReceiptLookup;
   private final ExecutionCallHandler executionCallHandler;
   private final Executor executionExecutor;
   private final Predicate<DaemonConnectionSession> isCurrentSession;
@@ -95,6 +91,7 @@ final class DaemonConnectionSession implements DaemonSession {
   private final DaemonIdeCoordinator ideCoordinator;
   private final DaemonLocalTurnCoordinator localTurnCoordinator;
   private final DaemonUpdateCoordinator updateCoordinator;
+  private final DaemonInvocationCallbacks invocationCallbacks;
   private final Consumer<DaemonConnectionSession> onClosed;
   private DaemonGrantRegistry grantRegistry;
   private DaemonGrantRegistry.Sender grantSender;
@@ -157,7 +154,8 @@ final class DaemonConnectionSession implements DaemonSession {
     this.updateListener = Objects.requireNonNull(updateListener, "updateListener");
     this.ticketService = Objects.requireNonNull(ticketService, "ticketService");
     this.settingsSupplier = Objects.requireNonNull(settingsSupplier, "settingsSupplier");
-    this.exitReceiptLookup = Objects.requireNonNull(exitReceiptLookup, "exitReceiptLookup");
+    ExecutionExitReceiptLookup receipts =
+        Objects.requireNonNull(exitReceiptLookup, "exitReceiptLookup");
     this.executionCallHandler = executionCallHandler;
     this.executionExecutor = Objects.requireNonNull(executionExecutor, "executionExecutor");
     this.isCurrentSession = Objects.requireNonNull(isCurrentSession, "isCurrentSession");
@@ -167,6 +165,14 @@ final class DaemonConnectionSession implements DaemonSession {
     this.localTurnCoordinator =
         Objects.requireNonNull(localTurnCoordinator, "localTurnCoordinator");
     this.updateCoordinator = Objects.requireNonNull(updateCoordinator, "updateCoordinator");
+    this.invocationCallbacks =
+        new DaemonInvocationCallbacks(
+            this.environmentId,
+            this.daemonInstanceId,
+            this.invocationTracker,
+            this.transferCoordinator,
+            this.ticketService,
+            receipts);
     this.onClosed = Objects.requireNonNull(onClosed, "onClosed");
   }
 
@@ -669,35 +675,34 @@ final class DaemonConnectionSession implements DaemonSession {
           if (selectionApplied && !admitInvocationCallback(envelope)) {
             return;
           }
+          if (requiresReady(envelope.getMessageType())) {
+            requireReady();
+          }
           switch (envelope.getMessageType()) {
             case READY -> handleReady(envelope, deferred);
             case HEARTBEAT -> handleHeartbeat(envelope, deferred);
             case RUNTIME_STATUS -> handleRuntimeStatus(envelope);
-            case CAPABILITY_CONFIG_RESULT -> {
-              requireReady();
-              handleCapabilityConfigResult(envelope.getCapabilityConfigResult(), deferred);
-            }
-            case STARTED -> handleStarted(envelope);
-            case PROGRESS -> handleProgress(envelope, deferred);
-            case COMPLETED -> handleCompleted(envelope, deferred);
-            case FAILED -> handleFailed(envelope, deferred);
-            case CANCELLED -> handleCancelled(envelope, deferred);
-            case EXECUTION_EXITED -> handleExecutionExited(envelope, deferred);
-            case RECOVER_NOT_FOUND -> handleRecoverNotFound(envelope, deferred);
+            case CAPABILITY_CONFIG_RESULT -> handleCapabilityConfigResult(
+                envelope.getCapabilityConfigResult(), deferred);
+            case STARTED -> invocationCallbacks.handleStarted(envelope);
+            case PROGRESS -> invocationCallbacks.handleProgress(envelope, deferred);
+            case COMPLETED -> invocationCallbacks.handleCompleted(envelope, deferred, callbacks);
+            case FAILED -> invocationCallbacks.handleFailed(envelope, deferred);
+            case CANCELLED -> invocationCallbacks.handleCancelled(envelope, deferred);
+            case EXECUTION_EXITED -> invocationCallbacks.handleExecutionExited(
+                envelope, deferred, this::sendExecutionExitAck);
+            case RECOVER_NOT_FOUND -> invocationCallbacks.handleRecoverNotFound(envelope, deferred);
             case RESOURCE_UPLOAD_REQUEST -> prepared = prepareUploadReserve(envelope);
             case RESOURCE_UPLOAD_COMMIT -> prepared = prepareUploadCommit(envelope);
             case UPDATE_RESULT -> {
-              requireReady();
               updateCoordinator.handleUpdateResult(
                   environmentId, envelope.getUpdateResult(), updateListener, deferred);
             }
             case IDE_RESULT -> {
-              requireReady();
               UUID invocationId = parseInvocationId(envelope);
               ideCoordinator.handleIdeResult(invocationId, envelope.getIdeResult(), this, deferred);
             }
             case GRANT_ACK -> {
-              requireReady();
               if (grantRegistry == null) {
                 throw new ControlProtocolException("grant registry is not bound");
               }
@@ -707,16 +712,11 @@ final class DaemonConnectionSession implements DaemonSession {
                   grantSender,
                   envelope.getGrantAck().getSequence());
             }
-            case ENV_OPERATION_RECEIPT_RESULT -> {
-              requireReady();
-              handleEnvOperationReceipts(envelope.getEnvOperationReceiptResult(), deferred);
-            }
-            case LOCAL_TURN_RESULT -> {
-              requireReady();
-              localTurnCoordinator.handleResult(envelope.getLocalTurnResult(), this, deferred);
-            }
+            case ENV_OPERATION_RECEIPT_RESULT -> handleEnvOperationReceipts(
+                envelope.getEnvOperationReceiptResult(), deferred);
+            case LOCAL_TURN_RESULT -> localTurnCoordinator.handleResult(
+                envelope.getLocalTurnResult(), this, deferred);
             case EXECUTION_CALL -> {
-              requireReady();
               executionCallWork =
                   new ExecutionCallWork(parseInvocationId(envelope), envelope.getExecutionCall());
             }
@@ -867,7 +867,6 @@ final class DaemonConnectionSession implements DaemonSession {
 
   /** 上传申请：invocation 必须属于本连接，额度按当前 settings 计算。 */
   private DaemonTransferCoordinator.PreparedTransfer prepareUploadReserve(Envelope envelope) {
-    requireReady();
     ActiveInvocation active = requireRegisteredInvocation(envelope, "resource upload control");
     return transferCoordinator.prepareUploadReserve(
         this, active, envelope.getResourceUploadRequest(), settings().maxOutputBytes());
@@ -875,7 +874,6 @@ final class DaemonConnectionSession implements DaemonSession {
 
   /** 上传提交：与申请同理，只接受本连接已登记的 invocation。 */
   private DaemonTransferCoordinator.PreparedTransfer prepareUploadCommit(Envelope envelope) {
-    requireReady();
     ActiveInvocation active = requireRegisteredInvocation(envelope, "resource upload control");
     return transferCoordinator.prepareUploadCommit(
         this, active, envelope.getResourceUploadCommit());
@@ -1001,185 +999,6 @@ final class DaemonConnectionSession implements DaemonSession {
     if (statusChanged && isReady()) {
       publishRuntimeStatusChanged();
     }
-  }
-
-  /** 已结束或从未登记的 invocation 会继续收到迟到回调；墓碑表示该调用已正常收尾，因此只有完全未知才值得排查。 */
-  private void logUnknown(String messageType, UUID invocationId) {
-    if (!invocationTracker.hasTombstone(environmentId, invocationId)) {
-      LOG.log(
-          Level.DEBUG,
-          "ignoring {0} for unknown invocation {1} on {2}",
-          messageType,
-          invocationId,
-          environmentId);
-    }
-  }
-
-  private void handleStarted(Envelope envelope) {
-    requireReady();
-    if (envelope.getStarted().hasReplayed() && !envelope.getStarted().getReplayed()) {
-      throw new ControlProtocolException("started.replayed must be true when present");
-    }
-    UUID invocationId = parseInvocationId(envelope);
-    ActiveInvocation active = invocationTracker.callbackTarget(environmentId, invocationId);
-    if (active == null) {
-      logUnknown("STARTED", invocationId);
-    }
-  }
-
-  private void handleProgress(Envelope envelope, List<Runnable> deferred) {
-    requireReady();
-    UUID invocationId = parseInvocationId(envelope);
-    ActiveInvocation active = invocationTracker.callbackTarget(environmentId, invocationId);
-    if (active == null) {
-      logUnknown("PROGRESS", invocationId);
-      return;
-    }
-    EnvironmentCapabilityResult result =
-        DaemonProtoMapping.toDomainResult(envelope.getProgress().getResult());
-    deferred.add(
-        () -> {
-          if (invocationTracker.isActive(active)) {
-            active.listener.onPartial(result);
-          }
-        });
-  }
-
-  private void handleCompleted(Envelope envelope, List<Runnable> deferred) {
-    requireReady();
-    UUID invocationId = parseInvocationId(envelope);
-    ActiveInvocation active = invocationTracker.takeTerminalTarget(environmentId, invocationId);
-    if (active == null) {
-      logUnknown("COMPLETED", invocationId);
-      return;
-    }
-    EnvironmentCapabilityResult result;
-    Set<UUID> referenced;
-    try {
-      result = DaemonProtoMapping.toDomainResult(envelope.getCompleted().getResult());
-      referenced = transferCoordinator.requireCompletedUploads(active, result);
-    } catch (RuntimeException error) {
-      // 调用由墓碑持有：expire 不收尾它，而协议错误会丢弃 deferred，因此回收必须直接排入回调队列。
-      reclaimInvalidCompleted(active);
-      throw error;
-    }
-    deferred.add(() -> active.listener.onComplete(result));
-    deferred.add(
-        () -> transferCoordinator.releaseUnreferencedTransfers(active, referenced, ticketService));
-  }
-
-  /** 终态本身违规时的回收：先以结果不确定通知调用方，再释放它名下的上传；两者都在 drain 时于锁外执行。 */
-  private void reclaimInvalidCompleted(ActiveInvocation active) {
-    callbacks.enqueue(
-        List.of(
-            () ->
-                active.listener.onError(
-                    new EnvironmentCapabilitySendUncertainException(
-                        "daemon sent an invalid COMPLETED result for "
-                            + environmentId
-                            + "; capability invocation outcome is uncertain.")),
-            () -> transferCoordinator.releaseAllTransfers(active, ticketService)));
-  }
-
-  private void handleFailed(Envelope envelope, List<Runnable> deferred) {
-    requireReady();
-    UUID invocationId = parseInvocationId(envelope);
-    ActiveInvocation active = invocationTracker.takeTerminalTarget(environmentId, invocationId);
-    if (active == null) {
-      logUnknown("FAILED", invocationId);
-      return;
-    }
-    String message = envelope.getFailed().getMessage();
-    deferred.add(() -> active.listener.onError(new EnvironmentCapabilityFailedException(message)));
-    deferred.add(() -> transferCoordinator.releaseAllTransfers(active, ticketService));
-  }
-
-  private void handleCancelled(Envelope envelope, List<Runnable> deferred) {
-    requireReady();
-    UUID invocationId = parseInvocationId(envelope);
-    ActiveInvocation active = invocationTracker.takeTerminalTarget(environmentId, invocationId);
-    if (active == null) {
-      logUnknown("CANCELLED", invocationId);
-      return;
-    }
-    String reason = envelope.getCancelled().getReason();
-    deferred.add(
-        () -> active.listener.onError(new EnvironmentCapabilityCancelledException(reason)));
-    deferred.add(() -> transferCoordinator.releaseAllTransfers(active, ticketService));
-  }
-
-  private void handleRecoverNotFound(Envelope envelope, List<Runnable> deferred) {
-    requireReady();
-    UUID invocationId = parseInvocationId(envelope);
-    ActiveInvocation active = invocationTracker.takeTerminalTarget(environmentId, invocationId);
-    if (active == null) {
-      logUnknown("RECOVER_NOT_FOUND", invocationId);
-      return;
-    }
-    deferred.add(
-        () ->
-            active.listener.onError(
-                new EnvironmentCapabilitySendUncertainException(
-                    "invocation was not found on daemon; capability invocation outcome is uncertain.")));
-    deferred.add(() -> transferCoordinator.releaseAllTransfers(active, ticketService));
-  }
-
-  private void handleExecutionExited(Envelope envelope, List<Runnable> deferred) {
-    requireReady();
-    UUID invocationId = parseInvocationId(envelope);
-    Optional<ExitConfirmation> confirmation =
-        invocationTracker.claimExitConfirmation(environmentId, invocationId, daemonInstanceId);
-    if (confirmation.isPresent()) {
-      ExitConfirmation claimed = confirmation.get();
-      deferred.add(
-          () -> {
-            try {
-              claimed.listener.onExitConfirmed();
-            } catch (RuntimeException failure) {
-              invocationTracker.completeExitConfirmation(
-                  environmentId, invocationId, claimed, false);
-              DaemonFailures.log(
-                  DaemonConnectionSession.class, "execution exit confirmation", failure);
-              return;
-            }
-            if (invocationTracker.completeExitConfirmation(
-                environmentId, invocationId, claimed, true)) {
-              sendExecutionExitAck(invocationId);
-            }
-          });
-      return;
-    }
-    if (invocationTracker.hasDeliveredExitConfirmation(
-        environmentId, invocationId, daemonInstanceId)) {
-      sendExecutionExitAck(invocationId);
-      return;
-    }
-    if (invocationTracker.isKnown(environmentId, invocationId)) {
-      return;
-    }
-    deferred.add(
-        () -> {
-          if (invocationTracker.isKnown(environmentId, invocationId)) {
-            return;
-          }
-          try {
-            if (exitReceiptLookup.isAcknowledged(environmentId, invocationId)) {
-              if (!invocationTracker.isKnown(environmentId, invocationId)) {
-                sendExecutionExitAck(invocationId);
-              }
-              return;
-            }
-          } catch (RuntimeException failure) {
-            DaemonFailures.log(
-                DaemonConnectionSession.class, "execution exit receipt lookup", failure);
-            return;
-          }
-          LOG.log(
-              Level.DEBUG,
-              "ignoring EXECUTION_EXITED without durable receipt for invocation {0} on {1}",
-              invocationId,
-              environmentId);
-        });
   }
 
   private void sendExecutionExitAck(UUID invocationId) {
@@ -1451,6 +1270,29 @@ final class DaemonConnectionSession implements DaemonSession {
       stateLock.unlock();
     }
     deferred.add(() -> exchange.result().complete(result));
+  }
+
+  /** 需要会话 READY 才能处理的消息类型；检查在入站分派处统一调用一次。 */
+  private static boolean requiresReady(MessageType type) {
+    return switch (type) {
+      case CAPABILITY_CONFIG_RESULT,
+          STARTED,
+          PROGRESS,
+          COMPLETED,
+          FAILED,
+          CANCELLED,
+          EXECUTION_EXITED,
+          RECOVER_NOT_FOUND,
+          UPDATE_RESULT,
+          IDE_RESULT,
+          GRANT_ACK,
+          ENV_OPERATION_RECEIPT_RESULT,
+          LOCAL_TURN_RESULT,
+          EXECUTION_CALL,
+          RESOURCE_UPLOAD_REQUEST,
+          RESOURCE_UPLOAD_COMMIT -> true;
+      default -> false;
+    };
   }
 
   private void requireReady() {
