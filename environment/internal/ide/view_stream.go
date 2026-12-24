@@ -7,12 +7,13 @@ import (
 	"unicode/utf8"
 
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
+	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
 
 const maxAttachmentTextBytes = 64 * 1024
 
 func (s *Service) openAttachment(ctx context.Context, command *protocol.IdeCommand) (*protocol.IdeResult, error) {
-	if command.AttachmentId == nil || !validUUID(command.GetAttachmentId()) {
+	if command.AttachmentId == nil || !uuid.Canonical(command.GetAttachmentId()) {
 		return nil, NewError("attachmentId must be a canonical lowercase UUID", "UNAVAILABLE")
 	}
 	if command.AttachmentText == nil {

@@ -2,8 +2,6 @@ package ide
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -15,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
 
 const (
@@ -327,11 +327,7 @@ func (b *Bridge) Request(ctx context.Context, viewID string, command BridgeComma
 			}
 		}
 	}
-	id, err := randomUUID()
-	if err != nil {
-		b.mu.Unlock()
-		return BridgeResult{}, NewError("ide bridge command failed", "UNAVAILABLE")
-	}
+	id := uuid.New()
 	encoded, err := json.Marshal(struct {
 		Type string `json:"type"`
 		ID   string `json:"id"`
@@ -628,18 +624,6 @@ func (b *Bridge) notifyConnectedLocked(viewID string) {
 	delete(b.waiters, viewID)
 }
 
-func validUUID(value string) bool { _, err := ValidateViewID(value); return err == nil }
-func randomUUID() (string, error) {
-	data := make([]byte, 16)
-	if _, err := rand.Read(data); err != nil {
-		return "", err
-	}
-	data[6] = data[6]&0x0f | 0x40
-	data[8] = data[8]&0x3f | 0x80
-	encoded := hex.EncodeToString(data)
-	return encoded[:8] + "-" + encoded[8:12] + "-" + encoded[12:16] + "-" + encoded[16:20] + "-" + encoded[20:], nil
-}
-func strconvQuote(value string) string { data, _ := json.Marshal(value); return string(data) }
 func validDirectoryExpectation(directory, expected string) bool {
 	return directory != "" && expected != "" && filepath.IsAbs(directory) && filepath.IsAbs(expected) && bridgePathKey(directory) == bridgePathKey(expected)
 }

@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
 
 func (b *Bridge) handle(writer http.ResponseWriter, request *http.Request) {
@@ -35,7 +37,7 @@ func (b *Bridge) handle(writer http.ResponseWriter, request *http.Request) {
 
 func (b *Bridge) handleStream(writer http.ResponseWriter, request *http.Request) {
 	viewID, ok := oneQuery(request.URL.Query(), "viewId")
-	if !ok || !validUUID(viewID) {
+	if !ok || !uuid.Canonical(viewID) {
 		bridgeRespond(writer, http.StatusBadRequest, "viewId must be a canonical lowercase UUID")
 		return
 	}
@@ -50,7 +52,7 @@ func (b *Bridge) handleStream(writer http.ResponseWriter, request *http.Request)
 		return
 	}
 	hostIDs := request.URL.Query()["hostId"]
-	if len(hostIDs) != 1 || !validUUID(hostIDs[0]) {
+	if len(hostIDs) != 1 || !uuid.Canonical(hostIDs[0]) {
 		bridgeRespond(writer, http.StatusBadRequest, "hostId must be a canonical lowercase UUID")
 		return
 	}
@@ -74,7 +76,8 @@ func (b *Bridge) serveStream(writer http.ResponseWriter, request *http.Request, 
 	if !ok {
 		return
 	}
-	if _, err := io.WriteString(writer, "{\"type\":\"registered\",\"viewId\":"+strconvQuote(viewID)+"}\n"); err != nil {
+	encodedViewID, _ := json.Marshal(viewID)
+	if _, err := io.WriteString(writer, "{\"type\":\"registered\",\"viewId\":"+string(encodedViewID)+"}\n"); err != nil {
 		return
 	}
 	flusher.Flush()
@@ -148,7 +151,7 @@ func (b *Bridge) handleResult(writer http.ResponseWriter, request *http.Request)
 		BindingEpoch string `json:"bindingEpoch"`
 		HostID       string `json:"hostId"`
 	}
-	if err := json.Unmarshal(data, &identity); err != nil || identity.ID == "" || !validUUID(identity.ViewID) || !validUUID(identity.HostID) {
+	if err := json.Unmarshal(data, &identity); err != nil || identity.ID == "" || !uuid.Canonical(identity.ViewID) || !uuid.Canonical(identity.HostID) {
 		bridgeRespond(writer, http.StatusBadRequest, "invalid result identity")
 		return
 	}
