@@ -373,8 +373,8 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
     UUID providerId = UUID.randomUUID();
     bobModel = UUID.randomUUID();
     jdbc.update(
-        "insert into provider(id,owner_user_id,name,kind,config)"
-            + " values (?,?,'bob-provider','openai','{}'::jsonb)",
+        "insert into provider(id,owner_user_id,name,kind)"
+            + " values (?,?,'bob-provider','openai')",
         providerId,
         bob);
     jdbc.update(
