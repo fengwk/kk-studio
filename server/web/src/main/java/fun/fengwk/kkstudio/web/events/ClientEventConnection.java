@@ -1,0 +1,339 @@
+package fun.fengwk.kkstudio.web.events;
+
+import lombok.extern.slf4j.Slf4j;
+import org.eclipse.jetty.websocket.api.StatusCode;
+
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
+import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
+import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
+import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry.Registration;
+import fun.fengwk.kkstudio.platform.account.StudioAccountService;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
+import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
+import fun.fengwk.kkstudio.web.events.EventFrameCodec.ClientFrame;
+import fun.fengwk.kkstudio.web.events.EventFrameCodec.FileGrantFrame;
+import fun.fengwk.kkstudio.web.events.EventFrameCodec.IdeUseFrame;
+import fun.fengwk.kkstudio.web.events.EventFrameCodec.P2pOffer;
+import fun.fengwk.kkstudio.web.events.EventFrameCodec.RefreshFrame;
+import fun.fengwk.kkstudio.web.events.EventFrameCodec.SubscriptionFrame;
+
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
+
+/**
+ * 一条浏览器 events 流的连接生命周期：帧分发、心跳、周期认证与撤权触发、关闭与 IDE 使用证明释放。
+ *
+ * <p>{@code closed} 与出站关停由 {@code closeLock} 保护，订阅与推送状态由共用的 {@link ClientEventSubscriptions}
+ * 持有；定时心跳与撤权复查只在连接工作线程上推进。
+ */
+@Slf4j
+final class ClientEventConnection {
+
+  private static final long AUTHENTICATION_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(59);
+
+  private final EventFrameCodec codec;
+  private final IdeBrowserUseRegistry browserUseRegistry;
+  private final ConnectionIdentity identity;
+  private final long generation;
+  private final long heartbeatIntervalMillis;
+  private final EventStreamSender sender;
+  private final String token;
+  private final UUID userId;
+  private final StudioAccountService accounts;
+  private final Consumer<ClientEventConnection> loginRequired;
+  private final AtomicLong accessRevision;
+  final AtomicBoolean tickRunning = new AtomicBoolean();
+  final AtomicBoolean accessReviewRunning = new AtomicBoolean();
+  private long lastPeriodicAuthenticationCheckNanos;
+  private final ReentrantLock closeLock = new ReentrantLock();
+  private final ClientEventSubscriptions subscriptions;
+  private long lastHeartbeatNanos;
+  private volatile boolean closed;
+
+  ClientEventConnection(
+      ApplicationEventHub hub,
+      EventFrameCodec codec,
+      IdeBrowserUseRegistry browserUseRegistry,
+      ConnectionIdentity identity,
+      long generation,
+      long heartbeatIntervalMillis,
+      EventStreamSender sender,
+      String token,
+      UUID userId,
+      StudioAccountService accounts,
+      SpaceAccess chatSpaces,
+      HarnessVisibility harnessVisibility,
+      ChatSpaceTreeEventPublisher chatSpaceTreePublisher,
+      ThreadTreeEventPublisher threadTreePublisher,
+      Executor chatSpaceTreeExecutor,
+      Consumer<ClientEventConnection> loginRequired,
+      AtomicLong accessRevision,
+      long nowNanos) {
+    this.codec = codec;
+    this.browserUseRegistry = browserUseRegistry;
+    this.identity = identity;
+    this.generation = generation;
+    this.heartbeatIntervalMillis = heartbeatIntervalMillis;
+    this.sender = sender;
+    this.token = token;
+    this.userId = userId;
+    this.accounts = accounts;
+    this.loginRequired = loginRequired;
+    this.accessRevision = accessRevision;
+    this.lastPeriodicAuthenticationCheckNanos = nowNanos;
+    this.subscriptions =
+        new ClientEventSubscriptions(
+            closeLock,
+            hub,
+            codec,
+            sender,
+            userId,
+            accessRevision,
+            chatSpaces,
+            harnessVisibility,
+            chatSpaceTreePublisher,
+            threadTreePublisher,
+            chatSpaceTreeExecutor,
+            this);
+    this.lastHeartbeatNanos = nowNanos;
+  }
+
+  void start() {
+    subscriptions.lockClose();
+    try {
+      if (closed) {
+        return;
+      }
+      if (!sender.enqueue(
+          codec.connected(
+              identity.eventNodeId(), identity.connectionId(), heartbeatIntervalMillis))) {
+        failBackpressure();
+      }
+    } finally {
+      subscriptions.unlockClose();
+    }
+  }
+
+  boolean isClosed() {
+    return closed;
+  }
+
+  UUID connectionId() {
+    return identity.connectionId();
+  }
+
+  void handle(
+      String payload, Consumer<FileGrantFrame> fileGrantIssuer, Consumer<P2pOffer> p2pOffer) {
+    if (closed) {
+      return;
+    }
+    ClientFrame frame;
+    try {
+      frame = codec.decode(payload);
+    } catch (RuntimeException error) {
+      fail(
+          EventFrameCodec.INVALID_FRAME,
+          "invalid frame: " + error.getMessage(),
+          StatusCode.PROTOCOL);
+      return;
+    }
+    switch (frame) {
+      case SubscriptionFrame subscription -> {
+        ResourceKey resource = bindResource(subscription.resource());
+        if (subscription.type() == EventFrameCodec.SubscriptionType.SUBSCRIBE) {
+          subscriptions.subscribe(
+              resource,
+              subscription.afterEntryId(),
+              subscription.afterTreeVersion(),
+              subscription.afterTreeCursor());
+        } else {
+          subscriptions.unsubscribe(resource);
+        }
+      }
+      case RefreshFrame refresh -> subscriptions.refresh(bindResource(refresh.resource()));
+      case IdeUseFrame ideUse -> acceptIdeUse(ideUse.use());
+      case FileGrantFrame request -> fileGrantIssuer.accept(request);
+      case P2pOffer offer -> p2pOffer.accept(offer);
+    }
+  }
+
+  private ResourceKey bindResource(ResourceKey resource) {
+    if (resource.kind() == ResourceKind.CHAT_SPACES) {
+      return new ResourceKey(ResourceKind.CHAT_SPACES, userId);
+    }
+    return resource;
+  }
+
+  /** 登录复核后，在同一 closeLock 内完成 ide-use 裁决与 ack。 */
+  private void acceptIdeUse(IdeBrowserUse usage) {
+    if (closed || recheckAuthentication() == null) {
+      return;
+    }
+    subscriptions.lockClose();
+    try {
+      if (closed) {
+        return;
+      }
+      Registration registration = browserUseRegistry.accept(identity, generation, usage);
+      switch (registration.acceptance()) {
+        case ACCEPTED, UNCHANGED -> {
+          if (!sender.enqueue(codec.ideUseAccepted(usage.revision(), registration.intents()))) {
+            failBackpressure();
+          }
+        }
+        case BROWSER_SESSION_MISMATCH -> rejectIdeUse(
+            "browserSessionId is fixed for this connection");
+        case REVISION_CONFLICT -> rejectIdeUse(
+            "ide-use revision must increase and keep identical content for the same revision");
+        case DISCONNECTED -> {
+          // closeLock 已与关闭互斥；这里只在登记已释放时安全忽略。
+        }
+      }
+    } finally {
+      subscriptions.unlockClose();
+    }
+  }
+
+  private void rejectIdeUse(String message) {
+    if (!sender.enqueue(codec.error(EventFrameCodec.IDE_USE_REJECTED, message))) {
+      failBackpressure();
+    }
+  }
+
+  void heartbeat(long nowNanos) {
+    subscriptions.lockClose();
+    try {
+      if (closed
+          || nowNanos - lastHeartbeatNanos
+              < TimeUnit.MILLISECONDS.toNanos(heartbeatIntervalMillis)) {
+        return;
+      }
+      lastHeartbeatNanos = nowNanos;
+      enqueueHeartbeat();
+    } finally {
+      subscriptions.unlockClose();
+    }
+  }
+
+  void heartbeatNow() {
+    subscriptions.lockClose();
+    try {
+      if (!closed) {
+        enqueueHeartbeat();
+      }
+    } finally {
+      subscriptions.unlockClose();
+    }
+  }
+
+  private void enqueueHeartbeat() {
+    if (!sender.enqueue(codec.heartbeat())) {
+      failBackpressure();
+    }
+  }
+
+  void authenticationTick(long nowNanos) {
+    // Explicit actions and notification reviews do not postpone the fallback.
+    if (!closed
+        && nowNanos - lastPeriodicAuthenticationCheckNanos >= AUTHENTICATION_INTERVAL_NANOS) {
+      lastPeriodicAuthenticationCheckNanos = nowNanos;
+      subscriptions.reviewSubscriptions();
+    }
+  }
+
+  void reviewAccessChanges() {
+    long reviewed;
+    do {
+      try {
+        do {
+          reviewed = accessRevision.get();
+          subscriptions.reviewSubscriptions();
+        } while (!closed && accessRevision.get() != reviewed);
+      } finally {
+        accessReviewRunning.set(false);
+      }
+      // Catch a notice received between the last revision check and releasing the worker slot.
+    } while (!closed
+        && accessRevision.get() != reviewed
+        && accessReviewRunning.compareAndSet(false, true));
+  }
+
+  void authorizationFailed(RuntimeException error) {
+    log.warn(
+        "closing event channel connection {} after authorization failure",
+        identity.connectionId(),
+        error);
+    fail(EventFrameCodec.SEND_FAILED, "Authorization check failed", StatusCode.SERVER_ERROR);
+  }
+
+  StudioPrincipal recheckAuthentication() {
+    final StudioPrincipal current;
+    try {
+      current = authenticate(accounts, token, userId);
+    } catch (RuntimeException error) {
+      log.warn(
+          "closing event channel connection {} after authentication recheck failure",
+          identity.connectionId(),
+          error);
+      fail(EventFrameCodec.SEND_FAILED, "Authentication check failed", StatusCode.SERVER_ERROR);
+      return null;
+    }
+    if (current == null) {
+      loginRequired.accept(this);
+    }
+    return current;
+  }
+
+  private static StudioPrincipal authenticate(
+      StudioAccountService accounts, String token, UUID userId) {
+    return accounts.authenticate(token).filter(actor -> actor.userId().equals(userId)).orElse(null);
+  }
+
+  void failBackpressure() {
+    fail(EventFrameCodec.BACKPRESSURE, "event queue is full", StatusCode.TRY_AGAIN_LATER);
+  }
+
+  /** 立即撤销订阅与使用证明；发送器以末尾 error + FIN 或背压 RST 结束事件流。 */
+  void fail(String code, String message, int closeCode) {
+    try {
+      sender.fail(codec.error(code, message), closeCode, code);
+    } finally {
+      close();
+    }
+  }
+
+  void close() {
+    List<ClientEventSubscriptions.ActiveSubscription> released = List.of();
+    List<EnvironmentId> endedEnvironments = List.of();
+    closeLock.lock();
+    try {
+      if (closed) {
+        return;
+      }
+      closed = true;
+      // 已失败的发送链保留待投递的 error 帧；正常断线只释放排队帧。
+      sender.discard();
+      released = subscriptions.detachAll();
+      endedEnvironments = browserUseRegistry.unregister(identity, generation);
+    } finally {
+      closeLock.unlock();
+    }
+    browserUseRegistry.publishConnectionEnded(identity, endedEnvironments);
+    subscriptions.releaseSubscriptions(released);
+  }
+
+  /** 应用 shutdown：停止该流的事件投递，再由宿主关闭承载。 */
+  void shutdown() {
+    fail(EventFrameCodec.SEND_FAILED, "event channel is shutting down", StatusCode.SERVICE_RESTART);
+  }
+}

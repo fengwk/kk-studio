@@ -138,7 +138,7 @@ class ClientWebSocketHandlerTest {
   private HarnessVisibility harnessVisibility;
   private IdeBrowserUseRegistry browserUseRegistry;
   private ClientWebSocketHandler handler;
-  private ClientWebSocketHandler.ConnectionState connection;
+  private ClientEventConnection connection;
   private EventStreamSender sender;
   private SentRecorder recorder;
   private AtomicLong nowNanos;
@@ -285,12 +285,12 @@ class ClientWebSocketHandlerTest {
     connection = null;
   }
 
-  private ClientWebSocketHandler.ConnectionState openEvents() {
+  private ClientEventConnection openEvents() {
     StudioPrincipal principal = new StudioPrincipal(EVENT_NODE, "event-admin", StudioRole.ADMIN);
     return openEvents("test-session", principal, recorder);
   }
 
-  private ClientWebSocketHandler.ConnectionState openEvents(
+  private ClientEventConnection openEvents(
       String token, StudioPrincipal principal, SentRecorder sentRecorder) {
     return handler.openEvents(
         token,
@@ -556,9 +556,8 @@ class ClientWebSocketHandlerTest {
 
     SentRecorder brokenRecorder = new SentRecorder(DEFAULT_SENDER_CAPACITY, TEST_MAX_BYTES);
     SentRecorder healthyRecorder = new SentRecorder(DEFAULT_SENDER_CAPACITY, TEST_MAX_BYTES);
-    ClientWebSocketHandler.ConnectionState broken =
-        openEvents("broken-session", brokenPrincipal, brokenRecorder);
-    ClientWebSocketHandler.ConnectionState healthy =
+    ClientEventConnection broken = openEvents("broken-session", brokenPrincipal, brokenRecorder);
+    ClientEventConnection healthy =
         openEvents("healthy-session", healthyPrincipal, healthyRecorder);
     ConnectionIdentity brokenIdentity = identity(brokenRecorder);
     broken.handle(subscribeFrame(THREAD), request -> {}, ignored -> {});
