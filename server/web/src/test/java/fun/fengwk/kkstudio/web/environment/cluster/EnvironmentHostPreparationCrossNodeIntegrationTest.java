@@ -120,6 +120,13 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
   private static final String COMMIT_1 = "1".repeat(40);
   private static final String COMMIT_2 = "2".repeat(40);
   private static final String LEFTOVER = "leftover";
+  private static final String MODEL_CONFIG =
+      "{\"limit\":{\"context\":32768,\"output\":4096},\"abilities\":{\"tools\":true,"
+          + "\"reasoning\":false,\"inputModalities\":[\"TEXT\"]},\"pricing\":{\"base\":"
+          + "{\"input\":\"0\",\"output\":\"0\",\"cacheRead\":\"0\",\"cacheWrite\":\"0\","
+          + "\"cacheWriteByTtl\":{},\"reasoning\":\"0\"},\"rules\":[],\"changes\":[]},"
+          + "\"defaultVariant\":\"default\",\"variants\":[{\"id\":\"default\","
+          + "\"promptCacheRetention\":\"NONE\"}]}";
   private static final Path TLS_DIR;
   private static final Path KEY_STORE;
   private static final Path TRUST_STORE;
@@ -527,8 +534,8 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     String repositoryId = saved.required("id").asString();
     String notes = skillId(saved, "notes");
     String deploy = skillId(saved, "deploy");
-    // A library change cleans up, but never installs ahead of a turn.
-    awaitSkillDirectories(skills, Set.of());
+    // Adding only new skills triggers no cleanup; the next turn reconciles the directory.
+    assertEquals(Set.of(LEFTOVER), skillDirectories(skills));
 
     JsonNode agent = post(second, AGENTS, skillAgent("cross-node-skills", List.of(notes)), 201);
     UUID agentId = UUID.fromString(agent.required("id").asString());
@@ -725,6 +732,176 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     assertEquals(200, removed.statusCode(), removed.body());
     awaitSkillDirectories(skills, Set.of(ownSkill));
     assertEquals(before, fileTree(skills));
+  }
+
+  @Test
+  void unsharedEnvironmentUsesSharedAgentAndSubagentSkills() throws Exception {
+    URI owner = startNodes();
+    URI second = secondOrigin();
+    DaemonHost host = provisionDaemon(owner, "unshared-agent-skill");
+    Path skills = Files.createDirectory(host.card().resolve("skills"));
+    startDaemon(host);
+    awaitSkillDirectories(skills, Set.of());
+
+    UUID bobId = accounts.create("shared-bob", "password-123", StudioRole.USER).id();
+    String bobToken = accounts.login("shared-bob", "password-123").token();
+    UUID providerId = UUID.randomUUID();
+    UUID modelId = UUID.randomUUID();
+    jdbc.update(
+        "insert into provider(id,owner_user_id,name,kind,base_url,credential,config)"
+            + " values (?,?,?,'openai',?,?,'{}'::jsonb)",
+        providerId,
+        bobId,
+        "bob-provider",
+        "http://stub.local:8080/v1",
+        "stub-key");
+    jdbc.update(
+        "insert into model(id,owner_user_id,name,kind,provider_id,upstream_model_id,config)"
+            + " values (?,?,?,'MODEL',?,?,?::jsonb)",
+        modelId,
+        bobId,
+        "bob-model",
+        providerId,
+        "bob-wire",
+        MODEL_CONFIG);
+
+    UPSTREAM.publish(
+        GUEST_REPOSITORY,
+        COMMIT_1,
+        skill("agent-skill", "Agent Skill", "agent skill description", Map.of()),
+        skill("sub-skill", "Sub Skill", "subagent skill description", Map.of()));
+    JsonNode preview =
+        JSON.readTree(
+            exchange(
+                    second,
+                    bobToken,
+                    "POST",
+                    SKILL_REPOSITORIES + "/preview",
+                    JSON.createObjectNode().put("repository", GUEST_REPOSITORY).toString())
+                .body());
+    var savedResponse =
+        exchange(
+            second,
+            bobToken,
+            "POST",
+            SKILL_REPOSITORIES,
+            saveBody(preview, List.of("agent-skill", "sub-skill")));
+    assertEquals(200, savedResponse.statusCode(), savedResponse.body());
+    JsonNode saved = JSON.readTree(savedResponse.body());
+    String agentSkill = skillId(saved, "agent-skill");
+    String subSkill = skillId(saved, "sub-skill");
+
+    JsonNode subagent =
+        createBuiltinAgent(second, bobToken, "bob-subagent", modelId, List.of(subSkill), List.of());
+    JsonNode sharedAgent =
+        createBuiltinAgent(
+            second,
+            bobToken,
+            "bob-agent",
+            modelId,
+            List.of(agentSkill),
+            List.of(UUID.fromString(subagent.required("id").asString())));
+    UUID sharedAgentId = UUID.fromString(sharedAgent.required("id").asString());
+
+    String spaceId =
+        send(secondClient, request(second, "/api/chat-spaces").GET(), 200)
+            .get(0)
+            .required("id")
+            .asString();
+    var member =
+        exchange(
+            second,
+            adminToken(),
+            "PUT",
+            "/api/chat-spaces/" + spaceId + "/members/" + bobId,
+            "{\"role\":\"MEMBER\"}");
+    assertEquals(200, member.statusCode(), member.body());
+    var shared =
+        exchange(
+            second,
+            bobToken,
+            "PUT",
+            "/api/chat-spaces/" + spaceId + "/agents/" + sharedAgentId,
+            "");
+    assertEquals(200, shared.statusCode(), shared.body());
+
+    SkillRelay relay = secondContext.getBean(SkillRelay.class);
+    HostStamp stamp =
+        secondContext
+            .getBean(EnvironmentHostQueries.class)
+            .ready(EnvironmentId.parse(host.environmentId()))
+            .orElseThrow();
+    relay.sync(stamp, List.of(UUID.fromString(agentSkill), UUID.fromString(subSkill)), false);
+    assertEquals(Set.of(agentSkill, subSkill), skillDirectories(skills));
+
+    Path cwd = Files.createDirectory(fixture.resolve("work"));
+    String sessionBody =
+        JSON.createObjectNode()
+            .put("title", "shared-agent-skills")
+            .put("environmentId", host.environmentId())
+            .put("cwd", cwd.toString())
+            .put("agentId", sharedAgentId.toString())
+            .toString();
+    JsonNode session = post(second, "/api/chat-spaces/" + spaceId + "/sessions", sessionBody, 200);
+    UUID sessionId = UUID.fromString(session.required("sessionId").asString());
+    String thread = "/api/harness/threads/" + session.required("threadId").asString();
+    workersStart();
+    runTurn(second, thread, sessionId, sharedAgentId);
+    String prompt = skillsPrompt(sessionId);
+    assertTrue(prompt.contains("<name>Agent Skill</name>"), prompt);
+
+    var environmentShared =
+        exchange(
+            second,
+            adminToken(),
+            "PUT",
+            "/api/chat-spaces/" + spaceId + "/environments/" + host.environmentId(),
+            "");
+    assertEquals(200, environmentShared.statusCode(), environmentShared.body());
+    Files.createDirectory(skills.resolve(LEFTOVER));
+    var environmentUnshared =
+        exchange(
+            second,
+            adminToken(),
+            "DELETE",
+            "/api/chat-spaces/" + spaceId + "/environments/" + host.environmentId(),
+            "");
+    assertEquals(200, environmentUnshared.statusCode(), environmentUnshared.body());
+    awaitSkillDirectories(skills, Set.of(agentSkill, subSkill));
+
+    var agentUnshared =
+        exchange(
+            second,
+            bobToken,
+            "DELETE",
+            "/api/chat-spaces/" + spaceId + "/agents/" + sharedAgentId,
+            "");
+    assertEquals(200, agentUnshared.statusCode(), agentUnshared.body());
+    awaitSkillDirectories(skills, Set.of());
+  }
+
+  private JsonNode createBuiltinAgent(
+      URI origin,
+      String token,
+      String name,
+      UUID modelId,
+      List<String> skillIds,
+      List<UUID> subagentIds)
+      throws Exception {
+    var body =
+        JSON.createObjectNode()
+            .put("name", name)
+            .put("driver", "builtin")
+            .put("defaultModelId", modelId.toString())
+            .put("variant", "default")
+            .put("useProjectSkills", true);
+    body.set("tools", JSON.valueToTree(List.of("read")));
+    body.set("skillIds", JSON.valueToTree(skillIds));
+    body.set("subagentIds", JSON.valueToTree(subagentIds.stream().map(UUID::toString).toList()));
+    body.set("launchArgs", JSON.createArrayNode());
+    var response = exchange(origin, token, "POST", AGENTS, body.toString());
+    assertEquals(201, response.statusCode(), response.body());
+    return JSON.readTree(response.body());
   }
 
   private void assertSkillEndpoints(

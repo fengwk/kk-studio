@@ -238,7 +238,9 @@ public class SkillLibraryService {
       }
     }
     applyBlobChanges(blobChanges);
-    events.publishEvent(new SkillLibraryChanged(owner, refreshInstalled));
+    if (refreshInstalled || !removed.isEmpty()) {
+      events.publishEvent(new SkillLibraryChanged(owner, refreshInstalled));
+    }
     StoredSkillRepository saved = store.repository(owner, repositoryId).orElseThrow();
     return toDto(saved, installed(owner, saved).values());
   }
@@ -351,7 +353,10 @@ public class SkillLibraryService {
             RESOURCE, "accessToken must use the SET operation for a new repository");
       }
       return new Connection(
-          null, repository, branch, accessToken == null ? null : accessToken.value());
+          null,
+          repository,
+          branch == null || branch.isEmpty() ? null : branch,
+          accessToken == null ? null : accessToken.value());
     }
     StoredSkillRepository current =
         store.repository(owner, repositoryId).orElseThrow(() -> DomainException.notFound(RESOURCE));
@@ -368,7 +373,10 @@ public class SkillLibraryService {
               case CLEAR -> null;
             };
     return new Connection(
-        current, current.repository(), branch == null ? current.branch() : branch, token);
+        current,
+        current.repository(),
+        branch == null || branch.isEmpty() ? current.branch() : branch,
+        token);
   }
 
   private Snapshot read(Connection connection) {

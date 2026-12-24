@@ -85,6 +85,7 @@ class ChatSpaceJdbcRelations implements SpaceRelations {
     return jdbc.sql(
             """
         select distinct e.environment_id from chat_space_environment e
+        join chat_space s on s.id=e.space_id and s.archived_at is null
         join chat_space_member m on m.space_id=e.space_id where m.user_id=:member
         """)
         .param("member", memberId)
@@ -93,9 +94,54 @@ class ChatSpaceJdbcRelations implements SpaceRelations {
   }
 
   @Override
-  public List<UUID> spaceEnvironments(UUID spaceId) {
-    return jdbc.sql("select environment_id from chat_space_environment where space_id=:space")
+  public List<UUID> spaceMembers(UUID spaceId) {
+    return jdbc.sql("select user_id from chat_space_member where space_id=:space")
         .param("space", spaceId)
+        .query(UUID.class)
+        .list();
+  }
+
+  @Override
+  public List<UUID> sharedAgentIds(UUID memberId) {
+    return jdbc.sql(
+            """
+        select distinct a.agent_id from chat_space_agent a
+        join chat_space s on s.id=a.space_id and s.archived_at is null
+        join chat_space_member m on m.space_id=a.space_id
+        where m.user_id=:member order by a.agent_id
+        """)
+        .param("member", memberId)
+        .query(UUID.class)
+        .list();
+  }
+
+  @Override
+  public List<UUID> sharedAgentSpaceMembers(UUID ownerId) {
+    return jdbc.sql(
+            """
+        select distinct m.user_id from chat_space_agent a
+        join chat_space s on s.id=a.space_id and s.archived_at is null
+        join chat_space_member m on m.space_id=a.space_id
+        where a.shared_by_user_id=:owner order by m.user_id
+        """)
+        .param("owner", ownerId)
+        .query(UUID.class)
+        .list();
+  }
+
+  @Override
+  public List<UUID> agentShareSpaceMembers(Collection<UUID> agentIds) {
+    if (agentIds.isEmpty()) {
+      return List.of();
+    }
+    return jdbc.sql(
+            """
+        select distinct m.user_id from chat_space_agent a
+        join chat_space s on s.id=a.space_id and s.archived_at is null
+        join chat_space_member m on m.space_id=a.space_id
+        where a.agent_id in (:agents) order by m.user_id
+        """)
+        .param("agents", agentIds)
         .query(UUID.class)
         .list();
   }
@@ -111,6 +157,18 @@ class ChatSpaceJdbcRelations implements SpaceRelations {
         .param("agent", agentId)
         .query(Integer.class)
         .single();
+  }
+
+  @Override
+  public List<UUID> sharedAgentSpaceIds(UUID userId, UUID agentId) {
+    return jdbc.sql(
+            "select distinct a.space_id from chat_space_agent a"
+                + " join chat_space s on s.id = a.space_id and s.archived_at is null"
+                + " where a.agent_id = :agent and a.shared_by_user_id = :user order by a.space_id")
+        .param("user", userId)
+        .param("agent", agentId)
+        .query(UUID.class)
+        .list();
   }
 
   @Override

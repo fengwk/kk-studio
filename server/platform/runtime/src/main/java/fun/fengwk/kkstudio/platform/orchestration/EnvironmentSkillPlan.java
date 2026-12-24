@@ -12,7 +12,9 @@ import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillPlanSource;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
 
+import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.UUID;
 
@@ -37,9 +39,15 @@ public class EnvironmentSkillPlan implements SkillPlanSource {
             .orElseThrow(() -> DomainException.notFound("environment"));
     var owners = new HashSet<>(spaces.environmentMembers(environmentId));
     owners.add(environment.ownerUserId());
-    var selected = agents.selectedSkills(owners);
-    var packages = blobs.getByIds(selected.stream().map(SelectedSkill::blobId).distinct().toList());
-    return selected.stream()
+    var selected = new LinkedHashMap<UUID, SelectedSkill>();
+    agents.selectedSkills(owners).forEach(skill -> selected.putIfAbsent(skill.id(), skill));
+    agents
+        .sharedAgentSkills(spaces.sharedAgentIds(environment.ownerUserId()))
+        .forEach(skill -> selected.putIfAbsent(skill.id(), skill));
+    var packages =
+        blobs.getByIds(selected.values().stream().map(SelectedSkill::blobId).distinct().toList());
+    return selected.values().stream()
+        .sorted(Comparator.comparing(skill -> skill.id().toString()))
         .map(
             skill -> {
               var blob = packages.get(skill.blobId());

@@ -37,6 +37,55 @@ public class AgentAccessQuery {
         .list();
   }
 
+  /** Skills selected by the given Agents and their delegatable subagents, for enabled owners. */
+  public List<SelectedSkill> sharedAgentSkills(Collection<UUID> agentIds) {
+    if (agentIds.isEmpty()) {
+      return List.of();
+    }
+    return jdbcClient
+        .sql(
+            """
+        with recursive reachable(id) as (
+          select a.id from agent a where a.id in (:agents) and a.deleted_at is null
+          union
+          select sub.subagent_id from reachable parent
+          join agent_subagent sub on sub.agent_id = parent.id
+          join agent child on child.id = sub.subagent_id and child.deleted_at is null
+        )
+        select distinct s.id, s.name, s.blob_id
+        from reachable r
+        join agent_skill rk on rk.agent_id = r.id
+        join skill s on s.id = rk.skill_id
+        join studio_user u on u.id = s.owner_user_id and u.disabled_at is null
+        order by s.id
+        """)
+        .param("agents", agentIds)
+        .query(SelectedSkill.class)
+        .list();
+  }
+
+  /** The Agent and every same-owner Agent that can reach it through delegation edges. */
+  public List<UUID> delegationAncestors(UUID owner, UUID agentId) {
+    return jdbcClient
+        .sql(
+            """
+        with recursive ancestors(id) as (
+          select a.id from agent a
+          where a.owner_user_id=:owner and a.id=:agent and a.deleted_at is null
+          union
+          select sub.agent_id from ancestors child
+          join agent_subagent sub on sub.owner_user_id=:owner and sub.subagent_id = child.id
+          join agent parent on parent.owner_user_id=:owner and parent.id = sub.agent_id
+            and parent.deleted_at is null
+        )
+        select id from ancestors order by id
+        """)
+        .param("owner", owner)
+        .param("agent", agentId)
+        .query(UUID.class)
+        .list();
+  }
+
   public record GroupMemberReference(
       UUID modelId,
       String modelName,

@@ -23,12 +23,17 @@ public sealed interface PlatformAccessRevokedEvent {
     }
   }
 
-  record AssetUnavailable(AssetType type, UUID assetId, UUID ownerId)
+  record AssetUnavailable(AssetType type, UUID assetId, UUID ownerId, List<UUID> sharedSpaceIds)
       implements PlatformAccessRevokedEvent {
     public AssetUnavailable {
       Objects.requireNonNull(type, "type");
       Objects.requireNonNull(assetId, "assetId");
       Objects.requireNonNull(ownerId, "ownerId");
+      sharedSpaceIds = List.copyOf(Objects.requireNonNull(sharedSpaceIds, "sharedSpaceIds"));
+    }
+
+    public AssetUnavailable(AssetType type, UUID assetId, UUID ownerId) {
+      this(type, assetId, ownerId, List.of());
     }
   }
 

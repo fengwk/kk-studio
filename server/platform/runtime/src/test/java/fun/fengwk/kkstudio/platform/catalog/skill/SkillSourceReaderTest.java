@@ -47,6 +47,7 @@ import java.util.Random;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
@@ -373,6 +374,84 @@ class SkillSourceReaderTest {
       assertNoTransferProcess();
     } finally {
       release.countDown();
+    }
+  }
+
+  @Test
+  void rejectsConcurrentReadsBeyondFourUntilReleased() throws Exception {
+    skill("a", "a");
+    commit();
+    SkillSourceReader reader = reader();
+
+    assertFourConcurrentReads(reader);
+    assertEquals("a", reader.read(url(), null, null).skills().getFirst().name());
+  }
+
+  @Test
+  void releasesPermitAfterFailureAndCancellation() throws Exception {
+    skill("a", "a");
+    commit();
+    SkillSourceReader reader = reader();
+
+    assertReason("SKILL_TOKEN_INVALID", () -> reader.read(url(), null, TOKEN + "\r\n"));
+    assertFourConcurrentReads(reader);
+
+    CountDownLatch requested = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    handler =
+        exchange -> {
+          requested.countDown();
+          awaitQuietly(release);
+        };
+    AtomicReference<Throwable> failure = new AtomicReference<>();
+    Thread caller =
+        new Thread(
+            () -> {
+              try {
+                reader.read(url(), null, null);
+              } catch (Throwable error) {
+                failure.set(error);
+              }
+            });
+    try {
+      caller.start();
+      assertTrue(requested.await(30, TimeUnit.SECONDS));
+      caller.interrupt();
+      caller.join(TimeUnit.SECONDS.toMillis(30));
+      assertFalse(caller.isAlive());
+      assertEquals("SKILL_SOURCE_CANCELLED", ((DomainException) failure.get()).reason());
+    } finally {
+      release.countDown();
+    }
+    assertFourConcurrentReads(reader);
+  }
+
+  private void assertFourConcurrentReads(SkillSourceReader reader) throws Exception {
+    CountDownLatch entered = new CountDownLatch(4);
+    CountDownLatch release = new CountDownLatch(1);
+    handler =
+        exchange -> {
+          entered.countDown();
+          awaitQuietly(release);
+          serveRepository(exchange);
+        };
+    ExecutorService callers = Executors.newFixedThreadPool(4);
+    try {
+      List<Future<Snapshot>> reads = new ArrayList<>();
+      for (int index = 0; index < 4; index++) {
+        reads.add(callers.submit(() -> reader.read(url(), null, null)));
+      }
+      assertTrue(entered.await(30, TimeUnit.SECONDS));
+      long start = System.nanoTime();
+      assertReason("SKILL_SOURCE_BUSY", () -> reader.read(url(), null, null));
+      assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(2));
+      release.countDown();
+      for (var read : reads) {
+        assertEquals("a", read.get(30, TimeUnit.SECONDS).skills().getFirst().name());
+      }
+    } finally {
+      release.countDown();
+      callers.shutdownNow();
     }
   }
 

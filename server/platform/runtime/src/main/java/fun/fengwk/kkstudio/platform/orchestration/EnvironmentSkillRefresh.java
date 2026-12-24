@@ -2,17 +2,20 @@ package fun.fengwk.kkstudio.platform.orchestration;
 
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.skill.SkillLibraryChanged;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostRoutes;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -31,6 +34,7 @@ public class EnvironmentSkillRefresh {
   public record SharingChanged(UUID spaceId) {}
 
   private final SpaceRelations spaces;
+  private final AgentAccessQuery agents;
   private final JdbcClient jdbc;
   private final EnvironmentHostRoutes routes;
   private final SkillRelay relay;
@@ -45,69 +49,116 @@ public class EnvironmentSkillRefresh {
           Thread.ofVirtual().name("skill-refresh-", 0).factory());
 
   public EnvironmentSkillRefresh(
-      SpaceRelations spaces, JdbcClient jdbc, EnvironmentHostRoutes routes, SkillRelay relay) {
+      SpaceRelations spaces,
+      AgentAccessQuery agents,
+      JdbcClient jdbc,
+      EnvironmentHostRoutes routes,
+      SkillRelay relay) {
     this.spaces = spaces;
+    this.agents = agents;
     this.jdbc = jdbc;
     this.routes = routes;
     this.relay = relay;
   }
 
   public void online(EnvironmentId environment) {
-    schedule(() -> Set.of(environment.value()), false);
+    schedule(Set.of(environment.value()), false);
   }
 
+  @Order(10)
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
   public void changed(SkillLibraryChanged event) {
-    schedule(() -> ownerEnvironments(event.ownerUserId()), event.refreshInstalled());
+    resolve(
+        () -> {
+          var ids = new HashSet<>(ownedEnvironments(List.of(event.ownerUserId())));
+          ids.addAll(spaces.memberEnvironments(event.ownerUserId()));
+          ids.addAll(ownedEnvironments(spaces.sharedAgentSpaceMembers(event.ownerUserId())));
+          return ids;
+        },
+        event.refreshInstalled());
   }
 
+  @Order(10)
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
   public void sharing(SharingChanged event) {
-    schedule(() -> Set.copyOf(spaces.spaceEnvironments(event.spaceId())), false);
+    resolve(() -> ownedEnvironments(spaces.spaceMembers(event.spaceId())), false);
   }
 
+  @Order(10)
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
   public void revoked(PlatformAccessRevokedEvent event) {
     switch (event) {
       case PlatformAccessRevokedEvent.AssetUnavailable asset -> {
         if (asset.type() == PlatformAccessRevokedEvent.AssetType.AGENT) {
-          schedule(() -> ownerEnvironments(asset.ownerId()), false);
+          resolve(
+              () -> {
+                var ids = new HashSet<>(ownedEnvironments(List.of(asset.ownerId())));
+                ids.addAll(spaces.memberEnvironments(asset.ownerId()));
+                for (UUID spaceId : asset.sharedSpaceIds()) {
+                  ids.addAll(ownedEnvironments(spaces.spaceMembers(spaceId)));
+                }
+                return ids;
+              },
+              false);
         }
       }
-      case PlatformAccessRevokedEvent.UserDisabled user -> schedule(
-          () -> ownerEnvironments(user.userId()), false);
-      case PlatformAccessRevokedEvent.ScopeAccessChanged change -> schedule(
+      case PlatformAccessRevokedEvent.AgentDelegationRemoved delegation -> resolve(
+          () ->
+              ownedEnvironments(
+                  spaces.agentShareSpaceMembers(
+                      agents.delegationAncestors(
+                          delegation.ownerId(), delegation.parentAgentId()))),
+          false);
+      case PlatformAccessRevokedEvent.UserDisabled user -> resolve(
           () -> {
-            var ids = new HashSet<>(change.revokedEnvironmentIds());
-            ids.addAll(spaces.spaceEnvironments(change.scopeId()));
+            var owned = ownedEnvironments(List.of(user.userId()));
+            var ids = new HashSet<>(spaces.memberEnvironments(user.userId()));
+            ids.addAll(ownedEnvironments(spaces.sharedAgentSpaceMembers(user.userId())));
+            ids.removeAll(owned);
             return ids;
           },
           false);
-      case PlatformAccessRevokedEvent.AgentDelegationRemoved ignored -> {}
+      case PlatformAccessRevokedEvent.ScopeAccessChanged change -> resolve(
+          () -> {
+            var ids = new HashSet<>(ownedEnvironments(spaces.spaceMembers(change.scopeId())));
+            if (change.removedMemberId() != null) {
+              ids.addAll(ownedEnvironments(List.of(change.removedMemberId())));
+            }
+            return ids;
+          },
+          false);
     }
   }
 
-  private Set<UUID> ownerEnvironments(UUID owner) {
-    var ids = new HashSet<>(spaces.memberEnvironments(owner));
-    ids.addAll(
-        jdbc.sql("select id from environment where owner_user_id=:owner and deleted_at is null")
-            .param("owner", owner)
+  private Set<UUID> ownedEnvironments(Collection<UUID> owners) {
+    if (owners.isEmpty()) {
+      return Set.of();
+    }
+    return new HashSet<>(
+        jdbc.sql(
+                "select id from environment where owner_user_id in (:owners) and deleted_at is null")
+            .param("owners", owners)
             .query(UUID.class)
             .list());
-    return ids;
   }
 
-  private void schedule(Supplier<Set<UUID>> affected, boolean refresh) {
+  private void resolve(Supplier<Set<UUID>> affected, boolean refresh) {
+    Set<UUID> ids;
+    try {
+      ids = affected.get();
+    } catch (RuntimeException failure) {
+      log.warn("Could not resolve environments for skill refresh", failure);
+      return;
+    }
+    if (!ids.isEmpty()) {
+      schedule(Set.copyOf(ids), refresh);
+    }
+  }
+
+  private void schedule(Set<UUID> ids, boolean refresh) {
     try {
       executor.execute(
           () -> {
-            Set<UUID> ids;
-            try {
-              ids = affected.get();
-            } catch (RuntimeException failure) {
-              log.warn("Could not resolve environments for skill refresh", failure);
-              return;
-            }
             for (UUID id : ids) {
               try {
                 routes

@@ -157,7 +157,8 @@ public class AgentService {
           new PlatformAccessRevokedEvent.AgentDelegationRemoved(
               owner, locked.id(), removedSubagentIds));
     }
-    if (!Set.copyOf(locked.skillIds()).equals(Set.copyOf(updated.skillIds()))) {
+    Set<UUID> updatedSkills = Set.copyOf(updated.skillIds());
+    if (locked.skillIds().stream().anyMatch(skill -> !updatedSkills.contains(skill))) {
       events.publishEvent(new SkillLibraryChanged(owner, false));
     }
     return toDto(repository.getById(owner, updated.id()));
@@ -171,6 +172,7 @@ public class AgentService {
     }
     ensureVersion(agent, expectedVersion);
     references.ensureNotReferencedAsSubagent(owner, agent.id());
+    List<UUID> sharedSpaceIds = sharedAssetUsage.sharedAgentSpaceIds(owner, agent.id());
     if (!repository.deleteOrSoftDelete(owner, agent.id(), expectedVersion)) {
       Agent actual = repository.getById(owner, agent.id());
       if (actual == null || actual.deleted()) {
@@ -179,7 +181,8 @@ public class AgentService {
       throw DomainException.versionConflict(RESOURCE, expectedVersion, actual.version());
     }
     events.publishEvent(
-        new PlatformAccessRevokedEvent.AssetUnavailable(AssetType.AGENT, agent.id(), owner));
+        new PlatformAccessRevokedEvent.AssetUnavailable(
+            AssetType.AGENT, agent.id(), owner, sharedSpaceIds));
   }
 
   /** Resolves the current Agent tools and active subagents without resolving its model. */

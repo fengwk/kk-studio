@@ -742,6 +742,20 @@ class AgentServicePostgresIntegrationTest {
   }
 
   @Test
+  void addingASkillDoesNotPublishSkillLibraryChange() {
+    UUID first = insertSkill(owner, "first");
+    UUID added = insertSkill(owner, "added");
+    var created = service.createAgent(owner, localWithSkills("claude", List.of(first)));
+    assertThat(skillChanges).isEmpty();
+
+    tx.executeWithoutResult(
+        status ->
+            service.updateAgent(
+                owner, created.getId(), localUpdate(created, List.of(first, added))));
+    assertThat(skillChanges).isEmpty();
+  }
+
+  @Test
   void skillsMustExistBelongToTheOwnerAndBeDistinctAndBounded() {
     UUID mine = insertSkill(owner, "review");
     UUID foreign = insertSkill(otherOwner, "review");
