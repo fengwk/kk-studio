@@ -19,6 +19,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
@@ -29,12 +30,14 @@ public class SkillSourceReader implements SkillSource {
   private static final long MAX_DOWNLOAD_BYTES = 64L << 20;
   private static final Duration TIMEOUT = Duration.ofSeconds(120);
   private static final int MAX_TOKEN_LENGTH = 4096;
+  private static final int MAX_CONCURRENT_READS = 4;
 
   private final OutboundDestinationResolver destinations;
   private final Path temporaryRoot;
   private final long maxDownloadBytes;
   private final Duration timeout;
   private final @Nullable Path trustedCertificates;
+  private final Semaphore permits = new Semaphore(MAX_CONCURRENT_READS);
 
   @Autowired
   public SkillSourceReader() {
@@ -63,37 +66,45 @@ public class SkillSourceReader implements SkillSource {
 
   @Override
   public Snapshot read(String repository, @Nullable String branch, @Nullable String token) {
-    SkillSourceAddress address = SkillSourceAddress.parse(repository);
-    String wantedBranch =
-        branch == null || branch.isEmpty() ? null : SkillSourceAddress.requireBranch(branch);
-    String accessToken = token == null || token.isEmpty() ? null : requireToken(token);
-    long deadline = System.nanoTime() + timeout.toNanos();
-    SkillSourceGit.Remote remote =
-        new SkillSourceGit.Remote(address, resolve(address, deadline), accessToken);
+    if (!permits.tryAcquire()) {
+      throw DomainException.unavailable(
+          "SKILL_SOURCE_BUSY", "too many skill repositories are being read at the same time");
+    }
+    try {
+      SkillSourceAddress address = SkillSourceAddress.parse(repository);
+      String wantedBranch =
+          branch == null || branch.isEmpty() ? null : SkillSourceAddress.requireBranch(branch);
+      String accessToken = token == null || token.isEmpty() ? null : requireToken(token);
+      long deadline = System.nanoTime() + timeout.toNanos();
+      SkillSourceGit.Remote remote =
+          new SkillSourceGit.Remote(address, resolve(address, deadline), accessToken);
 
-    Path workspace;
-    try {
-      workspace = Files.createTempDirectory(temporaryRoot, "kk-skill-source-");
-    } catch (IOException error) {
-      throw workspaceFailure();
+      Path workspace;
+      try {
+        workspace = Files.createTempDirectory(temporaryRoot, "kk-skill-source-");
+      } catch (IOException error) {
+        throw workspaceFailure();
+      }
+      Snapshot snapshot;
+      try {
+        snapshot = read(workspace, deadline, remote, address.url(), wantedBranch);
+      } catch (IOException error) {
+        DomainException failure = workspaceFailure();
+        cleanUpAfter(workspace, failure);
+        throw failure;
+      } catch (RuntimeException | Error error) {
+        cleanUpAfter(workspace, error);
+        throw error;
+      }
+      try {
+        FileSystemUtils.deleteRecursively(workspace);
+      } catch (IOException error) {
+        throw workspaceFailure();
+      }
+      return snapshot;
+    } finally {
+      permits.release();
     }
-    Snapshot snapshot;
-    try {
-      snapshot = read(workspace, deadline, remote, address.url(), wantedBranch);
-    } catch (IOException error) {
-      DomainException failure = workspaceFailure();
-      cleanUpAfter(workspace, failure);
-      throw failure;
-    } catch (RuntimeException | Error error) {
-      cleanUpAfter(workspace, error);
-      throw error;
-    }
-    try {
-      FileSystemUtils.deleteRecursively(workspace);
-    } catch (IOException error) {
-      throw workspaceFailure();
-    }
-    return snapshot;
   }
 
   private Snapshot read(

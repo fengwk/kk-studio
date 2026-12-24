@@ -127,9 +127,58 @@ class SkillLibraryServicePostgresIntegrationTest extends PostgresSpringTestSuppo
     assertThat(refCount(blobOf("renamed"))).isEqualTo(1);
     assertThat(blobOf("beta")).isEqualTo(sameB);
     assertThat(refCount(sameB)).isEqualTo(1);
-    assertThat(events.received)
-        .containsExactly(
-            new SkillLibraryChanged(owner, false), new SkillLibraryChanged(owner, true));
+    assertThat(events.received).containsExactly(new SkillLibraryChanged(owner, true));
+  }
+
+  @Test
+  void addingOnlyNewSkillsDoesNotPublishSkillLibraryChange() {
+    source.publish(REPOSITORY, COMMIT_1, skill("a", "alpha", "a1"));
+    SkillRepositoryDTO created = create(REPOSITORY, COMMIT_1, "a");
+    assertThat(events.received).isEmpty();
+
+    source.publish(REPOSITORY, COMMIT_2, skill("a", "alpha", "a1"), skill("b", "beta", "b1"));
+    service.save(owner, update(created, COMMIT_2, List.of("a", "b")));
+    assertThat(events.received).isEmpty();
+  }
+
+  @Test
+  void existingRepositoryTreatsEmptyBranchAsSavedBranch() {
+    source.publish(REPOSITORY, COMMIT_1, skill("a", "alpha", "a1"));
+    source.publish(OTHER_REPOSITORY, COMMIT_1, skill("a", "other", "a1"));
+    SkillRepositoryDTO created =
+        service
+            .save(
+                owner,
+                new SkillRepositorySaveRequestDTO(
+                    null, REPOSITORY, "dev", null, COMMIT_1, null, List.of("a"), null))
+            .orElseThrow();
+    assertThat(created.branch()).isEqualTo("dev");
+    source.reads.clear();
+
+    assertThat(
+            service
+                .preview(owner, new SkillRepositoryPreviewRequestDTO(created.id(), null, "", null))
+                .branch())
+        .isEqualTo("dev");
+    assertThat(source.reads).containsExactly(new Read(REPOSITORY, "dev", null));
+    source.reads.clear();
+
+    service.save(
+        owner,
+        new SkillRepositorySaveRequestDTO(
+            created.id(), null, "", null, COMMIT_1, 0L, List.of("a"), null));
+    assertThat(source.reads).containsExactly(new Read(REPOSITORY, "dev", null));
+    source.reads.clear();
+
+    SkillRepositoryDTO fresh =
+        service
+            .save(
+                owner,
+                new SkillRepositorySaveRequestDTO(
+                    null, OTHER_REPOSITORY, "", null, COMMIT_1, null, List.of("a"), null))
+            .orElseThrow();
+    assertThat(source.reads).containsExactly(new Read(OTHER_REPOSITORY, null, null));
+    assertThat(fresh.branch()).isEqualTo("main");
   }
 
   @Test

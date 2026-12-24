@@ -55,6 +55,10 @@ export const skillsCatalog = {
     'zh-CN': '无法读取仓库，请检查地址和访问令牌。',
   },
   'skills.error.timeout': { 'en-US': 'Reading the repository timed out.', 'zh-CN': '读取仓库超时。' },
+  'skills.error.busy': {
+    'en-US': 'Too many repositories are being read. Try again later.',
+    'zh-CN': '服务器正在读取的仓库过多，请稍后再试。',
+  },
   'skills.error.changed': {
     'en-US': 'The repository changed. Preview it again.',
     'zh-CN': '仓库内容已变化，请重新预览。',

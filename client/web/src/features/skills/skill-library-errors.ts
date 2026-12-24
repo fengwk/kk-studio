@@ -9,6 +9,7 @@ const REASON_KEYS: Readonly<Record<string, TranslationKey>> = {
   SKILL_BRANCH_NOT_FOUND: 'skills.error.branchNotFound',
   SKILL_TOKEN_INVALID: 'skills.error.tokenInvalid',
   SKILL_SOURCE_UNAVAILABLE: 'skills.error.unavailable',
+  SKILL_SOURCE_BUSY: 'skills.error.busy',
   SKILL_SOURCE_TIMEOUT: 'skills.error.timeout',
   SKILL_REPOSITORY_CHANGED: 'skills.error.changed',
   VERSION_CONFLICT: 'skills.error.version',

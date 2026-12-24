@@ -50,10 +50,20 @@ public interface SpaceRelations extends SharedAssetUsageQuery {
   /** Members of active spaces sharing this environment, independent of who shared an Agent. */
   List<UUID> environmentMembers(UUID environmentId);
 
-  /** Environments shared with a skill owner, or affected by a space membership change. */
+  /** Environments shared to active spaces where the member belongs. */
   List<UUID> memberEnvironments(UUID memberId);
 
-  List<UUID> spaceEnvironments(UUID spaceId);
+  /** Members of a space, including when it is archived. */
+  List<UUID> spaceMembers(UUID spaceId);
+
+  /** Agents shared in active spaces where the member belongs. */
+  List<UUID> sharedAgentIds(UUID memberId);
+
+  /** Members of active spaces where any of the owner's Agents is shared. */
+  List<UUID> sharedAgentSpaceMembers(UUID ownerId);
+
+  /** Members of active spaces where any of the given Agents is shared. */
+  List<UUID> agentShareSpaceMembers(Collection<UUID> agentIds);
 
   boolean lockShare(UUID spaceId, AssetKind kind, UUID assetId, UUID ownerId);
 
