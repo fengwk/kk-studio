@@ -30,11 +30,11 @@ import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
-import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStreams;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 
 import java.io.IOException;
@@ -233,7 +233,7 @@ class IdeBrowserSessionRenewalTest {
 
   @Test
   void publicEndpointRequiresStudioOriginButDoesNotRequireStudioPrincipal() throws IOException {
-    var routes = mock(ClusterNodeRegistry.class);
+    var routes = mock(EnvironmentOwnerRoutes.class);
     when(routes.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
     var gateway =
         new IdeGatewayDataPlane(

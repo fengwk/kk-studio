@@ -37,13 +37,13 @@ import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
-import fun.fengwk.kkstudio.platform.cluster.JdbcClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 
@@ -84,7 +84,7 @@ class IdeAttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
   @MockitoBean private IdeCommandTransport ideCommandTransport;
   @MockitoBean private IdeDataGrantService ideDataGrants;
   @MockitoBean private IdeBrowserUseAccess browserUseGateway;
-  @MockitoBean private JdbcClusterNodeRegistry clusterNodeRegistry;
+  @MockitoBean private EnvironmentOwnerRoutes clusterNodeRegistry;
 
   private MockMvc mvc;
   private Cookie ownerCookie;

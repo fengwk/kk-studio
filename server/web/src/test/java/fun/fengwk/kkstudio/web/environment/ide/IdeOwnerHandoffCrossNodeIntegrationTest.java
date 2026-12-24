@@ -57,6 +57,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
@@ -138,7 +139,7 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
   @Autowired private ChatSpaceService chatSpaces;
   @Autowired private ChatSpaceShares shares;
   @Autowired private SpaceAccess access;
-  @Autowired private ClusterNodeRegistry nodes;
+  @Autowired private EnvironmentOwnerRoutes nodes;
   @Autowired private JdbcClusterNodeRegistry localNodes;
   @Autowired private EnvironmentDaemonServer daemonServer;
   @Autowired private IdeViewSnapshotStore snapshots;

@@ -4,11 +4,11 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRuntimeStatusDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateStartDTO;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.environment.update.EnvironmentUpdateService;
 
 import java.io.IOException;
@@ -22,11 +22,11 @@ public class EnvironmentRuntimeRoutingService {
   private static final Duration RPC_TIMEOUT = Duration.ofSeconds(5);
 
   private final EnvironmentUpdateService local;
-  private final ClusterNodeRegistry routes;
+  private final EnvironmentOwnerRoutes routes;
   private final NodeRpc rpc;
 
   public EnvironmentRuntimeRoutingService(
-      EnvironmentUpdateService local, ClusterNodeRegistry routes, NodeRpc rpc) {
+      EnvironmentUpdateService local, EnvironmentOwnerRoutes routes, NodeRpc rpc) {
     this.local = local;
     this.routes = routes;
     this.rpc = rpc;

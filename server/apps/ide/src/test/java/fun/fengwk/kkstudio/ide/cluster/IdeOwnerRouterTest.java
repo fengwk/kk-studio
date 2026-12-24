@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -36,8 +37,8 @@ import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
-import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
+import fun.fengwk.kkstudio.platform.cluster.ClusterProperties;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
@@ -46,6 +47,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
@@ -282,10 +284,14 @@ class IdeOwnerRouterTest {
         BROWSER_SESSION, EVENT_NODE, CONNECTION, CLAIM, "4", "/home/dev/project");
   }
 
-  private static final class StubRegistry implements ClusterNodeRegistry {
+  private static final class StubRegistry extends EnvironmentOwnerRoutes {
 
     private Optional<ClusterOwnerRoute> current = Optional.empty();
     private int calls;
+
+    StubRegistry() {
+      super(mock(JdbcClient.class), NODE_A, new ClusterProperties());
+    }
 
     @Override
     public Optional<ClusterOwnerRoute> runtimeRoute(EnvironmentId environmentId) {
@@ -296,11 +302,6 @@ class IdeOwnerRouterTest {
     public Optional<ClusterOwnerRoute> route(EnvironmentId environmentId) {
       calls++;
       return current;
-    }
-
-    @Override
-    public Optional<URI> liveInternalOrigin(UUID nodeInstanceId) {
-      return Optional.empty();
     }
   }
 

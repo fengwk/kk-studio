@@ -12,8 +12,8 @@ import fun.fengwk.kkstudio.ide.view.IdeUuids;
 import fun.fengwk.kkstudio.ide.view.IdeViewService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
-import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 
 import java.util.List;
 import java.util.Objects;
@@ -29,12 +29,12 @@ import java.util.function.Supplier;
  */
 public final class IdeOwnerRouter {
 
-  private final ClusterNodeRegistry registry;
+  private final EnvironmentOwnerRoutes registry;
   private final IdeClusterClient client;
   private final IdeViewService local;
 
   public IdeOwnerRouter(
-      ClusterNodeRegistry registry, IdeClusterClient client, IdeViewService local) {
+      EnvironmentOwnerRoutes registry, IdeClusterClient client, IdeViewService local) {
     this.registry = Objects.requireNonNull(registry, "registry");
     this.client = Objects.requireNonNull(client, "client");
     this.local = Objects.requireNonNull(local, "local");

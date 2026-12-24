@@ -3,21 +3,21 @@ package fun.fengwk.kkstudio.platform.orchestration.relay;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxException;
 import fun.fengwk.kkstudio.mux.MuxStream;
-import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeMuxConnections;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayBridge;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 
 import java.io.IOException;
 import java.util.UUID;
 
 /** An authenticated node hop terminates here; the only onward OPEN is to a local Daemon. */
 final class NodeRelayIngress {
-  private final ClusterNodeRegistry nodes;
+  private final EnvironmentOwnerRoutes nodes;
   private final RelayTarget destination;
 
   NodeRelayIngress(
-      NodeMuxConnections connections, ClusterNodeRegistry nodes, RelayTarget destination) {
+      NodeMuxConnections connections, EnvironmentOwnerRoutes nodes, RelayTarget destination) {
     this.nodes = nodes;
     this.destination = destination;
     connections.register(RelayNodeClient.TYPE, this::serve);

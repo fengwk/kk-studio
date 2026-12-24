@@ -35,7 +35,6 @@ import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
-import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
@@ -44,6 +43,7 @@ import fun.fengwk.kkstudio.platform.daemon.ide.testing.FakeEnvironmentIdeStream;
 import fun.fengwk.kkstudio.platform.daemon.ide.testing.FakeEnvironmentIdeStreams;
 import fun.fengwk.kkstudio.platform.daemon.ide.testing.FakeIdeExchange;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamOpen;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 
 import java.io.ByteArrayInputStream;
@@ -158,7 +158,7 @@ class IdeGatewayDataPlaneTest {
 
   @Test
   void rejectsCrossSiteOrUnsafePath() throws IOException {
-    ClusterNodeRegistry registry = localRegistry();
+    EnvironmentOwnerRoutes registry = localRegistry();
     FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
     IdeDataViewAuthorizer authorizer = browserAuthorizer();
     IdeBrowserSessionHandler sessionHandler = provenSessionHandler();
@@ -187,7 +187,7 @@ class IdeGatewayDataPlaneTest {
 
   @Test
   void accountMembershipIsNotRecheckedAfterAProvenBrowserSession() throws IOException {
-    ClusterNodeRegistry registry = localRegistry();
+    EnvironmentOwnerRoutes registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
     IdeDataViewAuthorizer authorizer = browserAuthorizer();
     IdeGatewayDataPlane dataPlane =
@@ -216,7 +216,7 @@ class IdeGatewayDataPlaneTest {
 
   @Test
   void routesToRemoteWhenNotLocal() throws IOException {
-    ClusterNodeRegistry registry = localRegistry();
+    EnvironmentOwnerRoutes registry = localRegistry();
     ClusterOwnerRoute remoteRoute =
         ClusterOwnerRoute.remote(UUID.randomUUID(), URI.create("http://192.168.1.10:8080"));
     when(registry.route(ENV)).thenReturn(Optional.of(remoteRoute));
@@ -242,7 +242,7 @@ class IdeGatewayDataPlaneTest {
 
   @Test
   void localHttpDispatchSuccess() throws Exception {
-    ClusterNodeRegistry registry = localRegistry();
+    EnvironmentOwnerRoutes registry = localRegistry();
     ClusterOwnerRoute localRoute = ClusterOwnerRoute.local(UUID.randomUUID());
     when(registry.route(ENV)).thenReturn(Optional.of(localRoute));
 
@@ -487,7 +487,7 @@ class IdeGatewayDataPlaneTest {
 
   @Test
   void localHttpLargeResponseStreamingBoundedMemory() throws Exception {
-    ClusterNodeRegistry registry = localRegistry();
+    EnvironmentOwnerRoutes registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
     FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
@@ -574,7 +574,7 @@ class IdeGatewayDataPlaneTest {
 
   @Test
   void websocketUpgradeIsRejectedBeforeDispatch() throws Exception {
-    ClusterNodeRegistry registry = localRegistry();
+    EnvironmentOwnerRoutes registry = localRegistry();
     FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
@@ -601,7 +601,7 @@ class IdeGatewayDataPlaneTest {
 
   @Test
   void localHttpApplicationRejectionPreservesStatusAndHeaders() throws Exception {
-    ClusterNodeRegistry registry = localRegistry();
+    EnvironmentOwnerRoutes registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
     FakeEnvironmentIdeStreams streams = new FakeEnvironmentIdeStreams();
     FakeEnvironmentIdeStream stream = streams.register(IDENTITY);
@@ -657,7 +657,7 @@ class IdeGatewayDataPlaneTest {
 
   @Test
   void localHttpPartialContentPreservesStatusHeadersAndBody() throws Exception {
-    ClusterNodeRegistry registry = localRegistry();
+    EnvironmentOwnerRoutes registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
     FakeEnvironmentIdeStreams streams = new FakeEnvironmentIdeStreams();
     FakeEnvironmentIdeStream stream = streams.register(IDENTITY);
@@ -719,7 +719,7 @@ class IdeGatewayDataPlaneTest {
 
   @Test
   void bootstrapAndSessionRouting() throws IOException {
-    ClusterNodeRegistry registry = localRegistry();
+    EnvironmentOwnerRoutes registry = localRegistry();
     FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
     IdeDataViewAuthorizer authorizer = browserAuthorizer();
     IdeBrowserSessionHandler sessionHandler = provenSessionHandler();
@@ -789,7 +789,7 @@ class IdeGatewayDataPlaneTest {
 
   @Test
   void internalDataPlaneEndpointsAndValidations() throws IOException {
-    ClusterNodeRegistry registry = localRegistry();
+    EnvironmentOwnerRoutes registry = localRegistry();
     FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
     IdeDataViewAuthorizer authorizer = browserAuthorizer();
     IdeBrowserSessionHandler sessionHandler = provenSessionHandler();
@@ -857,7 +857,7 @@ class IdeGatewayDataPlaneTest {
   /** 受管绑定只认登记的 workspace 文件：folder/ew 与不匹配的 workspace 都不能覆盖绑定。 */
   @Test
   void dataPlaneRejectsFolderEmptyWorkspaceAndForeignWorkspaceOverrides() throws IOException {
-    ClusterNodeRegistry registry = localRegistry();
+    EnvironmentOwnerRoutes registry = localRegistry();
     IdeDataViewAuthorizer authorizer = browserAuthorizer();
     when(authorizer.authorize(eq(ENV), eq(VIEW), any()))
         .thenReturn(
@@ -938,7 +938,7 @@ class IdeGatewayDataPlaneTest {
    */
   @Test
   void localHttpAwaitsPumpTerminationBeforeReturningOnEarlyDaemonResponse() throws Exception {
-    ClusterNodeRegistry registry = localRegistry();
+    EnvironmentOwnerRoutes registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
     FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
@@ -1050,7 +1050,7 @@ class IdeGatewayDataPlaneTest {
    */
   @Test
   void formUrlEncodedPostPreservesRequestBodyWithoutTouchingServletParameters() throws Exception {
-    ClusterNodeRegistry registry = localRegistry();
+    EnvironmentOwnerRoutes registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
     FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
@@ -1136,7 +1136,7 @@ class IdeGatewayDataPlaneTest {
 
   @Test
   void localHttpHeadRequestReturnsWithoutBody() throws Exception {
-    ClusterNodeRegistry registry = localRegistry();
+    EnvironmentOwnerRoutes registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
     FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
@@ -1175,7 +1175,7 @@ class IdeGatewayDataPlaneTest {
 
   @Test
   void localTunnelOpenHttpIllegalStateExceptionReturns503() throws Exception {
-    ClusterNodeRegistry registry = localRegistry();
+    EnvironmentOwnerRoutes registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
     EnvironmentIdeStream tunnel = mock(EnvironmentIdeStream.class);
@@ -1213,7 +1213,7 @@ class IdeGatewayDataPlaneTest {
 
   @Test
   void websocketUpgradeDoesNotOpenDrainingTunnel() throws Exception {
-    ClusterNodeRegistry registry = localRegistry();
+    EnvironmentOwnerRoutes registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
     EnvironmentIdeStream tunnel = mock(EnvironmentIdeStream.class);
@@ -1259,7 +1259,7 @@ class IdeGatewayDataPlaneTest {
 
   @Test
   void websocketUpgradeDoesNotOpenTunnelForHandover() throws Exception {
-    ClusterNodeRegistry registry = localRegistry();
+    EnvironmentOwnerRoutes registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
     EnvironmentIdeStream tunnel = mock(EnvironmentIdeStream.class);
@@ -1304,7 +1304,7 @@ class IdeGatewayDataPlaneTest {
 
   @Test
   void handleBrowserTrafficRouteEmptyReturns503() throws Exception {
-    ClusterNodeRegistry registry = localRegistry();
+    EnvironmentOwnerRoutes registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.empty());
 
     FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
@@ -1336,7 +1336,7 @@ class IdeGatewayDataPlaneTest {
 
   @Test
   void localHttpResponseHeadersFailureReturns502() throws Exception {
-    ClusterNodeRegistry registry = localRegistry();
+    EnvironmentOwnerRoutes registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
     FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
@@ -1375,7 +1375,7 @@ class IdeGatewayDataPlaneTest {
 
   @Test
   void localHttpResponseStreamTransferFailureReturns502() throws Exception {
-    ClusterNodeRegistry registry = localRegistry();
+    EnvironmentOwnerRoutes registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
     FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
@@ -1465,8 +1465,8 @@ class IdeGatewayDataPlaneTest {
     return request;
   }
 
-  private static ClusterNodeRegistry localRegistry() {
-    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+  private static EnvironmentOwnerRoutes localRegistry() {
+    EnvironmentOwnerRoutes registry = mock(EnvironmentOwnerRoutes.class);
     when(registry.route(any())).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
     return registry;
   }

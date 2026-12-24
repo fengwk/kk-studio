@@ -22,7 +22,6 @@ import fun.fengwk.kkstudio.mux.MuxException;
 import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.mux.MuxTransport;
-import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.daemon.protocol.P2pSignal;
 import fun.fengwk.kkstudio.platform.daemon.protocol.RelayOpen;
@@ -31,6 +30,7 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.BrowserSource;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.orchestration.RelayGrants;
 
 import java.io.IOException;
@@ -63,7 +63,7 @@ class RelayRouterTest {
             RelayTypes.encodePublicKey(new byte[32]));
     var grants = mock(RelayGrants.class);
     when(grants.readyDaemon(target.environmentId())).thenReturn(target);
-    var nodes = mock(ClusterNodeRegistry.class);
+    var nodes = mock(EnvironmentOwnerRoutes.class);
     when(nodes.route(new EnvironmentId(target.environmentId())))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
     var remote = mock(RelayNodeClient.class);
@@ -116,7 +116,7 @@ class RelayRouterTest {
   @Test
   void rejectsUnauthenticatedMalformedAndNonCanonicalRelayOpensBeforeRouting() throws Exception {
     var grants = mock(RelayGrants.class);
-    var nodes = mock(ClusterNodeRegistry.class);
+    var nodes = mock(EnvironmentOwnerRoutes.class);
     var destination = mock(RelayTarget.class);
     var remote = mock(RelayNodeClient.class);
     var connections = mock(RelayConnections.class);
@@ -167,7 +167,7 @@ class RelayRouterTest {
             .build()
             .toByteArray();
     var grants = mock(RelayGrants.class);
-    var nodes = mock(ClusterNodeRegistry.class);
+    var nodes = mock(EnvironmentOwnerRoutes.class);
     var remote = mock(RelayNodeClient.class);
     var destination = mock(RelayTarget.class);
     RelayRouter router = router(grants, nodes, remote, destination);
@@ -214,7 +214,7 @@ class RelayRouterTest {
                 instanceId,
                 UUID.randomUUID(),
                 RelayTypes.encodePublicKey(new byte[32])));
-    var nodes = mock(ClusterNodeRegistry.class);
+    var nodes = mock(EnvironmentOwnerRoutes.class);
     when(nodes.route(new EnvironmentId(environmentId)))
         .thenReturn(
             Optional.of(ClusterOwnerRoute.local(localNode)),
@@ -264,7 +264,7 @@ class RelayRouterTest {
             RelayTypes.encodePublicKey(new byte[32]));
     var grants = mock(RelayGrants.class);
     when(grants.readyDaemon(environmentId)).thenReturn(null);
-    var nodes = mock(ClusterNodeRegistry.class);
+    var nodes = mock(EnvironmentOwnerRoutes.class);
     var remote = mock(RelayNodeClient.class);
     var destination = mock(RelayTarget.class);
     RelayRouter router = router(grants, nodes, remote, destination);
@@ -325,7 +325,7 @@ class RelayRouterTest {
         new Daemon(
             environmentId, instanceId, UUID.randomUUID(), RelayTypes.encodePublicKey(new byte[32]));
     when(grants.readyDaemon(environmentId)).thenReturn(target);
-    var nodes = mock(ClusterNodeRegistry.class);
+    var nodes = mock(EnvironmentOwnerRoutes.class);
     when(nodes.route(new EnvironmentId(environmentId)))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(localNode)));
     var connections = mock(RelayConnections.class);
@@ -366,7 +366,7 @@ class RelayRouterTest {
                 instanceId,
                 UUID.randomUUID(),
                 RelayTypes.encodePublicKey(new byte[32])));
-    var nodes = mock(ClusterNodeRegistry.class);
+    var nodes = mock(EnvironmentOwnerRoutes.class);
     when(nodes.route(new EnvironmentId(environmentId)))
         .thenReturn(
             Optional.of(ClusterOwnerRoute.remote(firstOwner, URI.create("https://first.example"))),
@@ -407,7 +407,7 @@ class RelayRouterTest {
                 instanceId,
                 UUID.randomUUID(),
                 RelayTypes.encodePublicKey(new byte[32])));
-    var nodes = mock(ClusterNodeRegistry.class);
+    var nodes = mock(EnvironmentOwnerRoutes.class);
     when(nodes.route(new EnvironmentId(environmentId)))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(localNode)));
     var destination = mock(RelayTarget.class);
@@ -448,7 +448,7 @@ class RelayRouterTest {
                 UUID.randomUUID(),
                 UUID.randomUUID(),
                 RelayTypes.encodePublicKey(new byte[32])));
-    var nodes = mock(ClusterNodeRegistry.class);
+    var nodes = mock(EnvironmentOwnerRoutes.class);
     when(nodes.route(new EnvironmentId(environmentId)))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(localNode)));
     var destination = mock(RelayTarget.class);
@@ -483,7 +483,7 @@ class RelayRouterTest {
                 instanceId,
                 UUID.randomUUID(),
                 RelayTypes.encodePublicKey(new byte[32])));
-    var nodes = mock(ClusterNodeRegistry.class);
+    var nodes = mock(EnvironmentOwnerRoutes.class);
     when(nodes.route(new EnvironmentId(environmentId)))
         .thenReturn(
             Optional.of(ClusterOwnerRoute.remote(remoteNode, URI.create("https://owner.example"))));
@@ -521,7 +521,7 @@ class RelayRouterTest {
             environmentId, instanceId, UUID.randomUUID(), RelayTypes.encodePublicKey(new byte[32]));
     var grants = mock(RelayGrants.class);
     when(grants.readyDaemon(environmentId)).thenReturn(target);
-    var nodes = mock(ClusterNodeRegistry.class);
+    var nodes = mock(EnvironmentOwnerRoutes.class);
     when(nodes.route(new EnvironmentId(environmentId)))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(localNode)));
     var connections = mock(RelayConnections.class);
@@ -576,7 +576,7 @@ class RelayRouterTest {
         new RelayRouter(
             mock(RelayGrants.class),
             connections,
-            mock(ClusterNodeRegistry.class),
+            mock(EnvironmentOwnerRoutes.class),
             mock(RelayNodeClient.class),
             destination,
             signals);
@@ -604,7 +604,7 @@ class RelayRouterTest {
 
   private static RelayRouter router(
       RelayGrants grants,
-      ClusterNodeRegistry nodes,
+      EnvironmentOwnerRoutes nodes,
       RelayNodeClient remote,
       RelayTarget destination) {
     return new RelayRouter(

@@ -28,13 +28,13 @@ flowchart TD
 
 环境卡片的备注与完整 Daemon 配置分别存储在 `description`、`config`。连接记录的 `last_seen_at` 表示连接活跃时间，与配置或运维事件更新的 `updated_at` 分开维护；释放连接时活跃时间按租约边界截断，不等同于元数据更新时间。
 
-- **定位节点。** `environment_connection` 以 `environment_id` 为主键。`cluster_node_id` 指向持有连接的 Server 节点，另存 Daemon 实例 ID、路由代次、Noise 公钥、版本与宿主信息。准入后处于 `CONNECTING`，只有有效的 `READY` 租约可用于就绪路由。连接断开时，持有节点通过围栏校验后立即释放路由租约，其他节点可立即重新准入；不保留重连宽限租约。最近接受的 READY 宿主信息仍保留。
+- **定位节点。** `environment_connection` 以 `environment_id` 为主键。`cluster_node_id` 指向持有连接的 Server 节点，另存 Daemon 实例 ID、路由代次、Noise 公钥、版本与宿主信息。准入后处于 `CONNECTING`，只有有效的 `READY` 租约可用于就绪路由。连接断开时，持有节点通过围栏校验后立即释放路由租约，其他节点可立即重新准入；不保留重连宽限租约。最近接受的 READY 宿主信息仍保留。路由由 `environment.registry.EnvironmentOwnerRoutes` 解析：在同一条 SQL 快照中读取 `environment_connection`、左连 `cluster_node`，并用 `EnvironmentRouteOwnerSql.eligible` 校验归属账号启用状态与授权代次；READY 与 runtime（CONNECTING/READY）共用同一模板。
 - **避免旧连接覆盖新连接。** 就绪、心跳和断开都核对 `(environment_id, cluster_node_id, lease_token)`。普通心跳只续租，状态或配置错误变化时才发 `environment_changed`。租约自然到期没有写入通知，读取路由时仍须检查有效期。
 - **账号停用可逆断开**：停用提交后，路由读取、续租和准入按数据库中的账号状态判定，停用不改写连接行，也不删除注册凭据或绑定。停用期间使用有效凭据重连返回 `RetryLater`。
   准入时在账号共享锁下记录归属账号的 `authorization_epoch`。停用会改变该值，即使同一毫秒内恢复，旧租约也会失效。Daemon 可凭原注册凭据获取新租约，无需重装。
   提交后广播通知提示各节点复核并立即关闭无效连接；通知丢失时，订阅恢复对账和心跳仍会关闭旧连接。
 - **热配置与密钥补丁**：卡片支持在线编辑备注、Bash 路径、代理、全局规则路径、MCP、LSP 与 Local Agent 并发上限（`version` 同时作乐观锁与配置版本）。MCP 秘密环境变量与请求头经 `mcpSecretPatch`（`KEEP`/`SET`/`CLEAR`）提交，读取只回传布尔配置态。
-- **宿主准备与事务外跨节点路由**：宿主准备（目录与运行时等）及目录列表、技能/规则发现等宿主查询由持有连接的节点执行；请求落在其他节点时，通过环境 RPC 转交；运行态与更新查询也由受管环境域按节点路由。所有远程等待都在数据库事务外完成，避免占住连接池。
+- **宿主准备与事务外跨节点路由**：宿主准备（目录与运行时等）及目录列表、技能/规则发现等宿主查询由持有连接的节点执行；请求落在其他节点时，通过环境 RPC 转交；运行态与更新查询也由受管环境域按节点路由。准备好的宿主请求先按准备好的 Daemon 实例定位固定 READY 连接行，再经 `ClusterNodeRegistry.liveInternalOrigin` 取 owner 地址；它不合并为按环境查询当前 owner 路由。所有远程等待都在数据库事务外完成，避免占住连接池。
 - **Daemon Grant 节点 RPC**：L3 作出授权决策并发起 Grant 同步或吊销；L2 受管环境域的节点 RPC 处理器负责相应跨节点调用。
 
 ## 主机软件与平台技能

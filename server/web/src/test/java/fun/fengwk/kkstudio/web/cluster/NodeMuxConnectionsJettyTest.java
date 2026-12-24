@@ -35,6 +35,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.filter.ForwardedHeaderFilter;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -64,6 +65,7 @@ import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
+import fun.fengwk.kkstudio.platform.cluster.ClusterProperties;
 import fun.fengwk.kkstudio.platform.cluster.DaemonGrantRpc;
 import fun.fengwk.kkstudio.platform.cluster.HmacClusterInternalAuthentication;
 import fun.fengwk.kkstudio.platform.cluster.NodeMuxConnections;
@@ -77,6 +79,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.realtime.ClusterRealtimePayloadClient;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimePayloadBuffer;
@@ -223,8 +226,8 @@ class NodeMuxConnectionsJettyTest {
     String studioOrigin = "https://studio.example.com";
     String ideOrigin = "https://ide.example.com";
     StudioPrincipal principal = new StudioPrincipal(userId, "alice", StudioRole.USER);
-    b.registry.setRoute(environment, ClusterOwnerRoute.local(NODE_B));
-    a.registry.setRoute(environment, ClusterOwnerRoute.remote(NODE_B, b.origin()));
+    b.ownerRoutes.setRoute(environment, ClusterOwnerRoute.local(NODE_B));
+    a.ownerRoutes.setRoute(environment, ClusterOwnerRoute.remote(NODE_B, b.origin()));
 
     try (NodeRpc clientRpc = new NodeRpc(a.connections, JsonMapper.builder().build());
         NodeRpc ownerRpc = new NodeRpc(b.connections, JsonMapper.builder().build())) {
@@ -232,10 +235,10 @@ class NodeMuxConnectionsJettyTest {
       CapturingIdeViewService ownerService =
           new CapturingIdeViewService(ownerTransport, allowedIdeBrowserUse());
       new IdeNodeRpcHandlers(
-          ownerRpc, b.registry, NODE_B, ownerService, mock(IdeBrowserUseRegistry.class));
+          ownerRpc, b.ownerRoutes, NODE_B, ownerService, mock(IdeBrowserUseRegistry.class));
       IdeViewService localService = mock(IdeViewService.class);
       IdeOwnerRouter router =
-          new IdeOwnerRouter(a.registry, new IdeClusterClient(clientRpc), localService);
+          new IdeOwnerRouter(a.ownerRoutes, new IdeClusterClient(clientRpc), localService);
 
       String firstView = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
       String firstClaim = "99999999-9999-4999-8999-999999999999";
@@ -1161,6 +1164,7 @@ class NodeMuxConnectionsJettyTest {
 
   private final class TestNode {
     final TestRegistry registry = new TestRegistry();
+    final TestOwnerRoutes ownerRoutes = new TestOwnerRoutes();
     final NodeMuxConnections connections;
     final TestServlet servlet;
     final Server server = new Server();
@@ -1435,11 +1439,23 @@ class NodeMuxConnectionsJettyTest {
 
   private static final class TestRegistry implements ClusterNodeRegistry {
     private final ConcurrentHashMap<UUID, URI> origins = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<EnvironmentId, ClusterOwnerRoute> routes =
-        new ConcurrentHashMap<>();
 
     void origin(UUID node, URI origin) {
       origins.put(node, origin);
+    }
+
+    @Override
+    public Optional<URI> liveInternalOrigin(UUID nodeInstanceId) {
+      return Optional.ofNullable(origins.get(nodeInstanceId));
+    }
+  }
+
+  private static final class TestOwnerRoutes extends EnvironmentOwnerRoutes {
+    private final ConcurrentHashMap<EnvironmentId, ClusterOwnerRoute> routes =
+        new ConcurrentHashMap<>();
+
+    TestOwnerRoutes() {
+      super(mock(JdbcClient.class), NODE_A, new ClusterProperties());
     }
 
     void setRoute(EnvironmentId environmentId, ClusterOwnerRoute route) {
@@ -1454,11 +1470,6 @@ class NodeMuxConnectionsJettyTest {
     @Override
     public Optional<ClusterOwnerRoute> runtimeRoute(EnvironmentId environmentId) {
       return route(environmentId);
-    }
-
-    @Override
-    public Optional<URI> liveInternalOrigin(UUID nodeInstanceId) {
-      return Optional.ofNullable(origins.get(nodeInstanceId));
     }
   }
 }

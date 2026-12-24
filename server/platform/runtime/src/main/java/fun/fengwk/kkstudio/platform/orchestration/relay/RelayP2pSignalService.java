@@ -4,7 +4,6 @@ import com.google.protobuf.ByteString;
 import org.springframework.beans.factory.annotation.Qualifier;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 import fun.fengwk.kkstudio.platform.daemon.protocol.P2pNetwork;
@@ -15,6 +14,7 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.BrowserSource;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
 import java.io.IOException;
@@ -51,7 +51,7 @@ final class RelayP2pSignalService {
 
   private final UUID localNodeId;
   private final NodeRpc rpc;
-  private final ClusterNodeRegistry nodes;
+  private final EnvironmentOwnerRoutes nodes;
   private final RelayTarget targetOwner;
   private final EnvironmentRepository environments;
   private final RelayConnections connections;
@@ -63,7 +63,7 @@ final class RelayP2pSignalService {
   RelayP2pSignalService(
       @Qualifier("nodeInstanceId") UUID localNodeId,
       NodeRpc rpc,
-      ClusterNodeRegistry nodes,
+      EnvironmentOwnerRoutes nodes,
       RelayTarget targetOwner,
       EnvironmentRepository environments,
       RelayConnections connections,
