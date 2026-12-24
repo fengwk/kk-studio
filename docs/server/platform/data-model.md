@@ -162,7 +162,9 @@ block-beta
 | `kind` | `varchar(64)` | `NOT NULL` | 协议类型（openai / openai_responses / anthropic / google） |
 | `base_url` | `varchar(512)` | 可空 | 自定义接口地址 |
 | `credential` | `varchar(512)` | 可空 | API 凭据（数据库字段隔离存储，接口与日志绝不回显明文） |
-| `config` | `jsonb` | `NOT NULL` | 超时、重试状态码等扩展配置 |
+| `model_call_timeout_millis` | `bigint` | 可空 | 模型调用总超时（毫秒）；空表示使用产品默认值 |
+| `model_call_idle_timeout_millis` | `bigint` | 可空 | 模型调用空闲超时（毫秒）；空表示使用产品默认值 |
+| `http_retry_status_codes` | `integer[]` | 可空 | HTTP 重试状态码白名单；空表示继承系统名单，空数组表示不自动重试任何 HTTP 错误 |
 | `version` | `bigint` | `NOT NULL`，默认 `0` | 乐观锁版本号（CAS） |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近修改时间 |
