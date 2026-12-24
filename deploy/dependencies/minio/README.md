@@ -14,5 +14,7 @@
 ## 创建存储桶
 
 MinIO 启动后没有存储桶，而 Studio 启动时要求桶已存在。各栈的一次性服务 `minio-init` 用同一个镜像执行
-[init-bucket.sh](init-bucket.sh)：通过 `curl` 创建桶后退出；桶已存在时直接成功，不改动已有对象。
-新桶默认私有，匿名请求会被拒绝。
+[init-bucket.sh](init-bucket.sh)：通过 `curl` 创建桶后退出；桶已存在且属于当前账号时直接成功，不改动已有对象。
+其它响应按 HTTP 状态与服务端错误码报错退出；连接超时 5 秒，总超时 30 秒。签名地区读取
+`KK_STUDIO_STORAGE_S3_REGION`（默认 `us-east-1`），各栈传入与 Studio 相同的值。凭据只经 stdin 传给 `curl`，
+不允许包含换行等控制字符。新桶默认私有，匿名请求会被拒绝。

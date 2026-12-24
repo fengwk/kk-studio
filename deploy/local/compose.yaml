@@ -82,6 +82,7 @@ services:
       MINIO_ROOT_USER: ${KK_STUDIO_S3_ACCESS_KEY:-kk-studio}
       MINIO_ROOT_PASSWORD: ${KK_STUDIO_S3_SECRET_KEY:-kk-studio}
       MINIO_BUCKET: ${KK_STUDIO_S3_BUCKET:-kk-studio}
+      KK_STUDIO_STORAGE_S3_REGION: ${KK_STUDIO_S3_REGION:-us-east-1}
     entrypoint: ["/bin/sh", "/init-bucket.sh"]
     volumes:
       - ../dependencies/minio/init-bucket.sh:/init-bucket.sh:ro

@@ -84,6 +84,7 @@ services:
     environment:
       <<: *minio-credentials
       MINIO_BUCKET: kk-studio-distributed
+      KK_STUDIO_STORAGE_S3_REGION: us-east-1
     entrypoint: ["/bin/sh", "/init-bucket.sh"]
     volumes:
       - ../dependencies/minio/init-bucket.sh:/init-bucket.sh:ro
