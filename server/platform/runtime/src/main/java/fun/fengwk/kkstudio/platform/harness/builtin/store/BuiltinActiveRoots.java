@@ -3,18 +3,21 @@ package fun.fengwk.kkstudio.platform.harness.builtin.store;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import fun.fengwk.kkstudio.platform.harness.store.DriverActivity;
+
 import java.util.List;
 import java.util.UUID;
 
 @Repository
-public class BuiltinActiveRoots {
+public class BuiltinActiveRoots implements DriverActivity {
   private final JdbcClient jdbc;
 
   public BuiltinActiveRoots(JdbcClient jdbc) {
     this.jdbc = jdbc;
   }
 
-  public List<UUID> after(UUID after, int limit) {
+  @Override
+  public List<UUID> activeRootsAfter(UUID after, int limit) {
     return jdbc.sql(
             """
         select distinct t.root_thread_id from builtin_model_invocation m
@@ -26,5 +29,10 @@ public class BuiltinActiveRoots {
         .param("limit", limit)
         .query(UUID.class)
         .list();
+  }
+
+  @Override
+  public String waitingThreadsSql() {
+    return "select null::uuid as thread_id where false";
   }
 }

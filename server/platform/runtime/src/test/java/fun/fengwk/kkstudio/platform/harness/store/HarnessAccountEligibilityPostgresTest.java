@@ -70,6 +70,8 @@ class HarnessAccountEligibilityPostgresTest {
   private HarnessRuntime runtime;
   private JdbcTemplate jdbc;
   private HarnessAccountEligibility accounts;
+  private List<DriverActivity> drivers;
+  private LiveJobThreads liveJobs;
   private UUID actor;
   private UUID agentOwner;
   private UUID environmentOwner;
@@ -86,12 +88,9 @@ class HarnessAccountEligibilityPostgresTest {
     store = PostgresqlHarnessStoreFixture.resetAndCreate();
     jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
     var client = JdbcClient.create(jdbc);
-    accounts =
-        new HarnessAccountEligibility(
-            client,
-            new StudioUserLock(client),
-            new BuiltinActiveRoots(client),
-            new LocalActiveRoots(client));
+    drivers = List.of(new BuiltinActiveRoots(client), new LocalActiveRoots(client));
+    liveJobs = new LiveJobThreads(drivers);
+    accounts = new HarnessAccountEligibility(client, new StudioUserLock(client), drivers, liveJobs);
     runtime =
         new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
     actor = user("actor");
@@ -195,7 +194,10 @@ class HarnessAccountEligibilityPostgresTest {
         .submit(any(), any());
     var listener =
         new HarnessAccessRevocationListener(
-            runtime, new HarnessRevocationQuery(JdbcClient.create(jdbc)), accounts, dispatcher);
+            runtime,
+            new HarnessRevocationQuery(JdbcClient.create(jdbc), liveJobs),
+            accounts,
+            dispatcher);
 
     listener.onAccessRevoked(new PlatformAccessRevokedEvent.UserDisabled(actor));
 
@@ -389,7 +391,7 @@ class HarnessAccountEligibilityPostgresTest {
     }
     var sql =
         "with recursive candidate_threads as (select id, root_thread_id, head_entry_id, execution_control from harness_thread where id = :thread), "
-            + HarnessRevocationQuery.ACTIVE_TURNS
+            + new HarnessRevocationQuery(JdbcClient.create(jdbc), liveJobs).activeTurns
             + " select identity::text from active";
     var actual =
         JdbcClient.create(jdbc)
@@ -425,12 +427,9 @@ class HarnessAccountEligibilityPostgresTest {
         start);
     jdbc.execute("analyze harness_entry");
     var query =
-        HarnessRevocationQuery.SELECT
-            .formatted(
-                HarnessRevocationQuery.IDENTITY_MATCH.replace(
-                    ":patterns", "array['{\"actorId\":\"" + actor + "\"}'::jsonb]"),
-                HarnessRevocationQuery.ACTIVE_TURNS,
-                LiveJobThreads.SQL)
+        new HarnessRevocationQuery(JdbcClient.create(jdbc), liveJobs)
+            .select
+            .replace(":patterns", "array['{\"actorId\":\"" + actor + "\"}'::jsonb]")
             .replace(":remoteIds", "'{}'::uuid[]");
     var plan =
         store.transaction(
@@ -456,12 +455,9 @@ class HarnessAccountEligibilityPostgresTest {
         start);
     jdbc.execute("analyze harness_entry");
     var query =
-        HarnessRevocationQuery.SELECT
-            .formatted(
-                HarnessRevocationQuery.IDENTITY_MATCH.replace(
-                    ":patterns", "array['{\"actorId\":\"" + actor + "\"}'::jsonb]"),
-                HarnessRevocationQuery.ACTIVE_TURNS,
-                LiveJobThreads.SQL)
+        new HarnessRevocationQuery(JdbcClient.create(jdbc), liveJobs)
+            .select
+            .replace(":patterns", "array['{\"actorId\":\"" + actor + "\"}'::jsonb]")
             .replace(":remoteIds", "'{}'::uuid[]");
     var plan =
         store.transaction(
@@ -582,7 +578,8 @@ class HarnessAccountEligibilityPostgresTest {
           case "ENVIRONMENT" -> RevokedDependencies.asset(true, environment);
           default -> throw new IllegalArgumentException(kind);
         };
-    var selection = new HarnessRevocationQuery(JdbcClient.create(jdbc)).select(dependencies);
+    var selection =
+        new HarnessRevocationQuery(JdbcClient.create(jdbc), liveJobs).select(dependencies);
     assertTrue(selection.roots().contains(root));
     runtime.stopRevokedTurns(selection.roots(), dependencies::matches, (turn, fact) -> false);
     assertTrue(runtime.findThreadState(root).orElseThrow().executionControl().isStopped());

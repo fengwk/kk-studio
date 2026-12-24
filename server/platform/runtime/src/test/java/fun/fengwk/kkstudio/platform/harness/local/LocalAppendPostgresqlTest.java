@@ -38,6 +38,7 @@ import fun.fengwk.kkstudio.harness.spi.work.*;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessAccountEligibility;
+import fun.fengwk.kkstudio.platform.harness.store.LiveJobThreads;
 import fun.fengwk.kkstudio.platform.harness.task.HarnessAccountEligibilitySweep;
 
 import java.time.Duration;
@@ -518,12 +519,10 @@ class LocalAppendPostgresqlTest {
                 "{\"type\":\"text\",\"streamEpoch\":\"child\",\"seq\":2,\"step\":1,\"text\":\"child running\"}",
                 false)));
     var client = JdbcClient.create(jdbc());
+    var drivers = List.of(new BuiltinActiveRoots(client), new LocalActiveRoots(client));
     var accounts =
         new HarnessAccountEligibility(
-            client,
-            new StudioUserLock(client),
-            new BuiltinActiveRoots(client),
-            new LocalActiveRoots(client));
+            client, new StudioUserLock(client), drivers, new LiveJobThreads(drivers));
     jdbc()
         .update(
             "update studio_user set disabled_at = current_timestamp where id = ?", seed.actor());
