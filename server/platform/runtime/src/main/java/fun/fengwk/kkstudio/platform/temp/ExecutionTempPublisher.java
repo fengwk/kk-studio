@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.platform.temp;
 
-import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
-
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.security.MessageDigest;
@@ -20,7 +18,7 @@ public interface ExecutionTempPublisher {
    * ownership of {@code content}; it is not closed by this method.
    */
   Publication publish(
-      Execution execution,
+      TempExecutionTarget execution,
       String filename,
       InputStream content,
       long size,
@@ -28,7 +26,7 @@ public interface ExecutionTempPublisher {
       String mediaType);
 
   /** Publishes small in-memory content through the same managed relay as streamed content. */
-  default Publication publish(Execution execution, String filename, byte[] content) {
+  default Publication publish(TempExecutionTarget execution, String filename, byte[] content) {
     Objects.requireNonNull(content, "content");
     return publish(
         execution,

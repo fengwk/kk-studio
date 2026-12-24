@@ -32,6 +32,7 @@ import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionSessionHistory.FixedThreadHistory;
 import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher.Publication;
 import fun.fengwk.kkstudio.platform.temp.HistoryTempMaterializer;
+import fun.fengwk.kkstudio.platform.temp.TempExecutionTarget;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -148,11 +149,18 @@ class ExecutionSessionExportOperationTest {
             List.of(
                 new FixedThreadHistory(thread, List.of(root, system, user, assistant, toolEntry))));
     String path = "/work/managed/history.md";
+    var target =
+        new TempExecutionTarget(
+            execution.actor(),
+            execution.space(),
+            execution.session(),
+            execution.environment(),
+            execution.cwd());
     var materializer =
         new HistoryTempMaterializer(
             null,
             (placement, name, content, size, sha256, mediaType) -> {
-              assertThat(placement).isEqualTo(execution);
+              assertThat(placement).isEqualTo(target);
               assertThat(name).isEqualTo("session-" + session + "-history.md");
               assertThat(new String(readAll(content), StandardCharsets.UTF_8))
                   .contains(

@@ -71,7 +71,6 @@ import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.registry.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
-import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
@@ -84,6 +83,7 @@ import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher;
 import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher.Publication;
+import fun.fengwk.kkstudio.platform.temp.TempExecutionTarget;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
@@ -2027,14 +2027,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       Root root, UUID actor, UUID environment, Path cwd, String filename, String text) {
     byte[] contents = text.getBytes(StandardCharsets.UTF_8);
     return tempPublisher.publish(
-        new Execution(
-            UUID.randomUUID(),
-            actor,
-            root.session(),
-            root.thread(),
-            root.space(),
-            environment,
-            cwd.toString()),
+        new TempExecutionTarget(actor, root.space(), root.session(), environment, cwd.toString()),
         filename,
         contents);
   }

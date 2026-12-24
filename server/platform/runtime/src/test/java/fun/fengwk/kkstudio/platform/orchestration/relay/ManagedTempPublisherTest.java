@@ -24,9 +24,9 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.EndToEndOpen;
 import fun.fengwk.kkstudio.platform.daemon.protocol.FileOpen;
 import fun.fengwk.kkstudio.platform.daemon.protocol.FileReply;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
-import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher.Publication;
+import fun.fengwk.kkstudio.platform.temp.TempExecutionTarget;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -50,9 +50,8 @@ class ManagedTempPublisherTest {
     UUID space = UUID.randomUUID();
     UUID sessionId = UUID.randomUUID();
     UUID entryId = UUID.randomUUID();
-    Execution execution =
-        new Execution(
-            UUID.randomUUID(), actor, sessionId, UUID.randomUUID(), space, environment, "/work");
+    TempExecutionTarget execution =
+        new TempExecutionTarget(actor, space, sessionId, environment, "/work");
     byte[] content = "actual managed Temp content".getBytes(StandardCharsets.UTF_8);
 
     FileGrants fileGrants = mock(FileGrants.class);

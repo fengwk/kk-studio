@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher;
+import fun.fengwk.kkstudio.platform.temp.TempExecutionTarget;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptRepository;
 
@@ -139,6 +140,13 @@ public final class LocalInputMaterializer {
       return;
     }
     String filename = "resource-" + blobId;
+    var target =
+        new TempExecutionTarget(
+            execution.actor(),
+            execution.space(),
+            execution.session(),
+            execution.environment(),
+            execution.cwd());
     try {
       ExecutionTempPublisher.Publication publication =
           blobContents.withBlobStream(
@@ -150,7 +158,7 @@ public final class LocalInputMaterializer {
                   return null;
                 }
                 return temp.publish(
-                    execution,
+                    target,
                     filename,
                     stream,
                     blob.getSizeBytes(),

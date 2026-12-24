@@ -8,6 +8,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.temp.HistoryTempMaterializer;
 import fun.fengwk.kkstudio.platform.temp.HistoryTempMaterializer.Section;
+import fun.fengwk.kkstudio.platform.temp.TempExecutionTarget;
 
 import java.util.List;
 import java.util.Map;
@@ -58,7 +59,15 @@ class ExecutionSessionExportOperation implements ExecutionOperations.Operation {
                         thread.entries()))
             .toList();
     var publication =
-        materializer.publish(execution, "session-" + sessionId + "-history.md", sections);
+        materializer.publish(
+            new TempExecutionTarget(
+                execution.actor(),
+                execution.space(),
+                execution.session(),
+                execution.environment(),
+                execution.cwd()),
+            "session-" + sessionId + "-history.md",
+            sections);
     return ExecutionOperations.success(json, Map.of("path", publication.path()));
   }
 }

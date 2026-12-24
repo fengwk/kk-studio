@@ -16,7 +16,6 @@ import fun.fengwk.kkstudio.harness.api.history.NotificationText;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
-import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -47,7 +46,7 @@ class HistoryTempMaterializerTest {
                 null),
             null);
     var id = UUID.randomUUID();
-    var execution = new Execution(id, id, id, id, id, id, "/work");
+    var execution = new TempExecutionTarget(id, id, id, id, "/work");
     var entry =
         new Entry(
             UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), notification, Instant.EPOCH);
