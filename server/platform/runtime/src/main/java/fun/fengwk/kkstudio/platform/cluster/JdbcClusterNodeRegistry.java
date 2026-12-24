@@ -27,7 +27,8 @@ import java.util.UUID;
  * {@code internal-url} 由 {@link ClusterProperties} 在属性绑定时校验，注册行与配置因此共用同一条 scheme 规则。
  *
  * <p>{@code cluster_node} 只承载节点可达 origin 与租约控制元数据，不保存任何环境存活字节；{@link #registerLocalNode} 与 {@link
- * #heartbeatLocalNode} 由本节点生命周期驱动，同一 {@code nodeInstanceId} 单调续约。
+ * #heartbeatLocalNode} 由本节点生命周期驱动，同一 {@code nodeInstanceId} 单调续约。过期节点只按自身租约回收，连接行保留，
+ * 节点重新登记后未过期连接立即恢复路由。
  */
 public class JdbcClusterNodeRegistry implements ClusterNodeRegistry {
 
@@ -115,9 +116,6 @@ public class JdbcClusterNodeRegistry implements ClusterNodeRegistry {
           select n.id
           from cluster_node n
           where n.lease_until < statement_timestamp() - (:graceMillis * interval '1 millisecond')
-            and not exists (
-                select 1 from environment_connection c
-                where c.cluster_node_id = n.id and c.lease_until > statement_timestamp())
           order by n.lease_until, n.id
           limit 128
           for update of n skip locked
@@ -126,9 +124,6 @@ public class JdbcClusterNodeRegistry implements ClusterNodeRegistry {
       using candidates
       where n.id = candidates.id
         and n.lease_until < statement_timestamp() - (:graceMillis * interval '1 millisecond')
-        and not exists (
-            select 1 from environment_connection c
-            where c.cluster_node_id = n.id and c.lease_until > statement_timestamp())
       """;
 
   private final JdbcClient jdbcClient;
@@ -237,11 +232,8 @@ public class JdbcClusterNodeRegistry implements ClusterNodeRegistry {
     jdbcClient.sql("set local statement_timeout = '1s'").update();
   }
 
-  /** 仅在回收事务中调用；先无等待地排除连接写入，再用新快照检查有效 owner。 */
+  /** 仅在回收事务中调用：只按节点自身租约回收。连接行不删除也不锁定；节点恢复心跳时按同一 ID 重新登记，未过期连接随即恢复路由。 */
   int reapExpiredNodes(Duration grace) {
-    // 行锁无法保护尚未插入或刚换 owner 的连接。与连接写事务冲突时让维护让路，
-    // 同时允许连接读及其他清理者并行；该锁仅持有至这次有界节点删除提交。
-    jdbcClient.sql("lock table environment_connection in share mode nowait").update();
     return jdbcClient.sql(REAP_SQL).param("graceMillis", grace.toMillis()).update();
   }
 

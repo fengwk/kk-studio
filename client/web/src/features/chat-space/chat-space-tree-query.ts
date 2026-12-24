@@ -1,5 +1,5 @@
 import { queryOptions } from '@tanstack/react-query'
-import type { ChatSpaceTreeDelta } from '@/platform/app-events/protocol'
+import type { ChatSpaceTreeDelta } from '@/platform/app-events/chat-space-protocol'
 import type { ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import type { TreeRow } from './resource-tree'
 import { chatSpaceKeys } from './queries'

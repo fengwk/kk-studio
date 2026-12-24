@@ -180,17 +180,17 @@ class PostgresqlLocalTurnStorageTest {
         UUID.randomUUID(),
         UUID.randomUUID());
     var open = seedLocalTurn(seedStore, EnvironmentId.of(environmentId), UUID.randomUUID());
+    UUID parentId = UUID.randomUUID();
+    seedFinishedJoins(jdbc, parentId, 5_000);
 
     AtomicReference<String> queryPlan = new AtomicReference<>();
-    // Force index eligibility in these EXPLAINs; this tests the partial-index predicates, not cost
-    // choice.
     DataSource countDataSource =
         PostgresqlEntrySliceProbe.probingDataSource(target, queryPlan, "select count(*)", 1);
     HarnessStore countStore = createStore(countDataSource);
     countStore.transaction(
         tx -> {
           new JdbcTemplate(countDataSource).execute("set local enable_seqscan = off");
-          assertEquals(0, tx.joins().countIncompleteChildren(UUID.randomUUID()));
+          assertEquals(0, tx.joins().countIncompleteChildren(parentId));
           return null;
         });
     assertPlanUsesIndex(queryPlan, "idx_harness_thread_join_parent_pending");
@@ -202,7 +202,7 @@ class PostgresqlLocalTurnStorageTest {
     ownerStore.transaction(
         tx -> {
           new JdbcTemplate(ownerDataSource).execute("set local enable_seqscan = off");
-          assertFalse(tx.joins().hasIncompleteOwnerChild(UUID.randomUUID()));
+          assertFalse(tx.joins().hasIncompleteOwnerChild(parentId));
           return null;
         });
     assertPlanUsesIndex(queryPlan, "idx_harness_thread_join_parent_pending");
@@ -1327,6 +1327,23 @@ class PostgresqlLocalTurnStorageTest {
           tx.work().request(target, env);
           return null;
         });
+  }
+
+  /** 父 Thread 积累大量已冻结 Join 的历史规模；只提供索引选择所需的行，因此不建立被引用的 Thread 与 Entry。 */
+  private static void seedFinishedJoins(JdbcTemplate jdbc, UUID parentId, int count) {
+    jdbc.execute(
+        """
+        begin;
+        set local session_replication_role = replica;
+        insert into harness_thread_join (invocation_id, request_hash, parent_thread_id,
+            child_thread_id, source_command_sequence, title, delivery, terminal_entry_id)
+        select gen_random_uuid(), repeat('a', 64), '%s', gen_random_uuid(), 1, 'finished',
+            'NOTIFY_PARENT', gen_random_uuid()
+        from generate_series(1, %d);
+        commit;
+        analyze harness_thread_join;
+        """
+            .formatted(parentId, count));
   }
 
   private static void assertPlanUsesIndex(AtomicReference<String> plan, String index) {

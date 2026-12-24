@@ -1,32 +1,28 @@
 import { AlertCircle } from 'lucide-react'
-import { ThreadModelRequestDebug } from '@/features/thread/runtime/thread-panel/ThreadModelRequestDebug'
-import type { DebugInspectorSelection } from '@/features/thread/runtime/thread-panel/ThreadDebugInspector'
-import type { ThreadModelRequestDebugData } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
+import { RequestHistorySummary } from '@/features/thread/runtime/thread-panel/RequestHistorySummary'
+import type { ThreadRequestSummaryData } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import { useI18n } from '@/shared/i18n'
 import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 
 /**
- * Debug 预览列：本次调用的请求投影（system prompt、tools、skills、cache）。
+ * Debug 预览列：只展示当前请求历史摘要。
  *
- * loading/error 是独立的读取状态，不被吞成「暂无请求预览数据」空态；
- * 选中 chip 时把选择与触发元素一起上报，由调用方决定详情列与焦点返回位置。
+ * loading/error 是独立的读取状态，不被吞成「暂无请求摘要」空态。
  */
 export function ThreadDebugPreviewColumn({
   tabId,
   tabPanelId,
   wide,
-  debug,
+  summary,
   loading,
   error,
-  onSelectInspector,
 }: {
   tabId: string
   tabPanelId: string
   wide: boolean
-  debug?: ThreadModelRequestDebugData | null
+  summary?: ThreadRequestSummaryData | null
   loading: boolean
   error: string | null
-  onSelectInspector: (selection: DebugInspectorSelection | null, trigger: HTMLElement | null) => void
 }) {
   const { t } = useI18n()
   return (
@@ -37,14 +33,8 @@ export function ThreadDebugPreviewColumn({
       aria-label={wide ? t('ai.runtime.debug.tabPreview') : undefined}
       className="thread-debug-col thread-debug-col-preview"
     >
-      {debug ? (
-        <ThreadModelRequestDebug
-          debug={debug}
-          onSelectInspector={(selection) => {
-            const activeEl = document.activeElement as HTMLElement | null
-            onSelectInspector(selection, activeEl)
-          }}
-        />
+      {summary?.messages != null ? (
+        <RequestHistorySummary messages={summary.messages} />
       ) : loading ? (
         <div className="thread-debug-placeholder" data-testid="thread-debug-preview-loading">
           <LoadingIndicator label={t('ai.runtime.debug.previewLoading')} />
@@ -59,8 +49,8 @@ export function ThreadDebugPreviewColumn({
           <p>{error}</p>
         </div>
       ) : (
-        <div className="thread-debug-placeholder">
-          <p>{t('ai.runtime.debug.noPreview')}</p>
+        <div className="thread-debug-placeholder" data-testid="thread-debug-summary-empty">
+          <p>{t('ai.runtime.debug.noSummary')}</p>
         </div>
       )}
     </section>

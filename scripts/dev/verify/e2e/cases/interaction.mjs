@@ -71,8 +71,6 @@ function interactionFields(item) {
 const INTERACTION_PAGE_FIELDS = ['items', 'nextCursor', 'total', 'freshnessAt']
 
 const SOURCE_FIELDS = ['kind', 'id', 'title', 'link']
-const HISTORICAL_PREVIEW_NOTICE =
-  'This summary describes the recorded history before this output. It is not the Provider request.'
 const RECEIPT_FIELDS = [
   'threadId',
   'toolInvocationId',
@@ -483,7 +481,7 @@ registerCase({
         resultEntry,
         `materialized ToolResult for ${pending.toolInvocationId} not found: ${JSON.stringify(entries.map((entry) => entry.entryType))}`,
       )
-      // 历史请求预览：以真实模型输出为锚点复现「该输出之前的请求前缀」，必须恒为只读且声明是重建而非原始字节。
+      // 历史请求预览：以真实模型输出为锚点复现「该输出之前的请求前缀」，必须恒为只读。
       const assistantOutput = entries
         .filter((entry) => String(entry?.entryType || '').toUpperCase() === 'MESSAGE')
         .map((entry) => ({ entry, payload: entry.payload ?? {} }))
@@ -500,24 +498,21 @@ registerCase({
       const historical = previewResponse.json
       assertExactFields(
         historical,
-        ['kind', 'generatedAt', 'modelName', 'bodyByteSize', 'bodyJson', 'sourceHeadEntryId', 'notice'],
+        ['recordedAt', 'modelName', 'sourceHeadEntryId', 'messages'],
         'historical provider preview',
       )
-      assert(historical.kind === 'HISTORICAL_REQUEST_PREVIEW', JSON.stringify(historical))
-      assert(typeof historical.generatedAt === 'number' && Number.isSafeInteger(historical.generatedAt), JSON.stringify(historical))
+      assert(typeof historical.recordedAt === 'number' && Number.isSafeInteger(historical.recordedAt) && historical.recordedAt >= 0, JSON.stringify(historical))
       assert(typeof historical.modelName === 'string' && historical.modelName.trim().length > 0, JSON.stringify(historical))
-      assert(
-        Number.isSafeInteger(historical.bodyByteSize)
-          && historical.bodyByteSize >= 0
-          && typeof historical.bodyJson === 'string'
-          && Buffer.byteLength(historical.bodyJson, 'utf8') === historical.bodyByteSize,
-        JSON.stringify(historical),
-      )
       assert(
         historical.sourceHeadEntryId === String(assistantOutput.entry.parentEntryId),
         `historical preview prefix head must be the output parent: ${JSON.stringify(historical)}`,
       )
-      assert(historical.notice === HISTORICAL_PREVIEW_NOTICE, JSON.stringify(historical.notice))
+      assert(Array.isArray(historical.messages) && historical.messages.length === 1, JSON.stringify(historical))
+      assertExactFields(historical.messages[0], ['role', 'contentCount'], 'historical preview message')
+      assert(
+        historical.messages[0].role === 'USER' && historical.messages[0].contentCount === 1,
+        JSON.stringify(historical),
+      )
       // 历史预览是只读面：不写 Entry、不推进 cursor。
       assert(
         JSON.stringify((await getThreadSnapshot(ctx, threadId)).entries) === JSON.stringify(entries),

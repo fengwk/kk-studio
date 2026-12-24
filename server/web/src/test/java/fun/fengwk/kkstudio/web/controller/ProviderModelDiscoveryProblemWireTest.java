@@ -13,7 +13,6 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderModelDiscovery;
@@ -21,13 +20,12 @@ import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
 import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
+import fun.fengwk.kkstudio.platform.catalog.ProviderService;
 import fun.fengwk.kkstudio.platform.catalog.http.ProviderController;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
-import fun.fengwk.kkstudio.platform.catalog.provider.ProviderConfigurationCodec;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
-import fun.fengwk.kkstudio.platform.catalog.provider.ProviderService;
 import fun.fengwk.kkstudio.platform.catalog.support.AgentEditableSupport;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
@@ -68,15 +66,13 @@ class ProviderModelDiscoveryProblemWireTest {
                   .providerType(ProviderType.OPENAI)
                   .baseUrl("http://127.0.0.1:" + upstream.getAddress().getPort() + "/v1")
                   .build());
-      JsonMapper mapper = JsonMapper.builder().build();
       ProviderService service =
           new ProviderService(
               repository,
-              new ProviderConfigurationCodec(mapper),
               new AgentEditableSupport(),
               new ProviderModelDiscovery(client, Duration.ofSeconds(5)),
               mock(ModelRepository.class),
-              new ModelRuntimeConfigParser(mapper));
+              mock(ModelRuntimeConfigParser.class));
       MockMvc mvc =
           MockMvcBuilders.standaloneSetup(new ProviderController(service))
               .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())

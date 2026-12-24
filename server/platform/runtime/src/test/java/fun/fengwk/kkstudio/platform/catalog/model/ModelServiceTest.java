@@ -151,7 +151,7 @@ class ModelServiceTest extends PostgresSpringTestSupport {
   private UUID createProvider(UUID ownerId) {
     UUID providerId = UUID.randomUUID();
     jdbc.update(
-        "insert into provider (id, owner_user_id, name, kind, config) values (?, ?, 'provider', 'openai', '{}'::jsonb)",
+        "insert into provider (id, owner_user_id, name, kind) values (?, ?, 'provider', 'openai')",
         providerId,
         ownerId);
     return providerId;

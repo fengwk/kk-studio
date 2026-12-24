@@ -367,6 +367,9 @@ describe('ThreadPaneRenderer', () => {
       if (endpoint === 'GET /api/chat-spaces/{spaceId}/environments') return [
         testChatSpaceEnvironment({ id: 'env-current', name: 'Current environment', ownerId: 'u-test', sharedInSpace: true }),
       ]
+      if (endpoint === 'GET /api/harness/builtin/threads/{threadId}/request-summary') return {
+        messages: [{ role: 'USER', contentCount: 1 }],
+      }
       if (endpoint === 'GET /api/chat-spaces/{spaceId}/agents' || endpoint === 'GET /api/platform/environment-summaries') return []
       if (endpoint === 'POST /api/chat-spaces/{spaceId}/forks') {
         forkCallCount += 1

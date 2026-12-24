@@ -3,9 +3,11 @@ package fun.fengwk.kkstudio.platform.daemon.server;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.function.Consumer;
 
 /**
- * Environment 配置同步的单飞状态机。
+ * Environment 配置同步的单飞状态机与调度入口。
  *
  * <p>state 的创建、dirty 标记、执行权取得与结束移除都在 {@link ConcurrentHashMap#compute} / {@link
  * ConcurrentHashMap#computeIfPresent} 的同一 key 原子边界内完成；数据库查询始终在边界外执行。查询期间的 新通知只标记 dirty，由同一 worker
@@ -50,6 +52,39 @@ final class ConfigSyncCoordinator {
           return state;
         });
     return scheduled[0];
+  }
+
+  /** 标记 dirty 并调度对账任务；执行器拒绝时原子恢复 IDLE 并记录失败，下一通知重试。 */
+  void schedule(EnvironmentId environmentId, Executor executor, Consumer<EnvironmentId> reconcile) {
+    State state = schedule(environmentId);
+    if (state == null) {
+      return;
+    }
+    try {
+      executor.execute(() -> run(environmentId, state, reconcile));
+    } catch (RuntimeException error) {
+      rejected(environmentId, state);
+      DaemonFailures.log(
+          EnvironmentDaemonServer.class,
+          "environment config scheduling for " + environmentId,
+          error);
+    }
+  }
+
+  private void run(EnvironmentId environmentId, State state, Consumer<EnvironmentId> reconcile) {
+    while (begin(environmentId, state)) {
+      try {
+        reconcile.accept(environmentId);
+      } catch (RuntimeException error) {
+        DaemonFailures.log(
+            EnvironmentDaemonServer.class,
+            "environment config reconciliation for " + environmentId,
+            error);
+      }
+      if (!repeat(environmentId, state)) {
+        return;
+      }
+    }
   }
 
   /** 执行前取得执行权并消费上一轮 dirty；state 已被移除或替换时返回 false。 */

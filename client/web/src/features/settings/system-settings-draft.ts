@@ -1,6 +1,7 @@
 import type { SystemSettingsSectionsDTO } from '@/shared/api/contracts/system-settings'
 import type { SystemSettingsUpdateDTO } from '@/shared/api/generated/contracts'
 import { assembleHttpStatusCodeList, IntegerListValidationError } from '@/shared/lib/integer-list'
+import { isRecord } from '@/shared/lib/value'
 import type {
   InvocationRetryBackoffStrategy,
 } from '@/shared/api/generated/contracts'
@@ -371,7 +372,7 @@ export function getDraftValue(draft: SystemSettingsSectionsDraft, path: string):
   const segments = splitPath(path)
   let current: unknown = draft
   for (const segment of segments) {
-    if (!isObjectRecord(current) || !Object.prototype.hasOwnProperty.call(current, segment)) {
+    if (!isRecord(current) || !Object.prototype.hasOwnProperty.call(current, segment)) {
       throw new Error(`unknown system settings draft path: ${path}`)
     }
     current = current[segment]
@@ -402,7 +403,7 @@ function setDraftValueAt(
   value: unknown,
   path: string,
 ): unknown {
-  if (!isObjectRecord(current)) {
+  if (!isRecord(current)) {
     throw new Error(`unknown system settings draft path: ${path}`)
   }
   const [segment, ...rest] = segments
@@ -423,7 +424,7 @@ function collectDraftLeaves(value: unknown, prefix: string, paths: string[]): vo
     paths.push(prefix)
     return
   }
-  if (!isObjectRecord(value)) {
+  if (!isRecord(value)) {
     paths.push(prefix)
     return
   }
@@ -438,8 +439,4 @@ function splitPath(path: string): string[] {
     throw new Error(`invalid system settings draft path: ${path}`)
   }
   return segments
-}
-
-function isObjectRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }

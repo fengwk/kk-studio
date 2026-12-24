@@ -355,53 +355,14 @@ export interface ThreadTimeline {
   compactionInProgress: boolean
 }
 
-/** Portable Thread Panel 消费的结构化模型请求 Debug 投影；不依赖 API DTO。 */
-export interface ThreadModelRequestDebugData {
-  kind: string
-  generatedAt: number
-  model: {
-    modelName: string
-    variant?: string | null
-  }
-  environmentName: string | null
-  systemInstruction: string
-  tools: ThreadModelRequestDebugTool[]
-  subagents: ThreadModelRequestDebugSubagent[]
-  cacheControl: ThreadModelRequestDebugCacheControl | null
-  planningError: string | null
-  frozenInvocation: ThreadModelRequestDebugFrozenInvocation | null
-  historySummary?: unknown
+/** Portable Thread Panel 消费的请求摘要投影；不依赖 API DTO。 */
+export interface ThreadRequestSummaryMessage {
+  role: 'USER' | 'ASSISTANT' | 'TOOL'
+  contentCount: number
 }
 
-export interface ThreadModelRequestDebugTool {
-  name: string
-  description: string
-  inputSchema: unknown
-  environmentSupport: 'NONE' | 'ROUTED' | 'REQUIRED'
-  provenance: string
-}
-
-export interface ThreadModelRequestDebugSubagent {
-  name: string
-  description: string
-  tools: string[]
-  skills: string[]
-  subagents: string[]
-  configuration: unknown
-}
-
-interface ThreadModelRequestDebugCacheControl {
-  retention: string
-  key: string | null
-}
-
-interface ThreadModelRequestDebugFrozenInvocation {
-  kind: string
-  /** Builtin generation 的稳定身份（canonical UUID string）。 */
-  generationId: string
-  /** 冻结请求所属 generation 的 attempt。 */
-  attempt: number
-  requestJson: string
+export interface ThreadRequestSummaryData {
+  messages: ThreadRequestSummaryMessage[] | null
 }
 
 /**
@@ -409,12 +370,8 @@ interface ThreadModelRequestDebugFrozenInvocation {
  * 仅展示从已记录历史派生的结构摘要。
  */
 export interface ThreadProviderRequestPreviewData {
-  kind: 'HISTORICAL_REQUEST_PREVIEW'
-  providerType?: string | null
   modelName?: string | null
-  bodyByteSize: number
-  bodyJson: string
-  sourceHeadEntryId?: string | null
-  generatedAt: number
-  notice?: string | null
+  messages: ThreadRequestSummaryMessage[]
+  sourceHeadEntryId: string
+  recordedAt: number
 }

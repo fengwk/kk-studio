@@ -34,7 +34,7 @@ import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
-import fun.fengwk.kkstudio.platform.harness.builtin.query.ModelRequestDebugService;
+import fun.fengwk.kkstudio.platform.harness.builtin.query.RequestSummaryService;
 import fun.fengwk.kkstudio.platform.harness.configuration.HarnessDispatcherProperties;
 import fun.fengwk.kkstudio.platform.harness.configuration.HarnessRuntimeProperties;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
@@ -126,7 +126,7 @@ class HarnessRuntimeConfigurationTest {
   @Autowired private ToolProcessor toolProcessor;
   @Autowired private ShellJobProcessor shellJobProcessor;
   @Autowired private HarnessRuntime harnessRuntime;
-  @Autowired private ModelRequestDebugService modelRequestDebugService;
+  @Autowired private RequestSummaryService requestSummaryService;
   @Autowired private HarnessWorkDispatcher harnessWorkDispatcher;
   @Autowired private AgentDriver agentDriver;
   @Autowired private HarnessDispatcherProperties harnessDispatcherProperties;
@@ -173,7 +173,7 @@ class HarnessRuntimeConfigurationTest {
     assertNotNull(heartbeatWorkerExecutor);
     assertNotNull(harnessRuntime);
     assertInstanceOf(BuiltinAgentDriver.class, agentDriver);
-    assertNotNull(modelRequestDebugService);
+    assertNotNull(requestSummaryService);
     assertNotNull(harnessWorkDispatcher);
     assertNotNull(shellJobProcessor);
     assertNotNull(harnessDispatcherProperties);

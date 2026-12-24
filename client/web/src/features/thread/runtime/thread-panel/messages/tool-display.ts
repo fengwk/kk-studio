@@ -5,7 +5,7 @@ import {
   parseToolArguments,
   type ParsedToolArguments,
 } from '@/features/thread/runtime/thread-panel/messages/tool-previews'
-import { isRecord } from '@/shared/lib/value'
+import { getString, isRecord } from '@/shared/lib/value'
 
 import { LOCALIZED_TOOL_VERBS } from '@/shared/i18n/tool-verbs'
 
@@ -65,7 +65,7 @@ function formatKnownToolDetail(
     case 'edit':
       return editSummary(values)
     case 'shell': {
-      const command = stringField(values.command)
+      const command = getString(values.command)
       if (!command) {
         return null
       }
@@ -74,8 +74,8 @@ function formatKnownToolDetail(
       ])
     }
     case 'grep': {
-      const pattern = stringField(values.pattern)
-      const path = stringField(values.path)
+      const pattern = getString(values.pattern)
+      const path = getString(values.path)
       if (!pattern && !path) {
         return null
       }
@@ -89,8 +89,8 @@ function formatKnownToolDetail(
       ])
     }
     case 'find': {
-      const pattern = stringField(values.pattern)
-      const path = stringField(values.path)
+      const pattern = getString(values.pattern)
+      const path = getString(values.path)
       if (!pattern || !path) {
         return null
       }
@@ -106,14 +106,14 @@ function formatKnownToolDetail(
       ])
     case 'lsp_workspace_symbols': {
       const base = pathWithWorkdir(values)
-      const query = stringField(values.query)
+      const query = getString(values.query)
       return withOptions(`${base}${query ? ` ${JSON.stringify(query)}` : ''}`.trim(), [
         ['limit', values.limit],
       ])
     }
     case 'lsp_java_decompile': {
       const base = pathWithWorkdir(values)
-      const target = stringField(values.target)
+      const target = getString(values.target)
       return `${base}${target ? ` ${JSON.stringify(target)}` : ''}`.trim()
     }
     case 'job_list':
@@ -124,10 +124,10 @@ function formatKnownToolDetail(
       // 问题/选项/答案整体下移到只读记录，Header 只保留工具名。
       return ''
     case 'web':
-    case 'fetch': return stringField(values.target) || stringField(values.query) || stringField(values.url)
-    case 'subagent': return stringField(values.description) || stringField(values.target)
+    case 'fetch': return getString(values.target) || getString(values.query) || getString(values.url)
+    case 'subagent': return getString(values.description) || getString(values.target)
     case 'task': {
-      const subagentType = stringField(values.title) || stringField(values.subagent_type)
+      const subagentType = getString(values.title) || getString(values.subagent_type)
       const options: Array<[string, unknown]> = [['max_turns', values.max_turns]]
       // 收起时由 Header 操作「查看执行」承载目标，不展示完整 thread_id；
       // 展开后仍保留原始参数供核对。
@@ -167,7 +167,7 @@ function editSummary(values: Record<string, unknown>): string {
 }
 
 function pathWithWorkdir(values: Record<string, unknown>): string {
-  const path = stringField(values.path)
+  const path = getString(values.path)
   if (!path) {
     return ''
   }
@@ -175,12 +175,12 @@ function pathWithWorkdir(values: Record<string, unknown>): string {
 }
 
 function workdirSuffix(values: Record<string, unknown>): string {
-  const workdir = stringField(values.workdir)
+  const workdir = getString(values.workdir)
   return workdir ? ` in ${workdir}` : ''
 }
 
 function fromWorkdirSuffix(values: Record<string, unknown>): string {
-  const workdir = stringField(values.workdir)
+  const workdir = getString(values.workdir)
   return workdir ? ` from ${workdir}` : ''
 }
 
@@ -195,8 +195,4 @@ function withOptions(
     return base
   }
   return `${base} [${visible.join(' ')}]`.trim()
-}
-
-function stringField(value: unknown): string {
-  return typeof value === 'string' ? value : ''
 }

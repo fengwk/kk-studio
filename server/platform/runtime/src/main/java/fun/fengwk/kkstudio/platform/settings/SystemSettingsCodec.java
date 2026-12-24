@@ -148,10 +148,7 @@ public class SystemSettingsCodec {
         JsonNode actualValue = actual.get(field.getKey());
         String fieldPath = path.isEmpty() ? field.getKey() : path + "." + field.getKey();
         if (actualValue == null || actualValue.isNull()) {
-          if (!"backendNetwork.allowedPrivateDestinations".equals(fieldPath)) {
-            return fieldPath;
-          }
-          continue;
+          return fieldPath;
         }
         String nested = firstMissingRequiredField(field.getValue(), actualValue, fieldPath);
         if (nested != null) {

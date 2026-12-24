@@ -38,8 +38,7 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.harness.admission.HarnessExecutionAdmissionProperties;
-import fun.fengwk.kkstudio.platform.harness.builtin.query.ModelRequestDebugService;
-import fun.fengwk.kkstudio.platform.harness.builtin.query.ProviderRequestPreviewService;
+import fun.fengwk.kkstudio.platform.harness.builtin.query.RequestSummaryService;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.configuration.HarnessDispatcherProperties;
 import fun.fengwk.kkstudio.platform.harness.configuration.HarnessRuntimeProperties;
@@ -211,14 +210,9 @@ public class HarnessRuntimeConfiguration {
   }
 
   @Bean
-  public ModelRequestDebugService modelRequestDebugService(HarnessRuntime runtime, Clock clock) {
-    return new ModelRequestDebugService(runtime, clock);
-  }
-
-  @Bean
-  public ProviderRequestPreviewService providerRequestPreviewService(
+  public RequestSummaryService requestSummaryService(
       HarnessRuntime runtime, ModelRepository modelRepository) {
-    return new ProviderRequestPreviewService(runtime, modelRepository);
+    return new RequestSummaryService(runtime, modelRepository);
   }
 
   /** fail-fast 单线程 drain executor：串行执行 drain，拒绝时同步抛错。 */

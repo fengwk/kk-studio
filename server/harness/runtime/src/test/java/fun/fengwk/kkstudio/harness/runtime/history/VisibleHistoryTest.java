@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptSnapshot;
 import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.RequestSummaryMessage;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
@@ -392,6 +393,31 @@ class VisibleHistoryTest {
         VisibleHistory.publicPayload(
                 new NativeCompactionPayload("auto", 2L, 1L, null, null, "head", "anchor", "tail"))
             .isEmpty());
+  }
+
+  @Test
+  void requestSummaryReturnsTypedMessageFacts() {
+    List<Entry> entries = new ArrayList<>();
+    append(entries, new RootPayload(BUILTIN));
+    append(entries, baseline("private instruction"));
+    append(entries, start(identity(1, 2, 3, BUILTIN, "system")));
+    append(entries, new MessagePayload(AgentMessage.user("first"), null, null));
+    append(
+        entries,
+        new MessagePayload(
+            new AgentMessage(
+                AgentMessageRole.ASSISTANT,
+                List.of(new TextMessageContent("a"), new TextMessageContent("b"))),
+            new AssistantMessageMetadata(
+                GenerationStopReason.COMPLETE, new ModelUsage(0, 0, 0, 0, Map.of(), null, null)),
+            null));
+
+    assertEquals(
+        List.of(
+            new RequestSummaryMessage(AgentMessageRole.USER, 1),
+            new RequestSummaryMessage(AgentMessageRole.ASSISTANT, 2)),
+        VisibleHistory.requestSummary(new EntryPath(entries), uuid(2)).orElseThrow());
+    assertTrue(VisibleHistory.requestSummary(new EntryPath(entries), uuid(99)).isEmpty());
   }
 
   private static MessagePayload message(EntryPath path, Entry source) {

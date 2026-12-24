@@ -21,8 +21,8 @@ import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
-import fun.fengwk.kkstudio.platform.harness.builtin.query.ModelRequestDebugService;
-import fun.fengwk.kkstudio.platform.harness.http.HarnessModelRequestDebugController;
+import fun.fengwk.kkstudio.platform.harness.builtin.query.RequestSummaryService;
+import fun.fengwk.kkstudio.platform.harness.http.HarnessRequestSummaryController;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessResponseCatalog;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadController;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadService;
@@ -51,7 +51,7 @@ import java.util.UUID;
 abstract class HarnessThreadControllerTestSupport {
 
   protected HarnessRuntime runtime;
-  protected ModelRequestDebugService modelRequestDebugService;
+  protected RequestSummaryService requestSummaryService;
   protected InteractionService interactionService;
   protected UsageCostProjectionService usageCostProjectionService;
   protected HarnessThreadService threadService;
@@ -70,7 +70,7 @@ abstract class HarnessThreadControllerTestSupport {
   @BeforeEach
   void setUpThreadController() {
     runtime = mock(HarnessRuntime.class);
-    modelRequestDebugService = mock(ModelRequestDebugService.class);
+    requestSummaryService = mock(RequestSummaryService.class);
     interactionService = mock(InteractionService.class);
     usageCostProjectionService = mock(UsageCostProjectionService.class);
     environmentService = mock(EnvironmentService.class);
@@ -106,8 +106,7 @@ abstract class HarnessThreadControllerTestSupport {
         new HarnessThreadController(threadService, interactionService);
     mockMvc =
         MockMvcBuilders.standaloneSetup(
-                controller,
-                new HarnessModelRequestDebugController(modelRequestDebugService, visibility))
+                controller, new HarnessRequestSummaryController(requestSummaryService, visibility))
             .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
             .defaultRequest(
                 get("/").requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, PRINCIPAL))

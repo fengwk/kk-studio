@@ -17,6 +17,7 @@ import java.security.spec.NamedParameterSpec;
 import java.security.spec.XECPrivateKeySpec;
 import java.security.spec.XECPublicKeySpec;
 import java.util.Objects;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Studio 的 Noise 静态 X25519 密钥，集群各节点共用。
@@ -33,6 +34,7 @@ public class StudioNoiseKeys {
   private final JdbcClient jdbcClient;
   private final TransactionTemplate transaction;
   private final SecureRandom random = new SecureRandom();
+  private final ReentrantLock lock = new ReentrantLock();
   private volatile KeyPair keys;
 
   public StudioNoiseKeys(JdbcClient jdbcClient, PlatformTransactionManager transactionManager) {
@@ -54,12 +56,15 @@ public class StudioNoiseKeys {
   private KeyPair keys() {
     KeyPair current = keys;
     if (current == null) {
-      synchronized (this) {
+      lock.lock();
+      try {
         current = keys;
         if (current == null) {
           current = load();
           keys = current;
         }
+      } finally {
+        lock.unlock();
       }
     }
     return current;

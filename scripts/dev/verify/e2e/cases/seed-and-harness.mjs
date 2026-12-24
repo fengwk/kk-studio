@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import path from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 
@@ -9,16 +10,23 @@ import {
   httpJson,
   listResults,
   cid,
+  sleep,
 } from '../lib/http.mjs'
 import {
   canonicalUuid,
+  createChatSpace,
   createChatSpaceSession,
-  deleteChatSpaceSession,
   getThreadSnapshot,
+  submitTurn,
   waitForQuiescentThread,
-  listEnvironments,
 } from '../lib/harness.mjs'
 import { canonicalSeedCatalog, seedCatalogWithVariants } from '../lib/fixtures.mjs'
+import {
+  cleanupMockCatalog,
+  provisionMockCatalog,
+  requireReadyEnvironment,
+  sseFrame,
+} from '../lib/mock-catalog.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
 import { REPO_ROOT } from '../../../lib/repo-root.mjs'
 
@@ -195,81 +203,108 @@ registerCase({
 })
 
 registerCase({
-  id: 'thread.model_request_debug_missing_thread',
+  id: 'thread.request_summary_missing_thread',
   level: 'L1',
-  title: 'Model Request Debug 不暴露不存在的 Thread',
-  docs: '无 Daemon：POST 对未分配的 Thread UUID 返回 404 not_found + RESOURCE_NOT_FOUND；GET 不受支持（405 validation）',
+  title: 'Request Summary 不暴露不存在的 Thread',
+  docs: '无 Daemon：GET 对未分配的 Thread UUID 返回 404 not_found + RESOURCE_NOT_FOUND；POST 不受支持（405 validation）',
   async run(ctx) {
-    const endpoint = `/api/harness/builtin/threads/${cid()}/model-request-debug`
-    await expectHttpError(
-      () => ctx.call('POST', endpoint, { model: { modelName: 'MiniMax-M2.7' }, environmentName: null }),
-      { status: 404, code: 'not_found', reason: 'RESOURCE_NOT_FOUND' },
-    )
-    await expectHttpError(() => ctx.call('GET', endpoint), { status: 405, code: 'validation' })
+    const endpoint = `/api/harness/builtin/threads/${cid()}/request-summary`
+    await expectHttpError(() => ctx.call('GET', endpoint), {
+      status: 404,
+      code: 'not_found',
+      reason: 'RESOURCE_NOT_FOUND',
+    })
+    await expectHttpError(() => ctx.call('POST', endpoint), { status: 405, code: 'validation' })
   },
 })
 
 registerCase({
-  id: 'thread.model_request_debug_draft_settings',
+  id: 'thread.request_summary_contract',
   level: 'L1',
-  requires: ['tools'],
-  title: 'Model Request Debug 草稿设置只读投影',
-  docs: '创建 Thread 需 READY Environment，不发模型请求。POST /api/harness/builtin/threads/{threadId}/model-request-debug 回显草稿 model/environmentName，投影 tools/subagents；无活动 Invocation 时 frozenInvocation 显式为 null；缺 model 或非 canonical environmentName => 400，GET => 405；查询不改变 head/version/nextCommandSequence、不入队命令、不启动 Invocation',
+  requires: ['host-mock', 'tools'],
+  title: 'Request Summary 所有权、空闲与进行中消息快照',
+  docs: '创建 Thread 需 READY Environment。GET /api/harness/builtin/threads/{threadId}/request-summary 只返回 {messages}：空闲或查看者不是冻结配置所有者时 messages 为 null，进行中时返回 [{role, contentCount}] 具体消息；读取不改变 head/version/nextCommandSequence、不入队命令、不写 Entry 且只调用 Provider 一次。',
   async run(ctx) {
-    const target = await resolveAnyCatalogTarget(ctx)
-    assert(target.agent.id, 'ChatSpace session creation requires the Agent UUID')
-    const environment = (await listEnvironments(ctx)).find((candidate) => candidate.ready)
-    assert(environment, 'model request debug requires a READY Environment')
-    assert(
-      typeof environment.homeDirectory === 'string' && environment.homeDirectory.startsWith('/'),
-      'READY Environment must expose an absolute homeDirectory for cwd validation',
-    )
-    const space = { id: await ctx.createSpace(`e2e-model-debug-${cid().slice(0, 8)}`) }
-    let created
+    const suffix = cid().slice(0, 8)
+    const marker = `REQUEST-SUMMARY-${suffix}`
+    const mock = new HoldOpenMock(marker)
+    const catalog = {}
+    let space = null
+    let sessionId = null
+    let threadId = null
+    let turnId = null
+    let primaryError = null
     try {
-      created = await createChatSpaceSession(ctx, space.id, {
+      const other = await ctx.createUser()
+      const environment = await requireReadyEnvironment(ctx)
+      await provisionMockCatalog(ctx, catalog, mock, {
+        name: `summary-${suffix}`,
+        systemPrompt: 'Reply after the request summary is observed.',
+      })
+      space = await createChatSpace(ctx, { title: `e2e-request-summary-${suffix}` })
+      const created = await createChatSpaceSession(ctx, space.id, {
         idempotencyKey: cid(),
-        title: 'model request debug',
+        title: `request-summary-${suffix}`,
         environmentId: environment.id,
         cwd: environment.homeDirectory,
-        agentId: target.agent.id,
+        agentId: catalog.agent.id,
         contents: null,
       })
-      // 不发送 contents，创建没有初始 Turn 的 Thread；只读预览不会调用 Provider。
-      await waitForQuiescentThread(ctx, created.threadId, { timeoutMs: 60_000, intervalMs: 100 })
-      const before = await getThreadSnapshot(ctx, created.threadId)
-      const endpoint = `/api/harness/builtin/threads/${encodeURIComponent(created.threadId)}/model-request-debug`
-      const { status, json } = await ctx.call('POST', endpoint, {
-        model: target.model,
-        environmentName: null,
-      })
-      assert(status === 200, `model-request-debug status ${status}: ${JSON.stringify(json)}`)
-      assert(json?.kind === 'NEXT_REQUEST_PREVIEW', JSON.stringify(json))
-      assert(isDeepStrictEqual(json.model, target.model), JSON.stringify(json.model))
-      assert(json.environmentName === null, JSON.stringify(json))
-      assert(Array.isArray(json.tools) && Array.isArray(json.subagents) && !('skills' in json), JSON.stringify(json))
-      assert(json.frozenInvocation === null, JSON.stringify(json.frozenInvocation))
-      await expectHttpError(() => ctx.call('POST', endpoint, { environmentName: null }), {
-        status: 400,
-        code: 'validation',
-      })
-      await expectHttpError(
-        () => ctx.call('POST', endpoint, { model: target.model, environmentName: 'bad/name' }),
-        { status: 400, code: 'validation' },
+      sessionId = created.sessionId
+      threadId = String(created.threadId)
+      await ctx.call(
+        'PUT',
+        `/api/chat-spaces/${encodeURIComponent(space.id)}/members/${encodeURIComponent(other.user.id)}`,
+        { role: 'MEMBER' },
       )
-      await expectHttpError(() => ctx.call('GET', endpoint), { status: 405, code: 'validation' })
-      const after = await getThreadSnapshot(ctx, created.threadId)
+      await waitForQuiescentThread(ctx, threadId, { timeoutMs: 60_000, intervalMs: 100 })
+      const endpoint = `/api/harness/builtin/threads/${encodeURIComponent(threadId)}/request-summary`
+      const idleBefore = await getThreadSnapshot(ctx, threadId)
+      const idle = await ctx.call('GET', endpoint)
+      assert(idle.status === 200, `idle request summary status ${idle.status}: ${JSON.stringify(idle.json)}`)
+      assertExactFields(idle.json, ['messages'], 'idle request summary')
+      assert(idle.json.messages === null, JSON.stringify(idle.json))
+      assertSnapshotUnchanged(idleBefore, await getThreadSnapshot(ctx, threadId), 'idle summary read')
+
+      const receipt = await submitTurn(ctx, threadId, {
+        idempotencyKey: cid(),
+        expectedHeadEntryId: idleBefore.thread.headEntryId,
+        agentId: catalog.agent.id,
+        contents: [{ type: 'TEXT', text: marker }],
+      })
+      turnId = receipt.turnId
+      await mock.waitForRequest()
+      const activeSnapshot = await waitForActiveOutput(ctx, threadId)
+      assert(activeSnapshot.activeAssistantOutput !== null, JSON.stringify(activeSnapshot.thread))
+      const activeBefore = await getThreadSnapshot(ctx, threadId)
+      const active = await ctx.call('GET', endpoint)
+      assert(active.status === 200, `active request summary status ${active.status}: ${JSON.stringify(active.json)}`)
+      assertExactFields(active.json, ['messages'], 'active request summary')
+      assert(Array.isArray(active.json.messages), JSON.stringify(active.json))
+      assert(active.json.messages.length === 1, JSON.stringify(active.json))
+      assertExactFields(active.json.messages[0], ['role', 'contentCount'], 'active summary message')
       assert(
-        String(after.thread.headEntryId) === String(before.thread.headEntryId)
-          && String(after.thread.version) === String(before.thread.version)
-          && String(after.thread.nextCommandSequence) === String(before.thread.nextCommandSequence)
-          && after.queuedCommands.length === 0
-          && after.activeAssistantOutput === null,
-        JSON.stringify({ before: before.thread, after: after.thread }),
+        isDeepStrictEqual(active.json.messages, [{ role: 'USER', contentCount: 1 }]),
+        JSON.stringify(active.json),
       )
+      const otherActive = await other.call('GET', endpoint)
+      assert(otherActive.status === 200, `non-owner request summary status ${otherActive.status}: ${JSON.stringify(otherActive.json)}`)
+      assertExactFields(otherActive.json, ['messages'], 'non-owner request summary')
+      assert(otherActive.json.messages === null, JSON.stringify(otherActive.json))
+      assertSnapshotUnchanged(activeBefore, await getThreadSnapshot(ctx, threadId), 'active summary read')
+      assert(mock.requests.length === 1, `request summary must not call Provider again: ${JSON.stringify(mock.requests)}`)
+    } catch (error) {
+      primaryError = error
     } finally {
-      if (created) await deleteChatSpaceSession(ctx, space.id, created.sessionId)
+      const cleanupError = await cleanupMockCatalog(ctx, catalog, {
+        spaceId: space?.id,
+        sessionId,
+        threadId,
+        turnId,
+      })
+      primaryError ??= cleanupError
     }
+    if (primaryError != null) throw primaryError
   },
 })
 
@@ -293,21 +328,115 @@ registerCase({
   },
 })
 
-/** Free control-plane cases need only one catalog-resolvable builtin Agent and Model. */
-async function resolveAnyCatalogTarget(ctx) {
-  const agents = listResults((await ctx.call('GET', '/api/platform/agents')).json)
-  const models = listResults((await ctx.call('GET', '/api/platform/models')).json)
-  for (const agent of agents) {
-    if (agent.driver !== 'builtin' || !agent.defaultModelId) continue
-    const model = models.find((candidate) => candidate.id === agent.defaultModelId)
-    if (model?.name) {
-      return { agent, model: {
-        modelName: model.name,
-        ...(agent.variant == null ? {} : { variant: agent.variant }),
-      } }
-    }
+function assertSnapshotUnchanged(before, after, label) {
+  assert(
+    String(after.thread.headEntryId) === String(before.thread.headEntryId)
+      && String(after.thread.version) === String(before.thread.version)
+      && String(after.thread.nextCommandSequence) === String(before.thread.nextCommandSequence)
+      && (after.queuedCommands || []).length === (before.queuedCommands || []).length
+      && (after.entries || []).length === (before.entries || []).length,
+    `${label}: ${JSON.stringify({ before: before.thread, after: after.thread })}`,
+  )
+}
+
+async function waitForActiveOutput(ctx, threadId) {
+  const deadline = Date.now() + 60_000
+  let last = null
+  while (Date.now() <= deadline) {
+    last = await getThreadSnapshot(ctx, threadId)
+    if (last.activeAssistantOutput != null) return last
+    await sleep(100)
   }
-  throw new Error(`no resolvable Agent/Model in current Catalog: ${JSON.stringify({ agents, models })}`)
+  throw new Error(`thread did not start an active model output: ${JSON.stringify(last?.thread)}`)
+}
+
+class HoldOpenMock {
+  constructor(marker) {
+    this.marker = marker
+    this.requests = []
+    this.sockets = new Set()
+    this.waiters = []
+    this.listening = false
+    this.base = null
+    this.server = createServer((request, response) => {
+      void this.handle(request, response)
+    })
+    this.server.on('connection', (socket) => {
+      this.sockets.add(socket)
+      socket.once('close', () => this.sockets.delete(socket))
+    })
+  }
+
+  async start() {
+    await new Promise((resolve, reject) => {
+      this.server.once('error', reject)
+      this.server.listen(0, '127.0.0.1', () => {
+        this.server.removeListener('error', reject)
+        resolve()
+      })
+    })
+    const address = this.server.address()
+    assert(address && typeof address === 'object', 'mock server did not bind an address')
+    this.base = `http://127.0.0.1:${address.port}`
+    this.listening = true
+  }
+
+  baseUrl(suffix = '') {
+    assert(this.base, 'mock server is not started')
+    return `${this.base}${suffix}`
+  }
+
+  waitForRequest(timeoutMs = 30_000) {
+    if (this.requests.length > 0) return Promise.resolve()
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('mock provider did not receive a request')), timeoutMs)
+      this.waiters.push(() => {
+        clearTimeout(timer)
+        resolve()
+      })
+    })
+  }
+
+  async handle(request, response) {
+    if (request.method !== 'POST' || request.url !== '/v1/chat/completions') {
+      response.writeHead(request.method === 'POST' ? 404 : 405, { Connection: 'close' })
+      response.end()
+      return
+    }
+    const body = JSON.parse(await readRequestBody(request))
+    this.requests.push({ index: this.requests.length + 1, body, outcome: 'held-open' })
+    response.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      Connection: 'keep-alive',
+    })
+    response.write(
+      sseFrame({
+        id: `e2e-summary-${this.requests.length}`,
+        object: 'chat.completion.chunk',
+        created: Math.floor(Date.now() / 1000),
+        model: body.model || 'e2e-model',
+        choices: [{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }],
+      }),
+    )
+    for (const resolve of this.waiters.splice(0)) resolve()
+  }
+
+  async close() {
+    for (const socket of this.sockets) socket.destroy()
+    this.sockets.clear()
+    if (!this.listening) return
+    await new Promise((resolve, reject) => {
+      this.server.close((error) => (error ? reject(error) : resolve()))
+    })
+    this.listening = false
+  }
+}
+
+async function readRequestBody(request) {
+  const chunks = []
+  for await (const chunk of request) chunks.push(chunk)
+  return Buffer.concat(chunks).toString('utf8')
 }
 
 function compareModel(left, right) {

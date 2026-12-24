@@ -1,5 +1,6 @@
 import type { TurnUsage, UsageCost } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import { translate, type TranslationKey } from '@/shared/i18n'
+import { isNonNegativeSafeInteger } from '@/shared/lib/value'
 import { formatCompactTokens } from '@/features/thread/runtime/thread-timeline/content-utils'
 import {
   formatUsageCost,
@@ -8,10 +9,6 @@ import {
 } from '@/features/thread/runtime/thread-timeline/usage-cost'
 
 export { formatUsageCost } from '@/features/thread/runtime/thread-timeline/usage-cost'
-
-function isNonNegativeSafeInteger(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
-}
 
 /**
  * 两个可空非负安全整数相加；任一为 null 或非非负安全整数返回 null（最小未知传播）；

@@ -17,6 +17,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.LongSupplier;
 
 /**
@@ -93,7 +94,7 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
   private final long cacheTtlNanos;
   private final long leaseNanos;
   private final LongSupplier nanoClock;
-  private final Object lock = new Object();
+  private final ReentrantLock lock = new ReentrantLock();
 
   /** 本节点当前活跃的 Thread 订阅；value 记录同 Thread 的 Hub 状态引用计数与 resync 回调。 */
   private final Map<UUID, LocalThread> localThreads = new HashMap<>();
@@ -147,7 +148,8 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
     if (!enabled) {
       return;
     }
-    synchronized (lock) {
+    lock.lock();
+    try {
       if (released) {
         return;
       }
@@ -167,16 +169,21 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
         local.interrupted = true;
         throw error;
       }
+    } finally {
+      lock.unlock();
     }
   }
 
   /** 释放一份本节点订阅；引用计数归零时删除租约行。 */
   public void unregister(UUID threadId) {
     Objects.requireNonNull(threadId, "threadId");
-    synchronized (lock) {
+    lock.lock();
+    try {
       if (releaseReference(threadId)) {
         delete(threadId);
       }
+    } finally {
+      lock.unlock();
     }
   }
 
@@ -186,10 +193,15 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
   public void unregister(UUID threadId, Executor leaseCleanup) {
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(leaseCleanup, "leaseCleanup");
-    synchronized (lock) {
-      if (!releaseReference(threadId)) {
-        return;
-      }
+    boolean removed;
+    lock.lock();
+    try {
+      removed = releaseReference(threadId);
+    } finally {
+      lock.unlock();
+    }
+    if (!removed) {
+      return;
     }
     try {
       leaseCleanup.execute(() -> deleteReleasedLease(threadId));
@@ -212,7 +224,8 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
   }
 
   private void deleteReleasedLease(UUID threadId) {
-    synchronized (lock) {
+    lock.lock();
+    try {
       // An asynchronously scheduled deletion must not remove a new registration's lease.
       if (released || localThreads.containsKey(threadId)) {
         return;
@@ -225,6 +238,8 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
             threadId,
             error.getClass().getSimpleName());
       }
+    } finally {
+      lock.unlock();
     }
   }
 
@@ -242,7 +257,8 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
     }
     List<Runnable> resyncs = new ArrayList<>();
     boolean renewed = true;
-    synchronized (lock) {
+    lock.lock();
+    try {
       if (released) {
         return false;
       }
@@ -272,6 +288,8 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
               error.getClass().getSimpleName());
         }
       }
+    } finally {
+      lock.unlock();
     }
     runResyncs(resyncs);
     return renewed;
@@ -289,7 +307,8 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
     if (!enabled) {
       return;
     }
-    synchronized (lock) {
+    lock.lock();
+    try {
       if (released) {
         return;
       }
@@ -305,6 +324,8 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
                 + " errorType={}",
             error.getClass().getSimpleName());
       }
+    } finally {
+      lock.unlock();
     }
   }
 
@@ -318,7 +339,8 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
     if (!enabled) {
       return false;
     }
-    synchronized (lock) {
+    lock.lock();
+    try {
       long now = nanoClock.getAsLong();
       RemotePresence cached = remoteCache.get(threadId);
       if (cached != null && now - cached.checkedAtNanos() < cacheTtlNanos) {
@@ -335,6 +357,8 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
       boolean value = Boolean.TRUE.equals(present);
       remoteCache.put(threadId, new RemotePresence(value, now));
       return value;
+    } finally {
+      lock.unlock();
     }
   }
 

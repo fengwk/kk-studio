@@ -2,6 +2,8 @@ package fun.fengwk.kkstudio.web.events;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -93,6 +95,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
@@ -135,7 +138,7 @@ class ClientWebSocketHandlerTest {
   private HarnessVisibility harnessVisibility;
   private IdeBrowserUseRegistry browserUseRegistry;
   private ClientWebSocketHandler handler;
-  private ClientWebSocketHandler.ConnectionState connection;
+  private ClientEventConnection connection;
   private EventStreamSender sender;
   private SentRecorder recorder;
   private AtomicLong nowNanos;
@@ -282,12 +285,12 @@ class ClientWebSocketHandlerTest {
     connection = null;
   }
 
-  private ClientWebSocketHandler.ConnectionState openEvents() {
+  private ClientEventConnection openEvents() {
     StudioPrincipal principal = new StudioPrincipal(EVENT_NODE, "event-admin", StudioRole.ADMIN);
     return openEvents("test-session", principal, recorder);
   }
 
-  private ClientWebSocketHandler.ConnectionState openEvents(
+  private ClientEventConnection openEvents(
       String token, StudioPrincipal principal, SentRecorder sentRecorder) {
     return handler.openEvents(
         token,
@@ -505,12 +508,12 @@ class ClientWebSocketHandlerTest {
       try {
         // Without the caller lock, the live signal would enter the queue mid-drain.
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
-        while (producer.getState() != Thread.State.BLOCKED
+        while (producer.getState() != Thread.State.WAITING
             && !liveDelivery.isDone()
             && System.nanoTime() < deadline) {
           Thread.sleep(1);
         }
-        assertEquals(Thread.State.BLOCKED, producer.getState());
+        assertEquals(Thread.State.WAITING, producer.getState());
       } finally {
         resume.countDown();
       }
@@ -553,9 +556,8 @@ class ClientWebSocketHandlerTest {
 
     SentRecorder brokenRecorder = new SentRecorder(DEFAULT_SENDER_CAPACITY, TEST_MAX_BYTES);
     SentRecorder healthyRecorder = new SentRecorder(DEFAULT_SENDER_CAPACITY, TEST_MAX_BYTES);
-    ClientWebSocketHandler.ConnectionState broken =
-        openEvents("broken-session", brokenPrincipal, brokenRecorder);
-    ClientWebSocketHandler.ConnectionState healthy =
+    ClientEventConnection broken = openEvents("broken-session", brokenPrincipal, brokenRecorder);
+    ClientEventConnection healthy =
         openEvents("healthy-session", healthyPrincipal, healthyRecorder);
     ConnectionIdentity brokenIdentity = identity(brokenRecorder);
     broken.handle(subscribeFrame(THREAD), request -> {}, ignored -> {});
@@ -808,6 +810,51 @@ class ClientWebSocketHandlerTest {
 
     verify(versionHandle).close();
     verify(realtimeHandle).close();
+  }
+
+  /** 刷新拒绝时嵌套退订并因背压关闭连接：每个订阅恰好释放一次，其中一个抛异常不影响其余，异常原样传播。 */
+  @Test
+  void nestedRefreshReleaseIsolatesFailureAndReleasesEachSubscriptionOnce() throws Exception {
+    AtomicInteger threadCloses = new AtomicInteger();
+    AtomicInteger canvasCloses = new AtomicInteger();
+    AssertionError releaseFailure = new AssertionError("release failed");
+    when(threadSnapshotSource.subscribe(any(), any()))
+        .thenReturn(
+            new HarnessChangeSubscription(
+                0L,
+                () -> {
+                  threadCloses.incrementAndGet();
+                  throw releaseFailure;
+                }));
+    when(canvasVersionSource.subscribe(any(), any()))
+        .thenReturn(new SourceSubscribed(3L, () -> canvasCloses.incrementAndGet()));
+    rebuildHandler(2);
+    connection = openEvents();
+    handleMessage(null, textMessage(subscribeFrame(THREAD)));
+    handleMessage(null, textMessage(canvasSubscribeFrame(CANVAS_KEY.id())));
+    assertEquals(1, recorder.pending.size(), "second ack should occupy the queue");
+    doReturn(Collections.emptyMap()).when(harnessVisibility).visibleThreads(any(), any());
+
+    AssertionError thrown =
+        assertThrows(
+            AssertionError.class,
+            () ->
+                handleMessage(
+                    null,
+                    textMessage(
+                        "{\"type\":\"refresh\",\"resource\":{\"kind\":\"thread\",\"id\":\""
+                            + THREAD
+                            + "\"}}")));
+
+    assertSame(releaseFailure, thrown);
+    assertEquals(1, threadCloses.get());
+    assertEquals(1, canvasCloses.get());
+  }
+
+  private static String canvasSubscribeFrame(UUID canvasId) {
+    return "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"canvas\",\"id\":\""
+        + canvasId
+        + "\"}}";
   }
 
   @Test

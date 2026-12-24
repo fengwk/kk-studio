@@ -10,7 +10,7 @@ import java.util.ArrayDeque;
 /**
  * 本地订阅在激活前按入队顺序缓冲信号。激活时取出缓冲，锁外调用 sink；实时投递也在锁外调用 sink。
  *
- * <p>调用方负责串行化激活与 sink 的入队操作，避免实时信号插入缓冲批次，并在同一锁下检查订阅是否仍有效。 {@link ClientWebSocketHandler} 使用连接的
+ * <p>调用方负责串行化激活与 sink 的入队操作，避免实时信号插入缓冲批次，并在同一锁下检查订阅是否仍有效。 {@link ClientEventSubscriptions} 与连接共用
  * closeLock；{@link #markClosed()} 只丢弃尚未取出的缓冲， 不会取消已经离开订阅锁的投递。
  */
 final class ApplicationEventLocalSubscription implements Subscription {

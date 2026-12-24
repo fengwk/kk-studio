@@ -217,9 +217,9 @@ test('only cases creating a session require a READY Environment for the attachme
   for (const [id, requires] of [
     ['session.attachment_missing_session', []],
     ['canvas.storage_upload_contract', []],
-    ['thread.model_request_debug_missing_thread', []],
+    ['thread.request_summary_missing_thread', []],
     ['session.attachment_sign_and_stream', ['tools']],
-    ['thread.model_request_debug_draft_settings', ['tools']],
+    ['thread.request_summary_contract', ['host-mock', 'tools']],
   ]) {
     const entry = getCase(id)
     assert.equal(entry.level, 'L1')

@@ -1,30 +1,24 @@
-import { useState, type RefObject } from 'react'
-import { AlertCircle } from 'lucide-react'
-import {
-  ThreadDebugInspector,
-  type DebugInspectorSelection,
-} from '@/features/thread/runtime/thread-panel/ThreadDebugInspector'
+import { useEffect, useState, type KeyboardEvent, type RefObject } from 'react'
+import { AlertCircle, ArrowLeft } from 'lucide-react'
+import { Button } from '@/shared/ui/controls/Button'
+import { KeyValue, KeyValueRow } from '@/shared/ui/data/KeyValue'
+import { Mono } from '@/shared/ui/data/Mono'
 import { ThreadEventDetail } from '@/features/thread/runtime/thread-panel/ThreadEventDetail'
+import { RequestHistorySummary } from '@/features/thread/runtime/thread-panel/RequestHistorySummary'
 import type { ThreadEventRecord } from '@/features/thread/runtime/thread-timeline/thread-events'
-import type {
-  ThreadModelRequestDebugData,
-  ThreadProviderRequestPreviewData,
-} from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
+import type { ThreadProviderRequestPreviewData } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
+import { formatBackendDate } from '@/shared/lib/date-format'
 import { useI18n } from '@/shared/i18n'
 
 /**
- * Debug 详情列：按优先级展示历史请求预览、inspector 选择或选中事件详情。
+ * Debug 详情列：按优先级展示历史请求预览或选中事件详情。
  *
- * 三种来源互斥且顺序固定：历史预览（只读、由事件列表按需读取）优先于 inspector
- * 选择，inspector 选择优先于事件详情；都没有时给出「未选择」占位。
- * 只有 cache/request 两个 section 读取请求快照，Tool/Skill/Subagent 选择因此不等待它。
+ * 历史预览（只读、由事件列表按需读取）优先于事件详情；两者都没有时给出「未选择事件」占位。
  */
 export function ThreadDebugDetailColumn({
   tabId,
   tabPanelId,
   wide,
-  debug,
-  selection,
   selectedRecord,
   historicalPreview,
   historicalPreviewError,
@@ -38,13 +32,11 @@ export function ThreadDebugDetailColumn({
   tabId: string
   tabPanelId: string
   wide: boolean
-  debug?: ThreadModelRequestDebugData | null
-  selection: DebugInspectorSelection | null
   selectedRecord: ThreadEventRecord | null
   historicalPreview: ThreadProviderRequestPreviewData | null
   historicalPreviewError: string | null
   historicalPreviewLoading: boolean
-  closeButtonRef: React.Ref<HTMLButtonElement>
+  closeButtonRef: RefObject<HTMLButtonElement | null>
   detailPanelRef?: RefObject<HTMLElement | null>
   onClose: () => void
   onDismissHistoricalPreview?: () => void
@@ -59,6 +51,12 @@ export function ThreadDebugDetailColumn({
     setReturningFromPreview(!previewOpen && prevPreviewOpen)
   }
 
+  useEffect(() => {
+    if (historicalPreview != null) {
+      closeButtonRef.current?.focus({ preventScroll: true })
+    }
+  }, [historicalPreview, closeButtonRef])
+
   return (
     <section
       id={tabPanelId}
@@ -69,26 +67,15 @@ export function ThreadDebugDetailColumn({
       className="thread-debug-col thread-debug-col-detail"
     >
       {historicalPreview != null ? (
-        <ThreadDebugInspector
-          selection={{ type: 'preview', preview: historicalPreview }}
-          debug={debug}
-          headerMode="back"
+        <HistoricalRequestPreview
+          preview={historicalPreview}
           onClose={() => onDismissHistoricalPreview?.()}
           closeButtonRef={closeButtonRef}
-          autoFocusCloseButton
-        />
-      ) : selection && (!selectionNeedsDebug(selection) || debug != null) ? (
-        <ThreadDebugInspector
-          selection={selection}
-          debug={debug}
-          onClose={onClose}
-          closeButtonRef={closeButtonRef}
-          autoFocusCloseButton={!wide}
         />
       ) : selectedRecord ? (
         <>
           {historicalPreviewError ? (
-            <div role="alert" className="thread-debug-planning-error thread-debug-preview-error">
+            <div role="alert" className="thread-debug-error thread-debug-preview-error">
               <AlertCircle size={14} aria-hidden="true" />
               <span>{historicalPreviewError}</span>
             </div>
@@ -112,7 +99,59 @@ export function ThreadDebugDetailColumn({
   )
 }
 
-/** cache/request section 直接读取请求快照；其余 inspector 选择只读自身携带的事实。 */
-function selectionNeedsDebug(selection: DebugInspectorSelection): boolean {
-  return selection.type === 'cache' || selection.type === 'request'
+function HistoricalRequestPreview({
+  preview,
+  onClose,
+  closeButtonRef,
+}: {
+  preview: ThreadProviderRequestPreviewData
+  onClose: () => void
+  closeButtonRef: RefObject<HTMLButtonElement | null>
+}) {
+  const { t } = useI18n()
+
+  function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) {
+      return
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      onClose()
+    }
+  }
+
+  return (
+    <section
+      tabIndex={-1}
+      className="thread-event-detail thread-debug-historical-preview"
+      aria-label={t('ai.runtime.debug.historicalRequest')}
+      data-testid="thread-debug-historical-preview"
+      onKeyDown={handleKeyDown}
+    >
+      <div className="thread-debug-back-row">
+        <Button
+          ref={closeButtonRef}
+          variant="secondary"
+          size="compact"
+          onClick={onClose}
+        >
+          <ArrowLeft size={14} aria-hidden="true" />
+          <span>{t('ai.runtime.debug.backToDetail')}</span>
+        </Button>
+      </div>
+      <KeyValue>
+        <KeyValueRow label={t('ai.runtime.debug.modelLabel')}>
+          <Mono>{preview.modelName || '—'}</Mono>
+        </KeyValueRow>
+        <KeyValueRow label={t('ai.runtime.debug.recordedAt')}>
+          <Mono>{formatBackendDate(preview.recordedAt)}</Mono>
+        </KeyValueRow>
+        <KeyValueRow label={t('ai.runtime.debug.sourceHeadEntryId')}>
+          <Mono>{preview.sourceHeadEntryId}</Mono>
+        </KeyValueRow>
+      </KeyValue>
+      <RequestHistorySummary messages={preview.messages} testId="preview-request-body" />
+    </section>
+  )
 }

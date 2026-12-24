@@ -17,6 +17,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.ReentrantLock;
 
 /** Present the binary WebSocket payloads as an ordered, bounded byte stream to Mux. */
 final class ClientWebSocketTransport implements MuxTransport {
@@ -24,6 +26,8 @@ final class ClientWebSocketTransport implements MuxTransport {
   private static final int RECEIVE_CHUNKS = 2048;
   private final Session socket;
   private final long sendTimeoutMillis;
+  private final ReentrantLock lock = new ReentrantLock();
+  private final Condition changed = lock.newCondition();
   private final ArrayDeque<ByteBuffer> inbound = new ArrayDeque<>();
   private int queuedBytes;
   private boolean closed;
@@ -38,7 +42,9 @@ final class ClientWebSocketTransport implements MuxTransport {
   }
 
   void receive(ByteBuffer payload) {
-    synchronized (this) {
+    boolean accepted = false;
+    lock.lock();
+    try {
       int size = payload.remaining();
       if (closed || size == 0) {
         return;
@@ -47,11 +53,15 @@ final class ClientWebSocketTransport implements MuxTransport {
         ByteBuffer copy = ByteBuffer.allocate(size).put(payload.duplicate()).flip();
         inbound.addLast(copy);
         queuedBytes += size;
-        notifyAll();
-        return;
+        changed.signalAll();
+        accepted = true;
       }
+    } finally {
+      lock.unlock();
     }
-    close(StatusCode.TRY_AGAIN_LATER, "Mux receive buffer full");
+    if (!accepted) {
+      close(StatusCode.TRY_AGAIN_LATER, "Mux receive buffer full");
+    }
   }
 
   @Override
@@ -65,13 +75,14 @@ final class ClientWebSocketTransport implements MuxTransport {
 
       @Override
       public int read(byte[] bytes, int offset, int length) throws IOException {
-        synchronized (ClientWebSocketTransport.this) {
+        lock.lock();
+        try {
           if (length == 0) {
             return 0;
           }
           while (inbound.isEmpty() && !closed) {
             try {
-              ClientWebSocketTransport.this.wait();
+              changed.await();
             } catch (InterruptedException e) {
               Thread.currentThread().interrupt();
               throw new InterruptedIOException();
@@ -87,6 +98,8 @@ final class ClientWebSocketTransport implements MuxTransport {
             queuedBytes -= inbound.removeFirst().capacity();
           }
           return count;
+        } finally {
+          lock.unlock();
         }
       }
     };
@@ -103,11 +116,14 @@ final class ClientWebSocketTransport implements MuxTransport {
       @Override
       public void write(byte[] bytes, int offset, int length) throws IOException {
         CompletableFuture<Void> sent = new CompletableFuture<>();
-        synchronized (ClientWebSocketTransport.this) {
+        lock.lock();
+        try {
           if (closed) {
             throw new IOException("WebSocket closed");
           }
           writing = sent;
+        } finally {
+          lock.unlock();
         }
         try {
           socket.sendBinary(
@@ -120,8 +136,11 @@ final class ClientWebSocketTransport implements MuxTransport {
         } catch (ExecutionException | TimeoutException e) {
           throw new IOException("Mux WebSocket write failed", e);
         } finally {
-          synchronized (ClientWebSocketTransport.this) {
+          lock.lock();
+          try {
             writing = null;
+          } finally {
+            lock.unlock();
           }
         }
       }
@@ -134,16 +153,21 @@ final class ClientWebSocketTransport implements MuxTransport {
   }
 
   void close(int code, String reason) {
-    synchronized (this) {
+    CompletableFuture<Void> pendingWrite = null;
+    lock.lock();
+    try {
       if (closed) {
         return;
       }
       closed = true;
       inbound.clear();
-      notifyAll();
-      if (writing != null) {
-        writing.completeExceptionally(new IOException("WebSocket closed"));
-      }
+      changed.signalAll();
+      pendingWrite = writing;
+    } finally {
+      lock.unlock();
+    }
+    if (pendingWrite != null) {
+      pendingWrite.completeExceptionally(new IOException("WebSocket closed"));
     }
     socket.close(code, reason, Callback.NOOP);
   }

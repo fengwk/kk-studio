@@ -107,7 +107,7 @@ class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTes
     verify(runtime).getThreadTree(id(1));
     verify(runtime).getThreadTree(id(3));
     verify(runtime, never()).getThreadSnapshot(any());
-    verifyNoInteractions(modelRequestDebugService, interactionService);
+    verifyNoInteractions(requestSummaryService, interactionService);
   }
 
   /** 非 canonical UUID 在进入 Runtime 前拒绝；未知节点沿用快照的 404 语义。 */

@@ -1,4 +1,4 @@
-import { ApiError } from '@/shared/api/client'
+import { ApiError, isConflictError, isTerminalClientError } from '@/shared/api/client'
 import { createUuid } from '@/shared/lib/uuid'
 import {
   getCanvas,
@@ -266,7 +266,7 @@ export class CanvasCommandQueue {
         { signal },
       )
     } catch (error) {
-      if (isCanvasConflict(error)) {
+      if (isConflictError(error)) {
         // 语义冲突是终态：清除该操作，绝不盲重放；草稿与远端内容都保留，交由 UI 明确解决。
         await this.settle(operation, { clearAcks: false })
         try {
@@ -425,20 +425,6 @@ export class CanvasCommandQueue {
   }
 }
 
-function isCanvasConflict(error: unknown): error is ApiError {
-  return error instanceof ApiError && error.status === 409
-}
-
-function isTerminalClientError(error: unknown): boolean {
-  return error instanceof ApiError
-    && typeof error.status === 'number'
-    && error.status >= 400
-    && error.status < 500
-    // 401 只说明当前请求未认证，不能否定之前可能已被接受的请求。
-    && error.status !== 401
-    && error.status !== 408
-    && error.status !== 429
-}
 
 /** bigint-safe 的“前驱 revision”，仅用于判断 patch 是否与本地快照连续。 */
 function decrementRevision(revision: string): string {

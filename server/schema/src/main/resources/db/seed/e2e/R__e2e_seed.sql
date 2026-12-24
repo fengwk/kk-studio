@@ -16,17 +16,18 @@ values (
 on conflict (id) do nothing;
 
 insert into provider (
-    id, owner_user_id, name, description, kind, base_url, credential, config,
+    id, owner_user_id, name, description, kind, base_url, credential,
+    model_call_timeout_millis, model_call_idle_timeout_millis, http_retry_status_codes,
     created_at, updated_at, version
 ) values
-    (md5('kkstudio:e2e:provider:minimax')::uuid, '00000000-0000-0000-0000-000000000001', 'minimax', 'MiniMax (OpenAI Responses).', 'openai_responses', null, null, '{"modelCallTimeoutMillis":1800000,"modelCallIdleTimeoutMillis":120000}', current_timestamp, current_timestamp, 0),
-    (md5('kkstudio:e2e:provider:openai')::uuid, '00000000-0000-0000-0000-000000000001', 'openai', 'OpenAI (OpenAI Responses).', 'openai_responses', null, null, '{"modelCallTimeoutMillis":1800000,"modelCallIdleTimeoutMillis":120000}', current_timestamp, current_timestamp, 0),
-    (md5('kkstudio:e2e:provider:xai')::uuid, '00000000-0000-0000-0000-000000000001', 'xai', 'xAI / Grok (OpenAI Responses).', 'openai_responses', null, null, '{"modelCallTimeoutMillis":1800000,"modelCallIdleTimeoutMillis":120000}', current_timestamp, current_timestamp, 0),
-    (md5('kkstudio:e2e:provider:deepseek')::uuid, '00000000-0000-0000-0000-000000000001', 'deepseek', 'DeepSeek (OpenAI Chat Completions).', 'openai', null, null, '{"modelCallTimeoutMillis":1800000,"modelCallIdleTimeoutMillis":120000}', current_timestamp, current_timestamp, 0),
-    (md5('kkstudio:e2e:provider:google')::uuid, '00000000-0000-0000-0000-000000000001', 'google', 'Google Gemini.', 'google', null, null, '{"modelCallTimeoutMillis":1800000,"modelCallIdleTimeoutMillis":120000}', current_timestamp, current_timestamp, 0),
-    (md5('kkstudio:e2e:provider:anthropic')::uuid, '00000000-0000-0000-0000-000000000001', 'anthropic', 'Anthropic.', 'anthropic', null, null, '{"modelCallTimeoutMillis":1800000,"modelCallIdleTimeoutMillis":120000}', current_timestamp, current_timestamp, 0),
-    (md5('kkstudio:e2e:provider:zai')::uuid, '00000000-0000-0000-0000-000000000001', 'zai', 'ZAI (OpenAI Chat Completions).', 'openai', null, null, '{"modelCallTimeoutMillis":1800000,"modelCallIdleTimeoutMillis":120000}', current_timestamp, current_timestamp, 0),
-    (md5('kkstudio:e2e:provider:minimax-anthropic')::uuid, '00000000-0000-0000-0000-000000000001', 'minimax-anthropic', 'MiniMax (Anthropic).', 'anthropic', null, null, '{"modelCallTimeoutMillis":1800000,"modelCallIdleTimeoutMillis":120000}', current_timestamp, current_timestamp, 0)
+    (md5('kkstudio:e2e:provider:minimax')::uuid, '00000000-0000-0000-0000-000000000001', 'minimax', 'MiniMax (OpenAI Responses).', 'openai_responses', null, null, 1800000, 120000, null, current_timestamp, current_timestamp, 0),
+    (md5('kkstudio:e2e:provider:openai')::uuid, '00000000-0000-0000-0000-000000000001', 'openai', 'OpenAI (OpenAI Responses).', 'openai_responses', null, null, 1800000, 120000, null, current_timestamp, current_timestamp, 0),
+    (md5('kkstudio:e2e:provider:xai')::uuid, '00000000-0000-0000-0000-000000000001', 'xai', 'xAI / Grok (OpenAI Responses).', 'openai_responses', null, null, 1800000, 120000, null, current_timestamp, current_timestamp, 0),
+    (md5('kkstudio:e2e:provider:deepseek')::uuid, '00000000-0000-0000-0000-000000000001', 'deepseek', 'DeepSeek (OpenAI Chat Completions).', 'openai', null, null, 1800000, 120000, null, current_timestamp, current_timestamp, 0),
+    (md5('kkstudio:e2e:provider:google')::uuid, '00000000-0000-0000-0000-000000000001', 'google', 'Google Gemini.', 'google', null, null, 1800000, 120000, null, current_timestamp, current_timestamp, 0),
+    (md5('kkstudio:e2e:provider:anthropic')::uuid, '00000000-0000-0000-0000-000000000001', 'anthropic', 'Anthropic.', 'anthropic', null, null, 1800000, 120000, null, current_timestamp, current_timestamp, 0),
+    (md5('kkstudio:e2e:provider:zai')::uuid, '00000000-0000-0000-0000-000000000001', 'zai', 'ZAI (OpenAI Chat Completions).', 'openai', null, null, 1800000, 120000, null, current_timestamp, current_timestamp, 0),
+    (md5('kkstudio:e2e:provider:minimax-anthropic')::uuid, '00000000-0000-0000-0000-000000000001', 'minimax-anthropic', 'MiniMax (Anthropic).', 'anthropic', null, null, 1800000, 120000, null, current_timestamp, current_timestamp, 0)
 on conflict (id) do update set
     owner_user_id = excluded.owner_user_id,
     name = excluded.name,
@@ -34,7 +35,9 @@ on conflict (id) do update set
     kind = excluded.kind,
     base_url = excluded.base_url,
     credential = excluded.credential,
-    config = excluded.config,
+    model_call_timeout_millis = excluded.model_call_timeout_millis,
+    model_call_idle_timeout_millis = excluded.model_call_idle_timeout_millis,
+    http_retry_status_codes = excluded.http_retry_status_codes,
     updated_at = current_timestamp;
 
 -- Effective Pi 0.82.1 model snapshot, with three target paid-real models reconciled

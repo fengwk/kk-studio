@@ -1,6 +1,7 @@
 import type { ProviderDraft } from '@/features/catalog/ai-console-types'
 import { trimToNull } from '@/features/catalog/ai-resource-draft-primitives'
 import { assembleHttpStatusCodeList } from '@/shared/lib/integer-list'
+import { isCanonicalNonNegativeSigned64 } from '@/shared/lib/decimal'
 import type {
   ProviderCreateDTO,
   ProviderDTO,
@@ -10,7 +11,7 @@ import type {
 function timeoutToNull(value: string): string | null {
   const text = trimToNull(value)
   if (text === null) return null
-  if (!/^(0|[1-9][0-9]*)$/.test(text) || BigInt(text) > 9223372036854775807n) {
+  if (!isCanonicalNonNegativeSigned64(text)) {
     throw new Error('provider timeout must be a canonical non-negative integer')
   }
   return text

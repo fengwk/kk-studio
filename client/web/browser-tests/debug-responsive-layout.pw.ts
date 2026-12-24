@@ -9,9 +9,9 @@ const reportsDir = process.env.KK_LAYOUT_REPORTS_DIR
 /** 时间戳视觉矩阵截图目录；未设置时不落盘，只在仓库外生成。 */
 const timestampShotsDir = process.env.KK_DEBUG_EVENTS_SHOTS_DIR
 
-async function expectSinglePlanningScroll(page: Page) {
-  // 提示词完整自然高度，仅整列纵向滚动，不使用 50cqh 的嵌套滚动区。
-  const metrics = await page.locator('.thread-system-prompt-body').evaluate((el) => ({
+async function expectSinglePreviewScroll(page: Page) {
+  // 结构摘要完整自然高度，仅整列纵向滚动，不使用 50cqh 的嵌套滚动区。
+  const metrics = await page.locator('.thread-debug-summary-body').evaluate((el) => ({
     overflowY: getComputedStyle(el).overflowY,
     scrollHeight: el.scrollHeight,
     clientHeight: el.clientHeight,
@@ -99,7 +99,7 @@ function describeRows(rows: Array<{ text: string }>): string {
 
 test.describe('Responsive Debug Layout Real React Component Regression', () => {
   // Case 1: 1920x900 宽桌面 (宽面板 >= 1100px)
-  test('1920x900 wide layout: bounded planning/history and remaining detail, independent scroll, no outer overflow', async ({
+  test('1920x900 wide layout: bounded preview/history and remaining detail, independent scroll, no outer overflow', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1920, height: 900 })
@@ -142,18 +142,18 @@ test.describe('Responsive Debug Layout Real React Component Regression', () => {
     expect(shellScroll.scrollWidth).toBeLessThanOrEqual(shellScroll.clientWidth + 1)
 
     // 5. 各列唯一纵向滚动验证
-    const promptBody = page.locator('.thread-system-prompt-body')
-    const promptScrollBefore = await promptBody.evaluate((el) => el.scrollTop)
+    const summaryBody = page.locator('.thread-debug-summary-body')
+    const summaryScrollBefore = await summaryBody.evaluate((el) => el.scrollTop)
     const eventsList = page.locator('.thread-events')
     const eventsScrollBefore = await eventsList.evaluate((el) => el.scrollTop)
     const detailScrollBefore = await colDetail.evaluate((el) => el.scrollTop)
-    expect(promptScrollBefore).toBe(0)
+    expect(summaryScrollBefore).toBe(0)
 
-    // 滚动规划整列，提示词自身不产生滚动。
-    await promptBody.evaluate((el) => {
+    // 滚动预览整列，摘要自身不产生滚动。
+    await summaryBody.evaluate((el) => {
       el.scrollTop = 50
     })
-    expect(await promptBody.evaluate((el) => el.scrollTop)).toBe(0)
+    expect(await summaryBody.evaluate((el) => el.scrollTop)).toBe(0)
     await colPreview.evaluate((el) => { el.scrollTop = 50 })
     expect(await colPreview.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
     // 其他两列滚动不受影响
@@ -176,7 +176,7 @@ test.describe('Responsive Debug Layout Real React Component Regression', () => {
     })
     expect(await colDetail.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
 
-    await expectSinglePlanningScroll(page)
+    await expectSinglePreviewScroll(page)
     const payload = colDetail.locator('.thread-event-detail-payload')
     const payloadMetrics = await payload.evaluate((el) => ({
       overflowX: getComputedStyle(el).overflowX,
@@ -196,11 +196,13 @@ test.describe('Responsive Debug Layout Real React Component Regression', () => {
     await composerInput.fill('测试任务指令')
     expect(await composerInput.inputValue()).toBe('测试任务指令')
 
-    // 8. 验证快照按钮
+    // 8. 预览列只展示请求历史摘要，不渲染模型/环境行、旧分区与动作
     await colPreview.evaluate((el) => { el.scrollTop = 0 })
-    const snapshotBtn = page.getByRole('button', { name: '查看当前调用冻结的规范化 ProviderRequest，而非 HTTP 原始报文', exact: true })
-    await expect(snapshotBtn).toBeVisible()
-    await expect(snapshotBtn).toHaveText('冻结调用输入')
+    await expect(colPreview.getByText('请求历史摘要 · JSON')).toBeVisible()
+    await expect(colPreview.getByText(/"contentCount": 1/)).toBeVisible()
+    await expect(colPreview.getByText('模型')).toHaveCount(0)
+    await expect(colPreview.getByText('环境')).toHaveCount(0)
+    await expect(colPreview.getByRole('button')).toHaveCount(0)
 
     // 9. 保存截图
     await colDetail.evaluate((el) => { el.scrollTop = 0 })
@@ -292,23 +294,13 @@ test.describe('Responsive Debug Layout Real React Component Regression', () => {
     const eventsList = page.locator('.thread-events')
     await expect(eventsList).toBeFocused()
 
-    // 3. 规划列整体滚动；点击 Tool 唤起 Inspector 并聚焦关闭按钮
+    // 3. 预览列整体滚动，展示结构摘要且没有遗留的检查器入口
     await page.getByRole('tab', { name: /请求预览|Request Preview/ }).click()
     await expect(colPreview).toBeVisible()
-
-    await expectSinglePlanningScroll(page)
-
-    const readToolBtn = colPreview.getByRole('button', { name: /工具 read|Tool read/ })
-    await readToolBtn.click()
-    await expect(colDetail).toBeVisible()
-    const inspectorCloseBtn = colDetail.getByRole('button', { name: /关闭检查器|Close inspector/ })
-    await expect(inspectorCloseBtn).toBeFocused()
-
-    // 4. 按 Escape 键关闭详情并回退到请求预览页签，且焦点恢复至被点击的 Tool 按钮
-    await page.keyboard.press('Escape')
-    await expect(colPreview).toBeVisible()
+    await expectSinglePreviewScroll(page)
+    await expect(colPreview.getByText(/请求历史摘要 · JSON|Request History Summary · JSON/)).toBeVisible()
+    await expect(colPreview.getByRole('button')).toHaveCount(0)
     await expect(colDetail).toBeHidden()
-    await expect(readToolBtn).toBeFocused()
 
     // 保存截图
     await page.screenshot({ path: resolve(reportsDir, 'debug-narrow-954x934.png') })
@@ -316,7 +308,7 @@ test.describe('Responsive Debug Layout Real React Component Regression', () => {
   })
 
   // Case 4: 移动端单列整体滚动且无横向溢出
-  test('360x740 mobile layout: no horizontal overflow and one planning scroll owner', async ({
+  test('360x740 mobile layout: no horizontal overflow and one preview scroll owner', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 360, height: 740 })
@@ -332,13 +324,14 @@ test.describe('Responsive Debug Layout Real React Component Regression', () => {
     }))
     expect(shellScroll.scrollWidth).toBeLessThanOrEqual(shellScroll.clientWidth + 1)
 
-    // 切到规划页签检查滚动归属
+    // 切到预览页签检查滚动归属
     await page.getByRole('tab', { name: /请求预览|Request Preview/ }).click()
-    await expectSinglePlanningScroll(page)
-    const planning = page.locator('.thread-debug-col-preview')
-    expect(await planning.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
-    await planning.locator('.thread-debug-environment').scrollIntoViewIfNeeded()
-    await expect(planning.getByText('dev-node', { exact: true })).toHaveClass('ui-badge is-neutral')
+    await expectSinglePreviewScroll(page)
+    const previewColumn = page.locator('.thread-debug-col-preview')
+    expect(await previewColumn.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    await expect(previewColumn.getByText('请求历史摘要 · JSON')).toBeVisible()
+    await expect(previewColumn.getByText('模型')).toHaveCount(0)
+    await expect(previewColumn.getByText('环境')).toHaveCount(0)
     await page.getByRole('tab', { name: '事件' }).click()
     await page.locator('.thread-event').first().click()
     const detail = page.locator('.thread-debug-col-detail')
@@ -492,8 +485,8 @@ test.describe('Responsive Debug Layout Real React Component Regression', () => {
     await expect(pane2.locator('[data-testid="thread-debug-placeholder"]')).toBeVisible()
   })
 
-  // Case 9: 高度变化不能重新引入提示词嵌套滚动
-  test('viewport height resize from 681px to 1100px preserves natural prompt height and column scrolling', async ({
+  // Case 9: 高度变化不能重新引入摘要嵌套滚动
+  test('viewport height resize from 681px to 1100px preserves natural summary height and column scrolling', async ({
     page,
   }) => {
     await page.goto('/browser-tests/debug-harness.html')
@@ -502,61 +495,8 @@ test.describe('Responsive Debug Layout Real React Component Regression', () => {
     for (const h of heights) {
       await page.setViewportSize({ width: 1400, height: h })
 
-      await expectSinglePlanningScroll(page)
+      await expectSinglePreviewScroll(page)
     }
-  })
-
-  test('Subagent and Cache inspector click, direct title, actual fields and Escape focus restoration', async ({
-    page,
-  }) => {
-    // 954x934 窄屏视口
-    await page.setViewportSize({ width: 954, height: 934 })
-    await page.goto('/browser-tests/debug-harness.html')
-
-    const colPreview = page.locator('.thread-debug-col-preview')
-    const colDetail = page.locator('.thread-debug-col-detail')
-
-    // 切到请求预览页签
-    await page.getByRole('tab', { name: /请求预览|Request Preview/ }).click()
-    await expect(colPreview).toBeVisible()
-
-    // 1. 点击 Subagent helper chip
-    const helperBtn = colPreview.getByRole('button', { name: /子 Agent helper|Subagent helper/ })
-    await expect(helperBtn).toBeVisible()
-    await helperBtn.click()
-
-    // 详情列展示，标题直写 'helper'，去前缀
-    await expect(colDetail).toBeVisible()
-    const inspector = colDetail.locator('[data-testid="thread-debug-inspector"]')
-    await expect(inspector).toHaveAttribute('aria-label', 'helper')
-    await expect(colDetail.locator('h3')).toHaveText('helper')
-    await expect(colDetail.getByText('Execution and verification helper')).toBeVisible()
-    await expect(colDetail.locator('[data-testid="subagent-tools-tags"]')).toContainText('read')
-    await expect(colDetail.locator('[data-testid="subagent-skills-tags"]')).toContainText('dev')
-    await expect(colDetail.locator('[data-testid="subagent-configuration-json"]')).toContainText('tools')
-
-    // 按 Escape 局部关闭详情，焦点恢复至 helperBtn
-    await page.keyboard.press('Escape')
-    await expect(colDetail).toBeHidden()
-    await expect(helperBtn).toBeFocused()
-
-    // 2. 点击 Cache chip
-    const cacheBtn = colPreview.locator('.thread-debug-meta-item').getByRole('button', { name: /缓存|Cache/ })
-    await expect(cacheBtn).toBeVisible()
-    await cacheBtn.click()
-
-    // 详情列展示，标题直写 '缓存策略'，去前缀
-    await expect(colDetail).toBeVisible()
-    await expect(inspector).toHaveAttribute('aria-label', '缓存策略')
-    await expect(colDetail.locator('h3')).toHaveText('缓存策略')
-    await expect(colDetail.getByText('SHORT')).toBeVisible()
-    // 会话缓存键就是真实 Session UUID。
-    await expect(colDetail.getByText('00000000-0000-0000-0000-000000000001')).toBeVisible()
-
-    // 按 Escape 局部关闭详情，焦点恢复至 cacheBtn
-    await page.keyboard.press('Escape')
-    await expect(colDetail).toBeHidden()
-    await expect(cacheBtn).toBeFocused()
   })
 
   for (const width of [1400, 800]) {
@@ -654,6 +594,52 @@ test.describe('Responsive Debug Layout Real React Component Regression', () => {
     expect(boxEvents.width).toBeCloseTo(boxDetail.width, 1)
     expect(boxPreview.width + boxEvents.width + boxDetail.width).toBeCloseTo((await shell.boundingBox())!.width, 0)
   })
+
+  for (const locale of ['zh-CN', 'en-US'] as const) {
+    for (const viewport of [
+      { width: 1440, height: 900, name: '1440x900' },
+      { width: 390, height: 844, name: '390x844' },
+    ]) {
+      test(`idle thread shows neutral placeholder without alert (${locale} ${viewport.name})`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width: viewport.width, height: viewport.height })
+        await page.goto(`/browser-tests/debug-harness.html?locale=${locale}&idle=1`)
+        if (viewport.width < 1100) {
+          await page.getByRole('tab', {
+            name: locale === 'en-US' ? 'Request Preview' : '请求预览',
+          }).click()
+        }
+
+        await expect(page.locator('.thread-debug-summary-body')).toHaveCount(0)
+        const preview = page.locator('.thread-debug-col-preview')
+        await expect(preview.locator('[role="alert"]')).toHaveCount(0)
+        await expect(preview.getByText(locale === 'en-US' ? 'No request summary' : '暂无请求摘要')).toBeVisible()
+        await expect(preview.getByText(locale === 'en-US' ? 'Model' : '模型')).toHaveCount(0)
+        await expect(preview.getByText(locale === 'en-US' ? 'Environment' : '环境')).toHaveCount(0)
+        const shell = page.locator('.thread-events-shell')
+        expect(await shell.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+      })
+
+      test(`historical request preview shows structural summary and recorded time (${locale} ${viewport.name})`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width: viewport.width, height: viewport.height })
+        await page.goto(`/browser-tests/debug-harness.html?locale=${locale}`)
+        await page.locator('.thread-event').nth(5).click()
+        await page.getByTestId('historical-request-preview').click()
+
+        const panel = page.getByTestId('thread-debug-historical-preview')
+        await expect(panel.getByTestId('preview-request-body')).toContainText('"contentCount": 1')
+        await expect(panel).toContainText(locale === 'en-US' ? 'Recorded at' : '记录时间')
+        await expect(panel).toContainText(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)
+        await expect(panel).not.toContainText('HISTORICAL_REQUEST_PREVIEW')
+        await expect(panel).not.toContainText('This summary describes the recorded history')
+        const shell = page.locator('.thread-events-shell')
+        expect(await shell.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+      })
+    }
+  }
 
   // 审查发现：58px 固定时间列容不下完整时间戳，文字溢到徽标下面，读成「2026-11-2[ROOT]1:16」。
   for (const locale of ['zh-CN', 'en-US'] as const) {

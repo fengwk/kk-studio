@@ -157,8 +157,14 @@
                                         <include>fun.fengwk.kkstudio.platform.daemon.server.DaemonCleanup</include>
                                         <include>fun.fengwk.kkstudio.platform.daemon.server.DaemonFailures</include>
                                         <include>fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionSession</include>
+                                        <include>fun.fengwk.kkstudio.platform.daemon.server.DaemonInvocationCallbacks</include>
+                                        <include>fun.fengwk.kkstudio.platform.daemon.server.CapabilityConfigurationDelivery</include>
+                                        <include>fun.fengwk.kkstudio.platform.daemon.server.CapabilityConfigurationState</include>
+                                        <include>fun.fengwk.kkstudio.platform.daemon.server.NegotiatedCapabilities</include>
                                         <include>fun.fengwk.kkstudio.platform.daemon.server.DaemonProtoMapping</include>
                                         <include>fun.fengwk.kkstudio.platform.daemon.server.DaemonRuntimeStatusMerger</include>
+                                        <include>fun.fengwk.kkstudio.platform.daemon.server.DaemonAdmissionCoordinator</include>
+                                        <include>fun.fengwk.kkstudio.platform.daemon.server.ConfigSyncCoordinator</include>
                                         <include>fun.fengwk.kkstudio.platform.daemon.server.DaemonInvocationTracker</include>
                                         <include>fun.fengwk.kkstudio.platform.daemon.server.DaemonTransferCoordinator</include>
                                         <include>fun.fengwk.kkstudio.platform.daemon.server.DaemonIdeCoordinator</include>

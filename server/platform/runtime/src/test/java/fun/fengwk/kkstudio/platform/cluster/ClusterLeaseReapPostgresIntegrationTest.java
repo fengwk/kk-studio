@@ -8,22 +8,30 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentTestFixtures;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentWorkRoutes;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionTestSupport;
+import fun.fengwk.kkstudio.work.DurableWorkJdbc;
 
 import javax.sql.DataSource;
 
+import java.net.URI;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -32,6 +40,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 
 /**
  * PostgreSQL lease reaping coverage with independent connections and real lifecycle transactions.
@@ -41,6 +50,7 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
   private static final Duration LEASE = Duration.ofSeconds(45);
   private static final UUID THREAD_ID = id(1);
   private static final UUID ENVIRONMENT_ID = id(2);
+  private static final EnvironmentId ENVIRONMENT = EnvironmentId.of(ENVIRONMENT_ID);
 
   private JdbcClient jdbc;
   private JdbcTemplate jdbcTemplate;
@@ -60,13 +70,13 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
     seedThread();
   }
 
-  /** Each reap is bounded to 128, ordered by lease, respects grace and live environment owners. */
+  /** Each reap is bounded to 128 and ordered by node lease; business rows stay untouched. */
   @Test
   void reapsOldestBoundedRowsWithoutTouchingBusinessStateOrLiveOwners() {
     seedExpiredBatch(101, 230);
     UUID environmentOwner = id(500);
     UUID absentNode = id(501);
-    seedNode(environmentOwner, -7200);
+    seedNode(environmentOwner, -7400);
     seedNode(id(502), -7200);
     UUID withinGrace = id(504);
     seedNode(withinGrace, -30);
@@ -96,7 +106,8 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
       assertEquals(1, count("cluster_node where id = ?", withinGrace));
       assertEquals(1, count("cluster_node where id = ?", id(101)));
       assertEquals(1, count("cluster_node where id = ?", id(102)));
-      assertEquals(1, count("cluster_node where id = ?", environmentOwner));
+      assertEquals(1, count("cluster_node where id = ?", id(103)));
+      assertEquals(0, count("cluster_node where id = ?", environmentOwner));
       assertEquals(
           "retained",
           jdbc.sql("select description from environment where id = ?")
@@ -203,50 +214,85 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
     }
   }
 
-  /**
-   * A concurrent connection takeover makes the whole reap transaction roll back; retry follows
-   * commit.
-   */
+  /** 节点租约过期即回收，即使环境连接仍未过期；连接行保留，节点按同一 ID 重新登记后路由与实时订阅立即恢复。 */
   @Test
-  void nowaitYieldsAtomicallyToEnvironmentConnectionTakeover() throws Exception {
-    UUID activeOwner = id(800);
-    UUID staleNode = id(801);
-    seedNode(activeOwner, -7200);
-    seedNode(staleNode, -7200);
-    seedSubscription(staleNode, -7200);
-    seedEnvironmentConnection(staleNode, -120);
-    AtomicLong clock = new AtomicLong();
-    ClusterNodeLifecycle lifecycle = lifecycle(id(30), clock);
-    try (Connection takeover = newConnection()) {
-      takeover.setAutoCommit(false);
-      try (var statement =
-          takeover.prepareStatement(
-              "update environment_connection set cluster_node_id = ?, lease_token = ?, status = 'CONNECTING', "
-                  + "last_seen_at = statement_timestamp(), lease_until = statement_timestamp() + interval '1 hour' "
-                  + "where environment_id = ? and lease_until <= statement_timestamp()")) {
-        statement.setObject(1, activeOwner);
-        statement.setObject(2, id(999));
-        statement.setObject(3, ENVIRONMENT_ID);
-        assertEquals(1, statement.executeUpdate());
+  void expiredNodeWithLiveConnectionIsReapedAndHeartbeatRestoresRouting() {
+    UUID nodeA = id(10);
+    UUID nodeB = id(810);
+    ClusterProperties properties = properties();
+    JdbcClusterNodeRegistry registryA = new JdbcClusterNodeRegistry(jdbc, nodeA, properties);
+    JdbcClusterNodeRegistry registryB = new JdbcClusterNodeRegistry(jdbc, nodeB, properties);
+    seedNode(nodeB, -7200);
+    seedEnvironmentConnection(nodeB, 3600);
+    seedSubscription(nodeB, 3600);
+
+    // 节点租约过期后，跨节点路由、实时订阅与节点存在判断都不再选中它。
+    assertTrue(registryA.route(ENVIRONMENT).isEmpty());
+    assertTrue(registryA.runtimeRoute(ENVIRONMENT).isEmpty());
+    assertTrue(registryA.liveInternalOrigin(nodeB).isEmpty());
+    assertFalse(new ClusterNodePresence(jdbc, nodeA).hasOtherActiveNodes());
+    assertFalse(
+        new RealtimeSubscriptionService(jdbc, nodeA, properties).hasRemoteSubscription(THREAD_ID));
+    // 本机工作认领只看连接租约，不依赖节点注册行。
+    assertTrue(
+        Arrays.asList(new EnvironmentWorkRoutes(durableWorkJdbc(), nodeB).find())
+            .contains(ENVIRONMENT_ID));
+
+    TransactionTemplate transaction =
+        new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+    int reaped = transaction.execute(status -> registryA.reapExpiredNodes(LEASE));
+    assertEquals(1, reaped);
+    assertEquals(0, count("cluster_node where id = ?", nodeB));
+    assertEquals(1, count("environment_connection where environment_id = ?", ENVIRONMENT_ID));
+    assertTrue(registryA.route(ENVIRONMENT).isEmpty());
+    assertTrue(registryA.runtimeRoute(ENVIRONMENT).isEmpty());
+    assertTrue(registryA.liveInternalOrigin(nodeB).isEmpty());
+    assertFalse(new ClusterNodePresence(jdbc, nodeA).hasOtherActiveNodes());
+    assertFalse(
+        new RealtimeSubscriptionService(jdbc, nodeA, properties).hasRemoteSubscription(THREAD_ID));
+    assertTrue(
+        Arrays.asList(new EnvironmentWorkRoutes(durableWorkJdbc(), nodeB).find())
+            .contains(ENVIRONMENT_ID));
+
+    // 行丢失后心跳补偿注册同一 ID，未过期连接随即恢复跨节点路由与实时订阅。
+    assertFalse(registryB.heartbeatLocalNode(LEASE));
+    registryB.registerLocalNode(URI.create("https://node-b.internal:8443"), LEASE);
+    Optional<ClusterOwnerRoute> route = registryA.route(ENVIRONMENT);
+    assertTrue(route.isPresent());
+    assertFalse(route.get().local());
+    assertEquals(nodeB, route.get().nodeInstanceId());
+    assertEquals(URI.create("https://node-b.internal:8443"), route.get().internalUrl());
+    assertTrue(registryA.runtimeRoute(ENVIRONMENT).isPresent());
+    assertEquals(
+        Optional.of(URI.create("https://node-b.internal:8443")),
+        registryA.liveInternalOrigin(nodeB));
+    assertTrue(new ClusterNodePresence(jdbc, nodeA).hasOtherActiveNodes());
+    assertTrue(
+        new RealtimeSubscriptionService(jdbc, nodeA, properties).hasRemoteSubscription(THREAD_ID));
+  }
+
+  private DurableWorkJdbc durableWorkJdbc() {
+    return new DurableWorkJdbc() {
+      @Override
+      public <T> Optional<T> queryOne(String sql, RowMapper<T> rowMapper, Object... arguments) {
+        return jdbc.sql(sql).params(arguments).query(rowMapper).optional();
       }
-      lifecycle.start();
-      lifecycle.heartbeat();
-      assertEquals(
-          1,
-          count("realtime_subscription where cluster_node_id = ?", staleNode),
-          "failed NOWAIT must roll back the earlier subscription delete");
-      assertEquals(1, count("cluster_node where id = ?", activeOwner));
-      assertEquals(1, count("cluster_node where id = ?", staleNode));
-      takeover.commit();
-      clock.addAndGet(Duration.ofSeconds(60).toNanos());
-      lifecycle.heartbeat();
-      assertEquals(0, count("realtime_subscription where cluster_node_id = ?", staleNode));
-      assertEquals(0, count("cluster_node where id = ?", staleNode));
-      assertEquals(1, count("cluster_node where id = ?", activeOwner));
-      assertEquals(1, count("environment_connection where environment_id = ?", ENVIRONMENT_ID));
-    } finally {
-      lifecycle.stop();
-    }
+
+      @Override
+      public int update(String sql, Object... arguments) {
+        return jdbc.sql(sql).params(arguments).update();
+      }
+
+      @Override
+      public <T> T inTransaction(Supplier<T> callback) {
+        return callback.get();
+      }
+
+      @Override
+      public boolean transactionActive() {
+        return false;
+      }
+    };
   }
 
   /**
@@ -471,9 +517,9 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
     jdbc.sql(
             """
         insert into harness_thread (id, session_id, head_entry_id, request_hash, name,
-            root_thread_id, kind, constraints, execution_control, next_command_sequence,
+            root_thread_id, kind, max_output_tokens, allow_auto_compaction, execution_control, next_command_sequence,
             version, created_at, updated_at)
-        values (?, ?, ?, repeat('b', 64), 'lease-test', ?, 'USER', '{}'::jsonb,
+        values (?, ?, ?, repeat('b', 64), 'lease-test', ?, 'USER', null, true,
             'RUNNABLE', 1, 0, now(), now())
         """)
         .params(THREAD_ID, session, entry, THREAD_ID)

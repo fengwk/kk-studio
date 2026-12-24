@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
@@ -36,7 +37,6 @@ class ConfigSyncExporterTest {
   private final ConfigSyncYaml yaml = new ConfigSyncYaml();
   private final ConfigSyncExporter exporter =
       new ConfigSyncExporter(
-          ConfigSyncFixtures.PROVIDER_CONFIG_CODEC,
           ConfigSyncFixtures.MODEL_CONFIG_PARSER,
           ConfigSyncFixtures.GROUP_CONFIG_CODEC,
           yaml,
@@ -65,10 +65,47 @@ class ConfigSyncExporterTest {
     assertEquals("AGENT_ENVIRONMENT_UNAVAILABLE", error.reason());
   }
 
+  /** 未配置超时导出为产品默认值，重试覆盖省略 null 并保留空数组。 */
+  @Test
+  void exportProviderFillsDefaultTimeoutsAndPreservesRetryOverrideShape() {
+    var defaulted = provider("p-default");
+    var disabled =
+        provider("p-disabled").toBuilder()
+            .httpRetryPolicy(new ModelHttpErrorPolicy(List.of()))
+            .build();
+    String text =
+        exporter.export(
+            snapshot(List.of(defaulted, disabled), List.of(), List.of(), List.of()),
+            List.of(
+                ref(ConfigSyncKind.PROVIDERS, "p-default"),
+                ref(ConfigSyncKind.PROVIDERS, "p-disabled")));
+
+    @SuppressWarnings("unchecked")
+    List<Map<String, Object>> providers =
+        (List<Map<String, Object>>) yaml.parse(text).get("providers");
+    Map<String, Object> defaultedEntry =
+        providers.stream()
+            .filter(entry -> "p-default".equals(entry.get("name")))
+            .findFirst()
+            .orElseThrow();
+    assertEquals(1_800_000L, ((Number) defaultedEntry.get("modelCallTimeoutMillis")).longValue());
+    assertEquals(120_000L, ((Number) defaultedEntry.get("modelCallIdleTimeoutMillis")).longValue());
+    assertFalse(defaultedEntry.containsKey("modelHttpRetryStatusCodes"));
+
+    Map<String, Object> disabledEntry =
+        providers.stream()
+            .filter(entry -> "p-disabled".equals(entry.get("name")))
+            .findFirst()
+            .orElseThrow();
+    assertEquals(List.of(), disabledEntry.get("modelHttpRetryStatusCodes"));
+  }
+
   @Test
   void exportIncludesProviderHttpRetryOverride() {
     var configured =
-        provider("p").toBuilder().configJson("{\"modelHttpRetryStatusCodes\":[408,429]}").build();
+        provider("p").toBuilder()
+            .httpRetryPolicy(new ModelHttpErrorPolicy(List.of(408, 429)))
+            .build();
     String text =
         exporter.export(
             snapshot(List.of(configured), List.of(), List.of(), List.of()),

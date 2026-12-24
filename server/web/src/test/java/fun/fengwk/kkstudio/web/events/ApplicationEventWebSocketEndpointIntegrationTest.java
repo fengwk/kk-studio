@@ -875,9 +875,9 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     jdbc.sql(
             """
         insert into harness_thread(id, session_id, head_entry_id, request_hash, name, root_thread_id,
-            yolo_enabled_by_user_id, kind, constraints, execution_control, next_command_sequence, version, created_at, updated_at)
+            yolo_enabled_by_user_id, kind, max_output_tokens, allow_auto_compaction, execution_control, next_command_sequence, version, created_at, updated_at)
         values (:thread, :session, :head, repeat('a',64), 'main', :thread, null, 'USER',
-            '{"maxOutputTokens":null,"allowAutoCompaction":true}'::jsonb, 'RUNNABLE', 1, 1, current_timestamp, current_timestamp)
+            null, true, 'RUNNABLE', 1, 1, current_timestamp, current_timestamp)
         """)
         .param("thread", threadId)
         .param("session", sessionId)

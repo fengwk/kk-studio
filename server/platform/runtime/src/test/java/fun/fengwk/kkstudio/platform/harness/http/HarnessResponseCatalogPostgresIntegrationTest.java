@@ -64,8 +64,8 @@ class HarnessResponseCatalogPostgresIntegrationTest {
     insertUser(owner);
     provider = UUID.randomUUID();
     jdbc.sql(
-            "insert into provider(id,owner_user_id,name,kind,config) values"
-                + " (:id,:owner,:name,'openai','{}'::jsonb)")
+            "insert into provider(id,owner_user_id,name,kind) values"
+                + " (:id,:owner,:name,'openai')")
         .param("id", provider)
         .param("owner", owner)
         .param("name", "provider-" + provider.toString().substring(0, 8))
