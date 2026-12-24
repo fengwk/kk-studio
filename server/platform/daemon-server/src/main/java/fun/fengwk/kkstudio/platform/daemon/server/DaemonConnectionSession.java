@@ -221,9 +221,7 @@ final class DaemonConnectionSession implements DaemonSession {
     } finally {
       stateLock.unlock();
     }
-    if (capabilityConfig.sendCapabilityConfigs(capabilityConfig.lastSentConfig())) {
-      close();
-    }
+    applyDeliveryOutcome(capabilityConfig.sendCapabilityConfigs(capabilityConfig.lastSentConfig()));
     if (!isReady()) {
       return false;
     }

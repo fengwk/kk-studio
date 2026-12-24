@@ -165,7 +165,7 @@ final class CapabilityConfigurationDelivery {
     if (closeAfterDeliveryFailure) {
       return Outcome.CLOSE;
     }
-    return sendCapabilityConfigs(snapshot) ? Outcome.CLOSE : Outcome.OK;
+    return sendCapabilityConfigs(snapshot);
   }
 
   /** 配置下发阶段的固定短语；只含实体标识与协议版本号，不放异常正文或配置值。 */
@@ -176,11 +176,11 @@ final class CapabilityConfigurationDelivery {
   /**
    * 向已选能力通道逐能力下发配置。
    *
-   * @return 需要关闭连接时为 {@code true}（调用方在锁外关闭）
+   * @return 无需处理为 {@link Outcome#OK}；投递失败为 {@link Outcome#CLOSE}（调用方在锁外关闭）
    */
-  boolean sendCapabilityConfigs(EnvironmentConfigSnapshot snapshot) {
+  Outcome sendCapabilityConfigs(EnvironmentConfigSnapshot snapshot) {
     if (snapshot == null) {
-      return false;
+      return Outcome.OK;
     }
     boolean failed = false;
     boolean statusesChanged = false;
@@ -192,7 +192,7 @@ final class CapabilityConfigurationDelivery {
           || channel == null
           || !currentSession.getAsBoolean()
           || snapshot.version() != lastSentVersion) {
-        return false;
+        return Outcome.OK;
       }
       Set<String> configured = new HashSet<>();
       for (String capability : snapshot.capabilityConfigs().keySet()) {
@@ -240,12 +240,12 @@ final class CapabilityConfigurationDelivery {
       stateLock.unlock();
     }
     if (failed) {
-      return true;
+      return Outcome.CLOSE;
     }
     if (statusesChanged) {
       publishCapabilityConfigurationProblems();
     }
-    return false;
+    return Outcome.OK;
   }
 
   void handleCapabilityConfigResult(CapabilityConfigResult result, List<Runnable> deferred) {
