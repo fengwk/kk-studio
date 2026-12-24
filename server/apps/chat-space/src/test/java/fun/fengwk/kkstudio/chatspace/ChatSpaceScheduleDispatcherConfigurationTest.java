@@ -48,9 +48,9 @@ class ChatSpaceScheduleDispatcherConfigurationTest {
           .addFirst(new MapPropertySource("test", properties));
     }
     context.registerBean(
-        ChatSpaceSchedules.class,
+        ChatSpaceScheduleDispatcher.class,
         () -> {
-          ChatSpaceSchedules schedules = mock(ChatSpaceSchedules.class);
+          ChatSpaceScheduleDispatcher schedules = mock(ChatSpaceScheduleDispatcher.class);
           when(schedules.claim()).thenReturn(Optional.empty());
           return schedules;
         });
