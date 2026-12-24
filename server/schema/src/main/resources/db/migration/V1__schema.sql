@@ -682,6 +682,9 @@ create table harness_thread_command (
     constraint ck_harness_thread_command_cancel_pair check (
         (stop_request_id is null and cancelled_at is null)
         or (stop_request_id is not null and cancelled_at is not null)
+    ),
+    constraint ck_harness_thread_command_applied_cancelled check (
+        applied_entry_id is null or cancelled_at is null
     )
 );
 
@@ -872,6 +875,13 @@ create table harness_thread_join (
     ),
     constraint ck_harness_thread_join_reminder_turn check (
         reminder_turn >= 0
+    ),
+    constraint ck_harness_thread_join_final_answer check (
+        final_answer_entry_id is null or terminal_entry_id is not null
+    ),
+    constraint ck_harness_thread_join_delivery check (
+        delivery_command_sequence is null
+        or parent_thread_id is not null and terminal_entry_id is not null
     )
 );
 
@@ -1693,7 +1703,8 @@ create table plugin_auth_attempt (
     primary key (owner_user_id, plugin_id),
     constraint ck_plugin_auth_attempt_nonce_hash check (nonce_hash ~ '^[0-9a-f]{64}$'),
     constraint ck_plugin_auth_attempt_config_version check (config_version > 0),
-    constraint ck_plugin_auth_attempt_region check (char_length(region) between 1 and 64)
+    constraint ck_plugin_auth_attempt_region check (char_length(region) between 1 and 64),
+    constraint ck_plugin_auth_attempt_time_order check (updated_at >= created_at)
 );
 
 comment on table plugin_auth_attempt is '每个用户的每个 Plugin 至多保留一次待完成认证；新尝试覆盖旧尝试，过期不可认领，完成或断连时删除';
@@ -2251,8 +2262,6 @@ create table chat_space_item (
     constraint uk_chat_space_item_session unique (session_id),
     constraint uk_chat_space_item_canvas unique (canvas_id),
     constraint uk_chat_space_item_session_space unique (space_id, session_id),
-    constraint uk_chat_space_item_session_environment
-        unique (space_id, session_id, environment_id),
     constraint fk_chat_space_item_space foreign key (space_id)
         references chat_space (id) on delete restrict,
     constraint fk_chat_space_item_group foreign key (space_id, group_id)

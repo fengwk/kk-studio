@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.postgresql.Driver;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
@@ -845,6 +846,31 @@ class PluginPersistencePostgresIntegrationTest {
               assertTrue(attempts.consumeClaim(claim, NOW));
               assertFalse(attempts.consumeClaim(claim, NOW));
             });
+  }
+
+  /** 事务开始更早、拿到配置锁更晚的覆盖写入不能让更新时间早于发起时间。 */
+  @Test
+  void replacedAuthAttemptKeepsItsTimeOrder() {
+    attempts.replace(new PluginAuthAttemptRow(OWNER_1, PLUGIN, HASH_1, 1, "CN", at(60)));
+    jdbc.sql(
+            "update plugin_auth_attempt set created_at = current_timestamp + interval '1 hour',"
+                + " updated_at = current_timestamp + interval '1 hour'")
+        .update();
+
+    attempts.replace(new PluginAuthAttemptRow(OWNER_1, PLUGIN, HASH_2, 1, "CN", at(60)));
+
+    assertTrue(
+        jdbc.sql("select updated_at = created_at from plugin_auth_attempt")
+            .query(Boolean.class)
+            .single());
+    DataIntegrityViolationException error =
+        assertThrows(
+            DataIntegrityViolationException.class,
+            () ->
+                jdbc.sql(
+                        "update plugin_auth_attempt set updated_at = created_at - interval '1 second'")
+                    .update());
+    assertTrue(error.getMessage().contains("ck_plugin_auth_attempt_time_order"));
   }
 
   /** 相同插件的回调句柄只认领创建它的所有者 attempt。 */

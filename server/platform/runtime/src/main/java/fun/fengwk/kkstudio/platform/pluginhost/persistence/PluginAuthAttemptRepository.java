@@ -43,7 +43,7 @@ public class PluginAuthAttemptRepository {
             on conflict (owner_user_id, plugin_id) do update
             set nonce_hash = excluded.nonce_hash, config_version = excluded.config_version,
                 region = excluded.region, expires_at = excluded.expires_at,
-                updated_at = current_timestamp
+                created_at = excluded.created_at, updated_at = excluded.updated_at
             """)
         .param("ownerUserId", attempt.ownerUserId())
         .param("pluginId", attempt.pluginId())
