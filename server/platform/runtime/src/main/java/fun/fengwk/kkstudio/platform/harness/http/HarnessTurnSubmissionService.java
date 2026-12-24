@@ -100,7 +100,8 @@ public class HarnessTurnSubmissionService {
                             target.agent().agentId(),
                             target.agent().ownerId(),
                             settings.execution());
-                return acceptance.submitTurn(append, imageLimits.resolve(agent), target);
+                return acceptance.submitTurn(
+                    append, imageLimits.resolve(agent.ownerId(), agent.model()), target);
               }));
     }
     return start(actorId, input);
@@ -279,7 +280,7 @@ public class HarnessTurnSubmissionService {
             selection.placement(),
             selection.spaceId(),
             preparationJson),
-        imageLimits.resolve(agent),
+        imageLimits.resolve(agent.ownerId(), agent.model()),
         null);
   }
 }

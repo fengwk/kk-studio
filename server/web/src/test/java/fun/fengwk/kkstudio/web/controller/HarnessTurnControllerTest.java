@@ -80,7 +80,7 @@ class HarnessTurnControllerTest {
     acceptance = mock(HarnessCommandAcceptanceOrchestrator.class);
     agents = mock(AgentRuntimeReader.class);
     ModelImageCountLimitResolver imageLimits = mock(ModelImageCountLimitResolver.class);
-    when(imageLimits.resolve(any())).thenReturn(null);
+    when(imageLimits.resolve(any(), any())).thenReturn(null);
     PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
     when(transactions.getTransaction(any())).thenAnswer(call -> new SimpleTransactionStatus());
     activeTurn = turnIdentity();

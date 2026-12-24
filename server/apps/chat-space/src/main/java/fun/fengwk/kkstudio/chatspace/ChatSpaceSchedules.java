@@ -838,7 +838,7 @@ public class ChatSpaceSchedules {
             grant.spaceId(),
             preparation);
     var target = schedule.target();
-    Integer limit = imageLimits.getObject().resolve(agent);
+    Integer limit = imageLimits.getObject().resolve(agent.ownerId(), agent.model());
     UUID newThread = initial.target().threadId();
     return switch (target.type()) {
       case CONTINUE -> acceptance

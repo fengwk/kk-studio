@@ -1,11 +1,10 @@
 package fun.fengwk.kkstudio.platform.catalog.model;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.harness.model.limits.ImageRequestLimits;
 import fun.fengwk.kkstudio.harness.model.provider.RequestLimitsPresets;
-import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
-import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 
@@ -19,21 +18,19 @@ import java.util.UUID;
 public class ModelImageCountLimitResolver {
 
   private final ProviderRepository providerRepository;
-  private final AgentAccessQuery access;
+  private final ModelRepository models;
 
   public ModelImageCountLimitResolver(
-      ProviderRepository providerRepository, AgentAccessQuery access) {
+      ProviderRepository providerRepository, ModelRepository models) {
     this.providerRepository = Objects.requireNonNull(providerRepository, "providerRepository");
-    this.access = Objects.requireNonNull(access, "access");
+    this.models = Objects.requireNonNull(models, "models");
   }
 
-  public Integer resolve(AgentRuntime agent) {
-    Objects.requireNonNull(agent, "agent");
-    Model model = agent.model();
+  public Integer resolve(UUID ownerId, @Nullable Model model) {
+    Objects.requireNonNull(ownerId, "ownerId");
     if (model == null) {
       return null;
     }
-    UUID ownerId = agent.ownerId();
     if (!ownerId.equals(model.ownerUserId())) {
       return null;
     }
@@ -41,8 +38,8 @@ public class ModelImageCountLimitResolver {
       return resolveModelLimit(ownerId, model.providerId());
     }
     List<Integer> limits = new ArrayList<>();
-    for (var member : access.groupMemberReferences(ownerId, model.id())) {
-      Integer limit = resolveModelLimit(ownerId, member.providerId());
+    for (var providerId : models.groupMemberProviderIds(ownerId, model.id())) {
+      Integer limit = resolveModelLimit(ownerId, providerId);
       if (limit != null) {
         limits.add(limit);
       }

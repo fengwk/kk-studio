@@ -212,7 +212,9 @@ public class ChatSpaceSessionCreation {
                   grant.placement(),
                   new BranchSettings(currentAgent.agentId(), currentAgent.executionOverride()),
                   opening,
-                  opening == null ? null : limits.getObject().resolve(currentAgent));
+                  opening == null
+                      ? null
+                      : limits.getObject().resolve(currentAgent.ownerId(), currentAgent.model()));
             }));
   }
 
@@ -291,7 +293,7 @@ public class ChatSpaceSessionCreation {
                           branchThread,
                           title,
                           opening,
-                          limits.getObject().resolve(currentAgent));
+                          limits.getObject().resolve(currentAgent.ownerId(), currentAgent.model()));
               if (!replay) {
                 spaces.advanceTree(space);
               }
