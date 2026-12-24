@@ -1,29 +1,21 @@
 package fun.fengwk.kkstudio.platform.daemon.server;
 
-import tools.jackson.databind.JsonNode;
-
 import fun.fengwk.kkstudio.common.id.Uuids;
-import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityBusyException;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCall;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCatalog;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityDescriptor;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityDisabledException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionHandle;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest.Execution;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilitySendUncertainException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
 import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
-import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeSnapshot;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateCommand;
-import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
 import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
 import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStreams;
 import fun.fengwk.kkstudio.platform.daemon.localturn.EnvironmentAgentTurnStreams;
@@ -33,19 +25,13 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceiptQuery;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationReceiptResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
-import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionIdentity;
-import fun.fengwk.kkstudio.platform.daemon.protocol.ExpectedFile;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
-import fun.fengwk.kkstudio.platform.daemon.protocol.ImageInputTier;
-import fun.fengwk.kkstudio.platform.daemon.protocol.Invoke;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Recover;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Settings;
 
 import java.lang.System.Logger;
-import java.lang.System.Logger.Level;
 import java.time.Clock;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -53,16 +39,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
 /** Environment daemon 的服务端会话核心：组合准入与会话注册、单连接会话、调用跟踪、上传协调、IDE 命令与更新控制。 */
@@ -73,24 +58,6 @@ public final class EnvironmentDaemonServer
         EnvironmentCapabilityTransport {
 
   private static final Logger LOG = System.getLogger(EnvironmentDaemonServer.class.getName());
-
-  private record PendingAdmission(
-      DaemonAdmission.Admitted ticket, UUID leaseToken, Runnable closeTransport) {}
-
-  /** 同一环境串行认领租约、替换票据和注册会话；inventory 只保护会话索引。 */
-  private static final class AdmissionState {
-    private String daemonInstanceId;
-    private PendingAdmission pending;
-
-    private PendingAdmission consume(DaemonAdmission.Admitted ticket) {
-      PendingAdmission current = pending;
-      if (current == null || current.ticket() != ticket) {
-        return null;
-      }
-      pending = null;
-      return current;
-    }
-  }
 
   private final DaemonLeaseStore leaseStore;
   private final EnvironmentSessionListener sessionListener;
@@ -113,10 +80,8 @@ public final class EnvironmentDaemonServer
   private final Object inventory = new Object();
   private final Map<EnvironmentId, DaemonConnectionSession> sessions = new HashMap<>();
   private final ConfigSyncCoordinator configSyncs = new ConfigSyncCoordinator();
-  private final Map<EnvironmentId, AdmissionState> admissions = new ConcurrentHashMap<>();
-  private final ReentrantLock[] admissionLocks = new ReentrantLock[64];
+  private final DaemonAdmissionCoordinator admissions;
   private final AtomicLong connectionGenerations = new AtomicLong();
-  private volatile boolean draining;
 
   public EnvironmentDaemonServer(
       DaemonLeaseStore leaseStore,
@@ -156,9 +121,6 @@ public final class EnvironmentDaemonServer
     this.transferCoordinator =
         new DaemonTransferCoordinator(Objects.requireNonNull(clock, "clock"));
     this.leaseStore = Objects.requireNonNull(leaseStore, "leaseStore");
-    for (int i = 0; i < admissionLocks.length; i++) {
-      admissionLocks[i] = new ReentrantLock();
-    }
     this.configSource = Objects.requireNonNull(configSource, "configSource");
     this.sessionListener = Objects.requireNonNull(sessionListener, "sessionListener");
     this.updateListener = Objects.requireNonNull(updateListener, "updateListener");
@@ -183,6 +145,14 @@ public final class EnvironmentDaemonServer
             executionThreads,
             new ThreadPoolExecutor.AbortPolicy());
     executionExecutor.allowCoreThreadTimeOut(true);
+    this.admissions =
+        new DaemonAdmissionCoordinator(
+            this.leaseStore,
+            this.settingsSupplier,
+            invocationTracker,
+            transferCoordinator,
+            ticketService,
+            this::sessionOf);
   }
 
   @Override
@@ -192,114 +162,13 @@ public final class EnvironmentDaemonServer
 
   @Override
   public DaemonAdmission admit(DaemonRegistration registration, Runnable closeTransport) {
-    EnvironmentId environmentId = registration.environmentId();
-
-    ReentrantLock lock = admissionLock(environmentId);
-    lock.lock();
-    try {
-      if (draining) {
-        return new DaemonAdmission.RetryLater(Duration.ofSeconds(5));
-      }
-      return admitLocked(registration, closeTransport);
-    } finally {
-      lock.unlock();
-    }
-  }
-
-  private ReentrantLock admissionLock(EnvironmentId environmentId) {
-    return admissionLocks[Math.floorMod(environmentId.hashCode(), admissionLocks.length)];
-  }
-
-  private DaemonAdmission admitLocked(DaemonRegistration registration, Runnable closeTransport) {
-    EnvironmentId environmentId = registration.environmentId();
-    String instanceId = registration.daemonInstanceId().toString();
-    LeaseBindResult bind =
-        leaseStore.tryAcquire(
-            environmentId,
-            registration.token(),
-            registration.daemonInstanceId(),
-            registration.peerStatic(),
-            registration.expectedGeneration(),
-            settings().heartbeatTimeout());
-    return switch (bind) {
-      case LeaseBindResult.Rejected rejected -> new DaemonAdmission.Rejected();
-      case LeaseBindResult.RetryLater retryLater -> new DaemonAdmission.RetryLater(
-          Duration.ofSeconds(5));
-      case LeaseBindResult.Acquired acquired -> {
-        AdmissionState state =
-            admissions.computeIfAbsent(environmentId, ignored -> new AdmissionState());
-        PendingAdmission old = state.pending;
-        if (old != null) {
-          old.closeTransport().run();
-        }
-        DaemonConnectionSession previous = sessionOf(environmentId);
-        if (previous != null) {
-          previous.close();
-        }
-        String previousInstance = state.daemonInstanceId;
-        state.daemonInstanceId = instanceId;
-        DaemonAdmission.Admitted admitted =
-            new DaemonAdmission.Admitted(environmentId, instanceId, acquired.routeGeneration());
-        state.pending = new PendingAdmission(admitted, acquired.leaseToken(), closeTransport);
-        if (previousInstance != null && !previousInstance.equals(instanceId)) {
-          abandonInvocationsForChangedInstance(environmentId);
-        }
-        yield admitted;
-      }
-    };
-  }
-
-  /**
-   * Daemon 实例已更换：在途调用不可能再收到原实例的回执，逐个以“结果不确定”失败并释放其传输资源。
-   *
-   * <p>通知失败只记录告警，不影响其余调用与准入流程。
-   */
-  private void abandonInvocationsForChangedInstance(EnvironmentId environmentId) {
-    for (ActiveInvocation active : invocationTracker.takeAbandonedInvocations(environmentId)) {
-      try {
-        active.listener.onError(
-            new EnvironmentCapabilitySendUncertainException(
-                "Environment daemon instance changed for "
-                    + environmentId
-                    + "; capability invocation outcome is uncertain."));
-      } catch (RuntimeException error) {
-        LOG.log(
-            Level.WARNING,
-            "failed to notify abandoned invocation "
-                + active.invocationId
-                + " on "
-                + environmentId
-                + ": "
-                + error.getClass().getSimpleName());
-      }
-      transferCoordinator.releaseAllTransfers(active, ticketService);
-    }
+    return admissions.admit(registration, closeTransport);
   }
 
   @Override
   public void abandon(DaemonAdmission.Admitted admitted) {
     Objects.requireNonNull(admitted, "admitted");
-    PendingAdmission pending;
-    ReentrantLock lock = admissionLock(admitted.environmentId());
-    lock.lock();
-    try {
-      AdmissionState state = admissions.get(admitted.environmentId());
-      pending = state == null ? null : state.consume(admitted);
-    } finally {
-      lock.unlock();
-    }
-    if (pending != null) {
-      try {
-        leaseStore.release(admitted.environmentId(), pending.leaseToken());
-      } catch (RuntimeException error) {
-        LOG.log(
-            Level.WARNING,
-            "failed to disconnect abandoned admission for "
-                + admitted.environmentId()
-                + ": "
-                + error.getClass().getSimpleName());
-      }
-    }
+    admissions.abandon(admitted);
   }
 
   @Override
@@ -308,24 +177,9 @@ public final class EnvironmentDaemonServer
     Objects.requireNonNull(admitted, "admitted");
     Objects.requireNonNull(control, "control");
     EnvironmentId environmentId = admitted.environmentId();
-    DaemonConnectionSession session;
-    PendingAdmission pending;
-    ReentrantLock lock = admissionLock(environmentId);
-    lock.lock();
-    try {
-      AdmissionState state = admissions.get(environmentId);
-      pending = state == null ? null : state.consume(admitted);
-      if (pending == null) {
-        throw new IllegalStateException("no active admission found for " + environmentId);
-      }
-      session = draining ? null : registerSession(admitted, control, ide, pending.leaseToken());
-    } finally {
-      lock.unlock();
-    }
-    if (session == null) {
-      closePendingAdmission(environmentId, pending);
-      throw new IllegalStateException("daemon server is draining");
-    }
+    DaemonConnectionSession session =
+        admissions.open(
+            admitted, leaseToken -> registerSession(admitted, control, ide, leaseToken));
 
     Envelope settingsEnvelope =
         Envelope.newBuilder()
@@ -385,57 +239,21 @@ public final class EnvironmentDaemonServer
 
   /** Close local pending/open routes whose database lease token has been fenced. */
   public void revokeInvalidRoutes(Iterable<EnvironmentId> environmentIds) {
-    for (EnvironmentId environmentId : environmentIds) {
-      revokeInvalidRoute(environmentId);
-    }
+    admissions.revokeInvalidRoutes(environmentIds);
   }
 
   /** LISTEN resync: recheck all local active and pending route tokens. */
   public void resyncInvalidRoutes() {
-    var current = new HashSet<EnvironmentId>();
+    Set<EnvironmentId> current;
     synchronized (inventory) {
-      current.addAll(sessions.keySet());
+      current = new HashSet<>(sessions.keySet());
     }
-    current.addAll(admissions.keySet());
-    revokeInvalidRoutes(current);
-  }
-
-  private void revokeInvalidRoute(EnvironmentId environmentId) {
-    ReentrantLock lock = admissionLock(environmentId);
-    lock.lock();
-    try {
-      AdmissionState state = admissions.get(environmentId);
-      PendingAdmission pending = state == null ? null : state.pending;
-      if (pending != null && !leaseStore.hasActiveLeaseToken(environmentId, pending.leaseToken())) {
-        state.pending = null;
-        pending.closeTransport().run();
-      }
-      DaemonConnectionSession session = sessionOf(environmentId);
-      if (session != null && !leaseStore.hasActiveLeaseToken(environmentId, session.leaseToken())) {
-        session.close();
-      }
-    } finally {
-      lock.unlock();
-    }
+    admissions.resyncInvalidRoutes(current);
   }
 
   /** Close both pending and opened connections after the card is deleted. */
   public void environmentDeleted(EnvironmentId environmentId) {
-    ReentrantLock lock = admissionLock(environmentId);
-    lock.lock();
-    try {
-      AdmissionState state = admissions.remove(environmentId);
-      if (state != null && state.pending != null) {
-        state.pending.closeTransport().run();
-        leaseStore.release(environmentId, state.pending.leaseToken());
-      }
-      DaemonConnectionSession session = sessionOf(environmentId);
-      if (session != null) {
-        session.close();
-      }
-    } finally {
-      lock.unlock();
-    }
+    admissions.environmentDeleted(environmentId);
   }
 
   /** 配置变更通知：只对当前持有本地会话的 Environment 重新读取权威配置。 */
@@ -617,7 +435,8 @@ public final class EnvironmentDaemonServer
         && !expectedDaemonInstanceId.toString().equals(session.daemonInstanceId())) {
       throw new EnvironmentDaemonInstanceMismatchException();
     }
-    validateRequiredWorkdirShape(session.daemonOperatingSystem(), descriptor, request.call());
+    DaemonProtoMapping.validateRequiredWorkdirShape(
+        session.daemonOperatingSystem(), descriptor, request.call());
     UUID leaseToken = session.leaseToken();
     requireHeldLease(environmentId, leaseToken, descriptor.id().value());
 
@@ -651,7 +470,8 @@ public final class EnvironmentDaemonServer
             "environment " + environmentId + " is being updated");
       }
       // 确定未发出的本地协议组装与合法性校验必须在登记在途调用之前完成，避免本地拒绝误关健康连接或残留幽灵调用。
-      Envelope invokeEnvelope = invokeEnvelope(environmentId, invocationId, request, settings());
+      Envelope invokeEnvelope =
+          DaemonProtoMapping.invokeEnvelope(environmentId, invocationId, request, settings());
       ControlProtocolCodec.validateBinary(invokeEnvelope);
       invocationTracker.register(active);
 
@@ -683,63 +503,6 @@ public final class EnvironmentDaemonServer
     throw unavailable(environmentId, descriptor.id().value());
   }
 
-  /** 组装 INVOKE：能力参数原样透传，输出上限取自当前 settings，图片档位按能力身份确定。 */
-  private static Envelope invokeEnvelope(
-      EnvironmentId environmentId,
-      UUID invocationId,
-      EnvironmentCapabilityExecutionRequest request,
-      EnvironmentServerSettings currentSettings) {
-    EnvironmentCapabilityDescriptor descriptor = request.descriptor();
-    Invoke.Builder invoke =
-        Invoke.newBuilder()
-            .setCapabilityId(descriptor.id().value())
-            .setArgumentsJson(request.call().argumentsJson())
-            .setTimeoutMillis(request.timeout().toMillis())
-            .setMaxOutputBytes(currentSettings.maxOutputBytes())
-            .setImageInputTier(invokeImageInputTier(request, currentSettings));
-    Execution execution = request.execution();
-    if (execution != null) {
-      invoke.setExecution(
-          ExecutionIdentity.newBuilder()
-              .setExecutionId(execution.executionId().toString())
-              .setTurnId(execution.turnId().toString())
-              .setCwd(execution.cwd())
-              .build());
-    }
-    if (request.expectedFile() != null) {
-      ExpectedFile.Builder expectedFile =
-          ExpectedFile.newBuilder().setPath(request.expectedFile().path());
-      if (request.expectedFile().sha256() != null) {
-        expectedFile.setSha256(request.expectedFile().sha256());
-      }
-      invoke.setExpectedFile(expectedFile.build());
-    }
-    return Envelope.newBuilder()
-        .setMessageType(MessageType.INVOKE)
-        .setEnvironmentId(environmentId.value().toString())
-        .setInvocationId(invocationId.toString())
-        .setInvoke(invoke.build())
-        .build();
-  }
-
-  /** Harness calls provide the TURN_START tier; direct calls use the current system setting. */
-  private static ImageInputTier invokeImageInputTier(
-      EnvironmentCapabilityExecutionRequest request, EnvironmentServerSettings currentSettings) {
-    String tier = request.imageInputTier();
-    if (tier == null) {
-      if (EnvironmentCapabilityIds.FS_READ.equals(request.descriptor().id())) {
-        throw new IllegalArgumentException("fs.read requires an explicit image input tier");
-      }
-      return currentSettings.imageInputTier();
-    }
-    return switch (tier) {
-      case "720P" -> ImageInputTier.P720;
-      case "1080P" -> ImageInputTier.P1080;
-      case "ORIGINAL" -> ImageInputTier.ORIGINAL;
-      default -> throw new IllegalArgumentException("unsupported image input tier: " + tier);
-    };
-  }
-
   @Override
   public EnvironmentCapabilityExecutionHandle attach(
       EnvironmentId environmentId,
@@ -751,7 +514,7 @@ public final class EnvironmentDaemonServer
     Objects.requireNonNull(listener, "listener");
 
     EnvironmentCapabilityCatalog.require(new EnvironmentCapabilityId(capability));
-    if (draining) {
+    if (admissions.isDraining()) {
       throw unavailable(environmentId, "invocation " + invocationId);
     }
     DaemonConnectionSession session =
@@ -806,19 +569,11 @@ public final class EnvironmentDaemonServer
   }
 
   public void drain() {
-    draining = true;
+    admissions.beginDrain();
     executionExecutor.shutdownNow();
     // 等待已通过 draining 检查的准入和会话登记完成，避免漏扫新加的环境。
-    for (ReentrantLock lock : admissionLocks) {
-      lock.lock();
-      lock.unlock();
-    }
-    for (EnvironmentId environmentId : admissions.keySet()) {
-      PendingAdmission pending = takePendingAdmission(environmentId);
-      if (pending != null) {
-        closePendingAdmission(environmentId, pending);
-      }
-    }
+    admissions.awaitAdmissionLocks();
+    admissions.drainPendingAdmissions();
     List<DaemonConnectionSession> activeSessions;
     synchronized (inventory) {
       activeSessions = new ArrayList<>(sessions.values());
@@ -831,43 +586,10 @@ public final class EnvironmentDaemonServer
       }
       UUID leaseToken = session.leaseToken();
       if (leaseToken != null) {
-        releaseDrainingLease(session.environmentId(), leaseToken);
+        admissions.releaseLease(session.environmentId(), leaseToken);
       }
     }
     grantRegistry.close();
-  }
-
-  private PendingAdmission takePendingAdmission(EnvironmentId environmentId) {
-    ReentrantLock lock = admissionLock(environmentId);
-    lock.lock();
-    try {
-      AdmissionState state = admissions.get(environmentId);
-      if (state == null) {
-        return null;
-      }
-      PendingAdmission pending = state.pending;
-      state.pending = null;
-      return pending;
-    } finally {
-      lock.unlock();
-    }
-  }
-
-  private void closePendingAdmission(EnvironmentId environmentId, PendingAdmission pending) {
-    releaseDrainingLease(environmentId, pending.leaseToken());
-    try {
-      pending.closeTransport().run();
-    } catch (RuntimeException error) {
-      DaemonFailures.log(EnvironmentDaemonServer.class, "pending transport close", error);
-    }
-  }
-
-  private void releaseDrainingLease(EnvironmentId environmentId, UUID leaseToken) {
-    try {
-      leaseStore.release(environmentId, leaseToken);
-    } catch (RuntimeException error) {
-      DaemonFailures.log(EnvironmentDaemonServer.class, "lease release", error);
-    }
   }
 
   public void expire(EnvironmentCapabilityExecutionHandle handle) {
@@ -882,7 +604,7 @@ public final class EnvironmentDaemonServer
       return;
     }
     DaemonConnectionSession session = sessionOf(active.environmentId);
-    if (!draining && session != null) {
+    if (!admissions.isDraining() && session != null) {
       active.deliverCancel(session);
     }
     transferCoordinator.releaseAllTransfers(active, ticketService);
@@ -989,25 +711,6 @@ public final class EnvironmentDaemonServer
 
   private EnvironmentServerSettings settings() {
     return Objects.requireNonNull(settingsSupplier.get(), "settings");
-  }
-
-  private static void validateRequiredWorkdirShape(
-      DaemonOperatingSystem operatingSystem,
-      EnvironmentCapabilityDescriptor descriptor,
-      EnvironmentCapabilityCall call) {
-    if (!descriptor.inputSchema().required().contains("workdir")) {
-      return;
-    }
-    JsonNode arguments = JsonValues.readTree(call.argumentsJson());
-    JsonNode workdir = arguments.get("workdir");
-    try {
-      DaemonWorkdirSyntax.requireAbsolute(
-          workdir == null || !workdir.isString() ? null : workdir.stringValue(), operatingSystem);
-    } catch (IllegalArgumentException error) {
-      throw new IllegalArgumentException(
-          "invalid workdir for capability " + descriptor.id().value() + ": " + error.getMessage(),
-          error);
-    }
   }
 
   private static EnvironmentCapabilityUnavailableException unavailable(
