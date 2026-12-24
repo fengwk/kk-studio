@@ -337,6 +337,65 @@ public class AgentRepository {
             == ids.size();
   }
 
+  /** Locks the Agents that reference skills ahead of a skill-library removal, in UUID order. */
+  public void lockSkillReferences(UUID owner, Collection<UUID> agentIds) {
+    if (agentIds.isEmpty()) {
+      return;
+    }
+    jdbcClient
+        .sql(
+            "select id from agent where owner_user_id=:owner and id=any(:ids) order by id for update")
+        .param("owner", owner)
+        .param("ids", uuidArray(agentIds))
+        .query(UUID.class)
+        .list();
+  }
+
+  /** Active Agents referencing the given skills, ordered by name and id. */
+  public List<SkillAgentReference> skillReferences(UUID owner, Collection<UUID> skillIds) {
+    if (skillIds.isEmpty()) {
+      return List.of();
+    }
+    return jdbcClient
+        .sql(
+            """
+            select r.skill_id, a.id as agent_id, a.name as agent_name
+            from agent_skill r
+            join agent a on a.owner_user_id = r.owner_user_id and a.id = r.agent_id
+            where r.owner_user_id = :owner and r.skill_id = any(:ids)
+              and a.deleted_at is null
+            order by a.name_key, a.id
+            """)
+        .param("owner", owner)
+        .param("ids", uuidArray(skillIds))
+        .query(SkillAgentReference.class)
+        .list();
+  }
+
+  /** Removes skill selections from Agents and advances their versions. */
+  public void removeSkillReferences(
+      UUID owner, Collection<UUID> skillIds, Collection<UUID> agentIds) {
+    jdbcClient
+        .sql("delete from agent_skill where owner_user_id = :owner and skill_id = any(:ids)")
+        .param("owner", owner)
+        .param("ids", uuidArray(skillIds))
+        .update();
+    if (!agentIds.isEmpty()) {
+      jdbcClient
+          .sql(
+              """
+              update agent
+              set version = version + 1, updated_at = greatest(updated_at, current_timestamp)
+              where owner_user_id = :owner and id = any(:ids)
+              """)
+          .param("owner", owner)
+          .param("ids", uuidArray(agentIds))
+          .update();
+    }
+  }
+
+  public record SkillAgentReference(UUID skillId, UUID agentId, String agentName) {}
+
   public boolean existsReferencingSubagent(UUID owner, UUID target) {
     return jdbcClient
         .sql(
@@ -466,6 +525,10 @@ public class AgentRepository {
 
   private static SqlArrayValue textArray(Collection<String> values) {
     return new SqlArrayValue("text", values.toArray(String[]::new));
+  }
+
+  private static SqlArrayValue uuidArray(Collection<UUID> ids) {
+    return new SqlArrayValue("uuid", ids.toArray());
   }
 
   private static List<String> strings(Array array) throws SQLException {

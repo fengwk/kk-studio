@@ -159,48 +159,13 @@ class SkillLibraryStore {
         .update();
   }
 
-  /** 与 Agent 写入一致，按 ID 顺序锁定。 */
-  void lockAgents(UUID owner, Collection<UUID> agentIds) {
-    lockRows("select id from agent", owner, agentIds);
-  }
-
   /** 阻止新的引用写入，并等待已写入引用的事务结束。 */
   void lockSkills(UUID owner, Collection<UUID> skillIds) {
     lockRows("select id from skill", owner, skillIds);
   }
 
-  /** 未删除的引用 Agent，按名称排序。 */
-  List<AgentReference> references(UUID owner, Collection<UUID> skillIds) {
-    return jdbc.sql(
-            """
-            select r.skill_id, a.id as agent_id, a.name as agent_name
-            from agent_skill r
-            join agent a on a.owner_user_id = r.owner_user_id and a.id = r.agent_id
-            where r.owner_user_id = :owner and r.skill_id = any(:skillIds)
-              and a.deleted_at is null
-            order by a.name_key, a.id
-            """)
-        .param("owner", owner)
-        .param("skillIds", array(skillIds))
-        .query(AgentReference.class)
-        .list();
-  }
-
-  /** 从 Agent 中去掉技能、推进这些 Agent 的版本并删除技能行；Blob 引用由调用方释放。 */
-  void deleteSkills(UUID owner, Collection<UUID> skillIds, Collection<UUID> agentIds) {
-    jdbc.sql("delete from agent_skill where owner_user_id = :owner and skill_id = any(:ids)")
-        .param("owner", owner)
-        .param("ids", array(skillIds))
-        .update();
-    jdbc.sql(
-            """
-            update agent
-            set version = version + 1, updated_at = greatest(updated_at, current_timestamp)
-            where owner_user_id = :owner and id = any(:ids)
-            """)
-        .param("owner", owner)
-        .param("ids", array(agentIds))
-        .update();
+  /** 删除技能行；Agent 侧引用与版本推进由 Agent 仓储完成，Blob 引用由调用方释放。 */
+  void deleteSkills(UUID owner, Collection<UUID> skillIds) {
     jdbc.sql("delete from skill where owner_user_id = :owner and id = any(:ids)")
         .param("owner", owner)
         .param("ids", array(skillIds))
@@ -218,6 +183,4 @@ class SkillLibraryStore {
   private static SqlArrayValue array(Collection<UUID> ids) {
     return new SqlArrayValue("uuid", ids.toArray());
   }
-
-  record AgentReference(UUID skillId, UUID agentId, String agentName) {}
 }
