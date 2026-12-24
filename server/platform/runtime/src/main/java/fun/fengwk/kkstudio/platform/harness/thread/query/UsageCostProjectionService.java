@@ -7,7 +7,6 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
@@ -60,14 +59,10 @@ public class UsageCostProjectionService {
 
   Map<UUID, HarnessUsageCostDTO> project(List<Entry> entries) {
     Objects.requireNonNull(entries, "entries");
-    boolean hasTurnContext =
-        entries.stream()
-            .anyMatch(
-                entry ->
-                    entry.payload() instanceof TurnStartPayload
-                        || entry.payload() instanceof TurnEndPayload);
     Map<FrozenModelIdentity, ModelPricing> pricingByModel = new HashMap<>();
     Map<UUID, HarnessUsageCostDTO> costs = new HashMap<>();
+    // The driver only distinguishes Local usage without a catalog model from corrupted Builtin
+    // metadata; pricing itself depends solely on each reply's recorded model selection.
     String driver = null;
     for (Entry entry : entries) {
       if (entry.payload() instanceof TurnStartPayload turnStart) {
@@ -82,14 +77,11 @@ public class UsageCostProjectionService {
         priceNative(metadata, entry.id(), costs);
         continue;
       }
-      if (!hasTurnContext || "local".equals(driver)) {
-        continue;
-      }
       if (metadata.usage() == null) {
         continue;
       }
       if (metadata.model() == null) {
-        if (driver != null) {
+        if (driver != null && !"local".equals(driver)) {
           throw new IllegalStateException(
               "assistant metadata is missing the actual model selection: entry=" + entry.id());
         }

@@ -361,9 +361,9 @@ class UsageCostProjectionServiceTest {
     verifyNoMoreInteractions(modelRepository);
   }
 
-  /** Without the frozen turn identity a mutable model name is insufficient for pricing. */
+  /** 每条回复按自身保存的模型信息计价，不依赖回合起止上下文。 */
   @Test
-  void doesNotPriceAnAssistantWithoutFrozenTurnIdentity() {
+  void pricesAssistantWithoutTurnContextByItsOwnModel() {
     stubModel("provider-a", "model-a", pricing(BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO));
 
     Map<UUID, HarnessUsageCostDTO> costs =
@@ -377,9 +377,11 @@ class UsageCostProjectionServiceTest {
                     MODEL_A,
                     new ModelUsage(1_000_000, 0, 0, 0, Map.of(), 0L, 1_000_000L))));
 
-    assertNull(costs.get(ASSISTANT_A_ID));
-    assertTrue(costs.isEmpty());
-    verifyNoInteractions(modelRepository);
+    assertEquals(1, costs.size());
+    assertEquals("1", costs.get(ASSISTANT_A_ID).getAmount());
+    assertFalse(costs.get(ASSISTANT_A_ID).isEstimated());
+    verify(modelRepository).getById(OWNER_ID, modelId("model-a"));
+    verifyNoMoreInteractions(modelRepository);
   }
 
   @Test
@@ -585,6 +587,9 @@ class UsageCostProjectionServiceTest {
     assertEquals("0.0123456789", nativeCost.getAmount());
     assertEquals("USD", nativeCost.getCurrency());
     assertTrue(nativeCost.isEstimated());
+    var nativeWithoutTurn = service.project(List.of(user, nativeResult)).get(ASSISTANT_A_ID);
+    assertEquals("0.0123456789", nativeWithoutTurn.getAmount());
+    assertTrue(nativeWithoutTurn.isEstimated());
     Entry unknownCost =
         new Entry(
             ASSISTANT_B_ID,
