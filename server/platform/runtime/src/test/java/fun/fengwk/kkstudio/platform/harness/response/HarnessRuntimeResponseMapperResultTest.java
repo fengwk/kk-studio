@@ -1,9 +1,9 @@
-package fun.fengwk.kkstudio.platform.harness.http;
+package fun.fengwk.kkstudio.platform.harness.response;
 
-import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapperTestSupport.id;
-import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapperTestSupport.idText;
-import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapperTestSupport.snapshot;
-import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapperTestSupport.withVersion;
+import static fun.fengwk.kkstudio.platform.harness.response.HarnessRuntimeResponseMapperTestSupport.id;
+import static fun.fengwk.kkstudio.platform.harness.response.HarnessRuntimeResponseMapperTestSupport.idText;
+import static fun.fengwk.kkstudio.platform.harness.response.HarnessRuntimeResponseMapperTestSupport.snapshot;
+import static fun.fengwk.kkstudio.platform.harness.response.HarnessRuntimeResponseMapperTestSupport.withVersion;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;

@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.platform.harness.http;
+package fun.fengwk.kkstudio.platform.harness.response;
 
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;

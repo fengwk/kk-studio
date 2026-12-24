@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.platform.harness.http;
+package fun.fengwk.kkstudio.platform.harness.response;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;

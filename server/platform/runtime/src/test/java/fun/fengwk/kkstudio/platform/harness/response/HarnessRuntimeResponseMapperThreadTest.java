@@ -1,11 +1,11 @@
-package fun.fengwk.kkstudio.platform.harness.http;
+package fun.fengwk.kkstudio.platform.harness.response;
 
-import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapperTestSupport.NOW;
-import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapperTestSupport.id;
-import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapperTestSupport.idText;
-import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapperTestSupport.modelSnapshot;
-import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapperTestSupport.snapshot;
-import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapperTestSupport.toolSnapshot;
+import static fun.fengwk.kkstudio.platform.harness.response.HarnessRuntimeResponseMapperTestSupport.NOW;
+import static fun.fengwk.kkstudio.platform.harness.response.HarnessRuntimeResponseMapperTestSupport.id;
+import static fun.fengwk.kkstudio.platform.harness.response.HarnessRuntimeResponseMapperTestSupport.idText;
+import static fun.fengwk.kkstudio.platform.harness.response.HarnessRuntimeResponseMapperTestSupport.modelSnapshot;
+import static fun.fengwk.kkstudio.platform.harness.response.HarnessRuntimeResponseMapperTestSupport.snapshot;
+import static fun.fengwk.kkstudio.platform.harness.response.HarnessRuntimeResponseMapperTestSupport.toolSnapshot;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;

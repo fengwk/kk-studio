@@ -14,6 +14,8 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessSessionEntryPageDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessSystemSectionDTO;
+import fun.fengwk.kkstudio.platform.harness.response.HarnessResponseCatalog;
+import fun.fengwk.kkstudio.platform.harness.response.HarnessRuntimeResponseMapper;
 import fun.fengwk.kkstudio.platform.harness.thread.SystemSectionService;
 
 import java.util.List;
