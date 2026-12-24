@@ -619,6 +619,9 @@ select pg_temp.rejects('terminal local turn requires end entry',
       values(pg_temp.uid(85),pg_temp.uid(70),pg_temp.uid(81),pg_temp.uid(94),
         pg_temp.uid(40),'{}','SUCCEEDED')$$,
     '23514', 'ck_local_turn_execution_terminal');
+select pg_temp.rejects('local turn terminal status rejects UNKNOWN',
+    $$update local_turn_execution set terminal_status='UNKNOWN' where id=pg_temp.uid(84)$$,
+    '23514', 'ck_local_turn_execution_terminal');
 
 -- The mutable journal must retain its object shape.
 select pg_temp.rejects('local journal must be an object',

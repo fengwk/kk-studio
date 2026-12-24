@@ -1862,7 +1862,7 @@ create table local_turn_execution (
     constraint ck_local_turn_execution_cursor check ((stream_epoch is null) = (event_cursor is null)),
     constraint ck_local_turn_execution_terminal check (
         (terminal_status is null and turn_end_entry_id is null)
-        or (terminal_status is not null and terminal_status in ('SUCCEEDED', 'FAILED', 'CANCELLED', 'UNKNOWN')
+        or (terminal_status is not null and terminal_status in ('SUCCEEDED', 'FAILED', 'CANCELLED')
             and turn_end_entry_id is not null and turn_end_entry_id <> turn_start_entry_id)
     )
 );
