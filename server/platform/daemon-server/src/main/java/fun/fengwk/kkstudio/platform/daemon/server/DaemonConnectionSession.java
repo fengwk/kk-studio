@@ -292,6 +292,15 @@ final class DaemonConnectionSession implements DaemonSession {
     return capabilityState(capability) == NegotiatedCapabilities.CapabilityState.ENABLED;
   }
 
+  private boolean selectionApplied() {
+    stateLock.lock();
+    try {
+      return negotiated.selectionApplied();
+    } finally {
+      stateLock.unlock();
+    }
+  }
+
   private Set<String> enabledSnapshot() {
     stateLock.lock();
     try {
@@ -439,7 +448,7 @@ final class DaemonConnectionSession implements DaemonSession {
                 "envelope environmentId does not match bound connection: "
                     + envelope.getEnvironmentId());
           }
-          if (negotiated.selectionApplied() && !admitInvocationCallback(envelope)) {
+          if (selectionApplied() && !admitInvocationCallback(envelope)) {
             return;
           }
           if (requiresReady(envelope.getMessageType())) {
