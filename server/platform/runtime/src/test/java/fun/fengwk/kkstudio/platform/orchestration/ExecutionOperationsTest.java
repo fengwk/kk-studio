@@ -15,7 +15,6 @@ import tools.jackson.databind.ObjectMapper;
 import fun.fengwk.kkstudio.harness.api.ActiveExecution;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.platform.account.AssetAccessState;
@@ -28,10 +27,6 @@ import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentStatus;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSummaryStatus;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
-import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization.AuthorizationSource;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess.Asset;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess.Qualification;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess.Source;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Placement;
@@ -270,15 +265,10 @@ class ExecutionOperationsTest {
         new TurnIdentity(
             TURN,
             ACTOR,
+            SPACE,
             new TurnIdentity.AgentRef(AGENT, AGENT_OWNER, "builtin"),
-            new TurnIdentity.Placement(ENVIRONMENT, CWD),
-            HarnessJson.STRICT.writeValueAsString(
-                new AuthorizationSource(
-                    SPACE,
-                    new Qualification(
-                        new Asset(AssetKind.AGENT, AGENT), AGENT_OWNER, Source.SHARED),
-                    new Qualification(
-                        new Asset(AssetKind.ENVIRONMENT, ENVIRONMENT), ACTOR, Source.OWNED))),
+            new TurnIdentity.Placement(ENVIRONMENT, ACTOR, CWD),
+            List.of(),
             UUID.randomUUID(),
             0);
     return new ActiveExecution(

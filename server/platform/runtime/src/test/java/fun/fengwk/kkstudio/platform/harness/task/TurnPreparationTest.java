@@ -77,7 +77,6 @@ class TurnPreparationTest {
   private static final UUID THREAD = UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd");
   private static final UUID ENVIRONMENT = UUID.fromString("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee");
   private static final UUID SKILL = UUID.fromString("99999999-9999-4999-8999-999999999999");
-  private static final String AUTHORIZATION = "{\"spaceId\":\"" + SPACE + "\"}";
 
   @AfterEach
   void clearTransactionFlag() {
@@ -86,7 +85,8 @@ class TurnPreparationTest {
 
   @Test
   void requireBoundEnvironmentAllowsMatchingLocalAndUnboundBuiltinAgents() {
-    TurnPreparation.requireBoundEnvironment(localAgent(), new Placement(ENVIRONMENT, "/work"));
+    TurnPreparation.requireBoundEnvironment(
+        localAgent(), new Placement(ENVIRONMENT, new UUID(0L, 998L), "/work"));
 
     AgentRuntime builtin =
         runtime(UUID.randomUUID(), BuiltinExecution.DRIVER, null, null, null, null, List.of());
@@ -102,7 +102,7 @@ class TurnPreparationTest {
             DomainException.class,
             () ->
                 TurnPreparation.requireBoundEnvironment(
-                    missingBinding, new Placement(ENVIRONMENT, "/work")));
+                    missingBinding, new Placement(ENVIRONMENT, new UUID(0L, 998L), "/work")));
     assertEquals("LOCAL_ENVIRONMENT_MISMATCH", missing.reason());
 
     AgentRuntime wrongBinding =
@@ -119,7 +119,7 @@ class TurnPreparationTest {
             DomainException.class,
             () ->
                 TurnPreparation.requireBoundEnvironment(
-                    wrongBinding, new Placement(ENVIRONMENT, "/work")));
+                    wrongBinding, new Placement(ENVIRONMENT, new UUID(0L, 998L), "/work")));
     assertEquals("LOCAL_ENVIRONMENT_MISMATCH", wrong.reason());
   }
 
@@ -232,8 +232,8 @@ class TurnPreparationTest {
               TurnPreparation.Purpose.MESSAGE,
               ACTOR,
               new TurnPreparation.Target(SESSION, THREAD),
-              AUTHORIZATION,
-              new Placement(ENVIRONMENT, "/work/&<project>"),
+              SPACE,
+              new Placement(ENVIRONMENT, new UUID(0L, 998L), "/work/&<project>"),
               localAgent());
     } finally {
       TransactionSynchronizationManager.setActualTransactionActive(false);
@@ -243,10 +243,9 @@ class TurnPreparationTest {
             TurnPreparation.Purpose.MESSAGE,
             selection.actorId(),
             selection.target(),
-            selection.authorizationSource(),
+            selection.spaceId(),
             selection.placement(),
             localAgent("codebuddy"),
-            selection.spaceId(),
             selection.spaceTitle(),
             selection.environment());
     DomainException unsupported =
@@ -284,10 +283,9 @@ class TurnPreparationTest {
             TurnPreparation.Purpose.COMPACTION,
             selection.actorId(),
             selection.target(),
-            selection.authorizationSource(),
+            selection.spaceId(),
             selection.placement(),
             selection.agent(),
-            selection.spaceId(),
             selection.spaceTitle(),
             selection.environment());
     TurnPreparation.Prepared compactionPrepared = preparation.prepare(compactionSelection);

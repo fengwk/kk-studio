@@ -111,7 +111,7 @@ class PostgresqlThreadNameTest {
         null,
         message,
         agent,
-        new TurnIdentity.Placement(new UUID(4, 3), "/test"),
-        "test-grant");
+        new TurnIdentity.Placement(new UUID(4, 3), new UUID(0L, 998L), "/test"),
+        new UUID(0L, 999L));
   }
 }

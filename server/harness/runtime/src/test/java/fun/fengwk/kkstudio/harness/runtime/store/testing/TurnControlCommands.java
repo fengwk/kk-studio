@@ -11,6 +11,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 
+import java.util.List;
 import java.util.UUID;
 
 /** Frozen identities and caller commands for seeded executable turns. */
@@ -22,12 +23,13 @@ public final class TurnControlCommands {
     return new TurnIdentity(
         entryId,
         threadId,
+        new UUID(0L, 999L),
         new TurnIdentity.AgentRef(
             settings.agentId(),
             threadId,
             settings.execution() == null ? "fake" : settings.execution().driver()),
-        new TurnIdentity.Placement(threadId, "/"),
-        "test-trusted-turn",
+        new TurnIdentity.Placement(threadId, new UUID(0L, 998L), "/"),
+        List.of(),
         acceptedHead,
         0);
   }

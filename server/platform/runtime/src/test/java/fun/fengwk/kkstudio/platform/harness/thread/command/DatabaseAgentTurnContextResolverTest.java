@@ -312,9 +312,10 @@ class DatabaseAgentTurnContextResolverTest {
     return new TurnIdentity(
         UUID.randomUUID(),
         OWNER_ID,
+        new UUID(0L, 999L),
         new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, "builtin"),
-        new TurnIdentity.Placement(ENVIRONMENT_UUID, CWD),
-        "{\"spaceId\":\"00000000-0000-0000-0000-000000000105\"}",
+        new TurnIdentity.Placement(ENVIRONMENT_UUID, new UUID(0L, 998L), CWD),
+        List.of(),
         UUID.randomUUID(),
         0);
   }

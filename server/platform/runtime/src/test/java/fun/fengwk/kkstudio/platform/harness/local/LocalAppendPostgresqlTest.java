@@ -760,7 +760,7 @@ class LocalAppendPostgresqlTest {
         expectedHead,
         identity.agent(),
         identity.placement(),
-        identity.authorizationSource(),
+        identity.spaceId(),
         preparationJson);
   }
 
@@ -854,7 +854,7 @@ class LocalAppendPostgresqlTest {
                   thread.headEntryId(),
                   identity.agent(),
                   identity.placement(),
-                  identity.authorizationSource(),
+                  identity.spaceId(),
                   null);
           assertTrue(
               driver
@@ -868,7 +868,7 @@ class LocalAppendPostgresqlTest {
                   thread.headEntryId(),
                   identity.agent(),
                   identity.placement(),
-                  identity.authorizationSource(),
+                  identity.spaceId(),
                   null);
           assertFalse(
               driver

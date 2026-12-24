@@ -248,8 +248,8 @@ class HarnessRuntimeSetYoloTest {
         null,
         AgentMessage.user("hello"),
         agent,
-        new TurnIdentity.Placement(TestIds.id(704), "/work"),
-        "test");
+        new TurnIdentity.Placement(TestIds.id(704), new UUID(0L, 998L), "/work"),
+        new UUID(0L, 999L));
   }
 
   private UUID seedChildThread(HarnessRuntimeTestSupport.Baseline baseline) {

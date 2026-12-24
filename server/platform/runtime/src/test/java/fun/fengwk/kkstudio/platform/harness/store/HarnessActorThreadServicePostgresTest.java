@@ -594,17 +594,18 @@ class HarnessActorThreadServicePostgresTest {
         null,
         new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text))),
         agent,
-        new TurnIdentity.Placement(UUID.randomUUID(), "/test"),
-        "TEST");
+        new TurnIdentity.Placement(UUID.randomUUID(), new UUID(0L, 998L), "/test"),
+        new UUID(0L, 999L));
   }
 
   private static TurnIdentity identity(UUID user, UUID turn, UUID head) {
     return new TurnIdentity(
         turn,
         user,
+        new UUID(0L, 999L),
         new TurnIdentity.AgentRef(branchSettings().agentId(), user, "builtin"),
         null,
-        "TEST",
+        List.of(),
         head,
         0);
   }

@@ -198,9 +198,10 @@ class LocalNativeBindingTest {
         new TurnIdentity(
             id(11),
             id(4),
+            new UUID(0L, 999L),
             new TurnIdentity.AgentRef(id(5), id(6), "local"),
-            new TurnIdentity.Placement(id(8), "/work"),
-            "test",
+            new TurnIdentity.Placement(id(8), new UUID(0L, 998L), "/work"),
+            List.of(),
             id(3),
             0);
     for (String runtime : LocalRuntimeIds.ALL) {
@@ -311,7 +312,14 @@ class LocalNativeBindingTest {
     TurnIdentity.AgentRef agent = new TurnIdentity.AgentRef(id(5), id(6), "local");
     TurnIdentity identity =
         new TurnIdentity(
-            id(11), id(4), agent, new TurnIdentity.Placement(id(8), "/work"), "test", rootId, 0);
+            id(11),
+            id(4),
+            new UUID(0L, 999L),
+            agent,
+            new TurnIdentity.Placement(id(8), new UUID(0L, 998L), "/work"),
+            List.of(),
+            rootId,
+            0);
     String preparation =
         "{\"local\":{\"environmentId\":\""
             + id(8)
@@ -457,7 +465,14 @@ class LocalNativeBindingTest {
     var agent = new TurnIdentity.AgentRef(id(5), id(6), "local");
     var identity =
         new TurnIdentity(
-            id(7), id(4), agent, new TurnIdentity.Placement(id(8), "/work"), "test", head, 0);
+            id(7),
+            id(4),
+            new UUID(0L, 999L),
+            agent,
+            new TurnIdentity.Placement(id(8), new UUID(0L, 998L), "/work"),
+            List.of(),
+            head,
+            0);
     String preparation = "{\"append\":\"" + appendPrompt + "\",\"reminder\":\"" + reminder + "\"}";
     return new Binding(
         threadId,

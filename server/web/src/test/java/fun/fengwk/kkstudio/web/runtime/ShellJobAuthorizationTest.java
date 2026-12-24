@@ -35,7 +35,8 @@ class ShellJobAuthorizationTest {
     when(thread.sessionId()).thenReturn(session);
     when(thread.rootThreadId()).thenReturn(root);
     when(identity.turnId()).thenReturn(turn);
-    when(identity.placement()).thenReturn(new TurnIdentity.Placement(environment, "/tmp"));
+    when(identity.placement())
+        .thenReturn(new TurnIdentity.Placement(environment, new UUID(0L, 998L), "/tmp"));
     when(authorization.authorize(any()))
         .thenAnswer(
             invocation -> {

@@ -52,7 +52,6 @@ class BuiltinHostPreparationTest {
   private static final EnvironmentId ENVIRONMENT_ID = EnvironmentId.of(ENVIRONMENT_UUID);
   private static final UUID SPACE_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
   private static final UUID DAEMON_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
-  private static final String AUTHORIZATION = "{\"spaceId\":\"" + SPACE_ID + "\"}";
   private static final String CWD = "/work/project";
   private static final List<UUID> SKILLS = List.of(UUID.randomUUID(), UUID.randomUUID());
   private static final String BUILTIN_AGENTS_MD_PATH = "/work/shared/AGENTS.md";
@@ -280,7 +279,7 @@ class BuiltinHostPreparationTest {
   }
 
   private static Placement placement() {
-    return new Placement(ENVIRONMENT_UUID, CWD);
+    return new Placement(ENVIRONMENT_UUID, new UUID(0L, 998L), CWD);
   }
 
   private record Fixture(
@@ -299,7 +298,7 @@ class BuiltinHostPreparationTest {
             purpose,
             agent.ownerId(),
             new TurnPreparation.Target(SPACE_ID, ENVIRONMENT_UUID),
-            AUTHORIZATION,
+            SPACE_ID,
             placement,
             agent);
       } finally {

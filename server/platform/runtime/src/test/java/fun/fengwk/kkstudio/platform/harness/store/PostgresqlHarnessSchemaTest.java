@@ -581,11 +581,9 @@ class PostgresqlHarnessSchemaTest {
     assertEquals(
         List.of(
             "idx_builtin_model_invocation_thread_nonterminal",
-            "idx_harness_command_revocation_edges",
-            "idx_harness_command_revocation_keys",
+            "idx_harness_command_revocation_identity",
             "idx_harness_entry_parent",
-            "idx_harness_entry_revocation_edges",
-            "idx_harness_entry_revocation_keys",
+            "idx_harness_entry_revocation_identity",
             "idx_harness_entry_session_sequence",
             "idx_harness_entry_turn_actor",
             "idx_harness_entry_turn_end_start",

@@ -265,9 +265,10 @@ class CompactionGateTest {
                   new TurnIdentity(
                       id(999L),
                       ownerThreadId,
+                      new UUID(0L, 999L),
                       new TurnIdentity.AgentRef(SETTINGS.agentId(), ownerThreadId, "fake"),
                       null,
-                      "test",
+                      List.of(),
                       startId,
                       0));
       entries.add(new Entry(startId, SESSION_ID, parentId(), payload, NOW));

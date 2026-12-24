@@ -1212,7 +1212,7 @@ class ChatSpacePostgresIntegrationTest {
                       message("queued"),
                       new TurnIdentity.AgentRef(agent, actor, "builtin"),
                       grant.placement(),
-                      grant.authorizationSource()),
+                      grant.spaceId()),
                   AcceptancePreflight.IDENTITY);
         });
     var busy = assertThrows(DomainException.class, () -> sessions.delete(actor, space, session, 1));
@@ -1313,7 +1313,8 @@ class ChatSpacePostgresIntegrationTest {
                                 .getBean(HarnessTurnAuthorization.class)
                                 .lockStart(survivingMember, rootThreadId, agent);
                         assertEquals(
-                            new TurnIdentity.Placement(environment, "/immutable-placement"),
+                            new TurnIdentity.Placement(
+                                environment, removedMember, "/immutable-placement"),
                             grant.placement());
                         var snapshot = new TurnIdentity.AgentRef(agent, removedMember, "builtin");
                         var receipt =
@@ -1329,7 +1330,7 @@ class ChatSpacePostgresIntegrationTest {
                                         message("queued explicit turn"),
                                         snapshot,
                                         grant.placement(),
-                                        grant.authorizationSource()),
+                                        grant.spaceId()),
                                     AcceptancePreflight.IDENTITY);
                         assertNotNull(receipt);
                         accepted.countDown();

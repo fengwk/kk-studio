@@ -41,10 +41,7 @@ public class SubagentTurnAdmission {
   }
 
   public record Selection(
-      TurnPreparation.Selection candidate,
-      AgentRuntime snapshot,
-      String authorizationSource,
-      TurnPreparation.Target target) {}
+      TurnPreparation.Selection candidate, AgentRuntime snapshot, TurnPreparation.Target target) {}
 
   public record Prepared(Selection selection, TurnPreparation.Prepared preparation) {}
 
@@ -89,7 +86,7 @@ public class SubagentTurnAdmission {
 
   private Selection select(
       UUID root, TurnIdentity parent, UUID id, String name, TurnPreparation.Target target) {
-    String source = authorization.lockDelegation(root, parent, id);
+    authorization.lockDelegation(root, parent, id);
     AgentRuntime agent = agents.resolve(id, null);
     if (!agent.ownerId().equals(parent.agent().ownerId())) {
       throw new SubagentTaskRejectedException("Subagent owner changed");
@@ -100,10 +97,10 @@ public class SubagentTurnAdmission {
             TurnPreparation.Purpose.MESSAGE,
             parent.actorId(),
             target,
-            source,
+            parent.spaceId(),
             parent.placement(),
             agent);
-    return new Selection(candidate, agent, source, target);
+    return new Selection(candidate, agent, target);
   }
 
   AgentRuntime currentAgent(UUID agentId, UUID ownerId) {

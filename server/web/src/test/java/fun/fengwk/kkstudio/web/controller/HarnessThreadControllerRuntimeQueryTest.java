@@ -131,7 +131,7 @@ class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTes
     when(activeTurn.agent()).thenReturn(agent);
     when(activeTurn.actorId()).thenReturn(PRINCIPAL.userId());
     when(turnAuthorization.readStartGrant(PRINCIPAL.userId(), id(1), id(2)))
-        .thenReturn(Optional.of(new Grant(id(3), null, "source")));
+        .thenReturn(Optional.of(new Grant(id(3), null, new UUID(0L, 999L))));
     when(runtime.manualCompactionAvailability(any(CompactThreadCommand.class)))
         .thenReturn(
             ManualCompactionAvailability.disabled(
@@ -170,7 +170,7 @@ class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTes
                 thread, new EntryPath(List.of(HarnessRuntimeTestFixtures.rootEntry()))));
     when(runtime.getManualCompactionAgentId(id(1))).thenReturn(Optional.of(id(2)));
     when(turnAuthorization.readStartGrant(PRINCIPAL.userId(), id(1), id(2)))
-        .thenReturn(Optional.of(new Grant(id(3), null, "source")));
+        .thenReturn(Optional.of(new Grant(id(3), null, new UUID(0L, 999L))));
     Agent agent =
         Agent.builder()
             .id(id(2))

@@ -38,6 +38,7 @@ import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 class ProviderRequestPreviewServiceTest {
   @Test
@@ -54,9 +55,10 @@ class ProviderRequestPreviewServiceTest {
         new TurnIdentity(
             id(146),
             id(145),
+            new UUID(0L, 999L),
             new TurnIdentity.AgentRef(settings.agentId(), owner, "builtin"),
             null,
-            "shared",
+            List.of(),
             root.id(),
             0);
     var start =
@@ -120,9 +122,10 @@ class ProviderRequestPreviewServiceTest {
         new TurnIdentity(
             id(157),
             id(145),
+            new UUID(0L, 999L),
             new TurnIdentity.AgentRef(settings.agentId(), compactionOwner, "builtin"),
             null,
-            "shared",
+            List.of(),
             retainedEnd.id(),
             0);
     var compactionStart =
@@ -207,9 +210,10 @@ class ProviderRequestPreviewServiceTest {
         new TurnIdentity(
             id(46),
             actor,
+            new UUID(0L, 999L),
             new TurnIdentity.AgentRef(settings.agentId(), owner, "builtin"),
             null,
-            "shared",
+            List.of(),
             root.id(),
             0);
     var system =
@@ -259,9 +263,10 @@ class ProviderRequestPreviewServiceTest {
         new TurnIdentity(
             id(63),
             id(64),
+            new UUID(0L, 999L),
             new TurnIdentity.AgentRef(settings.agentId(), owner, "builtin"),
             null,
-            "shared",
+            List.of(),
             root.id(),
             0);
     var start =

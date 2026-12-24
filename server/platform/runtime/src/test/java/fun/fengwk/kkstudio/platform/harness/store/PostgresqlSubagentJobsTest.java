@@ -23,6 +23,8 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.*;
+import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.*;
 
 class PostgresqlSubagentJobsTest {
@@ -136,9 +138,10 @@ class PostgresqlSubagentJobsTest {
                           new TurnIdentity(
                               start,
                               child,
+                              new UUID(0L, 999L),
                               new TurnIdentity.AgentRef(settings.agentId(), ownerId, "builtin"),
-                              new TurnIdentity.Placement(child, "/"),
-                              "test-trusted-turn",
+                              new TurnIdentity.Placement(child, new UUID(0L, 998L), "/"),
+                              List.of(),
                               root.rootEntryId(),
                               0)),
                       NOW));

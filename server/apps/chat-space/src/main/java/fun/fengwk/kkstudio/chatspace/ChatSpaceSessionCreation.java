@@ -145,7 +145,7 @@ public class ChatSpaceSessionCreation {
                                   Purpose.MESSAGE,
                                   actor,
                                   new Target(sessionId, threadId),
-                                  grant.authorizationSource(),
+                                  grant.spaceId(),
                                   grant.placement(),
                                   agent);
                   return new Preparation(grant, agent, selection);
@@ -178,7 +178,7 @@ public class ChatSpaceSessionCreation {
                             Purpose.MESSAGE,
                             actor,
                             new Target(sessionId, threadId),
-                            grant.authorizationSource(),
+                            grant.spaceId(),
                             grant.placement(),
                             currentAgent);
                 preparation = turnPreparation.getObject().freeze(prepared, currentSelection);
@@ -199,7 +199,7 @@ public class ChatSpaceSessionCreation {
                           message,
                           currentAgent.ref(),
                           grant.placement(),
-                          grant.authorizationSource(),
+                          grant.spaceId(),
                           preparation);
               return createLocked(
                   actor,
@@ -243,7 +243,7 @@ public class ChatSpaceSessionCreation {
                               Purpose.MESSAGE,
                               actor,
                               new Target(sourceState.sessionId(), branchThread),
-                              grant.authorizationSource(),
+                              grant.spaceId(),
                               grant.placement(),
                               agent);
                   return new Preparation(grant, agent, selection);
@@ -266,7 +266,7 @@ public class ChatSpaceSessionCreation {
                           Purpose.MESSAGE,
                           actor,
                           new Target(sourceState.sessionId(), branchThread),
-                          grant.authorizationSource(),
+                          grant.spaceId(),
                           grant.placement(),
                           currentAgent);
               var preparation = turnPreparation.getObject().freeze(prepared, currentSelection);
@@ -278,7 +278,7 @@ public class ChatSpaceSessionCreation {
                       message,
                       currentAgent.ref(),
                       grant.placement(),
-                      grant.authorizationSource(),
+                      grant.spaceId(),
                       preparation);
               boolean replay = harness.getObject().findThreadState(branchThread).isPresent();
               var receipt =

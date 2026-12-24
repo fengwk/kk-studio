@@ -6,11 +6,9 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.harness.api.ActiveExecution;
-import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
-import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization.AuthorizationSource;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
 
 import java.util.List;
@@ -48,9 +46,9 @@ public class HarnessExecutionLookup implements ExecutionLookup {
   public Optional<Execution> authorize(ActiveExecution active) {
     var turn = active.turn();
     var actor = turn.actorId();
-    var delegated = HarnessTurnAuthorization.delegatedSource(turn);
+    boolean delegated = !turn.delegationPath().isEmpty();
     UUID authorizationSession = active.sessionId();
-    if (delegated != null) {
+    if (delegated) {
       var roots = placements.threadRoots(List.of(active.rootThreadId()));
       if (roots.isEmpty()) {
         return Optional.empty();
@@ -71,15 +69,12 @@ public class HarnessExecutionLookup implements ExecutionLookup {
     }
     var agentId = turn.agent().agentId();
     var ownerId = turn.agent().ownerId();
-    if (delegated != null) {
-      var root =
-          HarnessJson.STRICT.readValue(delegated.rootAuthorization(), AuthorizationSource.class);
-      if (!current.spaceId().equals(root.spaceId())
-          || !access.canUseDelegations(delegated.delegations())) {
+    if (delegated) {
+      if (!current.spaceId().equals(turn.spaceId())
+          || !access.canUseDelegations(HarnessTurnAuthorization.delegationEdges(turn))) {
         return Optional.empty();
       }
-      agentId = root.agent().asset().id();
-      ownerId = root.agent().ownerId();
+      agentId = HarnessTurnAuthorization.rootAgentId(turn);
     }
     UUID expectedOwner = ownerId;
     if (agents.find(agentId).filter(asset -> expectedOwner.equals(asset.ownerUserId())).isEmpty()

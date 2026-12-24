@@ -150,18 +150,40 @@ class VisibleHistoryTest {
         new TurnIdentity(
             uuid(100),
             uuid(1),
+            uuid(79),
             new TurnIdentity.AgentRef(uuid(3), uuid(2), BUILTIN.execution().driver()),
-            new TurnIdentity.Placement(uuid(77), "/other"),
-            "grant",
+            new TurnIdentity.Placement(uuid(80), uuid(78), "/other"),
+            List.of(),
             uuid(102),
             0);
-    TurnIdentity differentAuthorization =
+    TurnIdentity differentEnvironmentOwner =
         new TurnIdentity(
             uuid(100),
             uuid(1),
+            uuid(79),
             new TurnIdentity.AgentRef(uuid(3), uuid(2), BUILTIN.execution().driver()),
-            null,
-            "other-grant",
+            new TurnIdentity.Placement(uuid(77), uuid(80), "/"),
+            List.of(),
+            uuid(102),
+            0);
+    TurnIdentity differentSpace =
+        new TurnIdentity(
+            uuid(100),
+            uuid(1),
+            uuid(80),
+            new TurnIdentity.AgentRef(uuid(3), uuid(2), BUILTIN.execution().driver()),
+            new TurnIdentity.Placement(uuid(77), uuid(78), "/"),
+            List.of(),
+            uuid(102),
+            0);
+    TurnIdentity differentDelegationPath =
+        new TurnIdentity(
+            uuid(100),
+            uuid(1),
+            uuid(79),
+            new TurnIdentity.AgentRef(uuid(3), uuid(2), BUILTIN.execution().driver()),
+            new TurnIdentity.Placement(uuid(77), uuid(78), "/"),
+            List.of(uuid(10)),
             uuid(102),
             0);
     for (TurnIdentity next :
@@ -170,7 +192,9 @@ class VisibleHistoryTest {
             identity(1, 5, 3, BUILTIN, "first"),
             identity(1, 2, 9, BUILTIN, "other"),
             differentPlacement,
-            differentAuthorization)) {
+            differentEnvironmentOwner,
+            differentSpace,
+            differentDelegationPath)) {
       List<Entry> entries = new ArrayList<>(prefix);
       append(entries, baseline("current instruction"));
       append(entries, start(next));
@@ -188,6 +212,36 @@ class VisibleHistoryTest {
     var same = new EntryPath(prefix);
     assertSame(same, VisibleHistory.forExecution(same, false));
     assertTrue(VisibleHistory.forExecution(same, true).systemContext().isEmpty());
+  }
+
+  @Test
+  void delegatedSubagentReusesPrivateHistoryAcrossParentTurns() {
+    List<Entry> entries = new ArrayList<>();
+    append(entries, new RootPayload(BUILTIN));
+    var firstStart = append(entries, start(delegatedIdentity(uuid(1), uuid(2))));
+    append(entries, new MessagePayload(AgentMessage.user("question"), null, null));
+    var assistant =
+        append(
+            entries,
+            new MessagePayload(
+                new AgentMessage(
+                    AgentMessageRole.ASSISTANT,
+                    List.of(
+                        new TextMessageContent("shared answer"),
+                        new ThinkingMessageContent("private reasoning"))),
+                new AssistantMessageMetadata(
+                    GenerationStopReason.COMPLETE,
+                    new ModelUsage(0, 0, 0, 0, Map.of(), null, null)),
+                null));
+    append(
+        entries, new TurnEndPayload(firstStart.id(), TurnEndOutcome.COMPLETED, false, null, null));
+    append(entries, start(delegatedIdentity(uuid(3), uuid(4))));
+    var projected = VisibleHistory.forExecution(new EntryPath(entries), false);
+    assertEquals(
+        List.of(
+            new TextMessageContent("shared answer"),
+            new ThinkingMessageContent("private reasoning")),
+        message(projected, assistant).message().contents());
   }
 
   @Test
@@ -362,14 +416,27 @@ class VisibleHistoryTest {
         identity);
   }
 
+  private static TurnIdentity delegatedIdentity(UUID turnId, UUID acceptedHeadEntryId) {
+    return new TurnIdentity(
+        turnId,
+        uuid(1),
+        uuid(79),
+        new TurnIdentity.AgentRef(uuid(3), uuid(2), BUILTIN.execution().driver()),
+        new TurnIdentity.Placement(uuid(77), uuid(78), "/"),
+        List.of(uuid(10), uuid(11)),
+        acceptedHeadEntryId,
+        0);
+  }
+
   private static TurnIdentity identity(
       int actor, int owner, int agent, BranchSettings settings, String provider) {
     return new TurnIdentity(
         uuid(100),
         uuid(actor),
+        uuid(79),
         new TurnIdentity.AgentRef(uuid(agent), uuid(owner), settings.execution().driver()),
-        null,
-        "grant",
+        new TurnIdentity.Placement(uuid(77), uuid(78), "/"),
+        List.of(),
         uuid(102),
         0);
   }

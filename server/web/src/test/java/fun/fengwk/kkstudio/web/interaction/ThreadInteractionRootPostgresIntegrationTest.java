@@ -1486,9 +1486,10 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
             : new TurnIdentity(
                 UUID.randomUUID(),
                 PRINCIPAL.userId(),
+                new UUID(0L, 999L),
                 new TurnIdentity.AgentRef(SETTINGS.agentId(), PRINCIPAL.userId(), "builtin"),
                 null,
-                "{}",
+                List.of(),
                 threadState(threadId).headEntryId(),
                 0);
     return store.transaction(
@@ -1576,9 +1577,10 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
               new TurnIdentity(
                   UUID.randomUUID(),
                   PRINCIPAL.userId(),
+                  new UUID(0L, 999L),
                   new TurnIdentity.AgentRef(SETTINGS.agentId(), PRINCIPAL.userId(), "builtin"),
                   null,
-                  "{}",
+                  List.of(),
                   rootEntryId,
                   0);
           UUID invocationId =
@@ -1771,9 +1773,10 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     return new TurnIdentity(
         UUID.randomUUID(),
         PRINCIPAL.userId(),
+        grant.spaceId(),
         new TurnIdentity.AgentRef(agentId, grant.agentOwnerId(), "builtin"),
         grant.placement(),
-        grant.authorizationSource(),
+        List.of(),
         threadState(threadId).headEntryId(),
         0);
   }

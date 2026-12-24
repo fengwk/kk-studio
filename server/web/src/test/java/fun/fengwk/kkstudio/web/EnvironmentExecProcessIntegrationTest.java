@@ -469,12 +469,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                   ((TurnStartPayload) tx.entries().find(turnStartEntryId).orElseThrow().payload())
                       .identity());
       assertEquals(ADMIN_ID, acceptedIdentity.actorId());
+      assertEquals(space, acceptedIdentity.spaceId());
       assertEquals(source.id().value(), acceptedIdentity.placement().environmentId());
-      var authorizationSource = mapper.readTree(acceptedIdentity.authorizationSource());
-      assertEquals(space.toString(), authorizationSource.path("spaceId").asText());
-      assertEquals(
-          source.id().value().toString(),
-          authorizationSource.path("environment").path("asset").path("id").asText());
 
       UUID invocationId = UUID.randomUUID();
       UUID parentExecutionId = UUID.randomUUID();
@@ -1505,9 +1501,10 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
         new TurnIdentity(
             turnId,
             ADMIN_ID,
+            space,
             new TurnIdentity.AgentRef(agentId, agentOwnerId, "builtin"),
-            new TurnIdentity.Placement(environment, cwd),
-            "{}",
+            new TurnIdentity.Placement(environment, ADMIN_ID, cwd),
+            List.of(),
             userEntryId,
             0);
     var turnStart = new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, null, identity);

@@ -471,7 +471,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
         spaceId,
         jdbc.queryForObject(
             """
-            select ((payload #>> '{identity,authorizationSource}')::jsonb ->> 'spaceId')::uuid
+            select (payload #>> '{identity,spaceId}')::uuid
             from harness_thread_command where thread_id = ? and kind = 'USER_MESSAGE'
             """,
             UUID.class,

@@ -785,18 +785,20 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         new TurnIdentity(
             UUID.randomUUID(),
             actor,
+            new UUID(0L, 999L),
             new TurnIdentity.AgentRef(deletedAgent, actor, "local"),
             null,
-            "{\"environment\":{\"ownerId\":\"" + actor + "\"}}",
+            List.of(),
             systemId,
             0);
     var current =
         new TurnIdentity(
             UUID.randomUUID(),
             actor,
+            new UUID(0L, 999L),
             new TurnIdentity.AgentRef(deletedAgent, actor, "local"),
             null,
-            "test",
+            List.of(),
             endId,
             0);
     var entries =

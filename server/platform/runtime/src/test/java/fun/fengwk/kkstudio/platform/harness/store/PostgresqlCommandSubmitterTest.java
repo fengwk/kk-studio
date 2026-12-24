@@ -231,9 +231,10 @@ class PostgresqlCommandSubmitterTest {
         new TurnIdentity(
             opened.turnId(),
             ACTOR,
+            new UUID(0L, 999L),
             start.agent(),
             start.placement(),
-            start.authorizationSource(),
+            List.of(),
             root.rootEntryId(),
             0L),
         initial.identity());
@@ -268,7 +269,7 @@ class PostgresqlCommandSubmitterTest {
             .orElseThrow();
     assertEquals(initial.identity(), persisted.identity());
     var appendAuthorization = runtime.findAcceptedAppendAuthorization(append).orElseThrow();
-    assertEquals(start.authorizationSource(), appendAuthorization.authorizationSource());
+    assertEquals(start.spaceId(), appendAuthorization.spaceId());
     assertEquals(initial.identity().authorizationEpoch(), appendAuthorization.authorizationEpoch());
     assertEquals(appended, runtime.submitTurn(append, AcceptancePreflight.IDENTITY));
     assertEquals(
@@ -690,8 +691,8 @@ class PostgresqlCommandSubmitterTest {
         null,
         message(text),
         agent,
-        new TurnIdentity.Placement(new UUID(4, 2), "/test"),
-        "test-grant");
+        new TurnIdentity.Placement(new UUID(4, 2), new UUID(0L, 998L), "/test"),
+        new UUID(0L, 999L));
   }
 
   private static OpeningTurn opening(UUID key, String text) {
@@ -702,8 +703,8 @@ class PostgresqlCommandSubmitterTest {
         null,
         message(text),
         agent,
-        new TurnIdentity.Placement(new UUID(4, 2), "/test"),
-        "test-grant");
+        new TurnIdentity.Placement(new UUID(4, 2), new UUID(0L, 998L), "/test"),
+        new UUID(0L, 999L));
   }
 
   private static AgentMessage message(String text) {

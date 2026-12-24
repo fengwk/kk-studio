@@ -158,8 +158,8 @@ public final class HarnessRuntimeTestSupport {
         null,
         AgentMessage.user("branch first turn"),
         new TurnIdentity.AgentRef(AGENT_ID, threadId, "fake"),
-        new TurnIdentity.Placement(threadId, "/"),
-        "test-harness-branch",
+        new TurnIdentity.Placement(threadId, new UUID(0L, 998L), "/"),
+        new UUID(0L, 999L),
         null);
   }
 

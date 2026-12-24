@@ -387,7 +387,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
                           AgentMessageRole.USER, List.of(new TempReceiptMessageContent(receipt))),
                       agent.ref(),
                       grant.placement(),
-                      grant.authorizationSource(),
+                      grant.spaceId(),
                       null);
               acceptance
                   .createSession(

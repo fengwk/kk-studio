@@ -54,7 +54,6 @@ import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
-import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -913,7 +912,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           identity.actorId(),
           turn.sessionId(),
           thread.rootThreadId(),
-          HarnessTurnAuthorization.authorizedSpace(identity.authorizationSource()),
+          identity.spaceId(),
           placement.environmentId(),
           placement.cwd());
     }

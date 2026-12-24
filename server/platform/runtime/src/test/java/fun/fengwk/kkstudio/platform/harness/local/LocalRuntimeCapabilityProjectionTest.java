@@ -125,10 +125,11 @@ class LocalRuntimeCapabilityProjectionTest {
     return new TurnIdentity(
         UUID.randomUUID(),
         UUID.randomUUID(),
+        new UUID(0L, 999L),
         new TurnIdentity.AgentRef(
             HarnessRuntimeTestFixtures.DEFAULT_AGENT_ID, UUID.randomUUID(), driver),
         null,
-        "USER",
+        List.of(),
         HarnessRuntimeTestFixtures.id(1),
         1L);
   }

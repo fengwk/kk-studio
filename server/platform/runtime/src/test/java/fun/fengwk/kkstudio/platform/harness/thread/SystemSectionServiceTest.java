@@ -35,8 +35,8 @@ class SystemSectionServiceTest {
     when(identity.actorId()).thenReturn(actor);
     when(identity.agent()).thenReturn(agent);
     when(agent.ownerId()).thenReturn(agentOwner);
-    when(identity.authorizationSource())
-        .thenReturn("{\"environment\":{\"ownerId\":\"" + envOwner + "\"}}");
+    when(identity.placement())
+        .thenReturn(new TurnIdentity.Placement(UUID.randomUUID(), envOwner, "/"));
     for (boolean baseline : List.of(true, false)) {
       for (var section : SystemSection.values()) {
         var entry =
@@ -75,13 +75,10 @@ class SystemSectionServiceTest {
     }
     assertNull(SystemSectionService.owner(null, identity));
     assertNull(SystemSectionService.owner(SystemSection.ROLE, null));
-    when(identity.authorizationSource()).thenReturn("{}");
+    when(identity.placement()).thenReturn(null);
     assertNull(SystemSectionService.owner(SystemSection.SKILLS, identity));
-    when(identity.authorizationSource())
-        .thenReturn(
-            "{\"delegations\":[],\"rootAuthorization\":\"{\\\"environment\\\":{\\\"ownerId\\\":\\\""
-                + envOwner
-                + "\\\"}}\"}");
+    when(identity.placement())
+        .thenReturn(new TurnIdentity.Placement(UUID.randomUUID(), envOwner, "/"));
     assertEquals(envOwner, SystemSectionService.owner(SystemSection.HOST_RULES, identity));
   }
 

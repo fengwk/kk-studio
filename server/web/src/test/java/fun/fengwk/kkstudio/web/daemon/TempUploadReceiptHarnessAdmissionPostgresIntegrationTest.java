@@ -102,8 +102,8 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
             null,
             message,
             agent,
-            new TurnIdentity.Placement(environment, CWD),
-            "test-grant");
+            new TurnIdentity.Placement(environment, actor, CWD),
+            space);
     TransactionTemplate writes = new TransactionTemplate(transactionManager);
     var differentKeyOpening =
         new OpeningTurn(
@@ -112,8 +112,8 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
             null,
             message,
             agent,
-            new TurnIdentity.Placement(environment, CWD),
-            "test-grant");
+            new TurnIdentity.Placement(environment, actor, CWD),
+            space);
     assertEquals(
         "TEMP_RECEIPT_BINDING_MISMATCH",
         assertThrows(
@@ -296,7 +296,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
                   message(receipt),
                   snapshot,
                   grant.placement(),
-                  grant.authorizationSource(),
+                  grant.spaceId(),
                   null),
               null,
               null);

@@ -133,9 +133,10 @@ final class TurnAdmission {
     return new TurnIdentity(
         tx.nextId(),
         start.actorId(),
+        start.spaceId(),
         start.agent(),
         start.placement(),
-        start.authorizationSource(),
+        List.of(),
         root.headEntryId(),
         authorizationEpoch);
   }

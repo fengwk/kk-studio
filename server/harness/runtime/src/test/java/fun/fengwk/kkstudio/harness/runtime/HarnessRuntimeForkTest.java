@@ -140,10 +140,11 @@ class HarnessRuntimeForkTest {
                   new TurnIdentity(
                       tx.nextId(),
                       tx.nextId(),
+                      new UUID(0L, 999L),
                       new TurnIdentity.AgentRef(
                           settings.agentId(), tx.nextId(), settings.execution().driver()),
                       null,
-                      "source-grant",
+                      List.of(),
                       root.id(),
                       0);
               var start =

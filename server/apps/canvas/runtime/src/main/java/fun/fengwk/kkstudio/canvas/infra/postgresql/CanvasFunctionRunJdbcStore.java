@@ -5,8 +5,6 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.SqlArrayValue;
 import org.springframework.stereotype.Repository;
 
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
-
 import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
@@ -157,29 +155,21 @@ public class CanvasFunctionRunJdbcStore {
         .list();
   }
 
-  /** Resolve exact current Canvas requests for already selected prompt origins in one query. */
-  public List<RevokedRunTarget> findRevokedPromptRuns(Collection<PluginPromptTaskOrigin> origins) {
-    if (origins.isEmpty()) {
+  /** Resolve active Canvas requests in the selected spaces. */
+  public List<RevokedRunTarget> findActiveRuns(Collection<UUID> spaces) {
+    if (spaces.isEmpty()) {
       return List.of();
     }
-    List<PluginPromptTaskOrigin> keys = List.copyOf(origins);
     return jdbc.sql(
             """
             select n.canvas_id, r.node_id, r.request_id
-            from unnest(:nodes, :requests) as k(node_id, request_id)
-            join canvas_function_run r on r.node_id = k.node_id and r.request_id = k.request_id
+            from canvas_function_run r
             join canvas_node n on n.id = r.node_id
-            where r.status in ('READY', 'RUNNING', 'UNKNOWN')
+            where r.space_id = any(:spaces)
+              and r.status in ('READY', 'RUNNING', 'UNKNOWN')
             order by n.canvas_id, r.node_id
             """)
-        .param(
-            "nodes",
-            new SqlArrayValue(
-                "uuid", keys.stream().map(PluginPromptTaskOrigin::nodeId).toArray(UUID[]::new)))
-        .param(
-            "requests",
-            new SqlArrayValue(
-                "uuid", keys.stream().map(PluginPromptTaskOrigin::requestId).toArray(UUID[]::new)))
+        .param("spaces", new SqlArrayValue("uuid", spaces.toArray(UUID[]::new)))
         .query(
             (row, rowIndex) ->
                 new RevokedRunTarget(

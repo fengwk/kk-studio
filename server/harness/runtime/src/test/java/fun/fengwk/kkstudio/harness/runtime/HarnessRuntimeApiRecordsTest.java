@@ -44,9 +44,35 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 /** 根控制面 API 的 Value-record 校验分支、类型化异常与最终 record 形状。 */
 class HarnessRuntimeApiRecordsTest {
+
+  @Test
+  void turnIdentityCopiesDelegationPathAndAllowsNullablePlacement() {
+    List<UUID> path = new ArrayList<>();
+    path.add(TestIds.id(2));
+    var agent = new TurnIdentity.AgentRef(TestIds.id(3), TestIds.id(4), "builtin");
+    var identity =
+        new TurnIdentity(
+            TestIds.id(1), TestIds.id(5), TestIds.id(6), agent, null, path, TestIds.id(7), 0);
+    path.add(TestIds.id(8));
+    assertEquals(List.of(TestIds.id(2)), identity.delegationPath());
+    assertNull(identity.placement());
+    assertThrows(
+        UnsupportedOperationException.class, () -> identity.delegationPath().add(TestIds.id(9)));
+    assertThrows(
+        NullPointerException.class,
+        () ->
+            new TurnIdentity(
+                TestIds.id(1), TestIds.id(5), null, agent, null, List.of(), TestIds.id(7), 0));
+    assertThrows(
+        NullPointerException.class,
+        () ->
+            new TurnIdentity(
+                TestIds.id(1), TestIds.id(5), TestIds.id(6), agent, null, null, TestIds.id(7), 0));
+  }
 
   @Test
   void manualCompactionRecordsValidateTheirShapes() {
@@ -60,30 +86,37 @@ class HarnessRuntimeApiRecordsTest {
 
     TurnIdentity.AgentRef agent =
         new TurnIdentity.AgentRef(TestIds.id(7), TestIds.id(8), "builtin");
-    TurnIdentity.Placement placement = new TurnIdentity.Placement(TestIds.id(9), "/work");
+    TurnIdentity.Placement placement =
+        new TurnIdentity.Placement(TestIds.id(9), new UUID(0L, 998L), "/work");
     assertThrows(
         NullPointerException.class,
         () ->
             new CompactThreadCommand.Idle(
-                null, TestIds.id(8), TestIds.id(11), agent, placement, "grant", null));
+                null, TestIds.id(8), TestIds.id(11), agent, placement, new UUID(0L, 999L), null));
     assertThrows(
         NullPointerException.class,
         () ->
             new CompactThreadCommand.Idle(
-                TestIds.id(10), null, TestIds.id(11), agent, placement, "grant", null));
+                TestIds.id(10), null, TestIds.id(11), agent, placement, new UUID(0L, 999L), null));
     assertThrows(
         NullPointerException.class,
         () ->
             new CompactThreadCommand.Idle(
-                TestIds.id(10), TestIds.id(8), null, agent, placement, "grant", null));
+                TestIds.id(10), TestIds.id(8), null, agent, placement, new UUID(0L, 999L), null));
     assertThrows(
         NullPointerException.class,
         () ->
             new CompactThreadCommand.Idle(
-                TestIds.id(10), TestIds.id(8), TestIds.id(11), null, placement, "grant", null));
+                TestIds.id(10),
+                TestIds.id(8),
+                TestIds.id(11),
+                null,
+                placement,
+                new UUID(0L, 999L),
+                null));
     CompactThreadCommand.Idle unplaced =
         new CompactThreadCommand.Idle(
-            TestIds.id(10), TestIds.id(8), TestIds.id(11), agent, null, "grant", null);
+            TestIds.id(10), TestIds.id(8), TestIds.id(11), agent, null, new UUID(0L, 999L), null);
     assertNull(unplaced.placement());
     assertThrows(
         NullPointerException.class,
@@ -92,13 +125,19 @@ class HarnessRuntimeApiRecordsTest {
                 TestIds.id(10), TestIds.id(8), TestIds.id(11), agent, placement, null, null));
     CompactThreadCommand.Idle idle =
         new CompactThreadCommand.Idle(
-            TestIds.id(10), TestIds.id(8), TestIds.id(11), agent, placement, "grant", null);
+            TestIds.id(10),
+            TestIds.id(8),
+            TestIds.id(11),
+            agent,
+            placement,
+            new UUID(0L, 999L),
+            null);
     assertEquals(TestIds.id(10), idle.threadId());
     assertEquals(TestIds.id(8), idle.actorId());
     assertEquals(TestIds.id(11), idle.expectedHeadEntryId());
     assertEquals(agent, idle.agent());
     assertEquals(placement, idle.placement());
-    assertEquals("grant", idle.authorizationSource());
+    assertEquals(new UUID(0L, 999L), idle.spaceId());
 
     ThreadState thread =
         HarnessRuntimeTestSupport.thread(TestIds.id(1), TestIds.id(2), TestIds.id(3));

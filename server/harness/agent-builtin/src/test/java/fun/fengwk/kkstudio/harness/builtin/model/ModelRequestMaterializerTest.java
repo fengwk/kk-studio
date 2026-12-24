@@ -1245,9 +1245,10 @@ class ModelRequestMaterializerTest {
         new TurnIdentity(
             UUID.randomUUID(),
             ACTOR_ID,
+            new UUID(0L, 999L),
             new TurnIdentity.AgentRef(settings.agentId(), OWNER, settings.execution().driver()),
-            new TurnIdentity.Placement(ENVIRONMENT_ID, "/work"),
-            "test",
+            new TurnIdentity.Placement(ENVIRONMENT_ID, new UUID(0L, 998L), "/work"),
+            List.of(),
             id(1L),
             0);
     return new TurnStartPayload(reason, settings, ownerThreadId, compaction, identity);

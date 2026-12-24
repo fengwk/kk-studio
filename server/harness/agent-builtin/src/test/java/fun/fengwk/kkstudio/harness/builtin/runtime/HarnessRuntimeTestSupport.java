@@ -1152,8 +1152,8 @@ public final class HarnessRuntimeTestSupport {
         actorId,
         headEntryId,
         new TurnIdentity.AgentRef(new UUID(1, 2), actorId, "builtin"),
-        new TurnIdentity.Placement(new UUID(1, 3), "/"),
-        "test-trusted-runtime-command",
+        new TurnIdentity.Placement(new UUID(1, 3), new UUID(0L, 998L), "/"),
+        new UUID(0L, 999L),
         null);
   }
 
@@ -1168,9 +1168,10 @@ public final class HarnessRuntimeTestSupport {
         new TurnIdentity(
             turnId,
             input.actorId(),
+            input.spaceId(),
             input.agent(),
             input.placement(),
-            input.authorizationSource(),
+            List.of(),
             parentEntryId,
             0));
   }

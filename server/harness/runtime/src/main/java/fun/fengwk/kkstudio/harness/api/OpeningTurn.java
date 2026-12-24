@@ -14,14 +14,14 @@ public record OpeningTurn(
     AgentMessage message,
     TurnIdentity.AgentRef agent,
     TurnIdentity.Placement placement,
-    String authorizationSource,
+    UUID spaceId,
     String preparationJson) {
   public OpeningTurn {
     Objects.requireNonNull(actorId, "actorId");
     Objects.requireNonNull(idempotencyKey, "idempotencyKey");
     Objects.requireNonNull(message, "message");
     Objects.requireNonNull(agent, "agent");
-    Objects.requireNonNull(authorizationSource, "authorizationSource");
+    Objects.requireNonNull(spaceId, "spaceId");
   }
 
   public OpeningTurn(
@@ -31,16 +31,8 @@ public record OpeningTurn(
       AgentMessage message,
       TurnIdentity.AgentRef agent,
       TurnIdentity.Placement placement,
-      String authorizationSource) {
-    this(
-        actorId,
-        idempotencyKey,
-        modelOverride,
-        message,
-        agent,
-        placement,
-        authorizationSource,
-        null);
+      UUID spaceId) {
+    this(actorId, idempotencyKey, modelOverride, message, agent, placement, spaceId, null);
   }
 
   public TurnCommand.Start at(UUID threadId, UUID headEntryId) {
@@ -54,7 +46,7 @@ public record OpeningTurn(
         message,
         agent,
         placement,
-        authorizationSource,
+        spaceId,
         preparationJson);
   }
 }

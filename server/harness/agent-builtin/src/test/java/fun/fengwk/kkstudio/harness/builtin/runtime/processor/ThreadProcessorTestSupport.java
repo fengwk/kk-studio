@@ -337,7 +337,7 @@ public final class ThreadProcessorTestSupport {
             new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text))),
             inputs.agent(agentId, null),
             inputs.placement(thread.sessionId()),
-            "agent-builtin-test"),
+            new UUID(0L, 999L)),
         AcceptancePreflight.IDENTITY);
     return new AcceptedTestInput(runtime.findActiveTurn(threadId).orElseThrow(), idempotencyKey);
   }
@@ -514,7 +514,7 @@ public final class ThreadProcessorTestSupport {
                   message.message(),
                   inputs.agent(agentId, null),
                   inputs.placement(thread.sessionId()),
-                  "agent-builtin-test"),
+                  new UUID(0L, 999L)),
               AcceptancePreflight.IDENTITY);
           return idempotencyKey;
         }
@@ -598,7 +598,7 @@ public final class ThreadProcessorTestSupport {
     }
 
     public TurnIdentity.Placement placement(UUID sessionId) {
-      return new TurnIdentity.Placement(ENV_ID.value(), "/");
+      return new TurnIdentity.Placement(ENV_ID.value(), new UUID(0L, 998L), "/");
     }
   }
 

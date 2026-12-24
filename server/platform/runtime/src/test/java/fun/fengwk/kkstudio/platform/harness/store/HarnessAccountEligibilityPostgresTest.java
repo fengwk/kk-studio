@@ -20,6 +20,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
+import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
@@ -39,7 +40,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.RevocationIdentityTestAccess;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
@@ -128,8 +128,8 @@ class HarnessAccountEligibilityPostgresTest {
             null,
             AgentMessage.user("hello"),
             agent,
-            new TurnIdentity.Placement(environment, "/work"),
-            "{}"),
+            new TurnIdentity.Placement(environment, environmentOwner, "/work"),
+            new UUID(0L, 999L)),
         AcceptancePreflight.IDENTITY);
     jdbc.update(
         "update studio_user set disabled_at = statement_timestamp() where id = ?",
@@ -407,7 +407,7 @@ class HarnessAccountEligibilityPostgresTest {
                     new DriverRegistry(new FakeAgentDriver("builtin"))));
     assertEquals(
         expected,
-        actual == null ? null : HarnessJson.STRICT.readValue(actual, TurnIdentity.class),
+        actual == null ? null : StrictJson.standard().read(actual, TurnIdentity.class, "identity"),
         state);
   }
 
@@ -427,7 +427,8 @@ class HarnessAccountEligibilityPostgresTest {
     var query =
         HarnessRevocationQuery.SELECT
             .formatted(
-                HarnessRevocationQuery.KEYS + " && array['actor:" + actor + "']",
+                HarnessRevocationQuery.IDENTITY_MATCH.replace(
+                    ":patterns", "array['{\"actorId\":\"" + actor + "\"}'::jsonb]"),
                 HarnessRevocationQuery.ACTIVE_TURNS,
                 LiveJobThreads.SQL)
             .replace(":remoteIds", "'{}'::uuid[]");
@@ -437,7 +438,7 @@ class HarnessAccountEligibilityPostgresTest {
               jdbc.execute("set local enable_seqscan = off");
               return String.join("\n", jdbc.queryForList("explain " + query, String.class));
             });
-    assertTrue(plan.contains("idx_harness_entry_revocation_keys"), plan);
+    assertTrue(plan.contains("idx_harness_entry_revocation_identity"), plan);
   }
 
   /** Every revocation evaluates these lookups; without index conditions they read whole tables. */
@@ -457,7 +458,8 @@ class HarnessAccountEligibilityPostgresTest {
     var query =
         HarnessRevocationQuery.SELECT
             .formatted(
-                HarnessRevocationQuery.KEYS + " && array['actor:" + actor + "']",
+                HarnessRevocationQuery.IDENTITY_MATCH.replace(
+                    ":patterns", "array['{\"actorId\":\"" + actor + "\"}'::jsonb]"),
                 HarnessRevocationQuery.ACTIVE_TURNS,
                 LiveJobThreads.SQL)
             .replace(":remoteIds", "'{}'::uuid[]");
@@ -610,16 +612,6 @@ class HarnessAccountEligibilityPostgresTest {
   private UUID openTurn(boolean work, UUID space) {
     var root = seedThreadBaseline(store);
     var agent = agent(root.rootEntryId());
-    String authorizationSource =
-        space == null
-            ? "{}"
-            : "{\"spaceId\":\""
-                + space
-                + "\",\"agent\":{\"source\":\"SHARED\",\"ownerId\":\""
-                + agentOwner
-                + "\",\"asset\":{\"id\":\""
-                + agent.agentId()
-                + "\"}}}";
     store.transaction(
         tx -> {
           tx.threads().lockTree(root.threadId());
@@ -628,9 +620,10 @@ class HarnessAccountEligibilityPostgresTest {
               new TurnIdentity(
                   tx.nextId(),
                   actor,
+                  space == null ? new UUID(0L, 999L) : space,
                   agent,
-                  new TurnIdentity.Placement(environment, "/work"),
-                  authorizationSource,
+                  new TurnIdentity.Placement(environment, environmentOwner, "/work"),
+                  List.of(),
                   root.rootEntryId(),
                   tx.freezeAuthorizationEpoch());
           var start =

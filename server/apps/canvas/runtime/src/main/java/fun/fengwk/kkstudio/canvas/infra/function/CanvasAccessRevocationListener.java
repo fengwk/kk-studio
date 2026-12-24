@@ -9,6 +9,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunTransactions.RunTarget;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
+import fun.fengwk.kkstudio.platform.harness.prompt.PluginPromptTaskService;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery.Selection;
 import fun.fengwk.kkstudio.platform.orchestration.RevokedDependencies;
@@ -24,7 +25,7 @@ import java.util.UUID;
 /**
  * Stops revoked Canvas Function runs (both direct actor runs and runs waiting on revoked plugin
  * prompt turns) in an independent short transaction after the primary access mutation commits. Runs
- * before {@code HarnessAccessRevocationListener} so derived prompt origins remain observable.
+ * before Harness revocation so active prompt turns remain observable.
  */
 @Component
 public class CanvasAccessRevocationListener {
@@ -59,17 +60,21 @@ public class CanvasAccessRevocationListener {
         dependencies.actor() == null
             ? List.of()
             : canvasRuns.findRevokedRuns(dependencies.actor(), dependencies.space());
+    Set<UUID> activeRoots = selection.activeRoots();
     Map<RunTarget, UUID> derived = new HashMap<>();
-    for (RunTarget target : canvasRuns.findRevokedPromptRuns(selection.prompts().keySet())) {
-      derived.put(
-          target,
-          selection.prompts().get(new PluginPromptTaskOrigin(target.nodeId(), target.requestId())));
+    if (!activeRoots.isEmpty()) {
+      for (RunTarget target : canvasRuns.findRevokedPromptRuns(selection.spaces(), activeRoots)) {
+        derived.put(
+            target,
+            PluginPromptTaskService.taskId(
+                new PluginPromptTaskOrigin(target.nodeId(), target.requestId())));
+      }
     }
     List<RunTarget> stopped =
         canvasRuns.stopRevokedRuns(
             direct,
             derived,
-            () -> Set.copyOf(executions.select(dependencies).prompts().values()),
+            () -> executions.select(dependencies).activeRoots(),
             event instanceof PlatformAccessRevokedEvent.UserDisabled disabled
                 ? disabled.userId()
                 : null);

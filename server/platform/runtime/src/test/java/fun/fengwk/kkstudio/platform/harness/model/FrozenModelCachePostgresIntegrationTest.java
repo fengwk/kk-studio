@@ -177,7 +177,7 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
             AgentMessage.user("Cache test"),
             agent.ref(),
             null,
-            "{}",
+            new UUID(0L, 999L),
             null),
         ignored -> {},
         AcceptancePreflight.IDENTITY);

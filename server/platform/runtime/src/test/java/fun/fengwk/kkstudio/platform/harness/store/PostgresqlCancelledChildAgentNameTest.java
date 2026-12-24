@@ -69,9 +69,10 @@ class PostgresqlCancelledChildAgentNameTest {
         new TurnIdentity(
             UUID.randomUUID(),
             actor,
+            new UUID(0L, 999L),
             new TurnIdentity.AgentRef(AGENT_ID, actor, "builtin"),
             null,
-            "{}",
+            List.of(),
             parent.rootEntryId(),
             0);
     var prompt =

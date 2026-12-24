@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization.Grant
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 class HarnessThreadControllerLocalModelsTest extends HarnessThreadControllerTestSupport {
   @Test
@@ -94,7 +95,10 @@ class HarnessThreadControllerLocalModelsTest extends HarnessThreadControllerTest
     when(turnAuthorization.readStartGrant(PRINCIPAL.userId(), id(1), id(2)))
         .thenReturn(
             Optional.of(
-                new Grant(id(3), new TurnIdentity.Placement(id(4), "/session/work"), "source")));
+                new Grant(
+                    id(3),
+                    new TurnIdentity.Placement(id(4), new UUID(0L, 998L), "/session/work"),
+                    new UUID(0L, 999L))));
     Agent agent =
         Agent.builder()
             .id(id(2))

@@ -220,8 +220,9 @@ final class PostgresqlThreadProcessorTestSupport {
                 null,
                 AgentMessage.user(text),
                 agent,
-                new TurnIdentity.Placement(new UUID(0x746872656164L, 2), "/test"),
-                "processor-test-fixture"),
+                new TurnIdentity.Placement(
+                    new UUID(0x746872656164L, 2), new UUID(0L, 998L), "/test"),
+                new UUID(0L, 999L)),
             AcceptancePreflight.IDENTITY);
     ThreadCommand accepted =
         store.transaction(

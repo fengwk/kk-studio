@@ -267,7 +267,7 @@ public class HarnessThreadService {
                       history.thread().headEntryId(),
                       localTarget.agent(),
                       grant.placement(),
-                      grant.authorizationSource(),
+                      grant.spaceId(),
                       null);
             } else {
               if ("local".equals(current.driverId())) {
@@ -280,7 +280,7 @@ public class HarnessThreadService {
                       history.thread().headEntryId(),
                       current.ref(),
                       grant.placement(),
-                      grant.authorizationSource(),
+                      grant.spaceId(),
                       null);
             }
           }

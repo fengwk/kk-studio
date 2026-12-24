@@ -30,6 +30,7 @@ import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -173,9 +174,10 @@ final class ManualCompactionControl {
         new TurnIdentity(
             tx.nextId(),
             idle.actorId(),
+            idle.spaceId(),
             idle.agent(),
             idle.placement(),
-            idle.authorizationSource(),
+            List.of(),
             thread.headEntryId(),
             tx.freezeAuthorizationEpoch());
     Entry candidate =

@@ -320,15 +320,8 @@ class PluginPromptTaskServiceTest {
     assertEquals(AGENT_ID, preparedPayload.identity().agent().agentId());
     assertEquals(null, preparedPayload.identity().placement());
     assertEquals(ROOT_HEAD_ID, preparedPayload.identity().acceptedHeadEntryId());
-    assertEquals(
-        "{\"canvasNodeId\":\""
-            + ORIGIN.nodeId()
-            + "\",\"canvasRequestId\":\""
-            + ORIGIN.requestId()
-            + "\",\"spaceId\":\""
-            + SPACE_ID
-            + "\"}",
-        preparedPayload.identity().authorizationSource());
+    assertEquals(SPACE_ID, preparedPayload.identity().spaceId());
+    assertTrue(preparedPayload.identity().delegationPath().isEmpty());
     assertEquals(1, durable.contents().size());
     assertEquals("only", ((TextMessageContent) durable.contents().getFirst()).text());
   }

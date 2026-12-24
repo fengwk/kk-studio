@@ -356,13 +356,16 @@ public class SubagentTaskRunner implements SubagentRunner {
       String preparationJson,
       Supplier<UUID> acceptedHead) {
     return (session, commands, entries) -> {
+      var delegationPath = new ArrayList<>(parent.identity().delegationPath());
+      delegationPath.add(parent.identity().agent().agentId());
       var identity =
           new TurnIdentity(
               derive(request.invocationId(), "kk-studio/harness/subagent/turn/"),
               parent.identity().actorId(),
+              parent.identity().spaceId(),
               snapshot.ref(),
               parent.identity().placement(),
-              prepared.selection().authorizationSource(),
+              delegationPath,
               acceptedHead.get(),
               parent.identity().authorizationEpoch());
       var durable = new ArrayList<>(commands);

@@ -181,7 +181,7 @@ import java.util.stream.Collectors;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport {
 
-  private static final String AUTHORIZATION_SOURCE = "{}";
+  private static final UUID UNPLACED_SPACE_ID = new UUID(0L, 999L);
 
   private static final int MAX_TURNS = 5;
 
@@ -339,15 +339,16 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     UUID childThreadId = UUID.randomUUID();
     UUID invocationId = UUID.randomUUID();
     TurnIdentity parentTurn = placedTurnIdentity(parentThreadId, parentSnapshot);
-    String childAuthorization = lockDelegation(parentThreadId, parentTurn, childAgent.getId());
+    lockDelegation(parentThreadId, parentTurn, childAgent.getId());
     NewThreadCommand childPrompt = promptCommand(UUID.randomUUID(), "delegated work");
     TurnIdentity childIdentity =
         new TurnIdentity(
             childPrompt.idempotencyKey(),
             ownerId,
+            parentTurn.spaceId(),
             childSnapshot.ref(),
             parentTurn.placement(),
-            childAuthorization,
+            childDelegationPath(parentTurn),
             headEntryId(parentThreadId),
             0);
     NewThreadCommand identifiedChildPrompt = withIdentity(childPrompt, childIdentity);
@@ -373,15 +374,15 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         AcceptancePreflight.IDENTITY);
     UUID grandchildThreadId = UUID.randomUUID();
     UUID grandchildPromptId = UUID.randomUUID();
-    String grandchildAuthorization =
-        lockDelegation(parentThreadId, childIdentity, grandchildAgent.getId());
+    lockDelegation(parentThreadId, childIdentity, grandchildAgent.getId());
     TurnIdentity grandchildIdentity =
         new TurnIdentity(
             grandchildPromptId,
             ownerId,
+            childIdentity.spaceId(),
             grandchildSnapshot.ref(),
             childIdentity.placement(),
-            grandchildAuthorization,
+            childDelegationPath(childIdentity),
             headEntryId(childThreadId),
             0);
     NewThreadCommand grandchildPrompt =
@@ -2153,7 +2154,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                         + "|continued report"),
                 identity.agent(),
                 identity.placement(),
-                identity.authorizationSource()),
+                identity.spaceId()),
             AcceptancePreflight.IDENTITY);
         awaitTrue(
             () -> {
@@ -2241,18 +2242,24 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     return new TurnIdentity(
         UUID.randomUUID(),
         agent.ownerId(),
+        grant.spaceId(),
         agent.ref(),
         grant.placement(),
-        grant.authorizationSource(),
+        List.of(),
         headEntryId(threadId),
         0);
   }
 
-  private String lockDelegation(UUID rootThreadId, TurnIdentity parent, UUID childAgentId) {
-    return Objects.requireNonNull(
-        new TransactionTemplate(transactionManager)
-            .execute(
-                status -> turnAuthorization.lockDelegation(rootThreadId, parent, childAgentId)));
+  private void lockDelegation(UUID rootThreadId, TurnIdentity parent, UUID childAgentId) {
+    new TransactionTemplate(transactionManager)
+        .executeWithoutResult(
+            status -> turnAuthorization.lockDelegation(rootThreadId, parent, childAgentId));
+  }
+
+  private static List<UUID> childDelegationPath(TurnIdentity parent) {
+    var path = new ArrayList<>(parent.delegationPath());
+    path.add(parent.agent().agentId());
+    return path;
   }
 
   private AgentRuntime resolveAgent(UUID agentId) {
@@ -2281,7 +2288,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                 AgentMessage.user(prompt),
                 agent.ref(),
                 null,
-                AUTHORIZATION_SOURCE,
+                spaceId,
                 null),
             ignored ->
                 jdbc.update(
@@ -2332,7 +2339,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                     AgentMessage.user(prompt),
                     frozenAgent.ref(),
                     null,
-                    AUTHORIZATION_SOURCE,
+                    UNPLACED_SPACE_ID,
                     null),
                 ignored -> {},
                 AcceptancePreflight.IDENTITY)
@@ -2465,11 +2472,13 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         new TurnIdentity(
             command.idempotencyKey(),
             frozenAgent.ownerId(),
+            UNPLACED_SPACE_ID,
             frozenAgent.ref(),
             null,
-            AUTHORIZATION_SOURCE,
+            List.of(),
             admittedAtEntryId,
             0);
+    ;
     return command.withPayload(
         new UserMessageCommandPayload(message.message(), identity, null, null, null));
   }

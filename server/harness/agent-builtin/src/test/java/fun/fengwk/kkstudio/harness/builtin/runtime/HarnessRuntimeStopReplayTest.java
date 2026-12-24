@@ -318,7 +318,7 @@ class HarnessRuntimeStopReplayTest {
             AgentMessage.user("next turn"),
             caller.agent(),
             caller.placement(),
-            caller.authorizationSource()),
+            caller.spaceId()),
         AcceptancePreflight.IDENTITY);
 
     StopResult first =
