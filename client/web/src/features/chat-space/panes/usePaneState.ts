@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from 'react'
 import { isCanonicalUuid } from '@/shared/lib/uuid'
+import { isRecord } from '@/shared/lib/value'
 import { initialPaneState, MAX_PANES, paneIds, type Layout, type PaneState } from './model'
 
 const VERSION = 1
-const record = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-
 function validLayout(value: unknown, seen = new Set<string>()): value is Layout {
-  if (!record(value) || seen.size >= MAX_PANES * 2 - 1) return false
+  if (!isRecord(value) || seen.size >= MAX_PANES * 2 - 1) return false
   const id = value.paneId ?? value.splitId
   if (!isCanonicalUuid(id) || seen.has(id)) return false
   seen.add(id)
@@ -24,8 +22,8 @@ export function serializePaneState<T>(state: PaneState<T>): string {
 export function deserializePaneState<T>(raw: string | null, isTarget: (value: unknown) => value is T): PaneState<T> {
   let value: unknown
   try { value = raw === null ? null : JSON.parse(raw) } catch { return initialPaneState<T>() }
-  if (!record(value) || value.version !== VERSION || !validLayout(value.layout)
-    || typeof value.focusedPaneId !== 'string' || !record(value.bindings)) return initialPaneState<T>()
+  if (!isRecord(value) || value.version !== VERSION || !validLayout(value.layout)
+    || typeof value.focusedPaneId !== 'string' || !isRecord(value.bindings)) return initialPaneState<T>()
   const ids = paneIds(value.layout)
   if (!ids.includes(value.focusedPaneId)) return initialPaneState<T>()
   const bindings: PaneState<T>['bindings'] = {}

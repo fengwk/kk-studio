@@ -12,7 +12,6 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
-import fun.fengwk.kkstudio.platform.catalog.provider.ProviderConfigurationCodec;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.environment.Environment;
@@ -41,7 +40,6 @@ import java.util.UUID;
 @Component
 public final class ConfigSyncExporter {
 
-  private final ProviderConfigurationCodec providerConfigurationCodec;
   private final ModelRuntimeConfigParser modelConfigParser;
   private final ModelGroupConfigCodec modelGroupConfigCodec;
   private final ConfigSyncYaml yaml;
@@ -144,8 +142,7 @@ public final class ConfigSyncExporter {
   }
 
   private Map<String, Object> exportProvider(Provider provider) {
-    ModelCallTimeoutPolicy timeout =
-        providerConfigurationCodec.readTimeoutPolicy(provider.configJson());
+    ModelCallTimeoutPolicy timeout = provider.timeoutPolicy();
     Map<String, Object> map = new LinkedHashMap<>();
     map.put("name", provider.name());
     putIfNotNull(map, "description", provider.description());
@@ -154,10 +151,7 @@ public final class ConfigSyncExporter {
     putIfNotNull(map, "baseUrl", provider.baseUrl());
     map.put("modelCallTimeoutMillis", timeout.modelCallTimeout().toMillis());
     map.put("modelCallIdleTimeoutMillis", timeout.modelCallIdleTimeout().toMillis());
-    putIfNotNull(
-        map,
-        "modelHttpRetryStatusCodes",
-        providerConfigurationCodec.readHttpRetryStatusCodes(provider.configJson()));
+    putIfNotNull(map, "modelHttpRetryStatusCodes", provider.httpRetryStatusCodes());
     return map;
   }
 

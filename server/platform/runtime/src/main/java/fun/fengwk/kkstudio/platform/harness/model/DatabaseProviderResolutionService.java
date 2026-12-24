@@ -11,7 +11,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
-import fun.fengwk.kkstudio.platform.catalog.provider.ProviderConfigurationCodec;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 
 import java.util.Map;
@@ -25,25 +24,21 @@ import java.util.Optional;
  * invocation 冻结值。endpoint、credential 与 timeout 配置按 attempt-time 当前值生效，删除后确定性 not found。Provider 与
  * Model owner 不一致时拒绝解析。
  *
- * <p>持久 request 中已有的 cache control（retention 与 session key）在规划期冻结，执行期原样沿用，不按当前 {@code
- * provider.configJson} 重新规范化；具体到各协议的 cache 参数映射由 Adapter 完成。
+ * <p>持久 request 中已有的 cache control（retention 与 session key）在规划期冻结，执行期原样沿用，不按当前 {@code provider}
+ * 行重新规范化；具体到各协议的 cache 参数映射由 Adapter 完成。
  */
 @Component
 public final class DatabaseProviderResolutionService implements ProviderResolutionService {
 
   private final ProviderRepository providerRepository;
-  private final ProviderConfigurationCodec providerConfigurationCodec;
   private final Map<ProviderType, ProviderFactory> providerFactories;
   private final ProviderResourceMaterializer resourceMaterializer;
 
   public DatabaseProviderResolutionService(
       ProviderRepository providerRepository,
-      ProviderConfigurationCodec providerConfigurationCodec,
       Map<ProviderType, ProviderFactory> providerFactories,
       ProviderResourceMaterializer resourceMaterializer) {
     this.providerRepository = Objects.requireNonNull(providerRepository, "providerRepository");
-    this.providerConfigurationCodec =
-        Objects.requireNonNull(providerConfigurationCodec, "providerConfigurationCodec");
     this.providerFactories =
         Map.copyOf(Objects.requireNonNull(providerFactories, "providerFactories"));
     this.resourceMaterializer =
@@ -84,12 +79,7 @@ public final class DatabaseProviderResolutionService implements ProviderResoluti
                 () ->
                     new IllegalArgumentException(
                         "ProviderFactory is not registered for " + providerType));
-    ModelCallTimeoutPolicy timeoutPolicy;
-    try {
-      timeoutPolicy = providerConfigurationCodec.readTimeoutPolicy(provider.configJson());
-    } catch (RuntimeException error) {
-      throw new IllegalArgumentException("cannot parse provider configuration for " + providerName);
-    }
+    ModelCallTimeoutPolicy timeoutPolicy = provider.timeoutPolicy();
     String baseUrl = provider.baseUrl();
     // 准入期验证 endpoint 非空白：确定性失败在 resolve 阶段暴露，而不是推迟到 transport。
     new ProviderDescriptor(providerName, providerType, baseUrl, timeoutPolicy);

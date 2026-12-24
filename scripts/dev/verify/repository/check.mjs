@@ -1535,6 +1535,33 @@ function checkHarnessCatalogBoundary() {
   }
 }
 
+/** 用等长空白替换 Java 注释与字面量，保留换行以维持行号。 */
+function stripJavaCommentsAndLiterals(source) {
+  return source.replace(
+    /"""(?:\\.|[^\\])*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\/[^\n]*|\/\*[\s\S]*?\*\//gsu,
+    (token) => token.replace(/[^\n]/gu, ' '),
+  )
+}
+
+/** 服务端生产代码禁止 Object.wait/notify/notifyAll；虚拟线程等待统一使用 Condition。 */
+function checkVirtualThreadWaitNotifyBoundary() {
+  const forbidden = /\b(wait|notifyAll|notify)\s*\(/gu
+  const productionJava = walkFiles(path.join(repositoryRoot, 'server'))
+    .filter((filePath) => filePath.endsWith('.java'))
+    .map((filePath) => relativeFromRoot(filePath))
+    .filter((relativePath) => relativePath.includes('/src/main/java/') && !relativePath.includes('/target/'))
+  for (const relativePath of productionJava) {
+    const lines = stripJavaCommentsAndLiterals(read(relativePath)).split(/\r?\n/u)
+    for (let index = 0; index < lines.length; index++) {
+      for (const match of lines[index].matchAll(forbidden)) {
+        addError(
+          `${relativePath}:${index + 1}: Object.${match[1]} is forbidden in server production code; use ReentrantLock/Condition`,
+        )
+      }
+    }
+  }
+}
+
 /** 阻塞执行必须经过显式准入；无界 per-task executor 只属于 Model 网关。 */
 function checkExecutionAdmissionBoundary() {
   const platformMain = path.join(repositoryRoot, 'server/platform/runtime/src/main/java')
@@ -2471,6 +2498,7 @@ checkPackageRoots()
 checkPlatformLayering()
 checkEnvironmentLayering()
 checkHarnessCatalogBoundary()
+checkVirtualThreadWaitNotifyBoundary()
 checkExecutionAdmissionBoundary()
 checkPlatformCompositionBoundary()
 checkUniquePackages()

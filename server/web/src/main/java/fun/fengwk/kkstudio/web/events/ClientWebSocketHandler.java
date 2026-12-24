@@ -52,6 +52,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -68,6 +69,7 @@ import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
@@ -385,6 +387,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     private final StudioPrincipal principal;
     private final BrowserSource source;
     private final Set<ConnectionState> events = new HashSet<>();
+    private final ReentrantLock lock = new ReentrantLock();
     private volatile boolean revoked;
 
     BrowserConnection(ClientWebSocketTransport carrier, String token, StudioPrincipal principal) {
@@ -404,34 +407,44 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       return !revoked;
     }
 
-    synchronized ConnectionState openEvents(
-        ApplicationEventSettings settings, EventStreamSender sender) {
-      if (revoked) {
-        return null;
+    ConnectionState openEvents(ApplicationEventSettings settings, EventStreamSender sender) {
+      lock.lock();
+      try {
+        if (revoked) {
+          return null;
+        }
+        ConnectionState state =
+            ClientWebSocketHandler.this.openEvents(
+                token, principal, settings, sender, ignored -> loginRequired());
+        events.add(state);
+        return state;
+      } finally {
+        lock.unlock();
       }
-      ConnectionState state =
-          ClientWebSocketHandler.this.openEvents(
-              token, principal, settings, sender, ignored -> loginRequired());
-      events.add(state);
-      return state;
     }
 
     void closeEvents(ConnectionState state) {
       state.close();
-      synchronized (this) {
+      lock.lock();
+      try {
         events.remove(state);
+      } finally {
+        lock.unlock();
       }
       connections.remove(state.identity.connectionId(), state);
     }
 
     private void loginRequired() {
       List<ConnectionState> active;
-      synchronized (this) {
+      lock.lock();
+      try {
         if (revoked) {
           return;
         }
         revoked = true;
         active = List.copyOf(events);
+      } finally {
+        lock.unlock();
       }
       // Revoke the stream state (including IDE proof) before sending 4001 on the carrier.
       try {
@@ -664,7 +677,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
      */
     private final Map<ResourceKey, Long> overflowedSnapshotVersions = new HashMap<>();
 
-    private final Object closeLock = new Object();
+    private final ReentrantLock closeLock = new ReentrantLock();
+    private final List<ActiveSubscription> pendingReleases = new ArrayList<>();
     private long lastHeartbeatNanos;
     private volatile boolean closed;
 
@@ -709,7 +723,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     }
 
     private void start() {
-      synchronized (closeLock) {
+      lockClose();
+      try {
         if (closed) {
           return;
         }
@@ -718,6 +733,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
                 identity.eventNodeId(), identity.connectionId(), heartbeatIntervalMillis))) {
           fail(EventFrameCodec.BACKPRESSURE, "event queue is full", StatusCode.TRY_AGAIN_LATER);
         }
+      } finally {
+        unlockClose();
       }
     }
 
@@ -785,7 +802,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
           authorizationFailed(error);
           return;
         }
-        synchronized (closeLock) {
+        lockClose();
+        try {
           if (closed) {
             return;
           }
@@ -797,6 +815,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
           if (subscriptions.containsKey(resource)) {
             return;
           }
+        } finally {
+          unlockClose();
         }
         if (installSubscription(
             resource, treeRootId, afterEntryId, afterTreeVersion, afterTreeCursor, revision)) {
@@ -848,10 +868,13 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
                 },
                 afterEntryId);
       } catch (IllegalArgumentException error) {
-        synchronized (closeLock) {
+        lockClose();
+        try {
           if (!closed) {
             resourceNotFound(resource);
           }
+        } finally {
+          unlockClose();
         }
         return true;
       }
@@ -899,7 +922,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
           return true;
         }
       }
-      synchronized (closeLock) {
+      lockClose();
+      try {
         if (!closed && accessRevision.get() == revision && !subscriptions.containsKey(resource)) {
           ActiveSubscription subscription = new ActiveSubscription(handle);
           current[0] = subscription;
@@ -956,6 +980,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
           }
           return true;
         }
+      } finally {
+        unlockClose();
       }
       handle.close();
       return false;
@@ -963,17 +989,21 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
 
     private void processChatSpaceTreeHint(ResourceKey resource, ActiveSubscription subscription) {
       final ChatSpaceTreeEventPublisher.State treeState;
-      synchronized (closeLock) {
+      lockClose();
+      try {
         if (closed || subscription == null || subscriptions.get(resource) != subscription) {
           return;
         }
         treeState = chatSpaceTreeStates.get(resource);
+      } finally {
+        unlockClose();
       }
       if (treeState == null) {
         return;
       }
       Signal signal;
-      synchronized (treeState) {
+      treeState.lock.lock();
+      try {
         try {
           ChatSpaceTreeEventPublisher.Advance advance = chatSpaceTreePublisher.advance(treeState);
           signal =
@@ -988,23 +1018,29 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         if (signal != null) {
           deliverSignal(resource, subscription, signal);
         }
+      } finally {
+        treeState.lock.unlock();
       }
     }
 
     private void processThreadTreeHint(
         ResourceKey resource, ActiveSubscription subscription, boolean refresh) {
       final ThreadTreeEventPublisher.State treeState;
-      synchronized (closeLock) {
+      lockClose();
+      try {
         if (closed || subscription == null || subscriptions.get(resource) != subscription) {
           return;
         }
         treeState = threadTreeStates.get(resource);
+      } finally {
+        unlockClose();
       }
       if (treeState == null) {
         return;
       }
       Signal signal;
-      synchronized (treeState) {
+      treeState.lock.lock();
+      try {
         try {
           if (refresh) {
             ThreadTreeEventPublisher.Snapshot snapshot = threadTreePublisher.refresh(treeState);
@@ -1024,12 +1060,15 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         if (signal != null) {
           deliverSignal(resource, subscription, signal);
         }
+      } finally {
+        treeState.lock.unlock();
       }
     }
 
     private void deliverSignal(
         ResourceKey resource, ActiveSubscription subscription, Signal signal) {
-      synchronized (closeLock) {
+      lockClose();
+      try {
         if (closed || subscription == null || subscriptions.get(resource) != subscription) {
           return;
         }
@@ -1038,16 +1077,29 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
           // The publisher advances its cursor only after successful enqueue.
           throw new IllegalStateException("thread snapshot was not queued");
         }
+      } finally {
+        unlockClose();
       }
     }
 
     private void unsubscribe(ResourceKey resource) {
-      synchronized (closeLock) {
+      ActiveSubscription released = null;
+      lockClose();
+      try {
         ActiveSubscription subscription = subscriptions.get(resource);
         if (subscription != null) {
           sender.discardMatching(guard -> ((FrameAdmission) guard).subscription == subscription);
-          releaseSubscriptions(List.of(detach(resource)));
+          released = detach(resource);
+          if (closeLock.getHoldCount() > 1) {
+            pendingReleases.add(released);
+            released = null;
+          }
         }
+      } finally {
+        unlockClose();
+      }
+      if (released != null) {
+        releaseSubscriptions(List.of(released));
       }
     }
 
@@ -1059,7 +1111,40 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     }
 
     private void releaseSubscriptions(List<ActiveSubscription> released) {
-      released.forEach(subscription -> subscription.handle().close());
+      Throwable fatal = null;
+      for (ActiveSubscription subscription : released) {
+        try {
+          subscription.handle().close();
+        } catch (RuntimeException | Error error) {
+          if (fatal == null) {
+            fatal = error;
+          } else {
+            fatal.addSuppressed(error);
+          }
+        }
+      }
+      if (fatal instanceof RuntimeException runtime) {
+        throw runtime;
+      }
+      if (fatal instanceof Error error) {
+        throw error;
+      }
+    }
+
+    /** 获取 closeLock；返回时调用方持有该锁，必须通过 {@link #unlockClose()} 释放。 */
+    private void lockClose() {
+      closeLock.lock();
+    }
+
+    /** 释放 closeLock；最外层释放后，在锁外逐个释放持锁期间延迟的订阅。 */
+    private void unlockClose() {
+      List<ActiveSubscription> released = List.of();
+      if (closeLock.getHoldCount() == 1 && !pendingReleases.isEmpty()) {
+        released = List.copyOf(pendingReleases);
+        pendingReleases.clear();
+      }
+      closeLock.unlock();
+      releaseSubscriptions(released);
     }
 
     /** Explicit refresh does not create a subscription. */
@@ -1070,7 +1155,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       }
       boolean thread = resource.kind() == ResourceKind.THREAD;
       final ActiveSubscription subscription;
-      synchronized (closeLock) {
+      lockClose();
+      try {
         if (closed) {
           return;
         }
@@ -1093,6 +1179,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
               resource);
           return;
         }
+      } finally {
+        unlockClose();
       }
       final boolean readable;
       try {
@@ -1101,7 +1189,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         authorizationFailed(error);
         return;
       }
-      synchronized (closeLock) {
+      lockClose();
+      try {
         if (closed || subscriptions.get(resource) != subscription) {
           return;
         }
@@ -1121,6 +1210,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
                   : "resource refresh could not be requested",
               resource);
         }
+      } finally {
+        unlockClose();
       }
     }
 
@@ -1129,11 +1220,14 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     }
 
     private void deny(ResourceKey resource, ActiveSubscription subscription) {
-      synchronized (closeLock) {
+      lockClose();
+      try {
         if (!closed && subscriptions.get(resource) == subscription) {
           unsubscribe(resource);
           resourceNotFound(resource);
         }
+      } finally {
+        unlockClose();
       }
     }
 
@@ -1148,7 +1242,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       if (closed || recheckAuthentication() == null) {
         return;
       }
-      synchronized (closeLock) {
+      lockClose();
+      try {
         if (closed) {
           return;
         }
@@ -1167,6 +1262,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
             // closeLock 已与关闭互斥；这里只在登记已释放时安全忽略。
           }
         }
+      } finally {
+        unlockClose();
       }
     }
 
@@ -1259,7 +1356,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     }
 
     private void heartbeat(long nowNanos) {
-      synchronized (closeLock) {
+      lockClose();
+      try {
         if (closed
             || nowNanos - lastHeartbeatNanos
                 < TimeUnit.MILLISECONDS.toNanos(heartbeatIntervalMillis)) {
@@ -1267,14 +1365,19 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         }
         lastHeartbeatNanos = nowNanos;
         enqueueHeartbeat();
+      } finally {
+        unlockClose();
       }
     }
 
     private void heartbeatNow() {
-      synchronized (closeLock) {
+      lockClose();
+      try {
         if (!closed) {
           enqueueHeartbeat();
         }
+      } finally {
+        unlockClose();
       }
     }
 
@@ -1312,11 +1415,14 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
 
     private void reviewSubscriptions() {
       final Map<ResourceKey, ActiveSubscription> current;
-      synchronized (closeLock) {
+      lockClose();
+      try {
         if (closed) {
           return;
         }
         current = Map.copyOf(subscriptions);
+      } finally {
+        unlockClose();
       }
       StudioPrincipal actor = recheckAuthentication();
       if (actor == null) {
@@ -1365,10 +1471,13 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       public boolean getAsBoolean() {
         while (true) {
           long revision = accessRevision.get();
-          synchronized (closeLock) {
+          lockClose();
+          try {
             if (closed || subscriptions.get(resource) != subscription) {
               return false;
             }
+          } finally {
+            unlockClose();
           }
           StudioPrincipal actor = recheckAuthentication();
           if (actor == null) {
@@ -1452,9 +1561,10 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     }
 
     void close() {
-      List<ActiveSubscription> released;
-      List<EnvironmentId> endedEnvironments;
-      synchronized (closeLock) {
+      List<ActiveSubscription> released = List.of();
+      List<EnvironmentId> endedEnvironments = List.of();
+      closeLock.lock();
+      try {
         if (closed) {
           return;
         }
@@ -1467,6 +1577,12 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         threadTreeStates.clear();
         overflowedSnapshotVersions.clear();
         endedEnvironments = browserUseRegistry.unregister(identity, generation);
+        if (closeLock.getHoldCount() > 1) {
+          pendingReleases.addAll(released);
+          released = List.of();
+        }
+      } finally {
+        closeLock.unlock();
       }
       browserUseRegistry.publishConnectionEnded(identity, endedEnvironments);
       releaseSubscriptions(released);

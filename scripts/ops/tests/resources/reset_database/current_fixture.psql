@@ -6,11 +6,12 @@
 insert into studio_user (id, username, password_hash, role) values
     ('00000000-0000-0000-0000-000000000001', 'probe-user', 'probe-password-hash', 'ADMIN');
 
-insert into provider (id, owner_user_id, name, description, kind, base_url, credential, config,
+insert into provider (id, owner_user_id, name, description, kind, base_url, credential,
+    model_call_timeout_millis, model_call_idle_timeout_millis, http_retry_status_codes,
     created_at, updated_at, version) values
     ('00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001',
      'probe-provider', 'probe provider description', 'openai', 'https://probe.invalid/v1',
-     'probe-provider-credential', '{"modelCallTimeoutMillis":600000}'::jsonb,
+     'probe-provider-credential', 600000, null, null,
      '2024-01-03 00:00:00.001+00', '2024-01-04 00:00:00.002+00', 2);
 
 insert into model (id, owner_user_id, name, kind, provider_id, upstream_model_id, description, config,

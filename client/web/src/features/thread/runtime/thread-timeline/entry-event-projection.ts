@@ -8,7 +8,7 @@ import type {
 import { formatExecutionModelLabel } from '@/features/catalog'
 import { isSameExecution } from '@/shared/api/contracts/ai-runtime'
 import { translate, type TranslationKey } from '@/shared/i18n'
-import { hasExactKeys, isRecord, nonBlank } from '@/shared/lib/value'
+import { hasExactKeys, isNullableText, isRecord, nonBlank } from '@/shared/lib/value'
 import { isCanonicalUuid } from '@/shared/lib/uuid'
 import type { HarnessSessionEntryDTO } from '@/shared/api/generated/contracts'
 
@@ -22,10 +22,6 @@ export interface SettingsSnapshot {
   agentId: string
   agentName: string | null
   execution: SettingsExecution | null
-}
-
-function isNullableText(value: unknown): value is string | null {
-  return value === null || nonBlank(value)
 }
 
 function parseExecutionSnapshot(value: unknown): SettingsExecution | null {

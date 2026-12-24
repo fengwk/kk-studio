@@ -9,6 +9,7 @@ import (
 
 	"github.com/fengwk/kk-studio/environment/internal/native"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
+	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
 
 func (s *Service) requireDaemonInstance(command *protocol.IdeCommand) error {
@@ -243,7 +244,7 @@ func (s *Service) parseOpen(command *protocol.IdeCommand) (parsedOpen, error) {
 }
 
 func validateUUIDField(value, field string) (string, error) {
-	if validUUID(value) {
+	if uuid.Canonical(value) {
 		return value, nil
 	}
 	return "", NewError(field+" must be a canonical lowercase UUID", "UNAVAILABLE")

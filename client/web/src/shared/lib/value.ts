@@ -7,12 +7,30 @@ export function hasExactKeys(value: Record<string, unknown>, expected: readonly 
   return keys.length === expected.length && keys.every((key) => expected.includes(key))
 }
 
+/** 只允许声明过的字段；多余/未知字段拒绝。 */
+export function hasOnlyFields(value: Record<string, unknown>, fields: readonly string[]): boolean {
+  return Object.keys(value).every((key) => fields.includes(key))
+}
+
 export function nonBlank(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0
 }
 
+/** 严格遵循 Java `nullableText` 语义：string 必须非空白，或 null。 */
+export function isNullableText(value: unknown): value is string | null {
+  return value === null || nonBlank(value)
+}
+
 export function getString(value: unknown): string {
   return typeof value === 'string' ? value : ''
+}
+
+export function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value)
+}
+
+export function isNonNegativeSafeInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
 
 const encoder = new TextEncoder()

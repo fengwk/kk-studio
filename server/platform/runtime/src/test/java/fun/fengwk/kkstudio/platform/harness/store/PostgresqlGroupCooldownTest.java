@@ -365,8 +365,8 @@ class PostgresqlGroupCooldownTest {
     execute(
         "insert into studio_user (id, username, password_hash, role)"
             + " values ('00000000-0000-0000-0000-000000000001', 'cooldown-owner', 'test', 'USER')",
-        "insert into provider (id, owner_user_id, name, kind, config)"
-            + " values ('00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001', 'provider', 'openai', '{}'::jsonb)",
+        "insert into provider (id, owner_user_id, name, kind)"
+            + " values ('00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001', 'provider', 'openai')",
         "insert into model (id, owner_user_id, name, kind, provider_id, upstream_model_id, config)"
             + " values ('00000000-0000-0000-0000-000000000004', '00000000-0000-0000-0000-000000000001', 'model', 'MODEL', '00000000-0000-0000-0000-000000000002', 'model', '{}'::jsonb)",
         "insert into model (id, owner_user_id, name, kind, provider_id, upstream_model_id, config)"

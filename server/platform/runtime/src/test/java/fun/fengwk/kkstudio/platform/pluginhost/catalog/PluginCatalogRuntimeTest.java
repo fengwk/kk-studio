@@ -31,6 +31,7 @@ import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRe
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
 import fun.fengwk.kkstudio.platform.pluginhost.testing.TestPluginFixtures;
 
+import java.lang.reflect.Field;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -46,6 +47,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -415,6 +417,164 @@ class PluginCatalogRuntimeTest {
       assertInstanceOf(IllegalStateException.class, failure.getCause());
       assertEquals(1, plugin.instances.size());
       assertEquals(1, plugin.instances.getFirst().closeCount);
+      assertRuntimeEmpty(runtime);
+    }
+  }
+
+  /** 同键并发获取最终共享一个快照，所有持有者释放后引用计数归零且实例只关闭一次。 */
+  @Test
+  void concurrentAcquireReusesOneEntryAndReleasesAllHolders() throws Exception {
+    UUID owner = UUID.randomUUID();
+    stored(owner, PLUGIN_ID, 1L);
+    int workers = 8;
+    List<PluginCatalogRuntime.Lease> leases = new ArrayList<>();
+    try (var executor = Executors.newFixedThreadPool(workers)) {
+      CountDownLatch start = new CountDownLatch(1);
+      List<Future<PluginCatalogRuntime.Lease>> futures = new ArrayList<>();
+      for (int i = 0; i < workers; i++) {
+        futures.add(
+            executor.submit(
+                () -> {
+                  assertTrue(start.await(5, TimeUnit.SECONDS), "start did not release");
+                  return runtime.acquire(owner, PLUGIN_ID);
+                }));
+      }
+      start.countDown();
+      try {
+        for (var future : futures) {
+          leases.add(future.get(10, TimeUnit.SECONDS));
+        }
+        PluginCatalogSnapshot expected = leases.getFirst().snapshot();
+        for (PluginCatalogRuntime.Lease lease : leases) {
+          assertSame(expected, lease.snapshot());
+        }
+        assertCachedHolders(runtime, workers);
+      } finally {
+        for (PluginCatalogRuntime.Lease lease : leases) {
+          lease.close();
+        }
+      }
+    }
+    assertCachedHolders(runtime, 0);
+    runtime.close();
+    assertRuntimeEmpty(runtime);
+    assertTrue(plugin.instances.stream().allMatch(instance -> instance.closeCount == 1));
+  }
+
+  /** 构建完成后遇到更新的已安装修订，候选实例被回收且不污染缓存引用计数。 */
+  @Test
+  void staleRevisionConflictDuringInstallDiscardsCandidate() throws Exception {
+    runtime.close();
+    BuildGate gate = new BuildGate();
+    AtomicBoolean blockFirstBuild = new AtomicBoolean(true);
+    runtime =
+        runtime(
+            List.of(plugin),
+            4,
+            (id, definition, config) -> {
+              if (blockFirstBuild.getAndSet(false)) {
+                gate.block();
+              }
+              return context();
+            });
+    UUID owner = UUID.randomUUID();
+    ThreadLocal<Long> revision = ThreadLocal.withInitial(() -> 1L);
+    doAnswer(
+            invocation ->
+                Optional.of(
+                    new PluginConfigurationRow(
+                        invocation.getArgument(0),
+                        invocation.getArgument(1),
+                        revision.get(),
+                        "{}")))
+        .when(repository)
+        .find(any(UUID.class), anyString());
+
+    try (var executor = Executors.newFixedThreadPool(2)) {
+      var stale =
+          executor.submit(
+              () -> {
+                revision.set(1L);
+                try {
+                  return runtime.acquire(owner, PLUGIN_ID);
+                } finally {
+                  revision.remove();
+                }
+              });
+      try {
+        gate.awaitBuild();
+        revision.set(2L);
+        try (PluginCatalogRuntime.Lease newer = runtime.acquire(owner, PLUGIN_ID)) {
+          assertEquals(2L, newer.snapshot().configuredPlugins().getFirst().config().revision());
+        }
+      } finally {
+        gate.resume.countDown();
+      }
+      ExecutionException failure =
+          assertThrows(ExecutionException.class, () -> stale.get(5, TimeUnit.SECONDS));
+      assertInstanceOf(DomainException.class, failure.getCause());
+      assertEquals("PLUGIN_NOT_APPLIED", ((DomainException) failure.getCause()).reason());
+    }
+    assertCachedHolders(runtime, 0);
+    assertLiveEntries(runtime, 1);
+    runtime.close();
+    assertRuntimeEmpty(runtime);
+    assertTrue(plugin.instances.stream().allMatch(instance -> instance.closeCount == 1));
+  }
+
+  /** 一个快照关闭抛 Error 时，目录关闭仍继续释放其余条目并最后抛出首个 Error。 */
+  @Test
+  void catalogCloseContinuesReleasingOtherSnapshotsAfterError() {
+    runtime.close();
+    TestPlugin throwing = new TestPlugin("throwing.plugin");
+    throwing.closeFailure = new AssertionError("close failed");
+    runtime = runtime(List.of(throwing, plugin), 4);
+    UUID throwingOwner = UUID.randomUUID();
+    UUID normalOwner = UUID.randomUUID();
+    stored(throwingOwner, "throwing.plugin", 1L);
+    stored(normalOwner, PLUGIN_ID, 1L);
+
+    PluginCatalogRuntime.Lease throwingLease = runtime.acquire(throwingOwner, "throwing.plugin");
+    PluginCatalogRuntime.Lease normalLease = runtime.acquire(normalOwner, PLUGIN_ID);
+    throwingLease.close();
+    normalLease.close();
+
+    AssertionError error = assertThrows(AssertionError.class, runtime::close);
+    assertEquals("close failed", error.getMessage());
+    assertEquals(1, throwing.instances.getFirst().closeCount);
+    assertEquals(1, plugin.instances.getFirst().closeCount);
+    assertRuntimeEmpty(runtime);
+  }
+
+  private static void assertCachedHolders(PluginCatalogRuntime runtime, int expected) {
+    assertEquals(expected, cachedHolders(runtime));
+  }
+
+  private static int cachedHolders(PluginCatalogRuntime runtime) {
+    Map<?, ?> current = (Map<?, ?>) field(runtime, "current");
+    int holders = 0;
+    for (Object entry : current.values()) {
+      holders += (int) field(entry, "holders");
+    }
+    return holders;
+  }
+
+  private static void assertLiveEntries(PluginCatalogRuntime runtime, int expected) {
+    assertEquals(expected, (int) field(runtime, "liveEntries"));
+  }
+
+  private static void assertRuntimeEmpty(PluginCatalogRuntime runtime) {
+    assertLiveEntries(runtime, 0);
+    assertTrue(((Map<?, ?>) field(runtime, "current")).isEmpty());
+  }
+
+  private static Object field(Object target, String name) {
+    try {
+      Field field = target.getClass().getDeclaredField(name);
+      field.setAccessible(true);
+      return field.get(target);
+    } catch (ReflectiveOperationException error) {
+      throw new AssertionError(error);
     }
   }
 
@@ -505,6 +665,7 @@ class PluginCatalogRuntimeTest {
     private final String pluginId;
     private final List<CountingInstance> instances = new CopyOnWriteArrayList<>();
     private RuntimeException failure;
+    private Error closeFailure;
 
     private TestPlugin(String pluginId) {
       this.pluginId = pluginId;
@@ -530,7 +691,7 @@ class PluginCatalogRuntimeTest {
       if (failure != null) {
         throw failure;
       }
-      CountingInstance instance = new CountingInstance();
+      CountingInstance instance = new CountingInstance(closeFailure);
       instances.add(instance);
       return instance;
     }
@@ -538,7 +699,12 @@ class PluginCatalogRuntimeTest {
 
   private static final class CountingInstance implements PluginInstance {
     private static final List<Object> CONTRIBUTIONS = List.of(new FakeAdapter("product.run"));
+    private final Error closeFailure;
     private int closeCount;
+
+    private CountingInstance(Error closeFailure) {
+      this.closeFailure = closeFailure;
+    }
 
     @Override
     public <T> List<T> contributions(Class<T> type) {
@@ -548,6 +714,9 @@ class PluginCatalogRuntimeTest {
     @Override
     public void close() {
       closeCount++;
+      if (closeFailure != null) {
+        throw closeFailure;
+      }
     }
   }
 

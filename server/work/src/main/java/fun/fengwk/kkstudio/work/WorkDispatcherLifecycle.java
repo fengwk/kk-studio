@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.work;
 import org.springframework.context.SmartLifecycle;
 
 import java.util.Objects;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * {@link BoundedWorkDispatcher} 的 Spring 生命周期。
@@ -14,7 +15,7 @@ public final class WorkDispatcherLifecycle implements SmartLifecycle {
 
   private final boolean enabled;
   private final BoundedWorkDispatcher<?> dispatcher;
-  private final Object lifecycleLock = new Object();
+  private final ReentrantLock lifecycleLock = new ReentrantLock();
   private boolean running;
 
   public WorkDispatcherLifecycle(boolean enabled, BoundedWorkDispatcher<?> dispatcher) {
@@ -24,7 +25,8 @@ public final class WorkDispatcherLifecycle implements SmartLifecycle {
 
   @Override
   public void start() {
-    synchronized (lifecycleLock) {
+    lifecycleLock.lock();
+    try {
       if (!enabled || running) {
         return;
       }
@@ -36,24 +38,32 @@ public final class WorkDispatcherLifecycle implements SmartLifecycle {
         running = false;
         throw failure;
       }
+    } finally {
+      lifecycleLock.unlock();
     }
   }
 
   @Override
   public void stop() {
-    synchronized (lifecycleLock) {
+    lifecycleLock.lock();
+    try {
       if (!running) {
         return;
       }
       dispatcher.stop();
       running = false;
+    } finally {
+      lifecycleLock.unlock();
     }
   }
 
   @Override
   public boolean isRunning() {
-    synchronized (lifecycleLock) {
+    lifecycleLock.lock();
+    try {
       return running;
+    } finally {
+      lifecycleLock.unlock();
     }
   }
 

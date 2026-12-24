@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * capability catalog 的短 TTL 缓存。
@@ -25,6 +26,9 @@ public final class MiniMaxMavisCapabilityCache {
   private final Clock clock;
   private final Map<MavisRegion, Entry> entries = new EnumMap<>(MavisRegion.class);
 
+  /** 与 {@link MiniMaxMavisTool} 共用同一把可重入锁，保证凭据解析发生在取得锁之后。 */
+  final ReentrantLock lock = new ReentrantLock();
+
   public MiniMaxMavisCapabilityCache(MavisClient client) {
     this(client, Clock.systemDefaultZone());
   }
@@ -35,16 +39,21 @@ public final class MiniMaxMavisCapabilityCache {
   }
 
   /** 返回当前 provider 的 capability catalog，必要时在线刷新一次。 */
-  public synchronized MavisCapabilityCatalog catalog(MavisCredential credential) {
+  public MavisCapabilityCatalog catalog(MavisCredential credential) {
     Objects.requireNonNull(credential, "credential");
-    Instant now = clock.instant();
-    Entry cached = entries.get(credential.region());
-    if (cached != null && cached.expiresAt().isAfter(now)) {
-      return cached.catalog();
+    lock.lock();
+    try {
+      Instant now = clock.instant();
+      Entry cached = entries.get(credential.region());
+      if (cached != null && cached.expiresAt().isAfter(now)) {
+        return cached.catalog();
+      }
+      MavisCapabilityCatalog fetched = client.fetchCatalog(credential.token(), credential.region());
+      entries.put(credential.region(), new Entry(fetched, now.plus(TTL)));
+      return fetched;
+    } finally {
+      lock.unlock();
     }
-    MavisCapabilityCatalog fetched = client.fetchCatalog(credential.token(), credential.region());
-    entries.put(credential.region(), new Entry(fetched, now.plus(TTL)));
-    return fetched;
   }
 
   private record Entry(MavisCapabilityCatalog catalog, Instant expiresAt) {}

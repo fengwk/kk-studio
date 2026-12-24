@@ -3,6 +3,7 @@ import type { Resource } from '@/features/canvas/domain'
 import { useCanvasResourceUrl } from '@/features/canvas/useCanvasResourceUrl'
 import { usePreviewRecovery } from '@/features/canvas/nodes/resources/usePreviewRecovery'
 import { useI18n } from '@/shared/i18n'
+import { isFiniteNumber } from '@/shared/lib/value'
 
 export function CanvasVisualResource({ resource }: { resource: Resource }) {
   const { t } = useI18n()
@@ -181,13 +182,8 @@ function MediaPlaceholder({
 }
 
 function resourceDimensions(resource: Resource): { width: number; height: number } | null {
-  const width = finiteNumber(resource.width)
-  const height = finiteNumber(resource.height)
-  return width !== null && width > 0 && height !== null && height > 0
+  const { width, height } = resource
+  return isFiniteNumber(width) && width > 0 && isFiniteNumber(height) && height > 0
     ? { width, height }
     : null
-}
-
-function finiteNumber(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null
 }

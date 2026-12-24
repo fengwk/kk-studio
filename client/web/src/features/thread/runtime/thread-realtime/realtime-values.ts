@@ -23,14 +23,6 @@ export function nullableString(value: unknown): string | null | undefined {
   return undefined
 }
 
-export function hasOnlyFields(record: Record<string, unknown>, fields: readonly string[]): boolean {
-  return Object.keys(record).every((key) => fields.includes(key))
-}
-
 export function isPositiveInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
-}
-
-export function isNonNegativeInteger(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }

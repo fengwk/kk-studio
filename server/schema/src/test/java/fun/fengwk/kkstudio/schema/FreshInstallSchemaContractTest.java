@@ -14,9 +14,12 @@ import org.testcontainers.utility.MountableFile;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 全新安装 Schema 契约：在测试自己拥有的临时 PostgreSQL 里经 Flyway（生产建库的同一条路径）执行全部版本迁移，再用 SQL 探针（{@code
@@ -72,6 +75,69 @@ class FreshInstallSchemaContractTest {
           rows.getString(1) + "|" + rows.getString(2) + "|" + (rows.getBoolean(3) ? "t" : "f"));
       assertTrue(!rows.next(), "the fresh-install baseline must be the only migration");
     }
+  }
+
+  @Test
+  void everyForeignKeyToAPhysicallyDeletedParentHasALeadingIndex() throws SQLException {
+    List<String> missing = new ArrayList<>();
+    try (Connection connection =
+            DriverManager.getConnection(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        PreparedStatement statement =
+            connection.prepareStatement(
+                """
+                select c.conname,
+                       child.relname as child_table,
+                       parent.relname as parent_table,
+                       (select array_agg(att.attname order by key.ord)
+                        from unnest(c.conkey) with ordinality key(attnum, ord)
+                        join pg_attribute att
+                          on att.attrelid = c.conrelid and att.attnum = key.attnum) as columns,
+                       exists (
+                         select 1
+                         from pg_index i
+                         join pg_attribute ia
+                           on ia.attrelid = i.indrelid and ia.attnum = i.indkey[0]
+                         where i.indrelid = c.conrelid
+                           and i.indisvalid
+                           and i.indisready
+                           and i.indnkeyatts >= 1
+                           and i.indkey[0] <> 0
+                           and i.indkey[0] = any(c.conkey)
+                           and (i.indpred is null
+                             or pg_get_expr(i.indpred, i.indrelid)
+                                = '(' || ia.attname || ' IS NOT NULL)')
+                       ) as covered
+                from pg_constraint c
+                join pg_class child on child.oid = c.conrelid
+                join pg_class parent on parent.oid = c.confrelid
+                join pg_namespace n on n.oid = child.relnamespace
+                where c.contype = 'f' and n.nspname = 'public'
+                order by child.relname, c.conname
+                """);
+        ResultSet rows = statement.executeQuery()) {
+      while (rows.next()) {
+        String child = rows.getString("child_table");
+        String parent = rows.getString("parent_table");
+        // studio_user 只停用、不物理删除，指向它的外键不要求索引。
+        if (parent.equals("studio_user")) {
+          continue;
+        }
+        if (!rows.getBoolean("covered")) {
+          missing.add(
+              rows.getString("conname")
+                  + " "
+                  + child
+                  + "("
+                  + String.join(", ", (String[]) rows.getArray("columns").getArray())
+                  + ") -> "
+                  + parent);
+        }
+      }
+    }
+    assertTrue(
+        missing.isEmpty(),
+        () -> "foreign keys to physically deleted parents need a leading index: " + missing);
   }
 
   @Test

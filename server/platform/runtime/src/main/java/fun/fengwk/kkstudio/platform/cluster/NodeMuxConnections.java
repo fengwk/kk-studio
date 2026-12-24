@@ -32,6 +32,7 @@ import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.ReentrantLock;
 
 /** Owns the reusable WSS Mux session and application stream leases for each live peer. */
 @Slf4j
@@ -50,6 +51,7 @@ public final class NodeMuxConnections implements AutoCloseable {
   private final Duration idle;
   private final Map<UUID, Pair> pairs = new HashMap<>();
   private final Map<String, Incoming> handlers = new HashMap<>();
+  private final ReentrantLock lock = new ReentrantLock();
   private final ScheduledThreadPoolExecutor timers =
       new ScheduledThreadPoolExecutor(1, Thread.ofVirtual().name("cluster-mux-timer").factory());
   private boolean closed;
@@ -126,10 +128,15 @@ public final class NodeMuxConnections implements AutoCloseable {
     void handle(UUID peer, Stream stream) throws IOException;
   }
 
-  public synchronized void register(String type, Incoming handler) {
+  public void register(String type, Incoming handler) {
     requireType(type);
-    if (closed || handlers.putIfAbsent(type, Objects.requireNonNull(handler)) != null) {
-      throw new IllegalStateException("Cluster stream handler unavailable: " + type);
+    lock.lock();
+    try {
+      if (closed || handlers.putIfAbsent(type, Objects.requireNonNull(handler)) != null) {
+        throw new IllegalStateException("Cluster stream handler unavailable: " + type);
+      }
+    } finally {
+      lock.unlock();
     }
   }
 
@@ -181,7 +188,8 @@ public final class NodeMuxConnections implements AutoCloseable {
     }
     URI origin = lookupPeer(peer, start, budget);
     Pair pair;
-    synchronized (this) {
+    lock.lock();
+    try {
       if (closed) {
         throw new IOException("Cluster Mux is closed");
       }
@@ -197,18 +205,23 @@ public final class NodeMuxConnections implements AutoCloseable {
         throw new IOException("Cluster Mux connection is draining or its origin changed");
       }
       retain(pair);
+    } finally {
+      lock.unlock();
     }
     boolean opened = false;
     try {
       MuxSession session =
           pair.ready.get(Math.max(0, budget - (System.nanoTime() - start)), TimeUnit.NANOSECONDS);
-      synchronized (this) {
+      lock.lock();
+      try {
         if (closed || pairs.get(peer) != pair || System.nanoTime() - start >= budget) {
           throw new IOException("Cluster Mux connection expired before OPEN");
         }
         Stream stream = new Stream(pair, session.open(type, priority, parameters));
         opened = true;
         return stream;
+      } finally {
+        lock.unlock();
       }
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
@@ -264,7 +277,8 @@ public final class NodeMuxConnections implements AutoCloseable {
       throw new IOException("Cluster Mux request authority does not match the local registration");
     }
     URI origin = distinctPeerOrigin(peer);
-    synchronized (this) {
+    lock.lock();
+    try {
       if (closed) {
         throw new IOException("Cluster Mux is closed");
       }
@@ -280,6 +294,8 @@ public final class NodeMuxConnections implements AutoCloseable {
       }
       pair.inbound = true;
       return new Admission(pair);
+    } finally {
+      lock.unlock();
     }
   }
 
@@ -345,12 +361,15 @@ public final class NodeMuxConnections implements AutoCloseable {
       var listener = new ClusterMuxCarrier.Client(carrier -> connected(pair, carrier, false));
       var attempt =
           builder.buildAsync(URI.create("wss://" + pair.origin.getRawAuthority() + path), listener);
-      synchronized (this) {
+      lock.lock();
+      try {
         if (pairs.get(pair.peer) != pair) {
           attempt.cancel(true);
         } else {
           pair.dial = attempt;
         }
+      } finally {
+        lock.unlock();
       }
       attempt.whenComplete(
           (socket, error) -> {
@@ -369,60 +388,82 @@ public final class NodeMuxConnections implements AutoCloseable {
     }
   }
 
-  private synchronized void failed(Pair pair, Throwable error, boolean expired) {
-    if (!closed
-        && pair.session == null
-        && (expired || !pair.inbound)
-        && pairs.remove(pair.peer, pair)) {
-      pair.timer.cancel(false);
-      pair.ready.completeExceptionally(error);
-      if (pair.dial != null) {
-        pair.dial.cancel(true);
+  private void failed(Pair pair, Throwable error, boolean expired) {
+    lock.lock();
+    try {
+      if (!closed
+          && pair.session == null
+          && (expired || !pair.inbound)
+          && pairs.remove(pair.peer, pair)) {
+        pair.timer.cancel(false);
+        pair.ready.completeExceptionally(error);
+        if (pair.dial != null) {
+          pair.dial.cancel(true);
+        }
       }
+    } finally {
+      lock.unlock();
     }
   }
 
-  private synchronized void connected(Pair pair, ClusterMuxCarrier carrier, boolean inbound) {
-    if (closed || pairs.get(pair.peer) != pair || pair.session != null || pair.inbound != inbound) {
-      carrier.close();
-      return;
+  private void connected(Pair pair, ClusterMuxCarrier carrier, boolean inbound) {
+    lock.lock();
+    try {
+      if (closed
+          || pairs.get(pair.peer) != pair
+          || pair.session != null
+          || pair.inbound != inbound) {
+        carrier.close();
+        return;
+      }
+      pair.timer.cancel(false);
+      pair.timer = null;
+      MuxSession session = MuxSession.plaintext(carrier, !inbound);
+      pair.session = session;
+      pair.ready.complete(session);
+      armIdle(pair);
+      Thread.startVirtualThread(() -> accept(pair, session, carrier));
+    } finally {
+      lock.unlock();
     }
-    pair.timer.cancel(false);
-    pair.timer = null;
-    MuxSession session = MuxSession.plaintext(carrier, !inbound);
-    pair.session = session;
-    pair.ready.complete(session);
-    armIdle(pair);
-    Thread.startVirtualThread(() -> accept(pair, session, carrier));
   }
 
   private void accept(Pair pair, MuxSession session, ClusterMuxCarrier carrier) {
     try {
       while (true) {
         MuxStream mux = session.accept();
-        synchronized (this) {
+        lock.lock();
+        try {
           if (pairs.get(pair.peer) != pair || pair.draining) {
             mux.reset(MuxException.REFUSED_STREAM, "Cluster Mux draining");
             continue;
           }
           retain(pair);
+        } finally {
+          lock.unlock();
         }
         Stream stream = new Stream(pair, mux);
         Thread.startVirtualThread(() -> deliver(pair, stream));
       }
     } catch (IOException ended) {
-      synchronized (this) {
+      lock.lock();
+      try {
         if (!pair.draining) {
           pair.draining = true;
           session.close();
         }
+      } finally {
+        lock.unlock();
       }
       // GOAWAY stops accept() before the writer has flushed and drained the session.
       carrier.awaitTermination();
-      synchronized (this) {
+      lock.lock();
+      try {
         if (pairs.remove(pair.peer, pair) && pair.timer != null) {
           pair.timer.cancel(false);
         }
+      } finally {
+        lock.unlock();
       }
     }
   }
@@ -430,8 +471,11 @@ public final class NodeMuxConnections implements AutoCloseable {
   private void deliver(Pair pair, Stream stream) {
     try (stream) {
       Incoming handler;
-      synchronized (this) {
+      lock.lock();
+      try {
         handler = handlers.get(stream.mux.name());
+      } finally {
+        lock.unlock();
       }
       if (handler == null || !pair.origin.equals(livePeer(pair.peer))) {
         stream.mux.reset(MuxException.REFUSED_STREAM, "Cluster stream unavailable");
@@ -455,9 +499,14 @@ public final class NodeMuxConnections implements AutoCloseable {
     pair.streams++;
   }
 
-  private synchronized void release(Pair pair) {
-    pair.streams--;
-    armIdle(pair);
+  private void release(Pair pair) {
+    lock.lock();
+    try {
+      pair.streams--;
+      armIdle(pair);
+    } finally {
+      lock.unlock();
+    }
   }
 
   private void armIdle(Pair pair) {
@@ -474,36 +523,46 @@ public final class NodeMuxConnections implements AutoCloseable {
     }
   }
 
-  private synchronized void expireIdle(Pair pair, Object epoch) {
-    if (pairs.get(pair.peer) == pair && pair.idleEpoch == epoch && pair.streams == 0) {
-      pair.draining = true;
-      try {
-        pair.session.goAway(MuxException.NO_ERROR, "Cluster Mux idle");
-      } catch (IOException ended) {
-        pair.session.close();
+  private void expireIdle(Pair pair, Object epoch) {
+    lock.lock();
+    try {
+      if (pairs.get(pair.peer) == pair && pair.idleEpoch == epoch && pair.streams == 0) {
+        pair.draining = true;
+        try {
+          pair.session.goAway(MuxException.NO_ERROR, "Cluster Mux idle");
+        } catch (IOException ended) {
+          pair.session.close();
+        }
       }
+    } finally {
+      lock.unlock();
     }
   }
 
   @Override
   @PreDestroy
-  public synchronized void close() {
-    if (closed) {
-      return;
-    }
-    closed = true;
-    timers.shutdownNow();
-    for (Pair pair : pairs.values()) {
-      pair.ready.completeExceptionally(new IOException("Cluster Mux shut down"));
-      if (pair.dial != null) {
-        pair.dial.cancel(true);
+  public void close() {
+    lock.lock();
+    try {
+      if (closed) {
+        return;
       }
-      if (pair.session != null) {
-        pair.session.close();
+      closed = true;
+      timers.shutdownNow();
+      for (Pair pair : pairs.values()) {
+        pair.ready.completeExceptionally(new IOException("Cluster Mux shut down"));
+        if (pair.dial != null) {
+          pair.dial.cancel(true);
+        }
+        if (pair.session != null) {
+          pair.session.close();
+        }
       }
+      pairs.clear();
+      handlers.clear();
+    } finally {
+      lock.unlock();
     }
-    pairs.clear();
-    handlers.clear();
   }
 
   private static void requireType(String type) {

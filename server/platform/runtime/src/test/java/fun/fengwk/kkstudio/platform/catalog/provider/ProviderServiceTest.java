@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.catalog.provider;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -15,6 +16,7 @@ import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.platform.catalog.ProviderService;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderUpdateDTO;
@@ -25,6 +27,7 @@ import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
 import java.util.Arrays;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -98,6 +101,61 @@ public class ProviderServiceTest extends PostgresSpringTestSupport {
     assertEquals(name, recreated.getName());
     providerService.deleteProvider(OWNER, name, recreated.getVersion());
     assertThrows(DomainException.class, () -> providerService.deleteProvider(OWNER, name, 0L));
+  }
+
+  /** 未配置超时落空列并按默认值返回；重试覆盖的 null、空数组与有值在持久层保持区别。 */
+  @Test
+  public void shouldStoreUnsetDefaultsAndRetryOverrideDistinctly() {
+    String name = "provider-config-" + System.nanoTime();
+    ProviderDTO created = providerService.createProvider(OWNER, provider(name, null));
+    assertEquals(Long.valueOf(1_800_000L), created.getModelCallTimeoutMillis());
+    assertEquals(Long.valueOf(120_000L), created.getModelCallIdleTimeoutMillis());
+    assertNull(created.getModelHttpRetryStatusCodes());
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            "select count(*) from provider where name = ? and model_call_timeout_millis is null"
+                + " and model_call_idle_timeout_millis is null and http_retry_status_codes is null",
+            Integer.class,
+            name));
+
+    ProviderUpdateDTO disabled = update(SecretUpdate.keep(), created.getVersion());
+    disabled.setModelHttpRetryStatusCodes(List.of());
+    ProviderDTO disabledDto = providerService.updateProvider(OWNER, name, disabled);
+    assertEquals(List.of(), disabledDto.getModelHttpRetryStatusCodes());
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            "select count(*) from provider where name = ? and http_retry_status_codes is not null"
+                + " and cardinality(http_retry_status_codes) = 0",
+            Integer.class,
+            name));
+
+    ProviderUpdateDTO configured = update(SecretUpdate.keep(), disabledDto.getVersion());
+    configured.setModelCallTimeoutMillis(120_000L);
+    configured.setModelCallIdleTimeoutMillis(3_000L);
+    configured.setModelHttpRetryStatusCodes(List.of(408, 429));
+    ProviderDTO configuredDto = providerService.updateProvider(OWNER, name, configured);
+    assertEquals(Long.valueOf(120_000L), configuredDto.getModelCallTimeoutMillis());
+    assertEquals(Long.valueOf(3_000L), configuredDto.getModelCallIdleTimeoutMillis());
+    assertEquals(List.of(408, 429), configuredDto.getModelHttpRetryStatusCodes());
+
+    ProviderUpdateDTO unset = update(SecretUpdate.keep(), configuredDto.getVersion());
+    unset.setModelCallTimeoutMillis(null);
+    unset.setModelCallIdleTimeoutMillis(null);
+    unset.setModelHttpRetryStatusCodes(null);
+    ProviderDTO unsetDto = providerService.updateProvider(OWNER, name, unset);
+    assertEquals(Long.valueOf(1_800_000L), unsetDto.getModelCallTimeoutMillis());
+    assertEquals(Long.valueOf(120_000L), unsetDto.getModelCallIdleTimeoutMillis());
+    assertNull(unsetDto.getModelHttpRetryStatusCodes());
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            "select count(*) from provider where name = ? and model_call_timeout_millis is null"
+                + " and model_call_idle_timeout_millis is null and http_retry_status_codes is null",
+            Integer.class,
+            name));
+    providerService.deleteProvider(OWNER, name, unsetDto.getVersion());
   }
 
   /** 普通 PUT 不能让一个仍保留的模型配置失效。 */

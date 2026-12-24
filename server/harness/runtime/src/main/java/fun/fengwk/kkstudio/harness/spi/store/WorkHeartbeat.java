@@ -12,6 +12,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 
 /**
@@ -37,7 +38,7 @@ public final class WorkHeartbeat {
   private final ProcessorLeaseConfig config;
   private final Runnable onLostOwnership;
   private final Object stateLock = new Object();
-  private final Object renewalLock = new Object();
+  private final ReentrantLock renewalLock = new ReentrantLock();
   private final AtomicBoolean stopped = new AtomicBoolean();
   private final AtomicBoolean stoppedNormally = new AtomicBoolean();
   private final AtomicBoolean renewalActive = new AtomicBoolean();
@@ -109,9 +110,9 @@ public final class WorkHeartbeat {
   public void stop() {
     stoppedNormally.set(true);
     stopScheduled();
-    synchronized (renewalLock) {
-      // 等待在途 renewal 结束；排队任务获锁后检测 stopped 立即退出。
-    }
+    // 等待在途 renewal 结束；排队任务获锁后检测 stopped 立即退出。
+    renewalLock.lock();
+    renewalLock.unlock();
   }
 
   private void stopScheduled() {
@@ -167,7 +168,8 @@ public final class WorkHeartbeat {
   private void renew(ClaimedWork claim) {
     try {
       boolean lost = false;
-      synchronized (renewalLock) {
+      renewalLock.lock();
+      try {
         if (stopped.get() || stoppedNormally.get()) {
           return;
         }
@@ -184,6 +186,8 @@ public final class WorkHeartbeat {
           stopScheduled();
           lost = true;
         }
+      } finally {
+        renewalLock.unlock();
       }
       if (lost) {
         notifyLostOwnership();
