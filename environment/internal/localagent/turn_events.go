@@ -181,22 +181,13 @@ func terminalFact(e Event) *p.LocalTurnTerminal {
 	_ = json.Unmarshal(body, &fields)
 	_ = json.Unmarshal(fields.Outcome, &outcome)
 	if len(outcome.Kind) > 64 {
-		outcome.Kind = outcome.Kind[:64]
-		for !utf8.ValidString(outcome.Kind) {
-			outcome.Kind = outcome.Kind[:len(outcome.Kind)-1]
-		}
+		outcome.Kind = truncateUTF8(outcome.Kind, 64)
 	}
 	if len(outcome.Message) > 4096 {
-		outcome.Message = outcome.Message[:4096]
-		for !utf8.ValidString(outcome.Message) {
-			outcome.Message = outcome.Message[:len(outcome.Message)-1]
-		}
+		outcome.Message = truncateUTF8(outcome.Message, 4096)
 	}
 	if len(outcome.Code) > 256 {
-		outcome.Code = outcome.Code[:256]
-		for !utf8.ValidString(outcome.Code) {
-			outcome.Code = outcome.Code[:len(outcome.Code)-1]
-		}
+		outcome.Code = truncateUTF8(outcome.Code, 256)
 	}
 	fact, _ := json.Marshal(struct {
 		Type        string `json:"type"`
@@ -205,4 +196,16 @@ func terminalFact(e Event) *p.LocalTurnTerminal {
 		Outcome     any    `json:"outcome"`
 	}{"ended", e.StreamEpoch, e.Seq, outcome})
 	return &p.LocalTurnTerminal{EventJson: string(fact)}
+}
+
+// truncateUTF8 cuts value to at most limit bytes without leaving a partial rune.
+func truncateUTF8(value string, limit int) string {
+	if len(value) <= limit {
+		return value
+	}
+	value = value[:limit]
+	for !utf8.ValidString(value) {
+		value = value[:len(value)-1]
+	}
+	return value
 }
