@@ -881,12 +881,6 @@ create table harness_thread_join (
     )
 );
 
-create index idx_harness_thread_join_child_pending
-    on harness_thread_join (child_thread_id)
-    where terminal_entry_id is null;
-create index idx_harness_thread_join_parent_pending
-    on harness_thread_join (parent_thread_id)
-    where terminal_entry_id is null;
 create index idx_harness_thread_join_child_thread
     on harness_thread_join (child_thread_id);
 create index idx_harness_thread_join_parent_thread
@@ -898,6 +892,12 @@ create index idx_harness_thread_join_terminal_entry
 create index idx_harness_thread_join_final_answer_entry
     on harness_thread_join (final_answer_entry_id)
     where final_answer_entry_id is not null;
+create index idx_harness_thread_join_child_pending
+    on harness_thread_join (child_thread_id)
+    where terminal_entry_id is null;
+create index idx_harness_thread_join_parent_pending
+    on harness_thread_join (parent_thread_id)
+    where terminal_entry_id is null;
 
 comment on table harness_thread_join is 'Thread Join 契约记录：以 invocation_id 为主键记录原子源 prompt 接受与 join 契约、子 Thread 终止边界、匹配的 terminal/final_answer Entry、以及交付给父 Thread 的命令序列；无独立状态枚举，无 prompt/report 冗余复制';
 comment on column harness_thread_join.invocation_id is '无外键：Tool 或 Ticket 多态调用身份；Join 的全局唯一 UUID（主键，与发起调用的 Tool/Ticket invocation 对齐）';

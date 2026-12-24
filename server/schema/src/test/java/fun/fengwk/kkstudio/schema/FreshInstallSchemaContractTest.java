@@ -83,6 +83,8 @@ class FreshInstallSchemaContractTest {
     // studio_user 只停用、不物理删除，指向它的外键不要求索引；其余父表默认要求。
     Set<String> excludedParentTables = Set.of("studio_user");
     // 运行期间存在、结束即删的小表：为它们维护全量外键索引的写入代价高于外键检查收益。
+    // harness_tool_invocation 的终态行在批次应用后物理删除，表只保留未收尾调用，规模随并发调用数而非历史增长；
+    // canvas_function_resource_pin 在 Function Run 结束时释放全部 pin，表只保留运行中的 pin。
     Set<String> excludedChildTables =
         Set.of("harness_tool_invocation", "canvas_function_resource_pin");
     List<String> missing = new ArrayList<>();
