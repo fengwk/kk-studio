@@ -18,7 +18,7 @@
 2. **精确 `Origin` 校验**：`/ws/client` 及剩余非 `GET/HEAD` 的 `/api/**` 请求都要检查，包括登录。不符返回 **403**（`code=forbidden`，`reason=INVALID_ORIGIN`）。
 3. **会话认证**：`POST /api/auth/login` 通过来源检查后进入登录处理。其余 `/api/**` 与 `/ws/client` 要求有效登录 Cookie，失败返回 **401**（`code=unauthorized`，`reason=NOT_AUTHENTICATED`）。
 4. **管理员门禁（`ADMIN`）**：`/api/users/**`、`/api/admin/**` 及 `/api/platform/**` 要求 `ADMIN` 角色（失败返回 **403**（`code=forbidden`，`reason=ADMIN_REQUIRED`）），以下个人作用域与只读目录路径除外：
-   - 个人作用域：`/api/platform/{environments,storage/uploads,providers,models,agents}/**`
+   - 个人作用域：`/api/platform/{environments,storage/uploads,providers,models,agents,skill-repositories}/**`
    - 只读摘要与目录：`GET/HEAD /api/platform/{environment-summaries,settings/image-input,tools,model-catalog}`
 
 ## HTTP 路由前缀归属
@@ -27,7 +27,7 @@
 | --- | --- | --- |
 | `/actuator/health` | Web 健康检查 | 进程与对象存储健康探针 |
 | `/api/auth/**`、`/api/users/**` | Platform 账号域 | 内置登录、改密、登出与管理员用户管理 |
-| `/api/platform/**`、`/api/me/**`、`/api/daemon/bind` | Platform 资产与设置域 | Provider/Model/Agent 目录、Environment 管理与绑定、上传、系统设置、插件与配置同步 |
+| `/api/platform/**`、`/api/me/**`、`/api/daemon/bind` | Platform 资产与设置域 | Provider/Model/Agent 目录、技能库、Environment 管理与绑定、上传、系统设置、插件与配置同步 |
 | `/api/harness/**` | Platform 执行适配层 | 会话历史、线程控制、回合提交、交互审批、资源访问与调试 |
 | `/api/chat-spaces/**` | ChatSpace 产品 | 空间、成员、资产共享、目录树、附件归档与定时排期 |
 | `/api/canvas/**` | Canvas 产品 | 画布快照、命令批、资源预签名地址与 Function 运行 |

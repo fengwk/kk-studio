@@ -54,17 +54,7 @@ Daemon 用绑定凭据向 Server 注册，收到基础配置后报告 `READY`。
 - **受管 Temp 配额与墓碑**：索引清单保存在卡片私有目录，正文存放在工作区受管临时目录（自动写入忽略全部文件的 `.gitignore`）。超出配额时按过期优先再按最早发布回收，活跃租约与执行持有受保护不被回收；删除操作留存墓碑防止重放。
 - **LocalAgent 与受管 IDE**：LocalAgent 为每回合启动独立监管的 Node 桥接进程，通过逐回合原子持久化的本地账本与 Server 断线对账并裁剪过长输出；受管 IDE 通过本机管理接口与内置扩展协同处理页面与数据流。
 
-## 参考文档
-
-- [Daemon 规格契约](spec.md)：Daemon 卡片目录权限、双重锁、运行时限额及验收入口
-- [kk-cli 命令参考](kk-cli.md)：Environment Daemon 唯一可执行文件的运维与执行期命令参考
-- [连接与能力架构](../connection-and-capabilities.md)：跨角色长连接拓扑、先中继后 P2P 切换、PDP/PEP 授权与能力协商
-- [Harness Environment](../server/harness/environment.md)：Environment 原子能力目录、JSON Schema 唯一源与协议硬限额
-- [内置工具与异步委派](../server/harness/builtin-tools.md)：Builtin Agent 内置工具的权限、窗口分页、审批预览与失败输出格式
-
----
-
-上级：[Environment](README.md) · [系统设计](../system-design.md)
+## 本地运行细节
 
 ### 本地运行的监管时限
 
@@ -95,3 +85,15 @@ bridge 输出帧支持 `session`、`text`、`thinking`、`tool`、`step`、`job`
 每帧追加事件并同步落盘，再同步发布元数据；每帧成本不随事件积压量增长。可用 `TMPDIR=/真实磁盘上的临时目录 go test ./internal/localagent -run '^$' -bench '^BenchmarkJournalSave$' -benchtime=100000x -timeout 30m` 测量目标存储。基准使用 `b.TempDir()`，未指定 TMPDIR 时可能落在 tmpfs，不能据此推断物理磁盘的持久化延迟。写入量统计为应用层字节，不包括文件系统块、日志及重命名开销。
 
 持续 ACK 与全程离线各 100,000 帧的监管测试分别验证交付、裁剪及终止事实。
+
+## 参考文档
+
+- [Daemon 规格契约](spec.md)：Daemon 卡片目录权限、双重锁、运行时限额及验收入口
+- [kk-cli 命令参考](kk-cli.md)：Environment Daemon 唯一可执行文件的运维与执行期命令参考
+- [连接与能力架构](../connection-and-capabilities.md)：跨角色长连接拓扑、先中继后 P2P 切换、PDP/PEP 授权与能力协商
+- [Harness Environment](../server/harness/environment.md)：Environment 原子能力目录、JSON Schema 唯一源与协议硬限额
+- [内置工具与异步委派](../server/harness/builtin-tools.md)：Builtin Agent 内置工具的权限、窗口分页、审批预览与失败输出格式
+
+---
+
+上级：[Environment](README.md) · [系统设计](../system-design.md)

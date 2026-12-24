@@ -56,22 +56,7 @@ Local 协议封闭定义了 5 条控制指令（`Attach`、`Start`、`Abort`、`
 | **忙时插话（Steer）** | 需能力探测与会话握手双确认，单条文本 ≤ **16 KiB**。Daemon 在投递前明确拒绝时（如附加附件路径后超过 **16 KiB**），插话保留在队列中，作为下一轮输入。投递结果未知时不自动重发 |
 | **原生问答与手动 `/compact`** | 待处理问卷同时携带执行 ID `turnId` 与运行 ID `runId`；前者用于匹配活动执行，后者用于通过 `/api/harness/threads/{threadId}/local-turns/{runId}/question` 读取、提交或拒绝问卷，并定位请求回执。服务端通过运行的 `TURN_START` 解析执行身份并校验权限；答案 ≤ **16 KiB**，每回合最多 **32** 个准入请求（状态 `UNANSWERED` / `PENDING` / `UNKNOWN` / `REJECTED`）；空闲原生 `/compact` 仅在可复用同一 `nativeSessionId` 时开放，不建子线程，成功后写入 `NATIVE_COMPACTION` 并推进绑定 head |
 
-## 参考文档
-
-- [Harness Environment](environment.md)：Environment 原子能力目录、JSON Schema 唯一源与协议硬限额
-- [连接与能力架构](../../connection-and-capabilities.md)：跨角色长连接拓扑、先中继后 P2P 切换、PDP/PEP 授权与能力协商
-
----
-
-## 停止原生后台任务
-
-单任务停止入口接受不超过 256 UTF-8 字节的字符串任务 ID。先在执行树锁内匹配云端 Join；没有匹配时交给当前 Driver 的存活运行，不按 UUID 形状排除原生任务。原生路径依次获取线程锁和运行锁，核验当前执行的发起人与 `turnId`。任务必须仍在检查点存活清单中；运行或任务不存在返回 404，session 未声明 `stopJob` 或任务不可停止返回 `JOB_STOP_UNSUPPORTED`。
-
-运行 journal 的 `jobStops` 保存 `PENDING`、`SENT`、`UNKNOWN`。接受请求只写 `PENDING` 并请求 LocalTurn Work；Worker 在租约围栏内提交 `UNKNOWN` 后才发送 `stop_job`，明确接受后改为 `SENT`。发送结果不确定或进程中断时不自动重发。请求 ID 从运行 ID、原生任务 ID 与明确拒绝后的尝试序号派生；拒绝会清除标记，允许用户重试且不重放旧的拒绝回执。
-
-只要任务仍存活且有停止标记，投影为 `STOPPING`、不可再次停止。拒绝后恢复原生状态；任务终态、运行结束或整体停止时清理标记。停止请求不生成 CANCELLED 回执，只有原生终态帧写入最终结果。Daemon 校验运行与执行身份，将 `stop_job` 转发到 bridge，再返回控制回执；同一原生会话的其他任务与后续输入继续运行。
-
-上级：[Harness](README.md) · [Server](../README.md) · [系统设计](../../system-design.md)
+## 平台说明与消息结构
 
 平台说明与技能清单合并后的内容哈希参与原生会话配置指纹；配置指纹规范化准备结果与执行设置。新建原生会话时在 TURN_START 前写 baseline SYSTEM（platform 与非空的 4-skills），复用和压缩运行不写；用户消息保留原文。支持追加系统提示词的运行时通过 appendSystemPrompt 接收平台段落，其余运行时通过带 system-reminder 标签的 freshSessionPrefix 接收；历史交接追加在该前缀之后。
 
@@ -99,3 +84,12 @@ Local 协议封闭定义了 5 条控制指令（`Attach`、`Start`、`Abort`、`
 这些实现未显示尚未拦截的重复提示词参数覆盖路径，因此不新增保存时参数黑名单。协议字段通道不能据此推断所有未来原生版本、第三方配置开关或插件的优先级；未经原生源码或公开文档确认的组合不作保证，也不预防性拒绝。Claude、Qwen、Qoder 的冲突参数在 OAR 启动前已被拒绝，不会执行到原生重复参数解析，因此不依赖其合并或后者覆盖规则。
 
 保存 Agent 的运行时选项由平台 `AgentService.validateLocalRuntime` 检查；驱动的 `validateSettings` 经 `DriverRegistry.validate` 用于执行接纳，并非当前保存链路。若新增保存时限制，不能只修改驱动校验而遗漏保存入口。
+
+## 参考文档
+
+- [Harness Environment](environment.md)：Environment 原子能力目录、JSON Schema 唯一源与协议硬限额
+- [连接与能力架构](../../connection-and-capabilities.md)：跨角色长连接拓扑、先中继后 P2P 切换、PDP/PEP 授权与能力协商
+
+---
+
+上级：[Harness](README.md) · [Server](../README.md) · [系统设计](../../system-design.md)

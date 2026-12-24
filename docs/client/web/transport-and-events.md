@@ -59,15 +59,15 @@ flowchart TD
 - **Vitest + jsdom 单测**：由 [`test-setup.ts`](../../../client/web/src/test-setup.ts) 统一清理本地存储、固定中文语言并模拟几何与媒体 API。
 - **Playwright 浏览器测试**：位于 [`client/web/browser-tests/`](../../../client/web/browser-tests)，由 [`playwright.config.ts`](../../../client/web/playwright.config.ts) 驱动。
 
+## 系统上下文段落
+
+快照、分页历史及事件中的 SYSTEM `payload.sections` 只包含 `{name, bytes}`，大小按正文 UTF-8 编码计算，对所有者同样不预取正文；基线标识、段落移除与工具增删仍保留。正文按需请求 `GET /api/harness/sessions/{sessionId}/entries/{entryId}/system/{section}`，成功返回 `{text}`。403 表示不是该来源所有者，404 表示会话、Entry 或保存段落不可读取；不可用时不通过其他调试接口绕过授权。归属规则见[平台规格](../../server/platform/l3-harness-platform-spec.md#system-段落读取)。
+
 ## 参考文档
 
 - [连接与能力架构](../../connection-and-capabilities.md)：跨角色长连接拓扑、先中继后 P2P 切换、PDP/PEP 授权与能力协商
 - [Mux](../../mux.md)：双向多路复用线协议、Noise IK 加密与三层流控规则
 
 ---
-
-## 系统上下文段落
-
-快照、分页历史及事件中的 SYSTEM `payload.sections` 只包含 `{name, bytes}`，大小按正文 UTF-8 编码计算，对所有者同样不预取正文；基线标识、段落移除与工具增删仍保留。正文按需请求 `GET /api/harness/sessions/{sessionId}/entries/{entryId}/system/{section}`，成功返回 `{text}`。403 表示不是该来源所有者，404 表示会话、Entry 或保存段落不可读取；不可用时不通过其他调试接口绕过授权。归属规则见[平台规格](../../server/platform/l3-harness-platform-spec.md#system-段落读取)。
 
 上级：[Client Web](README.md) · [系统设计](../../system-design.md)

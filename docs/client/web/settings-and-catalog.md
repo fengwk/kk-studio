@@ -11,7 +11,7 @@
 | 分组 | 路由段（`/settings/:section`） | 功能 |
 | --- | --- | --- |
 | 界面 | `preferences` | 切换语言（`en-US` / `zh-CN`）、查看快捷键和无 Agent 时的个人引导 |
-| 个人 | `agents`、`models`、`providers`、`environments`、`plugins`、`sync` | 配置和分享个人资产、管理插件、迁移配置 |
+| 个人 | `agents`、`models`、`providers`、`skills`、`environments`、`plugins`、`sync` | 配置和分享个人资产、管理技能库和插件、迁移配置 |
 | 系统（仅 `ADMIN`） | `general`、`users` 和服务端返回的分类 | 查看版本和部署信息、启停账号、修改角色、编辑全局设置。界面提示保留最后一名管理员 |
 
 ## 浏览器通知

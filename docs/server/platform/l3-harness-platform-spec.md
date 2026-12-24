@@ -10,9 +10,10 @@
 | --- | --- | --- |
 | **公共历史与线程** | `harness_session`、`harness_entry`、`harness_thread`、`harness_thread_command` | 不可变分支树历史（含 `path_turn_count` / `path_tool_call_count`）、线程控制与 `yolo_enabled_by_user_id`、带 `submitted_by_user_id` 的命令邮箱 |
 | **工具、委派与实时** | `harness_tool_invocation`、`harness_thread_join`、`realtime_subscription` | 工具 8 态与审批/输入载荷、父子线程持久 Join 契约（`invocation_id` 为 Tool 或独立 Ticket 的多态身份，无工具调用外键）、跨节点实时订阅租约 |
-| **退出账本与停止** | `harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit` | 停止回执、4 类物理执行退出账本（`DRIVER` / `TOOL` / `LOCAL_TURN` / `REMOTE`）、跨环境操作证据（`execution_id` 关联通用退出事实，源环境经 `source_execution_id` 读取；退出生命周期列为 `status`） |
+| **后台 shell** | `harness_shell_job` | 后台 shell 的登记、期限、取消意图与终态；结果已投递且远端退出已确认后删除 |
+| **退出账本与停止** | `harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit` | 停止回执、5 类物理执行退出账本（`DRIVER` / `TOOL` / `LOCAL_TURN` / `JOB` / `REMOTE`）、跨环境操作证据（`execution_id` 关联通用退出事实，源环境经 `source_execution_id` 读取；退出生命周期列为 `status`） |
 | **资源与归档**（引用边由 L2 `storage` 写入；临时上传和归档由 L3 `orchestration` 写入） | `session_blob_ref`、`temp_upload`、`temp_upload_archive` | 会话级 Blob 持有引用边、受管 Temp 附件归档映射 |
-| **调度邮箱**（Server 基础层 [`server/work`](../../../server/work/pom.xml) 写权） | `durable_work` | 共享后台工作队列，Harness 使用 `THREAD` / `MODEL` / `TOOL` / `LOCAL_TURN` |
+| **调度邮箱**（Server 基础层 [`server/work`](../../../server/work/pom.xml) 写权） | `durable_work` | 共享后台工作队列，Harness 使用 `THREAD` / `MODEL` / `TOOL` / `JOB` / `LOCAL_TURN` |
 | **Driver 私有表** | `builtin_model_invocation`、`local_thread_binding`、`local_turn_execution` | Builtin 每次调用的请求规格与检查点；Local 准入准备、原生会话绑定与回合对账账本 |
 
 **强制锁阶梯**（逆序加锁即刻拒绝）：
@@ -47,6 +48,7 @@
 | `THREAD` | `harness-runtime` | 否 | `0` | 消费命令邮箱、推进回合、合并工具批与压缩规划、结算 Join 与 Stop |
 | `MODEL` | `harness-agent-builtin` | 否 | `1` | 驱动 Builtin 模型流式调用、检查点落盘与模型组重试降级 |
 | `TOOL` | `harness-runtime` | 允许 | `2` | 派发内置/宿主/委派工具，处理审批、问卷、超时与终态写回 |
+| `JOB` | `harness-runtime` | 必须 | `3` | 由持有目标环境连接的节点启动或重新挂接后台 shell，并提交任务终态 |
 | `LOCAL_TURN` | `harness-agent-local` | 必须 | `30` | 向目标 Daemon 发起单次 `START`、订阅流式记录、对账控制与进程退出 |
 
 ## 网关、实时流与授权参数
@@ -94,13 +96,6 @@
 
 定向单测与 PostgreSQL 集成测试位于 [`server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform`](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform) 下的 `harness` 与 `orchestration` 子包。
 
-## 参考文档
-
-- [Schema](../schema.md)：PostgreSQL 17 唯一初始化基线、全库写权归属总账与全局建表约定
-- [Common](../common.md)：领域错误模型、严格 JSON 编解码与统一输入 Schema
-
----
-
 ## SYSTEM 段落读取
 
 `SYSTEM` 保存当次系统上下文的命名段落正文；首次记录为基线，后续记录仅保存变化段落、移除段落及工具变化。它属于紧随其后的 `TURN_START`，不使用上一步的身份。
@@ -117,6 +112,13 @@ HTTP 快照、分页历史与事件的 `payload.sections` 均为 `[{name, bytes}
 | `4-skills`、`6-host-rules` | 回合身份授权来源中的环境所有者 |
 | `2-collaboration`、`3-kk-cli`、`5-subagents`、`platform` | 回合发起人 |
 
-正文直接取该 Entry 的保存值，不重建，也不回填增量中未保存的段落。Agent 或环境删除不改变已保存的回合身份所有者授权；未知段落拒绝读取。`platform` 为本地段落保留名称，当前不在本地写入。
+正文直接取该 Entry 的保存值，不重建，也不回填增量中未保存的段落。Agent 或环境删除不改变已保存的回合身份所有者授权；未知段落拒绝读取。`platform` 是本地 Agent 的平台说明段落，新建原生会话时写入。
+
+## 参考文档
+
+- [Schema](../schema.md)：PostgreSQL 17 唯一初始化基线、全库写权归属总账与全局建表约定
+- [Common](../common.md)：领域错误模型、严格 JSON 编解码与统一输入 Schema
+
+---
 
 上级：[L3 Harness 平台适配与执行协调](l3-harness-platform.md) · [Platform](README.md) · [Server](../README.md) · [系统设计](../../system-design.md)
