@@ -10,7 +10,6 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 import fun.fengwk.kkstudio.platform.daemon.protocol.FileReadGrant;
@@ -22,6 +21,7 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.BrowserSource;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.orchestration.BrowserGrants;
 import fun.fengwk.kkstudio.platform.orchestration.RelayGrants;
 import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization;
@@ -109,7 +109,7 @@ public final class FileGrants {
           "daemon-file-grant.holder-absent", HolderRequest.class, Boolean.class, 1024, 16);
 
   private final RelayGrants routes;
-  private final ClusterNodeRegistry clusterNodes;
+  private final EnvironmentOwnerRoutes clusterNodes;
   private final NodeRpc rpc;
   private final TempRelayAuthorization authorization;
   private final BrowserGrants browserGrants;
@@ -128,7 +128,7 @@ public final class FileGrants {
   @Autowired
   public FileGrants(
       RelayGrants routes,
-      ClusterNodeRegistry clusterNodes,
+      EnvironmentOwnerRoutes clusterNodes,
       NodeRpc rpc,
       TempRelayAuthorization authorization,
       BrowserGrants browserGrants,
@@ -150,7 +150,7 @@ public final class FileGrants {
 
   FileGrants(
       RelayGrants routes,
-      ClusterNodeRegistry clusterNodes,
+      EnvironmentOwnerRoutes clusterNodes,
       NodeRpc rpc,
       TempRelayAuthorization authorization,
       BrowserGrants browserGrants,

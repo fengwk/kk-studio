@@ -20,7 +20,6 @@ import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxException;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
-import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeMuxConnections;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
@@ -36,6 +35,7 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.environment.cluster.EnvironmentNodeRpcAssertions;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
@@ -80,9 +80,9 @@ public final class NodeRelayWssAssertions {
     UUID operationId = UUID.randomUUID();
     var sourceDaemon = daemon(sourceEnvironmentId, sourceInstanceId, generationId);
     var targetDaemon = daemon(targetEnvironmentId, targetInstanceId, generationId);
-    var route = mock(ClusterNodeRegistry.class);
+    var route = mock(EnvironmentOwnerRoutes.class);
     when(route.route(any())).thenReturn(Optional.of(ownerRoute));
-    var ownerRouteRegistry = mock(ClusterNodeRegistry.class);
+    var ownerRouteRegistry = mock(EnvironmentOwnerRoutes.class);
     when(ownerRouteRegistry.route(EnvironmentId.of(targetEnvironmentId)))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(ownerRoute.nodeInstanceId())));
 
@@ -246,7 +246,7 @@ public final class NodeRelayWssAssertions {
   public static void exchange(
       NodeMuxConnections origin, NodeMuxConnections owner, ClusterOwnerRoute ownerRoute)
       throws Exception {
-    var nodes = mock(ClusterNodeRegistry.class);
+    var nodes = mock(EnvironmentOwnerRoutes.class);
     var grants = mock(RelayGrants.class);
     var connections = new RelayConnections();
     var registry = mock(DaemonGrantRegistry.class);

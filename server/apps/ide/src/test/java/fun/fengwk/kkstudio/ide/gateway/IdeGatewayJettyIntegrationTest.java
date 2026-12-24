@@ -42,13 +42,13 @@ import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
-import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeMuxConnections;
 import fun.fengwk.kkstudio.platform.cluster.NodeMuxConnections.Stream;
 import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStreams;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 
 import java.io.IOException;
@@ -95,7 +95,7 @@ class IdeGatewayJettyIntegrationTest {
   private static String ideCookie;
   private static EnvironmentIdeStreams tunnels;
   private static MuxBridge muxBridge;
-  private static ClusterNodeRegistry ingressRoutes;
+  private static EnvironmentOwnerRoutes ingressRoutes;
   private static SpaceAccess chatSpaceAccess;
   private static IdeBrowserUseClient browserUse;
 
@@ -144,7 +144,7 @@ class IdeGatewayJettyIntegrationTest {
     tunnels = mock(EnvironmentIdeStreams.class);
     when(tunnels.local(ENV)).thenReturn(Optional.empty());
     muxBridge = new MuxBridge(OWNER_NODE);
-    ClusterNodeRegistry ownerRoutes = mock(ClusterNodeRegistry.class);
+    EnvironmentOwnerRoutes ownerRoutes = mock(EnvironmentOwnerRoutes.class);
     when(ownerRoutes.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(OWNER_NODE)));
 
     IdeRemoteDataPlaneForwarder ownerForwarder =
@@ -194,7 +194,7 @@ class IdeGatewayJettyIntegrationTest {
             ownerProvider, ownerRoutes, muxBridge.ownerConnections());
     controller.registerHandler();
 
-    ingressRoutes = mock(ClusterNodeRegistry.class);
+    ingressRoutes = mock(EnvironmentOwnerRoutes.class);
     when(ingressRoutes.route(ENV))
         .thenAnswer(
             ignored ->

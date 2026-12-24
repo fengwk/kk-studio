@@ -13,7 +13,6 @@ import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService.GrantEligibility;
-import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.DaemonGrantRpc;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
@@ -31,6 +30,7 @@ import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRouteOwnerSql;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
@@ -70,7 +70,7 @@ public final class RelayGrants implements AutoCloseable {
   private final ExecutionLookup executions;
   private final BrowserGrants browserGrants;
   private final StudioAccountService accounts;
-  private final ClusterNodeRegistry nodes;
+  private final EnvironmentOwnerRoutes nodes;
   private final NodeRpc nodeRpc;
   private final EnvironmentRegistry environmentRegistry;
   private final ObjectProvider<EnvironmentDaemonServer> daemonServer;
@@ -119,7 +119,7 @@ public final class RelayGrants implements AutoCloseable {
       PostgresqlEnvOperationLedger operationLedger,
       ObjectProvider<EnvironmentDaemonServer> daemonServer,
       SystemSettingsSnapshot settings,
-      ClusterNodeRegistry nodes,
+      EnvironmentOwnerRoutes nodes,
       NodeRpc nodeRpc,
       EnvironmentRegistry environmentRegistry,
       EnvironmentRepository environments,

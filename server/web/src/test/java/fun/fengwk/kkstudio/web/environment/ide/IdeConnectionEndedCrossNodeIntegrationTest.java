@@ -66,6 +66,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeOpenMode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
@@ -187,6 +188,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
   @Autowired private StudioAccountService accounts;
 
   @Autowired private ClusterNodeRegistry clusterNodes;
+  @Autowired private EnvironmentOwnerRoutes ownerRoutes;
 
   @Autowired private JdbcClusterNodeRegistry ownerJdbcClusterRegistry;
 
@@ -482,7 +484,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
     startEventNode();
     String environmentId = startEnvironmentAndDaemon();
     EnvironmentId environment = EnvironmentId.parse(environmentId);
-    ClusterOwnerRoute readyOwner = clusterNodes.route(environment).orElseThrow();
+    ClusterOwnerRoute readyOwner = ownerRoutes.route(environment).orElseThrow();
     assertTrue(readyOwner.local(), "READY environment must remain owned by the main context");
     assertEquals(ownerNodeId, readyOwner.nodeInstanceId());
 

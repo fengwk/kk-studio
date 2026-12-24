@@ -15,10 +15,10 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRuntimeStatusDTO;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.environment.update.EnvironmentUpdateService;
 
 import java.io.IOException;
@@ -33,7 +33,7 @@ class EnvironmentRuntimeRoutingServiceTest {
       EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
 
   private final EnvironmentUpdateService local = mock(EnvironmentUpdateService.class);
-  private final ClusterNodeRegistry routes = mock(ClusterNodeRegistry.class);
+  private final EnvironmentOwnerRoutes routes = mock(EnvironmentOwnerRoutes.class);
   private final NodeRpc rpc = mock(NodeRpc.class);
   private final EnvironmentRuntimeRoutingService service =
       new EnvironmentRuntimeRoutingService(local, routes, rpc);

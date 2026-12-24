@@ -7,9 +7,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeMuxConnections;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -26,13 +26,13 @@ import java.util.UUID;
 @Component
 public class ClusterEnvironmentIdeInternalDataPlaneController {
   private final ObjectProvider<IdeGatewayDataPlane> dataPlaneProvider;
-  private final ClusterNodeRegistry clusterNodeRegistry;
+  private final EnvironmentOwnerRoutes clusterNodeRegistry;
   private final NodeMuxConnections nodeMuxConnections;
 
   @Autowired
   public ClusterEnvironmentIdeInternalDataPlaneController(
       ObjectProvider<IdeGatewayDataPlane> dataPlaneProvider,
-      ClusterNodeRegistry clusterNodeRegistry,
+      EnvironmentOwnerRoutes clusterNodeRegistry,
       NodeMuxConnections nodeMuxConnections) {
     this.dataPlaneProvider = Objects.requireNonNull(dataPlaneProvider, "dataPlaneProvider");
     this.clusterNodeRegistry = Objects.requireNonNull(clusterNodeRegistry, "clusterNodeRegistry");

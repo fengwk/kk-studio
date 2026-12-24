@@ -23,7 +23,6 @@ import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
 import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
-import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
@@ -36,6 +35,7 @@ import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRuntimeStatusDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateCommandStatus;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateProgressDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateStartDTO;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.environment.update.EnvironmentUpdateService;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
@@ -52,14 +52,14 @@ class EnvironmentRuntimeControllerTest {
       new StudioPrincipal(UUID.randomUUID(), "studio-user", StudioRole.USER);
   private EnvironmentAccessQuery access;
   private EnvironmentUpdateService environmentUpdateService;
-  private ClusterNodeRegistry clusterNodeRegistry;
+  private EnvironmentOwnerRoutes clusterNodeRegistry;
   private NodeRpc rpc;
   private MockMvc mockMvc;
 
   @BeforeEach
   void setUp() throws Exception {
     environmentUpdateService = mock(EnvironmentUpdateService.class);
-    clusterNodeRegistry = mock(ClusterNodeRegistry.class);
+    clusterNodeRegistry = mock(EnvironmentOwnerRoutes.class);
     rpc = mock(NodeRpc.class);
     when(clusterNodeRegistry.route(any()))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));

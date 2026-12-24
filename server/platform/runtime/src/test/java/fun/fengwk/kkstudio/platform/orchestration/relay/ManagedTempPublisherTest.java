@@ -18,12 +18,12 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxMessages;
 import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.mux.MuxStream;
-import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EndToEndOpen;
 import fun.fengwk.kkstudio.platform.daemon.protocol.FileOpen;
 import fun.fengwk.kkstudio.platform.daemon.protocol.FileReply;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher.Publication;
 import fun.fengwk.kkstudio.platform.temp.TempExecutionTarget;
@@ -66,7 +66,7 @@ class ManagedTempPublisherTest {
             new FileGrants.Result(
                 environment, UUID.randomUUID().toString(), daemonPublicKey, null));
     RelayTarget local = mock(RelayTarget.class);
-    ClusterNodeRegistry nodes = mock(ClusterNodeRegistry.class);
+    EnvironmentOwnerRoutes nodes = mock(EnvironmentOwnerRoutes.class);
     when(nodes.route(new EnvironmentId(environment)))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
     StudioNoiseKeys keys = mock(StudioNoiseKeys.class);

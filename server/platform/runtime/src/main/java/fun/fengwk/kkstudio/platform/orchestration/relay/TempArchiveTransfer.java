@@ -8,13 +8,13 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.mux.MuxTransport;
-import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EndToEndOpen;
 import fun.fengwk.kkstudio.platform.daemon.protocol.FileOpen;
 import fun.fengwk.kkstudio.platform.daemon.protocol.FileReply;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayBridge;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.BrowserSource;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService.StagedUpload;
@@ -34,7 +34,7 @@ final class TempArchiveTransfer implements TempArchiveStager {
   private final FileGrants fileGrants;
   private final RelayTarget local;
   private final RelayNodeClient remote;
-  private final ClusterNodeRegistry nodes;
+  private final EnvironmentOwnerRoutes nodes;
   private final StudioNoiseKeys keys;
   private final ScheduledExecutorService timers;
   private final StorageUploadService uploads;
@@ -43,7 +43,7 @@ final class TempArchiveTransfer implements TempArchiveStager {
       FileGrants fileGrants,
       RelayTarget local,
       RelayNodeClient remote,
-      ClusterNodeRegistry nodes,
+      EnvironmentOwnerRoutes nodes,
       StudioNoiseKeys keys,
       @Qualifier("relayTimers") ScheduledExecutorService timers,
       StorageUploadService uploads) {

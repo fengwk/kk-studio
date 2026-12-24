@@ -24,9 +24,9 @@ import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.OpenView;
 import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.WindowList;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.ide.view.IdeViewService;
-import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 
 import java.io.IOException;
 import java.util.UUID;
@@ -35,14 +35,14 @@ import java.util.UUID;
 @Component
 public class IdeNodeRpcHandlers {
 
-  private final ClusterNodeRegistry nodeRegistry;
+  private final EnvironmentOwnerRoutes nodeRegistry;
   private final UUID localNodeId;
   private final IdeViewService ideViewService;
   private final IdeBrowserUseRegistry browserUseRegistry;
 
   public IdeNodeRpcHandlers(
       NodeRpc rpc,
-      ClusterNodeRegistry nodeRegistry,
+      EnvironmentOwnerRoutes nodeRegistry,
       @Qualifier("nodeInstanceId") UUID localNodeId,
       IdeViewService ideViewService,
       IdeBrowserUseRegistry browserUseRegistry) {

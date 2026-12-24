@@ -21,7 +21,6 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.DaemonGrantRpc;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
@@ -35,6 +34,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostRoutes;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.environment.update.EnvironmentUpdateService;
 
 import java.io.IOException;
@@ -59,7 +59,7 @@ class EnvironmentNodeRpcHandlerTest {
       throws IOException {
     NodeRpc rpc = mock(NodeRpc.class);
     EnvironmentUpdateService updates = mock(EnvironmentUpdateService.class);
-    ClusterNodeRegistry nodes = mock(ClusterNodeRegistry.class);
+    EnvironmentOwnerRoutes nodes = mock(EnvironmentOwnerRoutes.class);
     EnvironmentHostRoutes hostRoutes = mock(EnvironmentHostRoutes.class);
     EnvironmentHostPreparationAdapter adapter = mock(EnvironmentHostPreparationAdapter.class);
     ObjectProvider<EnvironmentDaemonServer> daemonServer = mock(ObjectProvider.class);
@@ -95,7 +95,7 @@ class EnvironmentNodeRpcHandlerTest {
         new EnvironmentNodeRpcHandler(
             rpc,
             mock(EnvironmentUpdateService.class),
-            mock(ClusterNodeRegistry.class),
+            mock(EnvironmentOwnerRoutes.class),
             mock(ObjectProvider.class),
             hostRoutes,
             adapter);
@@ -128,7 +128,7 @@ class EnvironmentNodeRpcHandlerTest {
         new EnvironmentNodeRpcHandler(
             rpc,
             mock(EnvironmentUpdateService.class),
-            mock(ClusterNodeRegistry.class),
+            mock(EnvironmentOwnerRoutes.class),
             mock(ObjectProvider.class),
             hostRoutes,
             adapter);
@@ -175,7 +175,7 @@ class EnvironmentNodeRpcHandlerTest {
         new EnvironmentNodeRpcHandler(
             rpc,
             mock(EnvironmentUpdateService.class),
-            mock(ClusterNodeRegistry.class),
+            mock(EnvironmentOwnerRoutes.class),
             mock(ObjectProvider.class),
             hostRoutes,
             adapter);
@@ -211,7 +211,7 @@ class EnvironmentNodeRpcHandlerTest {
         new EnvironmentNodeRpcHandler(
             rpc,
             mock(EnvironmentUpdateService.class),
-            mock(ClusterNodeRegistry.class),
+            mock(EnvironmentOwnerRoutes.class),
             mock(ObjectProvider.class),
             hostRoutes,
             adapter);
@@ -230,7 +230,7 @@ class EnvironmentNodeRpcHandlerTest {
   @Test
   void daemonGrantProceduresWaitForRegistryAcknowledgementBeforeReplying() throws Exception {
     NodeRpc rpc = mock(NodeRpc.class);
-    ClusterNodeRegistry nodes = mock(ClusterNodeRegistry.class);
+    EnvironmentOwnerRoutes nodes = mock(EnvironmentOwnerRoutes.class);
     ObjectProvider<EnvironmentDaemonServer> daemonServer = mock(ObjectProvider.class);
     EnvironmentDaemonServer server = mock(EnvironmentDaemonServer.class);
     DaemonGrantRegistry registry = mock(DaemonGrantRegistry.class);
@@ -324,7 +324,7 @@ class EnvironmentNodeRpcHandlerTest {
   @Test
   void daemonGrantMutationsRejectRemoteOwnerBeforeLookingUpRegistry() throws IOException {
     NodeRpc rpc = mock(NodeRpc.class);
-    ClusterNodeRegistry nodes = mock(ClusterNodeRegistry.class);
+    EnvironmentOwnerRoutes nodes = mock(EnvironmentOwnerRoutes.class);
     ObjectProvider<EnvironmentDaemonServer> daemonServer = mock(ObjectProvider.class);
     var handler =
         new EnvironmentNodeRpcHandler(
@@ -398,7 +398,7 @@ class EnvironmentNodeRpcHandlerTest {
   @Test
   void runtimeRequestsMustTargetThisNodeOwner() throws IOException {
     NodeRpc rpc = mock(NodeRpc.class);
-    ClusterNodeRegistry nodes = mock(ClusterNodeRegistry.class);
+    EnvironmentOwnerRoutes nodes = mock(EnvironmentOwnerRoutes.class);
     var handler =
         new EnvironmentNodeRpcHandler(
             rpc,
