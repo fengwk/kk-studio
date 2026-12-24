@@ -21,7 +21,8 @@ class ChatSpaceScheduleControllerTest {
   @Test
   void scheduleRoutesRequireCanonicalIdempotencyKeysAndVersions() {
     ChatSpaceSchedules service = mock(ChatSpaceSchedules.class);
-    ChatSpaceScheduleController controller = new ChatSpaceScheduleController(service);
+    ChatSpaceScheduleDispatcher dispatcher = mock(ChatSpaceScheduleDispatcher.class);
+    ChatSpaceScheduleController controller = new ChatSpaceScheduleController(service, dispatcher);
     StudioPrincipal actor = new StudioPrincipal(UUID.randomUUID(), "owner", StudioRole.USER);
     UUID spaceId = UUID.randomUUID();
     UUID scheduleId = UUID.randomUUID();

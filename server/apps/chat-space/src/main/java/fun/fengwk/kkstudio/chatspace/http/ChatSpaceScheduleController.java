@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import fun.fengwk.kkstudio.chatspace.ChatSpaceInput;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceScheduleDispatcher;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceSchedules;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDraftDTO;
@@ -29,9 +30,12 @@ import java.util.UUID;
 @RequestMapping("/api/chat-spaces/{spaceId}/schedules")
 public class ChatSpaceScheduleController {
   private final ChatSpaceSchedules schedules;
+  private final ChatSpaceScheduleDispatcher dispatcher;
 
-  public ChatSpaceScheduleController(ChatSpaceSchedules schedules) {
+  public ChatSpaceScheduleController(
+      ChatSpaceSchedules schedules, ChatSpaceScheduleDispatcher dispatcher) {
     this.schedules = schedules;
+    this.dispatcher = dispatcher;
   }
 
   @GetMapping
@@ -90,6 +94,6 @@ public class ChatSpaceScheduleController {
       @PathVariable UUID spaceId,
       @PathVariable UUID id,
       @RequestHeader("Idempotency-Key") String key) {
-    return schedules.run(actor.userId(), spaceId, id, ChatSpaceInput.uuid(key));
+    return dispatcher.run(actor.userId(), spaceId, id, ChatSpaceInput.uuid(key));
   }
 }

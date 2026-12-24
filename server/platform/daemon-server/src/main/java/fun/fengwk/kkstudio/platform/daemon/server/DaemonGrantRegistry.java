@@ -156,7 +156,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
   private final List<Consumer<Entry>> revocationListeners = new CopyOnWriteArrayList<>();
   private final Duration ackTimeout;
   private final Duration grantLease;
-  private final int aggregateMessageLimit;
+  private final DaemonGrantAggregator aggregator;
   private final ScheduledFuture<?> renewalTask;
   private final Consumer<Runnable> scheduleTimeout;
 
@@ -188,10 +188,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
     this.scheduleTimeout = scheduleTimeout;
     this.ackTimeout = Objects.requireNonNull(ackTimeout, "ackTimeout");
     this.grantLease = Objects.requireNonNull(grantLease, "grantLease");
-    if (aggregateMessageLimit < 1 || aggregateMessageLimit > ControlFraming.MAX_MESSAGE_BYTES) {
-      throw new IllegalArgumentException("invalid aggregate grant update limit");
-    }
-    this.aggregateMessageLimit = aggregateMessageLimit;
+    this.aggregator = new DaemonGrantAggregator(aggregateMessageLimit);
     renewalTask =
         TIMER.scheduleAtFixedRate(
             this::renewPresentEntries,
@@ -734,8 +731,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
     if (entries.isEmpty()) {
       return CompletableFuture.completedFuture(null);
     }
-    int fixedSize = aggregateFixedSize(environmentId);
-    List<List<Entry>> batches = aggregateBatches(entries, grants, fixedSize);
+    List<List<Entry>> batches = aggregator.aggregateBatches(entries, grants, environmentId);
     List<CompletableFuture<Void>> acknowledgements = new ArrayList<>(batches.size());
     for (List<Entry> batch : batches) {
       GrantUpdate.Builder update = GrantUpdate.newBuilder();
@@ -755,172 +751,6 @@ public final class DaemonGrantRegistry implements AutoCloseable {
       acknowledgements.add(acknowledgement.toCompletableFuture());
     }
     return CompletableFuture.allOf(acknowledgements.toArray(CompletableFuture[]::new));
-  }
-
-  private List<List<Entry>> aggregateBatches(List<Entry> entries, boolean grants, int fixedSize) {
-    Map<ByteString, List<Entry>> subjects = new LinkedHashMap<>();
-    for (Entry entry : entries) {
-      ByteString subjectKey = entry.grant().getKey().getSubjectKey();
-      subjects.computeIfAbsent(subjectKey, ignored -> new ArrayList<>()).add(entry);
-    }
-
-    List<List<Entry>> batches = new ArrayList<>();
-    BatchAccumulator current = new BatchAccumulator();
-    for (List<Entry> subjectEntries : subjects.values()) {
-      List<List<Entry>> subjectBatches =
-          grants
-              ? splitGrantSubject(subjectEntries, fixedSize)
-              : splitRevocationSubject(subjectEntries, fixedSize);
-      for (List<Entry> subjectBatch : subjectBatches) {
-        if (!current.canAddAll(subjectBatch, grants, fixedSize)) {
-          if (!current.entries.isEmpty()) {
-            batches.add(List.copyOf(current.entries));
-            current = new BatchAccumulator();
-          }
-          if (!current.canAddAll(subjectBatch, grants, fixedSize)) {
-            throw new IllegalArgumentException(
-                "single grant subject exceeds control message limit");
-          }
-        }
-        current.addAll(subjectBatch, grants);
-      }
-    }
-    if (!current.entries.isEmpty()) {
-      batches.add(List.copyOf(current.entries));
-    }
-    return batches;
-  }
-
-  private List<List<Entry>> splitGrantSubject(List<Entry> entries, int fixedSize) {
-    Entry connection = null;
-    List<Entry> streams = new ArrayList<>();
-    for (Entry entry : entries) {
-      if (entry.grant().getKey().getStreamType().isEmpty()) {
-        connection = entry;
-      } else {
-        streams.add(entry);
-      }
-    }
-    List<List<Entry>> batches = new ArrayList<>();
-    BatchAccumulator current = new BatchAccumulator();
-    if (connection != null) {
-      if (!current.canAdd(connection, true, fixedSize)) {
-        throw new IllegalArgumentException("connection grant exceeds control message limit");
-      }
-      current.add(connection, true);
-    }
-    for (Entry stream : streams) {
-      if (!current.canAdd(stream, true, fixedSize)) {
-        if (current.entries.isEmpty()) {
-          throw new IllegalArgumentException("single grant exceeds control message limit");
-        }
-        batches.add(List.copyOf(current.entries));
-        current = new BatchAccumulator();
-      }
-      if (!current.canAdd(stream, true, fixedSize)) {
-        throw new IllegalArgumentException("single grant exceeds control message limit");
-      }
-      current.add(stream, true);
-    }
-    if (!current.entries.isEmpty()) {
-      batches.add(List.copyOf(current.entries));
-    }
-    return batches;
-  }
-
-  private List<List<Entry>> splitRevocationSubject(List<Entry> entries, int fixedSize) {
-    Entry connection = null;
-    List<Entry> streams = new ArrayList<>();
-    for (Entry entry : entries) {
-      if (entry.grant().getKey().getStreamType().isEmpty()) {
-        connection = entry;
-      } else {
-        streams.add(entry);
-      }
-    }
-    List<List<Entry>> batches = new ArrayList<>();
-    BatchAccumulator current = new BatchAccumulator();
-    for (Entry stream : streams) {
-      if (!current.canAdd(stream, false, fixedSize)) {
-        if (current.entries.isEmpty()) {
-          throw new IllegalArgumentException("single revoked grant exceeds control message limit");
-        }
-        batches.add(List.copyOf(current.entries));
-        current = new BatchAccumulator();
-      }
-      current.add(stream, false);
-    }
-    if (connection != null) {
-      if (!current.canAdd(connection, false, fixedSize)) {
-        if (!current.entries.isEmpty()) {
-          batches.add(List.copyOf(current.entries));
-          current = new BatchAccumulator();
-        }
-        if (!current.canAdd(connection, false, fixedSize)) {
-          throw new IllegalArgumentException(
-              "single revoked connection grant exceeds control limit");
-        }
-      }
-      current.add(connection, false);
-    }
-    if (!current.entries.isEmpty()) {
-      batches.add(List.copyOf(current.entries));
-    }
-    return batches;
-  }
-
-  private static int encodedFieldSize(Entry entry, boolean grants) {
-    int itemSize =
-        grants ? entry.grant().getSerializedSize() : entry.grant().getKey().getSerializedSize();
-    return 1 + varintSize(itemSize) + itemSize;
-  }
-
-  private int aggregateFixedSize(EnvironmentId environmentId) {
-    Envelope envelope =
-        Envelope.newBuilder()
-            .setMessageType(MessageType.GRANT_UPDATE)
-            .setEnvironmentId(environmentId.value().toString())
-            .build();
-    return envelope.getSerializedSize() + varintSize((130 << 3) | 2);
-  }
-
-  private static int varintSize(long value) {
-    int size = 1;
-    while ((value & ~0x7fL) != 0) {
-      size++;
-      value >>>= 7;
-    }
-    return size;
-  }
-
-  private boolean aggregateFits(long nestedSize, int fixedSize) {
-    return fixedSize + varintSize(nestedSize) + nestedSize <= aggregateMessageLimit;
-  }
-
-  private final class BatchAccumulator {
-    private final List<Entry> entries = new ArrayList<>();
-    private long nestedSize = 1 + varintSize(Long.MAX_VALUE);
-
-    private boolean canAdd(Entry entry, boolean grants, int fixedSize) {
-      return aggregateFits(nestedSize + encodedFieldSize(entry, grants), fixedSize);
-    }
-
-    private boolean canAddAll(List<Entry> values, boolean grants, int fixedSize) {
-      long candidateSize = nestedSize;
-      for (Entry entry : values) {
-        candidateSize += encodedFieldSize(entry, grants);
-      }
-      return aggregateFits(candidateSize, fixedSize);
-    }
-
-    private void add(Entry entry, boolean grants) {
-      nestedSize += encodedFieldSize(entry, grants);
-      entries.add(entry);
-    }
-
-    private void addAll(List<Entry> values, boolean grants) {
-      values.forEach(entry -> add(entry, grants));
-    }
   }
 
   private void timeout(

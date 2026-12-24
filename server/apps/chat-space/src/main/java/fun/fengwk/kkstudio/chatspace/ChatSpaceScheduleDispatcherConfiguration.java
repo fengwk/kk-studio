@@ -41,7 +41,7 @@ class ChatSpaceScheduleDispatcherConfiguration {
 
   @Bean
   WorkDispatcherLifecycle chatSpaceScheduleLifecycle(
-      ChatSpaceSchedules schedules,
+      ChatSpaceScheduleDispatcher schedules,
       ExecutorService chatSpaceScheduleDrainExecutor,
       ExecutorService chatSpaceScheduleWorkerExecutor,
       ScheduledExecutorService chatSpaceSchedulePollExecutor,
@@ -58,7 +58,7 @@ class ChatSpaceScheduleDispatcherConfiguration {
             schedules::dispatch,
             schedules::release);
     WorkNotifications.subscribe(
-        notificationBus, List.of(ChatSpaceSchedules.WORK_TYPE), dispatcher::wake);
+        notificationBus, List.of(ChatSpaceScheduleRules.WORK_TYPE), dispatcher::wake);
     return new WorkDispatcherLifecycle(true, dispatcher);
   }
 }

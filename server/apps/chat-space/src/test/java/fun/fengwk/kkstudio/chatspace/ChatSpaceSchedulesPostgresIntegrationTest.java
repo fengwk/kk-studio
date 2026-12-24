@@ -154,6 +154,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   private HarnessRuntime harness;
   private ChatSpaceService spaces;
   private ChatSpaceSchedules schedules;
+  private ChatSpaceScheduleDispatcher dispatcher;
   private UUID actor;
   private UUID space;
   private UUID agent;
@@ -259,6 +260,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         .thenAnswer(invocation -> runtimeAgent(invocation.getArgument(0)));
     spaces = context.getBean(ChatSpaceService.class);
     schedules = context.getBean(ChatSpaceSchedules.class);
+    dispatcher = context.getBean(ChatSpaceScheduleDispatcher.class);
     actor = user("schedule-owner");
     space = spaces.create(actor, "Schedules").id();
     agent = agent(actor);
@@ -385,7 +387,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             agent,
             new ChatSpaceScheduleTargetDTO(Type.CONTINUE, thread, null, null, null));
     var schedule = schedules.create(actor, space, UUID.randomUUID(), draft);
-    var result = schedules.run(actor, space, schedule.id(), UUID.randomUUID());
+    var result = dispatcher.run(actor, space, schedule.id(), UUID.randomUUID());
     assertEquals(ChatSpaceScheduleRunDTO.Result.SKIPPED, result.result());
     assertEquals("BUSY", result.reason());
   }
@@ -418,10 +420,10 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                 + " where target_kind='SCHEDULE' and target_id=:schedule")
         .param("schedule", schedule.id())
         .update();
-    var claim = schedules.claim().orElseThrow();
-    schedules.dispatch(claim);
+    var claim = dispatcher.claim().orElseThrow();
+    dispatcher.dispatch(claim);
     var submitted = schedules.runs(actor, space, schedule.id(), null).items().getFirst();
-    var busy = schedules.run(actor, space, schedule.id(), UUID.randomUUID());
+    var busy = dispatcher.run(actor, space, schedule.id(), UUID.randomUUID());
 
     assertEquals(
         ChatSpaceScheduleRunDTO.Result.SUBMITTED,
@@ -570,9 +572,9 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                 agent,
                 target));
     var key = UUID.randomUUID();
-    var run = schedules.run(actor, space, schedule.id(), key);
+    var run = dispatcher.run(actor, space, schedule.id(), key);
     assertEquals(ChatSpaceScheduleRunDTO.Result.SUBMITTED, run.result(), run::reason);
-    assertEquals(run, schedules.run(actor, space, schedule.id(), key));
+    assertEquals(run, dispatcher.run(actor, space, schedule.id(), key));
     assertEquals(List.of(run), schedules.runs(actor, space, schedule.id(), null).items());
     var state = harness.findThreadState(run.outputThreadId()).orElseThrow();
     var placement =
@@ -662,10 +664,10 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                 new ChatSpaceScheduleTargetDTO(Type.BRANCH, thread, null, null, null)));
     long treeVersion = spaces.requireMember(actor, space).treeVersion();
     UUID requestKey = UUID.randomUUID();
-    var run = schedules.run(actor, space, schedule.id(), requestKey);
+    var run = dispatcher.run(actor, space, schedule.id(), requestKey);
     assertEquals(ChatSpaceScheduleRunDTO.Result.SUBMITTED, run.result(), run::reason);
     assertEquals(treeVersion + 1, spaces.requireMember(actor, space).treeVersion());
-    assertEquals(run, schedules.run(actor, space, schedule.id(), requestKey));
+    assertEquals(run, dispatcher.run(actor, space, schedule.id(), requestKey));
     assertEquals(treeVersion + 1, spaces.requireMember(actor, space).treeVersion());
     var source = harness.findThreadState(thread).orElseThrow();
     var branch = harness.findThreadState(run.outputThreadId()).orElseThrow();
@@ -942,7 +944,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         "SCHEDULE_OWNER_REQUIRED",
         assertThrows(
                 DomainException.class,
-                () -> schedules.run(owner, space, created.id(), UUID.randomUUID()))
+                () -> dispatcher.run(owner, space, created.id(), UUID.randomUUID()))
             .reason());
 
     var paused = schedules.patch(owner, space, created.id(), pause("1"));
@@ -1036,11 +1038,11 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             null);
     var created = create(daily);
     setWorkDue(created.id(), missed);
-    var claim = schedules.claim().orElseThrow();
+    var claim = dispatcher.claim().orElseThrow();
     assertEquals(created.id(), claim.targetId());
-    schedules.release(claim);
+    dispatcher.release(claim);
     assertEquals(missed, workDue(created.id()));
-    schedules.dispatch(schedules.claim().orElseThrow());
+    dispatcher.dispatch(dispatcher.claim().orElseThrow());
 
     var page = schedules.runs(actor, space, created.id(), null);
     assertEquals(1, page.items().size());
@@ -1052,7 +1054,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     assertEquals(created.nextDueAt(), workDue(created.id()));
 
     setWorkDue(created.id(), missed);
-    schedules.dispatch(schedules.claim().orElseThrow());
+    dispatcher.dispatch(dispatcher.claim().orElseThrow());
     assertEquals(page, schedules.runs(actor, space, created.id(), null));
     assertEquals(created.nextDueAt(), workDue(created.id()));
     assertNoTurn();
@@ -1066,7 +1068,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     var created = create(everyMinute());
     var due = databaseNow().minus(Duration.ofMinutes(1)).truncatedTo(ChronoUnit.MINUTES);
     setWorkDue(created.id(), due);
-    var claim = schedules.claim().orElseThrow();
+    var claim = dispatcher.claim().orElseThrow();
     when(context.getBean(TurnPreparation.class).prepare(any()))
         .thenAnswer(
             invocation -> {
@@ -1079,13 +1081,13 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
               return mock(TurnPreparation.Prepared.class);
             });
 
-    schedules.dispatch(claim);
+    dispatcher.dispatch(claim);
 
     var updated = schedules.list(actor, space).getFirst();
     assertEquals(2L, updated.version());
     assertEquals("New message", updated.message());
     assertEquals(due, updated.nextDueAt());
-    assertEquals(created.id(), schedules.claim().orElseThrow().targetId());
+    assertEquals(created.id(), dispatcher.claim().orElseThrow().targetId());
     assertTrue(schedules.runs(actor, space, created.id(), null).items().isEmpty());
     assertNoTurn();
   }
@@ -1095,10 +1097,10 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   void dispatchPausesWhenTheCreatorsAgentIsDeleted() {
     var created = create(everyMinute());
     setWorkDue(created.id(), databaseNow().minus(Duration.ofMinutes(1)));
-    var claim = schedules.claim().orElseThrow();
+    var claim = dispatcher.claim().orElseThrow();
     deleteAgent();
 
-    schedules.dispatch(claim);
+    dispatcher.dispatch(claim);
 
     assertPausedWithoutRun(created.id());
   }
@@ -1113,7 +1115,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         DomainErrorCode.NOT_FOUND,
         assertThrows(
                 DomainException.class,
-                () -> schedules.run(actor, space, created.id(), UUID.randomUUID()))
+                () -> dispatcher.run(actor, space, created.id(), UUID.randomUUID()))
             .code());
     assertPausedWithoutRun(created.id());
   }
@@ -1123,7 +1125,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     var created = create(everyMinute());
     Instant due = previousMinute();
     setWorkDue(created.id(), due);
-    var claim = schedules.claim().orElseThrow();
+    var claim = dispatcher.claim().orElseThrow();
 
     var archived = spaces.setArchived(actor, space, 0, true);
     assertNotNull(archived.archivedAt());
@@ -1135,11 +1137,11 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         "SPACE_ARCHIVED",
         assertThrows(
                 DomainException.class,
-                () -> schedules.run(actor, space, created.id(), UUID.randomUUID()))
+                () -> dispatcher.run(actor, space, created.id(), UUID.randomUUID()))
             .reason());
     assertTrue(schedules.list(actor, space).getFirst().enabled());
 
-    schedules.dispatch(claim);
+    dispatcher.dispatch(claim);
     assertTrue(schedules.list(actor, space).getFirst().enabled());
     Instant next = workDue(created.id());
     assertTrue(next.isAfter(due));
@@ -1160,7 +1162,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     var archived = spaces.setArchived(actor, space, 0, true);
     spaces.setArchived(actor, space, archived.version(), false);
     assertEquals(tick, workDue(created.id()));
-    schedules.dispatch(schedules.claim().orElseThrow());
+    dispatcher.dispatch(dispatcher.claim().orElseThrow());
     assertEquals(created.nextDueAt(), workDue(created.id()));
     assertTrue(schedules.runs(actor, space, created.id(), null).items().isEmpty());
     assertNoTurn();
@@ -1171,13 +1173,13 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   void dispatchDoesNotDisableScheduleWhenAccountIsTemporarilyDisabled() {
     var created = create(everyMinute());
     setWorkDue(created.id(), databaseNow().minus(Duration.ofMinutes(1)));
-    var claim = schedules.claim().orElseThrow();
+    var claim = dispatcher.claim().orElseThrow();
     jdbc.sql("update studio_user set disabled_at = statement_timestamp() where id = :id")
         .param("id", actor)
         .update();
 
     Instant disabledAt = databaseNow();
-    schedules.dispatch(claim);
+    dispatcher.dispatch(claim);
 
     var afterDisable =
         jdbc.sql("select enabled from chat_space_schedule where id = :id")
@@ -1196,7 +1198,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     var other = create(once("2099-01-01"));
     var runIds =
         IntStream.range(0, 6)
-            .mapToObj(i -> schedules.run(actor, space, created.id(), UUID.randomUUID()).id())
+            .mapToObj(i -> dispatcher.run(actor, space, created.id(), UUID.randomUUID()).id())
             .sorted(Comparator.comparing(UUID::toString).reversed())
             .toList();
     jdbc.sql("update chat_space_schedule_run set scheduled_at = :at where schedule_id=:id")
@@ -1238,13 +1240,13 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     assertEquals(5, next.items().size());
     UUID key = UUID.randomUUID();
 
-    var written = schedules.run(actor, space, created.id(), key);
+    var written = dispatcher.run(actor, space, created.id(), key);
 
     assertEquals(100, runCount(created.id()));
     assertEquals(0, seededRun(created.id(), 100), "the oldest run is removed");
     assertEquals(1, seededRun(created.id(), 99));
     assertEquals(101, runCount(other.id()));
-    assertEquals(written.id(), schedules.run(actor, space, created.id(), key).id());
+    assertEquals(written.id(), dispatcher.run(actor, space, created.id(), key).id());
     assertEquals(100, runCount(created.id()));
 
     assertEquals(
@@ -1261,7 +1263,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     var created = create(once("2099-01-01"));
     seedRuns(created.id(), 100, "-1 minute");
 
-    var written = schedules.run(actor, space, created.id(), UUID.randomUUID());
+    var written = dispatcher.run(actor, space, created.id(), UUID.randomUUID());
 
     assertEquals(100, runCount(created.id()));
     assertEquals(
@@ -1310,12 +1312,12 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   @Test
   void deleteRemovesRunsAndWorkEvenWithAnOutstandingClaim() {
     var created = create(everyMinute());
-    schedules.run(actor, space, created.id(), UUID.randomUUID());
+    dispatcher.run(actor, space, created.id(), UUID.randomUUID());
     setWorkDue(created.id(), databaseNow().minus(Duration.ofMinutes(1)));
-    var claim = schedules.claim().orElseThrow();
+    var claim = dispatcher.claim().orElseThrow();
 
     schedules.delete(actor, space, created.id(), created.version());
-    schedules.dispatch(claim);
+    dispatcher.dispatch(claim);
 
     assertTrue(schedules.list(actor, space).isEmpty());
     assertNull(workDue(created.id()));
@@ -1355,9 +1357,9 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     when(context.getBean(TurnPreparation.class).prepare(any()))
         .thenThrow(DomainException.unavailable("ENVIRONMENT_OFFLINE", "Environment is offline"));
     setWorkDue(created.id(), databaseNow().minus(Duration.ofMinutes(1)));
-    var claim = schedules.claim().orElseThrow();
+    var claim = dispatcher.claim().orElseThrow();
 
-    schedules.dispatch(claim);
+    dispatcher.dispatch(claim);
 
     var runs = schedules.runs(actor, space, created.id(), null).items();
     assertEquals(1, runs.size());
@@ -1400,7 +1402,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     disableAccount(assetOwner, tick.minusSeconds(60));
     restoreAccount(assetOwner);
 
-    schedules.dispatch(schedules.claim().orElseThrow());
+    dispatcher.dispatch(dispatcher.claim().orElseThrow());
 
     assertEquals(created.nextDueAt(), workDue(created.id()));
     assertEquals(created.version(), schedules.list(actor, space).getFirst().version());
@@ -1421,7 +1423,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
               return mock(TurnPreparation.Prepared.class);
             });
 
-    schedules.dispatch(schedules.claim().orElseThrow());
+    dispatcher.dispatch(dispatcher.claim().orElseThrow());
 
     assertEquals(created.nextDueAt(), workDue(created.id()));
     assertTrue(schedules.runs(actor, space, created.id(), null).items().isEmpty());
@@ -1440,7 +1442,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
               return mock(TurnPreparation.Prepared.class);
             });
 
-    schedules.dispatch(schedules.claim().orElseThrow());
+    dispatcher.dispatch(dispatcher.claim().orElseThrow());
 
     assertPausedWithoutRun(created.id());
   }
@@ -1471,7 +1473,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     setWorkDue(created.id(), tick);
     disableAccount(actor, tick.minusSeconds(60));
 
-    schedules.dispatch(schedules.claim().orElseThrow());
+    dispatcher.dispatch(dispatcher.claim().orElseThrow());
 
     assertNull(workDue(created.id()));
     restoreAccount(actor);

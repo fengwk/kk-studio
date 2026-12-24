@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-import fun.fengwk.kkstudio.chatspace.ChatSpaceSchedules.TickAction;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceScheduleDispatcher.TickAction;
 
 class ChatSpaceScheduleTickActionTest {
   @ParameterizedTest
@@ -21,6 +21,7 @@ class ChatSpaceScheduleTickActionTest {
   })
   void decidesAdmission(
       boolean acceptsTick, boolean authorizationLost, boolean expired, TickAction expected) {
-    assertEquals(expected, ChatSpaceSchedules.tickAction(acceptsTick, authorizationLost, expired));
+    assertEquals(
+        expected, ChatSpaceScheduleDispatcher.tickAction(acceptsTick, authorizationLost, expired));
   }
 }

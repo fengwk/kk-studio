@@ -20,6 +20,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import fun.fengwk.kkstudio.chatspace.ChatSpaceScheduleDispatcher;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceSchedules;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDraftDTO;
@@ -55,6 +56,7 @@ class ChatSpaceScheduleControllerTest {
   private static final Instant DUE = Instant.parse("2030-01-01T09:00:00Z");
 
   private final ChatSpaceSchedules schedules = mock(ChatSpaceSchedules.class);
+  private final ChatSpaceScheduleDispatcher dispatcher = mock(ChatSpaceScheduleDispatcher.class);
   private final StudioPrincipal actor = new StudioPrincipal(ACTOR_ID, "owner", StudioRole.USER);
   private final ChatSpaceScheduleDTO schedule =
       new ChatSpaceScheduleDTO(
@@ -88,14 +90,14 @@ class ChatSpaceScheduleControllerTest {
         .thenReturn(new ChatSpaceScheduleRunPageDTO(List.of(run()), "cursor-2"));
     when(schedules.runs(ACTOR_ID, SPACE_ID, SCHEDULE_ID, null))
         .thenReturn(new ChatSpaceScheduleRunPageDTO(List.of(run()), null));
-    when(schedules.run(ACTOR_ID, SPACE_ID, SCHEDULE_ID, KEY)).thenReturn(run());
+    when(dispatcher.run(ACTOR_ID, SPACE_ID, SCHEDULE_ID, KEY)).thenReturn(run());
 
     // Use the web module's real principal resolver, strict request mapper and ProblemAdvice.
     var configuration = new HttpBoundaryConfiguration(StrictHttpJsonMapperTestSupport.get());
     var conversionService = new DefaultFormattingConversionService();
     configuration.addFormatters(conversionService);
     mvc =
-        MockMvcBuilders.standaloneSetup(new ChatSpaceScheduleController(schedules))
+        MockMvcBuilders.standaloneSetup(new ChatSpaceScheduleController(schedules, dispatcher))
             .setMessageConverters(StrictHttpJsonMapperTestSupport.httpMessageConverter())
             .setConversionService(conversionService)
             .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
@@ -159,7 +161,7 @@ class ChatSpaceScheduleControllerTest {
     verify(schedules).create(ACTOR_ID, SPACE_ID, KEY, draft());
     verify(schedules).patch(ACTOR_ID, SPACE_ID, SCHEDULE_ID, patchRequest());
     verify(schedules).delete(ACTOR_ID, SPACE_ID, SCHEDULE_ID, 7L);
-    verify(schedules).run(ACTOR_ID, SPACE_ID, SCHEDULE_ID, KEY);
+    verify(dispatcher).run(ACTOR_ID, SPACE_ID, SCHEDULE_ID, KEY);
   }
 
   /** Confirms the runs endpoint forwards a cursor when present and null when omitted. */

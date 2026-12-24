@@ -39,7 +39,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
-import fun.fengwk.kkstudio.chatspace.ChatSpaceSchedules;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceScheduleDispatcher;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
@@ -392,7 +392,8 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
                             .formatted(agentId, envId, cwd.toAbsolutePath()))),
             200);
     UUID scheduleId = UUID.fromString(schedule.required("id").asString());
-    ChatSpaceSchedules schedules = secondContext.getBean(ChatSpaceSchedules.class);
+    ChatSpaceScheduleDispatcher schedules =
+        secondContext.getBean(ChatSpaceScheduleDispatcher.class);
     WorkClaim claim = awaitScheduleClaim(schedules);
     schedules.dispatch(claim);
     JsonNode runs =
@@ -1674,7 +1675,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     workersStarted = true;
   }
 
-  private WorkClaim awaitScheduleClaim(ChatSpaceSchedules schedules) throws Exception {
+  private WorkClaim awaitScheduleClaim(ChatSpaceScheduleDispatcher schedules) throws Exception {
     long deadline = System.nanoTime() + Duration.ofSeconds(75).toNanos();
     while (System.nanoTime() < deadline) {
       var claim = schedules.claim();
