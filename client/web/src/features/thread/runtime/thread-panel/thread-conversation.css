@@ -166,7 +166,7 @@
   margin-top: 4px;
 }
 
-.thread-debug-planning-error {
+.thread-debug-error {
   padding: 6px 10px;
   border-radius: 6px;
   background: var(--danger-soft);
@@ -204,12 +204,6 @@ pre.thread-debug-summary-body {
   overflow-wrap: anywhere;
   word-break: break-word;
   overflow: visible;
-}
-
-.thread-debug-environment {
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
-  align-items: flex-start;
 }
 
 .thread-debug-empty-text {
@@ -370,25 +364,6 @@ pre.thread-debug-summary-body {
 pre.thread-event-detail-payload {
   padding: 10px 12px;
   border-radius: 8px;
-}
-
-.thread-debug-payload-section {
-  margin-top: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.thread-debug-payload-title {
-  font-size: var(--font-size-xs);
-  font-weight: 600;
-  color: var(--fg-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.thread-debug-preview-badge {
-  margin-bottom: 8px;
 }
 
 .thread-turn {

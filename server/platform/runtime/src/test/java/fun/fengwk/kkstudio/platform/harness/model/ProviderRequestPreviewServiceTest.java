@@ -187,9 +187,10 @@ class ProviderRequestPreviewServiceTest {
 
     assertEquals("summary-model", preview.getModelName());
     assertEquals(compactionStart.id().toString(), preview.getSourceHeadEntryId());
+    assertEquals(root.createdAt(), preview.getRecordedAt());
     assertEquals(
         "{\"messages\":[{\"role\":\"USER\",\"contentCount\":1},{\"role\":\"ASSISTANT\",\"contentCount\":1}]}",
-        preview.getBodyJson());
+        preview.getHistorySummary().toString());
   }
 
   @Test
@@ -243,7 +244,9 @@ class ProviderRequestPreviewServiceTest {
     assertEquals("REQUEST_PREVIEW_PRIVATE", failure.reason());
     var summary = service.previewHistorical(owner, root.sessionId(), output.id());
     assertEquals(user.id().toString(), summary.getSourceHeadEntryId());
-    assertEquals("{\"messages\":[{\"role\":\"USER\",\"contentCount\":1}]}", summary.getBodyJson());
+    assertEquals(
+        "{\"messages\":[{\"role\":\"USER\",\"contentCount\":1}]}",
+        summary.getHistorySummary().toString());
   }
 
   @Test

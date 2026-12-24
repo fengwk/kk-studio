@@ -22,7 +22,6 @@ function sampleDebug(): HarnessModelRequestDebugDTO {
     generatedAt: 1790504400,
     model: { modelName: 'MiniMax-M2.7', variant: 'default' },
     environmentName: null,
-    planningError: null,
     historySummary: { messages: [{ role: 'USER', contentCount: 1 }] },
   }
 }
@@ -159,13 +158,10 @@ describe('useHistoricalRequestPreview', () => {
 
   function samplePreview(): HarnessProviderRequestPreviewDTO {
     return {
-      kind: 'HISTORICAL_REQUEST_PREVIEW',
+      recordedAt: 1789948800,
       modelName: 'm',
-      bodyByteSize: 12,
-      bodyJson: '{}',
+      historySummary: { messages: [] },
       sourceHeadEntryId: 'head-1',
-      generatedAt: 1789948800,
-      notice: 'reconstructed under current definitions',
     }
   }
 
@@ -178,7 +174,7 @@ describe('useHistoricalRequestPreview', () => {
 
     act(() => result.current.request('assistant-1'))
     await waitFor(() => {
-      expect(result.current.preview?.kind).toBe('HISTORICAL_REQUEST_PREVIEW')
+      expect(result.current.preview?.recordedAt).toBe(1789948800)
     })
     expect(harnessService.previewHistoricalRequest).toHaveBeenCalledTimes(1)
     expect(harnessService.previewHistoricalRequest).toHaveBeenCalledWith('session-1', 'assistant-1')
@@ -259,14 +255,12 @@ describe('request source fences', () => {
   it.each(['session', 'view', 'entry', 'dismiss'])('rejects late historical results after %s changes', async (change) => {
     const { wrapper } = setup()
     const preview: HarnessProviderRequestPreviewDTO = {
-      kind: 'HISTORICAL_REQUEST_PREVIEW', modelName: 'm',
-      bodyByteSize: 2, bodyJson: '{}', sourceHeadEntryId: 'head', generatedAt: 1790504400,
-      notice: 'Preview is reconstructed from the current catalog, provider configuration and model selection against the recorded history before this output.',
+      modelName: 'm', historySummary: {}, sourceHeadEntryId: 'head', recordedAt: 1790504400,
     }
     let finish!: (value: HarnessProviderRequestPreviewDTO) => void
     vi.mocked(harnessService.previewHistoricalRequest)
       .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
-      .mockResolvedValue({ ...preview, bodyJson: '{"new":true}' })
+      .mockResolvedValue({ ...preview, historySummary: { new: true } })
     const { result, rerender } = renderHook(
       ({ session, view }) => useHistoricalRequestPreview(session, view),
       { wrapper, initialProps: { session: 's1', view: 'v1' } },
@@ -277,11 +271,13 @@ describe('request source fences', () => {
     if (change === 'view') rerender({ session: 's1', view: 'v2' })
     if (change === 'entry') {
       act(() => result.current.request('new'))
-      await waitFor(() => expect(result.current.preview?.bodyJson).toContain('new'))
+      await waitFor(() => expect(result.current.preview?.historySummary).toEqual({ new: true }))
     }
     if (change === 'dismiss') act(() => result.current.dismiss())
     await act(async () => finish(preview))
-    expect(result.current.preview?.bodyJson ?? null).toBe(change === 'entry' ? '{"new":true}' : null)
+    expect(JSON.stringify(result.current.preview?.historySummary ?? null)).toBe(
+      change === 'entry' ? '{"new":true}' : 'null',
+    )
   })
 
   it('keeps historical read errors explicit and clears on dismiss', async () => {

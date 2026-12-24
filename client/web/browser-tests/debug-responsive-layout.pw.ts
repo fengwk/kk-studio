@@ -328,7 +328,7 @@ test.describe('Responsive Debug Layout Real React Component Regression', () => {
     await expectSinglePreviewScroll(page)
     const planning = page.locator('.thread-debug-col-preview')
     expect(await planning.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
-    await planning.locator('.thread-debug-environment').scrollIntoViewIfNeeded()
+    await expect(planning.getByText('MiniMax-M2.7 (default)')).toBeVisible()
     await expect(planning.getByText('dev-node', { exact: true })).toHaveClass('ui-badge is-neutral')
     await page.getByRole('tab', { name: '事件' }).click()
     await page.locator('.thread-event').first().click()
@@ -598,11 +598,11 @@ test.describe('Responsive Debug Layout Real React Component Regression', () => {
       { width: 1440, height: 900, name: '1440x900' },
       { width: 390, height: 844, name: '390x844' },
     ]) {
-      test(`planning failure replaces the summary with the alert without overflow (${locale} ${viewport.name})`, async ({
+      test(`idle thread shows neutral placeholder without alert (${locale} ${viewport.name})`, async ({
         page,
       }) => {
         await page.setViewportSize({ width: viewport.width, height: viewport.height })
-        await page.goto(`/browser-tests/debug-harness.html?locale=${locale}&previewError=1`)
+        await page.goto(`/browser-tests/debug-harness.html?locale=${locale}&idle=1`)
         if (viewport.width < 1100) {
           await page.getByRole('tab', {
             name: locale === 'en-US' ? 'Request Preview' : '请求预览',
@@ -610,11 +610,31 @@ test.describe('Responsive Debug Layout Real React Component Regression', () => {
         }
 
         await expect(page.locator('.thread-debug-summary-body')).toHaveCount(0)
-        const alert = page.locator('.thread-debug-col-preview [role="alert"]')
-        await expect(alert).toContainText(locale === 'en-US' ? 'Planning Error' : '规划错误')
-        await expect(alert).toContainText('REQUEST_PREVIEW_UNAVAILABLE')
-        await expect(page.locator('.thread-debug-col-preview').getByText('dev-node', { exact: true })).toHaveCount(1)
-        await expect(page.locator('.thread-debug-col-preview').getByText('MiniMax-M2.7 (default)')).toHaveCount(1)
+        const preview = page.locator('.thread-debug-col-preview')
+        await expect(preview.locator('[role="alert"]')).toHaveCount(0)
+        await expect(preview.getByText(locale === 'en-US' ? 'No request summary' : '暂无请求摘要')).toBeVisible()
+        await expect(preview.getByText(locale === 'en-US' ? 'Model' : '模型')).toBeVisible()
+        await expect(preview.getByText(locale === 'en-US' ? 'Environment' : '环境')).toBeVisible()
+        await expect(preview.getByText('dev-node', { exact: true })).toHaveCount(1)
+        await expect(preview.getByText('MiniMax-M2.7 (default)')).toHaveCount(1)
+        const shell = page.locator('.thread-events-shell')
+        expect(await shell.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+      })
+
+      test(`historical request preview shows structural summary and recorded time (${locale} ${viewport.name})`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width: viewport.width, height: viewport.height })
+        await page.goto(`/browser-tests/debug-harness.html?locale=${locale}`)
+        await page.locator('.thread-event').nth(5).click()
+        await page.getByTestId('historical-request-preview').click()
+
+        const panel = page.getByTestId('thread-debug-historical-preview')
+        await expect(panel.getByTestId('preview-request-body')).toContainText('"contentCount": 1')
+        await expect(panel).toContainText(locale === 'en-US' ? 'Recorded at' : '记录时间')
+        await expect(panel).toContainText(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)
+        await expect(panel).not.toContainText('HISTORICAL_REQUEST_PREVIEW')
+        await expect(panel).not.toContainText('This summary describes the recorded history')
         const shell = page.locator('.thread-events-shell')
         expect(await shell.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
       })

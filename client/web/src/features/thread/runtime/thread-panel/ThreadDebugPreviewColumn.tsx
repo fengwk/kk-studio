@@ -5,9 +5,9 @@ import { useI18n } from '@/shared/i18n'
 import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 
 /**
- * Debug 预览列：本次调用的请求结构摘要、模型选择与环境。
+ * Debug 预览列：模型与环境选择、请求结构摘要。
  *
- * loading/error 是独立的读取状态，不被吞成「暂无请求预览数据」空态。
+ * loading/error 是独立的读取状态，不被吞成「暂无请求摘要」空态。
  */
 export function ThreadDebugPreviewColumn({
   tabId,
@@ -50,7 +50,7 @@ export function ThreadDebugPreviewColumn({
         </div>
       ) : (
         <div className="thread-debug-placeholder">
-          <p>{t('ai.runtime.debug.noPreview')}</p>
+          <p>{t('ai.runtime.debug.noSummary')}</p>
         </div>
       )}
     </section>

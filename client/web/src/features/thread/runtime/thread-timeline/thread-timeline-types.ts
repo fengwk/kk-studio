@@ -363,8 +363,7 @@ export interface ThreadModelRequestDebugData {
     variant?: string | null
   }
   environmentName: string | null
-  planningError: string | null
-  historySummary?: unknown
+  historySummary: unknown | null
 }
 
 /**
@@ -372,11 +371,8 @@ export interface ThreadModelRequestDebugData {
  * 仅展示从已记录历史派生的结构摘要。
  */
 export interface ThreadProviderRequestPreviewData {
-  kind: 'HISTORICAL_REQUEST_PREVIEW'
   modelName?: string | null
-  bodyByteSize: number
-  bodyJson: string
-  sourceHeadEntryId?: string | null
-  generatedAt: number
-  notice?: string | null
+  historySummary: unknown
+  sourceHeadEntryId: string
+  recordedAt: number
 }

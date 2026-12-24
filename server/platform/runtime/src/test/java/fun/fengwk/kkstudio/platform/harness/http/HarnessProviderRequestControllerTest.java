@@ -24,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
@@ -80,13 +81,11 @@ class HarnessProviderRequestControllerTest {
   @Test
   void mapsSessionAndEntryPathToHistoricalPreview() throws Exception {
     HarnessProviderRequestPreviewDTO preview = new HarnessProviderRequestPreviewDTO();
-    preview.setKind(HarnessProviderRequestPreviewDTO.Kind.HISTORICAL_REQUEST_PREVIEW);
-    preview.setGeneratedAt(Instant.ofEpochMilli(1_700_000_000_000L));
+    preview.setRecordedAt(Instant.ofEpochMilli(1_700_000_000_000L));
     preview.setModelName("gpt-5");
-    preview.setBodyByteSize(2);
-    preview.setBodyJson("{}");
+    preview.setHistorySummary(
+        JsonValues.readTree("{\"messages\":[{\"role\":\"USER\",\"contentCount\":1}]}"));
     preview.setSourceHeadEntryId(ENTRY_ID.toString());
-    preview.setNotice(HarnessProviderRequestPreviewDTO.HISTORICAL_NOTICE);
     when(service.previewHistorical(PRINCIPAL.userId(), SESSION_ID, ENTRY_ID)).thenReturn(preview);
 
     mvc.perform(
@@ -95,13 +94,17 @@ class HarnessProviderRequestControllerTest {
                 SESSION_ID,
                 ENTRY_ID))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.kind").value("HISTORICAL_REQUEST_PREVIEW"))
-        .andExpect(jsonPath("$.providerType").doesNotExist())
+        .andExpect(jsonPath("$.recordedAt").exists())
         .andExpect(jsonPath("$.modelName").value("gpt-5"))
-        .andExpect(jsonPath("$.bodyByteSize").value(2))
-        .andExpect(jsonPath("$.bodyJson").value("{}"))
+        .andExpect(jsonPath("$.historySummary.messages[0].role").value("USER"))
+        .andExpect(jsonPath("$.historySummary.messages[0].contentCount").value(1))
         .andExpect(jsonPath("$.sourceHeadEntryId").value(ENTRY_ID.toString()))
-        .andExpect(jsonPath("$.notice").value(HarnessProviderRequestPreviewDTO.HISTORICAL_NOTICE));
+        .andExpect(jsonPath("$.kind").doesNotExist())
+        .andExpect(jsonPath("$.providerType").doesNotExist())
+        .andExpect(jsonPath("$.bodyByteSize").doesNotExist())
+        .andExpect(jsonPath("$.bodyJson").doesNotExist())
+        .andExpect(jsonPath("$.notice").doesNotExist())
+        .andExpect(jsonPath("$.generatedAt").doesNotExist());
 
     verify(visibility).requireSession(PRINCIPAL, SESSION_ID);
     verify(service).previewHistorical(PRINCIPAL.userId(), SESSION_ID, ENTRY_ID);

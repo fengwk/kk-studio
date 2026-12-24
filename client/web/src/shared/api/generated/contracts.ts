@@ -1634,8 +1634,7 @@ export interface HarnessModelRequestDebugDTO {
   generatedAt: number
   model: HarnessModelSelectionDTO
   environmentName: string | null
-  planningError: string | null
-  historySummary?: unknown | null
+  historySummary: unknown | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessModelRequestDebugRequestDTO */
@@ -1652,21 +1651,11 @@ export interface HarnessModelSelectionDTO {
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessProviderRequestPreviewDTO */
 export interface HarnessProviderRequestPreviewDTO {
-  kind: HarnessProviderRequestPreviewKind
-  generatedAt: number
+  recordedAt: number
   modelName?: string | null
-  bodyByteSize: number
-  bodyJson: string
-  sourceHeadEntryId?: string | null
-  notice: string
+  historySummary: unknown
+  sourceHeadEntryId: string
 }
-
-/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessProviderRequestPreviewDTO.Kind */
-export type HarnessProviderRequestPreviewKind = 'HISTORICAL_REQUEST_PREVIEW'
-
-export const HARNESS_PROVIDER_REQUEST_PREVIEW_KIND_VALUES: readonly HarnessProviderRequestPreviewKind[] = [
-  'HISTORICAL_REQUEST_PREVIEW',
-]
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessSessionEntryDTO */
 export interface HarnessSessionEntryDTO {

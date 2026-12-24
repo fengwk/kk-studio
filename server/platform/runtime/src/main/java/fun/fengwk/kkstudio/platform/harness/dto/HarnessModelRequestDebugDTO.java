@@ -21,11 +21,7 @@ public class HarnessModelRequestDebugDTO {
   @JsonInclude(JsonInclude.Include.ALWAYS)
   private @Nullable String environmentName;
 
-  /** planning 失败的稳定错误码；成功时为 null（required-nullable）。 */
+  /** 当前查看者拥有的开放回合可读取的结构摘要；没有开放回合或压缩摘要不可读取时为 null（required-nullable）。 */
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  private @Nullable String planningError;
-
-  /** 仅配置所有者可见的结构摘要；不带消息正文或原生诊断。 */
-  @JsonInclude(JsonInclude.Include.NON_NULL)
   private @Nullable JsonNode historySummary;
 }

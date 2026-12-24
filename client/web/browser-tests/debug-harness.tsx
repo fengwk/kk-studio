@@ -9,28 +9,43 @@ import { ThreadEventView } from '@/features/thread/runtime/thread-panel/ThreadEv
 import { useThreadPanelViewState } from '@/features/thread/runtime/thread-panel/useThreadPanelViewState'
 import { buildThreadEventTimeline, type ThreadEventRecord } from '@/features/thread/runtime/thread-timeline/thread-events'
 import type { HarnessSessionEntryDTO } from '@/shared/api/generated/contracts'
-import type { ThreadModelRequestDebugData } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
+import type {
+  ThreadModelRequestDebugData,
+  ThreadProviderRequestPreviewData,
+} from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 
 // 默认中文；视觉矩阵按 ?locale=en-US 覆盖，事件列几何断言与语言无关。
 const harnessLocale = new URLSearchParams(window.location.search).get('locale') === 'en-US' ? 'en-US' : 'zh-CN'
 setLocale(harnessLocale)
 
 function createDebugData(): ThreadModelRequestDebugData {
-  const params = new URLSearchParams(window.location.search)
-  const planningError = params.get('previewError') === '1' ? 'REQUEST_PREVIEW_UNAVAILABLE' : null
+  const idle = new URLSearchParams(window.location.search).get('idle') === '1'
   return {
     generatedAt: 1790424000,
     model: { modelName: 'MiniMax-M2.7', variant: 'default' },
     environmentName: 'dev-node',
-    planningError,
-    historySummary: planningError == null
-      ? {
+    historySummary: idle
+      ? null
+      : {
           messages: Array.from({ length: 32 }, (_, index) => ({
             role: index % 2 === 0 ? 'USER' : 'ASSISTANT',
             contentCount: (index % 3) + 1,
           })),
-        }
-      : undefined,
+        },
+  }
+}
+
+function createHistoricalPreview(entryId: string): ThreadProviderRequestPreviewData {
+  return {
+    modelName: 'MiniMax-M2.7',
+    sourceHeadEntryId: entryId,
+    recordedAt: 1790424000000,
+    historySummary: {
+      messages: Array.from({ length: 8 }, (_, index) => ({
+        role: index % 2 === 0 ? 'USER' : 'ASSISTANT',
+        contentCount: (index % 3) + 1,
+      })),
+    },
   }
 }
 
@@ -119,6 +134,7 @@ function SinglePaneHarness({
     }
   }, [exerciseViewState, switchMode])
   const [composerText, setComposerText] = useState('')
+  const [historicalPreview, setHistoricalPreview] = useState<ThreadProviderRequestPreviewData | null>(null)
 
   return (
     <section
@@ -162,10 +178,16 @@ function SinglePaneHarness({
             <ThreadEventView
               events={events}
               selectedEventId={view.selectedEventId}
-              onSelectedEventIdChange={view.selectEvent}
+              onSelectedEventIdChange={(id) => {
+                setHistoricalPreview(null)
+                view.selectEvent(id)
+              }}
               bodyRef={view.eventsBodyRef}
               initialScrollTop={view.initialEventsScrollTop}
               debug={debug}
+              historicalPreview={historicalPreview}
+              onRequestHistoricalPreview={(entryId) => setHistoricalPreview(createHistoricalPreview(entryId))}
+              onDismissHistoricalPreview={() => setHistoricalPreview(null)}
             />
           ) : <div ref={transcriptRef}>Conversation fixture</div>}
 

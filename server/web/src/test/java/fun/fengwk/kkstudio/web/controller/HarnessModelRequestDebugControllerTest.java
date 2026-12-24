@@ -41,7 +41,7 @@ class HarnessModelRequestDebugControllerTest extends HarnessThreadControllerTest
         .andExpect(jsonPath("$.model.modelName").value("model"))
         .andExpect(jsonPath("$.model.variant").value("default"))
         .andExpect(jsonPath("$.environmentName").value(nullValue()))
-        .andExpect(jsonPath("$.planningError").value(nullValue()))
+        .andExpect(jsonPath("$.planningError").doesNotExist())
         .andExpect(jsonPath("$.historySummary.messages[0].role").value("USER"))
         .andExpect(jsonPath("$.historySummary.messages[0].contentCount").value(1))
         .andExpect(jsonPath("$.kind").doesNotExist())
@@ -76,17 +76,16 @@ class HarnessModelRequestDebugControllerTest extends HarnessThreadControllerTest
     verifyNoInteractions(runtime);
   }
 
-  /** 意图：摘要不可用时只返回稳定规划错误码，不发射 null 摘要字段。 */
+  /** 意图：空闲线程没有可读取的摘要时显式输出 null，且不产生规划错误字段。 */
   @Test
-  void modelRequestDebugSerializesPlanningFailureWithoutSummary() throws Exception {
+  void modelRequestDebugSerializesIdleThreadWithoutSummary() throws Exception {
     ModelSelection draftModel = new ModelSelection("model", "default");
-    HarnessModelRequestDebugDTO failure = sampleDebug();
-    failure.setEnvironmentName("env-c");
-    failure.setPlanningError("REQUEST_PREVIEW_UNAVAILABLE");
-    failure.setHistorySummary(null);
+    HarnessModelRequestDebugDTO idle = sampleDebug();
+    idle.setEnvironmentName("env-c");
+    idle.setHistorySummary(null);
     when(modelRequestDebugService.getModelRequestDebug(
             PRINCIPAL.userId(), id(1), draftModel, "env-c"))
-        .thenReturn(failure);
+        .thenReturn(idle);
 
     mockMvc
         .perform(
@@ -98,8 +97,8 @@ class HarnessModelRequestDebugControllerTest extends HarnessThreadControllerTest
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.model.modelName").value("model"))
         .andExpect(jsonPath("$.environmentName").value("env-c"))
-        .andExpect(jsonPath("$.planningError").value("REQUEST_PREVIEW_UNAVAILABLE"))
-        .andExpect(jsonPath("$.historySummary").doesNotExist());
+        .andExpect(jsonPath("$.historySummary").value(nullValue()))
+        .andExpect(jsonPath("$.planningError").doesNotExist());
   }
 
   /** 意图：非法 model（空白字段）/非法 environment（含 '/'）与未知字段都在到达 Debug 服务前以 400 拒绝。 */
@@ -157,7 +156,6 @@ class HarnessModelRequestDebugControllerTest extends HarnessThreadControllerTest
     model.setVariant("default");
     debug.setModel(model);
     debug.setEnvironmentName(null);
-    debug.setPlanningError(null);
     debug.setHistorySummary(
         JsonValues.readTree("{\"messages\":[{\"role\":\"USER\",\"contentCount\":1}]}"));
     return debug;

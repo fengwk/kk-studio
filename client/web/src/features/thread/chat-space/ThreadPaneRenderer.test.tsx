@@ -369,7 +369,7 @@ describe('ThreadPaneRenderer', () => {
       ]
       if (endpoint === 'POST /api/harness/builtin/threads/{threadId}/model-request-debug') return {
         generatedAt: 1, model: { modelName: 'MiniMax', variant: 'default' },
-        environmentName: null, planningError: null,
+        environmentName: null,
         historySummary: { messages: [{ role: 'USER', contentCount: 1 }] },
       }
       if (endpoint === 'GET /api/chat-spaces/{spaceId}/agents' || endpoint === 'GET /api/platform/environment-summaries') return []

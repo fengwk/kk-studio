@@ -13,7 +13,6 @@ import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessProviderRequestPreviewDTO;
 
-import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -51,15 +50,11 @@ public final class ProviderRequestPreviewService {
                     DomainException.forbidden(
                         "REQUEST_PREVIEW_PRIVATE",
                         "Only the historical configuration owner may preview the request"));
-    String body = summary.toString();
     var dto = new HarnessProviderRequestPreviewDTO();
-    dto.setKind(HarnessProviderRequestPreviewDTO.Kind.HISTORICAL_REQUEST_PREVIEW);
-    dto.setGeneratedAt(head.createdAt());
+    dto.setRecordedAt(head.createdAt());
     dto.setModelName(modelName);
-    dto.setBodyJson(body);
-    dto.setBodyByteSize(body.getBytes(StandardCharsets.UTF_8).length);
+    dto.setHistorySummary(summary);
     dto.setSourceHeadEntryId(prefix.head().id().toString());
-    dto.setNotice(HarnessProviderRequestPreviewDTO.HISTORICAL_NOTICE);
     return dto;
   }
 

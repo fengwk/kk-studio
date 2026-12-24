@@ -31,7 +31,6 @@ public final class ModelRequestDebugService {
     selection.setVariant(model.variant());
     dto.setModel(selection);
     dto.setEnvironmentName(environmentName);
-    dto.setPlanningError(summary.isEmpty() ? "REQUEST_PREVIEW_UNAVAILABLE" : null);
     dto.setHistorySummary(summary.orElse(null));
     return dto;
   }

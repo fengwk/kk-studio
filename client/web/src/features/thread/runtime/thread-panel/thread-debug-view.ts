@@ -29,7 +29,7 @@ export interface ThreadEventViewProps {
   initialScrollTop?: number | null
   bodyRef?: RefObject<HTMLDivElement | null>
   debug?: ThreadModelRequestDebugData | null
-  /** Debug 请求投影的独立读取状态：loading/error 不被吞成「暂无请求预览数据」空态。 */
+  /** Debug 请求投影的独立读取状态：loading/error 不被吞成「暂无请求摘要」空态。 */
   debugLoading?: boolean
   debugError?: string | null
   /** 选中历史 ASSISTANT Entry 后按需读取到的调用前请求预览（只读）。 */

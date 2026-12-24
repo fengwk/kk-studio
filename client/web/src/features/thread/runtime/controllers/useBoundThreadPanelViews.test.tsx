@@ -6,6 +6,7 @@ import { useBoundThreadPanelViews } from '@/features/thread/runtime/controllers/
 import type { ThreadEventRecord } from '@/features/thread/runtime/thread-timeline/thread-events'
 import type { BoundThreadPanelController } from '@/features/thread/runtime/controllers/useBoundThreadPanelViews'
 import { harnessService } from '@/shared/api/harness-service'
+import { formatBackendDate } from '@/shared/lib/date-format'
 import { createBuiltinExecution } from '@/shared/api/contracts/ai-runtime'
 import type { HarnessModelRequestDebugDTO } from '@/shared/api/generated/contracts'
 
@@ -17,7 +18,6 @@ const DEBUG: HarnessModelRequestDebugDTO = {
   generatedAt: 1790504400,
   model: { modelName: 'm', variant: 'default' },
   environmentName: null,
-  planningError: null,
   historySummary: { messages: [{ role: 'USER', contentCount: 1 }] },
 }
 
@@ -86,9 +86,8 @@ it('refreshes authoritative invocation, phase, version and planner settings with
 it('renders structure summary, on-demand historical preview and clears it when closing Debug', async () => {
   vi.mocked(harnessService.getModelRequestDebug).mockResolvedValue(DEBUG)
   vi.mocked(harnessService.previewHistoricalRequest).mockResolvedValue({
-    kind: 'HISTORICAL_REQUEST_PREVIEW', modelName: 'm',
-    bodyByteSize: 2, bodyJson: '{"history":true}', sourceHeadEntryId: 'head', generatedAt: 1790504400,
-    notice: 'Preview is reconstructed from the current catalog, provider configuration and model selection against the recorded history before this output.',
+    modelName: 'm', historySummary: { history: true }, sourceHeadEntryId: 'head',
+    recordedAt: 1790504400000,
   })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const controller = boundController()
@@ -106,10 +105,9 @@ it('renders structure summary, on-demand historical preview and clears it when c
   fireEvent.click(screen.getByRole('option'))
   fireEvent.click(screen.getByTestId('historical-request-preview'))
   await waitFor(() => expect(screen.getByTestId('preview-request-body')).toHaveTextContent('history'))
-  // The preview is a structural summary of recorded history; the server's own notice is shown verbatim.
-  expect(screen.getByText(/Preview is reconstructed from the current catalog/)).toBeInTheDocument()
-  expect(screen.getByText('规划时刻记录')).toBeInTheDocument()
-  expect(screen.queryByText('生成时间')).toBeNull()
+  expect(screen.getByText('记录时间')).toBeInTheDocument()
+  expect(screen.getByText(formatBackendDate(1790504400000))).toBeInTheDocument()
+  expect(screen.queryByText('1790504400000')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '返回详情' }))
   expect(screen.queryByTestId('preview-request-body')).toBeNull()
   expect(screen.queryByRole('button', { name: '关闭事件详情' })).not.toBeInTheDocument()

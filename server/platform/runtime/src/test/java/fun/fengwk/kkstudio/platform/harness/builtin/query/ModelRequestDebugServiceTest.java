@@ -37,7 +37,6 @@ class ModelRequestDebugServiceTest {
     assertEquals("model", debug.getModel().getModelName());
     assertEquals("variant", debug.getModel().getVariant());
     assertNull(debug.getEnvironmentName());
-    assertEquals("REQUEST_PREVIEW_UNAVAILABLE", debug.getPlanningError());
     assertNull(debug.getHistorySummary());
   }
 }

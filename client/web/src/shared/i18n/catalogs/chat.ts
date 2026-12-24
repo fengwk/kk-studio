@@ -1171,20 +1171,24 @@ export const chatCatalog = {
     'zh-CN': '详情',
   },
   'ai.runtime.debug.noSelection': {
-    'en-US': 'No event or inspection target selected',
-    'zh-CN': '未选择任何事件或检查项',
+    'en-US': 'No event selected',
+    'zh-CN': '未选择事件',
   },
-  'ai.runtime.debug.noPreview': {
-    'en-US': 'No request preview data',
-    'zh-CN': '暂无请求预览数据',
+  'ai.runtime.debug.noSummary': {
+    'en-US': 'No request summary',
+    'zh-CN': '暂无请求摘要',
   },
   'ai.runtime.debug.tabsAriaLabel': {
     'en-US': 'Debug views',
     'zh-CN': '调试视图',
   },
-  'ai.runtime.debug.plannedToolEnvironment': {
-    'en-US': 'Currently planned tool environment',
-    'zh-CN': '当前规划的工具环境',
+  'ai.runtime.debug.modelLabel': {
+    'en-US': 'Model',
+    'zh-CN': '模型',
+  },
+  'ai.runtime.debug.environmentLabel': {
+    'en-US': 'Environment',
+    'zh-CN': '环境',
   },
   'ai.runtime.debug.title': {
     'en-US': 'Debug',
@@ -1202,10 +1206,6 @@ export const chatCatalog = {
     'en-US': 'No environment selected',
     'zh-CN': '未选择环境',
   },
-  'ai.runtime.debug.planningError': {
-    'en-US': 'Planning Error',
-    'zh-CN': '规划错误',
-  },
   'ai.runtime.debug.none': {
     'en-US': 'none',
     'zh-CN': '无',
@@ -1213,10 +1213,6 @@ export const chatCatalog = {
   'ai.runtime.debug.historicalRequest': {
     'en-US': 'Historical Request Preview',
     'zh-CN': '历史请求预览',
-  },
-  'ai.runtime.debug.historicalRequestHint': {
-    'en-US': 'Historical request preview: reconstructed under current catalog and provider definitions, not the original sent request',
-    'zh-CN': '历史请求预览：按当前目录与提供商定义重建，非当时发送原文',
   },
   'ai.runtime.debug.historicalUnavailable': {
     'en-US': 'Historical request preview is not supported for this record',
@@ -1227,27 +1223,11 @@ export const chatCatalog = {
     'en-US': 'Failed to preview request',
     'zh-CN': '请求预览失败',
   },
-  'ai.runtime.debug.inspector.historicalPreviewTitle': {
-    'en-US': 'Historical Request Preview',
-    'zh-CN': '历史请求预览',
-  },
-  'ai.runtime.debug.inspector.modelName': {
-    'en-US': 'Model Name',
-    'zh-CN': '模型名称',
-  },
-  'ai.runtime.debug.inspector.bodyByteSize': {
-    'en-US': 'Payload Size',
-    'zh-CN': '载荷大小',
-  },
-  'ai.runtime.debug.inspector.sourceHeadEntryId': {
+  'ai.runtime.debug.sourceHeadEntryId': {
     'en-US': 'Base Entry ID',
     'zh-CN': '基础 Entry ID',
   },
-  'ai.runtime.debug.inspector.previewNotice': {
-    'en-US': 'Notice',
-    'zh-CN': '说明',
-  },
-  'ai.runtime.debug.inspector.requestBodyJson': {
+  'ai.runtime.debug.requestHistorySummaryJson': {
     'en-US': 'Request History Summary · JSON',
     'zh-CN': '请求历史摘要 · JSON',
   },
@@ -1259,9 +1239,9 @@ export const chatCatalog = {
     'en-US': 'Failed to load request preview',
     'zh-CN': '请求预览加载失败',
   },
-  'ai.runtime.debug.inspector.recordedAt': {
-    'en-US': 'Recorded at planning time',
-    'zh-CN': '规划时刻记录',
+  'ai.runtime.debug.recordedAt': {
+    'en-US': 'Recorded at',
+    'zh-CN': '记录时间',
   },
   'ai.runtime.event.detail.entryId': {
     'en-US': 'Entry ID',
