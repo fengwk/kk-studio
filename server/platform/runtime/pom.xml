@@ -273,7 +273,7 @@
                                 <rule>
                                     <element>CLASS</element>
                                     <includes>
-                                        <include>fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapper</include>
+                                        <include>fun.fengwk.kkstudio.platform.harness.response.HarnessRuntimeResponseMapper</include>
                                     </includes>
                                     <limits>
                                         <limit>
