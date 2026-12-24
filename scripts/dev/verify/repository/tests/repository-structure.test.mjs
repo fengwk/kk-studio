@@ -595,9 +595,9 @@ test('platform layer guard rejects L1 or L2 importing a higher layer in isolatio
   }
 })
 
-test('platform layer guard rejects L1 or L2 intra-layer cycles in isolation', () => {
-  // Test intent: platform L1 and L2 packages must remain acyclic; adding account -> catalog
-  // creates an L2 cycle (account -> catalog -> account) and must fail closed.
+test('package cycle guard rejects L1 or L2 intra-layer cycles in isolation', () => {
+  // Test intent: platform L1 and L2 packages must remain acyclic; an extra account probe that
+  // closes a package cycle must fail closed with the concrete class reference.
   const mirrorRoot = createRepositoryMirror()
   try {
     const mirrorPlatform = path.join(mirrorRoot, 'server/platform')
@@ -611,7 +611,7 @@ test('platform layer guard rejects L1 or L2 intra-layer cycles in isolation', ()
         mirrorPlatform,
         'runtime/src/main/java/fun/fengwk/kkstudio/platform/account/CycleGuardProbe.java',
       ),
-      'package fun.fengwk.kkstudio.platform.account;\nimport fun.fengwk.kkstudio.platform.catalog.provider.ProviderService;\nclass CycleGuardProbe {}\n',
+      'package fun.fengwk.kkstudio.platform.account;\nimport fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;\nclass CycleGuardProbe {}\n',
     )
     assert.throws(
       () =>
@@ -620,10 +620,15 @@ test('platform layer guard rejects L1 or L2 intra-layer cycles in isolation', ()
           encoding: 'utf8',
           stdio: ['ignore', 'pipe', 'pipe'],
         }),
-      (error) =>
-        (error.stderr || '').includes(
-          'platform layer L2 intra-layer cycle detected:',
-        ),
+      (error) => {
+        const stderr = error.stderr || ''
+        return (
+          stderr.includes('production package cycle detected') &&
+          stderr.includes(
+            'fun.fengwk.kkstudio.platform.account: CycleGuardProbe -> AgentAccessQuery (-> fun.fengwk.kkstudio.platform.catalog.definition)',
+          )
+        )
+      },
     )
   } finally {
     rmSync(mirrorRoot, { recursive: true, force: true })

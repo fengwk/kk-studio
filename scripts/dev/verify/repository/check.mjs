@@ -1338,7 +1338,7 @@ const platformLayerByRoot = {
   orchestration: 3,
 }
 
-/** Platform 内部三层单向依赖：L3 (Harness 适配/编排) → L2 (核心业务域) → L1 (基础设施)，禁止向上倒挂；L1 与 L2 同层无环。 */
+/** Platform 内部三层单向依赖：L3 (Harness 适配/编排) → L2 (核心业务域) → L1 (基础设施)，禁止向上倒挂；同层无环由生产代码包循环检查覆盖。 */
 function checkPlatformLayering() {
   const platformRoot = 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform'
   for (const root of platformDomainRoots) {
@@ -1347,7 +1347,6 @@ function checkPlatformLayering() {
     }
   }
   const importPrefix = 'fun.fengwk.kkstudio.platform.'
-  const intraLayerEdges = { 1: new Map(), 2: new Map() }
   for (const { file, imported, line } of javaImports(path.join(repositoryRoot, platformRoot))) {
     if (!imported.startsWith(importPrefix)) {
       continue
@@ -1365,44 +1364,128 @@ function checkPlatformLayering() {
         `${file}:${line}: platform layer violation L${sourceLayer} (${sourceRoot}) must not import L${targetLayer} (${targetRoot}): ${imported}`,
       )
     }
-    if (
-      sourceLayer &&
-      sourceLayer === targetLayer &&
-      sourceRoot !== targetRoot &&
-      (sourceLayer === 1 || sourceLayer === 2)
-    ) {
-      const layerGraph = intraLayerEdges[sourceLayer]
-      if (!layerGraph.has(sourceRoot)) {
-        layerGraph.set(sourceRoot, new Set())
+  }
+}
+
+const kkStudioPackagePrefix = 'fun.fengwk.kkstudio.'
+
+/** 从 import 中取出包名与类引用：内部类、静态成员与通配导入都归入定义该名称的包。 */
+function importedPackageAndClass(imported) {
+  const segments = imported.split('.')
+  const packageSegments = []
+  let index = 0
+  while (index < segments.length && !/^[A-Z]/.test(segments[index]) && segments[index] !== '*') {
+    packageSegments.push(segments[index])
+    index++
+  }
+  return {
+    packageName: packageSegments.join('.'),
+    className: index < segments.length ? segments.slice(index).join('.') : '',
+  }
+}
+
+/** 生产代码包循环：覆盖 server 下所有模块的 src/main/java，按 import 建包图并用强连通分量判断。 */
+function checkProductionPackageCycles() {
+  const edges = new Map()
+  const addEdge = (from, to, reference) => {
+    if (!edges.has(from)) {
+      edges.set(from, new Map())
+    }
+    const targets = edges.get(from)
+    if (!targets.has(to)) {
+      targets.set(to, new Set())
+    }
+    targets.get(to).add(reference)
+  }
+  const javaFiles = walkFiles(path.join(repositoryRoot, 'server'))
+    .filter((filePath) => filePath.endsWith('.java'))
+    .map((filePath) => relativeFromRoot(filePath))
+    .filter((relativePath) => relativePath.includes('/src/main/java/'))
+    .filter((relativePath) => path.posix.basename(relativePath) !== 'package-info.java')
+  for (const relativePath of javaFiles) {
+    const source = read(relativePath)
+    const packageMatch = source.match(/^\s*package\s+([\w.]+)\s*;/mu)
+    if (!packageMatch) {
+      continue
+    }
+    const sourcePackage = packageMatch[1]
+    const sourceClass = path.posix.basename(relativePath, '.java')
+    for (const match of source.matchAll(/^\s*import\s+(?:static\s+)?([\w.*]+)\s*;/gmu)) {
+      const imported = match[1]
+      if (!imported.startsWith(kkStudioPackagePrefix)) {
+        continue
       }
-      layerGraph.get(sourceRoot).add(targetRoot)
+      const { packageName, className } = importedPackageAndClass(imported)
+      if (!packageName || packageName === sourcePackage) {
+        continue
+      }
+      addEdge(sourcePackage, packageName, `${sourceClass} -> ${className || '*'}`)
     }
   }
-  for (const layer of [1, 2]) {
-    const graph = intraLayerEdges[layer]
-    const state = new Map()
-    const stack = []
-    const visit = (node) => {
-      state.set(node, 1)
-      stack.push(node)
-      for (const next of graph.get(node) ?? []) {
-        const nextState = state.get(next) ?? 0
-        if (nextState === 1) {
-          const cycleStart = stack.indexOf(next)
-          const cycle = [...stack.slice(cycleStart), next].join(' -> ')
-          addError(`platform layer L${layer} intra-layer cycle detected: ${cycle}`)
-        } else if (nextState === 0) {
-          visit(next)
+
+  const nodes = new Set(edges.keys())
+  for (const targets of edges.values()) {
+    for (const target of targets.keys()) {
+      nodes.add(target)
+    }
+  }
+  const indexByNode = new Map()
+  const lowLink = new Map()
+  const onStack = new Set()
+  const stack = []
+  const components = []
+  let counter = 0
+  const strongConnect = (node) => {
+    indexByNode.set(node, counter)
+    lowLink.set(node, counter)
+    counter++
+    stack.push(node)
+    onStack.add(node)
+    for (const next of [...(edges.get(node)?.keys() ?? [])].sort()) {
+      if (!indexByNode.has(next)) {
+        strongConnect(next)
+        lowLink.set(node, Math.min(lowLink.get(node), lowLink.get(next)))
+      } else if (onStack.has(next)) {
+        lowLink.set(node, Math.min(lowLink.get(node), indexByNode.get(next)))
+      }
+    }
+    if (lowLink.get(node) === indexByNode.get(node)) {
+      const component = []
+      while (true) {
+        const member = stack.pop()
+        onStack.delete(member)
+        component.push(member)
+        if (member === node) {
+          break
         }
       }
-      stack.pop()
-      state.set(node, 2)
-    }
-    for (const node of [...graph.keys()].sort()) {
-      if ((state.get(node) ?? 0) === 0) {
-        visit(node)
+      if (component.length > 1) {
+        components.push(component)
       }
     }
+  }
+  for (const node of [...nodes].sort()) {
+    if (!indexByNode.has(node)) {
+      strongConnect(node)
+    }
+  }
+  for (const component of components.sort((left, right) => right.length - left.length)) {
+    const members = new Set(component)
+    const sorted = [...component].sort()
+    const references = []
+    for (const from of sorted) {
+      for (const [to, targets] of [...edges.get(from).entries()].sort()) {
+        if (!members.has(to)) {
+          continue
+        }
+        for (const reference of [...targets].sort()) {
+          references.push(`${from}: ${reference} (-> ${to})`)
+        }
+      }
+    }
+    addError(
+      `production package cycle detected (${sorted.length} packages): ${sorted.join(' <-> ')}; references: ${references.join('; ')}`,
+    )
   }
 }
 
@@ -2496,6 +2579,7 @@ checkSchemaConventions()
 checkManualCompactionBoundary()
 checkPackageRoots()
 checkPlatformLayering()
+checkProductionPackageCycles()
 checkEnvironmentLayering()
 checkHarnessCatalogBoundary()
 checkVirtualThreadWaitNotifyBoundary()
