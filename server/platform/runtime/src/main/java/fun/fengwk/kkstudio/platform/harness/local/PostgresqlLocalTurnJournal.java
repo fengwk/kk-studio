@@ -112,9 +112,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
               LocalTurnPlan plan = work.decodePlan();
               return plan == null ? null : work.startPreparation(plan);
             },
-            true,
-            false,
-            true);
+            CommitOptions.authorization(true));
     Prepared<PreparedPlan> prepared =
         pending == null
             ? null
@@ -194,9 +192,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                   || fact.abandonedAt() != null,
               pendingAnswer);
         },
-        true,
-        false,
-        pending != null);
+        CommitOptions.authorization(pending != null));
   }
 
   @Override
@@ -392,8 +388,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           }
           return null;
         },
-        true,
-        true);
+        CommitOptions.QUEUE);
   }
 
   @Override
@@ -431,8 +426,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           work.save();
           return true;
         },
-        true,
-        true);
+        CommitOptions.QUEUE);
   }
 
   @Override
@@ -454,9 +448,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                   ? null
                   : new SteerPreparation(command.sequence(), work.execution(), inputs);
             },
-            true,
-            true,
-            snapshot.state() == State.RUNNING);
+            CommitOptions.queue(snapshot.state() == State.RUNNING));
     Prepared<Input> prepared =
         candidate == null ? null : preparation.input(candidate.execution(), candidate.parts());
     return commit(
@@ -491,9 +483,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           work.save();
           return new LocalTurnWorker.Steer(command.sequence(), key, input, false);
         },
-        true,
-        true,
-        candidate != null);
+        CommitOptions.queue(candidate != null));
   }
 
   @Override
@@ -538,8 +528,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           work.save();
           return delivered || queued;
         },
-        true,
-        true);
+        CommitOptions.QUEUE);
   }
 
   @Override
@@ -551,8 +540,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           this.events.apply(work, events);
           return null;
         },
-        true,
-        true);
+        CommitOptions.QUEUE);
   }
 
   @Override
@@ -586,37 +574,18 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                     claim, Duration.ofMillis(Math.min(30_000L, RECHECK.toMillis() << misses)));
             return null;
           },
-          false);
+          CommitOptions.SELF_FENCED);
     } catch (ClaimLostSignal lost) {
       // No side effect after ownership changes.
     }
   }
 
   private <T> T commit(ClaimedWork claim, Route route, Function<LocalTurnWork, T> mutation) {
-    return commit(claim, route, mutation, true);
+    return commit(claim, route, mutation, CommitOptions.DEFAULT);
   }
 
   private <T> T commit(
-      ClaimedWork claim, Route route, Function<LocalTurnWork, T> mutation, boolean finalFence) {
-    return commit(claim, route, mutation, finalFence, false);
-  }
-
-  private <T> T commit(
-      ClaimedWork claim,
-      Route route,
-      Function<LocalTurnWork, T> mutation,
-      boolean finalFence,
-      boolean lockQueue) {
-    return commit(claim, route, mutation, finalFence, lockQueue, false);
-  }
-
-  private <T> T commit(
-      ClaimedWork claim,
-      Route route,
-      Function<LocalTurnWork, T> mutation,
-      boolean finalFence,
-      boolean lockQueue,
-      boolean lockAuthorization) {
+      ClaimedWork claim, Route route, Function<LocalTurnWork, T> mutation, CommitOptions options) {
     return store.transaction(
         tx -> {
           if (route != null) {
@@ -627,9 +596,9 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           if (!initial.environmentId().equals(claim.requiredEnvironmentId().value())) {
             throw new ClaimLostSignal();
           }
-          if (lockAuthorization
+          if (options.lockAuthorization()
               && initial.endEntryId() == null
-              && (lockQueue || tx.exits().find(initial.id()).isEmpty())) {
+              && (options.lockQueue() || tx.exits().find(initial.id()).isEmpty())) {
             var owner = tx.threads().find(initial.threadId()).orElseThrow(ClaimLostSignal::new);
             var start =
                 (TurnStartPayload)
@@ -638,10 +607,13 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           }
           ExecutionExitLedger.lockAncestorChain(tx, initial.threadId());
           var thread = tx.threads().find(initial.threadId()).orElseThrow(ClaimLostSignal::new);
-          var queue = lockQueue ? tx.commands().loadQueued(thread.id()) : List.<ThreadCommand>of();
+          var queue =
+              options.lockQueue()
+                  ? tx.commands().loadQueued(thread.id())
+                  : List.<ThreadCommand>of();
           var turn = local.lock(initial.id()).orElseThrow(ClaimLostSignal::new);
           T result = mutation.apply(new LocalTurnWork(tx, local, turn, thread, queue, drivers));
-          if (finalFence) {
+          if (options.finalFence()) {
             fence(tx, claim);
           }
           return result;
@@ -664,6 +636,20 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
 
   private static boolean empty(String value) {
     return value == null || value.isEmpty();
+  }
+
+  private record CommitOptions(boolean finalFence, boolean lockQueue, boolean lockAuthorization) {
+    private static final CommitOptions DEFAULT = new CommitOptions(true, false, false);
+    private static final CommitOptions QUEUE = new CommitOptions(true, true, false);
+    private static final CommitOptions SELF_FENCED = new CommitOptions(false, false, false);
+
+    private static CommitOptions authorization(boolean lock) {
+      return new CommitOptions(true, false, lock);
+    }
+
+    private static CommitOptions queue(boolean lockAuthorization) {
+      return new CommitOptions(true, true, lockAuthorization);
+    }
   }
 
   private record SteerPreparation(
