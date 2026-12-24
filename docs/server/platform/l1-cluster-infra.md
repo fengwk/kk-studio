@@ -10,7 +10,9 @@
 - **心跳续租与定期回收**：每次心跳（默认 **15 秒**）先续约 `cluster_node` 租约（默认 **45 秒**，若行丢失立即补偿注册），再经 L1 钩子续约本机实时订阅。两者均成功后按 **60 秒**间隔在独立短事务中清理过期订阅与离线节点。
 - **停机先后顺序**：集群生命周期相位为 `Integer.MAX_VALUE - 1`（低于执行内核排空相位 `Integer.MAX_VALUE`），保证启动时先注册节点、停机时先排空执行再释放订阅与注销节点。
 
-`cluster_node.id` 是节点实例身份，连接路由与实时订阅用 `cluster_node_id` 引用并在读取时连接节点租约校验。节点每次注册或心跳同时维护 `updated_at`，不单独保存重复的心跳时间；有效性仍按 `lease_until` 判断。离线节点回收只依据 `cluster_node` 自身租约，不锁定或检查 `environment_connection`；连接行保留，节点按同一 ID 重新登记后，未过期连接立即恢复路由与实时订阅。
+`cluster_node.id` 是节点实例身份，环境连接与实时订阅用 `cluster_node_id` 引用并在读取时连接节点租约校验。节点每次注册或心跳同时维护 `updated_at`，不单独保存重复的心跳时间；有效性仍按 `lease_until` 判断。离线节点回收只依据 `cluster_node` 自身租约，不锁定或检查 `environment_connection`；连接行保留，节点按同一 ID 重新登记后，未过期连接立即恢复路由与实时订阅。
+
+L1 `cluster` 只维护节点自身事实：注册、心跳、注销、回收与 `ClusterNodeRegistry.liveInternalOrigin`。Environment owner 路由由 L2 环境域解析，在同一条 SQL 中读取 `environment_connection` 并左连 `cluster_node`，不把环境连接表访问放进 L1。
 
 ## 跨节点内部认证与有界 RPC
 

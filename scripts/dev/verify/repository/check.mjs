@@ -1083,8 +1083,8 @@ function checkHarnessPackageAccess() {
 }
 
 /**
- * 表只由归属包的 SQL 访问；跨职责只读例外必须逐条写明文件、表和理由。
- * 前缀映射只有这一份，schema 中的每张表都必须能命中。Driver 私有表无任何跨包例外。
+ * 表只由归属包写入。跨包读表视同引用归属包，遵守与 import 相同的分层方向；私有表不允许跨包读取。
+ * 前缀映射只有这一份，schema 中的每张表都必须能命中。
  */
 const platformRoot = 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform'
 const tableOwners = [
@@ -1094,7 +1094,7 @@ const tableOwners = [
   ['agent', `${platformRoot}/catalog/definition`],
   ['skill', `${platformRoot}/catalog/skill`],
   ['builtin_model_', `${platformRoot}/harness/builtin/store`],
-  ['canvas_', 'server/apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/postgresql'],
+  ['canvas_', 'server/apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas'],
   ['chat_space', 'server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace'],
   ['cluster_', `${platformRoot}/cluster`],
   ['durable_work', 'server/work/src/main/java/fun/fengwk/kkstudio/work'],
@@ -1109,239 +1109,7 @@ const tableOwners = [
   ['storage_', `${platformRoot}/storage/persistence`],
   ['system_setting', `${platformRoot}/settings`],
 ]
-const driverPrivateTablePrefixes = ['builtin_model_', 'local_']
-const harnessTableWriteOwner = `${platformRoot}/harness/store`
-/** 每条跨包只读例外必须同时写明文件、表与理由。 */
-const readOnlyTableAccess = [
-  {
-    file: 'server/apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/platform/CanvasPluginPromptTaskOriginAccess.java',
-    table: 'canvas_document',
-    reason: '插件提示任务来源校验只读画布文档归属',
-  },
-  {
-    file: 'server/apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/platform/CanvasPluginPromptTaskOriginAccess.java',
-    table: 'canvas_node',
-    reason: '插件提示任务来源校验只读画布节点归属',
-  },
-  {
-    file: 'server/apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/platform/CanvasPluginPromptTaskOriginAccess.java',
-    table: 'canvas_function_run',
-    reason: '插件提示任务来源校验只读函数运行归属',
-  },
-  {
-    file: `${platformRoot}/catalog/definition/AgentAccessQuery.java`,
-    table: 'studio_user',
-    reason: 'Agent 技能与资产可用性只读账号启用状态',
-  },
-  {
-    file: `${platformRoot}/catalog/definition/AgentAccessQuery.java`,
-    table: 'skill',
-    reason: 'Agent 技能选择只读技能元数据',
-  },
-  {
-    file: `${platformRoot}/catalog/definition/AgentAccessQuery.java`,
-    table: 'provider',
-    reason: 'Agent 模型组读取 Provider 类型',
-  },
-  {
-    file: `${platformRoot}/catalog/definition/AgentAccessQuery.java`,
-    table: 'model',
-    reason: 'Agent 模型组读取模型成员引用',
-  },
-  {
-    file: `${platformRoot}/catalog/definition/AgentAccessQuery.java`,
-    table: 'model_group_member',
-    reason: 'Agent 模型组按顺序读取成员',
-  },
-  {
-    file: `${platformRoot}/catalog/definition/AgentRepository.java`,
-    table: 'environment',
-    reason: 'Agent 按环境名称查找与投影',
-  },
-  {
-    file: `${platformRoot}/catalog/definition/AgentRepository.java`,
-    table: 'model',
-    reason: 'Agent 锁定默认模型引用',
-  },
-  {
-    file: `${platformRoot}/catalog/definition/AgentRepository.java`,
-    table: 'skill',
-    reason: 'Agent 锁定并读取绑定技能',
-  },
-  {
-    file: `${platformRoot}/catalog/model/BuiltinModelReferences.java`,
-    table: 'agent',
-    reason: '模型删除前检查 Agent 默认模型与变体引用',
-  },
-  {
-    file: `${platformRoot}/catalog/model/ModelRepository.java`,
-    table: 'provider',
-    reason: '模型列表只读 Provider 名称',
-  },
-  {
-    file: `${platformRoot}/cluster/JdbcClusterNodeRegistry.java`,
-    table: 'environment',
-    reason: '节点路由只读环境存在性',
-  },
-  {
-    file: `${platformRoot}/cluster/JdbcClusterNodeRegistry.java`,
-    table: 'environment_connection',
-    reason: '节点路由只读环境连接归属',
-  },
-  {
-    file: `${platformRoot}/cluster/JdbcClusterNodeRegistry.java`,
-    table: 'studio_user',
-    reason: '节点路由只读账号启用状态与授权代次',
-  },
-  {
-    file: `${platformRoot}/environment/EnvironmentAccessQuery.java`,
-    table: 'studio_user',
-    reason: '环境资产可用性只读账号启用状态',
-  },
-  {
-    file: `${platformRoot}/environment/EnvironmentRepository.java`,
-    table: 'studio_user',
-    reason: '环境凭据准入只读账号启用状态',
-  },
-  {
-    file: `${platformRoot}/environment/registry/EnvironmentRouteOwnerSql.java`,
-    table: 'studio_user',
-    reason: '路由查询只读归属账号启用状态与授权代次',
-  },
-  {
-    file: `${platformRoot}/harness/access/HarnessPlacementQuery.java`,
-    table: 'harness_entry',
-    reason: '访问规则批量查询最近活动与头部条目',
-  },
-  {
-    file: `${platformRoot}/harness/access/HarnessPlacementQuery.java`,
-    table: 'harness_session',
-    reason: '访问规则查询会话标题',
-  },
-  {
-    file: `${platformRoot}/harness/access/HarnessPlacementQuery.java`,
-    table: 'harness_thread',
-    reason: '访问规则查询执行根、分支标题与线程归属',
-  },
-  {
-    file: `${platformRoot}/harness/access/HarnessPlacementQuery.java`,
-    table: 'harness_thread_command',
-    reason: '访问规则查询未应用的用户消息命令',
-  },
-  {
-    file: `${platformRoot}/harness/access/HarnessPlacementQuery.java`,
-    table: 'harness_tool_invocation',
-    reason: '访问规则查询环境工具等待状态',
-  },
-  {
-    file: `${platformRoot}/harness/access/SpaceAccess.java`,
-    table: 'studio_user',
-    reason: '空间资产准入只读账号启用状态',
-  },
-  {
-    file: `${platformRoot}/harness/builtin/store/BuiltinActiveRoots.java`,
-    table: 'harness_thread',
-    reason: 'Builtin Driver 活动根映射到执行根',
-  },
-  {
-    file: `${platformRoot}/harness/builtin/store/PostgresqlModelTransaction.java`,
-    table: 'harness_tool_invocation',
-    reason: 'Builtin 模型事务读取工具调用归属',
-  },
-  {
-    file: `${platformRoot}/harness/http/TurnStartProbe.java`,
-    table: 'harness_thread',
-    reason: '回合入口探测读取分支头',
-  },
-  {
-    file: `${platformRoot}/harness/http/TurnStartProbe.java`,
-    table: 'harness_thread_command',
-    reason: '回合入口探测读取重试命令',
-  },
-  {
-    file: `${platformRoot}/harness/local/LocalActiveRoots.java`,
-    table: 'harness_thread',
-    reason: 'Local Driver 活动根映射到执行根',
-  },
-  {
-    file: `${platformRoot}/harness/local/LocalPendingQuestionQuery.java`,
-    table: 'harness_entry',
-    reason: 'Local 待处理问卷定位来源条目',
-  },
-  {
-    file: `${platformRoot}/harness/local/LocalPendingQuestionQuery.java`,
-    table: 'harness_thread',
-    reason: 'Local 待处理问卷定位执行分支',
-  },
-  {
-    file: `${platformRoot}/harness/local/PostgresqlLocalTurnStorage.java`,
-    table: 'environment_connection',
-    reason: 'Local 回合存储读取环境路由归属',
-  },
-  {
-    file: `${platformRoot}/harness/prompt/PluginPromptTaskOriginResolver.java`,
-    table: 'harness_thread',
-    reason: '插件提示任务解析来源分支',
-  },
-  {
-    file: `${platformRoot}/harness/realtime/RealtimeSubscriptionService.java`,
-    table: 'cluster_node',
-    reason: '远端订阅仅在所属节点租约有效时参与投递',
-  },
-  {
-    file: `${platformRoot}/harness/store/HarnessAccountEligibility.java`,
-    table: 'environment',
-    reason: '账号资格复核读取环境所有者',
-  },
-  {
-    file: `${platformRoot}/harness/store/HarnessRevocationQuery.java`,
-    table: 'environment',
-    reason: '停用账号撤权查询其环境依赖',
-  },
-  {
-    file: `${platformRoot}/harness/store/HarnessThreadTreeActorQuery.java`,
-    table: 'environment',
-    reason: '线程树 Actor 投影读取环境归属',
-  },
-  {
-    file: `${platformRoot}/harness/store/PostgresqlEnvOperationLedger.java`,
-    table: 'environment_connection',
-    reason: '环境操作台账校验当前连接路由',
-  },
-  {
-    file: `${platformRoot}/harness/task/SubagentTurnAdmission.java`,
-    table: 'harness_thread',
-    reason: '子任务准入读取父分支头',
-  },
-  {
-    file: `${platformRoot}/orchestration/RelayGrants.java`,
-    table: 'environment_connection',
-    reason: '中继授权核验当前 READY 环境连接',
-  },
-  {
-    file: `${platformRoot}/orchestration/SpaceDirectoryInputs.java`,
-    table: 'studio_user',
-    reason: '空间目录只读账号名称与启用状态',
-  },
-  {
-    file: `${platformRoot}/orchestration/SpaceDirectoryInputs.java`,
-    table: 'agent',
-    reason: '空间目录只读 Agent 归属与名称',
-  },
-  {
-    file: `${platformRoot}/orchestration/SpaceDirectoryInputs.java`,
-    table: 'environment',
-    reason: '空间目录只读环境归属与名称',
-  },
-  {
-    file: `${platformRoot}/pluginhost/persistence/PluginCredentialRepository.java`,
-    table: 'studio_user',
-    reason: '插件凭据刷新只读账号启用状态',
-  },
-]
-const readOnlyTableAccessIndex = new Set(
-  readOnlyTableAccess.map((entry) => `${entry.file}\0${entry.table}`),
-)
+const privateTablePrefixes = ['builtin_model_', 'local_', 'login_session']
 const sqlTableReference =
   /\b(from|join|update|insert\s+into|delete\s+from)\s+([a-z_][a-z0-9_]*)\b/gi
 
@@ -1349,6 +1117,13 @@ function tableOwner(table) {
   return tableOwners.find(([rule]) =>
     typeof rule === 'string' ? table.startsWith(rule) : rule.test(table),
   )?.[1]
+}
+
+/** Platform 文件或包所在的层；Platform 之外返回 NaN，任何层级比较都不成立。 */
+function platformLayer(relativePath) {
+  return isWithin(relativePath, platformRoot)
+    ? platformLayerByRoot[relativePath.slice(platformRoot.length + 1).split('/', 1)[0]]
+    : Number.NaN
 }
 
 function javaStringLiterals(source) {
@@ -1461,27 +1236,16 @@ function checkTableOwnership() {
         if (!owner || isWithin(relativePath, owner)) {
           continue
         }
-        const line = literal.line + literal.text.slice(0, match.index).split('\n').length - 1
         const readOnly = operation === 'from' || operation === 'join'
-        if (driverPrivateTablePrefixes.some((prefix) => table.startsWith(prefix))) {
-          addError(
-            `${relativePath}:${line}: Driver private table ${table} is only accessible from ${owner} (${operation})`,
-          )
-          continue
-        }
-        if (table.startsWith('harness_') && !readOnly) {
-          addError(
-            `${relativePath}:${line}: ${table} may only be written by ${harnessTableWriteOwner} (${operation})`,
-          )
-          continue
-        }
         // Work-dependent modules may only read durable_work for environment affinity filtering.
         if (table === 'durable_work' && readOnly && dependsOnWork) {
           continue
         }
-        if (readOnly && readOnlyTableAccessIndex.has(`${relativePath}\0${table}`)) {
+        const isPrivate = privateTablePrefixes.some((prefix) => table.startsWith(prefix))
+        if (readOnly && !isPrivate && platformLayer(relativePath) >= platformLayer(owner)) {
           continue
         }
+        const line = literal.line + literal.text.slice(0, match.index).split('\n').length - 1
         addError(
           `${relativePath}:${line}: ${table} is owned by ${owner} and cannot be used here (${operation})`,
         )
