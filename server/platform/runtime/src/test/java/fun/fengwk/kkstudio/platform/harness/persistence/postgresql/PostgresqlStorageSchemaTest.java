@@ -172,6 +172,25 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
     }
   }
 
+  /** 放置表只保留单列身份与复合外键引用的唯一键，不叠加被它们覆盖的索引。 */
+  @Test
+  void chatSpaceItemHasNoOverlappingSessionIndex() throws SQLException {
+    try (Connection conn = newConnection()) {
+      assertEquals(
+          0L,
+          queryLong(
+              conn,
+              "select count(*) from pg_indexes where tablename = 'chat_space_item'"
+                  + " and indexname = 'uk_chat_space_item_session_environment'"));
+      assertEquals(
+          1L,
+          queryLong(
+              conn,
+              "select count(*) from pg_indexes where tablename = 'chat_space_item'"
+                  + " and indexname = 'uk_chat_space_item_session_space'"));
+    }
+  }
+
   /** 对象清理记录以 key 为主键：空 key、空 retirable_at 与非幂等重复登记都必须被数据库拒绝。 */
   @Test
   void storageObjectCleanupRejectsInvalidKeysAndStaysUniquePerKey() throws SQLException {

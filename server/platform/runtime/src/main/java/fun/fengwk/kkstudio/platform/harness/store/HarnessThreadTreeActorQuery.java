@@ -126,7 +126,10 @@ public class HarnessThreadTreeActorQuery {
     return Map.copyOf(actors);
   }
 
-  /** One bulk query resolves each Thread's current reference Agent without matching Agent names. */
+  /**
+   * One bulk query resolves each Thread's current reference Agent without matching Agent names. A
+   * Thread without turn identity (stopped before its first turn) uses its branch settings.
+   */
   public Map<UUID, UUID> currentAgentIds(Collection<UUID> threadIds) {
     if (threadIds.isEmpty()) {
       return Map.of();
@@ -135,8 +138,13 @@ public class HarnessThreadTreeActorQuery {
     jdbc.sql(
             CURRENT_IDENTITY_CTE
                 + """
-                select i.id, i.facts #>> '{agent,agentId}' agent_id from identity i
-                where i.facts #>> '{agent,agentId}' is not null
+                , branch as (
+                  select distinct on (thread_id) thread_id, payload #>> '{settings,agentId}' agent_id
+                  from path where kind in ('ROOT', 'SETTINGS', 'TURN_START')
+                  order by thread_id, depth
+                )
+                select i.id, coalesce(i.facts #>> '{agent,agentId}', b.agent_id) agent_id
+                from identity i join branch b on b.thread_id=i.id
                 """)
         .param("ids", threadIds)
         .query(

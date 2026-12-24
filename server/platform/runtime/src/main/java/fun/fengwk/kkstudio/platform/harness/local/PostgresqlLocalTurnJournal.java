@@ -170,11 +170,11 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           PreparedPlan launchPlan;
           if (fact == null) {
             if (prepared == null) {
-              work.failRejected("LOCAL_HANDOFF_UNAVAILABLE");
+              work.rejectAndWake("LOCAL_HANDOFF_UNAVAILABLE");
               return null;
             }
             if (!preparation.authorizedReferences(pending.execution(), prepared.sources())) {
-              work.failRejected("LOCAL_INPUT_AUTHORIZATION_CHANGED");
+              work.rejectAndWake("LOCAL_INPUT_AUTHORIZATION_CHANGED");
               return null;
             }
             launchPlan = prepared.value();
@@ -923,10 +923,8 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
         return LocalAgentDriver.decodePlan(turn.plan());
       } catch (IllegalStateException oldOrMalformedPlan) {
         if (turn.endEntryId() == null && !stopped()) {
-          failRejected("LOCAL_PLAN_INCOMPATIBLE");
           data.put("incompatiblePlan", true);
-          save();
-          tx.work().request(new WorkTarget(WorkTargetType.THREAD, thread.id()));
+          rejectAndWake("LOCAL_PLAN_INCOMPATIBLE");
         }
         return null;
       }
@@ -985,6 +983,13 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
 
     void save() {
       local.journal(turn.id(), data.toString());
+    }
+
+    /** 拒绝回合并在同一事务唤醒线程：未登记执行的回合不会再有退出确认来推进排队输入与父级结算。 */
+    void rejectAndWake(String code) {
+      failRejected(code);
+      save();
+      tx.work().request(new WorkTarget(WorkTargetType.THREAD, thread.id()));
     }
 
     void failRejected(String code) {

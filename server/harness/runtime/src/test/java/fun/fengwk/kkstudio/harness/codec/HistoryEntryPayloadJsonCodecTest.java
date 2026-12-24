@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.SchemaJsonCodec;
@@ -70,6 +71,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 /** history Entry payload codec：标准形态、严格边界拒绝与老字段拒绝。 */
 class HistoryEntryPayloadJsonCodecTest {
@@ -618,6 +620,42 @@ class HistoryEntryPayloadJsonCodecTest {
                 EntryType.TURN_START,
                 encoded.replace(
                     "\"compaction\":null", "\"compaction\":null,\"capabilities\":null")));
+  }
+
+  /** identity 及其嵌套对象沿用严格边界：未知字段与错误类型都是 IllegalArgumentException。 */
+  @Test
+  void turnStartRejectsUnknownOrWrongTypedIdentityFields() {
+    var identity =
+        new TurnIdentity(
+            id(3L),
+            id(4L),
+            new TurnIdentity.AgentRef(CODING_AGENT_ID, id(5L), "fake"),
+            new TurnIdentity.Placement(id(6L), "/work"),
+            "trusted",
+            id(7L),
+            11L);
+    ObjectNode encoded =
+        CODEC.encodeNode(
+            new TurnStartPayload(
+                TurnStartReason.INPUT, settings(), OWNER_THREAD_ID, null, identity));
+    for (Consumer<ObjectNode> corruption :
+        List.<Consumer<ObjectNode>>of(
+            node -> node.put("version", 7),
+            node -> ((ObjectNode) node.get("agent")).put("settings", "legacy"),
+            node -> ((ObjectNode) node.get("placement")).put("hostId", "legacy"),
+            node -> node.put("actorId", 123),
+            node -> node.put("authorizationEpoch", "11"),
+            node -> node.put("agent", "fake"),
+            node -> ((ObjectNode) node.get("agent")).put("driverId", 1))) {
+      ObjectNode payload = encoded.deepCopy();
+      corruption.accept((ObjectNode) payload.get("identity"));
+      var error =
+          assertThrows(
+              IllegalArgumentException.class,
+              () -> CODEC.decodeNode(EntryType.TURN_START, payload),
+              payload::toString);
+      assertEquals("malformed TURN_START.identity JSON", error.getMessage());
+    }
   }
 
   @Test

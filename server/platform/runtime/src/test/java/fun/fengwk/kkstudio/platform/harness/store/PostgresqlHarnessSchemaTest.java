@@ -398,6 +398,53 @@ class PostgresqlHarnessSchemaTest {
     assertEquals(1, jdbc.update(stored, reminder, thread));
   }
 
+  /** 命令只能处于已应用或已取消之一，与 ThreadCommand 的状态约束一致。 */
+  @Test
+  void threadCommandCannotBeBothAppliedAndCancelled() {
+    UUID thread = seedExecutionExitThread();
+    DataIntegrityViolationException error =
+        assertThrows(
+            DataIntegrityViolationException.class,
+            () ->
+                jdbc.update(
+                    "insert into harness_thread_command(thread_id,sequence,kind,idempotency_key,"
+                        + "request_hash,applied_entry_id,stop_request_id,cancelled_at)"
+                        + " select id,1,'USER_MESSAGE',gen_random_uuid(),repeat('a',64),head_entry_id,"
+                        + "gen_random_uuid(),statement_timestamp() from harness_thread where id=?",
+                    thread));
+    assertTrue(error.getMessage().contains("ck_harness_thread_command_applied_cancelled"));
+  }
+
+  /** 最终回答与父通知交付只能出现在已冻结终态的 Join 上，父通知还要求有父 Thread。 */
+  @Test
+  void threadJoinResultFieldsRequireMatchedTerminal() {
+    UUID child = seedExecutionExitThread();
+    UUID parent = seedExecutionExitThread();
+    for (UUID thread : List.of(child, parent)) {
+      jdbc.update(
+          "insert into harness_thread_command(thread_id,sequence,kind,payload,idempotency_key,"
+              + "request_hash) values (?,1,'USER_MESSAGE','{}'::jsonb,gen_random_uuid(),repeat('a',64))",
+          thread);
+    }
+    String insert =
+        "insert into harness_thread_join(invocation_id,request_hash,parent_thread_id,child_thread_id,"
+            + "source_command_sequence,title,delivery,terminal_entry_id,final_answer_entry_id,"
+            + "delivery_command_sequence) select gen_random_uuid(),repeat('a',64),cast(? as uuid),id,1,"
+            + "'job','NOTIFY_PARENT',case when ? then head_entry_id end,"
+            + "case when ? then head_entry_id end,? from harness_thread where id=?";
+    assertJoinRejected(
+        "ck_harness_thread_join_final_answer", insert, parent, false, true, null, child);
+    assertJoinRejected("ck_harness_thread_join_delivery", insert, parent, false, false, 1L, child);
+    assertJoinRejected("ck_harness_thread_join_delivery", insert, null, true, false, 1L, child);
+    assertEquals(1, jdbc.update(insert, parent, true, true, 1L, child));
+  }
+
+  private void assertJoinRejected(String constraint, String insert, Object... arguments) {
+    DataIntegrityViolationException error =
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(insert, arguments));
+    assertTrue(error.getMessage().contains(constraint), error.getMessage());
+  }
+
   @Test
   void threadJoinTableStoresOnlyItsOwnedDurableState() {
     // 测试意图：验证 harness_thread_join 表列定义严格与契约对齐，无多余状态枚举或 prompt/report 冗余复制。

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
@@ -21,6 +22,7 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 class ThreadCommandPayloadJsonCodecTest {
 
@@ -92,6 +94,34 @@ class ThreadCommandPayloadJsonCodecTest {
     assertThrows(NullPointerException.class, () -> codec.decode(null, "{}"));
     assertThrows(
         NullPointerException.class, () -> codec.decode(ThreadCommandType.SET_EXECUTION, null));
+  }
+
+  /** 命令中的 identity 沿用严格边界：未知字段与错误类型都是 IllegalArgumentException。 */
+  @Test
+  void rejectsUnknownOrWrongTypedIdentityFields() {
+    List<ThreadCommandPayload> payloads =
+        List.of(
+            new UserMessageCommandPayload(user("user"), identity(), null, null, null),
+            new CustomMessageCommandPayload(user("custom"), identity()));
+    for (ThreadCommandPayload payload : payloads) {
+      ObjectNode encoded = codec.encodeNode(payload);
+      for (Consumer<ObjectNode> corruption :
+          List.<Consumer<ObjectNode>>of(
+              node -> node.put("version", 7),
+              node -> ((ObjectNode) node.get("agent")).put("settings", "legacy"),
+              node -> node.put("actorId", 123),
+              node -> node.put("turnId", "not-a-uuid"),
+              node -> ((ObjectNode) node.get("agent")).put("driverId", 1))) {
+        ObjectNode corrupted = encoded.deepCopy();
+        corruption.accept((ObjectNode) corrupted.get("identity"));
+        var error =
+            assertThrows(
+                IllegalArgumentException.class,
+                () -> codec.decode(payload.type(), corrupted.toString()),
+                corrupted::toString);
+        assertEquals("malformed " + payload.type() + ".identity JSON", error.getMessage());
+      }
+    }
   }
 
   private static TurnIdentity identity() {

@@ -459,7 +459,10 @@ public final class HistoryEntryPayloadJsonCodec {
         HistoryValueCodecs.decodeBranchSettings(node.get("settings"), "TURN_START.settings"),
         HistoryValueCodecs.requiredPositiveId(node, "ownerThreadId", "TURN_START"),
         HistoryTurnStartJsonCodec.decodeNullableCompactionStart(node.get("compaction")),
-        node.has("identity") ? MAPPER.treeToValue(node.get("identity"), TurnIdentity.class) : null);
+        node.has("identity")
+            ? StrictJson.standard()
+                .read(node.get("identity"), TurnIdentity.class, "TURN_START.identity")
+            : null);
   }
 
   private static MessagePayload decodeMessage(JsonNode value) {

@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.daemon.IdeGenerationState;
 import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionRegistry.ActiveSession;
+import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionRegistry.BrowserProof;
 import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionRegistry.Session;
 import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionRegistry.Timing;
 import fun.fengwk.kkstudio.ide.view.IdeBootstrapTicketService;
@@ -56,9 +57,8 @@ public final class IdeBrowserSessionHandler {
     this.chatSpaceAccess = Objects.requireNonNull(chatSpaceAccess, "chatSpaceAccess");
   }
 
-  Optional<Session> provenSession(
-      EnvironmentId environmentId, UUID viewId, HttpServletRequest request) {
-    return Optional.ofNullable(sessions.provenSession(environmentId, viewId, request));
+  Optional<Session> provenSession(EnvironmentId environmentId, UUID viewId, BrowserProof proof) {
+    return Optional.ofNullable(sessions.provenSession(environmentId, viewId, proof));
   }
 
   /** 消费一次性 bootstrap ticket 并设置 view 作用域 cookie。 */
@@ -190,7 +190,7 @@ public final class IdeBrowserSessionHandler {
     if (!allowSessionMethod(request, response)) {
       return;
     }
-    Session binding = sessions.provenSession(environmentId, viewId, request);
+    Session binding = sessions.provenSession(environmentId, viewId, BrowserProof.of(request));
     if (binding == null) {
       response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
       return;

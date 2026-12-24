@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.local;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -11,8 +12,14 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
+import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
+import fun.fengwk.kkstudio.harness.api.history.NotificationText;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobKind;
+import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
@@ -62,5 +69,36 @@ class LocalHistoryHandoffTest {
     assertFalse(context.contains("private injected context"));
     assertTrue(context.startsWith("<handoff_context>"));
     assertFalse(context.contains("Full history:"));
+  }
+
+  /** 任务结果通知与 Builtin 模型输入使用同一文本。 */
+  @Test
+  void includesJobResultNotificationAsModelInputText() {
+    var notification =
+        new NotificationPayload(
+            UUID.randomUUID(),
+            NotificationKind.JOB_RESULT,
+            UUID.randomUUID(),
+            new JobReceipt(
+                "job-1",
+                JobKind.SHELL,
+                JobStatus.COMPLETED,
+                "build",
+                null,
+                null,
+                "artifact ready",
+                null),
+            null);
+    UUID sessionId = UUID.randomUUID();
+    UUID rootId = UUID.randomUUID();
+    var settings = new BranchSettings(UUID.randomUUID(), new ExecutionSelection("local", "{}"));
+    var path =
+        new EntryPath(
+            List.of(
+                new Entry(rootId, sessionId, null, new RootPayload(settings), Instant.EPOCH),
+                new Entry(UUID.randomUUID(), sessionId, rootId, notification, Instant.EPOCH)));
+
+    assertEquals(
+        "USER: " + NotificationText.modelInput(notification), LocalHistoryHandoff.summarize(path));
   }
 }
