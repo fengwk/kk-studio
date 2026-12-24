@@ -1,5 +1,4 @@
 import {
-  useCallback,
   useEffect,
   useRef,
   useState,
@@ -14,10 +13,7 @@ import {
   type IdeSessionLoadResult,
   type IdeSessionStorage,
 } from '@/features/environment/ide/ide-session-state'
-import {
-  applyIdeMobileLayout,
-  openIdeView,
-} from '@/features/environment/ide/environment-ide-service'
+import { openIdeView } from '@/features/environment/ide/environment-ide-service'
 import {
   buildOpenRequest,
   IdeProtocolError,
@@ -50,8 +46,18 @@ import {
   isIdeBrowserSessionReady,
   type IdeBrowserSessionState,
 } from '@/features/environment/ide/ide-browser-session'
-
-const DEFAULT_WORKBENCH_READY_TIMEOUT_MS = 30_000
+import {
+  convertPendingForConnection,
+  toRecoverPending,
+  type IdeReconcileOptions,
+  type IdeReconcileReason,
+} from '@/features/environment/ide/ide-claim'
+import { useIdeReleaseRetry } from '@/features/environment/ide/useIdeReleaseRetry'
+import {
+  DEFAULT_WORKBENCH_READY_TIMEOUT_MS,
+  monotonicNow,
+  useIdeWorkbenchReadiness,
+} from '@/features/environment/ide/useIdeWorkbenchReadiness'
 
 export interface UseIdeClaimReconciliationOptions {
   userId: string
@@ -63,72 +69,6 @@ export interface UseIdeClaimReconciliationOptions {
   onStorageStatusChange: (unavailable: boolean) => void
   workbenchReadyTimeoutMs?: number
   onTimingMetric?: (metric: IdeViewTiming & { environmentId: string; viewId: string }) => void
-}
-
-interface ReconcileOptions {
-  allowRebind: boolean
-}
-
-function monotonicNow(): number {
-  return performance.now()
-}
-
-/**
- * 跨连接迁徙待确认意图：
- * - 无 `intentRevision` 的 `create` / `resume` 确定从未发出 PUT，保留原 `action`、`viewId`、`claimId`
- *   及目标参数，仅更新为新连接的 `eventNodeId` / `connectionId` 重新登记 ACK；
- * - 已持久化 `intentRevision` 的 `create` / `resume`（可能已发出 PUT）以及任意 `recover`
- *   一律转为新连接下的只读 `recover`，绝不自动重放或降级。
- */
-function convertPendingForConnection(
-  pending: IdePendingClaim,
-  view: IdeViewState,
-  identity: Pick<ApplicationEventConnectionIdentity, 'eventNodeId' | 'connectionId'>,
-): IdePendingClaim {
-  if (pending.eventNodeId === identity.eventNodeId && pending.connectionId === identity.connectionId) {
-    return pending
-  }
-  if ((pending.action === 'create' || pending.action === 'resume') && pending.intentRevision == null) {
-    return {
-      ...pending,
-      eventNodeId: identity.eventNodeId,
-      connectionId: identity.connectionId,
-    }
-  }
-  return toRecoverPending(pending, view, identity)
-}
-
-function toRecoverPending(
-  pending: IdePendingClaim,
-  view: IdeViewState,
-  identity: Pick<ApplicationEventConnectionIdentity, 'eventNodeId' | 'connectionId'>,
-): Extract<IdePendingClaim, { action: 'recover' }> {
-  const expectedDaemonInstanceId = pending.action === 'resume'
-    ? pending.expectedDaemonInstanceId
-    : pending.action === 'recover'
-      ? pending.expectedDaemonInstanceId
-      : view.daemonInstanceId
-  // resume 的输入 epoch 是旧绑定，不能作为原 claim 的结果围栏。
-  const expectedBindingEpoch = pending.action === 'resume'
-    ? undefined
-    : pending.action === 'recover'
-      ? pending.expectedBindingEpoch
-      : view.bindingEpoch
-  const recover = {
-    action: 'recover' as const,
-    viewId: pending.viewId,
-    claimId: createUuid(),
-    eventNodeId: identity.eventNodeId,
-    connectionId: identity.connectionId,
-    originalClaimId: pending.action === 'recover' ? pending.originalClaimId : pending.claimId,
-    originalEventNodeId: pending.action === 'recover' ? pending.originalEventNodeId : pending.eventNodeId,
-    originalConnectionId: pending.action === 'recover' ? pending.originalConnectionId : pending.connectionId,
-  }
-  return expectedDaemonInstanceId == null ? recover : {
-    ...recover,
-    expectedDaemonInstanceId,
-    ...(expectedBindingEpoch == null ? {} : { expectedBindingEpoch }),
-  }
 }
 
 /**
@@ -172,78 +112,11 @@ export function useIdeClaimReconciliation({
     useIdeViewStore(mountedRef, initial)
 
   const mountedViews = useRef(new Set<string>())
-  const timingRef = useRef(new Map<string, IdeViewTiming>())
-  const workbenchTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>())
-  const releaseRetries = useRef(new Map<string, { timer?: ReturnType<typeof setTimeout>; delay: number }>())
 
-  const clearReleaseRetries = useCallback(() => {
-    for (const { timer } of releaseRetries.current.values()) clearTimeout(timer)
-    releaseRetries.current.clear()
-  }, [])
-
-  function stopReleaseRetry(viewId: string) {
-    clearTimeout(releaseRetries.current.get(viewId)?.timer)
-    releaseRetries.current.delete(viewId)
-  }
-
-  function scheduleReleaseRetry(viewId: string, attempt: number) {
-    const previous = releaseRetries.current.get(viewId)
-    if (previous?.timer != null || !canRun(viewId)) return
-    const delay = previous == null ? 500 : Math.min(previous.delay * 2, 8000)
-    const timer = setTimeout(() => {
-      releaseRetries.current.set(viewId, { delay })
-      reconcile(viewId, 'retry', { allowRebind: true }, attempt)
-    }, delay)
-    releaseRetries.current.set(viewId, { timer, delay })
-  }
-  const onTimingMetricRef = useRef(onTimingMetric)
-  // eslint-disable-next-line react-hooks/refs -- 渲染期同步回调镜像
-  onTimingMetricRef.current = onTimingMetric
-
-  function clearWorkbenchTimeout(viewId: string): void {
-    const timer = workbenchTimersRef.current.get(viewId)
-    if (timer !== undefined) {
-      clearTimeout(timer)
-      workbenchTimersRef.current.delete(viewId)
-    }
-  }
-
-  function clearAllWorkbenchTimeouts(): void {
-    for (const timer of workbenchTimersRef.current.values()) {
-      clearTimeout(timer)
-    }
-    workbenchTimersRef.current.clear()
-  }
-
-  function armWorkbenchTimeout(viewId: string, attempt: number, entryUrl: string): void {
-    clearWorkbenchTimeout(viewId)
-    const timer = setTimeout(() => {
-      workbenchTimersRef.current.delete(viewId)
-      if (!mountedRef.current) {
-        return
-      }
-      const current = viewsRef.current[viewId]
-      if (
-        current == null
-        || current.attempt !== attempt
-        || current.status !== 'ready'
-        || current.entryUrl !== entryUrl
-        || current.workbenchReady
-      ) {
-        return
-      }
-      updateView(viewId, attempt, { workbenchError: 'workbench-timeout' })
-    }, workbenchReadyTimeoutMs)
-    workbenchTimersRef.current.set(viewId, timer)
-  }
-
-  function getView(viewId: string): IdeViewState | undefined {
-    return viewsRef.current[viewId]
-  }
-
-  function startViewAttempt(seed: Omit<IdeViewState, 'attempt'>): number {
-    return startAttempt(seed.viewId, seed)
-  }
+  const { clearReleaseRetries, stopReleaseRetry, scheduleReleaseRetry } = useIdeReleaseRetry({
+    canRun,
+    reconcile,
+  })
 
   const { runExclusive, invalidateOperations } = useIdeOperationQueue(identityRef, mountedRef)
   const { writeSession } = useIdeSessionWriter({
@@ -284,11 +157,11 @@ export function useIdeClaimReconciliation({
     sessionReady,
     updateView,
     onBindingConflict: (viewId) => {
-      clearWorkbenchTimeout(viewId)
+      readiness.clearWorkbenchTimeout(viewId)
       reconcile(viewId, 'restore')
     },
     onProbeFailureOrStopped: (viewId) => {
-      clearWorkbenchTimeout(viewId)
+      readiness.clearWorkbenchTimeout(viewId)
     },
     onAuthorizationRevoked: (viewId) => {
       releaseFrame(viewId)
@@ -313,6 +186,20 @@ export function useIdeClaimReconciliation({
       registerUsageQuiet()
     },
   })
+  const readiness = useIdeWorkbenchReadiness({
+    viewsRef,
+    mountedRef,
+    sessionRef,
+    updateView,
+    probeViewSession,
+    registerUsageNow,
+    usageOverride,
+    workbenchReadyTimeoutMs,
+    onTimingMetric,
+  })
+  const { startTiming, beginClaimTiming, recordAckTiming, recordOpenTiming, clearTiming,
+    clearWorkbenchTimeout, clearAllWorkbenchTimeouts, armWorkbenchTimeout,
+    handleIframeLoaded, handleIframeError, handleWorkbenchReady } = readiness
   const { closeView: closeEnvironmentRaw, dismissCloseError } = useIdeCloseCommands({
     viewsRef,
     sessionRef,
@@ -354,9 +241,17 @@ export function useIdeClaimReconciliation({
       clearAllWorkbenchTimeouts()
       clearReleaseRetries()
     }
-  }, [clearReleaseRetries])
+  }, [clearAllWorkbenchTimeouts, clearReleaseRetries])
 
   useEffect(() => events.subscribeIdentity(setIdentity), [events])
+
+  function getView(viewId: string): IdeViewState | undefined {
+    return viewsRef.current[viewId]
+  }
+
+  function startViewAttempt(seed: Omit<IdeViewState, 'attempt'>): number {
+    return startAttempt(seed.viewId, seed)
+  }
 
   function sessionReady(): boolean {
     return isIdeBrowserSessionReady(sessionRef.current.status)
@@ -492,7 +387,7 @@ export function useIdeClaimReconciliation({
     kind: 'ack' | 'open',
     pending: IdePendingClaim,
     requestIdentity: Pick<ApplicationEventConnectionIdentity, 'eventNodeId' | 'connectionId'>,
-    options: ReconcileOptions,
+    options: IdeReconcileOptions,
   ): Promise<void> {
     if (!mountedRef.current) {
       return
@@ -648,7 +543,7 @@ export function useIdeClaimReconciliation({
   async function executePending(
     attempt: number,
     initialPending: IdePendingClaim,
-    options: ReconcileOptions,
+    options: IdeReconcileOptions,
   ): Promise<void> {
     const viewId = initialPending.viewId
     const view = viewsRef.current[viewId]
@@ -667,18 +562,7 @@ export function useIdeClaimReconciliation({
     }
     const effectivePending = convertPendingForConnection(initialPending, view, currentIdentity)
     const ownerEnvironmentId = view.environmentId
-    const existingTrace = timingRef.current.get(viewId)
-    const traceStart = existingTrace?.claimId === effectivePending.claimId
-      ? existingTrace.t0
-      : existingTrace?.t1 === undefined && existingTrace?.t2 === undefined && existingTrace != null
-        ? existingTrace.t0
-        : monotonicNow()
-    let trace: IdeViewTiming = {
-      action: effectivePending.action,
-      claimId: effectivePending.claimId,
-      t0: traceStart,
-    }
-    timingRef.current.set(viewId, trace)
+    let trace = beginClaimTiming(viewId, effectivePending.action, effectivePending.claimId)
     if (!preparePending(attempt, effectivePending)) {
       return
     }
@@ -737,12 +621,7 @@ export function useIdeClaimReconciliation({
           return
         }
         pendingWithRevision = persisted
-        trace = {
-          ...trace,
-          t1: ack.acceptedAt,
-          t1MinusT0Ms: Math.max(0, Math.round(ack.acceptedAt - trace.t0)),
-        }
-        timingRef.current.set(viewId, trace)
+        trace = recordAckTiming(viewId, trace, ack.acceptedAt)
       } catch (error) {
         if (mountedRef.current) {
           await settleFailure(viewId, attempt, error, 'ack', effectivePending, currentIdentity, options)
@@ -772,13 +651,7 @@ export function useIdeClaimReconciliation({
       if (current == null || current.attempt !== attempt) {
         return
       }
-      trace = {
-        ...trace,
-        bindingEpoch: validated.bindingEpoch,
-        t2: confirmedAt,
-        ...(trace.t1 == null ? {} : { t2MinusT1Ms: Math.max(0, Math.round(confirmedAt - trace.t1)) }),
-      }
-      timingRef.current.set(viewId, trace)
+      trace = recordOpenTiming(viewId, trace, validated.bindingEpoch, confirmedAt)
       const latestIdentity = events.getIdentity()
       if (
         latestIdentity == null
@@ -890,11 +763,11 @@ export function useIdeClaimReconciliation({
     mountedViews.current.add(viewId)
     if (current == null || !alreadyMounted) {
       const claimId = current?.pending?.claimId ?? current?.claimId ?? createUuid()
-      timingRef.current.set(viewId, {
-        action: current?.pending?.action ?? current?.mode ?? 'create',
-        claimId: isCanonicalUuid(claimId) ? claimId : createUuid(),
-        t0: monotonicNow(),
-      })
+      startTiming(
+        viewId,
+        current?.pending?.action ?? current?.mode ?? 'create',
+        isCanonicalUuid(claimId) ? claimId : createUuid(),
+      )
     }
     if (current == null) {
       startAttempt(viewId, {
@@ -923,7 +796,7 @@ export function useIdeClaimReconciliation({
     mountedViews.current.delete(viewId)
     clearWorkbenchTimeout(viewId)
     clearViewSessionTimer(viewId)
-    timingRef.current.delete(viewId)
+    clearTiming(viewId)
   }
 
   function releaseFrame(viewId: string): void {
@@ -946,8 +819,8 @@ export function useIdeClaimReconciliation({
 
   async function reconcileNow(
     viewId: string,
-    reason: 'focus' | 'connection' | 'restore' | 'queued' | 'read-stale' | 'outcome-unknown' | 'directory' | 'retry',
-    options: ReconcileOptions = { allowRebind: true },
+    reason: IdeReconcileReason,
+    options: IdeReconcileOptions = { allowRebind: true },
   ): Promise<void> {
     const view = getView(viewId)
     if (view == null) {
@@ -1039,8 +912,8 @@ export function useIdeClaimReconciliation({
 
   function reconcile(
     viewId: string,
-    reason: 'focus' | 'connection' | 'restore' | 'queued' | 'read-stale' | 'outcome-unknown' | 'directory' | 'retry',
-    options: ReconcileOptions = { allowRebind: true },
+    reason: IdeReconcileReason,
+    options: IdeReconcileOptions = { allowRebind: true },
     releaseAttempt?: number,
   ): void {
     runExclusive(async () => {
@@ -1069,11 +942,11 @@ export function useIdeClaimReconciliation({
     }
     clearWorkbenchTimeout(viewId)
     clearViewSessionTimer(viewId)
-    timingRef.current.set(viewId, {
-      action: view.pending?.action ?? (view.daemonInstanceId != null ? 'resume' : 'create'),
-      claimId: view.pending?.claimId ?? view.claimId,
-      t0: monotonicNow(),
-    })
+    startTiming(
+      viewId,
+      view.pending?.action ?? (view.daemonInstanceId != null ? 'resume' : 'create'),
+      view.pending?.claimId ?? view.claimId,
+    )
     if (view.status === 'error' && view.pending?.action === 'recover') {
       const refreshed: IdePendingClaim = {
         ...view.pending,
@@ -1107,129 +980,6 @@ export function useIdeClaimReconciliation({
       })
     }
     void reconcile(viewId, 'retry')
-  }
-
-  function reprobeSession(viewId: string): void {
-    probeViewSession(viewId)
-  }
-
-  function handleIframeLoaded(viewId: string, entryUrl: string): void {
-    const before = getView(viewId)
-    if (
-      before == null
-      || before.status !== 'ready'
-      || before.entryUrl !== entryUrl
-      || before.iframeLoaded
-    ) {
-      return
-    }
-    const t3 = monotonicNow()
-    const trace = before.timing
-    const timing = trace == null ? undefined : {
-      ...trace,
-      t3,
-      ...(trace.t2 == null ? {} : { t3MinusT2Ms: Math.round(t3 - trace.t2) }),
-      ...(trace.t4 == null ? {} : { t4MinusT3Ms: Math.round(trace.t4 - t3) }),
-    }
-    updateView(viewId, before.attempt, {
-      iframeLoaded: true,
-      workbenchError: undefined,
-      timing,
-    })
-    if (timing?.t4 != null) {
-      reportTiming(before, timing)
-    }
-    if (!before.workbenchReady) {
-      armWorkbenchTimeout(viewId, before.attempt, entryUrl)
-    }
-    probeViewSession(viewId)
-  }
-
-  function handleIframeError(viewId: string, entryUrl: string): void {
-    const before = getView(viewId)
-    if (
-      before == null
-      || before.status !== 'ready'
-      || before.entryUrl !== entryUrl
-      || before.workbenchReady
-    ) {
-      return
-    }
-    clearWorkbenchTimeout(viewId)
-    updateView(viewId, before.attempt, { workbenchError: 'iframe-error' })
-  }
-
-  function handleWorkbenchReady(viewId: string, entryUrl: string, bindingEpoch: string): void {
-    const before = getView(viewId)
-    if (
-      before == null
-      || before.status !== 'ready'
-      || before.entryUrl !== entryUrl
-      || before.bindingEpoch !== bindingEpoch
-      || before.closeInFlight
-      || before.workbenchReady
-    ) {
-      return
-    }
-    clearWorkbenchTimeout(viewId)
-    const t4 = monotonicNow()
-    const trace = before.timing
-    const timing = trace == null ? undefined : {
-      ...trace,
-      t4,
-      ...(trace.t3 == null ? {} : { t4MinusT3Ms: Math.round(t4 - trace.t3) }),
-      totalMs: Math.round(t4 - trace.t0),
-    }
-    updateView(viewId, before.attempt, {
-      workbenchReady: true,
-      workbenchError: undefined,
-      timing,
-    })
-    if (timing?.t3 != null) {
-      reportTiming(before, timing)
-    }
-    if (
-      before.bindingEpoch != null
-      && before.daemonInstanceId != null
-      && window.matchMedia('(max-width: 760px)').matches
-    ) {
-      void (async () => {
-        try {
-          await registerUsageNow(usageOverride(
-            before.environmentId,
-            before.viewId,
-            before.claimId,
-            before.bindingEpoch,
-          ))
-          await applyIdeMobileLayout(before.environmentId, before.viewId, {
-            browserSessionId: sessionRef.current.browserSessionId,
-            bindingEpoch: before.bindingEpoch!,
-            expectedDaemonInstanceId: before.daemonInstanceId!,
-          })
-        } catch {
-          // 布局增强失败不回滚已建立的绑定，也不影响用户继续编辑。
-        }
-      })()
-    }
-  }
-
-  // load 与工作台原生 ready 独立到达；收到后一个事件时只记录一次完整阶段。
-  function reportTiming(view: IdeViewState, trace: IdeViewTiming): void {
-    const { environmentId, viewId, bindingEpoch } = view
-    console.info('[ide-timing]', {
-      environmentId,
-      viewId,
-      bindingEpoch,
-      claimId: trace.claimId,
-      action: trace.action,
-      stage: 'T4_WORKBENCH_READY',
-      t1MinusT0Ms: trace.t1MinusT0Ms,
-      t2MinusT1Ms: trace.t2MinusT1Ms,
-      t3MinusT2Ms: trace.t3MinusT2Ms,
-      t4MinusT3Ms: trace.t4MinusT3Ms,
-      totalMs: trace.totalMs,
-    })
-    onTimingMetricRef.current?.({ ...trace, environmentId, viewId })
   }
 
   function reconcileEnvironments(available: Set<string>): void {
@@ -1286,11 +1036,11 @@ export function useIdeClaimReconciliation({
         && view.status !== 'gone'
         && (view.status !== 'error' || view.pending != null || view.daemonInstanceId != null)
       ) {
-        timingRef.current.set(viewId, {
-          action: view.pending?.action ?? (view.daemonInstanceId != null ? 'resume' : 'create'),
-          claimId: view.pending?.claimId ?? view.claimId,
-          t0: monotonicNow(),
-        })
+        startTiming(
+          viewId,
+          view.pending?.action ?? (view.daemonInstanceId != null ? 'resume' : 'create'),
+          view.pending?.claimId ?? view.claimId,
+        )
         void reconcile(viewId, 'restore')
       }
     }
@@ -1353,7 +1103,7 @@ export function useIdeClaimReconciliation({
   return {
     views,
     viewsRef,
-    reconcileView: (viewId: string, reason: 'focus' | 'connection' | 'restore' | 'queued' | 'read-stale' | 'outcome-unknown' | 'directory' | 'retry') =>
+    reconcileView: (viewId: string, reason: IdeReconcileReason) =>
       reconcile(viewId, reason),
     identity,
     ensureView,
@@ -1365,7 +1115,7 @@ export function useIdeClaimReconciliation({
     handleIframeLoaded,
     handleIframeError,
     handleWorkbenchReady,
-    reprobeSession,
+    reprobeSession: probeViewSession,
     reconcileEnvironments,
     writeSession,
     withdrawUsage,
