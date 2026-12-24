@@ -8,7 +8,7 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 	"github.com/fengwk/kk-studio/environment/internal/localjournal"
 	p "github.com/fengwk/kk-studio/environment/internal/protocol"
-	"github.com/google/uuid"
+	"github.com/fengwk/kk-studio/environment/internal/uuid"
 	"google.golang.org/protobuf/proto"
 	"reflect"
 	"strings"
@@ -107,8 +107,8 @@ func TestDaemonReportedEndIsARegularFrame(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { s.StopAdmission(); s.Wait() })
-		id := uuid.NewString()
-		r := &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{TurnId: uuid.NewString(), ExecutionId: uuid.NewString()}, State: running, Requests: map[string]localjournal.Receipt{}, Expires: time.Now().Add(journalWindow)}
+		id := uuid.New()
+		r := &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{TurnId: uuid.New(), ExecutionId: uuid.New()}, State: running, Requests: map[string]localjournal.Receipt{}, Expires: time.Now().Add(journalWindow)}
 		s.records[id] = r
 		for seq := uint64(1); seq <= last; seq++ {
 			raw := fmt.Sprintf(`{"type":"text","streamEpoch":"epoch","seq":%d,"step":1,"text":"x"}`, seq)
@@ -141,7 +141,7 @@ func TestJournalAndSubscriptionPreserveFrames(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { s.StopAdmission(); s.Wait() }()
-	id, execution := uuid.NewString(), uuid.NewString()
+	id, execution := uuid.New(), uuid.New()
 	r := &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: execution}, State: running, Epoch: "epoch", Expires: time.Now().Add(journalWindow), Requests: make(map[string]localjournal.Receipt)}
 	s.records[id] = r
 	sub, err := s.Subscribe(&p.AgentTurnOpen{RunId: id, ExecutionId: execution, StreamEpoch: "epoch"})
@@ -183,7 +183,7 @@ func TestLiveRunSurvivesClockAdvance(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { s.StopAdmission(); s.Wait() }()
-	id := uuid.NewString()
+	id := uuid.New()
 	start := time.Now()
 	s.mu.Lock()
 	s.now = func() time.Time { return start.Add(25 * time.Hour) }
