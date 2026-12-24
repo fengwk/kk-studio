@@ -46,6 +46,7 @@ import java.util.stream.Collectors;
 /** One Local turn's mutable view inside a fenced journal transaction. */
 final class LocalTurnWork {
   final HarnessStore.Transaction tx;
+  final HarnessStore store;
   final LocalTurnStore local;
   Turn turn;
   ThreadState thread;
@@ -63,12 +64,14 @@ final class LocalTurnWork {
 
   LocalTurnWork(
       HarnessStore.Transaction tx,
+      HarnessStore store,
       LocalTurnStore local,
       Turn turn,
       ThreadState thread,
       List<ThreadCommand> queued,
       Supplier<DriverRegistry> drivers) {
     this.tx = tx;
+    this.store = store;
     this.local = local;
     this.turn = turn;
     this.thread = thread;
@@ -183,6 +186,10 @@ final class LocalTurnWork {
 
   void save() {
     local.journal(turn.id(), data.toString());
+  }
+
+  void afterCommit(Runnable action) {
+    store.afterCommit(action);
   }
 
   /** 拒绝回合并在同一事务唤醒线程：未登记执行的回合不会再有退出确认来推进排队输入与父级结算。 */

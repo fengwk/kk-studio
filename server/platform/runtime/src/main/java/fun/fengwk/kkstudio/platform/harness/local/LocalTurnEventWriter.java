@@ -14,7 +14,6 @@ import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.EventKind;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.spi.RealtimeEventSink;
-import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -27,11 +26,9 @@ final class LocalTurnEventWriter {
   // 发布失败的日志来源沿用 Journal，保持现有日志分类。
   private static final Logger log = LoggerFactory.getLogger(PostgresqlLocalTurnJournal.class);
 
-  private final HarnessStore store;
   private final RealtimeEventSink realtime;
 
-  LocalTurnEventWriter(HarnessStore store, RealtimeEventSink realtime) {
-    this.store = store;
+  LocalTurnEventWriter(RealtimeEventSink realtime) {
     this.realtime = realtime;
   }
 
@@ -173,7 +170,7 @@ final class LocalTurnEventWriter {
     work.data.put("outputSequence", sequence);
     var runId = work.turn.id();
     // 实时推送只加速显示，失败不影响已提交的事件与 ACK。
-    store.afterCommit(
+    work.afterCommit(
         () -> {
           try {
             realtime.appendAll(List.copyOf(events));

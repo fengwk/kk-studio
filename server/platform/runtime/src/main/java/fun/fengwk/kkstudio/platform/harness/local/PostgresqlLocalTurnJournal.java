@@ -82,7 +82,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
     this.drivers = Objects.requireNonNull(drivers);
     this.store = Objects.requireNonNull(store);
     this.nodeId = Objects.requireNonNull(nodeId);
-    this.events = new LocalTurnEventWriter(store, Objects.requireNonNull(realtime));
+    this.events = new LocalTurnEventWriter(Objects.requireNonNull(realtime));
     this.preparation = Objects.requireNonNull(preparation);
   }
 
@@ -612,7 +612,8 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                   ? tx.commands().loadQueued(thread.id())
                   : List.<ThreadCommand>of();
           var turn = local.lock(initial.id()).orElseThrow(ClaimLostSignal::new);
-          T result = mutation.apply(new LocalTurnWork(tx, local, turn, thread, queue, drivers));
+          T result =
+              mutation.apply(new LocalTurnWork(tx, store, local, turn, thread, queue, drivers));
           if (options.finalFence()) {
             fence(tx, claim);
           }
