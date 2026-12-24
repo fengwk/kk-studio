@@ -413,7 +413,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
           "update durable_work set available_at = ? where target_kind = 'SCHEDULE' and target_id = ?",
           OffsetDateTime.ofInstant(dueAt, ZoneOffset.UTC),
           schedule.id());
-      dispatcher.dispatch(dispatcher.claim().orElseThrow());
+      scheduleDispatcher.dispatch(scheduleDispatcher.claim().orElseThrow());
       ChatSpaceScheduleRunDTO scheduled =
           schedules.runs(actor, space, schedule.id(), null).items().getFirst();
       assertEquals(ChatSpaceScheduleRunDTO.Result.SUBMITTED, scheduled.result());

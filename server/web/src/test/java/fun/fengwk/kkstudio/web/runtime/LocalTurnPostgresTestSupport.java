@@ -126,7 +126,7 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
   @Autowired AgentService agents;
   @Autowired ChatSpaceSessionCreation sessions;
   @Autowired ChatSpaceSchedules schedules;
-  @Autowired ChatSpaceScheduleDispatcher dispatcher;
+  @Autowired ChatSpaceScheduleDispatcher scheduleDispatcher;
   @Autowired ChatSpaceService spaces;
   @Autowired StudioAccountService accounts;
   @Autowired ThreadProcessor threadProcessor;
