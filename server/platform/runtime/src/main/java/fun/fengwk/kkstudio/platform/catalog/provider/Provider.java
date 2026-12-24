@@ -43,14 +43,12 @@ public record Provider(
   public static ModelCallTimeoutPolicy resolveTimeoutPolicy(
       @Nullable Long modelCallTimeoutMillis, @Nullable Long modelCallIdleTimeoutMillis) {
     return new ModelCallTimeoutPolicy(
-        Duration.ofMillis(
-            modelCallTimeoutMillis == null
-                ? ModelCallTimeoutPolicy.DEFAULT.modelCallTimeout().toMillis()
-                : modelCallTimeoutMillis),
-        Duration.ofMillis(
-            modelCallIdleTimeoutMillis == null
-                ? ModelCallTimeoutPolicy.DEFAULT.modelCallIdleTimeout().toMillis()
-                : modelCallIdleTimeoutMillis));
+        modelCallTimeoutMillis == null
+            ? ModelCallTimeoutPolicy.DEFAULT.modelCallTimeout()
+            : Duration.ofMillis(modelCallTimeoutMillis),
+        modelCallIdleTimeoutMillis == null
+            ? ModelCallTimeoutPolicy.DEFAULT.modelCallIdleTimeout()
+            : Duration.ofMillis(modelCallIdleTimeoutMillis));
   }
 
   /** HTTP 重试白名单覆盖：null 表示继承系统名单，空策略表示不自动重试任何 HTTP 错误。 */
