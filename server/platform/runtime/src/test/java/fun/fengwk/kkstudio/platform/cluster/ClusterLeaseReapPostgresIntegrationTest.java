@@ -471,7 +471,7 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
     jdbc.sql(
             """
         insert into harness_thread (id, session_id, head_entry_id, request_hash, name,
-            root_thread_id, kind, constraints, execution_control, next_command_sequence,
+            root_thread_id, kind, max_output_tokens, allow_auto_compaction, execution_control, next_command_sequence,
             version, created_at, updated_at)
         values (?, ?, ?, repeat('b', 64), 'lease-test', ?, 'USER', '{}'::jsonb,
             'RUNNABLE', 1, 0, now(), now())
