@@ -25,10 +25,14 @@ func processScopeInUse(dir string) (bool, error) {
 	return true, windows.CloseHandle(job)
 }
 
-// OwnProcessExists reports whether pid names a running process.
+// OwnProcessExists reports whether pid names a running process of the current user.
 func OwnProcessExists(pid int) (bool, error) {
-	process, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid))
-	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
+	return ownProcessExists(pid, windows.OpenProcess)
+}
+
+func ownProcessExists(pid int, open func(uint32, bool, uint32) (windows.Handle, error)) (bool, error) {
+	process, err := open(windows.SYNCHRONIZE, false, uint32(pid))
+	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) || errors.Is(err, windows.ERROR_ACCESS_DENIED) {
 		return false, nil
 	}
 	if err != nil {
