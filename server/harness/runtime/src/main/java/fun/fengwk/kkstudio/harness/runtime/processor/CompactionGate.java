@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime.processor;
 
-import fun.fengwk.kkstudio.harness.api.compaction.CompactToolName;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -12,6 +11,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionHistory;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionPlanner;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
@@ -126,7 +126,7 @@ final class CompactionGate {
       if (entry.payload() instanceof MessagePayload message) {
         ToolResultMetadata metadata = message.toolResultMetadata();
         if (metadata != null
-            && CompactToolName.NAME.equals(metadata.toolName())
+            && BuiltinTools.COMPACT.equals(metadata.toolName())
             && metadata.status() == ToolResultStatus.SUCCEEDED) {
           return true;
         }

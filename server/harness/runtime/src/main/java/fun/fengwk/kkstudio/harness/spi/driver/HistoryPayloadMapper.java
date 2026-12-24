@@ -17,12 +17,11 @@ import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
+import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
-import fun.fengwk.kkstudio.harness.contributor.builtin.BuiltinHarnessContributor;
-import fun.fengwk.kkstudio.harness.contributor.builtin.environment.FileTool;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 
@@ -124,8 +123,8 @@ public final class HistoryPayloadMapper {
       ToolInvocation invocation, ToolResult result, ImageInputTier imageInputTier) {
     var contributor = invocation.binding().contributor();
     ImageInputTier imageTier =
-        BuiltinHarnessContributor.ID.value().equals(contributor.contributorId())
-                && FileTool.READ_NAME.equals(contributor.localName())
+        BuiltinTools.CONTRIBUTOR_ID.equals(contributor.contributorId())
+                && BuiltinTools.READ.equals(contributor.localName())
             ? imageInputTier
             : ImageInputTier.P720;
     List<AgentMessageContent> contents = new ArrayList<>();

@@ -2,7 +2,7 @@ package fun.fengwk.kkstudio.harness.contributor.builtin.compact;
 
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
-import fun.fengwk.kkstudio.harness.api.compaction.CompactToolName;
+import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.contributor.api.Tool;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolExecutionRequest;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolOutcome;
@@ -28,7 +28,7 @@ import java.util.function.Consumer;
 public final class CompactTool implements Tool {
 
   /** 模型可见工具名；Runtime 按 durable ToolResult 的该名称识别排队请求。 */
-  public static final String NAME = CompactToolName.NAME;
+  public static final String NAME = BuiltinTools.COMPACT;
 
   private static final InputSchema INPUT_SCHEMA =
       new InputSchema("No parameters.", Map.of(), Set.of(), false);

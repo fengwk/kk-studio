@@ -4,6 +4,7 @@ import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.common.json.ToolArguments;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
+import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.api.tool.ToolArgumentCanonicalizer;
 import fun.fengwk.kkstudio.harness.contributor.api.BoundEnvironment;
 import fun.fengwk.kkstudio.harness.contributor.api.Tool;
@@ -41,7 +42,7 @@ import java.util.function.Consumer;
 public final class FileTool implements Tool {
 
   /** 统一读取工具的稳定模型可见名：平台按它识别读取结果的内联上限。 */
-  public static final String READ_NAME = "read";
+  public static final String READ_NAME = BuiltinTools.READ;
 
   /** 五个文件工具各自调用的 Environment capability 操作。 */
   public enum Operation {

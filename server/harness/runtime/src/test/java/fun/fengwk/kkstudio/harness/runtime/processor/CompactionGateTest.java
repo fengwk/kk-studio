@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.harness.api.compaction.CompactToolName;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
@@ -35,6 +34,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
@@ -238,7 +238,7 @@ class CompactionGateTest {
                   "compacting",
                   List.of(
                       new ToolCallMessageContent(
-                          "call-compact", CompactToolName.NAME, CompactToolName.NAME, "{}"))));
+                          "call-compact", BuiltinTools.COMPACT, BuiltinTools.COMPACT, "{}"))));
       append(toolResultMessage(assistantEntryId, status));
       return endTurn();
     }
@@ -323,8 +323,8 @@ class CompactionGateTest {
               List.of(
                   new ToolResultMessageContent(
                       "call-compact",
-                      CompactToolName.NAME,
-                      CompactToolName.NAME,
+                      BuiltinTools.COMPACT,
+                      BuiltinTools.COMPACT,
                       List.of(new TextMessageContent("compaction queued")),
                       status != ToolResultStatus.SUCCEEDED,
                       "{}"))),
@@ -338,7 +338,7 @@ class CompactionGateTest {
               false,
               null,
               null,
-              CompactToolName.NAME));
+              BuiltinTools.COMPACT));
     }
   }
 }

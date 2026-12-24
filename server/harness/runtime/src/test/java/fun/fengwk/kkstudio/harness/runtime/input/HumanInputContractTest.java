@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.ToolInputSubmissionCommand;
+import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
@@ -217,8 +218,8 @@ class HumanInputContractTest {
     assertTrue(HumanInputTool.isHumanInputTool(builtin));
     assertFalse(HumanInputTool.isHumanInputTool(sameNameOtherContributor));
     assertFalse(HumanInputTool.isHumanInputTool(otherNameInBuiltin));
-    assertEquals("ask_user", HumanInputTool.ASK_USER);
-    assertEquals("builtin", HumanInputTool.BUILTIN_CONTRIBUTOR_ID);
+    assertEquals("ask_user", BuiltinTools.ASK_USER);
+    assertEquals("builtin", BuiltinTools.CONTRIBUTOR_ID);
   }
 
   /**

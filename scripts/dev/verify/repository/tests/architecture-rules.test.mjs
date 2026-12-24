@@ -336,6 +336,36 @@ class ChatWorkRead {
   }
 })
 
+test('harness core identifies builtin tools without importing their implementations', () => {
+  const core = 'server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness'
+  const imported = 'fun.fengwk.kkstudio.harness.contributor.builtin.environment.FileTool'
+  const root = createRoot({
+    [`${core}/spi/driver/BuiltinLeak.java`]: `package fun.fengwk.kkstudio.harness.spi.driver;
+import ${imported};
+class BuiltinLeak {}
+`,
+    [`${core}/contributor/builtin/BuiltinOwner.java`]: `package fun.fengwk.kkstudio.harness.contributor.builtin;
+import ${imported};
+class BuiltinOwner {}
+`,
+  })
+  try {
+    const messages = diagnostics(root)
+    assert.equal(
+      messages.includes(
+        `${core}/spi/driver/BuiltinLeak.java: Harness core must not import builtin tool implementations (${imported})`,
+      ),
+      true,
+    )
+    assert.equal(
+      messages.some((message) => message.includes('BuiltinOwner.java')),
+      false,
+    )
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('harness platform layering keeps orchestration and interaction behind HTTP and access above store', () => {
   const root = createRoot({
     'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/local/LocalLeak.java': `package fun.fengwk.kkstudio.platform.harness.local;

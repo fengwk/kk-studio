@@ -7,6 +7,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.common.json.JsonValues;
+import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -21,7 +22,7 @@ import java.util.Set;
  */
 public final class HumanInputJsonCodec {
 
-  private static final String QUESTIONNAIRE = HumanInputTool.ASK_USER;
+  private static final String QUESTIONNAIRE = BuiltinTools.ASK_USER;
   private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
   private static final Set<String> QUESTIONNAIRE_FIELDS = Set.of("questions");
   private static final Set<String> QUESTION_REQUIRED_FIELDS = Set.of("question");

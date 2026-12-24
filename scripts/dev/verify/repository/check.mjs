@@ -768,12 +768,14 @@ function checkModuleBoundaries() {
     }
   }
 
-  // runtime 只经 HarnessCatalog 使用内置工具，不直接依赖 contributor.builtin 实现。
-  for (const { file, imported } of javaImports(
-    path.join(repositoryRoot, 'server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime'),
-  )) {
-    if (imported.startsWith('fun.fengwk.kkstudio.harness.contributor.builtin.')) {
-      addError(`${file}: runtime must reach builtin tools only through the catalog (${imported})`)
+  // 内置工具实现只由目录注册；Harness 核心其余包按 api.tool.BuiltinTools 的身份识别，不依赖实现。
+  const harnessCore = 'server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness'
+  for (const { file, imported } of javaImports(path.join(repositoryRoot, harnessCore))) {
+    if (
+      imported.startsWith('fun.fengwk.kkstudio.harness.contributor.builtin.') &&
+      !isWithin(file, `${harnessCore}/contributor/builtin`)
+    ) {
+      addError(`${file}: Harness core must not import builtin tool implementations (${imported})`)
     }
   }
 }

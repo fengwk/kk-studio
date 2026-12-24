@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.contributor.builtin;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.job.JobOperations;
+import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.api.tool.ToolArgumentCanonicalizer;
 import fun.fengwk.kkstudio.harness.contributor.api.ContributorDescriptor;
 import fun.fengwk.kkstudio.harness.contributor.api.ContributorId;
@@ -37,7 +38,7 @@ import java.util.function.Supplier;
  */
 public final class BuiltinHarnessContributor implements HarnessContributor {
 
-  public static final ContributorId ID = new ContributorId("builtin");
+  public static final ContributorId ID = new ContributorId(BuiltinTools.CONTRIBUTOR_ID);
   public static final String NAME = "Built-in";
   public static final String VERSION = "1";
 

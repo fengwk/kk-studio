@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.contributor.builtin.input;
 
+import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.contributor.api.Tool;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolExecutionRequest;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolOutcome;
@@ -27,7 +28,7 @@ import java.util.function.Consumer;
 public final class AskUserTool implements Tool {
 
   /** 模型可见工具名；Runtime 的 provenance 判据之一由它构成。 */
-  public static final String NAME = "ask_user";
+  public static final String NAME = BuiltinTools.ASK_USER;
 
   private static final ToolDescriptor DESCRIPTOR =
       new ToolDescriptor(

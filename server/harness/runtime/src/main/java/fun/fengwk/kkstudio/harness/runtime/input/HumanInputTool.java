@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime.input;
 
+import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 
 /**
@@ -15,12 +16,6 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
  */
 public final class HumanInputTool {
 
-  /** 人工输入工具的模型可见名。 */
-  public static final String ASK_USER = "ask_user";
-
-  /** 内置 Contributor id：目录内全局唯一，是 {@code ask_user} 必须来自的可信 owning contributor。 */
-  public static final String BUILTIN_CONTRIBUTOR_ID = "builtin";
-
   private HumanInputTool() {}
 
   /**
@@ -30,7 +25,7 @@ public final class HumanInputTool {
    * @return 工具名为 {@code ask_user} 且由内置 Contributor 贡献时为 true
    */
   public static boolean isHumanInputTool(ToolBinding binding) {
-    return ASK_USER.equals(binding.descriptor().name())
-        && BUILTIN_CONTRIBUTOR_ID.equals(binding.contributor().contributorId());
+    return BuiltinTools.ASK_USER.equals(binding.descriptor().name())
+        && BuiltinTools.CONTRIBUTOR_ID.equals(binding.contributor().contributorId());
   }
 }
