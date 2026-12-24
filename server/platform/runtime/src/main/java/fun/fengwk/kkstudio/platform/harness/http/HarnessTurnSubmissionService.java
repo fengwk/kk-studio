@@ -203,7 +203,7 @@ public class HarnessTurnSubmissionService {
 
   private QualifiedAgent qualifyCompaction(UUID actorId, UUID threadId, UUID agentId) {
     Grant grant = authorization.lockStart(actorId, threadId, agentId);
-    AgentRuntime agent = agents.resolve(agentId, (ExecutionSelection) null);
+    AgentRuntime agent = agents.readCurrentAgent(agentId, grant.agentOwnerId());
     if (!agent.ownerId().equals(grant.agentOwnerId()) || "local".equals(agent.driverId())) {
       throw DomainException.conflict(
           "MANUAL_COMPACTION_UNAVAILABLE", "prior Local execution snapshot is unavailable");

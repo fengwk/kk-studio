@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -20,12 +21,19 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadHistory;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
@@ -269,6 +277,42 @@ class HarnessTurnSubmissionServiceTest {
     verify(runtime, never()).findActiveTurn(any());
     verify(agents, never()).readCurrent(any(), any(), any());
     verify(agents, never()).readCurrentAgent(any(), any());
+  }
+
+  @Test
+  void idleCompactionQualifiesCurrentAgentWithoutResolvingDefaultModel() {
+    ThreadState thread = mock(ThreadState.class);
+    EntryPath path = mock(EntryPath.class);
+    Entry head = mock(Entry.class);
+    when(thread.id()).thenReturn(THREAD);
+    when(thread.headEntryId()).thenReturn(HEAD);
+    when(path.head()).thenReturn(head);
+    when(head.id()).thenReturn(HEAD);
+    when(path.entries()).thenReturn(List.of());
+    when(path.baseSettings()).thenReturn(new BranchSettings(AGENT_ID, null));
+    ThreadHistory history = new ThreadHistory(thread, path);
+    when(runtime.getThreadHistory(THREAD)).thenReturn(history);
+    when(runtime.getManualCompactionAgentId(THREAD)).thenReturn(Optional.of(AGENT_ID));
+    when(agents.readCurrentAgent(AGENT_ID, ACTOR)).thenReturn(runtimeAgent);
+    when(agents.resolve(AGENT_ID, null))
+        .thenThrow(DomainException.validation("agent", "default model is unavailable"));
+    when(turnPreparation.select(
+            eq(TurnPreparation.Purpose.COMPACTION),
+            eq(ACTOR),
+            eq(new TurnPreparation.Target(SESSION_ID, THREAD)),
+            eq("grant"),
+            eq(null),
+            eq(runtimeAgent)))
+        .thenReturn(selection);
+    CompactThreadResult result =
+        new CompactThreadResult(thread, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+    when(runtime.compactThread(any(CompactThreadCommand.Idle.class))).thenReturn(result);
+
+    assertEquals(result, service.compactIdle(ACTOR, THREAD, HEAD));
+
+    verify(agents, times(2)).readCurrentAgent(AGENT_ID, ACTOR);
+    verify(agents, never()).resolve(eq(AGENT_ID), any());
+    verify(runtime).compactThread(any(CompactThreadCommand.Idle.class));
   }
 
   private static HarnessRuntimeRequestMapper.TurnSubmission appendSubmission(UUID turnId) {
