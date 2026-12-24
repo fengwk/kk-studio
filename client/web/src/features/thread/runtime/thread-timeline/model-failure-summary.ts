@@ -8,6 +8,7 @@ export const modelFailureKindKeys: ReadonlyMap<string, TranslationKey> = new Map
   ['LOCAL_PROTOCOL_ERROR', 'ai.runtime.message.LOCAL_PROTOCOL_ERROR'],
   ['RUNTIME_EXITED', 'ai.runtime.message.RUNTIME_EXITED'],
   ['SESSION_OPEN_FAILED', 'ai.runtime.message.SESSION_OPEN_FAILED'],
+  ['LAUNCH_FAILED', 'ai.runtime.message.LAUNCH_FAILED'],
 
   ['TRANSIENT', 'ai.runtime.message.modelFailureTransient'],
   ['CONTEXT_LIMIT', 'ai.runtime.message.modelFailureContextLimit'],
@@ -22,4 +23,4 @@ export const modelFailureKindKeys: ReadonlyMap<string, TranslationKey> = new Map
   ['OUTBOUND_PROXY_CONFLICT', 'ai.runtime.message.modelFailureOutboundProxyConflict'],
 ])
 
-export const LOCAL_STEP_ERROR_CODES = ['LOCAL_INPUT_UNCERTAIN', 'LOCAL_INPUT_UNANSWERED', 'LOCAL_INPUT_HANDLED', 'HISTORY_GAP', 'LOCAL_PROTOCOL_ERROR', 'RUNTIME_EXITED', 'SESSION_OPEN_FAILED'] as const
+export const LOCAL_STEP_ERROR_CODES = ['LOCAL_INPUT_UNCERTAIN', 'LOCAL_INPUT_UNANSWERED', 'LOCAL_INPUT_HANDLED', 'HISTORY_GAP', 'LOCAL_PROTOCOL_ERROR', 'RUNTIME_EXITED', 'SESSION_OPEN_FAILED', 'LAUNCH_FAILED'] as const
