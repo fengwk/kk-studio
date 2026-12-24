@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -254,6 +255,26 @@ func TestSkillSyncsAreSerialized(t *testing.T) {
 	}
 	if inventory := f.inventory(waiting); len(inventory.GetInstalled()) != 1 || !proto.Equal(inventory.GetInstalled()[0], pkg) {
 		t.Fatalf("second inventory = %v, want the first result", inventory)
+	}
+}
+
+// Bytes after the plan and its archives violate the protocol, which the reset code tells Studio.
+func TestSkillSyncRejectsTrailingBytes(t *testing.T) {
+	f := newSkillSyncFixture(t, skillGrant())
+	stream, _ := f.start()
+	if err := writeSkillMessage(stream, &protocol.SkillSyncPlan{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stream.Write([]byte{0}); err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	_, err := io.ReadAll(stream)
+	var reset *mux.Error
+	if !errors.As(err, &reset) || reset.Code != mux.ProtocolError {
+		t.Fatalf("after a trailing byte: %v, want reset %d", err, mux.ProtocolError)
 	}
 }
 

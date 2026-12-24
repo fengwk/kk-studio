@@ -91,8 +91,13 @@ func syncSkills(ctx context.Context, stream *mux.Stream, store *skillstore.Store
 			break
 		}
 	}
-	if !awaitTempFileFIN(stream) {
+	var extra [1]byte
+	switch _, err := io.ReadFull(stream, extra[:]); err {
+	case io.EOF:
+	case nil:
 		return nil, mux.ProtocolError, false
+	default:
+		return nil, mux.Cancel, false
 	}
 	if result.Installed, err = store.Installed(); err != nil {
 		slog.Error("installed skills could not be read", "error", err)
