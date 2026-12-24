@@ -53,11 +53,11 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
+import fun.fengwk.kkstudio.platform.harness.access.RevokedDependencies;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.local.LocalActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.task.HarnessAccessRevocationListener;
 import fun.fengwk.kkstudio.platform.harness.task.HarnessAccountEligibilitySweep;
-import fun.fengwk.kkstudio.platform.orchestration.RevokedDependencies;
 
 import java.time.Duration;
 import java.time.Instant;

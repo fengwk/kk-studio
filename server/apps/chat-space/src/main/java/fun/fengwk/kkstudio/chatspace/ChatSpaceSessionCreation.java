@@ -26,14 +26,14 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapper;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Purpose;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Target;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
-import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.ModelImageCountLimitResolver;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;

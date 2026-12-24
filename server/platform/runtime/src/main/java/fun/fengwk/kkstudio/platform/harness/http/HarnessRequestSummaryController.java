@@ -8,10 +8,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.harness.builtin.query.RequestSummaryService;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessProviderRequestPreviewDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessRequestSummaryDTO;
-import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 
 import java.util.Objects;
 import java.util.UUID;

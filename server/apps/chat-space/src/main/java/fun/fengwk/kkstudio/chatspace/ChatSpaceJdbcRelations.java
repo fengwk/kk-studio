@@ -6,7 +6,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 
 import java.util.Collection;
 import java.util.List;

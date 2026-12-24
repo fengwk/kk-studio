@@ -35,8 +35,8 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApprovalDecision;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUsageCostDTO;
-import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 
 import java.time.Instant;

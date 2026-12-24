@@ -44,8 +44,8 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Role;
 
 import java.util.List;
 import java.util.Optional;

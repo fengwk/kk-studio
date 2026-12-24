@@ -34,8 +34,8 @@ import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 
 import java.sql.Connection;

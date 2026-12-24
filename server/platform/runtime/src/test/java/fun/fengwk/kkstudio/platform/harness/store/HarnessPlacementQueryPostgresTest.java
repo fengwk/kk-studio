@@ -10,8 +10,9 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentTestFixtures;
-import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.EnvironmentWorkFreshness;
-import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.ThreadRoot;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.EnvironmentWorkFreshness;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadRoot;
 
 import java.sql.Timestamp;
 import java.time.Instant;

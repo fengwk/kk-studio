@@ -35,8 +35,8 @@ import fun.fengwk.kkstudio.canvas.infra.postgresql.ClaimedRun;
 import fun.fengwk.kkstudio.canvas.testing.TestCanvasFunctionCatalogSource;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 
 import java.sql.Connection;
 import java.util.List;

@@ -12,7 +12,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 
 import java.util.Map;
 import java.util.UUID;

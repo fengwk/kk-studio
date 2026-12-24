@@ -9,8 +9,9 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSummaryStatus;
-import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 
 import java.util.List;
 import java.util.Map;

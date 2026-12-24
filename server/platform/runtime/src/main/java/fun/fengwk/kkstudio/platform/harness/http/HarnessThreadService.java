@@ -23,6 +23,8 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessLocalModelDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessLocalModelsDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessLocalRuntimeCapabilitiesDTO;
@@ -38,8 +40,6 @@ import fun.fengwk.kkstudio.platform.harness.local.LocalRuntimeCapabilityProjecti
 import fun.fengwk.kkstudio.platform.harness.store.HarnessThreadTreeActorQuery;
 import fun.fengwk.kkstudio.platform.harness.thread.query.EnvironmentWaitProjectionService;
 import fun.fengwk.kkstudio.platform.harness.thread.query.UsageCostProjectionService;
-import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
-import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 
 import java.util.ArrayList;
 import java.util.HashMap;

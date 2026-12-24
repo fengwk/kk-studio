@@ -21,8 +21,8 @@ import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionService;
 import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalogSource;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
 
 import java.util.List;
 import java.util.Objects;

@@ -8,7 +8,7 @@ import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
-import fun.fengwk.kkstudio.platform.orchestration.RevokedDependencies;
+import fun.fengwk.kkstudio.platform.harness.access.RevokedDependencies;
 
 import java.util.ArrayList;
 import java.util.HashMap;

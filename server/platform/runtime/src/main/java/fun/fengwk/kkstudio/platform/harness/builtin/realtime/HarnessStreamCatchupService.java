@@ -11,7 +11,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.ModelCheckpointRequester;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodePresence;
-import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 
 import java.util.Objects;
 import java.util.UUID;

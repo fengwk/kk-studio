@@ -5,9 +5,9 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO;
-import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
-import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.PublicThread;
-import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.SessionTitle;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.PublicThread;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.SessionTitle;
 
 import java.util.List;
 import java.util.Map;

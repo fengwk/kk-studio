@@ -53,7 +53,7 @@ import fun.fengwk.kkstudio.harness.spi.work.ClaimLostSignal;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
-import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;

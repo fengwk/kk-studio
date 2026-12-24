@@ -18,8 +18,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.orchestration.StorageMaintenance;
 import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Reference;

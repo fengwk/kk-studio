@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.platform.orchestration;
+package fun.fengwk.kkstudio.platform.harness.access;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -8,8 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import fun.fengwk.kkstudio.harness.api.ActiveExecution;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
-import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
 
 import java.util.List;
 import java.util.Optional;
@@ -23,7 +22,7 @@ public class HarnessExecutionLookup implements ExecutionLookup {
   private final AgentAccessQuery agents;
   private final HarnessPlacementQuery placements;
 
-  HarnessExecutionLookup(
+  public HarnessExecutionLookup(
       ObjectProvider<HarnessRuntime> runtimes,
       SpaceAccess access,
       AgentAccessQuery agents,

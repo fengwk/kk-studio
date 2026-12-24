@@ -5,7 +5,8 @@ import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Reference;
 import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceipt.Registration;

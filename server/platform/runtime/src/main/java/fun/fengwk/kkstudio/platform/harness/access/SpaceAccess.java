@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.platform.orchestration;
+package fun.fengwk.kkstudio.platform.harness.access;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -11,9 +11,9 @@ import fun.fengwk.kkstudio.platform.account.AssetAccessState;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.storage.service.TempScopeAccessChecker;
 
 import java.util.ArrayList;

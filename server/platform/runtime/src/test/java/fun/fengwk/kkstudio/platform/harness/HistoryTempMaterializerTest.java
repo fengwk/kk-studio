@@ -16,7 +16,7 @@ import fun.fengwk.kkstudio.harness.api.history.NotificationText;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
-import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher;
 
 import java.nio.charset.StandardCharsets;

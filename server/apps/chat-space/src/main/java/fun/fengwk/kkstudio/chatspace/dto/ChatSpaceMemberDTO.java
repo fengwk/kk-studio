@@ -2,7 +2,7 @@ package fun.fengwk.kkstudio.chatspace.dto;
 
 import org.jspecify.annotations.Nullable;
 
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 
 import java.util.UUID;
 

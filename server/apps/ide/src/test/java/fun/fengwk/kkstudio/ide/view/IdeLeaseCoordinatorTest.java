@@ -17,7 +17,7 @@ import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore.Snapshot;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore.View;
 import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 
 import java.util.List;
 import java.util.Optional;

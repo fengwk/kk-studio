@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.platform.orchestration;
+package fun.fengwk.kkstudio.platform.harness.access;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -14,14 +14,13 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
-import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
-import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.ThreadRoot;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess.Asset;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess.Qualification;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess.Source;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.ItemKind;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadRoot;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Asset;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Qualification;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Source;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 
 import java.util.List;
 import java.util.Optional;

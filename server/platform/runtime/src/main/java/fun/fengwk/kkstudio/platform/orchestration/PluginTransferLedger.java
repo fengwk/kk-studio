@@ -3,7 +3,7 @@ package fun.fengwk.kkstudio.platform.orchestration;
 import lombok.extern.slf4j.Slf4j;
 
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
-import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.pluginhost.resource.PluginExecutionStorage;
 
 import java.time.Duration;

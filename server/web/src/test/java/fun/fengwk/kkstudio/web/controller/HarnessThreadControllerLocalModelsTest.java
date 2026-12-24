@@ -19,7 +19,7 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModel;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModelList;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
-import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization.Grant;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization.Grant;
 
 import java.util.List;
 import java.util.Optional;

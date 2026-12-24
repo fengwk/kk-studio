@@ -3,8 +3,8 @@ package fun.fengwk.kkstudio.canvas.infra.platform;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasFunctionRunStateCodec;
-import fun.fengwk.kkstudio.platform.orchestration.PluginPromptTaskOriginAccess;
-import fun.fengwk.kkstudio.platform.orchestration.PluginPromptTaskOriginBinding;
+import fun.fengwk.kkstudio.platform.harness.access.PluginPromptTaskOriginAccess;
+import fun.fengwk.kkstudio.platform.harness.access.PluginPromptTaskOriginBinding;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 
 import java.util.Objects;

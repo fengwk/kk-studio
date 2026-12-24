@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.platform.harness.store;
+package fun.fengwk.kkstudio.platform.harness.access;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
