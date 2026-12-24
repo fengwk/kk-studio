@@ -12,7 +12,7 @@
 | **工具、委派与实时** | `harness_tool_invocation`、`harness_thread_join`、`realtime_subscription` | 工具 8 态与审批/输入载荷、父子线程持久 Join 契约（`invocation_id` 为 Tool 或独立 Ticket 的多态身份，无工具调用外键）、跨节点实时订阅租约 |
 | **后台 shell** | `harness_shell_job` | 后台 shell 的登记、期限、取消意图与终态；结果已投递且远端退出已确认后删除 |
 | **退出账本与停止** | `harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit` | 停止回执、5 类物理执行退出账本（`DRIVER` / `TOOL` / `LOCAL_TURN` / `JOB` / `REMOTE`）、跨环境操作证据（`execution_id` 关联通用退出事实，源环境经 `source_execution_id` 读取；退出生命周期列为 `status`） |
-| **资源与归档**（引用边由 L2 `storage` 写入；临时上传和归档由 L3 `orchestration` 写入） | `session_blob_ref`、`temp_upload`、`temp_upload_archive` | 会话级 Blob 持有引用边、受管 Temp 附件归档映射 |
+| **资源与归档**（引用边由 L2 `storage` 写入；临时上传和归档由 `platform.temp` 写入） | `session_blob_ref`、`temp_upload`、`temp_upload_archive` | 会话级 Blob 持有引用边、受管 Temp 附件归档映射 |
 | **调度邮箱**（Server 基础层 [`server/work`](../../../server/work/pom.xml) 写权） | `durable_work` | 共享后台工作队列，Harness 使用 `THREAD` / `MODEL` / `TOOL` / `JOB` / `LOCAL_TURN` |
 | **Driver 私有表** | `builtin_model_invocation`、`local_thread_binding`、`local_turn_execution` | Builtin 每次调用的请求规格与检查点；Local 准入准备、原生会话绑定与回合对账账本 |
 

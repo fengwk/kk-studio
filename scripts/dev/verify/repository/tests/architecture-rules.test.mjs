@@ -290,7 +290,7 @@ test('table ownership guard allows only work-dependent read-only durable_work ac
   // Test intent: durable_work is the documented read-only exception for modules depending on work.
   const root = createRoot({
     'server/schema/src/main/resources/db/migration/V1__schema.sql': schema,
-    'server/apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/CanvasWorkRead.java':
+    'server/apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/postgresql/CanvasWorkRead.java':
       `package fun.fengwk.kkstudio.canvas;
 class CanvasWorkRead {
   static final String SQL = """
@@ -329,6 +329,217 @@ class ChatWorkRead {
     )
     assert.equal(
       messages.some((message) => message.includes('ChatWorkRead.java:4: durable_work is owned by')),
+      true,
+    )
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('harness platform layering keeps orchestration and interaction behind HTTP and access above store', () => {
+  const root = createRoot({
+    'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/local/LocalLeak.java': `package fun.fengwk.kkstudio.platform.harness.local;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
+import fun.fengwk.kkstudio.platform.interaction.InteractionQueryService;
+class LocalLeak {}
+`,
+    'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/http/HttpProbe.java': `package fun.fengwk.kkstudio.platform.harness.http;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
+import fun.fengwk.kkstudio.platform.interaction.InteractionQueryService;
+class HttpProbe {}
+`,
+    'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/access/AccessLeak.java': `package fun.fengwk.kkstudio.platform.harness.access;
+import fun.fengwk.kkstudio.platform.harness.store.LiveJobThreads;
+class AccessLeak {}
+`,
+    'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/store/StoreProbe.java': `package fun.fengwk.kkstudio.platform.harness.store;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
+class StoreProbe {}
+`,
+  })
+  try {
+    const messages = diagnostics(root)
+    assert.equal(
+      messages.includes(
+        'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/local/LocalLeak.java:2: platform.harness.* except platform.harness.http must not import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs',
+      ),
+      true,
+    )
+    assert.equal(
+      messages.includes(
+        'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/local/LocalLeak.java:3: platform.harness.* except platform.harness.http must not import fun.fengwk.kkstudio.platform.interaction.InteractionQueryService',
+      ),
+      true,
+    )
+    assert.equal(
+      messages.includes(
+        'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/access/AccessLeak.java:2: platform.harness.access must not import fun.fengwk.kkstudio.platform.harness.store.LiveJobThreads',
+      ),
+      true,
+    )
+    assert.equal(
+      messages.some((message) => message.includes('HttpProbe.java') || message.includes('StoreProbe.java')),
+      false,
+    )
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('driver private tables and harness writes enforce exact package ownership', () => {
+  const root = createRoot({
+    'server/schema/src/main/resources/db/migration/V1__schema.sql': `
+create table harness_thread (id uuid primary key);
+create table builtin_model_invocation (id uuid primary key);
+create table local_turn_execution (id uuid primary key);
+`,
+    'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/local/BuiltinPrivateRead.java': `package fun.fengwk.kkstudio.platform.harness.local;
+class BuiltinPrivateRead {
+  static final String SQL = """
+      select * from builtin_model_invocation
+      """;
+}
+`,
+    'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/builtin/store/LocalPrivateWrite.java': `package fun.fengwk.kkstudio.platform.harness.builtin.store;
+class LocalPrivateWrite {
+  static final String SQL = """
+      delete from local_turn_execution
+      """;
+}
+`,
+    'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/builtin/store/OwnerPrivateRead.java': `package fun.fengwk.kkstudio.platform.harness.builtin.store;
+class OwnerPrivateRead {
+  static final String SQL = "select * from builtin_model_invocation";
+}
+`,
+    'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/local/OwnerPrivateWrite.java': `package fun.fengwk.kkstudio.platform.harness.local;
+class OwnerPrivateWrite {
+  static final String SQL = "update local_turn_execution set status = 'done'";
+}
+`,
+    'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/local/HarnessWriteLeak.java': `package fun.fengwk.kkstudio.platform.harness.local;
+class HarnessWriteLeak {
+  static final String SQL = "update harness_thread set title = 'x'";
+}
+`,
+    'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/store/HarnessOwnerWrite.java': `package fun.fengwk.kkstudio.platform.harness.store;
+class HarnessOwnerWrite {
+  static final String SQL = "update harness_thread set title = 'x'";
+}
+`,
+  })
+  try {
+    const messages = diagnostics(root)
+    assert.equal(
+      messages.some((message) =>
+        message.includes(
+          'BuiltinPrivateRead.java:4: Driver private table builtin_model_invocation is only accessible from server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/builtin/store',
+        ),
+      ),
+      true,
+    )
+    assert.equal(
+      messages.some((message) =>
+        message.includes(
+          'LocalPrivateWrite.java:4: Driver private table local_turn_execution is only accessible from server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/local',
+        ),
+      ),
+      true,
+    )
+    assert.equal(
+      messages.some((message) =>
+        message.includes(
+          'HarnessWriteLeak.java:3: harness_thread may only be written by server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/store (update)',
+        ),
+      ),
+      true,
+    )
+    assert.equal(
+      messages.some(
+        (message) =>
+          message.includes('OwnerPrivateRead.java') ||
+          message.includes('OwnerPrivateWrite.java') ||
+          message.includes('HarnessOwnerWrite.java'),
+      ),
+      false,
+    )
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('table ownership uses exact package owners and documented read-only exceptions', () => {
+  const root = createRoot({
+    'server/schema/src/main/resources/db/migration/V1__schema.sql': `
+create table temp_upload (id uuid primary key);
+create table skill (id uuid primary key);
+create table provider (id uuid primary key);
+create table studio_user (id uuid primary key);
+`,
+    'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/temp/TempOwner.java': `package fun.fengwk.kkstudio.platform.temp;
+class TempOwner {
+  static final String SQL = "select * from temp_upload";
+}
+`,
+    'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/TempLeak.java': `package fun.fengwk.kkstudio.platform.orchestration;
+class TempLeak {
+  static final String SQL = "select * from temp_upload";
+}
+`,
+    'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/model/ModelSkillLeak.java': `package fun.fengwk.kkstudio.platform.catalog.model;
+class ModelSkillLeak {
+  static final String SQL = "select * from skill";
+}
+`,
+    'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/model/ModelProviderLeak.java': `package fun.fengwk.kkstudio.platform.catalog.model;
+class ModelProviderLeak {
+  static final String SQL = "select 1 from model join provider on provider.id = model.provider_id";
+}
+`,
+    'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/access/SpaceAccess.java': `package fun.fengwk.kkstudio.platform.harness.access;
+class SpaceAccess {
+  static final String READ_EXCEPTION = "select 1 from studio_user";
+  static final String WRITE_NOT_EXEMPT = "update studio_user set disabled_at = now()";
+}
+`,
+  })
+  try {
+    const messages = diagnostics(root)
+    assert.equal(
+      messages.some((message) =>
+        message.includes(
+          'TempLeak.java:3: temp_upload is owned by server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/temp and cannot be used here (from)',
+        ),
+      ),
+      true,
+    )
+    assert.equal(
+      messages.some((message) =>
+        message.includes(
+          'ModelSkillLeak.java:3: skill is owned by server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/skill and cannot be used here (from)',
+        ),
+      ),
+      true,
+    )
+    assert.equal(
+      messages.some((message) =>
+        message.includes(
+          'ModelProviderLeak.java:3: provider is owned by server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/provider and cannot be used here (join)',
+        ),
+      ),
+      true,
+    )
+    assert.equal(messages.some((message) => message.includes('TempOwner.java')), false)
+    assert.equal(
+      messages.some((message) => message.includes('SpaceAccess.java:3')),
+      false,
+    )
+    assert.equal(
+      messages.some((message) =>
+        message.includes(
+          'SpaceAccess.java:4: studio_user is owned by server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/account and cannot be used here (update)',
+        ),
+      ),
       true,
     )
   } finally {

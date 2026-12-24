@@ -19,13 +19,12 @@ block-beta
 
   block:plat["Server L3 · Platform Runtime（39 表）"]
     columns 1
-    block:p3["Platform L3 · Harness、Driver 与编排（16 表）"]
+    block:p3["Platform L3 · Harness 与 Driver（14 表）"]
       columns 3
       HR["Harness 核心与订阅（11）<br>harness_* · realtime_subscription"]
       DR["Driver 私有（3）<br>builtin_* · local_*"]
-      ORC["临时上传（2）<br>temp_upload*"]
     end
-    block:p2["Platform L2 · 核心业务域（22 表）"]
+    block:p2["Platform L2 · 核心业务域与临时上传（24 表）"]
       columns 3
       Acc["账号认证<br>2 表"]
       Sys["系统设置<br>1 表"]
@@ -33,6 +32,7 @@ block-beta
       Env["受管环境<br>2 表"]
       Plg["插件宿主<br>3 表"]
       Stg["对象存储<br>5 表"]
+      ORC["临时上传<br>2 表"]
     end
     Cls["Platform L1 · 集群节点租约（1 表）：cluster_node"]
   end
@@ -48,7 +48,7 @@ block-beta
 | **Canvas（7）** | `canvas_document`、`canvas_group`、`canvas_node`、`canvas_resource`、`canvas_function_run`、`canvas_function_resource_pin`、`canvas_command_dedup` |
 | **Platform 的 Harness 适配（11）** | `harness_session`、`harness_entry`、`harness_thread`、`realtime_subscription`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`harness_shell_job` |
 | **Driver 私有（3）** | `builtin_model_invocation`、`local_thread_binding`、`local_turn_execution` |
-| **编排层临时上传（2）** | `temp_upload`、`temp_upload_archive` |
+| **临时上传（2）** | `temp_upload`、`temp_upload_archive`（`platform.temp` 写入） |
 | **账号认证（2）** | `studio_user`、`login_session` |
 | **系统设置（1）** | `system_setting` |
 | **个人目录（9）** | `provider`、`model`、`model_group_member`、`model_group_cooldown`、`agent`、`agent_subagent`、`skill_repository`、`skill`、`agent_skill` |
