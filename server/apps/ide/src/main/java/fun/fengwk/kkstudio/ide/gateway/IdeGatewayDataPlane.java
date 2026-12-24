@@ -6,6 +6,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionRegistry.BrowserProof;
 import fun.fengwk.kkstudio.ide.view.IdeGatewayConstants;
 import fun.fengwk.kkstudio.platform.account.StudioOriginPolicy;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
@@ -158,7 +159,8 @@ public class IdeGatewayDataPlane {
       return;
     }
 
-    var binding = browserSessionHandler.provenSession(environmentId, viewId, request).orElse(null);
+    BrowserProof proof = BrowserProof.of(request);
+    var binding = browserSessionHandler.provenSession(environmentId, viewId, proof).orElse(null);
     if (binding == null) {
       IdeDataHeaderPolicy.sendError(response, HttpServletResponse.SC_UNAUTHORIZED);
       return;
@@ -174,7 +176,8 @@ public class IdeGatewayDataPlane {
       IdeDataHeaderPolicy.sendError(response, HttpServletResponse.SC_UNAUTHORIZED);
       return;
     }
-    executeLocal(environmentId, viewId, rawPathAndQuery, request, response, access.get(), binding);
+    executeLocal(
+        environmentId, viewId, rawPathAndQuery, request, response, access.get(), binding, proof);
   }
 
   private void executeLocal(
@@ -184,7 +187,8 @@ public class IdeGatewayDataPlane {
       HttpServletRequest request,
       HttpServletResponse response,
       IdeDataViewAuthorizer.IdeDataViewAccess access,
-      IdeBrowserSessionRegistry.Session binding)
+      IdeBrowserSessionRegistry.Session binding,
+      BrowserProof proof)
       throws IOException {
     if (!workspaceQueryAllowed(access, rawPathAndQuery, request)) {
       IdeDataHeaderPolicy.sendError(response, HttpServletResponse.SC_FORBIDDEN);
@@ -210,7 +214,7 @@ public class IdeGatewayDataPlane {
                     .filter(access::equals)
                     .isPresent()
                 && browserSessionHandler
-                    .provenSession(environmentId, viewId, request)
+                    .provenSession(environmentId, viewId, proof)
                     .filter(binding::equals)
                     .isPresent();
     Map<String, List<String>> forwardHeaders =

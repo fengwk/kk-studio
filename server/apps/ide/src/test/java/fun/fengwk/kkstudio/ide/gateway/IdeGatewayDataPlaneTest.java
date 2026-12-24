@@ -2,10 +2,12 @@ package fun.fengwk.kkstudio.ide.gateway;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -14,14 +16,21 @@ import jakarta.servlet.ReadListener;
 import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.WriteListener;
+import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseAccess;
+import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
+import fun.fengwk.kkstudio.ide.view.IdeBootstrapTicketService;
 import fun.fengwk.kkstudio.ide.view.IdeGatewayConstants;
+import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
+import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
@@ -35,14 +44,22 @@ import fun.fengwk.kkstudio.platform.daemon.ide.testing.FakeEnvironmentIdeStream;
 import fun.fengwk.kkstudio.platform.daemon.ide.testing.FakeEnvironmentIdeStreams;
 import fun.fengwk.kkstudio.platform.daemon.ide.testing.FakeIdeExchange;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamOpen;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.lang.reflect.Proxy;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -52,11 +69,16 @@ import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 class IdeGatewayDataPlaneTest {
 
@@ -317,6 +339,150 @@ class IdeGatewayDataPlaneTest {
     verify(res).setStatus(200);
     verify(res).addHeader("Content-Type", "text/plain");
     assertEquals("daemon-response", out.toString(StandardCharsets.UTF_8));
+  }
+
+  /** 后台复核只用请求线程取得的证明快照：响应结束后不访问已回收的请求，撤销与过期仍会断开连接。 */
+  @Test
+  void backgroundReviewNeverReadsTheRequestAndStillRevokes() throws Exception {
+    var accounts = mock(StudioAccountService.class);
+    when(accounts.authenticateByDigest(any())).thenReturn(Optional.of(PRINCIPAL));
+    var clock = new MutableClock();
+    var sessions =
+        new IdeBrowserSessionRegistry(new SecureRandom(), clock, Duration.ofHours(1), accounts);
+    var digest = new StudioSessionDigest("a".repeat(64));
+    var handler =
+        new IdeBrowserSessionHandler(
+            mock(IdeBootstrapTicketService.class),
+            sessions,
+            mock(IdeViewSnapshotStore.class),
+            mock(IdeCommandTransport.class),
+            mock(IdeBrowserUseAccess.class),
+            mock(SpaceAccess.class));
+    var tunnels = new FakeEnvironmentIdeStreams();
+    FakeEnvironmentIdeStream tunnel = tunnels.register(IDENTITY);
+    var captured = new AtomicReference<BooleanSupplier>();
+    var capture = mock(IdeStreamAuthorization.class);
+    when(capture.protect(any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              captured.set(invocation.getArgument(2));
+              return invocation.getArgument(1);
+            });
+    var dataPlane =
+        new IdeGatewayDataPlane(
+            localRegistry(),
+            tunnels,
+            browserAuthorizer(),
+            handler,
+            mock(IdeRemoteDataPlaneForwarder.class),
+            origins,
+            capture);
+
+    Supplier<String> login =
+        () ->
+            sessions.open(
+                IDENTITY,
+                VIEW.toString(),
+                1L,
+                "/workspace",
+                USER_ID,
+                null,
+                digest,
+                "http://localhost:8080",
+                "http://localhost");
+    String token = login.get();
+    var recycled = new AtomicBoolean();
+    var readsAfterRecycle = new AtomicInteger();
+    HttpServletRequest live = browserRequest();
+    when(live.getMethod()).thenReturn("GET");
+    when(live.getHeader("Sec-Fetch-Site")).thenReturn("same-origin");
+    when(live.getHeaderNames()).thenReturn(Collections.emptyEnumeration());
+    when(live.getCookies())
+        .thenReturn(new Cookie[] {new Cookie(IdeGatewayConstants.SESSION_COOKIE_NAME, token)});
+    var request =
+        (HttpServletRequest)
+            Proxy.newProxyInstance(
+                HttpServletRequest.class.getClassLoader(),
+                new Class<?>[] {HttpServletRequest.class},
+                (proxy, method, args) -> {
+                  if (recycled.get()) {
+                    readsAfterRecycle.incrementAndGet();
+                    throw new IllegalStateException("request has been recycled");
+                  }
+                  return method.invoke(live, args);
+                });
+    CompletableFuture<Void> daemonSide =
+        startDaemonSide(
+            tunnel,
+            exchange -> {
+              exchange.respond(FakeIdeExchange.response(204, Map.of()));
+              exchange.fakeStream().peer().endOutput();
+            });
+
+    dataPlane.handleBrowserTraffic(
+        ENV, VIEW, "/resource.js", request, mock(HttpServletResponse.class));
+    awaitDaemonSide(daemonSide);
+    recycled.set(true);
+
+    BooleanSupplier review = captured.get();
+    assertTrue(review.getAsBoolean());
+
+    var ticks = new AtomicLong();
+    var authorization = new IdeStreamAuthorization(mock(NotificationBus.class), ticks::get);
+    try {
+      var verdicts = new LinkedBlockingQueue<Boolean>();
+      var delegate = mock(EnvironmentIdeStream.Exchange.class);
+      authorization.protect(
+          ENV,
+          delegate,
+          () -> {
+            boolean verdict = review.getAsBoolean();
+            verdicts.add(verdict);
+            return verdict;
+          });
+      assertEquals(Boolean.TRUE, verdicts.poll(5, TimeUnit.SECONDS));
+
+      when(accounts.authenticateByDigest(any())).thenReturn(Optional.empty());
+      ticks.addAndGet(Duration.ofSeconds(5).toNanos());
+      Boolean verdict = null;
+      for (int attempt = 0; verdict == null && attempt < 500; attempt++) {
+        authorization.tick();
+        verdict = verdicts.poll(10, TimeUnit.MILLISECONDS);
+      }
+      assertEquals(Boolean.FALSE, verdict);
+      verify(delegate, timeout(5_000)).close();
+    } finally {
+      authorization.stop();
+    }
+
+    when(accounts.authenticateByDigest(any())).thenReturn(Optional.of(PRINCIPAL));
+    assertTrue(review.getAsBoolean());
+    clock.advance(Duration.ofHours(1));
+    assertFalse(review.getAsBoolean(), "expired view session");
+    assertEquals(0, readsAfterRecycle.get());
+  }
+
+  private static final class MutableClock extends Clock {
+    private Instant now = Instant.parse("2026-01-01T00:00:00Z");
+
+    private void advance(Duration duration) {
+      now = now.plus(duration);
+    }
+
+    @Override
+    public Instant instant() {
+      return now;
+    }
+
+    @Override
+    public ZoneId getZone() {
+      return ZoneOffset.UTC;
+    }
+
+    @Override
+    public Clock withZone(ZoneId zone) {
+      return this;
+    }
   }
 
   @Test

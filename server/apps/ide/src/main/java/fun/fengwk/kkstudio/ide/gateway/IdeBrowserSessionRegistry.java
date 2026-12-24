@@ -86,6 +86,18 @@ public final class IdeBrowserSessionRegistry {
 
   record ActiveSession(Session binding, Timing timing) {}
 
+  /** 浏览器证明中来自请求的部分，必须在请求线程读取；Servlet 容器在响应结束后会回收请求对象，后台复核只使用这份快照。 */
+  record BrowserProof(@Nullable String origin, @Nullable String cookie) {
+    static BrowserProof of(HttpServletRequest request) {
+      return new BrowserProof(IdeGatewayOrigins.requestOrigin(request), sessionCookie(request));
+    }
+
+    @Override
+    public String toString() {
+      return "BrowserProof[origin=" + origin + ", cookie=<redacted>]";
+    }
+  }
+
   private static final int TOKEN_BYTES = 32;
 
   private final SecureRandom random;
@@ -195,18 +207,16 @@ public final class IdeBrowserSessionRegistry {
   }
 
   /** Validates the view cookie, IDE authority and stored live account session. */
-  Session provenSession(EnvironmentId environmentId, UUID viewId, HttpServletRequest request) {
-    String requestOrigin = IdeGatewayOrigins.requestOrigin(request);
-    if (requestOrigin == null) {
+  Session provenSession(EnvironmentId environmentId, UUID viewId, BrowserProof proof) {
+    if (proof.origin() == null) {
       return null;
     }
-    String token = sessionCookie(request);
-    ActiveSession active = inspect(token, environmentId, viewId.toString()).orElse(null);
+    ActiveSession active = inspect(proof.cookie(), environmentId, viewId.toString()).orElse(null);
     if (active == null) {
       return null;
     }
     Session binding = active.binding();
-    if (!requestOrigin.equals(binding.ideOrigin())) {
+    if (!proof.origin().equals(binding.ideOrigin())) {
       return null;
     }
     return accountSessionCurrent(binding.studioSessionDigest(), binding.userId()) ? binding : null;

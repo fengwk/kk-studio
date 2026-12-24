@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionRegistry.BrowserProof;
 import fun.fengwk.kkstudio.ide.view.IdeGatewayConstants;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
@@ -119,26 +120,34 @@ class IdeBrowserSessionRegistryTest {
     assertEquals(
         expected,
         registry.provenSession(
-            ENV, UUID.fromString("22222222-2222-4222-8222-222222222222"), request));
+            ENV,
+            UUID.fromString("22222222-2222-4222-8222-222222222222"),
+            BrowserProof.of(request)));
     assertFalse(expected.toString().contains(DIGEST.value()));
 
     MockHttpServletRequest noOrigin = browserRequest("ide.example.com", null, token);
     assertEquals(
         registry.lookup(token, ENV, "22222222-2222-4222-8222-222222222222").orElseThrow(),
         registry.provenSession(
-            ENV, UUID.fromString("22222222-2222-4222-8222-222222222222"), noOrigin));
+            ENV,
+            UUID.fromString("22222222-2222-4222-8222-222222222222"),
+            BrowserProof.of(noOrigin)));
     MockHttpServletRequest wrongIdeAuthority =
         browserRequest("other-ide.example.com", "https://ide.example.com", token);
     assertEquals(
         null,
         registry.provenSession(
-            ENV, UUID.fromString("22222222-2222-4222-8222-222222222222"), wrongIdeAuthority));
+            ENV,
+            UUID.fromString("22222222-2222-4222-8222-222222222222"),
+            BrowserProof.of(wrongIdeAuthority)));
 
     when(accounts.authenticateByDigest(DIGEST)).thenReturn(Optional.empty());
     assertEquals(
         null,
         registry.provenSession(
-            ENV, UUID.fromString("22222222-2222-4222-8222-222222222222"), request));
+            ENV,
+            UUID.fromString("22222222-2222-4222-8222-222222222222"),
+            BrowserProof.of(request)));
   }
 
   private static MockHttpServletRequest browserRequest(String host, String origin, String token) {
