@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fengwk/kk-studio/environment/internal/localjournal"
 	"github.com/fengwk/kk-studio/environment/internal/native"
 	p "github.com/fengwk/kk-studio/environment/internal/protocol"
 )
@@ -24,7 +23,7 @@ func BenchmarkJournalSave(b *testing.B) {
 			if err := native.EnsurePrivateDirectory(s.dir); err != nil {
 				b.Fatal(err)
 			}
-			r := &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: "benchmark"}, Requests: map[string]localjournal.Receipt{}, Expires: time.Now().Add(time.Hour)}
+			r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: "benchmark"}, Requests: map[string]requestReceipt{}, Expires: time.Now().Add(time.Hour)}
 			data := make([]byte, 1024)
 			var written int64
 			b.ResetTimer()
@@ -33,7 +32,7 @@ func BenchmarkJournalSave(b *testing.B) {
 				r.Events = append(r.Events, data)
 				r.BodyBytes += len(data)
 				for r.BodyBytes > bodyBudget {
-					r.Trim(r.Floor + 1)
+					r.trim(r.Floor + 1)
 				}
 				if !s.save("benchmark", r) {
 					b.Fatal(s.failed)
@@ -44,7 +43,7 @@ func BenchmarkJournalSave(b *testing.B) {
 				written += int64(len(body) + len(data) + 16)
 				if ack {
 					r.Ack = r.Last
-					r.Trim(r.Last)
+					r.trim(r.Last)
 				}
 			}
 			b.ReportMetric(float64(written)/float64(b.N), "write-B/frame")

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
-	"github.com/fengwk/kk-studio/environment/internal/localjournal"
 	p "github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
 	"google.golang.org/protobuf/proto"
@@ -108,7 +107,7 @@ func TestDaemonReportedEndIsARegularFrame(t *testing.T) {
 		}
 		t.Cleanup(func() { s.StopAdmission(); s.Wait() })
 		id := uuid.New()
-		r := &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{TurnId: uuid.New(), ExecutionId: uuid.New()}, State: running, Requests: map[string]localjournal.Receipt{}, Expires: time.Now().Add(journalWindow)}
+		r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{TurnId: uuid.New(), ExecutionId: uuid.New()}, State: running, Requests: map[string]requestReceipt{}, Expires: time.Now().Add(journalWindow)}
 		s.records[id] = r
 		for seq := uint64(1); seq <= last; seq++ {
 			raw := fmt.Sprintf(`{"type":"text","streamEpoch":"epoch","seq":%d,"step":1,"text":"x"}`, seq)
@@ -142,7 +141,7 @@ func TestJournalAndSubscriptionPreserveFrames(t *testing.T) {
 	}
 	defer func() { s.StopAdmission(); s.Wait() }()
 	id, execution := uuid.New(), uuid.New()
-	r := &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: execution}, State: running, Epoch: "epoch", Expires: time.Now().Add(journalWindow), Requests: make(map[string]localjournal.Receipt)}
+	r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: execution}, State: running, Epoch: "epoch", Expires: time.Now().Add(journalWindow), Requests: make(map[string]requestReceipt)}
 	s.records[id] = r
 	sub, err := s.Subscribe(&p.AgentTurnOpen{RunId: id, ExecutionId: execution, StreamEpoch: "epoch"})
 	if err != nil {
@@ -187,7 +186,7 @@ func TestLiveRunSurvivesClockAdvance(t *testing.T) {
 	start := time.Now()
 	s.mu.Lock()
 	s.now = func() time.Time { return start.Add(25 * time.Hour) }
-	r := &localjournal.Record{Expires: start.Add(journalWindow)}
+	r := &journalRecord{Expires: start.Add(journalWindow)}
 	s.records[id] = r
 	s.live[id] = &liveTurn{}
 	s.prune(s.admissionNow())

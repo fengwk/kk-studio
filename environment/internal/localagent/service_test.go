@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
-	"github.com/fengwk/kk-studio/environment/internal/localjournal"
 	"github.com/fengwk/kk-studio/environment/internal/native"
 	p "github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
@@ -224,7 +223,7 @@ func TestRuntimeFrameWaitsForSubscriptionAckBeforeTrim(t *testing.T) {
 	}
 	defer func() { s.StopAdmission(); s.Wait() }()
 	id, execution, epoch := uuid.New(), uuid.New(), "stream-epoch"
-	r := &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: execution}, State: running, Epoch: epoch, Expires: s.now().Add(journalWindow), Requests: make(map[string]localjournal.Receipt)}
+	r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: execution}, State: running, Epoch: epoch, Expires: s.now().Add(journalWindow), Requests: make(map[string]requestReceipt)}
 	s.mu.Lock()
 	s.records[id] = r
 	s.append(id, r, &p.AgentTurnEvent{Body: &p.AgentTurnEvent_RuntimeEventJson{RuntimeEventJson: strings.Repeat("x", bodyBudget-2048)}})
@@ -240,7 +239,7 @@ func TestRuntimeFrameWaitsForSubscriptionAckBeforeTrim(t *testing.T) {
 	}()
 	// Writes to a different record wake all subscribers, but are not ACK progress.
 	otherID := uuid.New()
-	other := &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: uuid.New()}, State: running, Epoch: "other", Expires: s.now().Add(journalWindow), Requests: make(map[string]localjournal.Receipt)}
+	other := &journalRecord{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: uuid.New()}, State: running, Epoch: "other", Expires: s.now().Add(journalWindow), Requests: make(map[string]requestReceipt)}
 	s.mu.Lock()
 	s.records[otherID] = other
 	s.mu.Unlock()
@@ -294,7 +293,7 @@ waitingForAck:
 
 	// Shutdown interrupts backpressure without waiting for the grace period.
 	id = uuid.New()
-	r = &localjournal.Record{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: execution}, State: running, Epoch: epoch, Expires: s.now().Add(journalWindow), Requests: make(map[string]localjournal.Receipt)}
+	r = &journalRecord{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: execution}, State: running, Epoch: epoch, Expires: s.now().Add(journalWindow), Requests: make(map[string]requestReceipt)}
 	s.mu.Lock()
 	s.records[id] = r
 	s.append(id, r, &p.AgentTurnEvent{Body: &p.AgentTurnEvent_RuntimeEventJson{RuntimeEventJson: strings.Repeat("x", bodyBudget-2048)}})
@@ -333,7 +332,7 @@ func TestJournalTrimKeepsReconciliation(t *testing.T) {
 	id := uuid.New()
 	route := Route{uuid.New(), uuid.New()}
 	auth := &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: uuid.New(), DaemonInstanceId: route.Instance, RouteGeneration: route.Generation, IssuedAtMillis: time.Now().UnixMilli()}
-	r := &localjournal.Record{Authorization: auth, State: running, Epoch: "epoch", Expires: s.now().Add(journalWindow), Requests: make(map[string]localjournal.Receipt)}
+	r := &journalRecord{Authorization: auth, State: running, Epoch: "epoch", Expires: s.now().Add(journalWindow), Requests: make(map[string]requestReceipt)}
 	s.mu.Lock()
 	s.records[id] = r
 	s.append(id, r, &p.AgentTurnEvent{Body: &p.AgentTurnEvent_RuntimeEventJson{RuntimeEventJson: strings.Repeat("x", bodyBudget)}})

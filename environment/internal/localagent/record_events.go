@@ -1,4 +1,4 @@
-package localjournal
+package localagent
 
 import (
 	"encoding/binary"
@@ -12,19 +12,19 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/native"
 )
 
-const EventSegmentFrames = 16
+const eventSegmentFrames = 16
 const maxEventBytes = 8 << 20
 
 func eventPath(dir, id string, cursor uint64) string {
-	return filepath.Join(dir, fmt.Sprintf("%s.events.%020d", id, (cursor-1)/EventSegmentFrames))
+	return filepath.Join(dir, fmt.Sprintf("%s.events.%020d", id, (cursor-1)/eventSegmentFrames))
 }
 
-// AppendEvents syncs every frame before the corresponding metadata is published.
-func (r *Record) AppendEvents(dir, id string) error {
-	for r.Persisted < r.Last {
-		cursor := r.Persisted + 1
+// appendEvents syncs every frame before the corresponding metadata is published.
+func (r *journalRecord) appendEvents(dir, id string) error {
+	for r.persisted < r.Last {
+		cursor := r.persisted + 1
 		if cursor <= r.Floor {
-			r.Persisted = r.Floor
+			r.persisted = r.Floor
 			continue
 		}
 		data := r.Events[cursor-r.Floor-1]
@@ -72,31 +72,31 @@ func (r *Record) AppendEvents(dir, id string) error {
 		if err != nil {
 			return err
 		}
-		r.Persisted = cursor
+		r.persisted = cursor
 	}
 	return nil
 }
 
-// RemoveObsolete runs after metadata publication, so removed frames are never
+// removeObsolete runs after metadata publication, so removed frames are never
 // advertised as available by the durable metadata.
-func (r *Record) RemoveObsolete(dir, id string) error {
-	for r.RemovedSegments < r.Floor/EventSegmentFrames {
-		path := eventPath(dir, id, r.RemovedSegments*EventSegmentFrames+1)
+func (r *journalRecord) removeObsolete(dir, id string) error {
+	for r.removedSegments < r.Floor/eventSegmentFrames {
+		path := eventPath(dir, id, r.removedSegments*eventSegmentFrames+1)
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		r.RemovedSegments++
+		r.removedSegments++
 	}
 	return nil
 }
 
-// LoadEvents only recovers the range promised by metadata. A damaged record
+// loadEvents only recovers the range promised by metadata. A damaged record
 // invalidates that range; no frames on either side are stitched together.
-func (r *Record) LoadEvents(dir, id string) error {
+func (r *journalRecord) loadEvents(dir, id string) error {
 	r.Events = nil
 	r.BodyBytes = 0
-	for segment := r.Floor / EventSegmentFrames; segment <= (r.Last+EventSegmentFrames-1)/EventSegmentFrames && r.Floor+uint64(len(r.Events)) < r.Last; segment++ {
-		path := eventPath(dir, id, segment*EventSegmentFrames+1)
+	for segment := r.Floor / eventSegmentFrames; segment <= (r.Last+eventSegmentFrames-1)/eventSegmentFrames && r.Floor+uint64(len(r.Events)) < r.Last; segment++ {
+		path := eventPath(dir, id, segment*eventSegmentFrames+1)
 		if err := native.VerifyPrivateFile(path); err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				r.discardEvents()
@@ -165,22 +165,22 @@ func (r *Record) LoadEvents(dir, id string) error {
 	if uint64(len(r.Events)) != r.Last-r.Floor {
 		r.discardEvents()
 	}
-	r.Persisted = r.Last
-	r.RemovedSegments = r.Floor / EventSegmentFrames
+	r.persisted = r.Last
+	r.removedSegments = r.Floor / eventSegmentFrames
 	return nil
 }
 
-func (r *Record) discardEvents() {
+func (r *journalRecord) discardEvents() {
 	r.Events = nil
 	r.BodyBytes = 0
 	r.Floor = r.Last
-	r.Persisted = r.Last
-	r.RemovedSegments = r.Floor / EventSegmentFrames
+	r.persisted = r.Last
+	r.removedSegments = r.Floor / eventSegmentFrames
 }
 
-func (r *Record) checkpoint(stage string) error {
-	if r.AfterWrite != nil {
-		return r.AfterWrite(stage)
+func (r *journalRecord) checkpoint(stage string) error {
+	if r.afterWrite != nil {
+		return r.afterWrite(stage)
 	}
 	return nil
 }

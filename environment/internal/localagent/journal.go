@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fengwk/kk-studio/environment/internal/localjournal"
 	"github.com/fengwk/kk-studio/environment/internal/native"
 )
 
@@ -39,7 +38,7 @@ func (s *Service) load() error {
 			continue
 		}
 		id := strings.TrimSuffix(entry.Name(), ".json")
-		if !canonicalID(id) || len(s.records) == localjournal.Records {
+		if !canonicalID(id) || len(s.records) == maxRecords {
 			return errors.New("invalid local turn journal inventory")
 		}
 		f := s.file(id)
@@ -50,16 +49,16 @@ func (s *Service) load() error {
 		if err != nil {
 			return err
 		}
-		body, err := io.ReadAll(io.LimitReader(file, localjournal.RecordBudget+1))
+		body, err := io.ReadAll(io.LimitReader(file, recordBudget+1))
 		err = errors.Join(err, file.Close())
 		if err != nil {
 			return err
 		}
-		r, err := localjournal.DecodeRecord(body)
+		r, err := decodeRecord(body)
 		if err != nil {
 			return fmt.Errorf("local turn journal %s: %w", f, err)
 		}
-		if err := r.LoadEvents(s.dir, id); err != nil {
+		if err := r.loadEvents(s.dir, id); err != nil {
 			return err
 		}
 		s.records[id] = r
@@ -74,7 +73,7 @@ func (s *Service) load() error {
 			return errors.New("invalid event segment name")
 		}
 		record := s.records[parts[0]]
-		if record == nil || segment < record.Floor/localjournal.EventSegmentFrames || record.Last == 0 || segment > (record.Last-1)/localjournal.EventSegmentFrames {
+		if record == nil || segment < record.Floor/eventSegmentFrames || record.Last == 0 || segment > (record.Last-1)/eventSegmentFrames {
 			path := filepath.Join(s.dir, entry.Name())
 			if err := native.VerifyPrivateFile(path); err != nil {
 				return err
@@ -93,18 +92,18 @@ func (s *Service) load() error {
 
 // Called under the service lock. Once persistence is uncertain, further
 // admission, ACK and stream delivery fail closed until the daemon restarts.
-func (s *Service) save(id string, r *localjournal.Record) bool {
+func (s *Service) save(id string, r *journalRecord) bool {
 	if s.failed != nil {
 		return false
 	}
-	r.AfterWrite = s.journalCheckpoint
-	err := r.AppendEvents(s.dir, id)
+	r.afterWrite = s.journalCheckpoint
+	err := r.appendEvents(s.dir, id)
 	r.Format = 1
 	metadata := *r
 	metadata.Events = nil
 	body, marshalErr := json.Marshal(&metadata)
 	err = errors.Join(err, marshalErr)
-	if err == nil && len(body) > localjournal.RecordBudget {
+	if err == nil && len(body) > recordBudget {
 		err = errors.New("local turn journal record exceeds budget")
 	}
 	if err == nil {
@@ -114,7 +113,7 @@ func (s *Service) save(id string, r *localjournal.Record) bool {
 		err = s.journalCheckpoint("metadata-published")
 	}
 	if err == nil {
-		err = r.RemoveObsolete(s.dir, id)
+		err = r.removeObsolete(s.dir, id)
 	}
 	if err == nil && s.journalCheckpoint != nil {
 		err = s.journalCheckpoint("segments-removed")
