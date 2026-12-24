@@ -141,6 +141,7 @@ final class IdeStreamAuthorization {
         log.debug("Unable to revalidate an IDE stream");
         authorized = false;
       }
+      boolean recheck;
       synchronized (this) {
         if (closed) {
           return;
@@ -148,13 +149,18 @@ final class IdeStreamAuthorization {
         if (authorized && now.getAsLong() - lastVerified < REVIEW_DEADLINE) {
           checking = false;
           lastVerified = started;
-          if (hinted) {
-            review(true);
-          }
-          return;
+          recheck = hinted;
+        } else {
+          authorized = false;
+          recheck = false;
         }
       }
-      close();
+      // review 与 close 可能关闭底层流，必须在监视器外调用。
+      if (recheck) {
+        review(true);
+      } else if (!authorized) {
+        close();
+      }
     }
 
     @Override

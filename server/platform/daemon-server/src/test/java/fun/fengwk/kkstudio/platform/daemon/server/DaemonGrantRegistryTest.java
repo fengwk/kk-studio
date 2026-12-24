@@ -30,6 +30,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
 class DaemonGrantRegistryTest {
@@ -1098,6 +1099,122 @@ class DaemonGrantRegistryTest {
     DaemonGrantRegistry.Owner unused =
         new DaemonGrantRegistry.Owner(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
     registry.endExecutionOwner(environmentId, instanceId, unused).toCompletableFuture().join();
+  }
+
+  @Test
+  void revokeBeforeAckQueuesRevocationAndNeverRetainsOrRenewsPendingGrant()
+      throws ReflectiveOperationException, InterruptedException {
+    captureTimeouts();
+    byte[] subjectKey = {1};
+    Grant pending = grant("file", "pending", subjectKey);
+    var admitted = registry.upsert(environmentId, instanceId, owner, pending).toCompletableFuture();
+    long upsertSequence = sent.getFirst().getGrantUpdate().getSequence();
+    List<DaemonGrantRegistry.Entry> revokedEntries = new CopyOnWriteArrayList<>();
+    registry.addRevocationListener(revokedEntries::add);
+
+    var revoked =
+        registry.revoke(
+            environmentId,
+            instanceId,
+            entry -> entry.grant().getKey().getReference().equals("pending"));
+
+    assertEquals(2, sent.size());
+    GrantUpdate revocation = sent.getLast().getGrantUpdate();
+    assertTrue(revocation.getSequence() > upsertSequence);
+    assertEquals(
+        List.of(pending.getKey(), grant("", "", subjectKey).getKey()), revocation.getRevokedList());
+
+    acknowledge(upsertSequence);
+    admitted.join();
+    assertTrue(registry.entries(environmentId, instanceId).isEmpty());
+    assertTrue(presentOwners().isEmpty());
+    int beforeRenewal = sent.size();
+    runScheduledRenewal();
+    assertEquals(beforeRenewal, sent.size());
+
+    acknowledge(revocation.getSequence());
+    revoked.toCompletableFuture().join();
+    assertTrue(registry.entries(environmentId, instanceId).isEmpty());
+    awaitRevocations(revokedEntries, 2);
+    assertEquals(2, revokedEntries.size());
+  }
+
+  @Test
+  void revokeBeforeAckKeepsConnectionGrantUsedByLiveStream() {
+    captureTimeouts();
+    byte[] subjectKey = {1};
+    Grant live = grant("exec", "live", subjectKey);
+    admit(live);
+    Grant pending = grant("file", "pending", subjectKey);
+    var admitted = registry.upsert(environmentId, instanceId, owner, pending).toCompletableFuture();
+    long pendingSequence = sent.getLast().getGrantUpdate().getSequence();
+    assertEquals(1, sent.getLast().getGrantUpdate().getGrantsCount());
+
+    var revoked =
+        registry.revoke(
+            environmentId,
+            instanceId,
+            entry -> entry.grant().getKey().getReference().equals("pending"));
+
+    GrantUpdate revocation = sent.getLast().getGrantUpdate();
+    assertEquals(1, revocation.getRevokedCount());
+    assertEquals(pending.getKey(), revocation.getRevoked(0));
+
+    acknowledge(pendingSequence);
+    admitted.join();
+    List<DaemonGrantRegistry.Entry> entries = registry.entries(environmentId, instanceId);
+    assertEquals(2, entries.size());
+    assertTrue(entries.stream().anyMatch(entry -> entry.grant().equals(live)));
+    assertTrue(
+        entries.stream().anyMatch(entry -> entry.grant().getKey().getStreamType().isEmpty()));
+
+    int beforeRenewal = sent.size();
+    runScheduledRenewal();
+    assertEquals(beforeRenewal + 1, sent.size());
+    GrantUpdate renewal = sent.getLast().getGrantUpdate();
+    assertEquals(2, renewal.getGrantsCount());
+    assertEquals(Set.of(grant("", "", subjectKey), live), Set.copyOf(renewal.getGrantsList()));
+
+    acknowledge(revocation.getSequence());
+    revoked.toCompletableFuture().join();
+    acknowledge(renewal.getSequence());
+    assertEquals(2, registry.entries(environmentId, instanceId).size());
+  }
+
+  // 确认必须释放实例锁，其他线程随后仍能签发、读取和撤销。
+  @Test
+  void acknowledgementReleasesTheInstanceLockForOtherThreads() throws Exception {
+    captureTimeouts();
+    admit(grant("exec", "first", new byte[] {1}));
+
+    var other =
+        new FutureTask<>(
+            () -> {
+              registry.upsert(
+                  environmentId, instanceId, owner, grant("exec", "next", new byte[] {2}));
+              int entries = registry.entries(environmentId, instanceId).size();
+              registry.revoke(environmentId, instanceId, entry -> true);
+              return entries;
+            });
+    Thread thread = new Thread(other);
+    thread.setDaemon(true);
+    thread.start();
+
+    assertEquals(2, other.get(5, TimeUnit.SECONDS));
+    assertEquals(3, sent.size());
+  }
+
+  // nanoTime 期限溢出为负数时仍按时间差判断。
+  @Test
+  void deadlinesAreComparedByDifferenceAcrossNanoTimeOverflow() {
+    long now = Long.MAX_VALUE - 5;
+    long deadline = now + 10;
+
+    assertTrue(deadline < 0);
+    assertFalse(DaemonGrantRegistry.deadlinePassed(now, deadline));
+    assertFalse(DaemonGrantRegistry.deadlinePassed(deadline - 1, deadline));
+    assertTrue(DaemonGrantRegistry.deadlinePassed(deadline, deadline));
+    assertTrue(DaemonGrantRegistry.deadlinePassed(deadline + 1, deadline));
   }
 
   @Test

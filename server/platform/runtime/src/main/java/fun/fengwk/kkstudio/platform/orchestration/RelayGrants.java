@@ -56,6 +56,7 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
 /** Runtime authorization for Daemon routes and execution stream grants. */
@@ -104,6 +105,7 @@ public final class RelayGrants implements AutoCloseable {
             return thread;
           });
   private final EnvironmentRepository environments;
+  private final ReentrantLock lock = new ReentrantLock();
   private boolean reconcileQueued;
   private final Map<UUID, Long> accountHints = new HashMap<>();
   private long accountHintSequence;
@@ -386,29 +388,42 @@ public final class RelayGrants implements AutoCloseable {
         : new P2p(mux.stunUrls(), mux.daemonUdpPort());
   }
 
-  private synchronized void requestReconcile() {
-    if (reconcileQueued || lifecycleWorker.isShutdown()) {
-      return;
+  private void requestReconcile() {
+    lock.lock();
+    try {
+      if (reconcileQueued || lifecycleWorker.isShutdown()) {
+        return;
+      }
+      reconcileQueued = true;
+      lifecycleWorker.execute(
+          () -> {
+            lock.lock();
+            try {
+              // A hint during this run must schedule one more pass.
+              reconcileQueued = false;
+            } finally {
+              lock.unlock();
+            }
+            reconcileGrants();
+          });
+    } finally {
+      lock.unlock();
     }
-    reconcileQueued = true;
-    lifecycleWorker.execute(
-        () -> {
-          synchronized (this) {
-            // A hint during this run must schedule one more pass.
-            reconcileQueued = false;
-          }
-          reconcileGrants();
-        });
   }
 
-  private synchronized void accountChanged(String payload) {
+  private void accountChanged(String payload) {
+    lock.lock();
     try {
-      accountHints.put(UUID.fromString(payload), ++accountHintSequence);
-    } catch (IllegalArgumentException malformed) {
-      log.warn("Ignoring malformed account grant notification");
-      return;
+      try {
+        accountHints.put(UUID.fromString(payload), ++accountHintSequence);
+      } catch (IllegalArgumentException malformed) {
+        log.warn("Ignoring malformed account grant notification");
+        return;
+      }
+      requestReconcile();
+    } finally {
+      lock.unlock();
     }
-    requestReconcile();
   }
 
   void reconcileGrants() {
@@ -417,8 +432,11 @@ public final class RelayGrants implements AutoCloseable {
     if (server != null) {
       var registry = server.grantRegistry();
       Map<UUID, Long> hints;
-      synchronized (this) {
+      lock.lock();
+      try {
         hints = Map.copyOf(accountHints);
+      } finally {
+        lock.unlock();
       }
       var snapshot = registry.reconcileSnapshot();
       Set<UUID> users = new HashSet<>(snapshot.userIds());
@@ -470,19 +488,24 @@ public final class RelayGrants implements AutoCloseable {
     return eligibility;
   }
 
-  private synchronized boolean applyAccountStatus(
+  private boolean applyAccountStatus(
       DaemonGrantRegistry registry, UUID user, Long observedHint, boolean enabled) {
-    // A hint received while the database read was in flight requires a fresh read for this user.
-    if (!Objects.equals(accountHints.get(user), observedHint)) {
-      return false;
+    lock.lock();
+    try {
+      // A hint received while the database read was in flight requires a fresh read for this user.
+      if (!Objects.equals(accountHints.get(user), observedHint)) {
+        return false;
+      }
+      if (enabled) {
+        registry.enableUser(user);
+      } else {
+        registry.disableUser(user);
+      }
+      accountHints.remove(user);
+      return true;
+    } finally {
+      lock.unlock();
     }
-    if (enabled) {
-      registry.enableUser(user);
-    } else {
-      registry.disableUser(user);
-    }
-    accountHints.remove(user);
-    return true;
   }
 
   private void reconcileTrackedExecutionGrants(Map<UUID, Optional<Execution>> active) {
@@ -701,8 +724,11 @@ public final class RelayGrants implements AutoCloseable {
   @PreDestroy
   @Override
   public void close() {
-    synchronized (this) {
+    lock.lock();
+    try {
       lifecycleWorker.shutdown();
+    } finally {
+      lock.unlock();
     }
     executionGrants.forEach(
         (executionId, routes) ->

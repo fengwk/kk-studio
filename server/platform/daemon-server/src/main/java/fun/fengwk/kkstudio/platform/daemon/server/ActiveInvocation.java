@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -41,8 +42,10 @@ final class ActiveInvocation implements EnvironmentCapabilityExecutionHandle {
   /** 最近一次发起递交 CANCEL 的连接代际；0 表示尚未发起。由 {@code this} 保护。 */
   private long cancelSentGeneration;
 
-  /** 本次调用名下的资源上传绑定（{@code transferId -> binding}），由 {@code this} 保护。 */
+  /** 本次调用名下的资源上传绑定（{@code transferId -> binding}），由 {@code transfersLock} 保护。 */
   final Map<UUID, TransferBinding> transfers = new LinkedHashMap<>();
+
+  final ReentrantLock transfersLock = new ReentrantLock();
 
   ActiveInvocation(
       EnvironmentId environmentId,

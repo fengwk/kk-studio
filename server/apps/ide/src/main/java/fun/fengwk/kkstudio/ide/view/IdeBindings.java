@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * IDE 视图绑定的授权边界：READY 实例、事件节点已确认的 claim 意图，以及权威快照中的 owner 绑定。
@@ -23,6 +24,8 @@ final class IdeBindings {
   private final IdeBrowserUseAccess browserUse;
   private final IdeSnapshots snapshots;
   private final Map<UserBindingKey, UserBinding> userBindings = new HashMap<>();
+  // 保护 userBindings；锁内会读取 Daemon 会话状态，可能等待会话锁。
+  private final ReentrantLock lock = new ReentrantLock();
 
   IdeBindings(
       IdeCommandTransport transport, IdeBrowserUseAccess browserUse, IdeSnapshots snapshots) {
@@ -33,16 +36,21 @@ final class IdeBindings {
   }
 
   /** 本节点当前 READY 的 Daemon 进程身份；没有就绪连接时命令未发送。 */
-  synchronized DaemonConnectionIdentity requireReady(EnvironmentId environmentId) {
-    DaemonConnectionIdentity identity =
-        transport
-            .connectionIdentity(environmentId)
-            .orElseThrow(
-                () ->
-                    DomainException.unavailable(
-                        "DAEMON_NOT_READY", "environment daemon is not ready"));
-    evictOtherGenerations(identity);
-    return identity;
+  DaemonConnectionIdentity requireReady(EnvironmentId environmentId) {
+    lock.lock();
+    try {
+      DaemonConnectionIdentity identity =
+          transport
+              .connectionIdentity(environmentId)
+              .orElseThrow(
+                  () ->
+                      DomainException.unavailable(
+                          "DAEMON_NOT_READY", "environment daemon is not ready"));
+      evictOtherGenerations(identity);
+      return identity;
+    } finally {
+      lock.unlock();
+    }
   }
 
   /** 事件节点必须确认同一 view/claim 的浏览器使用意图。 */
@@ -156,7 +164,8 @@ final class IdeBindings {
         throw notFound();
       }
     }
-    synchronized (this) {
+    lock.lock();
+    try {
       UserBindingKey key = new UserBindingKey(identity, view.viewId());
       UserBinding previous = userBindings.get(key);
       if (previous != null && !previous.userId().equals(userId)) {
@@ -170,6 +179,8 @@ final class IdeBindings {
         userBindings.put(key, new UserBinding(userId, current.bindingEpoch()));
       }
       return current;
+    } finally {
+      lock.unlock();
     }
   }
 
@@ -185,25 +196,39 @@ final class IdeBindings {
             () -> IdeProtocol.staleBinding("IDE binding changed during user confirmation"));
   }
 
-  synchronized void evictGoneView(
-      DaemonConnectionIdentity identity, IdeViewSnapshotStore.View expected) {
-    UserBindingKey key = new UserBindingKey(identity, expected.viewId());
-    if (snapshots
-        .cachedView(identity, expected.viewId())
-        .map(current -> IdeSnapshots.sameBinding(current, expected))
-        .orElse(true)) {
-      userBindings.remove(key);
+  void evictGoneView(DaemonConnectionIdentity identity, IdeViewSnapshotStore.View expected) {
+    lock.lock();
+    try {
+      UserBindingKey key = new UserBindingKey(identity, expected.viewId());
+      if (snapshots
+          .cachedView(identity, expected.viewId())
+          .map(current -> IdeSnapshots.sameBinding(current, expected))
+          .orElse(true)) {
+        userBindings.remove(key);
+      }
+    } finally {
+      lock.unlock();
     }
   }
 
-  synchronized UUID boundUser(DaemonConnectionIdentity identity, UUID viewId) {
-    UserBinding binding = userBindings.get(new UserBindingKey(identity, viewId));
-    return binding == null ? null : binding.userId();
+  UUID boundUser(DaemonConnectionIdentity identity, UUID viewId) {
+    lock.lock();
+    try {
+      UserBinding binding = userBindings.get(new UserBindingKey(identity, viewId));
+      return binding == null ? null : binding.userId();
+    } finally {
+      lock.unlock();
+    }
   }
 
-  synchronized UUID boundUser(DaemonConnectionIdentity identity, UUID viewId, long epoch) {
-    UserBinding binding = userBindings.get(new UserBindingKey(identity, viewId));
-    return binding == null || binding.epoch() != epoch ? null : binding.userId();
+  UUID boundUser(DaemonConnectionIdentity identity, UUID viewId, long epoch) {
+    lock.lock();
+    try {
+      UserBinding binding = userBindings.get(new UserBindingKey(identity, viewId));
+      return binding == null || binding.epoch() != epoch ? null : binding.userId();
+    } finally {
+      lock.unlock();
+    }
   }
 
   static void requireSameScope(IdeViewSnapshotStore.View view, UUID chatSpaceId) {
@@ -212,24 +237,34 @@ final class IdeBindings {
     }
   }
 
-  synchronized int trackedUserBindingCount() {
-    return userBindings.size();
+  int trackedUserBindingCount() {
+    lock.lock();
+    try {
+      return userBindings.size();
+    } finally {
+      lock.unlock();
+    }
   }
 
-  private synchronized void retainSnapshot(EnvironmentId environmentId) {
-    // 通知可能迟到，只按当前 READY 实例及其最新缓存清理。
-    transport
-        .connectionIdentity(environmentId)
-        .ifPresent(
-            current -> {
-              evictOtherGenerations(current);
-              userBindings
-                  .keySet()
-                  .removeIf(
-                      key ->
-                          key.identity().equals(current)
-                              && snapshots.cachedView(current, key.viewId()).isEmpty());
-            });
+  private void retainSnapshot(EnvironmentId environmentId) {
+    lock.lock();
+    try {
+      // 通知可能迟到，只按当前 READY 实例及其最新缓存清理。
+      transport
+          .connectionIdentity(environmentId)
+          .ifPresent(
+              current -> {
+                evictOtherGenerations(current);
+                userBindings
+                    .keySet()
+                    .removeIf(
+                        key ->
+                            key.identity().equals(current)
+                                && snapshots.cachedView(current, key.viewId()).isEmpty());
+              });
+    } finally {
+      lock.unlock();
+    }
   }
 
   private void evictOtherGenerations(DaemonConnectionIdentity current) {

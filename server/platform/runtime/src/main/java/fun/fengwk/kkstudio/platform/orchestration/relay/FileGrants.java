@@ -39,10 +39,12 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 
 /** Issues browser file stream grants on the node that owns the target Daemon. */
 @Slf4j
@@ -119,6 +121,9 @@ public final class FileGrants {
   private boolean recheckQueued;
   private UUID pendingEnvironment;
   private final Map<DaemonGrantRegistry, Boolean> observedRegistries = new ConcurrentHashMap<>();
+  private final ReentrantLock lock = new ReentrantLock();
+  // 让元数据写入与注册表的在场状态保持一致；持有期间不等待 Daemon 确认。
+  private final ReentrantLock presenceLock = new ReentrantLock();
 
   @Autowired
   public FileGrants(
@@ -350,15 +355,22 @@ public final class FileGrants {
                   grantOwner,
                   nowNanos(),
                   null);
-          Metadata previous = metadata.put(key, item);
+          Metadata previous = null;
           try {
-            registry
-                .upsert(key.environmentId(), key.instanceId(), grantOwner, streamGrant)
-                .toCompletableFuture()
-                .join();
+            CompletionStage<Void> applied;
+            presenceLock.lock();
+            try {
+              previous = metadata.put(key, item);
+              applied =
+                  registry.upsert(key.environmentId(), key.instanceId(), grantOwner, streamGrant);
+            } finally {
+              presenceLock.unlock();
+            }
+            applied.toCompletableFuture().join();
           } catch (RuntimeException failed) {
+            Metadata restored = previous;
             metadata.computeIfPresent(
-                key, (ignored, current) -> current == item ? previous : current);
+                key, (ignored, current) -> current == item ? restored : current);
             if (failed instanceof CompletionException) {
               throw DomainException.unavailable(
                   "DAEMON_GRANT_UNAVAILABLE", "Target Daemon did not apply the file grant", failed);
@@ -466,17 +478,15 @@ public final class FileGrants {
   }
 
   private void markHolderAbsent(DaemonGrantRegistry registry, FileKey key, Metadata observed) {
-    metadata.computeIfPresent(
-        key,
-        (ignored, current) -> {
-          if (current != observed) {
-            return current;
-          }
-          // Local presence change only. A concurrent renewal must install its metadata before
-          // upsert.
-          registry.setHolderPresent(current.owner(), false);
-          return current.absent(nowNanos());
-        });
+    presenceLock.lock();
+    try {
+      // A renewal that already replaced the observed metadata keeps its holder present.
+      if (metadata.replace(key, observed, observed.absent(nowNanos()))) {
+        registry.setHolderPresent(observed.owner(), false);
+      }
+    } finally {
+      presenceLock.unlock();
+    }
   }
 
   long nowNanos() {
@@ -513,8 +523,13 @@ public final class FileGrants {
   }
 
   @PreDestroy
-  synchronized void close() {
-    lifecycleWorker.shutdownNow();
+  void close() {
+    lock.lock();
+    try {
+      lifecycleWorker.shutdownNow();
+    } finally {
+      lock.unlock();
+    }
   }
 
   private static boolean isCanonicalUuid(String value) {
@@ -575,30 +590,38 @@ public final class FileGrants {
     requestRecheck(environmentId);
   }
 
-  private synchronized void requestRecheck(UUID environment) {
-    if (lifecycleWorker.isShutdown()) {
-      return;
-    }
-    if (recheckQueued) {
-      // A general hint or two different environments require a full pass.
-      if (!Objects.equals(pendingEnvironment, environment)) {
-        pendingEnvironment = null;
+  private void requestRecheck(UUID environment) {
+    lock.lock();
+    try {
+      if (lifecycleWorker.isShutdown()) {
+        return;
       }
-      return;
+      if (recheckQueued) {
+        // A general hint or two different environments require a full pass.
+        if (!Objects.equals(pendingEnvironment, environment)) {
+          pendingEnvironment = null;
+        }
+        return;
+      }
+      pendingEnvironment = environment;
+      recheckQueued = true;
+      lifecycleWorker.execute(
+          () -> {
+            UUID requestedEnvironment;
+            lock.lock();
+            try {
+              requestedEnvironment = pendingEnvironment;
+              pendingEnvironment = null;
+              // Hints arriving during the check can queue exactly one more pass.
+              recheckQueued = false;
+            } finally {
+              lock.unlock();
+            }
+            runRecheck(requestedEnvironment, false);
+          });
+    } finally {
+      lock.unlock();
     }
-    pendingEnvironment = environment;
-    recheckQueued = true;
-    lifecycleWorker.execute(
-        () -> {
-          UUID requestedEnvironment;
-          synchronized (this) {
-            requestedEnvironment = pendingEnvironment;
-            pendingEnvironment = null;
-            // Hints arriving during the check can queue exactly one more pass.
-            recheckQueued = false;
-          }
-          runRecheck(requestedEnvironment, false);
-        });
   }
 
   private void recheckAll(UUID archivedEnvironment, boolean activeOnly) {
