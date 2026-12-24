@@ -67,10 +67,10 @@ import type {
 } from '@/shared/api/generated/contracts'
 import type { DaemonTarget } from '@/platform/mux/daemon-connections'
 import { isCanonicalUuid } from '@/shared/lib/uuid'
-import { isRecord } from '@/shared/lib/value'
+import { hasOnlyFields, isRecord } from '@/shared/lib/value'
+import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
 import {
   hasExactFields,
-  hasOnlyFields,
   isTreeCursor,
   parseCursor,
 } from './protocol-fields'
@@ -339,8 +339,6 @@ export type ApplicationEventServerMessage =
     ))
   | { type: 'error'; resource?: ApplicationEventResource; code: string; message: string }
 
-const CANONICAL_POSITIVE_DECIMAL = /^[1-9][0-9]*$/
-const MAX_SIGNED_LONG_DECIMAL = '9223372036854775807'
 const MAX_SAFE_INTEGER_DECIMAL = '9007199254740991'
 const EVENT_FIELDS = ['type', 'resource', 'name', 'data', 'cursor'] as const
 const SNAPSHOT_REF_THREAD_FIELDS = ['type', 'resource', 'version'] as const
@@ -815,16 +813,7 @@ function isEventName(value: unknown): value is ApplicationEventName {
 
 /** revision 只接受正 canonical 十进制，且必须不超过有符号 64 位上限。 */
 export function parseRevision(value: unknown): ApplicationEventRevision | null {
-  if (typeof value !== 'string' || !CANONICAL_POSITIVE_DECIMAL.test(value)) {
-    return null
-  }
-  if (
-    value.length > MAX_SIGNED_LONG_DECIMAL.length
-    || (value.length === MAX_SIGNED_LONG_DECIMAL.length && value > MAX_SIGNED_LONG_DECIMAL)
-  ) {
-    return null
-  }
-  return value
+  return isCanonicalPositiveSigned64(value) ? value : null
 }
 
 /**

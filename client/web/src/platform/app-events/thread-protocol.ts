@@ -33,11 +33,15 @@ import type {
   ToolInvocationDTO,
 } from '@/shared/api/generated/contracts'
 import { isCanonicalUuid } from '@/shared/lib/uuid'
-import { isRecord, nonBlank } from '@/shared/lib/value'
 import {
-  CANONICAL_DECIMAL,
-  hasExactFields,
   hasOnlyFields,
+  isFiniteNumber,
+  isRecord,
+  nonBlank,
+} from '@/shared/lib/value'
+import { CANONICAL_DECIMAL } from '@/shared/lib/decimal'
+import {
+  hasExactFields,
   isTreeCursor,
   isUuidList,
   parseCursor,
@@ -162,8 +166,8 @@ function isThreadDTO(value: unknown, threadId: string, version: string): boolean
     && isBranchSettingsDto(value.branchSettings)
     && (value.contextWindow === null
       || (Number.isSafeInteger(value.contextWindow) && Number(value.contextWindow) > 0))
-    && finiteNumber(value.createdAt)
-    && finiteNumber(value.updatedAt)
+    && isFiniteNumber(value.createdAt)
+    && isFiniteNumber(value.updatedAt)
 }
 
 function isThreadSnapshotEntry(value: unknown): boolean {
@@ -178,7 +182,7 @@ function isThreadSnapshotEntry(value: unknown): boolean {
     && isCanonicalUuid(value.sessionId)
     && (value.parentEntryId === null || isCanonicalUuid(value.parentEntryId))
     && ENTRY_TYPE_VALUES.includes(value.entryType as (typeof ENTRY_TYPE_VALUES)[number])
-    && finiteNumber(value.createdAt)
+    && isFiniteNumber(value.createdAt)
     && (value.usageCost === null
       || (hasDtoFields<HarnessUsageCostDTO>(value.usageCost, {
         currency: 'required', amount: 'required', estimated: 'required',
@@ -199,8 +203,8 @@ function isThreadCommand(value: unknown): boolean {
     && THREAD_COMMAND_TYPE_VALUES.includes(value.type as (typeof THREAD_COMMAND_TYPE_VALUES)[number])
     && THREAD_COMMAND_STATE_VALUES.includes(value.state as (typeof THREAD_COMMAND_STATE_VALUES)[number])
     && typeof value.idempotencyKey === 'string'
-    && (value.cancelledAt === null || finiteNumber(value.cancelledAt))
-    && finiteNumber(value.createdAt)
+    && (value.cancelledAt === null || isFiniteNumber(value.cancelledAt))
+    && isFiniteNumber(value.createdAt)
 }
 
 function isGenerationFailure(value: unknown): boolean {
@@ -215,7 +219,7 @@ function isGenerationFailure(value: unknown): boolean {
     && Number.isSafeInteger(value.attempt) && Number(value.attempt) > 0
     && typeof value.sequence === 'string' && CANONICAL_DECIMAL.test(value.sequence)
     && ['text', 'thinking', 'errorCode', 'errorMessage'].every((key) => typeof value[key] === 'string')
-    && finiteNumber(value.failedAt) && finiteNumber(value.retryAt)
+    && isFiniteNumber(value.failedAt) && isFiniteNumber(value.retryAt)
 }
 
 function isToolInvocation(value: unknown): boolean {
@@ -237,9 +241,9 @@ function isToolInvocation(value: unknown): boolean {
     && typeof value.toolName === 'string' && typeof value.rendererKey === 'string'
     && nullableUuid(value.environmentId) && nullableUuid(value.requiredEnvironmentId)
     && nullableString(value.requiredEnvironmentName)
-    && (value.environmentWaitFreshnessAt === null || finiteNumber(value.environmentWaitFreshnessAt))
+    && (value.environmentWaitFreshnessAt === null || isFiniteNumber(value.environmentWaitFreshnessAt))
     && typeof value.waitingForEnvironment === 'boolean' && typeof value.argumentsJson === 'string'
-    && finiteNumber(value.createdAt) && finiteNumber(value.updatedAt)
+    && isFiniteNumber(value.createdAt) && isFiniteNumber(value.updatedAt)
 }
 
 function isStopReceipt(value: unknown): boolean {
@@ -273,7 +277,7 @@ function isExecutionExit(value: unknown): boolean {
     && (value.actorId === null || isCanonicalUuid(value.actorId))
     && typeof value.expectedVersion === 'string' && CANONICAL_DECIMAL.test(value.expectedVersion)
     && EXECUTION_EXIT_KIND_VALUES.includes(value.kind as (typeof EXECUTION_EXIT_KIND_VALUES)[number])
-    && finiteNumber(value.registeredAt)
+    && isFiniteNumber(value.registeredAt)
 }
 
 function isActiveAssistantOutput(value: unknown): boolean {
@@ -291,7 +295,7 @@ function isActiveAssistantOutput(value: unknown): boolean {
     && (value.error === null || (hasExactFields(value.error, ['code', 'message'])
       && isRecord(value.error) && typeof value.error.code === 'string' && typeof value.error.message === 'string'))
     && (value.resultEntryId === null || isCanonicalUuid(value.resultEntryId))
-    && finiteNumber(value.createdAt) && finiteNumber(value.updatedAt)
+    && isFiniteNumber(value.createdAt) && isFiniteNumber(value.updatedAt)
 }
 
 function isActiveContent(value: unknown): boolean {
@@ -322,12 +326,8 @@ function isJob(value: unknown): boolean {
     && JOB_STATUS_VALUES.includes(value.status as typeof JOB_STATUS_VALUES[number])
     && ['toolCallId', 'agent', 'model', 'activity'].every((key) => nullableString(value[key]))
     && ['waitingJobs', 'turns', 'toolCalls'].every((key) => value[key] === null || (Number.isSafeInteger(value[key]) && Number(value[key]) >= 0))
-    && nullableUuid(value.childThreadId) && finiteNumber(value.startedAt)
-    && (value.deadlineAt === null || finiteNumber(value.deadlineAt)) && typeof value.stoppable === 'boolean'
-}
-
-function finiteNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value)
+    && nullableUuid(value.childThreadId) && isFiniteNumber(value.startedAt)
+    && (value.deadlineAt === null || isFiniteNumber(value.deadlineAt)) && typeof value.stoppable === 'boolean'
 }
 
 function nullableString(value: unknown): boolean {
@@ -432,4 +432,3 @@ export function validateThreadTreeDelta(
     removedThreadIds: data.removedThreadIds,
   }
 }
-

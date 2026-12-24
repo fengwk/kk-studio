@@ -1,10 +1,9 @@
 import type { ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
-import { isRecord } from '@/shared/lib/value'
+import { hasOnlyFields, isRecord } from '@/shared/lib/value'
 import { isCanonicalUuid } from '@/shared/lib/uuid'
+import { CANONICAL_DECIMAL } from '@/shared/lib/decimal'
 import {
-  CANONICAL_DECIMAL,
   hasExactFields,
-  hasOnlyFields,
   isUuidList,
   parseCursor,
 } from './protocol-fields'

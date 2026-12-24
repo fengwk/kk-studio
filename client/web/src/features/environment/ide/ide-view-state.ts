@@ -4,7 +4,7 @@ import type {
 } from '@/platform/app-events/protocol'
 import type { EnvironmentIdeOpenAction } from '@/features/environment/ide/environment-ide-service'
 import { isCanonicalUuid } from '@/shared/lib/uuid'
-import { CANONICAL_POSITIVE_DECIMAL } from '@/features/environment/ide/ide-decimal'
+import { CANONICAL_POSITIVE_DECIMAL } from '@/shared/lib/decimal'
 import type {
   IdePendingClaim,
   IdeRecovery,

@@ -1,13 +1,9 @@
 import type { ComposerPart, ImageInputTier } from '@/features/thread/composer/composer-parts'
 import type { BranchDraft } from '@/features/thread/thread-settings'
-import { hasExactKeys, isRecord, nonBlank } from '@/shared/lib/value'
+import { hasExactKeys, isNullableText, isRecord, nonBlank } from '@/shared/lib/value'
 
 export function isImageTier(value: unknown): value is ImageInputTier {
   return value === '720P' || value === '1080P' || value === 'ORIGINAL'
-}
-
-function isNullableText(value: unknown): boolean {
-  return value === null || nonBlank(value)
 }
 
 function isBuiltinSettings(value: unknown): boolean {
