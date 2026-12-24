@@ -5,17 +5,16 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.SqlArrayValue;
 import org.springframework.stereotype.Repository;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.node.ArrayNode;
-import tools.jackson.databind.node.ObjectNode;
 
-import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.platform.persistence.PostgresJdbcTypes;
 import fun.fengwk.kkstudio.platform.persistence.PostgresqlIntegrityViolationClassifier;
 
+import java.sql.Array;
+import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,43 +25,38 @@ import java.util.UUID;
 /** Owner-scoped Agent persistence; product permissions are enforced by callers. */
 @Repository
 public class AgentRepository {
-  private static final ObjectMapper MAPPER = HarnessJson.STRICT_DECIMAL;
   private static final String SELECT_COLUMNS =
       "select a.id,a.owner_user_id,a.name,a.description,a.driver,a.default_model_id,"
-          + "a.system_prompt,a.environment_id,a.config,a.deleted_at,a.version,a.created_at,a.updated_at"
-          + " from agent a ";
+          + "a.system_prompt,a.environment_id,a.variant,a.tools,a.use_project_skills,"
+          + "a.runtime,a.runtime_model,a.effort,a.native_agent,a.launch_args,"
+          + "a.deleted_at,a.version,a.created_at,a.updated_at from agent a ";
   private static final RowMapper<Agent> ROW_MAPPER =
-      (rs, row) -> {
-        JsonNode config = MAPPER.readTree(rs.getString("config"));
-        String driver = rs.getString("driver");
-        String variant = text(config, "variant");
-        return new Agent(
-            rs.getObject("id", UUID.class),
-            rs.getObject("owner_user_id", UUID.class),
-            rs.getString("name"),
-            rs.getString("description"),
-            driver,
-            rs.getObject("environment_id", UUID.class),
-            rs.getObject("default_model_id", UUID.class),
-            rs.getString("system_prompt"),
-            variant,
-            strings(config.path("tools")),
-            List.of(),
-            List.of(),
-            config.path("useProjectSkills").asBoolean(false),
-            List.of(),
-            List.of(),
-            text(config, "runtime"),
-            text(config, "model"),
-            text(config, "effort"),
-            text(config, "nativeAgent"),
-            strings(config.path("launchArgs")),
-            null,
-            PostgresJdbcTypes.toInstant(rs.getObject("deleted_at", OffsetDateTime.class)),
-            rs.getLong("version"),
-            PostgresJdbcTypes.toInstant(rs.getObject("created_at", OffsetDateTime.class)),
-            PostgresJdbcTypes.toInstant(rs.getObject("updated_at", OffsetDateTime.class)));
-      };
+      (rs, row) ->
+          new Agent(
+              rs.getObject("id", UUID.class),
+              rs.getObject("owner_user_id", UUID.class),
+              rs.getString("name"),
+              rs.getString("description"),
+              rs.getString("driver"),
+              rs.getObject("environment_id", UUID.class),
+              rs.getObject("default_model_id", UUID.class),
+              rs.getString("system_prompt"),
+              rs.getString("variant"),
+              strings(rs.getArray("tools")),
+              List.of(),
+              List.of(),
+              rs.getBoolean("use_project_skills"),
+              List.of(),
+              List.of(),
+              rs.getString("runtime"),
+              rs.getString("runtime_model"),
+              rs.getString("effort"),
+              rs.getString("native_agent"),
+              strings(rs.getArray("launch_args")),
+              PostgresJdbcTypes.toInstant(rs.getObject("deleted_at", OffsetDateTime.class)),
+              rs.getLong("version"),
+              PostgresJdbcTypes.toInstant(rs.getObject("created_at", OffsetDateTime.class)),
+              PostgresJdbcTypes.toInstant(rs.getObject("updated_at", OffsetDateTime.class)));
 
   private final JdbcClient jdbcClient;
 
@@ -115,10 +109,13 @@ public class AgentRepository {
     jdbcClient
         .sql(
             "insert into"
-                + " agent(id,owner_user_id,name,description,driver,default_model_id,system_prompt,environment_id,config)"
+                + " agent(id,owner_user_id,name,description,driver,default_model_id,system_prompt,"
+                + "environment_id,variant,tools,use_project_skills,runtime,runtime_model,effort,"
+                + "native_agent,launch_args)"
                 + " values"
-                + " (:id,:owner,:name,:description,:driver,:modelId,:systemPrompt,:environmentId,cast(:config as"
-                + " jsonb))")
+                + " (:id,:owner,:name,:description,:driver,:modelId,:systemPrompt,:environmentId,"
+                + ":variant,:tools,:useProjectSkills,:runtime,:runtimeModel,:effort,:nativeAgent,"
+                + ":launchArgs)")
         .param("id", agent.id())
         .param("owner", agent.ownerUserId())
         .param("name", agent.name())
@@ -127,7 +124,14 @@ public class AgentRepository {
         .param("modelId", agent.defaultModelId())
         .param("systemPrompt", agent.systemPrompt())
         .param("environmentId", agent.environmentId())
-        .param("config", encodeConfig(agent))
+        .param("variant", agent.variant())
+        .param("tools", textArray(agent.tools()))
+        .param("useProjectSkills", agent.useProjectSkills())
+        .param("runtime", agent.runtime())
+        .param("runtimeModel", agent.model())
+        .param("effort", agent.effort())
+        .param("nativeAgent", agent.nativeAgent())
+        .param("launchArgs", textArray(agent.launchArgs()))
         .update();
     insertSubagents(agent, agent.subagentIds());
     insertSkills(agent);
@@ -143,8 +147,12 @@ public class AgentRepository {
         jdbcClient
             .sql(
                 "update agent set"
-                    + " name=:name,description=:description,driver=:driver,default_model_id=:modelId,system_prompt=:systemPrompt,environment_id=:environmentId,config=cast(:config"
-                    + " as jsonb),updated_at=greatest(updated_at,current_timestamp),version=version+1"
+                    + " name=:name,description=:description,driver=:driver,default_model_id=:modelId,"
+                    + "system_prompt=:systemPrompt,environment_id=:environmentId,variant=:variant,"
+                    + "tools=:tools,use_project_skills=:useProjectSkills,runtime=:runtime,"
+                    + "runtime_model=:runtimeModel,effort=:effort,native_agent=:nativeAgent,"
+                    + "launch_args=:launchArgs,updated_at=greatest(updated_at,current_timestamp),"
+                    + "version=version+1"
                     + " where owner_user_id=:owner and id=:id and version=:version and deleted_at"
                     + " is null")
             .param("name", agent.name())
@@ -153,7 +161,14 @@ public class AgentRepository {
             .param("modelId", agent.defaultModelId())
             .param("systemPrompt", agent.systemPrompt())
             .param("environmentId", agent.environmentId())
-            .param("config", encodeConfig(agent))
+            .param("variant", agent.variant())
+            .param("tools", textArray(agent.tools()))
+            .param("useProjectSkills", agent.useProjectSkills())
+            .param("runtime", agent.runtime())
+            .param("runtimeModel", agent.model())
+            .param("effort", agent.effort())
+            .param("nativeAgent", agent.nativeAgent())
+            .param("launchArgs", textArray(agent.launchArgs()))
             .param("owner", agent.ownerUserId())
             .param("id", agent.id())
             .param("version", expectedVersion)
@@ -344,7 +359,7 @@ public class AgentRepository {
             """
             select k.owner_id, a.id, a.name, a.description, a.driver,
                    a.environment_id,
-                   a.config->>'runtime' as runtime, e.name as environment_name, null::boolean as environment_ready
+                   a.runtime, e.name as environment_name, null::boolean as environment_ready
             from unnest(:owners::uuid[], :ids::uuid[]) with ordinality as k(owner_id, id, ordinal)
             join agent a on a.owner_user_id = k.owner_id and a.id = k.id
             left join environment e on e.owner_user_id=a.owner_user_id and e.id=a.environment_id
@@ -391,20 +406,11 @@ public class AgentRepository {
               skillIds.add(rs.getObject("id", UUID.class));
               skillNames.add(rs.getString("name"));
             });
-    ObjectNode projected = MAPPER.createObjectNode();
-    put(
-        projected,
-        "environmentId",
-        agent.environmentId() == null ? null : agent.environmentId().toString());
-    projected.set("tools", MAPPER.valueToTree(agent.tools()));
-    ArrayNode subagents = projected.putArray("subagents");
-    names.forEach(subagents::add);
     return agent.toBuilder()
         .subagentIds(ids)
         .subagentNames(names)
         .skillIds(skillIds)
         .skillNames(skillNames)
-        .configJson(MAPPER.writeValueAsString(projected))
         .build();
   }
 
@@ -458,43 +464,11 @@ public class AgentRepository {
     return agent == null ? null : withReferences(agent);
   }
 
-  private static String encodeConfig(Agent agent) {
-    ObjectNode config = MAPPER.createObjectNode();
-    if (agent.variant() == null) {
-      config.putNull("variant");
-    } else {
-      config.put("variant", agent.variant());
-    }
-    config.set("tools", MAPPER.valueToTree(agent.tools()));
-    config.put("useProjectSkills", agent.useProjectSkills());
-    if ("local".equals(agent.driver())) {
-      put(config, "runtime", agent.runtime());
-      put(config, "model", agent.model());
-      put(config, "effort", agent.effort());
-      put(config, "nativeAgent", agent.nativeAgent());
-      config.set("launchArgs", MAPPER.valueToTree(agent.launchArgs()));
-    }
-    return MAPPER.writeValueAsString(config);
+  private static SqlArrayValue textArray(Collection<String> values) {
+    return new SqlArrayValue("text", values.toArray(String[]::new));
   }
 
-  private static List<String> strings(JsonNode node) {
-    List<String> values = new ArrayList<>();
-    if (node != null && node.isArray()) {
-      node.forEach(value -> values.add(value.asText()));
-    }
-    return values;
-  }
-
-  private static String text(JsonNode config, String field) {
-    JsonNode value = config.get(field);
-    return value == null || value.isNull() ? null : value.asText();
-  }
-
-  private static void put(ObjectNode node, String field, String value) {
-    if (value == null) {
-      node.putNull(field);
-    } else {
-      node.put(field, value);
-    }
+  private static List<String> strings(Array array) throws SQLException {
+    return Arrays.asList((String[]) array.getArray());
   }
 }

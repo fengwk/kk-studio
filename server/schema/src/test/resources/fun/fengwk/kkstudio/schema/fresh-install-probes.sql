@@ -229,27 +229,51 @@ insert into environment(id,owner_user_id,name,registration_token_hash,config) va
     (pg_temp.uid(43),pg_temp.uid(1),'agent-local',null,'{}'),
     (pg_temp.uid(44),pg_temp.uid(2),'agent-foreign',null,'{}');
 
-insert into agent(id, owner_user_id, name, driver, default_model_id, system_prompt, environment_id, config) values
-    (pg_temp.uid(30), pg_temp.uid(1), 'builtin', 'builtin', pg_temp.uid(20), 'system', null, '{}'),
-    (pg_temp.uid(31), pg_temp.uid(1), 'local', 'local', null, null, pg_temp.uid(43), '{}'),
-    (pg_temp.uid(32), pg_temp.uid(2), 'foreign', 'local', null, null, pg_temp.uid(44), '{}');
+insert into agent(id, owner_user_id, name, driver, default_model_id, system_prompt, environment_id, runtime) values
+    (pg_temp.uid(30), pg_temp.uid(1), 'builtin', 'builtin', pg_temp.uid(20), 'system', null, null),
+    (pg_temp.uid(31), pg_temp.uid(1), 'local', 'local', null, null, pg_temp.uid(43), 'pi'),
+    (pg_temp.uid(32), pg_temp.uid(2), 'foreign', 'local', null, null, pg_temp.uid(44), 'pi');
 select pg_temp.rejects('Local requires an environment',
-    $$insert into agent(id,owner_user_id,name,driver,config) values(pg_temp.uid(33),pg_temp.uid(1),'missing-env','local','{}')$$,
+    $$insert into agent(id,owner_user_id,name,driver,runtime) values(pg_temp.uid(33),pg_temp.uid(1),'missing-env','local','pi')$$,
     '23514','ck_agent_environment_shape');
 select pg_temp.rejects('Local environment must have the same owner',
-    $$insert into agent(id,owner_user_id,name,driver,environment_id,config) values(pg_temp.uid(33),pg_temp.uid(1),'foreign-env','local',pg_temp.uid(44),'{}')$$,
+    $$insert into agent(id,owner_user_id,name,driver,environment_id,runtime) values(pg_temp.uid(33),pg_temp.uid(1),'foreign-env','local',pg_temp.uid(44),'pi')$$,
     '23503','fk_agent_environment');
 select pg_temp.rejects('bound environment cannot be physically deleted',
     $$delete from environment where id=pg_temp.uid(43)$$, '23503','fk_agent_environment');
 insert into agent_subagent(agent_id, subagent_id, owner_user_id)
     values(pg_temp.uid(30), pg_temp.uid(31), pg_temp.uid(1));
 select pg_temp.rejects('agent driver requires valid shape',
-    $$insert into agent(id,owner_user_id,name,driver,config)
-      values(pg_temp.uid(33),pg_temp.uid(1),'bad','builtin','{}')$$,
+    $$insert into agent(id,owner_user_id,name,driver)
+      values(pg_temp.uid(33),pg_temp.uid(1),'bad','builtin')$$,
     '23514');
+select pg_temp.rejects('Builtin Agent cannot define local runtime fields',
+    $$insert into agent(id,owner_user_id,name,driver,default_model_id,runtime)
+      values(pg_temp.uid(33),pg_temp.uid(1),'builtin-local-field','builtin',pg_temp.uid(20),'pi')$$,
+    '23514','ck_agent_config_shape');
+select pg_temp.rejects('Local Agent cannot define builtin fields',
+    $$insert into agent(id,owner_user_id,name,driver,environment_id,runtime,variant)
+      values(pg_temp.uid(33),pg_temp.uid(1),'local-builtin-field','local',pg_temp.uid(43),'pi','default')$$,
+    '23514','ck_agent_config_shape');
+select pg_temp.rejects('Local Agent requires a runtime',
+    $$insert into agent(id,owner_user_id,name,driver,environment_id)
+      values(pg_temp.uid(33),pg_temp.uid(1),'local-no-runtime','local',pg_temp.uid(43))$$,
+    '23514','ck_agent_config_shape');
+select pg_temp.rejects('Agent tools cannot contain null elements',
+    $$insert into agent(id,owner_user_id,name,driver,default_model_id,tools)
+      values(pg_temp.uid(33),pg_temp.uid(1),'null-tool','builtin',pg_temp.uid(20),array['read',null])$$,
+    '23514','ck_agent_tools_no_null');
+select pg_temp.rejects('Agent launch arguments cannot contain null elements',
+    $$insert into agent(id,owner_user_id,name,driver,environment_id,runtime,launch_args)
+      values(pg_temp.uid(33),pg_temp.uid(1),'null-arg','local',pg_temp.uid(43),'claude',array[null])$$,
+    '23514','ck_agent_launch_args_no_null');
+insert into agent(id, owner_user_id, name, driver, default_model_id, variant, tools, deleted_at) values
+    (pg_temp.uid(35), pg_temp.uid(1), 'deleted-builtin', 'builtin', null, 'default', array['read'], current_timestamp);
+insert into agent(id, owner_user_id, name, driver, environment_id, runtime, launch_args, deleted_at) values
+    (pg_temp.uid(36), pg_temp.uid(1), 'deleted-local', 'local', pg_temp.uid(43), 'claude', array['--verbose'], current_timestamp);
 select pg_temp.rejects('agent default model must have same owner',
-    $$insert into agent(id,owner_user_id,name,driver,default_model_id,config)
-      values(pg_temp.uid(34),pg_temp.uid(2),'foreign-model','builtin',pg_temp.uid(20),'{}')$$,
+    $$insert into agent(id,owner_user_id,name,driver,default_model_id)
+      values(pg_temp.uid(34),pg_temp.uid(2),'foreign-model','builtin',pg_temp.uid(20))$$,
     '23503');
 select pg_temp.rejects('subagent references stay within owner and cannot self-reference',
     $$insert into agent_subagent(agent_id,subagent_id,owner_user_id)
@@ -287,8 +311,8 @@ set constraints all immediate;
 set constraints all deferred;
 select pg_temp.rejects('a skill keeps its blob',
     $$delete from storage_blob where id=pg_temp.uid(700)$$,'23503','fk_skill_blob');
-insert into agent(id,owner_user_id,name,driver,default_model_id,config)
-    values(pg_temp.uid(714),pg_temp.uid(1),'skill-user','builtin',pg_temp.uid(20),'{}');
+insert into agent(id,owner_user_id,name,driver,default_model_id)
+    values(pg_temp.uid(714),pg_temp.uid(1),'skill-user','builtin',pg_temp.uid(20));
 insert into agent_skill(agent_id,skill_id,owner_user_id,position)
     values(pg_temp.uid(714),pg_temp.uid(710),pg_temp.uid(1),0);
 select pg_temp.rejects('an Agent cannot use a skill of another owner',

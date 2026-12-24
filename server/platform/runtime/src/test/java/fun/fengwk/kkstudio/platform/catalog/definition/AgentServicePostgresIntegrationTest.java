@@ -99,7 +99,6 @@ class AgentServicePostgresIntegrationTest {
             new ModelRepository(jdbcClient),
             new ModelRuntimeConfigParser(mapper),
             new AgentConfigValidator(mock(RuntimeToolCatalogSource.class)),
-            new AgentConfigCodec(mapper),
             new AgentAccessQuery(jdbcClient),
             mock(SharedAssetUsageQuery.class),
             new EnvironmentRepository(jdbcClient, mock(EnvironmentChangeNotifier.class)),
@@ -701,16 +700,14 @@ class AgentServicePostgresIntegrationTest {
     assertThat(skillPositions(created.getId())).containsExactly(0, 1, 2);
     assertThat(
             jdbcClient
-                .sql(
-                    "select jsonb_exists_any(config, array['environmentId','skills','skillIds','skillNames'])"
-                        + " from agent where id=:id")
+                .sql("select cardinality(tools) from agent where id=:id")
                 .param("id", created.getId())
-                .query(Boolean.class)
+                .query(Integer.class)
                 .single())
-        .isFalse();
+        .isZero();
     assertThat(
             jdbcClient
-                .sql("select config->'useProjectSkills' = 'true'::jsonb from agent where id=:id")
+                .sql("select use_project_skills from agent where id=:id")
                 .param("id", created.getId())
                 .query(Boolean.class)
                 .single())

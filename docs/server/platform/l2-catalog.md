@@ -45,7 +45,7 @@ erDiagram
 
 - **双执行驱动模型**：
   - `builtin`：指定同所有者 `defaultModelId`（单模型或模型组），配置变体、系统提示词、工具列表、技能与同所有者子代理列表（禁止自环）。
-  - `local`：无默认模型与系统提示词，绑定 `environmentId` 和该主机的 `runtime`，可配置模型、思考强度、`nativeAgent`（仅 `claude`）、`launchArgs` 和平台技能。该绑定存于 `agent.environment_id`，通过同所有者复合外键关联环境，不存入 `agent.config`。Builtin 的环境列为空，Local（含软删除行）的环境列必填。环境软删除后保留原绑定，直到所有者重新绑定；物理删除被引用环境会被拒绝。该绑定不授予环境使用权。
+  - `local`：无默认模型与系统提示词，绑定 `environmentId` 和该主机的 `runtime`，可配置模型、思考强度、`nativeAgent`（仅 `claude`）、`launchArgs` 和平台技能。该绑定存于 `agent.environment_id`，通过同所有者复合外键关联环境。Builtin 的环境列为空，Local（含软删除行）的环境列必填。环境软删除后保留原绑定，直到所有者重新绑定；物理删除被引用环境会被拒绝。该绑定不授予环境使用权。
 - **技能选择**：两个驱动均按顺序引用所有者技能库的技能 ID，另有默认关闭的项目技能开关。同名时项目优先。内置 Agent 需启用 `read`；本地 Agent 需支持追加系统提示词。
 - **子 Agent 引用**：关系表持久化 Agent ID，改名不会改变引用。一个父 Agent 内模型可见的子 Agent 名称必须唯一；本地子 Agent 的绑定必须与父执行环境一致。保存时校验可确定的冲突，执行委派时再次校验本地子 Agent 与父执行环境一致，失败返回 `LOCAL_ENVIRONMENT_MISMATCH`。冻结列表中的名称只供模型选择，目标身份使用冻结的 Agent ID。
 - **展示投影**：Agent 列表携带绑定环境的 ID、名称与在线状态。线程的 Agent 名称按当前目录解析 Agent 身份引用，模型显示名与上下文上限按当前 Agent 配置与模型目录按模型 ID 批量解析，环境名称按执行身份中的环境 ID（尚无执行身份时为空）批量读取，不按 Agent 名称反查。Agent 或模型只有被删除或不存在时才没有展示值，所有者账号停用不影响名称展示。

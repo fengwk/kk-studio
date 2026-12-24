@@ -161,9 +161,8 @@ class PluginAgentDependencyPostgresIntegrationTest {
     insertAgent(OWNER_USER_ID);
     jdbcClient
         .sql(
-            "insert into agent (id, owner_user_id, name, driver, default_model_id, system_prompt,"
-                + " config) values (:id, :owner, 'high-signed-agent', 'builtin', :model, 'test',"
-                + " '{\"tools\":[],\"useProjectSkills\":false}'::jsonb)")
+            "insert into agent (id, owner_user_id, name, driver, default_model_id, system_prompt)"
+                + " values (:id, :owner, 'high-signed-agent', 'builtin', :model, 'test')")
         .param("id", HIGH_SIGNED_AGENT_ID)
         .param("owner", OWNER_USER_ID)
         .param("model", MODEL_ID)
@@ -247,9 +246,8 @@ class PluginAgentDependencyPostgresIntegrationTest {
         .update();
     jdbcClient
         .sql(
-            "insert into agent (id, owner_user_id, name, driver, default_model_id, system_prompt,"
-                + " config) values (:id, :owner, :name, 'builtin', :model, 'test prompt',"
-                + " '{\"tools\":[],\"useProjectSkills\":false}'::jsonb)")
+            "insert into agent (id, owner_user_id, name, driver, default_model_id, system_prompt)"
+                + " values (:id, :owner, :name, 'builtin', :model, 'test prompt')")
         .param("id", AGENT_ID)
         .param("owner", owner)
         .param("name", AGENT_NAME)

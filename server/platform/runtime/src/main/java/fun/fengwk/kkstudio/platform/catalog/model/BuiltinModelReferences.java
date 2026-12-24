@@ -30,7 +30,7 @@ public final class BuiltinModelReferences {
             """
         select exists (
           select 1 from agent
-          where owner_user_id = :owner and default_model_id = :id and config ->> 'variant' = :variant
+          where owner_user_id = :owner and default_model_id = :id and variant = :variant
         )
         """)
         .param("owner", ownerUserId)

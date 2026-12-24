@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.configsync;
 
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.agent;
-import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.agentConfig;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.environment;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.model;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.provider;
@@ -45,9 +44,7 @@ class ConfigSyncGraphTest {
     List<Agent> agents =
         agentPresent
             ? List.of(
-                agent(agentName, "m", agentConfig(List.of(), List.of())).toBuilder()
-                    .id(PROMPT_AGENT_ID)
-                    .build())
+                agent(agentName, "m", List.of(), List.of()).toBuilder().id(PROMPT_AGENT_ID).build())
             : List.of();
     return snapshotWithPlugins(
         List.of(provider("p")),
@@ -63,9 +60,7 @@ class ConfigSyncGraphTest {
     return snapshot(
         List.of(provider("p")),
         List.of(model("p", "m")),
-        List.of(
-            agent("a", "m", agentConfig(List.of(), List.of("b"))),
-            agent("b", "m", agentConfig(List.of(), List.of("a")))),
+        List.of(agent("a", "m", List.of(), List.of("b")), agent("b", "m", List.of(), List.of("a"))),
         List.of(environment("env")));
   }
 
@@ -187,7 +182,7 @@ class ConfigSyncGraphTest {
         snapshotWithPlugins(
             List.of(provider("p")),
             List.of(model("p", "m")),
-            List.of(agent("a", "m", agentConfig(List.of(), List.of("ghost")))),
+            List.of(agent("a", "m", List.of(), List.of("ghost"))),
             List.of(),
             List.of());
     ConfigSyncGraph.Graph prepared = graph.graph(snapshot);

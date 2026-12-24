@@ -31,7 +31,6 @@ import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
-import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
@@ -152,7 +151,8 @@ class DatabaseTurnResolverImageTierTest {
             .build();
     return new AgentTurnContext(
         agent,
-        new AgentConfigDTO(),
+        List.of(),
+        List.of(),
         CurrentEnvironmentContext.none(),
         List.of(),
         List.of(),

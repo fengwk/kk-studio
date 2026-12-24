@@ -1455,7 +1455,14 @@ create table agent (
     environment_id    uuid,
     default_model_id  uuid,
     system_prompt     text,
-    config            jsonb           not null check (jsonb_typeof(config) = 'object'),
+    variant           text,
+    tools             text[]          not null default '{}',
+    use_project_skills boolean        not null default false,
+    runtime           text,
+    runtime_model     text,
+    effort            text,
+    native_agent      text,
+    launch_args       text[]          not null default '{}',
     deleted_at        timestamptz(3),
     version           bigint          not null default 0,
     created_at        timestamptz(3)  not null default current_timestamp,
@@ -1481,6 +1488,21 @@ create table agent (
         or (deleted_at is null and driver = 'builtin' and default_model_id is not null)
         or (deleted_at is null and driver = 'local' and default_model_id is null and system_prompt is null)
     ),
+    constraint ck_agent_config_shape check (
+        (driver = 'builtin'
+            and runtime is null
+            and runtime_model is null
+            and effort is null
+            and native_agent is null
+            and cardinality(launch_args) = 0)
+        or (driver = 'local'
+            and runtime is not null
+            and variant is null
+            and system_prompt is null
+            and cardinality(tools) = 0)
+    ),
+    constraint ck_agent_tools_no_null check (array_position(tools, null) is null),
+    constraint ck_agent_launch_args_no_null check (array_position(launch_args, null) is null),
     constraint ck_agent_version_nonneg check (version >= 0)
 );
 
@@ -1499,7 +1521,14 @@ comment on column agent.driver is '驱动类型：builtin 或 local';
 comment on column agent.environment_id is 'Local 绑定的执行环境；Builtin 为空，环境软删除后保留绑定直至所有者重新绑定';
 comment on column agent.default_model_id is 'Builtin 默认模型或模型组 ID（Local 与软删行必空）';
 comment on column agent.system_prompt is 'Builtin 系统提示词（Local 必空）';
-comment on column agent.config is '工具集合、项目技能开关、压缩预算、Runtime 与启动参数';
+comment on column agent.variant is 'Builtin 模型变体名（Local 必空）';
+comment on column agent.tools is 'Builtin 可选工具名列表（Local 必空，元素不含空值）';
+comment on column agent.use_project_skills is '项目技能开关';
+comment on column agent.runtime is 'Local 执行运行时（Builtin 必空，Local 必填）';
+comment on column agent.runtime_model is 'Local 模型名（Builtin 必空）';
+comment on column agent.effort is 'Local 思考强度（Builtin 必空）';
+comment on column agent.native_agent is 'Local 原生代理名（Builtin 必空）';
+comment on column agent.launch_args is 'Local 启动参数列表（Builtin 必空，元素不含空值）';
 comment on column agent.deleted_at is '软删时间（非空时释放活跃名额）';
 comment on column agent.version is '乐观锁版本号（CAS）';
 comment on column agent.created_at is '创建时间';

@@ -928,9 +928,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
    */
   @Test
   void yoloEnabledRootNeverAutoAnswersAskUser() {
-    jdbc.update(
-        "update agent set config=jsonb_set(config,'{tools}','[\"ask_user\",\"shell\"]'::jsonb) where id=?",
-        SETTINGS.agentId());
+    jdbc.update("update agent set tools=array['ask_user','shell'] where id=?", SETTINGS.agentId());
     Seed seed = seedStandaloneRoot(true, QUESTIONNAIRE, false, true, true);
     UUID workspaceId = bindChatSpace(seed.sessionId());
 

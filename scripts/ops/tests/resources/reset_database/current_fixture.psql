@@ -29,15 +29,15 @@ insert into environment(id,owner_user_id,name,config) values
     ('00000000-0000-0000-0000-000000000006','00000000-0000-0000-0000-000000000001','probe-environment','{}');
 
 insert into agent (id, owner_user_id, name, description, driver, default_model_id, system_prompt,
-    environment_id, config, created_at, updated_at, version) values
+    environment_id, variant, tools, use_project_skills, runtime, created_at, updated_at, version) values
     ('00000000-0000-0000-0000-000000000004', '00000000-0000-0000-0000-000000000001',
      'bound-agent', 'probe agent description', 'builtin', '00000000-0000-0000-0000-000000000003',
-     'probe system prompt', null,
-     '{"tools":["read","lsp_goto_definition"],"useProjectSkills":false,"variant":"probe-variant"}'::jsonb,
+     'probe system prompt', null, 'probe-variant',
+     array['read', 'lsp_goto_definition'], false, null,
      '2024-01-07 00:00:00.005+00', '2024-01-08 00:00:00.006+00', 4),
     ('00000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000001',
      'unbound-agent', null, 'local', null, null, '00000000-0000-0000-0000-000000000006',
-     '{"tools":[],"useProjectSkills":true}'::jsonb,
+     null, '{}', true, 'pi',
      '2024-01-09 00:00:00.007+00', '2024-01-10 00:00:00.008+00', 5);
 
 insert into agent_subagent (agent_id, subagent_id, owner_user_id) values

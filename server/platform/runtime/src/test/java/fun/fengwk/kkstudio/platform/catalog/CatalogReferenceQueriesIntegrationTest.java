@@ -66,7 +66,7 @@ class CatalogReferenceQueriesIntegrationTest {
         .update();
     fixture
         .sql(
-            "insert into agent (id, owner_user_id, name, driver, default_model_id, system_prompt, config) values (:id, :owner, 'builtin-agent', 'builtin', :model, '', '{\"variant\":\"default\"}'::jsonb)")
+            "insert into agent (id, owner_user_id, name, driver, default_model_id, system_prompt, variant) values (:id, :owner, 'builtin-agent', 'builtin', :model, '', 'default')")
         .param("id", agentId)
         .param("owner", ownerId)
         .param("model", modelId)

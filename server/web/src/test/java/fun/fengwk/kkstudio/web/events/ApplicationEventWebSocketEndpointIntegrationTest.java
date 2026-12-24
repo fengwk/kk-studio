@@ -776,7 +776,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     UUID followupStart = UUID.randomUUID();
     UUID followupMessage = UUID.randomUUID();
     jdbc.sql(
-            "insert into agent(id, owner_user_id, name, driver, environment_id, config, deleted_at) values (:id, :owner, 'deleted-history-agent', 'local', :environment, '{}'::jsonb, current_timestamp)")
+            "insert into agent(id, owner_user_id, name, driver, environment_id, runtime, deleted_at) values (:id, :owner, 'deleted-history-agent', 'local', :environment, 'claude', current_timestamp)")
         .param("id", deletedAgent)
         .param("owner", actor)
         .param("environment", environment)

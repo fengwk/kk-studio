@@ -910,24 +910,22 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         owner,
         "directory-" + id);
     jdbc.update(
-        "insert into agent(id,owner_user_id,name,description,driver,environment_id,config) values (?,?,?,?,'local',?,?::jsonb)",
+        "insert into agent(id,owner_user_id,name,description,driver,environment_id,runtime) values (?,?,?,?,'local',?,'claude')",
         id,
         owner,
         name,
         description,
-        id,
-        "{\"runtime\":\"claude\",\"credential\":\"must-not-leak\"}");
+        id);
   }
 
   private UUID agent(UUID owner, String name) {
     UUID id = UUID.randomUUID();
     jdbc.update(
-        "insert into agent(id,owner_user_id,name,driver,environment_id,config) values (?,?,?,'local',?,?::jsonb)",
+        "insert into agent(id,owner_user_id,name,driver,environment_id,runtime) values (?,?,?,'local',?,'claude')",
         id,
         owner,
         name + "-" + id.toString().substring(0, 8),
-        environment(owner, "agent-env-" + id),
-        "{\"tools\":[],\"useProjectSkills\":false,\"subagents\":[]}");
+        environment(owner, "agent-env-" + id));
     return id;
   }
 

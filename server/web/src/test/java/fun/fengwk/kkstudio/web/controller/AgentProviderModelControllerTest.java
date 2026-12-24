@@ -514,6 +514,61 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
         .andExpect(status().isNoContent());
   }
 
+  /** Local Agent 的全部运行字段经持久化后按原值回读。 */
+  @Test
+  public void shouldRoundTripLocalRuntimeFields() throws Exception {
+    String name = "local-fields-agent-" + System.nanoTime();
+    UUID environmentId = createAdminEnvironment("local-fields-env");
+    AgentCreateDTO create = new AgentCreateDTO();
+    create.setName(name);
+    create.setDriver("local");
+    create.setEnvironmentId(environmentId);
+    create.setRuntime("claude");
+    create.setModel("sonnet");
+    create.setEffort("high");
+    create.setNativeAgent("general-purpose");
+    create.setLaunchArgs(List.of("--verbose", "--verbose"));
+    create.setUseProjectSkills(true);
+    JsonNode created =
+        data(
+            mockMvc
+                .perform(
+                    post("/api/platform/agents")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(create)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.runtime").value("claude"))
+                .andExpect(jsonPath("$.model").value("sonnet"))
+                .andExpect(jsonPath("$.effort").value("high"))
+                .andExpect(jsonPath("$.nativeAgent").value("general-purpose"))
+                .andExpect(jsonPath("$.launchArgs[0]").value("--verbose"))
+                .andExpect(jsonPath("$.launchArgs[1]").value("--verbose"))
+                .andExpect(jsonPath("$.useProjectSkills").value(true))
+                .andReturn());
+
+    AgentUpdateDTO update = new AgentUpdateDTO();
+    update.setExpectedVersion(created.path("version").asLong());
+    update.setDriver("local");
+    update.setEnvironmentId(environmentId);
+    update.setRuntime("pi");
+    update.setModel("default-model");
+    update.setEffort("medium");
+    update.setLaunchArgs(List.of());
+    update.setUseProjectSkills(false);
+    mockMvc
+        .perform(
+            put("/api/platform/agents/{id}", UUID.fromString(created.path("id").asText()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(update)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.runtime").value("pi"))
+        .andExpect(jsonPath("$.model").value("default-model"))
+        .andExpect(jsonPath("$.effort").value("medium"))
+        .andExpect(jsonPath("$.nativeAgent").doesNotExist())
+        .andExpect(jsonPath("$.launchArgs").isEmpty())
+        .andExpect(jsonPath("$.useProjectSkills").value(false));
+  }
+
   /**
    * Flat local Agent requests preserve nullable properties without legacy execution/config
    * wrappers.

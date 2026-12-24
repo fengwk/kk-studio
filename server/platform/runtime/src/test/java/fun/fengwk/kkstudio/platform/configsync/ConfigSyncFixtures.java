@@ -17,13 +17,11 @@ import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderModelDiscovery;
 import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.ProviderService;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
-import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfigValidator;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentReferenceResolver;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.catalog.definition.SharedAssetUsageQuery;
-import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelAbilitiesDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupConfigDTO;
@@ -77,7 +75,6 @@ import java.util.UUID;
 final class ConfigSyncFixtures {
 
   static final ObjectMapper MAPPER = JsonMapper.builder().build();
-  static final AgentConfigCodec AGENT_CONFIG_CODEC = new AgentConfigCodec(MAPPER);
   static final ModelRuntimeConfigParser MODEL_CONFIG_PARSER = new ModelRuntimeConfigParser(MAPPER);
   static final ModelGroupConfigCodec GROUP_CONFIG_CODEC = new ModelGroupConfigCodec(MAPPER);
   private static final AgentEditableSupport EDITABLE_SUPPORT = new AgentEditableSupport();
@@ -108,7 +105,6 @@ final class ConfigSyncFixtures {
           mock(ModelRepository.class),
           MODEL_CONFIG_PARSER,
           mock(AgentConfigValidator.class),
-          AGENT_CONFIG_CODEC,
           mock(AgentAccessQuery.class),
           mock(SharedAssetUsageQuery.class),
           mock(EnvironmentRepository.class),
@@ -180,13 +176,6 @@ final class ConfigSyncFixtures {
     return config;
   }
 
-  static AgentConfigDTO agentConfig(List<String> tools, List<String> subagents) {
-    AgentConfigDTO config = new AgentConfigDTO();
-    config.setTools(tools);
-    config.setSubagents(subagents);
-    return config;
-  }
-
   static Provider provider(String name) {
     return Provider.builder()
         .name(name)
@@ -236,20 +225,19 @@ final class ConfigSyncFixtures {
     return member;
   }
 
-  static Agent agent(String name, String modelName, AgentConfigDTO config) {
+  static Agent agent(String name, String modelName, List<String> tools, List<String> subagents) {
     return Agent.builder()
         .id(UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8)))
         .subagentIds(
-            config.getSubagents().stream()
+            subagents.stream()
                 .map(n -> UUID.nameUUIDFromBytes(n.getBytes(StandardCharsets.UTF_8)))
                 .toList())
         .name(name)
         .driver("builtin")
         .defaultModelId(
             UUID.nameUUIDFromBytes(("model-" + modelName).getBytes(StandardCharsets.UTF_8)))
-        .tools(new ArrayList<>(config.getTools()))
-        .subagentNames(new ArrayList<>(config.getSubagents()))
-        .configJson(AGENT_CONFIG_CODEC.encode(config))
+        .tools(new ArrayList<>(tools))
+        .subagentNames(new ArrayList<>(subagents))
         .version(0L)
         .build();
   }
@@ -464,11 +452,6 @@ final class ConfigSyncFixtures {
 
   /** 把 typed Agent Model config 序列化为 config sync 纯结构，便于构造文件内 Model 条目。 */
   static Map<String, Object> modelConfigMap(ModelConfigDTO config) {
-    return new ConfigSyncYaml().toMap(config, "config");
-  }
-
-  /** 把 typed Agent config 序列化为 config sync 纯结构。 */
-  static Map<String, Object> agentConfigMap(AgentConfigDTO config) {
     return new ConfigSyncYaml().toMap(config, "config");
   }
 

@@ -128,15 +128,15 @@ on conflict (id) do update set
     updated_at = current_timestamp;
 
 insert into agent (
-    id, owner_user_id, name, description, driver, default_model_id, system_prompt, config,
-    created_at, updated_at, version
+    id, owner_user_id, name, description, driver, default_model_id, system_prompt, variant,
+    tools, use_project_skills, created_at, updated_at, version
 ) values (
     md5('kkstudio:agent:default-assistant')::uuid,
     '00000000-0000-0000-0000-000000000001',
     'default-assistant', 'Default e2e assistant.', 'builtin',
     md5('kkstudio:e2e:model:MiniMax-M2.7')::uuid,
     '你是 kk-studio 的本地开发助手。',
-    '{"tools":[],"useProjectSkills":false,"variant":"high"}',
+    'high', '{}', false,
     current_timestamp, current_timestamp, 0
 )
 on conflict (id) do update set
@@ -146,7 +146,9 @@ on conflict (id) do update set
     driver = excluded.driver,
     default_model_id = excluded.default_model_id,
     system_prompt = excluded.system_prompt,
-    config = excluded.config,
+    variant = excluded.variant,
+    tools = excluded.tools,
+    use_project_skills = excluded.use_project_skills,
     updated_at = current_timestamp;
 
 -- -----------------------------------------------------------------------------

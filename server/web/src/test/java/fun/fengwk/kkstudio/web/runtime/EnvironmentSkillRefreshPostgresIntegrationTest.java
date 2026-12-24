@@ -502,13 +502,12 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
       UUID owner, UUID environment, String name, List<UUID> skillIds, List<UUID> subagentIds) {
     UUID id = UUID.randomUUID();
     jdbc.update(
-        "insert into agent(id,owner_user_id,name,driver,environment_id,config)"
-            + " values (?,?,?,'local',?,?::jsonb)",
+        "insert into agent(id,owner_user_id,name,driver,environment_id,runtime)"
+            + " values (?,?,?,'local',?,'claude')",
         id,
         owner,
         name,
-        environment,
-        "{\"runtime\":\"claude\",\"useProjectSkills\":false,\"tools\":[]}");
+        environment);
     linkAgent(owner, id, skillIds, subagentIds);
     return id;
   }
@@ -516,13 +515,12 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
   private UUID builtinAgent(UUID owner, String name, List<UUID> skillIds, List<UUID> subagentIds) {
     UUID id = UUID.randomUUID();
     jdbc.update(
-        "insert into agent(id,owner_user_id,name,driver,default_model_id,config)"
-            + " values (?,?,?,'builtin',?,?::jsonb)",
+        "insert into agent(id,owner_user_id,name,driver,default_model_id,variant)"
+            + " values (?,?,?,'builtin',?,'default')",
         id,
         owner,
         name,
-        bobModel,
-        "{\"variant\":\"default\",\"useProjectSkills\":false,\"tools\":[]}");
+        bobModel);
     linkAgent(owner, id, skillIds, subagentIds);
     return id;
   }

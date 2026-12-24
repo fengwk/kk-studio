@@ -491,7 +491,6 @@
   "fun.fengwk.kkstudio.platform.catalog.definition.AgentRepositoryIntegrationTest": 1.128,
   "fun.fengwk.kkstudio.platform.catalog.definition.AgentServicePostgresIntegrationTest": 8.663,
   "fun.fengwk.kkstudio.platform.catalog.definition.PluginAgentDependencyPostgresIntegrationTest": 3.149,
-  "fun.fengwk.kkstudio.platform.catalog.definition.AgentConfigCodecTest": 0.225,
   "fun.fengwk.kkstudio.platform.catalog.dto.ModelPricingDtoJsonTest": 0.081,
   "fun.fengwk.kkstudio.platform.catalog.dto.ToolCatalogDtoContractTest": 0.046,
   "fun.fengwk.kkstudio.platform.catalog.http.ModelControllerTest": 1.089,

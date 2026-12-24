@@ -572,8 +572,8 @@ class SkillLibraryServicePostgresIntegrationTest extends PostgresSpringTestSuppo
         name);
     UUID agent = UUID.randomUUID();
     jdbc.update(
-        "insert into agent(id,owner_user_id,name,driver,environment_id,config)"
-            + " values(?,?,?,'local',?,'{}')",
+        "insert into agent(id,owner_user_id,name,driver,environment_id,runtime)"
+            + " values(?,?,?,'local',?,'claude')",
         agent,
         owner,
         name,

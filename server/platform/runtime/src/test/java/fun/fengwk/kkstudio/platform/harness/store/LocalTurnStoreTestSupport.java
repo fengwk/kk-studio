@@ -134,7 +134,7 @@ public final class LocalTurnStoreTestSupport {
         agentEnvironment,
         actor);
     jdbc.update(
-        "insert into agent(id, owner_user_id, name, driver, environment_id, config) values (?, ?, 'fixture', 'local', ?, '{}'::jsonb)",
+        "insert into agent(id, owner_user_id, name, driver, environment_id, runtime) values (?, ?, 'fixture', 'local', ?, 'claude')",
         agent,
         actor,
         agentEnvironment);
