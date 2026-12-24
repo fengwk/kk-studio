@@ -49,12 +49,11 @@ interface IdePanelStatusBannersProps {
   sessionStatus: IdeBrowserSessionStatus
   connectionState: ApplicationEventConnectionState
   selectedView: IdeViewState | null
-  selectedEnvironmentId: string | null
   viewBusy: boolean
   claimError: string | undefined
   capabilityAction?: ReactNode
   onOpenNewView?: () => void
-  onRetryClaim: (environmentId: string) => void
+  onRetryClaim: () => void
   onReprobeSession: (viewId: string) => void
   onDismissCloseError: (viewId: string) => void
   commandMessage: (code: string | undefined, fallback: TranslationKey) => string
@@ -72,7 +71,6 @@ export function IdePanelStatusBanners({
   sessionStatus,
   connectionState,
   selectedView,
-  selectedEnvironmentId,
   viewBusy,
   claimError,
   capabilityAction,
@@ -154,11 +152,7 @@ export function IdePanelStatusBanners({
             <Button
               variant="secondary"
               size="compact"
-              onClick={() => {
-                if (selectedEnvironmentId != null) {
-                  onRetryClaim(selectedEnvironmentId)
-                }
-              }}
+              onClick={onRetryClaim}
               data-testid="ide-retry-claim-btn"
             >
               {t('ai.ide.retryClaim')}
@@ -172,7 +166,7 @@ export function IdePanelStatusBanners({
           <Button
             variant="secondary"
             size="compact"
-            onClick={() => onRetryClaim(selectedView.viewId)}
+            onClick={onRetryClaim}
             data-testid="ide-reenter-btn"
           >
             {t('ai.ide.reenter')}

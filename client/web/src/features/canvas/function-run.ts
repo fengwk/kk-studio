@@ -1,6 +1,6 @@
 import { useCallback, useState, type Dispatch, type SetStateAction } from 'react'
 import type { QueryClient } from '@tanstack/react-query'
-import { ApiError } from '@/shared/api/client'
+import { ApiError, isTerminalClientError } from '@/shared/api/client'
 import {
   cancelCanvasFunctionRun,
   getCanvasFunctionRun,
@@ -384,14 +384,4 @@ async function submitStartAttempt(context: {
     console.error('[canvas] Function run start failed:', error)
     setToast(translate('canvas.toast.runStartFailed'))
   }
-}
-
-function isTerminalClientError(error: unknown): boolean {
-  if (error instanceof ApiError) {
-    const status = error.status
-    // 401 不否定之前可能已被接受的请求；与 408、429 一样保留原请求供恢复。
-    return typeof status === 'number' && status >= 400 && status < 500
-      && status !== 401 && status !== 408 && status !== 429
-  }
-  return false
 }

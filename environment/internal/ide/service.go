@@ -12,6 +12,7 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/native"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/fengwk/kk-studio/environment/internal/transport"
+	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
 
 const (
@@ -111,7 +112,7 @@ type Service struct {
 
 // NewService creates the managed IDE subsystem without starting code-server.
 func NewService(cfg config.DaemonConfig, processes native.Supervisor, options ServiceOptions) (*Service, error) {
-	if !validUUID(options.DaemonInstanceID) {
+	if !uuid.Canonical(options.DaemonInstanceID) {
 		return nil, NewError("daemonInstanceId must be a canonical lowercase UUID", "UNAVAILABLE")
 	}
 	bridge := options.Bridge
