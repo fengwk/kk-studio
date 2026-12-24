@@ -8,6 +8,8 @@ import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
+import fun.fengwk.kkstudio.harness.api.history.NotificationText;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
@@ -61,6 +63,8 @@ public class HistoryTempMaterializer {
           appendMessage(output, message.message());
         } else if (payload instanceof AssistantAbortedPayload aborted) {
           appendMessage(output, aborted.message());
+        } else if (payload instanceof NotificationPayload notification) {
+          appendMessage(output, AgentMessage.user(NotificationText.modelInput(notification)));
         } else if (payload instanceof CompactionPayload compaction) {
           output.append("\n### Summary\n\n").append(compaction.summaryText()).append("\n\n");
         }

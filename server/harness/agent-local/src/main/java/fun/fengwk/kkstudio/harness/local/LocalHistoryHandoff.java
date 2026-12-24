@@ -3,6 +3,9 @@ package fun.fengwk.kkstudio.harness.local;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
+import fun.fengwk.kkstudio.harness.api.history.NotificationText;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
 
@@ -18,9 +21,10 @@ public final class LocalHistoryHandoff {
   public static String summarize(EntryPath prefix) {
     var excerpts = new ArrayList<String>();
     for (Entry entry : prefix.entries().reversed()) {
-      if (VisibleHistory.sharedPayload(entry.payload()) instanceof MessagePayload message) {
+      AgentMessage message = shared(entry);
+      if (message != null) {
         var text = new StringBuilder();
-        for (var content : message.message().contents()) {
+        for (var content : message.contents()) {
           if (content instanceof TextMessageContent part && !part.text().isBlank()) {
             if (!text.isEmpty()) {
               text.append(' ');
@@ -36,7 +40,7 @@ public final class LocalHistoryHandoff {
           }
         }
         if (!text.isEmpty()) {
-          excerpts.add(message.message().role() + ": " + text);
+          excerpts.add(message.role() + ": " + text);
           if (excerpts.size() == MAX_EXCERPTS) {
             break;
           }
@@ -44,6 +48,17 @@ public final class LocalHistoryHandoff {
       }
     }
     return String.join("\n", excerpts.reversed());
+  }
+
+  /** 任务通知按模型输入的同一文本计入历史。 */
+  private static AgentMessage shared(Entry entry) {
+    var payload = VisibleHistory.sharedPayload(entry.payload());
+    if (payload instanceof MessagePayload message) {
+      return message.message();
+    }
+    return payload instanceof NotificationPayload notification
+        ? AgentMessage.user(NotificationText.modelInput(notification))
+        : null;
   }
 
   public static String context(String summary) {

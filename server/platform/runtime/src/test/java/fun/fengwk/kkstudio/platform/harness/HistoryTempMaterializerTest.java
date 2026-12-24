@@ -1,0 +1,69 @@
+package fun.fengwk.kkstudio.platform.harness;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.ObjectProvider;
+
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
+import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
+import fun.fengwk.kkstudio.harness.api.history.NotificationText;
+import fun.fengwk.kkstudio.harness.api.job.JobKind;
+import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobStatus;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+class HistoryTempMaterializerTest {
+
+  /** 导出的历史包含任务结果，文本与 Builtin 模型输入一致。 */
+  @Test
+  @SuppressWarnings("unchecked")
+  void rendersJobResultNotificationAsModelInputText() {
+    var publisher = mock(ExecutionTempPublisher.class);
+    var materializer = new HistoryTempMaterializer(mock(ObjectProvider.class), publisher);
+    var notification =
+        new NotificationPayload(
+            UUID.randomUUID(),
+            NotificationKind.JOB_RESULT,
+            UUID.randomUUID(),
+            new JobReceipt(
+                "job-1",
+                JobKind.SHELL,
+                JobStatus.COMPLETED,
+                "build",
+                null,
+                null,
+                "artifact ready",
+                null),
+            null);
+    var id = UUID.randomUUID();
+    var execution = new Execution(id, id, id, id, id, id, "/work");
+    var entry =
+        new Entry(
+            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), notification, Instant.EPOCH);
+
+    materializer.publish(
+        execution,
+        "history.md",
+        List.of(new HistoryTempMaterializer.Section("Conversation", List.of(entry))));
+
+    var bytes = ArgumentCaptor.forClass(byte[].class);
+    verify(publisher).publish(eq(execution), eq("history.md"), bytes.capture());
+    assertEquals(
+        "# Session history\n\n## Conversation\n\n### USER\n\n"
+            + NotificationText.modelInput(notification)
+            + "\n\n",
+        new String(bytes.getValue(), StandardCharsets.UTF_8));
+  }
+}
