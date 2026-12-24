@@ -30,11 +30,11 @@ import fun.fengwk.kkstudio.platform.harness.task.CurrentEnvironmentContext;
 import fun.fengwk.kkstudio.platform.harness.task.SystemSection;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 import java.util.UUID;
 
 /**
@@ -166,7 +166,7 @@ public final class DatabaseAgentTurnContextResolver {
     if (freshHost) {
       return fresh;
     }
-    Map<String, String> sections = new LinkedHashMap<>(fresh);
+    Map<String, String> sections = new TreeMap<>(fresh);
     Map<String, String> existing =
         requestPath.systemContext().map(SystemContext::sections).orElse(null);
     if (existing != null) {

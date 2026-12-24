@@ -20,6 +20,8 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.TurnCommand;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -52,6 +54,7 @@ class HarnessTurnSubmissionServiceTest {
   private static final String PREPARATION = "{\"prepared\":true}";
 
   private HarnessTurnAuthorization authorization;
+  private HarnessRuntime runtime;
   private AgentRuntimeReader agents;
   private HarnessCommandAcceptanceOrchestrator acceptance;
   private TurnPreparation turnPreparation;
@@ -126,7 +129,7 @@ class HarnessTurnSubmissionServiceTest {
     when(acceptance.submitTurn(any(), any(), any()))
         .thenReturn(new TurnReceipt(UUID.randomUUID(), THREAD, 1, UUID.randomUUID()));
 
-    HarnessRuntime runtime = mock(HarnessRuntime.class);
+    runtime = mock(HarnessRuntime.class);
     when(runtime.findThreadSessionId(THREAD)).thenReturn(Optional.of(SESSION_ID));
     service =
         new HarnessTurnSubmissionService(
@@ -209,6 +212,74 @@ class HarnessTurnSubmissionServiceTest {
     assertEquals(2, authorizationLocks.get());
     verify(turnPreparation).prepare(selection);
     verify(acceptance, never()).submitTurn(any(), any(), any());
+  }
+
+  @Test
+  void appendReplayReturnsOriginalReceiptWithoutResolvingCurrentModel() {
+    UUID turnId = UUID.randomUUID();
+    TurnIdentity target =
+        new TurnIdentity(
+            UUID.randomUUID(),
+            ACTOR,
+            new TurnIdentity.AgentRef(AGENT_ID, ACTOR, "builtin"),
+            null,
+            "grant",
+            HEAD,
+            0);
+    TurnCommand.Append append =
+        new TurnCommand.Append(
+            THREAD,
+            ACTOR,
+            KEY,
+            turnId,
+            new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("hello"))));
+    TurnReceipt receipt = new TurnReceipt(SESSION_ID, THREAD, 7, turnId);
+    when(runtime.findAcceptedAppendAuthorization(append)).thenReturn(Optional.of(target));
+    when(acceptance.submitTurn(append, null, target)).thenReturn(receipt);
+
+    TurnReceipt replay = service.submit(ACTOR, appendSubmission(turnId));
+
+    assertEquals(receipt, replay);
+    verify(authorization).lockActive(ACTOR, THREAD, target);
+    verify(acceptance).submitTurn(append, null, target);
+    verify(runtime, never()).findCurrentSettings(any());
+    verify(agents, never()).readCurrent(any(), any(), any());
+    verify(agents, never()).readCurrentAgent(any(), any());
+  }
+
+  @Test
+  void changedAppendRequestRejectsBeforeResolvingCurrentModel() {
+    UUID turnId = UUID.randomUUID();
+    TurnCommand.Append append =
+        new TurnCommand.Append(
+            THREAD,
+            ACTOR,
+            KEY,
+            turnId,
+            new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("hello"))));
+    when(runtime.findAcceptedAppendAuthorization(append)).thenReturn(Optional.empty());
+    doThrow(DomainException.conflict("IDEMPOTENCY_KEY_REUSED", "key does not match"))
+        .when(runtime)
+        .rejectAppendKeyReuse(append);
+
+    DomainException error =
+        assertThrows(DomainException.class, () -> service.submit(ACTOR, appendSubmission(turnId)));
+
+    assertEquals("IDEMPOTENCY_KEY_REUSED", error.reason());
+    verify(runtime, never()).findActiveTurn(any());
+    verify(agents, never()).readCurrent(any(), any(), any());
+    verify(agents, never()).readCurrentAgent(any(), any());
+  }
+
+  private static HarnessRuntimeRequestMapper.TurnSubmission appendSubmission(UUID turnId) {
+    return new HarnessRuntimeRequestMapper.TurnSubmission(
+        THREAD,
+        KEY,
+        null,
+        null,
+        null,
+        turnId,
+        new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("hello"))));
   }
 
   private static HarnessRuntimeRequestMapper.TurnSubmission submission() {

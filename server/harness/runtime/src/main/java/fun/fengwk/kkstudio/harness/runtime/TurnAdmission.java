@@ -200,6 +200,22 @@ final class TurnAdmission {
         .filter(identity -> append.turnId().equals(identity.turnId()));
   }
 
+  /** Rejects an append whose idempotency key was already used by a different request or actor. */
+  static void rejectAppendKeyReuse(HarnessStore.Transaction tx, TurnCommand.Append append) {
+    String digest = requestDigest(append, new UserMessageCommandPayload(append.message()));
+    tx.commands()
+        .findByIdempotencyKey(append.threadId(), append.idempotencyKey())
+        .ifPresent(
+            saved -> {
+              if (!Objects.equals(saved.submittedBy(), append.actorId())
+                  || !saved.requestHash().equals(digest)) {
+                throw conflict(
+                    HarnessConflictReason.IDEMPOTENCY_KEY_REUSED,
+                    "key does not match the accepted request");
+              }
+            });
+  }
+
   static TurnIdentity current(
       HarnessStore.Transaction tx, ThreadState root, DriverRegistry drivers) {
     return ExecutionActivity.read(tx, root, drivers).identity();

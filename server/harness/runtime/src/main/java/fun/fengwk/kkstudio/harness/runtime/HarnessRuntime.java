@@ -219,6 +219,17 @@ public final class HarnessRuntime implements JobOperations {
     return store.readSnapshot(tx -> TurnAdmission.acceptedAppendAuthorization(tx, append));
   }
 
+  /**
+   * Rejects a reused append idempotency key for different content or actor before model resolution.
+   */
+  public void rejectAppendKeyReuse(TurnCommand.Append append) {
+    store.readSnapshot(
+        tx -> {
+          TurnAdmission.rejectAppendKeyReuse(tx, append);
+          return null;
+        });
+  }
+
   /** 整棵执行树无活动义务，且没有尚待归约的控制命令，才允许定时输入。 */
   public boolean isTreeConverged(UUID rootThreadId) {
     return store.transaction(

@@ -130,6 +130,12 @@ public final class TaskTool implements Tool {
               + ". Results will be delivered automatically. Do not poll.";
       return new ToolOutcome(
           new ToolResult(callId, List.of(new TextResultContent(text)), false, details.toString()));
+    } catch (SubagentTaskRejectedException rejected) {
+      return new ToolOutcome(
+          error(
+              callId,
+              ToolErrorGuidance.message(
+                  message(rejected), ExecutionFact.NOT_EXECUTED, TASK_CONTINUATION_NEXT_ACTION)));
     } catch (RuntimeException failure) {
       if (quotaExceeded(failure)) {
         return new ToolOutcome(error(callId, QUOTA_EXCEEDED));

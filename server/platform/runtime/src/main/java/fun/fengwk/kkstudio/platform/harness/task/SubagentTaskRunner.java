@@ -25,6 +25,7 @@ import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentConfig;
 import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentConfigProvider;
 import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentRunner;
 import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentTaskAcceptance;
+import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentTaskRejectedException;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.platform.agenttask.AgentTaskRequest;
@@ -468,8 +469,16 @@ public class SubagentTaskRunner implements SubagentRunner {
     if (identity == null) {
       throw reject("parent turn has no execution identity");
     }
-    AgentRuntime parentRuntime =
-        admission.currentAgent(identity.agent().agentId(), identity.agent().ownerId());
+    AgentRuntime parentRuntime;
+    try {
+      parentRuntime =
+          admission.currentAgent(identity.agent().agentId(), identity.agent().ownerId());
+    } catch (DomainException missing) {
+      if (missing.code() == DomainErrorCode.NOT_FOUND && "agent".equals(missing.resource())) {
+        throw reject("parent Agent is no longer available", missing);
+      }
+      throw missing;
+    }
     List<AgentRuntime.SubagentRuntime> allowed =
         parentRuntime.subagents().stream()
             .filter(

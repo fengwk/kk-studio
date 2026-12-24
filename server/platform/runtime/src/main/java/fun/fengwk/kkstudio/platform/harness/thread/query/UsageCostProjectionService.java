@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
@@ -59,6 +60,12 @@ public class UsageCostProjectionService {
 
   Map<UUID, HarnessUsageCostDTO> project(List<Entry> entries) {
     Objects.requireNonNull(entries, "entries");
+    boolean hasTurnContext =
+        entries.stream()
+            .anyMatch(
+                entry ->
+                    entry.payload() instanceof TurnStartPayload
+                        || entry.payload() instanceof TurnEndPayload);
     Map<FrozenModelIdentity, ModelPricing> pricingByModel = new HashMap<>();
     Map<UUID, HarnessUsageCostDTO> costs = new HashMap<>();
     String driver = null;
@@ -67,30 +74,26 @@ public class UsageCostProjectionService {
         driver = turnStart.identity() == null ? null : turnStart.identity().agent().driverId();
         continue;
       }
-      if (driver == null) {
-        continue;
-      }
       AssistantMessageMetadata metadata = recordedMetadata(entry);
       if (metadata == null) {
         continue;
       }
-      if ("local".equals(driver)) {
-        var nativeStep = metadata.nativeStep();
-        if (nativeStep != null && nativeStep.costAmount() != null) {
-          var dto = new HarnessUsageCostDTO();
-          dto.setAmount(nativeStep.costAmount().toPlainString());
-          dto.setCurrency(nativeStep.costCurrency());
-          dto.setEstimated(true);
-          costs.put(entry.id(), dto);
-        }
+      if (metadata.nativeStep() != null) {
+        priceNative(metadata, entry.id(), costs);
+        continue;
+      }
+      if (!hasTurnContext || "local".equals(driver)) {
         continue;
       }
       if (metadata.usage() == null) {
         continue;
       }
       if (metadata.model() == null) {
-        throw new IllegalStateException(
-            "assistant metadata is missing the actual model selection: entry=" + entry.id());
+        if (driver != null) {
+          throw new IllegalStateException(
+              "assistant metadata is missing the actual model selection: entry=" + entry.id());
+        }
+        continue;
       }
       FrozenModelIdentity identity;
       try {
@@ -113,6 +116,19 @@ public class UsageCostProjectionService {
       }
     }
     return Map.copyOf(costs);
+  }
+
+  private static void priceNative(
+      AssistantMessageMetadata metadata, UUID entryId, Map<UUID, HarnessUsageCostDTO> costs) {
+    var nativeStep = metadata.nativeStep();
+    if (nativeStep == null || nativeStep.costAmount() == null) {
+      return;
+    }
+    var dto = new HarnessUsageCostDTO();
+    dto.setAmount(nativeStep.costAmount().toPlainString());
+    dto.setCurrency(nativeStep.costCurrency());
+    dto.setEstimated(true);
+    costs.put(entryId, dto);
   }
 
   private static AssistantMessageMetadata recordedMetadata(Entry entry) {

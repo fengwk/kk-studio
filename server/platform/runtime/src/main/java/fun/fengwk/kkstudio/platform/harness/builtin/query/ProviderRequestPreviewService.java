@@ -5,8 +5,12 @@ import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
+import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
+import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
+import fun.fengwk.kkstudio.platform.catalog.model.Model;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessProviderRequestPreviewDTO;
 
 import java.nio.charset.StandardCharsets;
@@ -16,9 +20,11 @@ import java.util.UUID;
 /** Owner-scoped preview of a recorded output's input history. Never contacts the Provider. */
 public final class ProviderRequestPreviewService {
   private final HarnessRuntime runtime;
+  private final ModelRepository modelRepository;
 
-  public ProviderRequestPreviewService(HarnessRuntime runtime) {
+  public ProviderRequestPreviewService(HarnessRuntime runtime, ModelRepository modelRepository) {
     this.runtime = Objects.requireNonNull(runtime, "runtime");
+    this.modelRepository = Objects.requireNonNull(modelRepository, "modelRepository");
   }
 
   public HarnessProviderRequestPreviewDTO previewHistorical(
@@ -30,15 +36,9 @@ public final class ProviderRequestPreviewService {
         && message.message().role() == AgentMessageRole.ASSISTANT
         && message.assistantMetadata() != null
         && message.assistantMetadata().nativeStep() == null) {
-      modelName =
-          message.assistantMetadata() == null || message.assistantMetadata().model() == null
-              ? null
-              : message.assistantMetadata().model().modelName();
+      modelName = currentModelName(message.assistantMetadata());
     } else if (head.payload() instanceof CompactionPayload compaction) {
-      modelName =
-          compaction.assistantMetadata() == null || compaction.assistantMetadata().model() == null
-              ? null
-              : compaction.assistantMetadata().model().modelName();
+      modelName = currentModelName(compaction.assistantMetadata());
     } else {
       throw DomainException.conflict(
           "REQUEST_PREVIEW_UNAVAILABLE", "Entry has no supported model request preview");
@@ -61,5 +61,18 @@ public final class ProviderRequestPreviewService {
     dto.setSourceHeadEntryId(prefix.head().id().toString());
     dto.setNotice(HarnessProviderRequestPreviewDTO.HISTORICAL_NOTICE);
     return dto;
+  }
+
+  private String currentModelName(AssistantMessageMetadata metadata) {
+    if (metadata == null || metadata.model() == null) {
+      return null;
+    }
+    try {
+      FrozenModelIdentity identity = FrozenModelIdentity.decode(metadata.model().modelName());
+      Model model = modelRepository.getById(identity.ownerUserId(), identity.assetId());
+      return model == null ? null : model.name();
+    } catch (IllegalArgumentException invalid) {
+      return null;
+    }
   }
 }

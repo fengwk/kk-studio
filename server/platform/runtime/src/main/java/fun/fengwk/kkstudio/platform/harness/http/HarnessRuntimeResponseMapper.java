@@ -14,11 +14,14 @@ import fun.fengwk.kkstudio.harness.api.ThreadTreeNode;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.execution.UnconfirmedExecution;
 import fun.fengwk.kkstudio.harness.api.generation.FailureProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
+import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.ModelAttemptFailurePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
@@ -236,9 +239,38 @@ public final class HarnessRuntimeResponseMapper {
         } else {
           payload.put("modelName", name);
         }
+        publicAssistantModel(payload, metadata, lookup);
       }
+    } else if (entry.payload() instanceof CompactionPayload compaction) {
+      publicAssistantModel(payload, compaction.assistantMetadata(), lookup);
+    } else if (entry.payload() instanceof ModelAttemptFailurePayload failure) {
+      publicModelSelection(payload.get("model"), failure.model(), lookup);
     }
     return payload;
+  }
+
+  private static void publicAssistantModel(
+      ObjectNode payload, AssistantMessageMetadata metadata, HarnessResponseCatalog.Lookup lookup) {
+    if (metadata == null || metadata.model() == null) {
+      return;
+    }
+    JsonNode assistant = payload.get("assistantMetadata");
+    if (assistant instanceof ObjectNode node) {
+      publicModelSelection(node.get("model"), metadata.model(), lookup);
+    }
+  }
+
+  private static void publicModelSelection(
+      JsonNode target, ModelSelection selection, HarnessResponseCatalog.Lookup lookup) {
+    if (!(target instanceof ObjectNode node) || selection == null) {
+      return;
+    }
+    String name = lookup.modelName(selection.modelName());
+    if (name == null) {
+      node.putNull("modelName");
+    } else {
+      node.put("modelName", name);
+    }
   }
 
   private static ObjectNode publicSettings(
