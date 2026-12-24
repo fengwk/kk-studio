@@ -31,6 +31,13 @@ public final class AgentReferenceResolver {
     return repository.lockMutationReferences(owner, id, modelId, subagentIds);
   }
 
+  /** Callers lock Agent and Model rows first. */
+  void lockSkills(UUID owner, List<UUID> skillIds) {
+    if (!repository.lockSkills(owner, skillIds)) {
+      throw DomainException.validation(RESOURCE, "skill reference is unavailable");
+    }
+  }
+
   void ensureNotReferencedAsSubagent(UUID owner, UUID id) {
     if (repository.existsReferencingSubagent(owner, id)) {
       throw DomainException.inUse("agent", "Agent is referenced by another Agent as a subagent");

@@ -23,6 +23,7 @@ const (
 	typescriptVersion               = "5.8.3"
 	TypeScriptProfileID             = "typescript-language-server-4.3.4_typescript-5.8.3"
 	typescriptProfileID             = TypeScriptProfileID
+	typescriptStagingPrefix         = ".typescript-staging-"
 )
 
 //go:embed typescript/package.json
@@ -76,6 +77,10 @@ func (l TypeScriptLibrary) Install(ctx context.Context) (installed string, retEr
 		retErr = errors.Join(retErr, lock.Close())
 	}()
 
+	if err := cleanupTypeScriptStaging(root); err != nil {
+		return "", fmt.Errorf("leftover TypeScript LSP staging directory cleanup failed: %w", err)
+	}
+
 	target := filepath.Join(root, typescriptProfileID)
 	if info, err := os.Lstat(target); err == nil {
 		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
@@ -92,7 +97,7 @@ func (l TypeScriptLibrary) Install(ctx context.Context) (installed string, retEr
 	if !ok {
 		return "", errors.New("TypeScript LSP installation requires npm")
 	}
-	stage, err := os.MkdirTemp(root, ".typescript-staging-")
+	stage, err := os.MkdirTemp(root, typescriptStagingPrefix)
 	if err != nil {
 		return "", errors.New("TypeScript LSP staging directory cannot be created")
 	}
@@ -138,6 +143,18 @@ func (l TypeScriptLibrary) Install(ctx context.Context) (installed string, retEr
 		return "", errors.New("TypeScript LSP installation could not be atomically published")
 	}
 	return target, nil
+}
+
+// cleanupTypeScriptStaging removes staging left by an interrupted installation. The caller holds
+// the library install lock, so no other installer owns a staging directory.
+func cleanupTypeScriptStaging(library string) error {
+	root, err := os.OpenRoot(library)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	_, err = native.RemoveLeftoverDirectories(root, typescriptStagingPrefix, nil)
+	return err
 }
 
 // TypeScriptServerConfig returns the configured-server declaration for an already installed

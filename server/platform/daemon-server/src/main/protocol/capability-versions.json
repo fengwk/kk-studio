@@ -1,9 +1,9 @@
 {
   "agent.context": {
-    "version": 1,
+    "version": 2,
     "files": {
-      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/agent.context.output.json": "e69a38db9ad88c94641641452f0caa70df49a80a4617190600b9fc77086f9801",
-      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/agent.context.schema.json": "95986fea885967d6b685a6201ed17ca247028197e121f3fcf811f798599b88c7",
+      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/agent.context.output.json": "4fc14a13654faff837bbb1c241488c643259e99ca1c6430c688b0a77a621725c",
+      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/agent.context.schema.json": "21b54b4f94281aae0453898fc5fc5eb0b873360e0a37d284de48a47bb77d4f77",
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"
     }
   },
@@ -15,9 +15,9 @@
     }
   },
   "file": {
-    "version": 1,
+    "version": 2,
     "files": {
-      "server/platform/daemon-server/src/main/protocol/file.proto": "489929006e4c9dbecb1475db5bd6cab8032191eba49f324e7741475f5489c091",
+      "server/platform/daemon-server/src/main/protocol/file.proto": "63cb0aae6b30615bda94fc8368eaf1089586ca7276cd4240b9f9aec05f3b0310",
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c"
     }
   },
@@ -85,11 +85,11 @@
     }
   },
   "local-agent": {
-    "version": 1,
+    "version": 2,
     "files": {
       "server/platform/daemon-server/src/main/protocol/host.proto": "ba3c9f4643752ccb2758bd30cc5cf0963f9438f15cb671541fec287f3b06ae9c",
       "server/platform/daemon-server/src/main/protocol/host_configuration.proto": "f1b81124e0b40738fdc3ccc90f493409fc114f5d412acb3500cedff91a656b36",
-      "server/platform/daemon-server/src/main/protocol/local_agent.proto": "081f76afe10ffcc74cae1289dd69c24bf79e4ed21ae37fee16de21b5c1737f2d"
+      "server/platform/daemon-server/src/main/protocol/local_agent.proto": "ed23edd71bb060a1d5c7ec7b0098447a95775a17ae5a4eb19efd9607f11c04c8"
     }
   },
   "lsp": {

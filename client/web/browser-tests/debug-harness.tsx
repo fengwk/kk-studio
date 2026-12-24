@@ -2,6 +2,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@/styles.css'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { SystemContextProvider } from '@/features/thread/runtime/system-context-provider'
 import { setLocale } from '@/shared/i18n'
 import { ThreadEventView } from '@/features/thread/runtime/thread-panel/ThreadEventView'
 import { useThreadPanelViewState } from '@/features/thread/runtime/thread-panel/useThreadPanelViewState'
@@ -136,6 +138,8 @@ function createEvents(): ThreadEventRecord[] {
     turnNumber: Math.floor(i / 4) + 1,
     kind: (['TOOL_CALL', 'ASSISTANT_MESSAGE', 'TOOL_RESULT', 'TURN_START'] as const)[i % 4]!,
     historicalPreviewEligible: i % 4 === 1,
+    // 前几轮没有技能，之后由同一条 SYSTEM 提供。
+    turnSkills: i < 4 ? null : { sessionId: 'session', entryId: 'entry-system', bytes: 312 },
     createdAt: new Date(Date.now() - (48 - i) * 1000).getTime(),
     status: (i === 2 ? 'running' : i === 7 ? 'failed' : 'completed') as ThreadEventRecord['status'],
     title: i % 4 === 0 ? `TOOL_CALL · Step ${i + 1}` : i % 4 === 1 ? `ASSISTANT · Turn ${i + 1}` : i % 4 === 2 ? `TOOL_RESULT · Step ${i + 1}` : `TURN_START · Turn ${i + 1}`,
@@ -363,5 +367,7 @@ function App() {
 
 const rootEl = document.getElementById('root')
 if (rootEl) {
-  createRoot(rootEl).render(<App />)
+  createRoot(rootEl).render(
+    <QueryClientProvider client={new QueryClient()}><SystemContextProvider><App /></SystemContextProvider></QueryClientProvider>,
+  )
 }

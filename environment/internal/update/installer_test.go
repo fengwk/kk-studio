@@ -199,7 +199,7 @@ func TestInstallerJobArgumentConstruction(t *testing.T) {
 	}
 	unit := "kk-cli-update-" + installerTestEnvironmentID
 	action := windowsActionScript(`C:\work`, `C:\work\install.ps1`, `C:\home\.kk-studio\environments\env`, value, "2.0.0", installerTestEnvironmentID, unit)
-	for _, expected := range []string{"HTTP_PROXY", "NO_PROXY = ''", "update receipt permit timed out", "last-operation.json", "install.ps1' update -Env", "-Version '2.0.0'", unit} {
+	for _, expected := range []string{"HTTP_PROXY", "NO_PROXY = ''", "update receipt permit timed out", "[string]$PID", "last-operation.json", "install.ps1' update -Env", "-Version '2.0.0'", unit} {
 		if !strings.Contains(action, expected) {
 			t.Errorf("Windows updater action omitted %q", expected)
 		}

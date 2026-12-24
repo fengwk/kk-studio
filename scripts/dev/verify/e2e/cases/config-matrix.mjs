@@ -180,7 +180,8 @@ for (const row of agentConfigMatrix()) {
         defaultModelId: sharedModelIdForAgent,
         variant: 'default',
         tools: [],
-        skills: [],
+        skillIds: [],
+        useProjectSkills: false,
         subagentIds: [],
         launchArgs: [],
         ...row.build(),
@@ -195,7 +196,8 @@ for (const row of agentConfigMatrix()) {
             && String(agent.defaultModelId) === sharedModelIdForAgent
             && agent.variant === 'default'
             && Array.isArray(agent.tools)
-            && Array.isArray(agent.skills)
+            && Array.isArray(agent.skillIds)
+            && typeof agent.useProjectSkills === 'boolean'
             && Array.isArray(agent.subagentIds),
           `created Agent must round-trip flat builtin fields: ${JSON.stringify(agent)}`,
         )

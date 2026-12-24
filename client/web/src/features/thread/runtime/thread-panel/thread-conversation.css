@@ -415,6 +415,30 @@ pre.thread-system-prompt-body {
   border-radius: 0;
 }
 
+/* 本轮技能：正文按需展开，长路径在详情列内换行。 */
+.thread-event-turn-skills {
+  color: var(--fg-muted);
+  font-size: var(--font-size-xs);
+}
+
+.thread-event-turn-skills h4 {
+  margin: 0 0 var(--space-1);
+  color: var(--fg);
+  font-size: var(--font-size-xs);
+}
+
+.thread-event-turn-skills summary {
+  cursor: pointer;
+}
+
+.thread-event-turn-skills pre {
+  margin: var(--space-2) 0 0;
+  color: var(--fg);
+  font-family: var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .thread-event-detail-header {
   display: flex;
   align-items: center;

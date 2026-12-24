@@ -14,6 +14,7 @@ import type {
 } from '@/shared/api/generated/contracts'
 import type { TurnUsage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import type { ThreadEventRecord } from '@/features/thread/runtime/thread-timeline/thread-events-types'
+import { assignTurnSkills } from '@/features/thread/runtime/thread-timeline/thread-events-skills'
 import {
   accumulateUsage,
   compactJson,
@@ -83,7 +84,7 @@ export function buildThreadEventTimeline(
     toolStreams,
     turnOf,
   })
-  return mergeAnchoredRecords(scan.records, anchor)
+  return assignTurnSkills(mergeAnchoredRecords(scan.records, anchor), entries)
 }
 
 /** 逐条 durable Entry 投影，并记录 Turn 映射与已物化的失败/工具结果身份。 */

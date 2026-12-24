@@ -7,6 +7,7 @@ import { ModelGroupForm } from '@/features/catalog/AiModelGroupResourceForm'
 import { emptyAgentDraft } from '@/features/catalog/ai-resource-draft-codecs'
 import { emptyModelGroupDraft } from '@/features/catalog/ai-model-group-draft-codec'
 import { setLocale } from '@/shared/i18n'
+import { SKILL_IDS, testSkillRepository } from '@/test-support/skill-fixtures'
 import { FIXTURE_MODELS } from './model-browser-fixtures'
 import type { ToolCatalogEntryDTO } from '@/shared/api/generated/contracts'
 
@@ -18,14 +19,14 @@ const tools: ToolCatalogEntryDTO[] = [
   { name: 'web_search', description: 'Search the web', provider: { kind: 'APP', id: 'search', name: 'Search app' } },
 ]
 export function PickerHarness() {
-  const [agent, setAgent] = useState({ ...emptyAgentDraft(), name: 'fixture-agent', model: 'main', skills: ['host-review'] })
+  const [agent, setAgent] = useState({ ...emptyAgentDraft(), name: 'fixture-agent', model: 'main', skillIds: [SKILL_IDS.review as string] })
   const [group, setGroup] = useState(emptyModelGroupDraft())
 
   return (
     <main style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))', gap: 24, padding: 24 }}>
       <section className="settings-card" aria-label="Agent configuration fixture">
         <h2>Agent configuration</h2>
-        <AgentForm draft={agent} models={FIXTURE_MODELS} toolCatalog={tools} onChange={setAgent} />
+        <AgentForm draft={agent} models={FIXTURE_MODELS} toolCatalog={tools} skillRepositories={[testSkillRepository()]} onChange={setAgent} />
       </section>
       <section className="settings-card" aria-label="Model group edit fixture">
         <h2>Model group edit</h2>

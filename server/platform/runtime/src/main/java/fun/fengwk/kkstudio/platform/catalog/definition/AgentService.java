@@ -25,6 +25,7 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelDefaultVariantResolver;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
+import fun.fengwk.kkstudio.platform.catalog.skill.SkillLibraryChanged;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
@@ -105,6 +106,7 @@ public class AgentService {
     }
     Agent agent = normalize(owner, UUID.randomUUID(), dto.getName(), dto, null, null);
     validateEnvironmentBinding(owner, null, agent);
+    references.lockSkills(owner, agent.skillIds());
     try {
       repository.create(agent);
     } catch (DuplicateKeyException ex) {
@@ -139,6 +141,7 @@ public class AgentService {
         locked.subagentIds().stream().filter(id -> !subagentIds.contains(id)).toList();
     Agent updated = normalize(owner, locked.id(), locked.name(), dto, locked.createdAt(), locked);
     validateEnvironmentBinding(owner, locked, updated);
+    references.lockSkills(owner, updated.skillIds());
     List<UUID> addedSubagentIds =
         updated.subagentIds().stream().filter(id -> !locked.subagentIds().contains(id)).toList();
     try {
@@ -153,6 +156,9 @@ public class AgentService {
       events.publishEvent(
           new PlatformAccessRevokedEvent.AgentDelegationRemoved(
               owner, locked.id(), removedSubagentIds));
+    }
+    if (!Set.copyOf(locked.skillIds()).equals(Set.copyOf(updated.skillIds()))) {
+      events.publishEvent(new SkillLibraryChanged(owner, false));
     }
     return toDto(repository.getById(owner, updated.id()));
   }
@@ -303,7 +309,6 @@ public class AgentService {
     AgentConfigDTO config = new AgentConfigDTO();
     config.setEnvironmentId(agent.environmentId());
     config.setTools(agent.tools());
-    config.setSkills(agent.skills());
     config.setSubagents(agent.subagentNames());
     configValidator.validate(config);
     if (model != null && model.kind() == ModelKind.GROUP) {
@@ -381,7 +386,11 @@ public class AgentService {
         .toList();
   }
 
-  public void validateImport(String name, AgentEditablePropertiesDTO properties) {
+  /**
+   * Statically validates a portable Agent, whose skills are names until the import resolves them.
+   */
+  public void validateImport(
+      String name, AgentEditablePropertiesDTO properties, List<String> skillNames) {
     validateName(name);
     if (properties == null) {
       throw DomainException.validation(RESOURCE, "Agent properties are required");
@@ -391,7 +400,11 @@ public class AgentService {
       throw DomainException.validation(RESOURCE, "driver must be builtin or local");
     }
     List<String> tools = nullableStrings("tools", properties.getTools());
-    List<String> skills = normalizeSkills(properties.getSkills());
+    try {
+      AgentSkillNames.validateAll(skillNames);
+    } catch (IllegalArgumentException error) {
+      throw DomainException.validation(RESOURCE, error.getMessage(), error);
+    }
     List<UUID> subagents = subagentIds(properties.getSubagentIds());
     if ("builtin".equals(driver)) {
       if (properties.getRuntime() != null
@@ -414,7 +427,10 @@ public class AgentService {
     }
     List<String> launchArgs = nullableStrings("launchArgs", properties.getLaunchArgs());
     validateLocalRuntime(
-        properties.getRuntime(), trim(properties.getNativeAgent()), launchArgs, skills);
+        properties.getRuntime(),
+        trim(properties.getNativeAgent()),
+        launchArgs,
+        !skillNames.isEmpty() || properties.isUseProjectSkills());
   }
 
   private Map<UUID, Environment> environmentMap(UUID owner) {
@@ -443,7 +459,8 @@ public class AgentService {
     dto.setDefaultModelId(agent.defaultModelId());
     dto.setVariant(agent.variant());
     dto.setTools(agent.tools());
-    dto.setSkills(agent.skills());
+    dto.setSkillIds(agent.skillIds());
+    dto.setUseProjectSkills(agent.useProjectSkills());
     dto.setSubagentIds(agent.subagentIds());
     dto.setRuntime(agent.runtime());
     dto.setModel(agent.model());
@@ -477,7 +494,7 @@ public class AgentService {
     }
     String description = trim(dto.getDescription());
     List<String> tools = nullableStrings("tools", dto.getTools());
-    List<String> skills = normalizeSkills(dto.getSkills());
+    List<UUID> skillIds = skillIds(dto.getSkillIds());
     List<UUID> subagents = subagentIds(dto.getSubagentIds());
     validateSubagentSelection(
         owner, subagents, "local".equals(driver) ? dto.getEnvironmentId() : null);
@@ -506,7 +523,6 @@ public class AgentService {
       effectiveVariant(owner, modelId, variant);
       AgentConfigDTO config = new AgentConfigDTO();
       config.setTools(tools);
-      config.setSkills(skills);
       config.setSubagents(List.of());
       try {
         configValidator.validate(config);
@@ -527,14 +543,14 @@ public class AgentService {
       effort = trim(dto.getEffort());
       nativeAgent = trim(dto.getNativeAgent());
       List<String> args = nullableStrings("launchArgs", dto.getLaunchArgs());
-      validateLocalRuntime(runtime, nativeAgent, args, skills);
+      validateLocalRuntime(
+          runtime, nativeAgent, args, !skillIds.isEmpty() || dto.isUseProjectSkills());
       if (dto.getEnvironmentId() == null) {
         throw DomainException.validation(RESOURCE, "environmentId is required for local Agents");
       }
       AgentConfigDTO config = new AgentConfigDTO();
       config.setEnvironmentId(dto.getEnvironmentId());
       config.setTools(List.of());
-      config.setSkills(skills);
       config.setSubagents(List.of());
       try {
         configValidator.validate(config);
@@ -553,7 +569,8 @@ public class AgentService {
           .systemPrompt(null)
           .variant(null)
           .tools(List.of())
-          .skills(skills)
+          .skillIds(skillIds)
+          .useProjectSkills(dto.isUseProjectSkills())
           .subagentIds(List.of())
           .runtime(runtime)
           .model(model)
@@ -576,7 +593,8 @@ public class AgentService {
         .systemPrompt(systemPrompt)
         .variant(variant)
         .tools(tools)
-        .skills(skills)
+        .skillIds(skillIds)
+        .useProjectSkills(dto.isUseProjectSkills())
         .subagentIds(subagents)
         .runtime(null)
         .model(null)
@@ -650,7 +668,7 @@ public class AgentService {
   }
 
   private static void validateLocalRuntime(
-      String runtime, String nativeAgent, List<String> launchArgs, List<String> skills) {
+      String runtime, String nativeAgent, List<String> launchArgs, boolean usesSkills) {
     if (runtime == null || !LocalRuntimeIds.ALL.contains(runtime)) {
       throw DomainException.validation(RESOURCE, "unsupported local Agent runtime");
     }
@@ -660,7 +678,7 @@ public class AgentService {
     if (LocalRuntimeIds.NO_LAUNCH_ARGS.contains(runtime) && !launchArgs.isEmpty()) {
       throw DomainException.validation(RESOURCE, runtime + " runtime does not accept launchArgs");
     }
-    if (!skills.isEmpty() && LocalRuntimeIds.NO_SKILLS.contains(runtime)) {
+    if (usesSkills && LocalRuntimeIds.NO_SKILLS.contains(runtime)) {
       throw DomainException.validation(
           RESOURCE, runtime + " runtime does not support Agent skills");
     }
@@ -682,23 +700,25 @@ public class AgentService {
     }
   }
 
-  private static List<String> normalizeSkills(List<String> values) {
+  /** The selection order is significant and kept as submitted. */
+  private static List<UUID> skillIds(List<UUID> values) {
     if (values == null) {
       return List.of();
     }
-    List<String> normalized = new ArrayList<>(values.size());
-    for (String value : values) {
+    if (values.size() > AgentSkillNames.MAX_NAMES) {
+      throw DomainException.validation(
+          RESOURCE, "skillIds must contain at most " + AgentSkillNames.MAX_NAMES + " items");
+    }
+    Set<UUID> unique = new HashSet<>();
+    for (UUID value : values) {
       if (value == null) {
-        throw DomainException.validation(RESOURCE, "skills must not contain null items");
+        throw DomainException.validation(RESOURCE, "skillIds must not contain null items");
       }
-      normalized.add(value.strip());
+      if (!unique.add(value)) {
+        throw DomainException.validation(RESOURCE, "skillIds must not contain duplicates");
+      }
     }
-    try {
-      AgentSkillNames.validateAll(normalized);
-    } catch (IllegalArgumentException error) {
-      throw DomainException.validation(RESOURCE, error.getMessage(), error);
-    }
-    return List.copyOf(normalized);
+    return List.copyOf(values);
   }
 
   private static List<String> nullableStrings(String field, List<String> values) {

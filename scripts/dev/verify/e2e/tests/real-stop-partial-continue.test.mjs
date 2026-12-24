@@ -354,8 +354,10 @@ function createStopCaseContext({ exitConverges = true } = {}) {
           defaultModelId: modelId,
           variant: MODEL.variant,
           tools: [],
-          skills: [],
+          skillIds: [],
+          useProjectSkills: false,
           subagentIds: [],
+          launchArgs: [],
         })
         agentRecord = { id: agentId, name: body.name, version: '0' }
         return { status: 201, json: agentRecord }

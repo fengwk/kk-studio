@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import test from 'node:test'
 import { getCase, parseArgs } from '../run-matrix.mjs'
 import { submitTurn } from '../lib/harness.mjs'
@@ -162,7 +165,8 @@ test('tool.read_turn uses the explicit model after the fixture daemon is ready',
       assert.equal(body.defaultModelId, identity.eventNodeId)
       assert.equal(body.variant, realModel.variant)
       assert.deepEqual(body.tools, ['read'])
-      assert.deepEqual(body.skills, [])
+      assert.deepEqual(body.skillIds, [])
+      assert.equal(body.useProjectSkills, false)
       assert.deepEqual(body.subagentIds, [])
       assert.deepEqual(body.launchArgs, [])
       assert.ok(!Object.hasOwn(body, 'execution'))
@@ -170,6 +174,43 @@ test('tool.read_turn uses the explicit model after the fixture daemon is ready',
       throw stopBeforeExecution
     },
   }), (error) => error === stopBeforeExecution)
+})
+
+test('tool.read_turn accepts the exact Agent response and rejects other fields', async (t) => {
+  const { realModel } = parseArgs(['--real-model', 'openai_responses'])
+  const directory = mkdtempSync(path.join(tmpdir(), 'e2e-read-turn-'))
+  const previousRoot = process.env.DAEMON_ENV_ROOT
+  process.env.DAEMON_ENV_ROOT = directory
+  t.after(() => {
+    if (previousRoot === undefined) delete process.env.DAEMON_ENV_ROOT
+    else process.env.DAEMON_ENV_ROOT = previousRoot
+    rmSync(directory, { recursive: true, force: true })
+  })
+  const stopAfterValidation = new Error('fixture stops at space creation')
+  const run = (extra) => getCase('tool.read_turn').run({
+    realModel, daemonEnv: 'fixture', vars: {},
+    createSpace: async () => { throw stopAfterValidation },
+    async call(method, route, body) {
+      if (route === '/api/platform/environments') return { json: [environment] }
+      if (route === '/api/platform/providers') {
+        return { json: [{ name: realModel.providerName, providerType: realModel.providerType, baseUrl: 'http://fixture.invalid', credential: { configured: true } }] }
+      }
+      if (route === '/api/platform/models') {
+        return { json: [{ id: identity.eventNodeId, name: realModel.modelName, config: { variants: realModel.variants.map((id) => ({ id })) } }] }
+      }
+      if (method === 'GET' && route === '/api/platform/agents') return { json: [] }
+      assert.equal(`${method} ${route}`, 'POST /api/platform/agents')
+      // Null properties are omitted, so a builtin Agent has no environment or Local fields.
+      return {
+        status: 201,
+        json: { ...body, id: identity.connectionId, sharedSpaceCount: 0, version: '0', createdAt: 0, updatedAt: 0, ...extra },
+      }
+    },
+  })
+  await assert.rejects(run({}), (error) => error === stopAfterValidation)
+  for (const extra of [{ archived: false }, { environmentId: identity.eventNodeId }, { skills: [] }]) {
+    await assert.rejects(run(extra), /AgentDTO fields must be/)
+  }
 })
 
 test('only cases creating a session require a READY Environment for the attachment and debug contracts', () => {

@@ -250,7 +250,8 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
                 .andExpect(jsonPath("$.defaultModelId").value(modelId.toString()))
                 .andExpect(jsonPath("$.variant").value("default"))
                 .andExpect(jsonPath("$.tools").isEmpty())
-                .andExpect(jsonPath("$.skills").isEmpty())
+                .andExpect(jsonPath("$.skillIds").isEmpty())
+                .andExpect(jsonPath("$.useProjectSkills").value(false))
                 .andExpect(jsonPath("$.subagentIds").isEmpty())
                 .andExpect(jsonPath("$.version").value("0"))
                 .andReturn());
@@ -491,7 +492,8 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     body.put("runtime", "claude");
     body.putNull("variant");
     body.putArray("tools");
-    body.putArray("skills");
+    body.putArray("skillIds");
+    body.put("useProjectSkills", false);
     body.putArray("subagentIds");
     body.putArray("launchArgs");
     JsonNode created =
@@ -515,7 +517,8 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     update.put("runtime", "claude");
     update.putNull("variant");
     update.putArray("tools");
-    update.putArray("skills");
+    update.putArray("skillIds");
+    update.put("useProjectSkills", false);
     update.putArray("subagentIds");
     update.putArray("launchArgs");
     update.put("expectedVersion", created.path("version").asText());

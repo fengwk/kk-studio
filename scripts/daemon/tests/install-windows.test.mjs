@@ -589,15 +589,28 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
       'New-ManagementCopy -SourceRoot $script:InstalledLib',
       'Start-InstallLockHelper',
       'Stop-DaemonTaskAndWait',
+      'Remove-Skills',
       'Unregister-ScheduledTask',
       'Remove-Item -LiteralPath $script:InstalledLib -Recurse -Force',
-      '配置、凭据、技能与用户数据已保留。',
+      '配置、凭据与用户数据已保留。',
     )
     // An absent task reports success without deleting anything.
     const body = functionBody('Invoke-Uninstall')
     const absent = body.slice(0, body.indexOf('Assert-ManagedTask -Task $task'))
     assertIncludesAll(absent, ['$task = Find-DaemonTask', '未安装受管服务。配置、凭据与用户数据均已保留。', 'return 0'])
     assertIncludesNone(absent, ['Unregister-ScheduledTask', 'Remove-Item', 'Stop-ScheduledTask'])
+  })
+
+  it('removes skills through the link-safe deletion on every uninstall', () => {
+    const body = functionBody('Remove-Skills')
+    assertIncludesAll(body, ['Assert-PrivateDirectory -Path $script:EnvironmentRoot', 'Remove-CardDataItem -Item $skills'])
+    assertIncludesNone(body, ['-Recurse', '$DeleteCardData'])
+    assertInOrder(
+      functionBody('Remove-CardDataItem'),
+      '[IO.FileAttributes]::ReparsePoint',
+      '[IO.Directory]::Delete($Item.FullName, $false)',
+      'Get-ChildItem -LiteralPath $Item.FullName',
+    )
   })
 
   it('status is read-only and distinguishes task state from health', () => {

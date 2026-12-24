@@ -5,12 +5,6 @@ import {
   runtimeSupportsLaunchArgs,
   runtimeSupportsSkills,
 } from '@/features/catalog/agent-runtime-catalog'
-import {
-  MAX_AGENT_SKILLS,
-  MAX_SKILL_NAME_CODE_POINTS,
-  codePointLength,
-  hasControlOrLinebreak,
-} from '@/shared/lib/skill-name'
 import { translate } from '@/shared/i18n'
 import type {
   AgentCreateDTO,
@@ -19,6 +13,8 @@ import type {
   ModelDTO,
 } from '@/shared/api/generated/contracts'
 
+export const MAX_AGENT_SKILLS = 128
+
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 function normalizeValues(items: string[] | null | undefined): string[] {
@@ -26,7 +22,7 @@ function normalizeValues(items: string[] | null | undefined): string[] {
   return items.map((item) => item.trim()).filter(Boolean)
 }
 
-function normalizeUnique(items: string[], kind: 'tools' | 'skills' | 'subagents'): string[] {
+function normalizeUnique(items: string[], kind: 'tools' | 'subagents'): string[] {
   const values = normalizeValues(items)
   const seen = new Set<string>()
   const duplicates = new Set<string>()
@@ -43,30 +39,6 @@ function normalizeUnique(items: string[], kind: 'tools' | 'skills' | 'subagents'
   return values
 }
 
-/** Ordered skill names: trimmed, exact, 1–128 code points, no controls, at most 128 unique. */
-function normalizeSkills(items: string[]): string[] {
-  const values = normalizeValues(items)
-  const seen = new Set<string>()
-  for (const value of values) {
-    if (codePointLength(value) > MAX_SKILL_NAME_CODE_POINTS) {
-      throw new Error(translate('ai.catalog.validation.skillNameTooLong', {
-        max: MAX_SKILL_NAME_CODE_POINTS,
-      }))
-    }
-    if (hasControlOrLinebreak(value)) {
-      throw new Error(translate('ai.catalog.validation.skillNameControl'))
-    }
-    if (seen.has(value)) {
-      throw new Error(translate('ai.catalog.validation.skillNameDuplicate', { name: value }))
-    }
-    seen.add(value)
-  }
-  if (values.length > MAX_AGENT_SKILLS) {
-    throw new Error(translate('ai.catalog.validation.skillsLimit', { max: MAX_AGENT_SKILLS }))
-  }
-  return values
-}
-
 export function emptyAgentDraft(model?: ModelDTO): AgentDraft {
   return {
     name: '',
@@ -76,7 +48,8 @@ export function emptyAgentDraft(model?: ModelDTO): AgentDraft {
     defaultModelId: model?.id ?? '',
     variant: '',
     tools: [],
-    skills: [],
+    skillIds: [],
+    useProjectSkills: false,
     subagentIds: [],
     environmentId: '',
     runtime: '',
@@ -96,7 +69,8 @@ export function toAgentDraft(agent: AgentDTO): AgentDraft {
     defaultModelId: agent.defaultModelId ?? '',
     variant: agent.variant ?? '',
     tools: normalizeValues(agent.tools),
-    skills: normalizeValues(agent.skills),
+    skillIds: [...agent.skillIds],
+    useProjectSkills: agent.useProjectSkills,
     subagentIds: normalizeValues(agent.subagentIds),
     environmentId: agent.environmentId ?? '',
     runtime: agent.runtime ?? '',
@@ -114,6 +88,10 @@ function editableProperties(draft: AgentDraft): AgentCreateDTO {
   if (defaultModelId && !UUID_PATTERN.test(defaultModelId)) {
     throw new Error('defaultModelId must be a UUID')
   }
+  const skillIds = [...draft.skillIds]
+  if (skillIds.length > MAX_AGENT_SKILLS) {
+    throw new Error(translate('ai.catalog.validation.skillsLimit', { max: MAX_AGENT_SKILLS }))
+  }
   const driver = draft.driver.trim() || 'builtin'
   if (driver === 'builtin') {
     if (!defaultModelId) throw new Error('defaultModelId is required for builtin Agents')
@@ -125,7 +103,8 @@ function editableProperties(draft: AgentDraft): AgentCreateDTO {
       defaultModelId,
       variant: trimToNull(draft.variant),
       tools: normalizeUnique(draft.tools, 'tools'),
-      skills: normalizeSkills(draft.skills),
+      skillIds,
+      useProjectSkills: draft.useProjectSkills,
       subagentIds: normalizeUnique(draft.subagentIds, 'subagents'),
       environmentId: null,
       runtime: null,
@@ -155,8 +134,7 @@ function editableProperties(draft: AgentDraft): AgentCreateDTO {
   if (launchArgs.length && !runtimeSupportsLaunchArgs(runtime)) {
     throw new Error(translate('ai.catalog.validation.launchArgsUnsupported'))
   }
-  const skills = normalizeSkills(draft.skills)
-  if (skills.length && !runtimeSupportsSkills(runtime)) {
+  if ((skillIds.length || draft.useProjectSkills) && !runtimeSupportsSkills(runtime)) {
     throw new Error(translate('ai.catalog.validation.skillsUnsupportedRuntime'))
   }
   return {
@@ -167,7 +145,8 @@ function editableProperties(draft: AgentDraft): AgentCreateDTO {
     defaultModelId: null,
     variant: null,
     tools: [],
-    skills,
+    skillIds,
+    useProjectSkills: draft.useProjectSkills,
     subagentIds: [],
     environmentId,
     runtime,

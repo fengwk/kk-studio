@@ -1,95 +1,23 @@
-// Package localjournal reads the Local turn journal to detect process scopes
-// that are still active or have not confirmed exit.
+// Package localjournal defines the Local turn journal format and its event segments.
 package localjournal
 
 import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/fengwk/kk-studio/environment/internal/native"
 	p "github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/fengwk/kk-studio/environment/internal/temp"
-	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
 
 const (
-	directoryName = "local-turns"
-	Records       = 128
-	RecordBudget  = 4 << 20
+	Records      = 128
+	RecordBudget = 4 << 20
 )
-
-// InUse reports whether the environment card has a Local turn whose process
-// scope is active or has not confirmed exit. Reading the retained journal
-// files lets CLI mutations and daemon admissions share the same evidence,
-// including across restarts.
-func InUse(cardRoot string) (bool, error) {
-	if cardRoot == "" || strings.ContainsRune(cardRoot, 0) || !filepath.IsAbs(cardRoot) {
-		return false, errors.New("card root must be an absolute path")
-	}
-	dir := filepath.Join(filepath.Clean(cardRoot), directoryName)
-	info, err := os.Lstat(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return false, errors.New("local turn journal path is not a real directory")
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return false, err
-	}
-	records := 0
-	for _, entry := range entries {
-		if !strings.HasSuffix(entry.Name(), ".json") {
-			continue
-		}
-		id := strings.TrimSuffix(entry.Name(), ".json")
-		if !uuid.Canonical(id) {
-			return false, errors.New("invalid local turn journal inventory")
-		}
-		records++
-		if records > Records {
-			return false, errors.New("invalid local turn journal inventory")
-		}
-		path := filepath.Join(dir, entry.Name())
-		if err := native.VerifyPrivateFile(path); err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			return false, err
-		}
-		file, err := os.Open(path)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			return false, err
-		}
-		body, readErr := io.ReadAll(io.LimitReader(file, RecordBudget+1))
-		closeErr := file.Close()
-		if err := errors.Join(readErr, closeErr); err != nil {
-			return false, err
-		}
-		r, err := DecodeRecord(body)
-		if err != nil {
-			return false, fmt.Errorf("local turn journal %s: %w", path, err)
-		}
-		if r.Unconfirmed() {
-			return true, nil
-		}
-	}
-	return false, nil
-}
 
 type Receipt struct {
 	Digest          [32]byte

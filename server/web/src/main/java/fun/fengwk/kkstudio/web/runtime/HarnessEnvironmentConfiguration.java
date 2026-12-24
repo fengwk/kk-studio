@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.platform.harness.store.EnvOperationExitQueries;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessAccountEligibility;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.harness.task.HarnessAccountEligibilitySweep;
+import fun.fengwk.kkstudio.platform.orchestration.EnvironmentSkillRefresh;
 
 import java.util.Set;
 import java.util.UUID;
@@ -114,7 +115,8 @@ public class HarnessEnvironmentConfiguration {
   public EnvironmentSessionListener compositeEnvironmentSessionListener(
       ObjectProvider<HarnessWorkDispatcher> dispatcherProvider,
       ObjectProvider<IdeLeaseCoordinator> ideLeaseCoordinatorProvider,
-      ObjectProvider<RemoteExitReconciler> remoteExitReconcilerProvider) {
+      ObjectProvider<RemoteExitReconciler> remoteExitReconcilerProvider,
+      ObjectProvider<EnvironmentSkillRefresh> skills) {
     return new EnvironmentSessionListener() {
       @Override
       public void onEnvironmentReady(EnvironmentId environmentId) {
@@ -140,6 +142,16 @@ public class HarnessEnvironmentConfiguration {
       @Override
       public void onEnvironmentCapabilitiesApplied(
           EnvironmentId environmentId, Set<String> capabilities) {
+        if (capabilities.contains("file")) {
+          try {
+            skills.ifAvailable(refresh -> refresh.online(environmentId));
+          } catch (RuntimeException error) {
+            log.warn(
+                "Environment skill cleanup callback failed for {}: {}",
+                environmentId,
+                error.getClass().getSimpleName());
+          }
+        }
         if (!capabilities.contains("ide")) {
           return;
         }

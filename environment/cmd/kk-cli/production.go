@@ -25,6 +25,7 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/native"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	daemonruntime "github.com/fengwk/kk-studio/environment/internal/runtime"
+	"github.com/fengwk/kk-studio/environment/internal/skillstore"
 	"github.com/fengwk/kk-studio/environment/internal/temp"
 	"github.com/fengwk/kk-studio/environment/internal/transport"
 	"github.com/fengwk/kk-studio/environment/internal/update"
@@ -42,7 +43,7 @@ type productionRuntime struct {
 	cliExecutable       string
 }
 
-func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig, startSupervision func(*error) (native.UpdateSupervisor, func(), error)) (runErr error) {
+func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig, startSupervision func(config.DaemonConfig, *error) (native.UpdateSupervisor, func(), error)) (runErr error) {
 	if _, err := config.ReleaseKey(runtime.GOOS, runtime.GOARCH); err != nil {
 		return productionFailure("daemon platform is unsupported", err)
 	}
@@ -50,9 +51,14 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 	if hasPossibleIDEOrphan(initial.DataDir) {
 		slog.Info("Possible IDE orphan descriptors retained", "resource", "ide/views", "reason", "previous process exit and draft safety are not proven")
 	}
+	cleanupInterruptedRun(ctx, initial)
 	temporaryResources, err := temp.Open(initial.DataDir, initial.EnvironmentID)
 	if err != nil {
 		return productionFailure("temporary resource storage is unavailable", err)
+	}
+	skills, err := skillstore.Open(initial.DataDir)
+	if err != nil {
+		return productionFailure("skill storage is unavailable", err)
 	}
 	cleanupCtx, stopTempCleanup := context.WithCancel(ctx)
 	tempDone := make(chan struct{})
@@ -63,7 +69,7 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 			<-tempDone
 		}
 	}()
-	processes, cleanupProcesses, err := startSupervision(&runErr)
+	processes, cleanupProcesses, err := startSupervision(initial, &runErr)
 	if err != nil {
 		return err
 	}
@@ -123,6 +129,7 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 		processes:            processes,
 		networks:             networks,
 		temporaryResources:   temporaryResources,
+		skills:               skills,
 		instanceID:           instanceID,
 		lspFacade:            lspFacade,
 		ideService:           ideService,
@@ -146,9 +153,27 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 	return nil
 }
 
+// cleanupInterruptedRun removes this Environment's temporary directories left by a Daemon that did
+// not shut down. The caller holds daemon.lock and has started no service yet. Process scopes go
+// first because a surviving code-server ends with its scope. Leftovers never block startup.
+func cleanupInterruptedRun(ctx context.Context, initial config.DaemonConfig) {
+	for _, step := range []struct {
+		resource string
+		err      error
+	}{
+		{"process state", native.CleanupProcessState(ctx, initial.EnvironmentID, initial.DataDir)},
+		{"IDE", ide.CleanupLeftovers(initial)},
+		{"update job", update.CleanupJobDirectories(os.TempDir(), initial.EnvironmentID, initial.DataDir)},
+	} {
+		if step.err != nil {
+			slog.Warn("Leftover temporary directories could not be removed", "resource", step.resource, "error", step.err)
+		}
+	}
+}
+
 // startProcessSupervision owns the OS process tree for the daemon's lifetime.
-func startProcessSupervision(runErr *error) (native.UpdateSupervisor, func(), error) {
-	processes, err := native.NewSupervisor()
+func startProcessSupervision(initial config.DaemonConfig, runErr *error) (native.UpdateSupervisor, func(), error) {
+	processes, err := native.NewEnvironmentSupervisor(initial.EnvironmentID, initial.DataDir)
 	if err != nil {
 		return nil, nil, productionFailure("native process supervision is unavailable", err)
 	}
@@ -239,6 +264,7 @@ type productionAssembly struct {
 	processes            native.UpdateSupervisor
 	networks             *networkRuntimeStore
 	temporaryResources   *temp.Manager
+	skills               *skillstore.Store
 	instanceID           string
 	lspFacade            *lsp.Facade
 	ideService           *ide.Service
@@ -261,7 +287,7 @@ func (r productionRuntime) assembleRuntime(initial config.DaemonConfig, assembly
 	}
 	environmentConfig := assembly.environmentConfig
 	execTarget := transport.NewExecTarget(assembly.processes)
-	declarations, err := capability.Declare(productionCapabilities(assembly.lspFacade, assembly.temporaryResources))
+	declarations, err := capability.Declare(productionCapabilities(assembly.lspFacade, assembly.temporaryResources, assembly.skills))
 	if err != nil {
 		return nil, nil, productionFailure("daemon capability declarations are incomplete", err)
 	}
@@ -273,7 +299,7 @@ func (r productionRuntime) assembleRuntime(initial config.DaemonConfig, assembly
 		return transport.Dial(ctx, transport.DialConfig{
 			Applied: environmentConfig.Current(), Origin: r.studioOrigin, InstanceID: assembly.instanceID,
 			Token: r.token, StudioPublicKey: r.studioKey,
-			Observer: observer, Temp: assembly.temporaryResources,
+			Observer: observer, Temp: assembly.temporaryResources, Skills: assembly.skills,
 			Register: func(c *transport.ControlConnection) []capability.Registration {
 				return productionRegistrations(initial, assembly, execTarget, declarations, c)
 			},
@@ -349,8 +375,8 @@ func confirmPendingInstall(dataDir string) {
 // productionCapabilities is the single registration point for daemon capabilities. The
 // runtime and the production assembly test consume this map so every registered capability
 // carries the same execution-exit obligations.
-func productionCapabilities(lspFacade *lsp.Facade, temporaryResources *temp.Manager) map[string]daemonruntime.CapabilityExecutor {
-	capabilities := coding.Provider{Temp: temporaryResources, LSPStatus: func(file string) (string, bool) {
+func productionCapabilities(lspFacade *lsp.Facade, temporaryResources *temp.Manager, skills *skillstore.Store) map[string]daemonruntime.CapabilityExecutor {
+	capabilities := coding.Provider{Temp: temporaryResources, Skills: skills, LSPStatus: func(file string) (string, bool) {
 		support := lspFacade.Support(file)
 		if support.Language == nil {
 			return "", false

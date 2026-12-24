@@ -19,7 +19,9 @@ public record Agent(
     String systemPrompt,
     String variant,
     List<String> tools,
-    List<String> skills,
+    List<UUID> skillIds,
+    List<String> skillNames,
+    boolean useProjectSkills,
     List<UUID> subagentIds,
     List<String> subagentNames,
     String runtime,
@@ -35,7 +37,8 @@ public record Agent(
 
   public Agent {
     tools = tools == null ? List.of() : List.copyOf(tools);
-    skills = skills == null ? List.of() : List.copyOf(skills);
+    skillIds = skillIds == null ? List.of() : List.copyOf(skillIds);
+    skillNames = skillNames == null ? List.of() : List.copyOf(skillNames);
     subagentIds = subagentIds == null ? List.of() : List.copyOf(subagentIds);
     subagentNames = subagentNames == null ? List.of() : List.copyOf(subagentNames);
     launchArgs = launchArgs == null ? List.of() : List.copyOf(launchArgs);

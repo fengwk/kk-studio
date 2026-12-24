@@ -14,7 +14,7 @@ function agent(name: string, description: string | null): AgentDTO {
   const id = name === 'helper' ? '00000000-0000-4000-8000-000000000001' : '00000000-0000-4000-8000-000000000002'
   return {
     id, name, description, driver: 'builtin', systemPrompt: null, defaultModelId: null,
-    variant: null, tools: [], skills: [], subagentIds: [], runtime: null, model: null,
+    variant: null, tools: [], skillIds: [], useProjectSkills: false, subagentIds: [], runtime: null, model: null,
     effort: null, nativeAgent: null, launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
   }
 }

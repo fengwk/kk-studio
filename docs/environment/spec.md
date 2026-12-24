@@ -8,7 +8,8 @@
 - **协议唯一源**：Protobuf 协议源位于 [`server/platform/daemon-server/src/main/protocol`](../../server/platform/daemon-server/src/main/protocol)，Go 生成代码位于 [`environment/internal/protocol`](../../environment/internal/protocol/)。
 - **卡片目录与权限**：默认根 `~/.kk-studio/environments/<uuid>/`（可用 `--card-root` 覆盖），POSIX 目录权限 `0700`、`daemon.json` 与 `daemon.token` 权限 `0600`（Windows 使用当前用户专用 ACL）。`daemon.json` 存储 `studioOrigin`、`environmentId`、`environmentName` 与 32 字节 X25519 `studioPublicKey`。
 - **双重锁与发行目录**：外层操作锁为 `~/.kk-studio/environments/install.lock`（官方安装器已持锁时传内部标志 `--install-lock-held` 复用），单卡运行锁为 `<uuid>/daemon.lock`。受管程序位于 `<uuid>/lib/kk-cli(.exe)`，同级包含 `runtime/code-server/`、`ide-extension/` 与 `runtime/localagent/`。
-- **干净卸载与离线删除**：卸载脚本传 `--delete-card-data`（Windows `-DeleteCardData`）在外层锁保护下停服并删除 `<uuid>/`；离线后可在 Studio 调用 `DELETE /api/platform/environments/{id}?expectedVersion=<n>`（在线返回 **409 `ENVIRONMENT_ONLINE`**）。
+- **中断清理**：Daemon 持有卡片运行锁后，先清理本卡片的进程状态，再处理 IDE 通信目录、扩展暂存和更新临时目录。系统临时目录以环境 ID 和数据目录摘要区分，不跟随目录链接。仍有活动进程或无法确认时保留目录，清理失败记录警告。TypeScript 语言服务在持有安装锁时清理上次安装的暂存目录。
+- **卸载与离线删除**：停服后总是删除本卡片的 `skills/`，不跟随符号链接。卸载脚本传 `--delete-card-data`（Windows `-DeleteCardData`）在外层锁保护下停服并删除 `<uuid>/`；离线后可在 Studio 调用 `DELETE /api/platform/environments/{id}?expectedVersion=<n>`（在线返回 **409 `ENVIRONMENT_ONLINE`**）。
 
 ## 运行时与能力引擎限额
 
@@ -17,16 +18,21 @@
 | **Execution IPC** | 256 位随机内存 bearer；`POST /v1/call` 请求 ≤ **1 MiB**、响应 ≤ **4 MiB**、断连授权宽限 **15 秒** |
 | **宿主 MCP 与 `toolcli`** | 单服务连接/列表/调用共享超时默认 **120 秒**；`@path` / `--args` ≤ **1 MiB**；文本直出 ≤ **64 KiB**；大返回值落盘至 `<cwd>/.kk-studio/temp/<environmentId>/<entryId>/` |
 | **文件、审批与 Journal** | 写/编前 review ≤ **1 MiB**（超限落盘前拒绝）；工具内联输出 ≤ **50 KiB**（preview head 4 KiB / tail 8 KiB）；调用记录 journal ≤ **1024** 项（未 ACK 退出记录不驱逐，满载拒新调用） |
-| **Agent 上下文（`agent.context`）** | 扫描 `<卡片根>/skills/*/SKILL.md` 与 `<cwd>/.agents/skills/*/SKILL.md`（每根 ≤ **512** 项、最多 **128** 技能、单技能 ≤ **64 KiB**、仅允许不越界相对符号链接）；`skillsOnly=true` 跳过所有规则读取。全局与项目规则文件（`~/.agents/AGENTS.md`、`<cwd>/AGENTS.md`）单文件 ≤ **32 KiB**、总 `detailsJson` ≤ **1 MiB** |
+| **Agent 上下文（`agent.context`）** | `skillIds` 最多 128 个不同的规范小写 UUID，`useProjectSkills` 必填。`skillsOnly=true` 跳过所有规则。全局和项目规则单文件 ≤ 32 KiB，总 `detailsJson` ≤ 1 MiB |
 | **原生进程监管** | macOS 辅助进程每 **200 ms** 通过 `sysctl` 采样登记后代（两次采样间脱离原 session 的双重 fork 不保证可观察） |
 | **受管 Temp 配额** | 清单存于 `temp-manifest/`；每卡跨目录总配额 **2 GiB**（含预留与 `.part`）；发布 **72 小时**后停发新读租约；启动及每 **30 分钟**回收；墓碑保留 **7 天**；跨环境复制超时 **30 分钟** |
 | **LocalAgent 账本** | 按本地运行 ID 持久化 `local-turns/<runId>.json`：最多 **128** 条记录、未 ACK 正文预算 **1 MiB**、单记录硬上限 **4 MiB**、非活跃保留 **24 小时**；单条工具输出入库裁剪 ≤ **4 KiB** 文本且不存图片 base64；`ATTACH(seal_if_unstarted)` 区分 `DEFINITIVE_REJECTION` / `SEALED` / `PRE_PROCESS_FAILURE` |
 
-## 技能安装与发现
+## 技能同步与发现
 
-公开 HTTPS 仓库通过 go-git 直接连接，逐次校验目标地址和重定向，不使用主机 Git、代理或登录凭据。只读取提交树，不执行仓库代码。预览时解析分支或标签；安装和更新重新核对完整提交 ID。网络读取预算 64 MiB，检出的文件内容合计不超过 128 MiB，最多 4096 个文件、目录深度 12、单技能 16 MiB。读请求上限 30 秒，写请求 120 秒。
+`agent.context`、`file` 和 `local-agent` 的能力版本均为 2。技能同步使用 [file.proto](../../server/platform/daemon-server/src/main/protocol/file.proto) 的 `FileSkillGrant`，只授予 Server 的 Noise 公钥和一次性引用。浏览器上传、普通读写或复制授权不能用于安装技能。`FileOpen` 仅指定 `mode=skill-sync`，`FileReply.status=READY` 后按环境串行处理。
 
-技能名称源自 `SKILL.md` 的 YAML 字段 `name`，去首尾空白后为 1–128 个 Unicode 码点，不含控制符和换行；`description` 为非空字符串。按名称精确匹配，最多声明 128 个不同名称。平台安装的目录名由卡片分配，不从技能名推导。卡片上的 `skills.json` 记录来源、引用、提交和内容摘要。更新或移除要核对本地摘要，不能覆盖手工修改。文件发布在 `skills.lock` 下进行；先写恢复意图再替换目录和清单。中断后下次管理或技能发现先核对事务并恢复，证据不足拒绝写入。
+1. Daemon 持锁返回 `SkillInventory`。清单和计划均以 4 字节大端无符号长度开始，后接最多 4 MiB 的 protobuf，长度 0 表示空消息。
+2. 只读查询直接发送 FIN，Daemon 不修改目录，仅回复 FIN。同步时 Server 发送 `SkillSyncPlan`，列出保留的 ID 及安装项（ID、名称、SHA-256、字节数），随后依次发送指定长度的 ZIP 和 FIN。**空计划会清空技能目录**。不完整的消息不是 FIN。
+3. Daemon 删除不保留的目录，按包校验长度、摘要、路径、文件类型和 `SKILL.md` 名称。在临时目录解压后整目录替换 `<卡片根>/skills/<UUID>/`。每包最多 17 MiB，展开后最多 512 个文件、16 MiB。不同包不组成原子事务。失败清理临时目录，启动时再清理上次中断的暂存目录。更新和删除不等待任务停止，也不保留技能目录里的自建文件。
+4. 同步结束返回当前清单和 FIN，失败时通过 `error_code` 及可确定的 `failed_id` 标识原因与技能。Server 不接受未授权的安装项，要求本次需要的全部技能大小和摘要匹配。
+
+`agent.context` 返回 `skills` 和 `rules`。开启项目技能时，先按目录顺序读取 `<cwd>/.agents/skills/`（最多 512 项、128 个技能），再按请求顺序读取指定 ID，跳过项目中同名的展示项。即使同名，指定 ID 仍须安装成功。关闭时不扫描项目技能。`SKILL.md` 最多 64 KiB，YAML 的 `name` 去首尾空白后为 1–128 个 Unicode 码点，不含控制符和换行；`description` 非空。
 
 ## 开发与跨语言验证
 

@@ -37,7 +37,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
-/** Agent 配置的校验：工具名必须来自运行时目录的当前 epoch 且对应可选择条目，且 skill 名必须遵守有界长度规则。 */
+/** Agent 配置的校验：工具名必须来自运行时目录的当前 epoch 且对应可选择条目。 */
 class AgentConfigValidatorTest {
 
   private static final String CUSTOM_TOOL_NAME = "custom_tool";
@@ -54,7 +54,6 @@ class AgentConfigValidatorTest {
     try (Fixture fixture = new Fixture(List.of(hostTool("host_tool"), fixedEnvironmentTool))) {
       AgentConfigDTO config = new AgentConfigDTO();
       config.setTools(List.of(ENVIRONMENT_TOOL_NAME, "host_tool", CUSTOM_TOOL_NAME));
-      config.setSkills(List.of("dev", "ops"));
       config.setSubagents(List.of("reviewer"));
 
       var error = assertThrows(DomainException.class, () -> fixture.validator.validate(config));
@@ -68,7 +67,6 @@ class AgentConfigValidatorTest {
     try (Fixture fixture = new Fixture(List.of())) {
       AgentConfigDTO config = new AgentConfigDTO();
       config.setTools(List.of(ENVIRONMENT_TOOL_NAME));
-      config.setSkills(List.of());
       config.setSubagents(List.of());
 
       assertDoesNotThrow(() -> fixture.validator.validate(config));
@@ -80,7 +78,6 @@ class AgentConfigValidatorTest {
     try (Fixture fixture = new Fixture(List.of())) {
       AgentConfigDTO config = new AgentConfigDTO();
       config.setTools(List.of("missing_tool"));
-      config.setSkills(List.of());
       config.setSubagents(List.of());
       assertTrue(
           assertThrows(DomainException.class, () -> fixture.validator.validate(config))
@@ -90,87 +87,10 @@ class AgentConfigValidatorTest {
   }
 
   @Test
-  void acceptsWellFormedSkillNamesWithoutCheckingHostExistence() {
-    try (Fixture fixture = new Fixture(List.of())) {
-      AgentConfigDTO config = new AgentConfigDTO();
-      config.setTools(List.of());
-      config.setSkills(List.of("host-managed-skill", "Git Helper", "Review_Skill", "制图"));
-      config.setSubagents(List.of());
-      assertDoesNotThrow(() -> fixture.validator.validate(config));
-    }
-  }
-
-  @Test
-  void rejectsSkillNamesExceeding128UnicodeCodePointsOrContainingControls() {
-    try (Fixture fixture = new Fixture(List.of())) {
-      AgentConfigDTO config = new AgentConfigDTO();
-      config.setTools(List.of());
-      config.setSkills(List.of("x".repeat(129)));
-      config.setSubagents(List.of());
-      assertTrue(
-          assertThrows(DomainException.class, () -> fixture.validator.validate(config))
-              .getMessage()
-              .contains("canonical names"));
-
-      for (String invalid : List.of("line\nbreak", "tab\tname", "cr\rname")) {
-        AgentConfigDTO malformed = new AgentConfigDTO();
-        malformed.setTools(List.of());
-        malformed.setSkills(List.of(invalid));
-        malformed.setSubagents(List.of());
-        assertTrue(
-            assertThrows(DomainException.class, () -> fixture.validator.validate(malformed))
-                .getMessage()
-                .contains("canonical names"));
-      }
-    }
-  }
-
-  @Test
-  void accepts128UnicodeSkillNamesAndRejectsMoreThan128Names() {
-    try (Fixture fixture = new Fixture(List.of())) {
-      AgentConfigDTO boundary = new AgentConfigDTO();
-      boundary.setTools(List.of());
-      String unicode128 = "\uD83D\uDE00".repeat(128);
-      boundary.setSkills(List.of(unicode128));
-      boundary.setSubagents(List.of());
-      assertDoesNotThrow(() -> fixture.validator.validate(boundary));
-
-      AgentConfigDTO tooMany = new AgentConfigDTO();
-      tooMany.setTools(List.of());
-      List<String> names = new ArrayList<>();
-      for (int index = 0; index < 129; index++) {
-        names.add("skill-" + index);
-      }
-      tooMany.setSkills(names);
-      tooMany.setSubagents(List.of());
-      assertTrue(
-          assertThrows(DomainException.class, () -> fixture.validator.validate(tooMany))
-              .getMessage()
-              .contains("at most 128"));
-    }
-  }
-
-  @Test
-  void rejectsDuplicateSkillNames() {
-    try (Fixture fixture = new Fixture(List.of())) {
-      AgentConfigDTO config = new AgentConfigDTO();
-      config.setTools(List.of());
-      config.setSkills(List.of("review", "review"));
-      config.setSubagents(List.of());
-
-      DomainException error =
-          assertThrows(DomainException.class, () -> fixture.validator.validate(config));
-      assertTrue(
-          error.getMessage().contains("agent config skills must not contain duplicates: review"));
-    }
-  }
-
-  @Test
   void rejectsInternalToolSelection() {
     try (Fixture fixture = new Fixture(List.of())) {
       AgentConfigDTO config = new AgentConfigDTO();
       config.setTools(List.of(INTERNAL_TOOL_NAME));
-      config.setSkills(List.of());
       config.setSubagents(List.of());
 
       DomainException error =
@@ -184,7 +104,6 @@ class AgentConfigValidatorTest {
     try (Fixture fixture = new Fixture(List.of())) {
       AgentConfigDTO config = new AgentConfigDTO();
       config.setTools(List.of());
-      config.setSkills(List.of());
       config.setSubagents(List.of("x".repeat(65)));
 
       assertTrue(
@@ -202,7 +121,6 @@ class AgentConfigValidatorTest {
           List.of(" ", " agent", "agent ", "my:agent", "my/agent", "my@agent", "my\\agent")) {
         AgentConfigDTO config = new AgentConfigDTO();
         config.setTools(List.of());
-        config.setSkills(List.of());
         config.setSubagents(List.of(name));
         assertEquals(
             DomainErrorCode.VALIDATION,

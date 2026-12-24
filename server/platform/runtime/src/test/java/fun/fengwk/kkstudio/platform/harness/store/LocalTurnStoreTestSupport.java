@@ -73,7 +73,7 @@ public final class LocalTurnStoreTestSupport {
   public static String localPreparation(EnvironmentId env) {
     return "{\"local\":{\"environmentId\":\""
         + env.value()
-        + "\",\"runtimeVersion\":\"test\",\"platformPrompt\":\"fixture reminder\",\"skillsPrompt\":\"\",\"skills\":[],\"runtimeCapabilities\":{\"answer\":false,\"steer\":\"supported\",\"compact\":true,\"nativeAgent\":false},\"settings\":{\"runtime\":\"claude\",\"model\":null,\"effort\":null,\"nativeAgent\":null,\"launchArgs\":[]}}}";
+        + "\",\"runtimeVersion\":\"test\",\"platformPrompt\":\"fixture reminder\",\"skillsPrompt\":\"\",\"runtimeCapabilities\":{\"answer\":false,\"steer\":\"supported\",\"compact\":true,\"nativeAgent\":false},\"settings\":{\"runtime\":\"claude\",\"model\":null,\"effort\":null,\"nativeAgent\":null,\"launchArgs\":[]}}}";
   }
 
   public static final ExecutionSelection LOCAL_EXECUTION =

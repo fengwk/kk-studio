@@ -49,7 +49,7 @@ func TestState_ProtocolFailures(t *testing.T) {
 }
 
 func TestState_CreatePrivateDirectory(t *testing.T) {
-	dir, err := createStateDir()
+	dir, err := createStateDir(stateDirPrefix)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestState_CreateDirectoryFailure(t *testing.T) {
 	} else {
 		t.Setenv("TMPDIR", invalidTemp)
 	}
-	if dir, err := createStateDir(); err == nil || dir != "" {
+	if dir, err := createStateDir(stateDirPrefix); err == nil || dir != "" {
 		t.Fatalf("createStateDir() = %q, %v; want failure without a directory", dir, err)
 	}
 }

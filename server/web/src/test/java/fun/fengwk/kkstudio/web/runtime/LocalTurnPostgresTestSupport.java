@@ -76,6 +76,7 @@ import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.orchestration.TempUploadReceiptService;
+import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
@@ -104,6 +105,7 @@ import java.util.function.Consumer;
 @Import(LocalTurnPostgresTestSupport.FakeEnvironmentConfiguration.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
+  @MockitoBean SkillRelay skillRelay;
   static final String RUNTIME_VERSION = "fixture-runtime-9.8.7";
   static final String NATIVE_SESSION_ID = "fixture-native-session";
   final HttpClient http = HttpClient.newHttpClient();
@@ -445,7 +447,7 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
     request.setRuntime("claude");
     request.setNativeAgent("fixture-profile");
     request.setTools(List.of());
-    request.setSkills(List.of());
+    request.setSkillIds(List.of());
     request.setLaunchArgs(List.of());
     return agents.createAgent(owner, request).getId();
   }
@@ -490,10 +492,7 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
               if (request.descriptor().id().equals(EnvironmentCapabilityIds.AGENT_CONTEXT)) {
                 listener.onComplete(
                     new EnvironmentCapabilityResult(
-                        request.call().id(),
-                        List.of(),
-                        false,
-                        "{\"skills\":[],\"rules\":[],\"missingSkillNames\":[]}"));
+                        request.call().id(), List.of(), false, "{\"skills\":[],\"rules\":[]}"));
                 return mock(EnvironmentCapabilityExecutionHandle.class);
               }
               assertEquals(EnvironmentCapabilityIds.FS_READ, request.descriptor().id());

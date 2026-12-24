@@ -20,7 +20,6 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 
-import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
@@ -40,13 +39,14 @@ import fun.fengwk.kkstudio.platform.environment.update.EnvironmentUpdateService;
 
 import java.io.IOException;
 import java.net.URI;
-import java.time.Duration;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 class EnvironmentNodeRpcHandlerTest {
 
@@ -82,7 +82,6 @@ class EnvironmentNodeRpcHandlerTest {
     verify(rpc).register(eq(EnvironmentNodeRpc.LOCAL_RUNTIME), any());
     verify(rpc).register(eq(EnvironmentNodeRpc.LOCAL_MODELS), any());
     verify(rpc).register(eq(EnvironmentNodeRpc.LOCAL_RUNTIMES), any());
-    verify(rpc).register(eq(EnvironmentNodeRpc.SKILLS), any());
     verify(hostRoutes, times(2)).requireLocal(stamp);
     verify(adapter).directory(stamp, "/work", EnvironmentHostQueries.DirectoryUse.SESSION_CREATE);
   }
@@ -121,7 +120,7 @@ class EnvironmentNodeRpcHandlerTest {
   }
 
   @Test
-  void agentContextRequiresBuiltinAgentsPathsAndPassesThemToTheOwnerAdapter() throws IOException {
+  void agentContextValidatesItsArgumentsAndPassesThemToTheOwnerAdapter() throws IOException {
     NodeRpc rpc = mock(NodeRpc.class);
     EnvironmentHostRoutes hostRoutes = mock(EnvironmentHostRoutes.class);
     EnvironmentHostPreparationAdapter adapter = mock(EnvironmentHostPreparationAdapter.class);
@@ -134,25 +133,37 @@ class EnvironmentNodeRpcHandlerTest {
             hostRoutes,
             adapter);
     var stamp = new HostStamp(EnvironmentId.of(ENVIRONMENT), DAEMON);
+    UUID skill = UUID.randomUUID();
     List<String> paths = List.of("~/.agents/AGENTS.md", "/work/AGENTS.md");
-    when(adapter.agentContext(stamp, "/work", List.of("review"), paths, false))
+    when(adapter.agentContext(stamp, "/work", List.of(skill), paths, false, true))
         .thenReturn(HostAgentContext.EMPTY);
 
     assertEquals(
         HostAgentContext.EMPTY,
         handler.agentContext(
             new EnvironmentNodeRpc.AgentContextRequest(
-                ENVIRONMENT, DAEMON, "/work", List.of("review"), paths, false)));
-    verify(adapter).agentContext(stamp, "/work", List.of("review"), paths, false);
+                ENVIRONMENT, DAEMON, "/work", List.of(skill), paths, false, true)));
+    verify(adapter).agentContext(stamp, "/work", List.of(skill), paths, false, true);
 
-    NodeRpc.Failure invalid =
-        assertThrows(
-            NodeRpc.Failure.class,
-            () ->
-                handler.agentContext(
-                    new EnvironmentNodeRpc.AgentContextRequest(
-                        ENVIRONMENT, DAEMON, "/work", List.of(), null, false)));
-    assertEquals("validation", invalid.code());
+    for (var invalid :
+        List.of(
+            contextRequest(List.of(), null),
+            contextRequest(null, paths),
+            contextRequest(Collections.singletonList(null), paths),
+            contextRequest(Collections.nCopies(129, skill), paths))) {
+      NodeRpc.Failure failure =
+          assertThrows(NodeRpc.Failure.class, () -> handler.agentContext(invalid));
+      assertEquals("validation", failure.code());
+    }
+    var largest = Stream.generate(UUID::randomUUID).limit(128).toList();
+    handler.agentContext(contextRequest(largest, paths));
+    verify(adapter).agentContext(stamp, "/work", largest, paths, false, false);
+  }
+
+  private static EnvironmentNodeRpc.AgentContextRequest contextRequest(
+      List<UUID> skillIds, List<String> paths) {
+    return new EnvironmentNodeRpc.AgentContextRequest(
+        ENVIRONMENT, DAEMON, "/work", skillIds, paths, false, false);
   }
 
   @Test
@@ -192,7 +203,7 @@ class EnvironmentNodeRpcHandlerTest {
   }
 
   @Test
-  void localRuntimesAndSkillsAreValidatedAndServedByCurrentOwner() throws IOException {
+  void localRuntimesAreServedByCurrentOwner() throws IOException {
     NodeRpc rpc = mock(NodeRpc.class);
     EnvironmentHostRoutes hostRoutes = mock(EnvironmentHostRoutes.class);
     EnvironmentHostPreparationAdapter adapter = mock(EnvironmentHostPreparationAdapter.class);
@@ -212,46 +223,8 @@ class EnvironmentNodeRpcHandlerTest {
     var runtimeResponse =
         handler.localRuntimes(new EnvironmentNodeRpc.LocalRuntimesRequest(ENVIRONMENT, DAEMON));
     assertEquals(runtimes, runtimeResponse.runtimes());
-
-    String requestJson = "{\"action\":\"list\"}";
-    when(adapter.executeSkills(stamp, requestJson, Duration.ofSeconds(30)))
-        .thenReturn("{\"items\":[]}");
-    var skillsResponse =
-        handler.skills(new EnvironmentNodeRpc.SkillsRequest(ENVIRONMENT, DAEMON, requestJson));
-    assertEquals("{\"items\":[]}", skillsResponse.resultJson());
     verify(adapter).localRuntimes(stamp);
-    verify(adapter).executeSkills(stamp, requestJson, Duration.ofSeconds(30));
-    verify(hostRoutes, times(4)).requireLocal(stamp);
-
-    for (String invalid : List.of("", " ", "[]", "{")) {
-      NodeRpc.Failure failure =
-          assertThrows(
-              NodeRpc.Failure.class,
-              () ->
-                  handler.skills(
-                      new EnvironmentNodeRpc.SkillsRequest(ENVIRONMENT, DAEMON, invalid)));
-      assertEquals("validation", failure.code());
-    }
-
-    when(adapter.executeSkills(stamp, requestJson, Duration.ofSeconds(30)))
-        .thenThrow(DomainException.conflict("SOURCE_CHANGED", "branch moved"));
-    NodeRpc.Failure conflict =
-        assertThrows(
-            NodeRpc.Failure.class,
-            () ->
-                handler.skills(
-                    new EnvironmentNodeRpc.SkillsRequest(ENVIRONMENT, DAEMON, requestJson)));
-    assertEquals("SOURCE_CHANGED", conflict.code());
-
-    String updateJson = "{\"action\":\"update\"}";
-    when(adapter.executeSkills(stamp, updateJson, Duration.ofSeconds(120)))
-        .thenReturn("{\"items\":[]}");
-    assertEquals(
-        "{\"items\":[]}",
-        handler
-            .skills(new EnvironmentNodeRpc.SkillsRequest(ENVIRONMENT, DAEMON, updateJson))
-            .resultJson());
-    verify(adapter).executeSkills(stamp, updateJson, Duration.ofSeconds(120));
+    verify(hostRoutes, times(2)).requireLocal(stamp);
   }
 
   @Test

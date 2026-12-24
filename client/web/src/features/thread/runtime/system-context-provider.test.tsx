@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { ApiError } from '@/shared/api/client'
 import { getSystemSection } from '@/shared/api/system-context-service'
 import { SystemContextProvider } from './system-context-provider'
+import { ThreadEventDetail } from './thread-panel/ThreadEventDetail'
 import { SystemContextBlock } from './thread-panel/messages/SystemContextBlock'
 import type { EntryAuditMessage } from './thread-timeline/thread-timeline-types'
 vi.mock('@/shared/api/system-context-service', () => ({ getSystemSection: vi.fn() }))
@@ -84,4 +85,28 @@ it('formats summary separators, omits zero tool deltas and displays kilobytes', 
     <SystemContextBlock message={delta} />
   </SystemContextProvider></QueryClientProvider>)
   expect(screen.getByText('上下文 · −角色 · 工具 −1')).toBeVisible()
+})
+
+it('reads the skills of a turn from its SYSTEM section and keeps private text hidden', async () => {
+  read.mockResolvedValueOnce({ text: '<name>review</name>' }).mockRejectedValueOnce(new ApiError('denied', 403))
+  const event = (entryId: string | null) => <QueryClientProvider client={new QueryClient()}><SystemContextProvider>
+    <ThreadEventDetail key={entryId} onClose={() => {}} record={{
+      id: 'event', source: 'entry', entryId: 'message', turnStartEntryId: 'turn', turnNumber: 1, kind: 'USER_MESSAGE',
+      status: 'completed', title: 'USER', summary: '', createdAt: 1, details: [], rawJson: null,
+      turnSkills: entryId ? { sessionId: 'session', entryId, bytes: 10 } : null,
+    }} />
+  </SystemContextProvider></QueryClientProvider>
+  const { rerender } = render(event('system-1'))
+  expect(read).not.toHaveBeenCalled()
+  toggle(document.querySelector('details')!, true)
+  expect(await screen.findByText('<name>review</name>')).toBeVisible()
+  expect(read.mock.calls[0].slice(0, 3)).toEqual(['session', 'system-1', '4-skills'])
+
+  rerender(event('system-2'))
+  toggle(document.querySelector('details')!, true)
+  expect(await screen.findByText('无权查看')).toBeVisible()
+  expect(document.querySelector('details pre')).toBeNull()
+
+  rerender(event(null))
+  expect(screen.getByRole('region', { name: '本轮技能' })).toHaveTextContent('无')
 })

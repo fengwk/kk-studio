@@ -304,7 +304,7 @@ class CanvasFunctionActorRevocationIntegrationTest extends WebPostgresTestSuppor
         ownerId,
         "canvas-revoke-agent",
         environmentId,
-        "{\"tools\":[],\"skills\":[],\"subagents\":[]}");
+        "{\"tools\":[],\"useProjectSkills\":false,\"subagents\":[]}");
     chatSpaceShares.share(ownerId, spaceId, AssetKind.ENVIRONMENT, environmentId);
     chatSpaceShares.share(ownerId, spaceId, AssetKind.AGENT, agentId);
     var blockerPid = new AtomicInteger();

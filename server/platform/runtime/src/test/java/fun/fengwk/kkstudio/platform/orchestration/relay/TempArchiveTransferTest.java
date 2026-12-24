@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.orchestration.relay;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -138,6 +139,13 @@ class TempArchiveTransferTest {
           .issueSource(
               eq(actor), holder.capture(), eq(space), any(String.class), grantRequest.capture());
       assertEquals(receiptId, grantRequest.getValue().receiptId());
+      // A concurrent Studio stream may own the shared connection grant, so the key is what admits.
+      ArgumentCaptor<RelayTarget.RelayAdmission> admission =
+          ArgumentCaptor.forClass(RelayTarget.RelayAdmission.class);
+      verify(local).openAcknowledged(admission.capture());
+      assertNull(admission.getValue().sourceUserId());
+      assertEquals(environment, admission.getValue().sourceEnvironmentId());
+      assertEquals(RelayTypes.encodePublicKey(new byte[32]), admission.getValue().sourceKey());
       ArgumentCaptor<byte[]> openParameters = ArgumentCaptor.forClass(byte[].class);
       verify(session).open(eq("file"), eq(2), openParameters.capture());
       EndToEndOpen open = EndToEndOpen.parseFrom(openParameters.getValue());

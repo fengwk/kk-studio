@@ -16,7 +16,7 @@ const agents = [
   { id: 'one', name: 'pi', driver: 'local', environmentId: 'a', environmentName: 'archlinux' },
   { id: 'two', name: 'ＰＩ', driver: 'local', environmentId: 'a', environmentName: 'archlinux' },
   { id: 'other', name: 'worker', driver: 'local', environmentId: 'b', environmentName: 'debian' },
-].map(agent => ({ ...agent, environmentReady: true, tools: [], skills: [], subagentIds: [], launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0 })) as AgentDTO[]
+].map(agent => ({ ...agent, environmentReady: true, tools: [], skillIds: [], useProjectSkills: false, subagentIds: [], launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0 })) as AgentDTO[]
 export function AgentPolicyHarness() {
   const [draft, setDraft] = useState({ ...emptyAgentDraft(), name: 'Parent', driver: 'builtin', defaultModelId: 'model', subagentIds: ['one', 'gone'] })
   return <main>

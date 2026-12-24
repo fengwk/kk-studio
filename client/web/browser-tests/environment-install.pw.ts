@@ -143,7 +143,7 @@ test('LAN HTTP issues and copies one install command, shows live connection stat
     const { pathname } = new URL(route.request().url())
     if (pathname.endsWith('/runtime')) return route.fulfill({ json: testRuntimeStatus() })
     if (pathname.endsWith('/events')) return route.fulfill({ json: [] })
-    if (pathname.endsWith('/skills')) return route.fulfill({ json: { items: [] } })
+    if (pathname.endsWith('/installed-skills')) return route.fulfill({ json: [] })
     if (pathname.endsWith('/local-runtimes')) return route.fulfill({ json: [] })
     if (pathname.endsWith('/bind-codes')) {
       bindCodeCalls.push(route.request().method())
@@ -261,8 +261,8 @@ async function api(
       }
       return route.fulfill({ json: card })
     }
-    if (method === 'POST' && path.endsWith('/skills')) {
-      return route.fulfill({ json: { items: [] } })
+    if (method === 'GET' && path.endsWith('/installed-skills')) {
+      return route.fulfill({ json: [] })
     }
     if (method === 'GET' && path.endsWith('/local-runtimes')) {
       return route.fulfill({ json: [] })
@@ -667,7 +667,7 @@ test('shows known capability gaps, treats empty manifests as unknown, and offers
     const pathname = new URL(route.request().url()).pathname
     if (pathname.endsWith('/events')) return route.fulfill({ json: [] })
     if (pathname.endsWith('/runtime')) return route.fulfill({ json: testRuntimeStatus() })
-    if (pathname.endsWith('/skills')) return route.fulfill({ json: { items: [] } })
+    if (pathname.endsWith('/installed-skills')) return route.fulfill({ json: [] })
     if (pathname.endsWith('/local-runtimes')) return route.fulfill({ json: [] })
     if (pathname.endsWith('/env-capability')) return route.fulfill({ json: known })
     if (pathname.endsWith('/env-unknown')) return route.fulfill({ json: unknown })
@@ -762,7 +762,7 @@ test('shows event history and config details directly in management', async ({
     calls.push(`${route.request().method()} ${path}`)
     if (path.endsWith('/events')) return route.fulfill({ json: history })
     if (path.endsWith('/runtime')) return route.fulfill({ json: runtime })
-    if (path.endsWith('/skills')) return route.fulfill({ json: { items: [] } })
+    if (path.endsWith('/installed-skills')) return route.fulfill({ json: [] })
     if (path.endsWith('/local-runtimes')) return route.fulfill({ json: [] })
     if (path.endsWith('/env-1')) return route.fulfill({ json: card })
     return route.fulfill({ json: [card] })
@@ -1070,7 +1070,7 @@ test('one failed runtime read masks only that card and stops presenting its cach
       }
       return route.fulfill({ json: path.includes('env-beta') ? betaRuntime : alphaRuntime })
     }
-    if (path.endsWith('/skills')) return route.fulfill({ json: { items: [] } })
+    if (path.endsWith('/installed-skills')) return route.fulfill({ json: [] })
     if (path.endsWith('/local-runtimes')) return route.fulfill({ json: [] })
     return route.fulfill({ json: [alpha, beta] })
   })
@@ -1275,7 +1275,7 @@ for (const [locale, copy] of Object.entries(diagnosticsCopy)) {
           return route.fulfill({ json: [] })
         }
         if (path.endsWith('/runtime')) return route.fulfill({ json: runtime })
-        if (path.endsWith('/skills')) return route.fulfill({ json: { items: [] } })
+        if (path.endsWith('/installed-skills')) return route.fulfill({ json: [] })
         if (path.endsWith('/local-runtimes')) return route.fulfill({ json: [] })
         if (path.endsWith('/env-1')) return route.fulfill({ json: card })
         return route.fulfill({ json: [card] })
@@ -1397,7 +1397,7 @@ for (const [locale, copy] of Object.entries(diagnosticsCopy)) {
         const path = new URL(route.request().url()).pathname
         if (path.endsWith('/events')) return route.fulfill({ json: populatedEvents })
         if (path.endsWith('/runtime')) return route.fulfill({ json: runtime })
-        if (path.endsWith('/skills')) return route.fulfill({ json: { items: [] } })
+        if (path.endsWith('/installed-skills')) return route.fulfill({ json: [] })
         if (path.endsWith('/local-runtimes')) return route.fulfill({ json: [] })
         if (path.endsWith('/env-1')) return route.fulfill({ json: card })
         return route.fulfill({ json: [card] })
@@ -1533,7 +1533,7 @@ for (const [locale, labels] of Object.entries(environmentPageCopy)) {
         const path = new URL(route.request().url()).pathname
         if (path.endsWith('/runtime')) return route.fulfill({ json: runtime })
         if (path.endsWith('/events')) return route.fulfill({ json: [] })
-        if (path.endsWith('/skills')) return route.fulfill({ json: { items: [] } })
+        if (path.endsWith('/installed-skills')) return route.fulfill({ json: [] })
         if (path.endsWith('/local-runtimes')) return route.fulfill({ json: [] })
         if (path === '/api/platform/environments/env-alpha') return route.fulfill({ json: alpha })
         if (path === '/api/platform/environments/env-beta') return route.fulfill({ json: beta })
@@ -1641,7 +1641,7 @@ for (const [locale, labels] of Object.entries(environmentPageCopy)) {
   }
 }
 
-test('manages environment skills and queries runtime inventory only on explicit request', async ({
+test('syncs installed skills and queries runtime inventory only on explicit request', async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 900 })
@@ -1651,36 +1651,10 @@ test('manages environment skills and queries runtime inventory only on explicit 
     status: 'READY',
     ready: true,
   })
-  const managedCommit = 'abcdef1234567890abcdef1234567890abcdef12'
-  const targetCommit = '2222222222222222222222222222222222222222'
-  const skillItems = [
-    {
-      name: 'review',
-      description: 'Code review helper',
-      repository: 'https://github.com/acme/skills.git',
-      ref: 'refs/heads/main',
-      path: 'skills/review',
-      commit: managedCommit,
-      contentHash: 'sha256:review',
-      status: 'installed',
-    },
-    { name: 'local-helper', description: 'Manual skill', status: 'local' },
-    {
-      name: 'broken',
-      description: 'Missing skill',
-      repository: 'https://github.com/acme/skills.git',
-      ref: 'refs/heads/main',
-      path: 'skills/broken',
-      commit: managedCommit,
-      contentHash: 'sha256:broken',
-      status: 'missing',
-    },
-  ]
   const runtimes = [
     { runtime: 'claude', version: '1.2.3', installed: true, supported: true, nativeAgent: true },
     { runtime: 'codex', version: '', installed: false, supported: true, nativeAgent: false },
   ]
-  const skillActions: Record<string, unknown>[] = []
   let inventoryBody: unknown
   await page.route('**/api/platform/environments**', async route => {
     const request = route.request()
@@ -1699,59 +1673,10 @@ test('manages environment skills and queries runtime inventory only on explicit 
         },
       })
     }
-    if (method === 'POST' && path.endsWith('/skills')) {
-      const body = request.postDataJSON() as Record<string, unknown>
-      skillActions.push(body)
-      switch (body.action) {
-        case 'list':
-          return route.fulfill({ json: { items: skillItems } })
-        case 'discover':
-          return route.fulfill({
-            json: {
-              items: [
-                {
-                  name: 'review',
-                  description: 'Existing review',
-                  status: 'available',
-                  repository: 'https://github.com/acme/skills.git',
-                  ref: 'refs/heads/main',
-                  path: 'skills/review',
-                  commit: targetCommit,
-                },
-                {
-                  name: 'fresh',
-                  description: 'Fresh skill',
-                  status: 'available',
-                  repository: 'https://github.com/acme/skills.git',
-                  ref: 'refs/heads/main',
-                  path: 'skills/fresh',
-                  commit: targetCommit,
-                },
-              ],
-            },
-          })
-        case 'add':
-          return route.fulfill({ json: { items: [{ name: 'fresh', status: 'installed' }] } })
-        case 'check':
-          return route.fulfill({
-            json: {
-              items: [{
-                name: 'review',
-                status: 'update',
-                commit: managedCommit,
-                targetCommit,
-                contentHash: 'sha256:review',
-              }],
-            },
-          })
-        case 'update':
-          return route.fulfill({
-            json: { items: [{ name: 'review', status: 'installed', commit: targetCommit }] },
-          })
-        case 'remove':
-          return route.fulfill({ json: { items: [{ name: 'review', status: 'removed' }] } })
-      }
+    if (path.endsWith('/installed-skills')) {
+      return route.fulfill({ json: [{ id: 'review', name: 'review', sha256: 'a'.repeat(64) }] })
     }
+    if (method === 'POST' && path.endsWith('/sync-skills')) return route.fulfill({ json: [] })
     if (path.endsWith('/env-skills')) return route.fulfill({ json: card })
     return route.fulfill({ json: [card] })
   })
@@ -1759,48 +1684,10 @@ test('manages environment skills and queries runtime inventory only on explicit 
   await page.goto(HARNESS_URL)
   await page.getByRole('button', { name: '管理 skills-box', exact: true }).click()
   const modal = page.getByRole('dialog', { name: '管理环境：skills-box' })
-  const skills = modal.getByRole('region', { name: '技能' })
+  const skills = modal.getByRole('region', { name: '已安装技能' })
   await expect(skills.getByText('review', { exact: true })).toBeVisible({ timeout: 15000 })
-  await expect(skills.getByText('abcdef1', { exact: true }).first()).toBeVisible()
-  await expect(skills.getByText('本地', { exact: true })).toBeVisible()
-  await expect(skills.getByText('文件缺失', { exact: true })).toBeVisible()
-  await skills.getByRole('button', { name: '展开 review 的详情' }).click()
-  await expect(skills.getByText('https://github.com/acme/skills.git', { exact: true })).toBeVisible()
-  await expect(skills.getByText('skills/review', { exact: true })).toBeVisible()
-  await expect(skills.getByText('refs/heads/main', { exact: true })).toBeVisible()
-
-  // 安装预览：同名冲突逐项标明且不可选，只安装显式勾选的候选。
-  await skills.getByRole('button', { name: '安装', exact: true }).click()
-  const install = page.getByRole('dialog', { name: '安装技能到 skills-box' })
-  await install.getByLabel(/仓库地址/).fill('https://github.com/acme/skills.git')
-  await install.getByRole('button', { name: '预览', exact: true }).click()
-  await expect(install.getByText('同名冲突', { exact: true })).toBeVisible()
-  await expect(install.getByRole('checkbox', { name: /review/ })).toBeDisabled()
-  await install.getByRole('checkbox', { name: /fresh/ }).locator('..').click()
-  await expect(install.getByText('将写入：fresh', { exact: true })).toBeVisible()
-  await install.getByRole('button', { name: '安装所选（1）', exact: true }).click()
-  await expect(install.getByText('安装结果', { exact: true })).toBeVisible()
-  await expect(install.getByText('已安装', { exact: true })).toBeVisible()
-  await install.getByRole('button', { name: '完成', exact: true }).click()
-  await expect(install).toHaveCount(0)
-
-  // 检查更新并确认当前与目标提交后更新。
-  await skills.getByRole('button', { name: 'review 的操作' }).click()
-  await page.getByRole('menuitem', { name: '检查更新', exact: true }).click()
-  await expect(skills.getByText('可更新', { exact: true }).first()).toBeVisible()
-  await skills.getByRole('button', { name: 'review 的操作' }).click()
-  await page.getByRole('menuitem', { name: '更新', exact: true }).click()
-  const update = page.getByRole('alertdialog', { name: '更新 review' })
-  await expect(update).toContainText(managedCommit)
-  await expect(update).toContainText(targetCommit)
-  await update.getByRole('button', { name: '更新', exact: true }).click()
-  await expect(skills.getByText('已更新 review', { exact: true })).toBeVisible()
-  expect(skillActions.find(action => action.action === 'update')).toEqual({
-    action: 'update',
-    names: ['review'],
-    commit: targetCommit,
-    expected: { review: 'sha256:review' },
-  })
+  await skills.getByRole('button', { name: '同步', exact: true }).click()
+  await expect(skills.getByText('暂无已安装技能', { exact: true })).toBeVisible()
 
   // 运行时详情只在显式点击后按绝对 cwd 查询，展开本身不发起请求。
   const runtimesRegion = modal.getByRole('region', { name: '本地运行时' })

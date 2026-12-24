@@ -57,7 +57,7 @@ func startDaemon(ctx context.Context, store card.Store, selector, distribution s
 	return runCard(ctx, store, selector, distribution, startProcessSupervision)
 }
 
-func runCard(ctx context.Context, store card.Store, selector, distribution string, startSupervision func(*error) (native.UpdateSupervisor, func(), error)) (err error) {
+func runCard(ctx context.Context, store card.Store, selector, distribution string, startSupervision func(config.DaemonConfig, *error) (native.UpdateSupervisor, func(), error)) (err error) {
 	running, err := store.Open(selector)
 	if err != nil {
 		return err

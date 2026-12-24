@@ -52,7 +52,7 @@ it('maps Local Agents to their pinned Environment and Builtin Agents to null', a
     { id: 'env-b', name: 'B', ownerId: 'other', sharedInSpace: true, status: 'READY', ready: true, capabilities: [] },
     { id: 'env-offline', name: 'Offline', ownerId: 'me', sharedInSpace: false, status: 'OFFLINE', ready: false, capabilities: [] },
   ])
-  const base = { sharedSpaceCount: 0, tools: [], skills: [], subagentIds: [], launchArgs: [], version: '1', createdAt: 0, updatedAt: 0 }
+  const base = { sharedSpaceCount: 0, tools: [], skillIds: [], useProjectSkills: false, subagentIds: [], launchArgs: [], version: '1', createdAt: 0, updatedAt: 0 }
   vi.spyOn(agentService, 'listAgents').mockResolvedValue([
     { ...base, id: 'builtin', name: 'Builtin', driver: 'builtin', environmentId: null },
     { ...base, id: 'local', name: 'Local', driver: 'local', environmentId: 'env-a', runtime: 'claude' },

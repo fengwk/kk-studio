@@ -237,7 +237,8 @@ export async function createStubCatalog({ jsonCall }) {
     defaultModelId: canonicalUuid(model?.id, 'modelId'),
     variant: 'default',
     tools: [],
-    skills: [],
+    skillIds: [],
+    useProjectSkills: false,
     subagentIds: [],
     launchArgs: [],
   })

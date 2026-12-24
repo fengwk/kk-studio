@@ -75,9 +75,15 @@ final class TempArchiveTransfer implements TempArchiveStager {
           nodes
               .route(new EnvironmentId(grant.environmentId()))
               .orElseThrow(TempRelayErrors::offline);
+      // Studio streams share one connection grant whose owner is the latest holder, so admission is
+      // by Studio's key rather than by this actor.
       var admission =
           new RelayTarget.RelayAdmission(
-              grant.environmentId(), UUID.fromString(grant.daemonInstanceId()), actor, null, null);
+              grant.environmentId(),
+              UUID.fromString(grant.daemonInstanceId()),
+              null,
+              grant.environmentId(),
+              subjectKey);
       MuxTransport carrier;
       if (route.local()) {
         RelayTarget.AdmissionResult opened = local.openAcknowledged(admission);

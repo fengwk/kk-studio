@@ -54,6 +54,15 @@ class ControlProtocolGrantChecksTest {
                         .setWritePath("/to"))
                 .build()
                 .toByteString());
+    Grant skill =
+        grant(
+            "file",
+            UUID.randomUUID().toString(),
+            0,
+            FileStreamGrant.newBuilder()
+                .setSkill(FileSkillGrant.getDefaultInstance())
+                .build()
+                .toByteString());
     Grant exec =
         grant(
             "exec",
@@ -76,6 +85,7 @@ class ControlProtocolGrantChecksTest {
                     .addGrants(upload)
                     .addGrants(read)
                     .addGrants(copy)
+                    .addGrants(skill)
                     .addGrants(exec)
                     .addGrants(ideData)
                     .addGrants(connection))
@@ -142,6 +152,25 @@ class ControlProtocolGrantChecksTest {
         () ->
             ControlProtocolValidator.validate(
                 update(GrantUpdate.newBuilder().setSequence(1).addGrants(invalidOperationKey))));
+  }
+
+  @Test
+  void rejectsSkillGrantsThatCarryAnyParameter() throws Exception {
+    // Field 4 (skill) holding an undeclared field 1: a path must never be smuggled past Studio.
+    ByteString params =
+        FileStreamGrant.newBuilder()
+            .setSkill(
+                FileSkillGrant.parseFrom(
+                    FileReadGrant.newBuilder().setManagedEntryId("/etc").build().toByteString()))
+            .build()
+            .toByteString();
+    Grant grant = grant("file", UUID.randomUUID().toString(), 0, params);
+
+    assertThrows(
+        ControlProtocolException.class,
+        () ->
+            ControlProtocolValidator.validate(
+                update(GrantUpdate.newBuilder().setSequence(1).addGrants(grant))));
   }
 
   @Test

@@ -17,6 +17,7 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/native"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	daemonruntime "github.com/fengwk/kk-studio/environment/internal/runtime"
+	"github.com/fengwk/kk-studio/environment/internal/skillstore"
 	"github.com/fengwk/kk-studio/environment/internal/temp"
 	"google.golang.org/protobuf/proto"
 )
@@ -97,7 +98,7 @@ func TestProductionCapabilitiesConfirmExecutionExit(t *testing.T) {
 						result = completed.GetResult()
 					}
 				}
-				if result.GetError() || result.GetDetailsJson() != `{"skills":[],"rules":[],"missingSkillNames":[]}` {
+				if result.GetError() || result.GetDetailsJson() != `{"skills":[],"rules":[]}` {
 					t.Fatalf("unexpected agent.context result: %v", frames)
 				}
 			}
@@ -235,7 +236,7 @@ func prepareProductionCapabilityFixture(t *testing.T) productionCapabilityFixtur
 func productionCapabilityArguments(t *testing.T, fixture productionCapabilityFixture) map[string]string {
 	t.Helper()
 	return map[string]string{
-		"agent.context":    productionArguments(t, map[string]any{"cwd": fixture.root, "builtinAgentsMdPaths": []string{}, "skillNames": []string{}}),
+		"agent.context":    productionArguments(t, map[string]any{"cwd": fixture.root, "builtinAgentsMdPaths": []string{}, "skillIds": []string{}, "useProjectSkills": false}),
 		"fs.read":          productionArguments(t, map[string]any{"path": fixture.readFile}),
 		"fs.write":         productionArguments(t, map[string]any{"path": fixture.writeFile, "content": "written\n"}),
 		"fs.write.preview": productionArguments(t, map[string]any{"path": fixture.writePreview, "content": "preview\n"}),
@@ -327,7 +328,11 @@ func newProductionRuntimeUnderTest(t *testing.T) *productionRuntimeUnderTest {
 	if err != nil {
 		t.Fatal(err)
 	}
-	capabilities := productionCapabilities(facade, temporaryResources)
+	skills, err := skillstore.Open(dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	capabilities := productionCapabilities(facade, temporaryResources, skills)
 	declarations, err := capability.Declare(capabilities)
 	if err != nil {
 		t.Fatal(err)

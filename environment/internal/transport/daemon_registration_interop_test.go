@@ -21,6 +21,7 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/mux"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	runtimeapi "github.com/fengwk/kk-studio/environment/internal/runtime"
+	"github.com/fengwk/kk-studio/environment/internal/skillstore"
 	"github.com/fengwk/kk-studio/environment/internal/temp"
 	"github.com/flynn/noise"
 	"google.golang.org/protobuf/proto"
@@ -46,8 +47,13 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 	defer cancel()
 	var manager *temp.Manager
 	var localTurns *localagent.Service
+	var skills *skillstore.Store
 	var err error
 	if mode == "local-turn-reject" || mode == "local-turn-drop" {
+		skills, err = skillstore.Open(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
 		localTurns, err = localagent.NewService(
 			ctx, noLocalLaunch{}, os.Getenv("DAEMON_REGISTRATION_JOURNAL_DIR"), "127.0.0.1:1",
 			new(executionipc.Registry), nil, func() int { return 4 },
@@ -73,10 +79,11 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 		Token:           os.Getenv("DAEMON_REGISTRATION_TOKEN"),
 		StudioPublicKey: os.Getenv("DAEMON_REGISTRATION_STUDIO_KEY"),
 		Temp:            manager,
+		Skills:          skills,
 		Register: func(c *ControlConnection) []capability.Registration {
 			switch mode {
 			case "grant-replay", "grant-renewal":
-				return []capability.Registration{{Name: "file", Version: 1}}
+				return []capability.Registration{{Name: "file", Version: capability.Version("file")}}
 			case "local-turn-reject", "local-turn-drop":
 				c.BindLocalTurns(localTurns)
 				return []capability.Registration{{
@@ -88,6 +95,11 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 					Operations: []string{"plugin.list", "plugin.call", "space.inspect", "session.history", "session.export"},
 					StudioStreams: map[string]capability.StudioStream{
 						"agent-turn": {Priority: 1, Serve: AgentTurnHandler(localTurns)},
+					},
+				}, {
+					Name: "file", Version: capability.Version("file"),
+					PeerStreams: map[string]capability.PeerStream{
+						"file": {Serve: c.ServeFilePeer, Admit: RecordFilePeerAdmission(manager)},
 					},
 				}}
 			case "temp":

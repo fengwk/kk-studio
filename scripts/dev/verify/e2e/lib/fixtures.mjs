@@ -462,21 +462,37 @@ export function agentConfigMatrix() {
     {
       id: 'valid.empty_lists',
       ok: true,
-      title: '空 tools/skills/subagentIds',
+      title: '空 tools/skillIds/subagentIds，不使用项目技能',
       build: () => ({
         tools: [],
-        skills: [],
+        skillIds: [],
+        useProjectSkills: false,
         subagentIds: [],
       }),
       assertCreated: (agent) => {
         assert(
           Array.isArray(agent.tools)
             && agent.tools.length === 0
-            && Array.isArray(agent.skills)
-            && agent.skills.length === 0
+            && Array.isArray(agent.skillIds)
+            && agent.skillIds.length === 0
+            && agent.useProjectSkills === false
             && Array.isArray(agent.subagentIds)
             && agent.subagentIds.length === 0,
           `unexpected Agent flat config shape: ${JSON.stringify(agent)}`,
+        )
+      },
+    },
+    {
+      id: 'valid.project_skills',
+      ok: true,
+      title: '使用项目技能',
+      build: () => ({
+        useProjectSkills: true,
+      }),
+      assertCreated: (agent) => {
+        assert(
+          agent.useProjectSkills === true && Array.isArray(agent.skillIds) && agent.skillIds.length === 0,
+          `project skills must round-trip without library selections: ${JSON.stringify(agent)}`,
         )
       },
     },
@@ -492,14 +508,25 @@ export function agentConfigMatrix() {
       }),
     },
     {
-      id: 'invalid.missing_skills',
+      id: 'invalid.missing_skill_ids',
       ok: false,
       expectStatus: 400,
       expectCode: 'validation',
-      messageIncludes: /skills is required/,
-      title: 'skills 必填',
+      messageIncludes: /skillIds is required/,
+      title: 'skillIds 必填',
       build: () => ({
-        skills: undefined,
+        skillIds: undefined,
+      }),
+    },
+    {
+      id: 'invalid.missing_use_project_skills',
+      ok: false,
+      expectStatus: 400,
+      expectCode: 'validation',
+      messageIncludes: /useProjectSkills is required/,
+      title: 'useProjectSkills 必填',
+      build: () => ({
+        useProjectSkills: undefined,
       }),
     },
     {
@@ -525,15 +552,28 @@ export function agentConfigMatrix() {
       }),
     },
     {
-      id: 'invalid.duplicate_skill_name',
+      id: 'invalid.duplicate_skill',
       ok: false,
       expectStatus: 400,
       expectCode: 'validation',
-      messageIncludes: /agent config skills must not contain duplicates: dev/,
-      title: 'Agent Skills 名称重复',
-      // Current DTO accepts skills as ordered, unique skill names.
+      messageIncludes: /skillIds must not contain duplicates/,
+      title: 'skillIds 重复',
       build: () => ({
-        skills: ['dev', 'dev'],
+        skillIds: [
+          '00000000-0000-4000-8000-000000000003',
+          '00000000-0000-4000-8000-000000000003',
+        ],
+      }),
+    },
+    {
+      id: 'invalid.unknown_skill',
+      ok: false,
+      expectStatus: 400,
+      expectCode: 'validation',
+      messageIncludes: /skill reference is unavailable/,
+      title: '未知技能 UUID 引用',
+      build: () => ({
+        skillIds: ['00000000-0000-4000-8000-000000000004'],
       }),
     },
     {

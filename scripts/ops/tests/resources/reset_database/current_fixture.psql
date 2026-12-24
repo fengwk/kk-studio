@@ -1,6 +1,6 @@
 -- Deterministic current-V1 catalog fixture for the database reset lifecycle tests.
 --
--- Populate a minimal account-owned provider, model and agent graph so reset tests can prove the
+-- Populate a minimal account-owned provider, model, skill and agent graph so reset tests can prove the
 -- frozen snapshot / full backup retains current catalog data before schema initialization recreates
 -- an empty database.
 insert into studio_user (id, username, password_hash, role) values
@@ -32,13 +32,29 @@ insert into agent (id, owner_user_id, name, description, driver, default_model_i
     ('00000000-0000-0000-0000-000000000004', '00000000-0000-0000-0000-000000000001',
      'bound-agent', 'probe agent description', 'builtin', '00000000-0000-0000-0000-000000000003',
      'probe system prompt', null,
-     '{"tools":["read","lsp_goto_definition"],"skills":[],"variant":"probe-variant"}'::jsonb,
+     '{"tools":["read","lsp_goto_definition"],"useProjectSkills":false,"variant":"probe-variant"}'::jsonb,
      '2024-01-07 00:00:00.005+00', '2024-01-08 00:00:00.006+00', 4),
     ('00000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000001',
      'unbound-agent', null, 'local', null, null, '00000000-0000-0000-0000-000000000006',
-     '{"tools":[],"skills":[]}'::jsonb,
+     '{"tools":[],"useProjectSkills":true}'::jsonb,
      '2024-01-09 00:00:00.007+00', '2024-01-10 00:00:00.008+00', 5);
 
 insert into agent_subagent (agent_id, subagent_id, owner_user_id) values
     ('00000000-0000-0000-0000-000000000004', '00000000-0000-0000-0000-000000000005',
      '00000000-0000-0000-0000-000000000001');
+
+insert into storage_blob (id, sha256, size_bytes, media_type, ref_count) values
+    ('00000000-0000-0000-0000-000000000007', repeat('7', 64), 1, 'application/zip', 1);
+
+insert into skill_repository (id, owner_user_id, repository, branch, commit_id) values
+    ('00000000-0000-0000-0000-000000000008', '00000000-0000-0000-0000-000000000001',
+     'https://probe.invalid/skills', 'main', repeat('8', 40));
+
+insert into skill (id, owner_user_id, repository_id, path, name, description, blob_id) values
+    ('00000000-0000-0000-0000-000000000009', '00000000-0000-0000-0000-000000000001',
+     '00000000-0000-0000-0000-000000000008', 'skills/probe', 'probe-skill',
+     'probe skill description', '00000000-0000-0000-0000-000000000007');
+
+insert into agent_skill (agent_id, skill_id, owner_user_id, position) values
+    ('00000000-0000-0000-0000-000000000004', '00000000-0000-0000-0000-000000000009',
+     '00000000-0000-0000-0000-000000000001', 0);

@@ -195,7 +195,7 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
     }
     if (path === '/api/platform/agents' && method === 'GET') {
       const agents = account.id === MEMBER_ID
-        ? [{ id: MEMBER_AGENT_ID, name: MEMBER_AGENT, driver: 'builtin', tools: [], skills: [], subagentIds: [], launchArgs: [],
+        ? [{ id: MEMBER_AGENT_ID, name: MEMBER_AGENT, driver: 'builtin', tools: [], skillIds: [], useProjectSkills: false, subagentIds: [], launchArgs: [],
           archived: false, sharedSpaceCount: state.agentShared ? 1 : 0, version: '1', createdAt: 1, updatedAt: 1 }]
         : []
       await route.fulfill({ json: agents })

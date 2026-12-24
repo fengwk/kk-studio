@@ -26,7 +26,7 @@ const (
 type FileOpen struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Under an upload grant: "upload" or "status"; under a read grant: "read"; under a copy
-	// grant: "read" or "upload".
+	// grant: "read" or "upload"; under a skill grant: "skill-sync" with no other field set.
 	Mode string `protobuf:"bytes,1,opt,name=mode,proto3" json:"mode,omitempty"`
 	// Temp upload only.
 	Name      string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
@@ -106,7 +106,8 @@ func (x *FileOpen) GetSha256() string {
 
 type FileReply struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// SEND, RESULT, READ, COMPLETE or REPORT_UNAVAILABLE, a temp failure status, or a copy outcome.
+	// SEND, RESULT, READ, READY, COMPLETE or REPORT_UNAVAILABLE, a temp failure status, or a copy
+	// outcome.
 	Status        string `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
 	ReceiptId     string `protobuf:"bytes,2,opt,name=receipt_id,json=receiptId,proto3" json:"receipt_id,omitempty"`
 	Size          *int64 `protobuf:"varint,3,opt,name=size,proto3,oneof" json:"size,omitempty"`
@@ -180,6 +181,7 @@ type FileStreamGrant struct {
 	//	*FileStreamGrant_Upload
 	//	*FileStreamGrant_Read
 	//	*FileStreamGrant_Copy
+	//	*FileStreamGrant_Skill
 	Kind          isFileStreamGrant_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -249,6 +251,15 @@ func (x *FileStreamGrant) GetCopy() *FileCopyGrant {
 	return nil
 }
 
+func (x *FileStreamGrant) GetSkill() *FileSkillGrant {
+	if x != nil {
+		if x, ok := x.Kind.(*FileStreamGrant_Skill); ok {
+			return x.Skill
+		}
+	}
+	return nil
+}
+
 type isFileStreamGrant_Kind interface {
 	isFileStreamGrant_Kind()
 }
@@ -268,11 +279,18 @@ type FileStreamGrant_Copy struct {
 	Copy *FileCopyGrant `protobuf:"bytes,3,opt,name=copy,proto3,oneof"`
 }
 
+type FileStreamGrant_Skill struct {
+	// Studio's own synchronization of the Environment's skills directory.
+	Skill *FileSkillGrant `protobuf:"bytes,4,opt,name=skill,proto3,oneof"`
+}
+
 func (*FileStreamGrant_Upload) isFileStreamGrant_Kind() {}
 
 func (*FileStreamGrant_Read) isFileStreamGrant_Kind() {}
 
 func (*FileStreamGrant_Copy) isFileStreamGrant_Kind() {}
+
+func (*FileStreamGrant_Skill) isFileStreamGrant_Kind() {}
 
 type FileUploadGrant struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -440,6 +458,245 @@ func (x *FileCopyGrant) GetWritePath() string {
 	return ""
 }
 
+// Issued only to Studio under a random reference. It carries no path: the Daemon writes nothing
+// but <card>/skills/<skill id>/ of the Environment that admitted the stream.
+type FileSkillGrant struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FileSkillGrant) Reset() {
+	*x = FileSkillGrant{}
+	mi := &file_file_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FileSkillGrant) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FileSkillGrant) ProtoMessage() {}
+
+func (x *FileSkillGrant) ProtoReflect() protoreflect.Message {
+	mi := &file_file_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FileSkillGrant.ProtoReflect.Descriptor instead.
+func (*FileSkillGrant) Descriptor() ([]byte, []int) {
+	return file_file_proto_rawDescGZIP(), []int{6}
+}
+
+// A skill-sync stream holds the Environment's skill lock from its READY OPEN_ACK until the last
+// replacement. Every message has a 4-byte big-endian length of at most 4 MiB; an empty message is
+// sent as length 0.
+//
+//	Daemon: SkillInventory (installed before the synchronization)
+//	Studio: SkillSyncPlan, then the ZIP bytes of each install entry in order, then FIN
+//	Daemon: SkillInventory (installed afterwards, with the failure if any), then FIN
+//
+// Studio only reads the first inventory by sending FIN instead of a plan: the Daemon changes
+// nothing and answers with FIN alone. An empty plan, in contrast, deletes every skill.
+type SkillPackage struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Canonical lowercase UUID; also the directory name.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Lowercase hex SHA-256 of the ZIP.
+	Sha256 string `protobuf:"bytes,2,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	// ZIP size in bytes, at most 17 MiB.
+	Size int64 `protobuf:"varint,3,opt,name=size,proto3" json:"size,omitempty"`
+	// Name declared by the package's SKILL.md.
+	Name          string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SkillPackage) Reset() {
+	*x = SkillPackage{}
+	mi := &file_file_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SkillPackage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SkillPackage) ProtoMessage() {}
+
+func (x *SkillPackage) ProtoReflect() protoreflect.Message {
+	mi := &file_file_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SkillPackage.ProtoReflect.Descriptor instead.
+func (*SkillPackage) Descriptor() ([]byte, []int) {
+	return file_file_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *SkillPackage) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *SkillPackage) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+func (x *SkillPackage) GetSize() int64 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
+func (x *SkillPackage) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+type SkillInventory struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Installed []*SkillPackage        `protobuf:"bytes,1,rep,name=installed,proto3" json:"installed,omitempty"`
+	// The skill that could not be installed or removed. An install failure ends the
+	// synchronization; the remaining packages are read and discarded.
+	FailedId string `protobuf:"bytes,2,opt,name=failed_id,json=failedId,proto3" json:"failed_id,omitempty"`
+	// DIGEST_MISMATCH, INVALID_PACKAGE, PACKAGE_TOO_LARGE, INVALID_SKILL, NAME_MISMATCH,
+	// INSTALL_FAILED or REMOVE_FAILED.
+	ErrorCode     string `protobuf:"bytes,3,opt,name=error_code,json=errorCode,proto3" json:"error_code,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SkillInventory) Reset() {
+	*x = SkillInventory{}
+	mi := &file_file_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SkillInventory) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SkillInventory) ProtoMessage() {}
+
+func (x *SkillInventory) ProtoReflect() protoreflect.Message {
+	mi := &file_file_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SkillInventory.ProtoReflect.Descriptor instead.
+func (*SkillInventory) Descriptor() ([]byte, []int) {
+	return file_file_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *SkillInventory) GetInstalled() []*SkillPackage {
+	if x != nil {
+		return x.Installed
+	}
+	return nil
+}
+
+func (x *SkillInventory) GetFailedId() string {
+	if x != nil {
+		return x.FailedId
+	}
+	return ""
+}
+
+func (x *SkillInventory) GetErrorCode() string {
+	if x != nil {
+		return x.ErrorCode
+	}
+	return ""
+}
+
+type SkillSyncPlan struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Installed skills that may stay. Everything else under skills/ is deleted, generated files
+	// included, except the skills listed in install.
+	RetainIds []string `protobuf:"bytes,1,rep,name=retain_ids,json=retainIds,proto3" json:"retain_ids,omitempty"`
+	// Skills to install or replace.
+	Install       []*SkillPackage `protobuf:"bytes,2,rep,name=install,proto3" json:"install,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SkillSyncPlan) Reset() {
+	*x = SkillSyncPlan{}
+	mi := &file_file_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SkillSyncPlan) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SkillSyncPlan) ProtoMessage() {}
+
+func (x *SkillSyncPlan) ProtoReflect() protoreflect.Message {
+	mi := &file_file_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SkillSyncPlan.ProtoReflect.Descriptor instead.
+func (*SkillSyncPlan) Descriptor() ([]byte, []int) {
+	return file_file_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *SkillSyncPlan) GetRetainIds() []string {
+	if x != nil {
+		return x.RetainIds
+	}
+	return nil
+}
+
+func (x *SkillSyncPlan) GetInstall() []*SkillPackage {
+	if x != nil {
+		return x.Install
+	}
+	return nil
+}
+
 // Bound to the authenticated Environment connection, not a capability invocation.
 type TempPublication struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
@@ -458,7 +715,7 @@ type TempPublication struct {
 
 func (x *TempPublication) Reset() {
 	*x = TempPublication{}
-	mi := &file_file_proto_msgTypes[6]
+	mi := &file_file_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -470,7 +727,7 @@ func (x *TempPublication) String() string {
 func (*TempPublication) ProtoMessage() {}
 
 func (x *TempPublication) ProtoReflect() protoreflect.Message {
-	mi := &file_file_proto_msgTypes[6]
+	mi := &file_file_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -483,7 +740,7 @@ func (x *TempPublication) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TempPublication.ProtoReflect.Descriptor instead.
 func (*TempPublication) Descriptor() ([]byte, []int) {
-	return file_file_proto_rawDescGZIP(), []int{6}
+	return file_file_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *TempPublication) GetRequestId() string {
@@ -560,7 +817,7 @@ type TempPublicationResult struct {
 
 func (x *TempPublicationResult) Reset() {
 	*x = TempPublicationResult{}
-	mi := &file_file_proto_msgTypes[7]
+	mi := &file_file_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -572,7 +829,7 @@ func (x *TempPublicationResult) String() string {
 func (*TempPublicationResult) ProtoMessage() {}
 
 func (x *TempPublicationResult) ProtoReflect() protoreflect.Message {
-	mi := &file_file_proto_msgTypes[7]
+	mi := &file_file_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -585,7 +842,7 @@ func (x *TempPublicationResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TempPublicationResult.ProtoReflect.Descriptor instead.
 func (*TempPublicationResult) Descriptor() ([]byte, []int) {
-	return file_file_proto_rawDescGZIP(), []int{7}
+	return file_file_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *TempPublicationResult) GetRequestId() string {
@@ -622,11 +879,12 @@ const file_file_proto_rawDesc = "" +
 	"receipt_id\x18\x02 \x01(\tR\treceiptId\x12\x17\n" +
 	"\x04size\x18\x03 \x01(\x03H\x00R\x04size\x88\x01\x01\x12\x16\n" +
 	"\x06sha256\x18\x04 \x01(\tR\x06sha256B\a\n" +
-	"\x05_size\"\xe8\x01\n" +
+	"\x05_size\"\xae\x02\n" +
 	"\x0fFileStreamGrant\x12G\n" +
 	"\x06upload\x18\x01 \x01(\v2-.kkstudio.environment.control.FileUploadGrantH\x00R\x06upload\x12A\n" +
 	"\x04read\x18\x02 \x01(\v2+.kkstudio.environment.control.FileReadGrantH\x00R\x04read\x12A\n" +
-	"\x04copy\x18\x03 \x01(\v2+.kkstudio.environment.control.FileCopyGrantH\x00R\x04copyB\x06\n" +
+	"\x04copy\x18\x03 \x01(\v2+.kkstudio.environment.control.FileCopyGrantH\x00R\x04copy\x12D\n" +
+	"\x05skill\x18\x04 \x01(\v2,.kkstudio.environment.control.FileSkillGrantH\x00R\x05skillB\x06\n" +
 	"\x04kind\"H\n" +
 	"\x0fFileUploadGrant\x12\x10\n" +
 	"\x03cwd\x18\x01 \x01(\tR\x03cwd\x12#\n" +
@@ -638,7 +896,22 @@ const file_file_proto_rawDesc = "" +
 	"\aturn_id\x18\x02 \x01(\tR\x06turnId\x12\x1b\n" +
 	"\tread_path\x18\x03 \x01(\tR\breadPath\x12\x1d\n" +
 	"\n" +
-	"write_path\x18\x04 \x01(\tR\twritePath\"\xde\x02\n" +
+	"write_path\x18\x04 \x01(\tR\twritePath\"\x10\n" +
+	"\x0eFileSkillGrant\"^\n" +
+	"\fSkillPackage\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
+	"\x06sha256\x18\x02 \x01(\tR\x06sha256\x12\x12\n" +
+	"\x04size\x18\x03 \x01(\x03R\x04size\x12\x12\n" +
+	"\x04name\x18\x04 \x01(\tR\x04name\"\x96\x01\n" +
+	"\x0eSkillInventory\x12H\n" +
+	"\tinstalled\x18\x01 \x03(\v2*.kkstudio.environment.control.SkillPackageR\tinstalled\x12\x1b\n" +
+	"\tfailed_id\x18\x02 \x01(\tR\bfailedId\x12\x1d\n" +
+	"\n" +
+	"error_code\x18\x03 \x01(\tR\terrorCode\"t\n" +
+	"\rSkillSyncPlan\x12\x1d\n" +
+	"\n" +
+	"retain_ids\x18\x01 \x03(\tR\tretainIds\x12D\n" +
+	"\ainstall\x18\x02 \x03(\v2*.kkstudio.environment.control.SkillPackageR\ainstall\"\xde\x02\n" +
 	"\x0fTempPublication\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12!\n" +
@@ -675,7 +948,7 @@ func file_file_proto_rawDescGZIP() []byte {
 	return file_file_proto_rawDescData
 }
 
-var file_file_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_file_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_file_proto_goTypes = []any{
 	(*FileOpen)(nil),              // 0: kkstudio.environment.control.FileOpen
 	(*FileReply)(nil),             // 1: kkstudio.environment.control.FileReply
@@ -683,18 +956,25 @@ var file_file_proto_goTypes = []any{
 	(*FileUploadGrant)(nil),       // 3: kkstudio.environment.control.FileUploadGrant
 	(*FileReadGrant)(nil),         // 4: kkstudio.environment.control.FileReadGrant
 	(*FileCopyGrant)(nil),         // 5: kkstudio.environment.control.FileCopyGrant
-	(*TempPublication)(nil),       // 6: kkstudio.environment.control.TempPublication
-	(*TempPublicationResult)(nil), // 7: kkstudio.environment.control.TempPublicationResult
+	(*FileSkillGrant)(nil),        // 6: kkstudio.environment.control.FileSkillGrant
+	(*SkillPackage)(nil),          // 7: kkstudio.environment.control.SkillPackage
+	(*SkillInventory)(nil),        // 8: kkstudio.environment.control.SkillInventory
+	(*SkillSyncPlan)(nil),         // 9: kkstudio.environment.control.SkillSyncPlan
+	(*TempPublication)(nil),       // 10: kkstudio.environment.control.TempPublication
+	(*TempPublicationResult)(nil), // 11: kkstudio.environment.control.TempPublicationResult
 }
 var file_file_proto_depIdxs = []int32{
 	3, // 0: kkstudio.environment.control.FileStreamGrant.upload:type_name -> kkstudio.environment.control.FileUploadGrant
 	4, // 1: kkstudio.environment.control.FileStreamGrant.read:type_name -> kkstudio.environment.control.FileReadGrant
 	5, // 2: kkstudio.environment.control.FileStreamGrant.copy:type_name -> kkstudio.environment.control.FileCopyGrant
-	3, // [3:3] is the sub-list for method output_type
-	3, // [3:3] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	6, // 3: kkstudio.environment.control.FileStreamGrant.skill:type_name -> kkstudio.environment.control.FileSkillGrant
+	7, // 4: kkstudio.environment.control.SkillInventory.installed:type_name -> kkstudio.environment.control.SkillPackage
+	7, // 5: kkstudio.environment.control.SkillSyncPlan.install:type_name -> kkstudio.environment.control.SkillPackage
+	6, // [6:6] is the sub-list for method output_type
+	6, // [6:6] is the sub-list for method input_type
+	6, // [6:6] is the sub-list for extension type_name
+	6, // [6:6] is the sub-list for extension extendee
+	0, // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_file_proto_init() }
@@ -708,16 +988,17 @@ func file_file_proto_init() {
 		(*FileStreamGrant_Upload)(nil),
 		(*FileStreamGrant_Read)(nil),
 		(*FileStreamGrant_Copy)(nil),
+		(*FileStreamGrant_Skill)(nil),
 	}
-	file_file_proto_msgTypes[6].OneofWrappers = []any{}
-	file_file_proto_msgTypes[7].OneofWrappers = []any{}
+	file_file_proto_msgTypes[10].OneofWrappers = []any{}
+	file_file_proto_msgTypes[11].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_file_proto_rawDesc), len(file_file_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   8,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

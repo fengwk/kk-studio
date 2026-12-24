@@ -273,7 +273,6 @@ public final class DatabaseAgentTurnContextResolver {
     AgentConfigDTO config = new AgentConfigDTO();
     config.setEnvironmentId(placement == null ? null : placement.environmentId());
     config.setTools(agent.tools());
-    config.setSkills(agent.skills());
     config.setSubagents(subagents.stream().map(SubagentBinding::name).toList());
     return config;
   }

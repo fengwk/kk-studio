@@ -399,7 +399,7 @@ async function mockChatSpace(
       if (sharedLocalSnapshot) return json([])
       return json([{ id: AGENT_ID, name: 'assistant', driver: localTurn ? 'local' : 'builtin',
         environmentId: localTurn ? ENVIRONMENT_ID : null,
-        runtime: localTurn ? 'claude' : null, tools: [], skills: [], subagentIds: [], launchArgs: [],
+        runtime: localTurn ? 'claude' : null, tools: [], skillIds: [], useProjectSkills: false, subagentIds: [], launchArgs: [],
         archived: false, sharedSpaceCount: 0, version: '1', createdAt: 1, updatedAt: 1 }, ...(overrideAgents ? [
         { id: LOCAL_AGENT_ID, name: 'local owner', driver: 'local', environmentId: ENVIRONMENT_ID, runtime: 'claude', model: 'sonnet', effort: 'high', archived: false },
       ] : [])])

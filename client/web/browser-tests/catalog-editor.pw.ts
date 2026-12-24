@@ -231,7 +231,7 @@ test('shows model sections in one column and reveals preset and pricing errors i
   expect(await page.evaluate(() => document.activeElement?.classList.contains('form-error-banner'))).toBe(true)
 })
 
-test('edits free-form host skill names and keeps save visible on narrow dialogs', async ({ page }) => {
+test('selects library skills and keeps save visible on narrow dialogs', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/browser-tests/catalog-editor-harness.html?scenario=agent')
 
@@ -246,18 +246,20 @@ test('edits free-form host skill names and keeps save visible on narrow dialogs'
   await expect(skills).toHaveValue('')
   await expect(dialog.getByRole('navigation')).toHaveCount(0)
 
-  // Skill names are ordered free-form host identifiers; Enter commits each tag.
-  await skills.fill('host-review')
+  // Only library skills become tags; Enter commits an exact name.
+  await skills.fill('unknown')
   await skills.press('Enter')
-  await skills.fill('local-workflow')
+  await expect(skills).toHaveValue('unknown')
+  await skills.fill('release')
   await skills.press('Enter')
-  await expect(dialog.getByText('host-review', { exact: true })).toBeVisible()
-  await expect(dialog.getByText('local-workflow', { exact: true })).toBeVisible()
+  await skills.fill('review')
+  await skills.press('Enter')
+  await expect(dialog.locator('.ui-tag-item > span')).toHaveText(['release', 'review'])
   await expectSubmitCount(page, 0)
   await expectNoHorizontalOverflow(page, body)
   await page.screenshot({ path: '../../reports/layout/catalog-editor-agent-390.png', fullPage: true })
 
-  // The narrow-screen save action submits arbitrary host-resolved names without a catalog lookup.
+  // The narrow-screen save action stays reachable below the skill candidates.
   const save = dialog.getByRole('button', { name: '创建' })
   await expect(save).toBeVisible()
   await expect(save).toBeEnabled()
@@ -268,7 +270,7 @@ test('edits free-form host skill names and keeps save visible on narrow dialogs'
   await expect(dialog).toBeVisible()
   expect(page.url()).toBe(urlBeforeSave)
 
-  // English field labeling remains localized while names stay free-form.
+  // English field labeling remains localized.
   await page.goto('/browser-tests/catalog-editor-harness.html?scenario=agent&locale=en-US')
   await expect(page.getByRole('combobox', { name: 'Skills' })).toBeVisible()
 })
@@ -285,7 +287,7 @@ test('scrolls to and focuses an inline capability error on submit', async ({ pag
   await expectSubmitCount(page, 1)
 
   // 错误在下方能力区：提交后滚到可见并聚焦。
-  const message = '技能名称不能重复：host-review'
+  const message = '技能数量最多 128 个。'
   const skills = dialog.getByRole('combobox', { name: '技能', exact: true })
   const skillError = dialog.locator('.field-error').filter({ hasText: message })
   await expect(skills).toHaveAttribute('aria-invalid', 'true')

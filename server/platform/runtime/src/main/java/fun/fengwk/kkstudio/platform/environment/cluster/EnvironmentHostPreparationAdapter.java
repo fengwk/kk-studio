@@ -28,8 +28,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModelList;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModelQuery;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalRuntimeCapability;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalRuntimeProbe;
-import fun.fengwk.kkstudio.platform.daemon.protocol.LocalSkillsRequest;
-import fun.fengwk.kkstudio.platform.daemon.protocol.LocalSkillsResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnControl;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnResult;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonInstanceMismatchException;
@@ -48,7 +46,6 @@ import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -67,8 +64,6 @@ final class EnvironmentHostPreparationAdapter {
   private static final Pattern DIRECTORY_RESULT =
       Pattern.compile(
           "path: [^\\r\\n]+\\nkind: directory\\n\\n\\[Showing 0 entries of [0-9]+\\.\\]");
-  private static final Pattern SKILLS_ERROR_CODE_PATTERN =
-      Pattern.compile("^[A-Z][A-Z0-9_]{0,63}$");
 
   private final EnvironmentDaemonServer daemons;
   private final EnvironmentHostRoutes routes;
@@ -171,11 +166,17 @@ final class EnvironmentHostPreparationAdapter {
   HostAgentContext agentContext(
       HostStamp stamp,
       String cwd,
-      List<String> skillNames,
+      List<UUID> skillIds,
       List<String> builtinAgentsMdPaths,
-      boolean skillsOnly) {
-    var args = JsonNodeFactory.instance.objectNode().put("cwd", cwd).put("skillsOnly", skillsOnly);
-    args.set("skillNames", HOST_CONTEXT_JSON.valueToTree(skillNames));
+      boolean skillsOnly,
+      boolean useProjectSkills) {
+    var args =
+        JsonNodeFactory.instance
+            .objectNode()
+            .put("cwd", cwd)
+            .put("skillsOnly", skillsOnly)
+            .put("useProjectSkills", useProjectSkills);
+    args.set("skillIds", HOST_CONTEXT_JSON.valueToTree(skillIds));
     args.set("builtinAgentsMdPaths", HOST_CONTEXT_JSON.valueToTree(builtinAgentsMdPaths));
     EnvironmentCapabilityResult result =
         invoke(
@@ -191,8 +192,8 @@ final class EnvironmentHostPreparationAdapter {
     }
     try {
       var context = HOST_CONTEXT_JSON.readValue(result.detailsJson(), HostAgentContext.class);
-      if (context == null) {
-        throw new IllegalArgumentException("Missing host context");
+      if (context == null || context.skills().size() < skillIds.size()) {
+        throw new IllegalArgumentException("Incomplete host context");
       }
       return context;
     } catch (RuntimeException malformed) {
@@ -285,8 +286,7 @@ final class EnvironmentHostPreparationAdapter {
           || !request.getRunId().equals(response.getRunId())
           || !request.getRequestId().equals(response.getRequestId())
           || response.getCapabilitiesCount() != runtimes.size()
-          || response.hasModels()
-          || response.hasSkills()) {
+          || response.hasModels()) {
         throw EnvironmentHostQueries.unavailable("Local runtime probe failed");
       }
       List<EnvironmentLocalRuntimeDTO> result = new ArrayList<>(runtimes.size());
@@ -315,98 +315,6 @@ final class EnvironmentHostPreparationAdapter {
         | EnvironmentCapabilityUnavailableException failed) {
       throw EnvironmentHostQueries.unavailable("Local runtime probe failed", failed);
     }
-  }
-
-  String executeSkills(HostStamp stamp, String requestJson, Duration timeout) {
-    EnvironmentLocalTurnClient localTurn =
-        daemons
-            .localTurn(stamp.environmentId().value())
-            .orElseThrow(
-                () ->
-                    DomainException.unavailable(
-                        "SKILLS_UNAVAILABLE", "Skills management is unavailable"));
-    var identity = localTurn.routeIdentity();
-    if (!stamp.environmentId().value().equals(identity.environmentId())
-        || !stamp.daemonInstanceId().toString().equals(identity.daemonInstanceId())) {
-      throw EnvironmentHostQueries.stale("Daemon instance changed during host preparation");
-    }
-    String turnId = UUID.randomUUID().toString();
-    String requestId = UUID.randomUUID().toString();
-    LocalTurnControl request =
-        LocalTurnControl.newBuilder()
-            .setRunId(turnId)
-            .setRequestId(requestId)
-            .setSkills(LocalSkillsRequest.newBuilder().setRequestJson(requestJson))
-            .build();
-    long deadline = System.nanoTime() + timeout.toNanos();
-    try {
-      LocalTurnResult response =
-          localTurn
-              .exchange(request, timeout)
-              .get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
-      if (!response.getErrorCode().isEmpty()) {
-        throw skillsFailure(response.getErrorCode(), "Skills operation failed on the Environment");
-      }
-      if (!turnId.equals(response.getRunId())
-          || !requestId.equals(response.getRequestId())
-          || response.getCapabilitiesCount() != 0
-          || response.hasModels()
-          || !response.hasSkills()) {
-        throw DomainException.unavailable(
-            "SKILLS_UNAVAILABLE", "Skills operation failed on the Environment");
-      }
-      LocalSkillsResult result = response.getSkills();
-      if (!result.getErrorCode().isEmpty()) {
-        throw skillsFailure(result.getErrorCode(), result.getErrorMessage());
-      }
-      if (result.getResultJson().isBlank()) {
-        throw DomainException.unavailable(
-            "SKILLS_UNAVAILABLE", "Skills operation returned no result");
-      }
-      return result.getResultJson();
-    } catch (InterruptedException interrupted) {
-      Thread.currentThread().interrupt();
-      throw DomainException.unavailable(
-          "SKILLS_UNAVAILABLE", "Skills operation interrupted", interrupted);
-    } catch (TimeoutException failed) {
-      throw DomainException.unavailable("SKILLS_TIMEOUT", "Skills operation timed out", failed);
-    } catch (ExecutionException failed) {
-      if (failed.getCause() instanceof TimeoutException) {
-        throw DomainException.unavailable("SKILLS_TIMEOUT", "Skills operation timed out", failed);
-      }
-      throw DomainException.unavailable(
-          "SKILLS_UNAVAILABLE", "Skills operation failed on the Environment", failed);
-    } catch (EnvironmentCapabilityBusyException
-        | EnvironmentCapabilityUnavailableException failed) {
-      throw DomainException.unavailable(
-          "SKILLS_UNAVAILABLE", "Skills operation failed on the Environment", failed);
-    }
-  }
-
-  static DomainException skillsFailure(String code, String message) {
-    String detail = message == null || message.isBlank() ? "Skills operation failed" : message;
-    String normalized = code == null ? "" : code.trim().toUpperCase(Locale.ROOT);
-    if (!SKILLS_ERROR_CODE_PATTERN.matcher(normalized).matches()) {
-      return DomainException.conflict("SKILLS_OPERATION_FAILED", detail);
-    }
-    return switch (normalized) {
-      case "VALIDATION",
-          "INVALID_REQUEST",
-          "REPOSITORY_INVALID",
-          "REF_INVALID",
-          "CARD_INVALID" -> DomainException.validation("skills", detail);
-      case "NOT_FOUND", "CARD_NOT_FOUND", "REF_NOT_FOUND", "SKILL_NOT_FOUND" -> DomainException
-          .notFound("skills", detail);
-      case "UNAVAILABLE",
-          "SKILLS_UNAVAILABLE",
-          "SKILLS_TIMEOUT",
-          "SOURCE_UNAVAILABLE",
-          "SOURCE_TIMEOUT",
-          "CANCELED" -> DomainException.unavailable(normalized, detail);
-      case "IN_USE", "SKILL_IN_USE" -> DomainException.inUse("skill", detail);
-      case "INTERNAL" -> DomainException.upstream("skills", detail);
-      default -> DomainException.conflict(normalized, detail);
-    };
   }
 
   LocalModelList localModels(HostStamp stamp, String runtime, String cwd) {

@@ -72,6 +72,19 @@ final class ConfigSyncEntry {
     return text;
   }
 
+  /** 可选开关：缺失视为关闭。 */
+  boolean optBoolean(String key) {
+    consumed.add(key);
+    Object value = raw.get(key);
+    if (value == null) {
+      return false;
+    }
+    if (!(value instanceof Boolean flag)) {
+      throw DomainException.validation(RESOURCE, path + "." + key + " must be a boolean");
+    }
+    return flag;
+  }
+
   Long optLong(String key) {
     consumed.add(key);
     Object value = raw.get(key);

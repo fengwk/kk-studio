@@ -106,7 +106,7 @@ registerCase({
   id: 'crud.agent.invalid_name',
   level: 'L1',
   title: 'Agent 非法 name 拒绝',
-  docs: 'POST /api/platform/agents 使用当前扁平字段：driver/defaultModelId/variant/tools/skills/subagentIds；name 空白或包含 / => 400',
+  docs: 'POST /api/platform/agents 使用当前扁平字段：driver/defaultModelId/variant/tools/skillIds/useProjectSkills/subagentIds；name 空白或包含 / => 400',
   async run(ctx) {
     const model = await firstModel(ctx)
     for (const [name, messageIncludes] of [
@@ -123,7 +123,8 @@ registerCase({
             defaultModelId: model.id,
             variant: model.config.defaultVariant,
             tools: [],
-            skills: [],
+            skillIds: [],
+            useProjectSkills: false,
             subagentIds: [],
             launchArgs: [],
           }),
@@ -150,7 +151,8 @@ registerCase({
           defaultModelId: model.id,
           variant: '__missing_variant__',
           tools: [],
-          skills: [],
+          skillIds: [],
+          useProjectSkills: false,
           subagentIds: [],
           launchArgs: [],
         }),
@@ -440,7 +442,7 @@ registerCase({
   id: 'crud.agent.lifecycle',
   level: 'L1',
   title: 'Agent name identity 创建/更新/直接删除/同名重建',
-  docs: 'Agent 使用扁平 driver/defaultModelId/variant/tools/skills/subagentIds；返回 canonical UUID id，PUT 保持 id 稳定；记录存续期间 name 不可修改；DELETE 按 expectedVersion 直接删除（过期版本返回 version_conflict，无历史引用物理删），同名可立即重建且新记录 id 不同、version 从 0 重新开始并读取到新数据',
+  docs: 'Agent 使用扁平 driver/defaultModelId/variant/tools/skillIds/useProjectSkills/subagentIds；返回 canonical UUID id，PUT 保持 id 稳定；记录存续期间 name 不可修改；DELETE 按 expectedVersion 直接删除（过期版本返回 version_conflict，无历史引用物理删），同名可立即重建且新记录 id 不同、version 从 0 重新开始并读取到新数据',
   async run(ctx) {
     const [model, updatedModel] = await firstTwoModels(ctx)
     const name = `e2e-agent-${cid().slice(0, 8)}`
@@ -453,7 +455,8 @@ registerCase({
           defaultModelId: model.id,
           variant: model.config.defaultVariant,
           tools: [],
-          skills: [],
+          skillIds: [],
+          useProjectSkills: false,
           subagentIds: [],
           launchArgs: [],
         })
@@ -468,7 +471,8 @@ registerCase({
           defaultModelId: updatedModel.id,
           variant: updatedModel.config.defaultVariant,
           tools: [],
-          skills: [],
+          skillIds: [],
+          useProjectSkills: true,
           subagentIds: [],
           launchArgs: [],
           expectedVersion: agent.version,
@@ -480,7 +484,7 @@ registerCase({
     )
     assert(canonicalUuid(updated.id, 'updated Agent.id') === agent.id, JSON.stringify(updated))
     assert(updated.systemPrompt === 'updated prompt', JSON.stringify(updated))
-    assert(updated.tools.length === 0 && updated.skills.length === 0 && updated.subagentIds.length === 0, JSON.stringify(updated))
+    assert(updated.tools.length === 0 && updated.skillIds.length === 0 && updated.useProjectSkills === true && updated.subagentIds.length === 0, JSON.stringify(updated))
     await expectHttpError(
       () => ctx.call(
         'DELETE',
@@ -507,7 +511,8 @@ registerCase({
           defaultModelId: model.id,
           variant: model.config.defaultVariant,
           tools: [],
-          skills: [],
+          skillIds: [],
+          useProjectSkills: false,
           subagentIds: [],
           launchArgs: [],
         })
@@ -532,7 +537,7 @@ registerCase({
   id: 'crud.agent.subagent_reference_lifecycle',
   level: 'L1',
   title: 'Agent subagent UUID 引用与删除保护',
-  docs: 'Agent 使用扁平 driver/defaultModelId/variant/tools/skills/subagentIds 字段；subagentIds 请求使用 child UUID，读回 UUID 且可映射至 child.name；活动 parent 引用 child 时 child DELETE => 409 in_use；移除引用后可直接删除 child 与 parent',
+  docs: 'Agent 使用扁平 driver/defaultModelId/variant/tools/skillIds/useProjectSkills/subagentIds 字段；subagentIds 请求使用 child UUID，读回 UUID 且可映射至 child.name；活动 parent 引用 child 时 child DELETE => 409 in_use；移除引用后可直接删除 child 与 parent',
   async run(ctx) {
     const model = await firstModel(ctx)
     const suffix = cid().slice(0, 8)
@@ -548,7 +553,8 @@ registerCase({
             defaultModelId: model.id,
             variant: model.config.defaultVariant,
             tools: [],
-            skills: [],
+            skillIds: [],
+            useProjectSkills: false,
             subagentIds: [],
             launchArgs: [],
           })
@@ -567,7 +573,8 @@ registerCase({
             defaultModelId: model.id,
             variant: model.config.defaultVariant,
             tools: [],
-            skills: [],
+            skillIds: [],
+            useProjectSkills: false,
             subagentIds: [childId],
             launchArgs: [],
           })
@@ -578,8 +585,9 @@ registerCase({
           && parent.defaultModelId === model.id
           && Array.isArray(parent.tools)
           && parent.tools.length === 0
-          && Array.isArray(parent.skills)
-          && parent.skills.length === 0
+          && Array.isArray(parent.skillIds)
+          && parent.skillIds.length === 0
+          && parent.useProjectSkills === false
           && JSON.stringify(parent.subagentIds) === JSON.stringify([childId]),
         JSON.stringify(parent),
       )
@@ -604,7 +612,8 @@ registerCase({
               defaultModelId: parent.defaultModelId,
               variant: parent.variant,
               tools: parent.tools,
-              skills: parent.skills,
+              skillIds: parent.skillIds,
+              useProjectSkills: parent.useProjectSkills,
               subagentIds: [],
               launchArgs: parent.launchArgs,
               expectedVersion: parent.version,

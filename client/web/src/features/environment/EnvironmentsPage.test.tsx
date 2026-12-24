@@ -38,7 +38,7 @@ vi.mock('@/features/environment/local-resources', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/features/environment/local-resources')>()
   return {
     ...actual,
-    listEnvironmentSkills: vi.fn(),
+    listInstalledSkills: vi.fn(),
     listLocalRuntimes: vi.fn(),
     getLocalRuntimeInventory: vi.fn(),
   }
@@ -148,7 +148,7 @@ describe('EnvironmentsPage', () => {
     vi.clearAllMocks()
     vi.mocked(environmentService.getEnvironment).mockResolvedValue(environment({}))
     vi.mocked(environmentService.listEnvironmentEvents).mockResolvedValue([])
-    vi.mocked(localResources.listEnvironmentSkills).mockResolvedValue([])
+    vi.mocked(localResources.listInstalledSkills).mockResolvedValue([])
     vi.mocked(localResources.listLocalRuntimes).mockResolvedValue([])
     // 默认没有本代 READY 运行快照；具体用例按需覆盖为 live runtime 或更新进度。
     vi.mocked(environmentService.getEnvironmentRuntime).mockRejectedValue(runtimeUnavailableError())

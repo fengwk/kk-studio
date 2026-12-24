@@ -56,6 +56,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
+import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
 import java.time.Duration;
@@ -121,7 +122,7 @@ class JobToolsPostgresIntegrationTest extends WebPostgresTestSupport {
     when(hostQueries.ready(any()))
         .thenAnswer(call -> Optional.of(new HostStamp(call.getArgument(0), new UUID(0, 1))));
     when(hostQueries.directory(any(), any(), any())).thenReturn(true);
-    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false)))
+    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(false)))
         .thenReturn(HostAgentContext.EMPTY);
     UUID environment = UUID.randomUUID();
     jdbc.update(
@@ -172,6 +173,12 @@ class JobToolsPostgresIntegrationTest extends WebPostgresTestSupport {
   @Autowired private JobsGateway gateway;
 
   static class Configuration {
+    @Bean
+    @Primary
+    SkillRelay testSkillRelay() {
+      return mock(SkillRelay.class);
+    }
+
     @Bean
     @Primary
     EnvironmentHostQueries hosts() {

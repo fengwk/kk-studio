@@ -344,7 +344,8 @@ test('test intent: the stub catalog uses the unified SecretUpdate credential and
     defaultModelId: modelId,
     variant: 'default',
     tools: [],
-    skills: [],
+    skillIds: [],
+    useProjectSkills: false,
     subagentIds: [],
     launchArgs: [],
   })

@@ -630,3 +630,48 @@ func contains(items []string, wanted string) bool {
 	}
 	return false
 }
+
+// Leftover staging is touched only by the installer that holds the library lock.
+func TestTypeScriptLibrary_CleansLeftoverStagingUnderInstallLock(t *testing.T) {
+	requireLinuxTSProfile(t)
+	root, outside := t.TempDir(), t.TempDir()
+	stale := filepath.Join(root, typescriptStagingPrefix+"1")
+	unrelated := filepath.Join(root, typescriptStagingPrefix+"user")
+	linked := filepath.Join(root, typescriptStagingPrefix+"2")
+	for _, directory := range []string{stale, unrelated} {
+		if err := os.Mkdir(directory, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, link := range []string{linked, filepath.Join(stale, "linked")} {
+		if err := os.Symlink(outside, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lock, err := native.AcquireDirectoryLock(root, native.InstallLockFileName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	library := TypeScriptLibrary{Directory: root, NPM: fakeNPM(t, false), Environment: os.Environ()}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	_, installErr := library.Install(ctx)
+	_, statErr := os.Lstat(stale)
+	if err := lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(installErr, context.DeadlineExceeded) || statErr != nil {
+		t.Fatalf("install without the lock: err=%v staging=%v", installErr, statErr)
+	}
+	if _, err := library.Install(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(stale); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("leftover staging remains: %v", err)
+	}
+	for _, path := range []string{unrelated, linked, outside} {
+		if _, err := os.Lstat(path); err != nil {
+			t.Errorf("unrelated entry was removed: %v", err)
+		}
+	}
+}

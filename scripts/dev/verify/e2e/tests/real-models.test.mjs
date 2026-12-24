@@ -145,6 +145,47 @@ test('real selection narrows API inventory and uses the same model in UI, preser
   assert.deepEqual(select('--real', ...optIns), [...REAL_MODEL_DEFINITIONS.flatMap(expectedModelIds), ...sharedRealIds].sort())
 })
 
+/** Agent creation rejects a body that omits any of these non-null fields. */
+const requiredAgentFields = ['name', 'driver', 'tools', 'skillIds', 'useProjectSkills', 'subagentIds', 'launchArgs']
+
+test('every real case sends all required Agent fields', async () => {
+  const stopBeforeExecution = new Error('fixture stops after agent creation')
+  const modelId = '00000000-0000-4000-8000-000000000001'
+  const childId = '00000000-0000-4000-8000-000000000002'
+  for (const def of REAL_MODEL_DEFINITIONS) {
+    for (const id of [...expectedModelIds(def), ...sharedRealIds.filter((id) => id !== 'tool.read_turn')]) {
+      const created = []
+      await assert.rejects(getCase(id).run({
+        realModel: def,
+        vars: {},
+        async call(method, route, body) {
+          if (method === 'GET' && route === '/api/platform/providers') {
+            return { json: [{ name: def.providerName, providerType: def.providerType, baseUrl: 'http://fixture.invalid', credential: { configured: true } }] }
+          }
+          if (method === 'GET' && route === '/api/platform/models') {
+            const abilities = { inputModalities: def.imageInput ? ['TEXT', 'IMAGE'] : ['TEXT'] }
+            return { json: [{ id: modelId, name: def.modelName, config: { abilities, variants: def.variants.map((id) => ({ id })) } }] }
+          }
+          if (method === 'GET' && route === '/api/platform/agents') return { json: [] }
+          assert.equal(`${method} ${route}`, 'POST /api/platform/agents')
+          created.push(body)
+          // Delegation creates a child before its parent; let the child through to reach the parent.
+          if (id === 'real.task_delegation' && created.length === 1) {
+            return { status: 201, json: { ...body, id: childId, version: '0' } }
+          }
+          throw stopBeforeExecution
+        },
+      }), (error) => error === stopBeforeExecution, id)
+      assert.equal(created.length, id === 'real.task_delegation' ? 2 : 1, id)
+      for (const body of created) {
+        for (const field of requiredAgentFields) assert.ok(body[field] != null, `${id} must send ${field}`)
+        assert.deepEqual(body.launchArgs, [])
+      }
+      if (id === 'real.task_delegation') assert.deepEqual(created[1].subagentIds, [childId])
+    }
+  }
+})
+
 test('shared branch, stop and task use the UI-selected model when creating their first Agent', async () => {
   const selected = parseUiArgs(['--real-model', 'openai_responses']).realModel
   const { realModel } = parseApiArgs(['--real-model', selected.idSuffix])
@@ -167,7 +208,8 @@ test('shared branch, stop and task use the UI-selected model when creating their
         assert.equal(body.defaultModelId, modelId)
         assert.equal(body.variant, selected.variant)
         assert.deepEqual(body.tools, [])
-        assert.deepEqual(body.skills, [])
+        assert.deepEqual(body.skillIds, [])
+        assert.equal(body.useProjectSkills, false)
         assert.ok(Array.isArray(body.subagentIds))
         if (id !== 'real.stop_partial_continue') {
           assert.ok(!Object.hasOwn(body, 'execution'))

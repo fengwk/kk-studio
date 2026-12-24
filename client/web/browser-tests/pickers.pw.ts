@@ -15,7 +15,7 @@ test('renders the shared model and grouped capability pickers across their host 
   await expect(page.getByText('APP', { exact: true })).toHaveCount(0)
   await expect(page.getByText('web_search', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('combobox', { name: 'Skills' })).toHaveValue('')
-  await expect(page.getByText('host-review', { exact: true })).toBeVisible()
+  await expect(page.getByText('review', { exact: true })).toBeVisible()
   await page.screenshot({ path: test.info().outputPath('pickers-desktop.png'), fullPage: true })
 
   await page.setViewportSize({ width: 390, height: 844 })

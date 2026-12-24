@@ -117,25 +117,11 @@ export function toUserFacingErrorMessage(error: unknown): string {
       match: /agent name already exists:?\s*(.*)$/i,
       key: 'ai.catalog.validation.duplicateAgent',
     },
-    {
-      match: /^agent config skills is required$/i,
-      key: 'ai.catalog.validation.agentSkillsRequired',
-    },
-    {
-      match: /^agent config skills must contain canonical names(?::|$)/i,
-      key: 'ai.catalog.validation.agentSkillNameInvalid',
-    },
     { match: /environmentId|Agent environment is required|请为本地 Agent 选择环境/i, key: 'ai.catalog.validation.environmentId' },
-    { match: /Agent skill names must be unique|技能名称不能重复/i, key: 'ai.catalog.validation.skillsConflict' },
-    { match: /Agent skill names must|技能名称须为|技能名称最多|技能名称不能包含|技能数量最多/i, key: 'ai.catalog.validation.agentSkillNameInvalid' },
     { match: /does not support KK Skills|不支持 KK Skills/i, key: 'ai.catalog.validation.skillsUnsupportedRuntime' },
     {
       match: /^agent config tools must not contain duplicates(?::|$)/i,
       key: 'ai.catalog.validation.toolsConflict',
-    },
-    {
-      match: /^agent config skills must not contain duplicates(?::|$)/i,
-      key: 'ai.catalog.validation.skillsConflict',
     },
     { match: /pricing|PerMillion|serviceTier|must not be negative|must be a number/i, key: 'ai.catalog.validation.pricing' },
     { match: /modelName|请选择 Model|Default Model/i, key: 'ai.catalog.validation.model' },

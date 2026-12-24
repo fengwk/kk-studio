@@ -595,8 +595,10 @@ for (const def of REAL_MODEL_DEFINITIONS) {
           defaultModelId: resolved.model.id,
           variant: resolved.variant,
           tools: [],
-          skills: [],
+          skillIds: [],
+          useProjectSkills: false,
           subagentIds: [],
+          launchArgs: [],
         })
         agent = agentJson
         const firstMarker = `MARKER-FIRST-${cid().slice(0, 8)}`
@@ -787,8 +789,10 @@ export async function runRealReasoningLevelsSmoke(ctx, def) {
         defaultModelId: resolved.model.id,
         variant,
         tools: [],
-        skills: [],
+        skillIds: [],
+        useProjectSkills: false,
         subagentIds: [],
+        launchArgs: [],
       })
       varAgent = varAgentJson
       const varPrompt = `Calculate 29 * 31. State the final product clearly and append this marker: ${varMarker}`
@@ -915,8 +919,10 @@ for (const def of REAL_MODEL_DEFINITIONS.filter((model) => model.imageInput)) {
           defaultModelId: model.id,
           variant,
           tools: [],
-          skills: [],
+          skillIds: [],
+          useProjectSkills: false,
           subagentIds: [],
+          launchArgs: [],
         })).json
         space = { id: await ctx.createSpace(name) }
         const message = [{ type: 'TEXT', text: 'What color is the image? Reply with exactly one English word.' }]
@@ -989,8 +995,10 @@ registerCase({
             defaultModelId: model.model.id,
             variant: model.variant,
             tools: [],
-            skills: [],
+            skillIds: [],
+            useProjectSkills: false,
             subagentIds: [],
+            launchArgs: [],
           })
         ).json
       parentAgent = (
@@ -1007,8 +1015,10 @@ registerCase({
             defaultModelId: model.model.id,
             variant: model.variant,
             tools: [],
-            skills: [],
+            skillIds: [],
+            useProjectSkills: false,
             subagentIds: [childAgent.id],
+            launchArgs: [],
           })
         ).json
       assert(
@@ -1147,8 +1157,10 @@ registerCase({
         defaultModelId: selectedModel.model.id,
         variant: selectedModel.variant,
         tools: [],
-        skills: [],
+        skillIds: [],
+        useProjectSkills: false,
         subagentIds: [],
+        launchArgs: [],
       })
       tempAgent = agentJson
 
@@ -1379,8 +1391,10 @@ registerCase({
         defaultModelId: selectedModel.model.id,
         variant: selectedModel.variant,
         tools: [],
-        skills: [],
+        skillIds: [],
+        useProjectSkills: false,
         subagentIds: [],
+        launchArgs: [],
       })
       agent = agentJson
       space = { id: await ctx.createSpace(`e2e-branch-space-${suffix}`) }
@@ -1585,7 +1599,8 @@ registerCase({
       defaultModelId: model.model.id,
       variant: model.variant,
       tools: ['read'],
-      skills: [],
+      skillIds: [],
+      useProjectSkills: false,
       subagentIds: [],
       launchArgs: [],
     })
@@ -1595,7 +1610,7 @@ registerCase({
     assertExactFields(
       toolAgent,
       [
-        'id', 'name', 'driver', 'tools', 'skills', 'subagentIds', 'launchArgs', 'archived',
+        'id', 'name', 'driver', 'tools', 'skillIds', 'useProjectSkills', 'subagentIds', 'launchArgs',
         'sharedSpaceCount', 'version', 'createdAt', 'updatedAt',
         ...['description', 'systemPrompt', 'defaultModelId', 'variant', 'runtime', 'model', 'effort', 'nativeAgent']
           .filter((key) => Object.hasOwn(toolAgent, key)),
@@ -1608,9 +1623,10 @@ registerCase({
     try {
       assert(
         JSON.stringify(toolAgent.tools) === JSON.stringify(['read'])
-          && JSON.stringify(toolAgent.skills) === JSON.stringify([])
+          && JSON.stringify(toolAgent.skillIds) === JSON.stringify([])
+          && toolAgent.useProjectSkills === false
           && JSON.stringify(toolAgent.subagentIds) === JSON.stringify([]),
-        `temporary tool Agent must include tools=[read], skills=[], subagentIds=[]: ${safeDiagnosticJson(toolAgent)}`,
+        `temporary tool Agent must include tools=[read], skillIds=[], useProjectSkills=false, subagentIds=[]: ${safeDiagnosticJson(toolAgent)}`,
       )
       const envRoot = process.env.DAEMON_ENV_ROOT
       assert(envRoot, 'DAEMON_ENV_ROOT must be exported by scripts/dev/verify/e2e/lib.sh')

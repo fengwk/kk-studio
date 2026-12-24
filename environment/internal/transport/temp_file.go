@@ -41,7 +41,7 @@ func (c *ControlConnection) ServeFilePeer(ctx context.Context, stream *mux.Strea
 // serveFileGrant executes a file stream using the already-admitted grant as its authority.
 // OPEN params describe only the requested file operation; they never supply a path or key.
 func (c *ControlConnection) serveFileGrant(ctx context.Context, stream *mux.Stream, reference string, params []byte, grant *protocol.FileStreamGrant) {
-	if c.temporary == nil || !uuid.Canonical(reference) || len(params) == 0 || len(params) > 2048 {
+	if !uuid.Canonical(reference) || len(params) == 0 || len(params) > 2048 {
 		_ = stream.Reset(mux.Unauthorized)
 		return
 	}
@@ -52,6 +52,18 @@ func (c *ControlConnection) serveFileGrant(ctx context.Context, stream *mux.Stre
 	}
 	if stream.Type() != "file" || stream.Priority() != 2 {
 		_ = stream.Reset(mux.RefusedStream)
+		return
+	}
+	if skill := grant.GetSkill(); skill != nil {
+		if c.skills == nil || len(grant.ProtoReflect().GetUnknown()) != 0 || len(skill.ProtoReflect().GetUnknown()) != 0 || !validSkillOpen(open) {
+			_ = stream.Reset(mux.Unauthorized)
+			return
+		}
+		serveSkillSync(ctx, stream, c.skills)
+		return
+	}
+	if c.temporary == nil {
+		_ = stream.Reset(mux.Unauthorized)
 		return
 	}
 	if upload := grant.GetUpload(); upload != nil {

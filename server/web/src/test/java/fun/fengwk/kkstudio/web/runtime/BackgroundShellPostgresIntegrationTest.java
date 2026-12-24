@@ -529,7 +529,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
         .thenAnswer(
             invocation -> Optional.of(new HostStamp(invocation.getArgument(0), new UUID(0, 1))));
     when(hostQueries.directory(any(), any(), any())).thenReturn(true);
-    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false)))
+    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(false)))
         .thenReturn(HostAgentContext.EMPTY);
     var space = chatSpaces.create(owner, "background shell");
     UUID environmentId = UUID.randomUUID();

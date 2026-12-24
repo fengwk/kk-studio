@@ -4,7 +4,6 @@ import com.google.protobuf.ByteString;
 import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
@@ -12,7 +11,6 @@ import fun.fengwk.kkstudio.platform.cluster.DaemonGrantRpc;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
-import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolValidator;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Grant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.GrantKey;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalInventoryResult;
@@ -30,9 +28,8 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryPage;
 import fun.fengwk.kkstudio.platform.environment.update.EnvironmentUpdateService;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -41,6 +38,7 @@ import java.util.concurrent.CompletionException;
 /** Registers the local owner handlers for typed Environment RPC procedures. */
 final class EnvironmentNodeRpcHandler {
 
+  private static final int MAX_CONTEXT_SKILLS = 128;
   private static final Set<String> LOCAL_INVENTORY_KINDS =
       Set.of("skills", "commands", "tools", "mcpServers", "models");
 
@@ -74,7 +72,6 @@ final class EnvironmentNodeRpcHandler {
     rpc.register(EnvironmentNodeRpc.LOCAL_MODELS, (peer, request) -> localModels(request));
     rpc.register(EnvironmentNodeRpc.LOCAL_INVENTORY, (peer, request) -> localInventory(request));
     rpc.register(EnvironmentNodeRpc.LOCAL_RUNTIMES, (peer, request) -> localRuntimes(request));
-    rpc.register(EnvironmentNodeRpc.SKILLS, (peer, request) -> skills(request));
   }
 
   EnvironmentRuntimeStatusDTO runtimeStatus(EnvironmentNodeRpc.EnvironmentRequest request)
@@ -129,15 +126,16 @@ final class EnvironmentNodeRpcHandler {
     return execute(
         () -> {
           requireRequest(request);
-          validateContext(request.cwd(), request.skillNames(), request.builtinAgentsMdPaths());
+          validateContext(request.cwd(), request.skillIds(), request.builtinAgentsMdPaths());
           HostStamp stamp = requireHost(request.environmentId(), request.daemonInstanceId());
           var result =
               host.agentContext(
                   stamp,
                   request.cwd(),
-                  request.skillNames(),
+                  request.skillIds(),
                   request.builtinAgentsMdPaths(),
-                  request.skillsOnly());
+                  request.skillsOnly(),
+                  request.useProjectSkills());
           hostRoutes.requireLocal(stamp);
           return result;
         });
@@ -231,37 +229,6 @@ final class EnvironmentNodeRpcHandler {
           var result = host.localRuntimes(stamp);
           hostRoutes.requireLocal(stamp);
           return new EnvironmentNodeRpc.LocalRuntimesResponse(result);
-        });
-  }
-
-  EnvironmentNodeRpc.SkillsResponse skills(EnvironmentNodeRpc.SkillsRequest request)
-      throws IOException {
-    return execute(
-        () -> {
-          requireRequest(request);
-          if (request.requestJson() == null
-              || request.requestJson().isBlank()
-              || request.requestJson().getBytes(StandardCharsets.UTF_8).length
-                  > ControlProtocolValidator.MAX_SKILLS_REQUEST_BYTES) {
-            throw DomainException.validation(
-                "request", "Skills request is incomplete or out of bounds");
-          }
-          Duration timeout;
-          try {
-            var body = JsonValues.readTree(request.requestJson());
-            if (!body.isObject()) {
-              throw new IllegalArgumentException("Skills request must be a JSON object");
-            }
-            timeout =
-                EnvironmentSkillsRoutingService.timeoutForAction(
-                    body.path("action").asString(null));
-          } catch (IllegalArgumentException invalid) {
-            throw DomainException.validation("request", "Skills request must be a JSON object");
-          }
-          HostStamp stamp = requireHost(request.environmentId(), request.daemonInstanceId());
-          String result = host.executeSkills(stamp, request.requestJson(), timeout);
-          hostRoutes.requireLocal(stamp);
-          return new EnvironmentNodeRpc.SkillsResponse(result);
         });
   }
 
@@ -416,13 +383,13 @@ final class EnvironmentNodeRpcHandler {
   }
 
   private static void validateContext(
-      String cwd, List<String> skills, List<String> builtinAgentsMdPaths) {
+      String cwd, List<UUID> skillIds, List<String> builtinAgentsMdPaths) {
     if (cwd == null
         || cwd.isBlank()
         || cwd.length() > 8192
-        || skills == null
-        || skills.size() > 256
-        || skills.stream().anyMatch(name -> name == null || name.isBlank() || name.length() > 256)
+        || skillIds == null
+        || skillIds.size() > MAX_CONTEXT_SKILLS
+        || skillIds.stream().anyMatch(Objects::isNull)
         || builtinAgentsMdPaths == null
         || builtinAgentsMdPaths.size() > 256
         || builtinAgentsMdPaths.stream()

@@ -39,17 +39,22 @@ class LocalTurnPreparationTest {
   }
 
   @Test
-  void returnsOnlySelectedSkillsAndSkipsEmptySelections() {
+  void readsSelectedSkillsAndSkipsTheHostOnlyWhenNothingIsRequested() {
     EnvironmentHostQueries queries = mock(EnvironmentHostQueries.class);
     var preparation = new LocalTurnPreparation(queries);
-    assertEquals(List.of(), preparation.skills(STAMP, "/work", List.of()));
+    assertEquals(List.of(), preparation.skills(STAMP, "/work", List.of(), false));
     verifyNoInteractions(queries);
 
+    UUID skillId = UUID.randomUUID();
     var skill = new HostAgentContext.Skill("review", "Review changes", "/skills/review/SKILL.md");
-    when(queries.agentContext(STAMP, "/work", List.of("review", "missing"), List.of(), true))
-        .thenReturn(new HostAgentContext(List.of(skill), List.of(), List.of("missing")));
+    when(queries.agentContext(STAMP, "/work", List.of(skillId), List.of(), true, false))
+        .thenReturn(new HostAgentContext(List.of(skill), List.of()));
+    assertEquals(List.of(skill), preparation.skills(STAMP, "/work", List.of(skillId), false));
 
-    assertEquals(List.of(skill), preparation.skills(STAMP, "/work", List.of("review", "missing")));
+    var project = new HostAgentContext.Skill("deploy", "Deploy", "/work/.agents/skills/d/SKILL.md");
+    when(queries.agentContext(STAMP, "/work", List.of(), List.of(), true, true))
+        .thenReturn(new HostAgentContext(List.of(project), List.of()));
+    assertEquals(List.of(project), preparation.skills(STAMP, "/work", List.of(), true));
   }
 
   @Test

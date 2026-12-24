@@ -625,20 +625,24 @@ export const resourcesCatalog = {
   'ai.catalog.form.agentTools': { 'en-US': 'Tools', 'zh-CN': '工具' },
   'ai.catalog.form.capabilityDetails': { 'en-US': 'Usage details', 'zh-CN': '使用说明' },
   'ai.catalog.form.agentSkills': { 'en-US': 'Skills', 'zh-CN': '技能' },
-  'ai.catalog.form.skillsPlaceholder': { 'en-US': 'Search or enter a skill name', 'zh-CN': '搜索或输入技能名称' },
+  'ai.catalog.form.skillsPlaceholder': { 'en-US': 'Select skills', 'zh-CN': '选择技能' },
   'ai.catalog.form.skillsUnsupported': {
     'en-US': 'This runtime does not support KK Skills',
     'zh-CN': '当前运行时不支持 KK Skills',
   },
+  'ai.catalog.form.useProjectSkills': { 'en-US': 'Use project skills', 'zh-CN': '使用项目技能' },
+  'ai.catalog.form.useProjectSkillsHint': {
+    'en-US': 'Also load skills from the working directory. Project skills win when names match.',
+    'zh-CN': '同时加载工作目录中的技能，同名时以项目技能为准。',
+  },
   'ai.catalog.form.skillsLoading': { 'en-US': 'Loading skills', 'zh-CN': '正在加载技能' },
-  'ai.catalog.form.skillsPartialFailed': { 'en-US': 'Some environments could not be read', 'zh-CN': '部分环境技能读取失败' },
-  'ai.catalog.form.skillsLoadFailed': { 'en-US': 'Could not load environment skills', 'zh-CN': '技能加载失败' },
-  'ai.catalog.form.skillsNoCandidates': { 'en-US': 'No skills available', 'zh-CN': '暂无可选技能' },
+  'ai.catalog.form.skillsLoadFailed': { 'en-US': 'Could not load the skill library', 'zh-CN': '技能库加载失败' },
+  'ai.catalog.form.skillsNoCandidates': { 'en-US': 'No skills in the library', 'zh-CN': '技能库中没有技能' },
   'ai.catalog.form.skillsNoMatches': { 'en-US': 'No matching skills', 'zh-CN': '没有匹配的技能' },
   'ai.catalog.form.skillsClearTitle': { 'en-US': 'Clear skills and switch runtime?', 'zh-CN': '清空技能并切换运行时？' },
   'ai.catalog.form.skillsClearDescription': {
-    'en-US': '{{runtime}} does not support KK Skills. Switching clears the selected skills.',
-    'zh-CN': '{{runtime}} 不支持 KK Skills，切换后将清空已选技能。',
+    'en-US': '{{runtime}} does not support KK Skills. Switching clears the selected skills and turns off project skills.',
+    'zh-CN': '{{runtime}} 不支持 KK Skills，切换后将清空已选技能并关闭项目技能。',
   },
   'ai.catalog.form.skillsClearConfirm': { 'en-US': 'Clear and switch', 'zh-CN': '清空并切换' },
   'ai.catalog.form.agentSubagents': { 'en-US': 'Subagents', 'zh-CN': '子 Agent' },
@@ -947,37 +951,13 @@ export const resourcesCatalog = {
     'en-US': 'Tool names conflict. Check the selected items.',
     'zh-CN': '工具名称冲突，请检查勾选项',
   },
-  'ai.catalog.validation.skillsConflict': {
-    'en-US': 'Skill names conflict. Check the selected items.',
-    'zh-CN': '技能名称冲突，请检查勾选项',
-  },
-  'ai.catalog.validation.agentSkillsRequired': {
-    'en-US': 'The skill list is required.',
-    'zh-CN': '请填写技能列表',
-  },
-  'ai.catalog.validation.agentSkillNameInvalid': {
-    'en-US': 'Agent skill names must be 1–128 characters without control characters.',
-    'zh-CN': '技能名称须为 1–128 个字符，且不能包含控制字符或换行。',
-  },
-  'ai.catalog.validation.skillNameTooLong': {
-    'en-US': 'Agent skill names must be at most {{max}} characters.',
-    'zh-CN': '技能名称最多 {{max}} 个字符。',
-  },
-  'ai.catalog.validation.skillNameControl': {
-    'en-US': 'Agent skill names must not contain control characters or line breaks.',
-    'zh-CN': '技能名称不能包含控制字符或换行。',
-  },
-  'ai.catalog.validation.skillNameDuplicate': {
-    'en-US': 'Agent skill names must be unique: {{name}}',
-    'zh-CN': '技能名称不能重复：{{name}}',
-  },
   'ai.catalog.validation.skillsLimit': {
-    'en-US': 'Agent skills must contain at most {{max}} names.',
+    'en-US': 'Agent skills must contain at most {{max}} items.',
     'zh-CN': '技能数量最多 {{max}} 个。',
   },
   'ai.catalog.validation.skillsUnsupportedRuntime': {
-    'en-US': 'This runtime does not support KK Skills; clear the selected skills.',
-    'zh-CN': '当前运行时不支持 KK Skills，请清空已选技能。',
+    'en-US': 'This runtime does not support KK Skills; clear the selected skills and turn off project skills.',
+    'zh-CN': '当前运行时不支持 KK Skills，请清空已选技能并关闭项目技能。',
   },
   'ai.catalog.validation.environmentId': {
     'en-US': 'Agent environment is required.',

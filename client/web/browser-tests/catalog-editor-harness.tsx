@@ -15,6 +15,7 @@ import type {
   ToolCatalogEntryDTO,
 } from '@/shared/api/generated/contracts'
 import { setLocale } from '@/shared/i18n'
+import { testSkillRepository } from '@/test-support/skill-fixtures'
 import { FIXTURE_MODELS } from './model-browser-fixtures'
 
 // 语言由查询串决定：默认 zh-CN，`locale=en-US` 用于校验英文界面文案。
@@ -53,7 +54,7 @@ const SAMPLE_AGENTS: AgentDTO[] = [
     defaultModelId: null,
     variant: null,
     tools: [],
-    skills: [],
+    skillIds: [], useProjectSkills: false,
     subagentIds: [],
     environmentId: null,
     runtime: null,
@@ -91,8 +92,8 @@ const ERROR_FIXTURES: Record<string, SubmitErrors> = {
     formError: '保存失败，请检查表单后重试',
   },
   skills: {
-    fieldErrors: { skills: '技能名称不能重复：host-review' },
-    formError: '技能名称不能重复：host-review',
+    fieldErrors: { skillIds: '技能数量最多 128 个。' },
+    formError: '技能数量最多 128 个。',
   },
 }
 
@@ -173,6 +174,7 @@ export function CatalogEditorHarness() {
         models={FIXTURE_MODELS}
         agents={SAMPLE_AGENTS}
         toolCatalog={SAMPLE_TOOLS}
+        skillRepositories={[testSkillRepository()]}
         capabilityDirectories={
           scenario.kind === 'agent'
             ? { tools: { status: 'ready', retry: () => undefined }, subagents: { status: 'ready', retry: () => undefined } }

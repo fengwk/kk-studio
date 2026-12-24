@@ -5,10 +5,9 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Canonical name shape for Agent skill selections; this does not check whether a host skill exists.
+ * Canonical shape of a skill name; this does not check whether the skill exists.
  *
- * <p>Names are compared and persisted exactly after surrounding whitespace is trimmed. Internal
- * spaces, punctuation, case, and Unicode are preserved.
+ * <p>Names are compared exactly: internal spaces, punctuation, case, and Unicode are preserved.
  */
 public final class AgentSkillNames {
 
@@ -44,11 +43,11 @@ public final class AgentSkillNames {
   /** Validates a canonical, ordered, duplicate-free skill name list. */
   public static void validateAll(List<String> skills) {
     if (skills == null) {
-      throw new IllegalArgumentException("agent config skills is required");
+      throw new IllegalArgumentException("agent skills is required");
     }
     if (skills.size() > MAX_NAMES) {
       throw new IllegalArgumentException(
-          "agent config skills must contain at most " + MAX_NAMES + " names");
+          "agent skills must contain at most " + MAX_NAMES + " names");
     }
     Set<String> seen = new HashSet<>();
     for (String skill : skills) {
@@ -56,11 +55,10 @@ public final class AgentSkillNames {
         require(skill);
       } catch (IllegalArgumentException error) {
         throw new IllegalArgumentException(
-            "agent config skills must contain canonical names: " + skill, error);
+            "agent skills must contain canonical names: " + skill, error);
       }
       if (!seen.add(skill)) {
-        throw new IllegalArgumentException(
-            "agent config skills must not contain duplicates: " + skill);
+        throw new IllegalArgumentException("agent skills must not contain duplicates: " + skill);
       }
     }
   }

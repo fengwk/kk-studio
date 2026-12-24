@@ -417,8 +417,8 @@ export const environmentCatalog = {
     'zh-CN': '请使用命令旁的复制按钮。',
   },
   'ai.environment.install.uninstallNotice': {
-    'en-US': 'Run the command on the host where this environment is installed. The service and program for this environment are removed, while local configuration, credentials and data are kept unless you opt to delete the local card directory. The environment card in Studio is not deleted.',
-    'zh-CN': '在安装该环境的主机上执行命令。默认移除服务与程序并保留本地配置、凭据和数据；勾选下方选项会彻底移除本机卡片目录。Studio 中的环境卡片不会删除。',
+    'en-US': 'Run the command on the host where this environment is installed. The service, program and installed skills (the local skills/ directory) for this environment are removed, while local configuration, credentials and other data are kept unless you opt to delete the local card directory. The environment card in Studio is not deleted.',
+    'zh-CN': '在安装该环境的主机上执行命令。默认移除服务、程序和已安装技能（本机 skills/ 目录），并保留本地配置、凭据和其他数据；勾选下方选项会彻底移除本机卡片目录。Studio 中的环境卡片不会删除。',
   },
   'ai.environment.install.deleteCardData': {
     'en-US': 'Also delete local card directory',

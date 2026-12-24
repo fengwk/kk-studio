@@ -153,6 +153,7 @@ final class ControlProtocolGrantChecks {
           requireText(true, copy.getWritePath(), path + ".copy.writePath", 4096, true);
         }
       }
+      case SKILL -> requireNoUnknown(grant.getSkill(), path + ".skill");
       case KIND_NOT_SET -> throw new ControlProtocolException(path + " kind is required");
     }
   }

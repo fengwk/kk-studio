@@ -68,7 +68,7 @@ class DatabaseAgentTurnContextResolverTest {
     DatabaseAgentTurnContextResolver resolver = resolver(catalog);
 
     TurnIdentity identity = identity();
-    AgentRuntime runtime = runtime(List.of("read"), List.of("review"), List.of());
+    AgentRuntime runtime = runtime(List.of("read"), List.of());
     String preparation = preparation(collaboration(), hostContext()).toString();
     AgentTurnContext context =
         resolver.resolve(
@@ -102,7 +102,7 @@ class DatabaseAgentTurnContextResolverTest {
             new AgentRuntime.SubagentRuntime(
                 UUID.randomUUID(), "local-b", "local-b", UUID.randomUUID()),
             new AgentRuntime.SubagentRuntime(UUID.randomUUID(), "cloud", "cloud", null));
-    var runtime = runtime(List.of("task"), List.of(), allowed);
+    var runtime = runtime(List.of("task"), allowed);
     var preparation = preparation(collaboration(), HostAgentContext.EMPTY).toString();
     var context =
         resolver.resolve(
@@ -120,7 +120,6 @@ class DatabaseAgentTurnContextResolverTest {
     var unavailableRuntime =
         runtime(
             List.of("task"),
-            List.of(),
             List.of(
                 new AgentRuntime.SubagentRuntime(
                     UUID.randomUUID(), "local-b", "local-b", UUID.randomUUID())));
@@ -152,7 +151,7 @@ class DatabaseAgentTurnContextResolverTest {
                 ROOT_SESSION_ID,
                 mock(EntryPath.class),
                 identity(),
-                runtime(tools, List.of(), allowed),
+                runtime(tools, allowed),
                 preparation(collaboration(), HostAgentContext.EMPTY).toString());
     var names =
         context.toolBindings().stream().map(binding -> binding.descriptor().name()).toList();
@@ -195,7 +194,7 @@ class DatabaseAgentTurnContextResolverTest {
                 null,
                 List.of(),
                 null)
-            : runtime(List.of("read"), List.of(), List.of());
+            : runtime(List.of("read"), List.of());
 
     String json =
         expectedMessage.equals("turn preparation is invalid") ? "not-json" : preparation.toString();
@@ -228,7 +227,7 @@ class DatabaseAgentTurnContextResolverTest {
             ROOT_SESSION_ID,
             mock(EntryPath.class),
             identity(),
-            runtime(List.of("shell"), List.of(), List.of()),
+            runtime(List.of("shell"), List.of()),
             preparation(collaboration(), HostAgentContext.EMPTY).toString());
 
     assertTrue(context.systemSections().get("3-kk-cli").contains("shared-mcp"));
@@ -247,7 +246,7 @@ class DatabaseAgentTurnContextResolverTest {
             ROOT_SESSION_ID,
             mock(EntryPath.class),
             identity(),
-            runtime(List.of(), List.of(), List.of()),
+            runtime(List.of(), List.of()),
             preparation(collaboration(), hostContext()).toString());
 
     assertEquals(
@@ -278,7 +277,7 @@ class DatabaseAgentTurnContextResolverTest {
             ROOT_SESSION_ID,
             path,
             identity(),
-            runtime(List.of("read"), List.of(), List.of()),
+            runtime(List.of("read"), List.of()),
             null);
 
     assertEquals(
@@ -321,7 +320,7 @@ class DatabaseAgentTurnContextResolverTest {
   }
 
   private static AgentRuntime runtime(
-      List<String> tools, List<String> skills, List<AgentRuntime.SubagentRuntime> subagents) {
+      List<String> tools, List<AgentRuntime.SubagentRuntime> subagents) {
     Agent agent =
         Agent.builder()
             .id(AGENT_ID)
@@ -330,7 +329,6 @@ class DatabaseAgentTurnContextResolverTest {
             .driver("builtin")
             .systemPrompt("You are a focused assistant.")
             .tools(tools)
-            .skills(skills)
             .version(7L)
             .build();
     return new AgentRuntime(agent, OWNER_ID, 7L, null, null, subagents, null);
@@ -368,8 +366,7 @@ class DatabaseAgentTurnContextResolverTest {
         List.of(
             new HostAgentContext.Skill(
                 "review", "Review code carefully", "/work/skills/review/SKILL.md")),
-        List.of(new HostAgentContext.Rule("/work/project/AGENTS.md", "Use concise diffs")),
-        List.of());
+        List.of(new HostAgentContext.Rule("/work/project/AGENTS.md", "Use concise diffs")));
   }
 
   private static ObjectNode preparation(

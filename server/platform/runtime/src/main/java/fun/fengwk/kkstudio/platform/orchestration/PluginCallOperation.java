@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
 import jakarta.annotation.PreDestroy;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.DeserializationFeature;
@@ -27,18 +28,22 @@ import fun.fengwk.kkstudio.platform.pluginhost.resource.PluginExecutionStorage;
 import fun.fengwk.kkstudio.platform.pluginhost.resource.PluginResourceScope;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
-import java.util.function.Function;
 
 /** Executes an actor-owned tool with one lease and a verified operation-scoped resource set. */
+@Slf4j
 @Component
 final class PluginCallOperation implements ExecutionOperations.Operation {
+  private static final int MAX_LOGGED_FRAMES = 32;
+
   private final PluginCatalogRuntime runtime;
   private final PluginRegistry plugins;
   private final ObjectMapper json;
@@ -95,7 +100,8 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
       return withTool(
           execution,
           target,
-          tool -> invoke(tool, execution, parameters, requestId, null, authorized).result());
+          (pluginId, tool) ->
+              invoke(pluginId, tool, execution, parameters, requestId, null, authorized).result());
     }
     var operation = UUID.fromString(transfer.getOperationId());
     var binding = new Binding(executionId, execution, target);
@@ -103,7 +109,8 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
       case PLUGIN_TRANSFER_RESERVE -> withTool(
           execution,
           target,
-          tool -> reserve(operation, binding, tool.definition().inputSchema(), parameters));
+          (pluginId, tool) ->
+              reserve(operation, binding, tool.definition().inputSchema(), parameters));
       case PLUGIN_TRANSFER_INVOKE -> invokeTransfer(operation, binding, parameters, authorized);
       case PLUGIN_TRANSFER_ABORT -> abort(operation, binding);
       case PLUGIN_TRANSFER_STATUS -> status(operation, binding);
@@ -176,9 +183,16 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
         withTool(
             binding.execution(),
             binding.target(),
-            tool -> {
+            (pluginId, tool) -> {
               Outcome outcome =
-                  invoke(tool, binding.execution(), args, operation.toString(), entry, authorized);
+                  invoke(
+                      pluginId,
+                      tool,
+                      binding.execution(),
+                      args,
+                      operation.toString(),
+                      entry,
+                      authorized);
               retain[0] = outcome.unknown();
               return outcome.result();
             });
@@ -214,6 +228,7 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
   }
 
   private Outcome invoke(
+      String pluginId,
       PluginTool tool,
       Execution execution,
       List<String> args,
@@ -259,9 +274,11 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
         } catch (InterruptedException interrupted) {
           Thread.currentThread().interrupt();
           unknown = true;
+          logToolFailure(pluginId, tool, operationId, interrupted);
           return new Outcome(unknown(), true);
         } catch (RuntimeException failure) {
           unknown = true;
+          logToolFailure(pluginId, tool, operationId, failure);
           return new Outcome(unknown(), true);
         }
         if (result.error()) {
@@ -289,8 +306,32 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
     }
   }
 
+  /** Logs code locations only: exception messages and causes may carry arguments or credentials. */
+  private static void logToolFailure(
+      String pluginId, PluginTool tool, String operationId, Exception failure) {
+    var frames =
+        Arrays.stream(failure.getStackTrace())
+            .takeWhile(frame -> !PluginCallOperation.class.getName().equals(frame.getClassName()))
+            .limit(MAX_LOGGED_FRAMES)
+            .map(
+                frame ->
+                    frame.getClassName()
+                        + "."
+                        + frame.getMethodName()
+                        + ":"
+                        + frame.getLineNumber())
+            .toList();
+    log.warn(
+        "plugin tool threw; pluginId={} tool={} operationId={} errorType={} stack={}",
+        pluginId,
+        tool.definition().name(),
+        operationId,
+        failure.getClass().getName(),
+        frames);
+  }
+
   private ExecutionResult withTool(
-      Execution execution, String target, Function<PluginTool, ExecutionResult> action) {
+      Execution execution, String target, BiFunction<String, PluginTool, ExecutionResult> action) {
     String pluginId =
         plugins.plugins().stream()
             .map(plugin -> plugin.descriptor().pluginId())
@@ -305,7 +346,7 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
       return lease.snapshot().pluginTools(pluginId).stream()
           .filter(candidate -> candidate.definition().name().equals(toolName))
           .findFirst()
-          .map(action)
+          .map(tool -> action.apply(pluginId, tool))
           .orElseGet(() -> issue("Plugin tool not found"));
     } catch (DomainException error) {
       return error.code() == DomainErrorCode.NOT_FOUND

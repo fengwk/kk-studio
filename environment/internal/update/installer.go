@@ -124,7 +124,7 @@ func (r *InstallerRunner) prepare(ctx context.Context, command Command, daemonCo
 	if ManagedPending(installerConfig.DataDir) {
 		return Outcome{Phase: PhaseFailed, Message: "managed update recovery or observation is in progress"}, nil
 	}
-	work, cleanupWork, err := prepareJobDirectory(r.options.TempDir)
+	work, cleanupWork, err := prepareJobDirectory(r.options.TempDir, jobPrefix(installerConfig.EnvironmentID, installerConfig.DataDir))
 	if err != nil {
 		return Outcome{}, err
 	}
@@ -197,8 +197,8 @@ func installerFileName(platform string) string {
 
 // prepareJobDirectory creates the private directory the installer job writes its progress into and
 // reports the failure if it cannot be removed again.
-func prepareJobDirectory(tempDir string) (string, func(*error), error) {
-	work, err := os.MkdirTemp(tempDir, "kk-studio-update-")
+func prepareJobDirectory(tempDir, prefix string) (string, func(*error), error) {
+	work, err := os.MkdirTemp(tempDir, prefix)
 	if err != nil {
 		return "", nil, errors.New("cannot create private update job directory")
 	}
@@ -524,7 +524,7 @@ cleanup() {
   exit "$code"
 }
 trap cleanup EXIT INT TERM
-: > "$work/ready"
+printf '%s\n' "$$" > "$work/ready"
 i=0
 until [ -f "$work/permit" ]; do
   if [ "$i" -ge "$timeout" ]; then echo 'update receipt permit timed out' >&2; record_failure || :; exit 1; fi
@@ -563,7 +563,7 @@ $permitSeconds = 120
 if ($env:KK_UPDATE_PERMIT_TIMEOUT_SECONDS -match '^[0-9]{1,4}$') { $permitSeconds = [int] $env:KK_UPDATE_PERMIT_TIMEOUT_SECONDS }
 $failed = $true
 try {
-  [IO.File]::WriteAllText(%s, '')
+  [IO.File]::WriteAllText(%s, [string]$PID)
   $deadline = (Get-Date).AddSeconds($permitSeconds)
   while (-not (Test-Path -LiteralPath %s)) { if ((Get-Date) -ge $deadline) { throw 'update receipt permit timed out' }; Start-Sleep -Seconds 1 }
   & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File %s update -Env %s -Version %s

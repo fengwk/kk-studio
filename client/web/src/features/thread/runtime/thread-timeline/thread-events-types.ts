@@ -39,6 +39,13 @@ export interface ThreadEventDetailRow {
   value: string
 }
 
+/** SYSTEM 中的技能段落坐标；正文按来源归属另行读取，不进入 Event 投影。 */
+export interface TurnSkillsSection {
+  sessionId: string
+  entryId: string
+  bytes: number
+}
+
 export interface ThreadEventRecord {
   id: string
   source: ThreadEventSource
@@ -65,6 +72,8 @@ export interface ThreadEventRecord {
   rawJson: string | null
   /** ASSISTANT / COMPACTION 实际携带模型输出 metadata，可读取历史请求预览；非模型记录无入口。 */
   historicalPreviewEligible?: boolean
+  /** 所属 Turn 实际发给模型的技能段落；null 表示没有技能，缺省表示该轮尚未调用模型或事实未知。 */
+  turnSkills?: TurnSkillsSection | null
 }
 
 /** durable 记录的公共字段（kind/status/title/summary/details 由各分支补全）。 */

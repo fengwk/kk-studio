@@ -249,7 +249,8 @@ async function createTemporaryAgent(ctx, model, systemPrompt, runId) {
     defaultModelId: catalogModel.id,
     variant: VARIANT,
     tools: [...TOOL_NAMES],
-    skills: [],
+    skillIds: [],
+    useProjectSkills: false,
     subagentIds: [],
     launchArgs: [],
   }
@@ -258,7 +259,7 @@ async function createTemporaryAgent(ctx, model, systemPrompt, runId) {
   const agent = json
   assert(agent?.name === name, `created Agent identity mismatch: ${JSON.stringify(agent)}`)
   assert(agent.systemPrompt === systemPrompt, 'created Agent systemPrompt mismatch')
-  for (const field of ['driver', 'defaultModelId', 'variant', 'tools', 'skills', 'subagentIds', 'launchArgs']) {
+  for (const field of ['driver', 'defaultModelId', 'variant', 'tools', 'skillIds', 'useProjectSkills', 'subagentIds', 'launchArgs']) {
     assert(
       JSON.stringify(agent[field]) === JSON.stringify(body[field]),
       `created Agent ${field} mismatch: ${JSON.stringify(agent[field])}`,

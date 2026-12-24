@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRo
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * 单次配置同步读取的一致快照。
@@ -17,12 +18,15 @@ import java.util.Objects;
  *
  * <p>环境全集包含软删除行，仅用于识别 Agent 原绑定；可用候选与导出使用未删除环境。
  *
+ * <p>{@code skillNames} 是所有者技能库的全部名称，用于判定导入的技能是否可用。
+ *
  * <p>插件条目是已安装插件的当前配置行，只含 pluginId、修订与普通值；修订只用于导入事务内的 CAS，绝不进入 portable 导出。
  */
 public record ConfigSyncSnapshot(
     List<Provider> providers,
     List<Model> models,
     List<Agent> agents,
+    Set<String> skillNames,
     List<Environment> environments,
     List<PluginConfigurationRow> plugins) {
 
@@ -70,6 +74,7 @@ public record ConfigSyncSnapshot(
     providers = List.copyOf(Objects.requireNonNull(providers, "providers"));
     models = List.copyOf(Objects.requireNonNull(models, "models"));
     agents = List.copyOf(Objects.requireNonNull(agents, "agents"));
+    skillNames = Set.copyOf(Objects.requireNonNull(skillNames, "skillNames"));
     environments = List.copyOf(Objects.requireNonNull(environments, "environments"));
     plugins = List.copyOf(Objects.requireNonNull(plugins, "plugins"));
   }

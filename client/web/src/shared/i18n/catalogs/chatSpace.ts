@@ -57,6 +57,10 @@ export const chatSpaceCatalog = {
     'en-US': 'Space members can use this Builtin Agent. Model calls use your Provider credentials and count toward your quota. Members cannot see its system prompt or model settings.',
     'zh-CN': '空间成员可以使用此 Builtin Agent。模型调用使用你的 Provider 凭据，并计入你的配额。成员无法查看其系统提示词或模型设置。',
   },
+  'chatSpace.shareAgentSkillsPrompt': {
+    'en-US': 'Its skills will be installed as needed on Environments shared in this space.',
+    'zh-CN': '其技能会按需安装到此空间共享的环境中。',
+  },
   'chatSpace.shareLocalAgentPrompt': {
     'en-US': 'Space members can run this Local Agent on Environments they can use.',
     'zh-CN': '空间成员可以在有权使用的环境中运行此 Local Agent。',

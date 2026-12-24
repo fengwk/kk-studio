@@ -15,10 +15,15 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.util.ReflectionTestUtils.getField;
 import static org.springframework.test.util.ReflectionTestUtils.invokeMethod;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.slf4j.LoggerFactory;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -68,6 +73,9 @@ import java.util.UUID;
 class PluginCallOperationTest {
   private static final UUID INPUT_UPLOAD = UUID.fromString("11111111-1111-4111-8111-111111111111");
   private static final String FILE_SHA256 = "a".repeat(64);
+  private static final String SENSITIVE_MARKER = "FAKE-SENSITIVE-MARKER";
+  private static final String UNKNOWN_RESULT =
+      "{\"issue\":\"tool result is unknown; call was not retried\"}";
 
   private final ObjectMapper json = new ObjectMapper();
   private final PluginCatalogRuntime runtime = mock(PluginCatalogRuntime.class);
@@ -557,6 +565,108 @@ class PluginCallOperationTest {
     verify(materializer, never()).materialize(any(), any(), any());
     verify(uploadService).delete(outputUpload);
     verify(uploadService).delete(INPUT_UPLOAD);
+  }
+
+  @Test
+  void logsRuntimeFailureWithoutSensitiveValues() throws Exception {
+    prepareFileUpload();
+    prepareTool("my.plugin.run", null);
+    when(tool.execute(any())).thenAnswer(invocation -> throwRuntimeFailure());
+    var call = operation(registry("my.plugin"));
+    var binding = new Binding(UUID.randomUUID(), execution(), "my.plugin.run");
+    var operationId = UUID.randomUUID();
+    transferCall(call, binding, operationId, PluginTransferPhase.PLUGIN_TRANSFER_RESERVE);
+
+    var logs = attachLogs();
+    try {
+      var result =
+          call.execute(
+              binding.execution(),
+              List.of(binding.target(), "title=" + SENSITIVE_MARKER),
+              "invoke-message",
+              binding.executionId(),
+              transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
+              () -> true);
+      assertEquals(UNKNOWN_RESULT, result.getResultJson());
+      assertFalse(Thread.currentThread().isInterrupted());
+    } finally {
+      detachLogs(logs);
+    }
+
+    assertFailureLog(
+        logs, operationId.toString(), IllegalStateException.class, "throwRuntimeFailure");
+  }
+
+  @Test
+  void logsInterruptionWithoutSensitiveValuesAndKeepsInterruptStatus() throws Exception {
+    prepareTool("my.plugin.run", null);
+    when(tool.execute(any())).thenAnswer(invocation -> throwInterruption());
+    var call = operation(registry("my.plugin"));
+
+    var logs = attachLogs();
+    boolean interrupted;
+    try {
+      var result =
+          call.execute(
+              execution(),
+              List.of("my.plugin.run", "title=" + SENSITIVE_MARKER),
+              "control-invocation-id");
+      assertEquals(UNKNOWN_RESULT, result.getResultJson());
+    } finally {
+      // Clear the flag so it cannot leak into later tests on this thread.
+      interrupted = Thread.interrupted();
+      detachLogs(logs);
+    }
+
+    assertTrue(interrupted);
+    assertFailureLog(
+        logs, "control-invocation-id", InterruptedException.class, "throwInterruption");
+  }
+
+  private static PluginTool.Result throwRuntimeFailure() {
+    var failure =
+        new IllegalStateException(SENSITIVE_MARKER, new IllegalArgumentException(SENSITIVE_MARKER));
+    failure.addSuppressed(new IllegalStateException(SENSITIVE_MARKER));
+    throw failure;
+  }
+
+  private static PluginTool.Result throwInterruption() throws InterruptedException {
+    var failure = new InterruptedException(SENSITIVE_MARKER);
+    failure.initCause(new IllegalArgumentException(SENSITIVE_MARKER));
+    throw failure;
+  }
+
+  private static ListAppender<ILoggingEvent> attachLogs() {
+    var logs = new ListAppender<ILoggingEvent>();
+    logs.start();
+    ((Logger) LoggerFactory.getLogger(PluginCallOperation.class)).addAppender(logs);
+    return logs;
+  }
+
+  private static void detachLogs(ListAppender<ILoggingEvent> logs) {
+    ((Logger) LoggerFactory.getLogger(PluginCallOperation.class)).detachAppender(logs);
+    logs.stop();
+  }
+
+  private static void assertFailureLog(
+      ListAppender<ILoggingEvent> logs,
+      String operationId,
+      Class<? extends Exception> errorType,
+      String throwingMethod) {
+    assertEquals(1, logs.list.size());
+    var event = logs.list.getFirst();
+    var message = event.getFormattedMessage();
+    // Check redaction first, and with a fixed message, so a failure never prints the log content.
+    assertFalse(message.contains(SENSITIVE_MARKER), "log must not contain sensitive values");
+    assertTrue(event.getThrowableProxy() == null, "log must not carry the exception");
+    assertEquals(Level.WARN, event.getLevel());
+    assertTrue(message.contains("pluginId=my.plugin "));
+    assertTrue(message.contains("tool=run "));
+    assertTrue(message.contains("operationId=" + operationId + " "));
+    assertTrue(message.contains("errorType=" + errorType.getName() + " "));
+    assertTrue(
+        message.contains(
+            "stack=[" + PluginCallOperationTest.class.getName() + "." + throwingMethod + ":"));
   }
 
   private static void recordOutput(UUID uploadId) {

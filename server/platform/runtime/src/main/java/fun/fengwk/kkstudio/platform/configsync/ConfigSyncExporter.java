@@ -198,7 +198,8 @@ public final class ConfigSyncExporter {
       putIfNotNull(map, "variant", agent.variant());
       putIfNotNull(map, "systemPrompt", agent.systemPrompt());
       map.put("tools", agent.tools());
-      map.put("skills", agent.skills());
+      map.put("skills", agent.skillNames());
+      putProjectSkills(map, agent);
       map.put(
           "subagents",
           agent.subagentIds().stream()
@@ -223,11 +224,19 @@ public final class ConfigSyncExporter {
       putIfNotNull(map, "effort", agent.effort());
       putIfNotNull(map, "nativeAgent", agent.nativeAgent());
       map.put("launchArgs", agent.launchArgs());
-      map.put("skills", agent.skills());
+      map.put("skills", agent.skillNames());
+      putProjectSkills(map, agent);
     } else {
       throw new IllegalStateException("unsupported agent driver: " + agent.driver());
     }
     return map;
+  }
+
+  /** 开关默认关闭，只在开启时写出。 */
+  private static void putProjectSkills(Map<String, Object> map, Agent agent) {
+    if (agent.useProjectSkills()) {
+      map.put("useProjectSkills", true);
+    }
   }
 
   private Map<String, Object> exportEnvironment(Environment env) {

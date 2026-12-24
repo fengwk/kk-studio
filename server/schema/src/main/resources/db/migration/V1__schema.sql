@@ -1440,7 +1440,7 @@ comment on column agent.driver is '驱动类型：builtin 或 local';
 comment on column agent.environment_id is 'Local 绑定的执行环境；Builtin 为空，环境软删除后保留绑定直至所有者重新绑定';
 comment on column agent.default_model_id is 'Builtin 默认模型或模型组 ID（Local 与软删行必空）';
 comment on column agent.system_prompt is 'Builtin 系统提示词（Local 必空）';
-comment on column agent.config is '工具集合、有序技能名称、压缩预算、Runtime 与启动参数';
+comment on column agent.config is '工具集合、项目技能开关、压缩预算、Runtime 与启动参数';
 comment on column agent.deleted_at is '软删时间（非空时释放活跃名额）';
 comment on column agent.version is '乐观锁版本号（CAS）';
 comment on column agent.created_at is '创建时间';
@@ -1466,6 +1466,99 @@ comment on column agent_subagent.agent_id is '父 Agent ID';
 comment on column agent_subagent.subagent_id is '被委派子 Agent ID（禁止等于 agent_id）';
 comment on column agent_subagent.owner_user_id is '冗余所有者 ID（复合外键锁定两端同所有者）';
 comment on column agent_subagent.created_at is '创建时间';
+
+create table skill_repository (
+    id             uuid            primary key,
+    owner_user_id  uuid            not null references studio_user (id) on delete restrict,
+    repository     text            not null,
+    branch         text            not null,
+    access_token   varchar(4096),
+    commit_id      varchar(64)     not null,
+    version        bigint          not null default 0,
+    created_at     timestamptz(3)  not null default current_timestamp,
+    updated_at     timestamptz(3)  not null default current_timestamp,
+    constraint uk_skill_repository_owner_id unique (owner_user_id, id),
+    constraint uk_skill_repository_owner_repository unique (owner_user_id, repository),
+    constraint ck_skill_repository_repository_nonblank check (btrim(repository) <> ''),
+    constraint ck_skill_repository_branch_nonblank check (btrim(branch) <> ''),
+    constraint ck_skill_repository_access_token_nonblank check (btrim(access_token) <> ''),
+    constraint ck_skill_repository_commit_id check (
+        commit_id ~ '^([0-9a-f]{40}|[0-9a-f]{64})$'
+    ),
+    constraint ck_skill_repository_version_nonneg check (version >= 0)
+);
+
+comment on table skill_repository is '用户拥有的技能 Git 仓库；全部已选技能来自同一个提交';
+comment on column skill_repository.id is '技能仓库唯一标识';
+comment on column skill_repository.owner_user_id is '所有者账号 ID';
+comment on column skill_repository.repository is '规范化的 HTTPS 仓库地址，创建后不可修改';
+comment on column skill_repository.branch is '读取的分支短名';
+comment on column skill_repository.access_token is '私有仓库访问令牌（敏感，不回显）；匿名访问时为空';
+comment on column skill_repository.commit_id is '无外键：已选技能所在的 Git 提交';
+comment on column skill_repository.version is '乐观锁版本号（CAS）';
+comment on column skill_repository.created_at is '创建时间';
+comment on column skill_repository.updated_at is '最近修改时间';
+
+create table skill (
+    id             uuid            primary key,
+    owner_user_id  uuid            not null,
+    repository_id  uuid            not null,
+    path           text            not null,
+    name           varchar(128)    not null,
+    description    text            not null,
+    blob_id        uuid            not null,
+    created_at     timestamptz(3)  not null default current_timestamp,
+    updated_at     timestamptz(3)  not null default current_timestamp,
+    constraint uk_skill_owner_id unique (owner_user_id, id),
+    constraint uk_skill_repository_path unique (repository_id, path),
+    constraint uk_skill_owner_name unique (owner_user_id, name) deferrable initially deferred,
+    constraint fk_skill_repository foreign key (owner_user_id, repository_id)
+        references skill_repository (owner_user_id, id) on delete restrict,
+    constraint fk_skill_blob foreign key (blob_id)
+        references storage_blob (id) on delete restrict,
+    constraint ck_skill_path_nonblank check (btrim(path) <> ''),
+    constraint ck_skill_name_nonblank check (btrim(name) <> '')
+);
+
+create index idx_skill_blob on skill (blob_id);
+
+comment on table skill is '用户技能库中的技能，只保留当前内容；每行持有一次技能包 Blob 引用';
+comment on column skill.id is '技能唯一标识；仓库更新时同一路径保持不变';
+comment on column skill.owner_user_id is '所有者账号 ID（复合外键锁定与仓库同所有者）';
+comment on column skill.repository_id is '所属技能仓库 ID';
+comment on column skill.path is '仓库内的技能目录；仓库根目录为 .';
+comment on column skill.name is '技能名称，同一所有者内唯一且区分大小写';
+comment on column skill.description is '技能说明';
+comment on column skill.blob_id is '当前技能包 ZIP 的 Blob ID';
+comment on column skill.created_at is '创建时间';
+comment on column skill.updated_at is '最近内容变更时间';
+comment on index uk_skill_owner_name is '事务提交时检查名称唯一，允许一次更新内互换名称';
+comment on index idx_skill_blob is '按 Blob 反向查找技能（外键检查）';
+
+create table agent_skill (
+    agent_id       uuid            not null,
+    skill_id       uuid            not null,
+    owner_user_id  uuid            not null,
+    position       integer         not null,
+    created_at     timestamptz(3)  not null default current_timestamp,
+    primary key (agent_id, skill_id),
+    constraint uk_agent_skill_position unique (agent_id, position),
+    constraint fk_agent_skill_agent foreign key (owner_user_id, agent_id)
+        references agent (owner_user_id, id) on delete cascade,
+    constraint fk_agent_skill_skill foreign key (owner_user_id, skill_id)
+        references skill (owner_user_id, id) on delete restrict,
+    constraint ck_agent_skill_position_nonneg check (position >= 0)
+);
+
+create index idx_agent_skill_skill on agent_skill (skill_id);
+
+comment on table agent_skill is 'Agent 勾选的同一所有者的技能及顺序；随 Agent 删除而清除，删除技能前须先移除引用';
+comment on column agent_skill.agent_id is '勾选技能的 Agent ID';
+comment on column agent_skill.skill_id is '技能 ID';
+comment on column agent_skill.owner_user_id is '冗余所有者 ID（复合外键锁定两端同所有者）';
+comment on column agent_skill.position is '排序位置，从小到大；删除技能后允许不连续';
+comment on column agent_skill.created_at is '创建时间';
+comment on index idx_agent_skill_skill is '按技能反向查找引用它的 Agent';
 
 create table model_group_cooldown (
     group_model_id   uuid            not null,

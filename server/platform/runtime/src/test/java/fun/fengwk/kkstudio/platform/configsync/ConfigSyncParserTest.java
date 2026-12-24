@@ -554,8 +554,8 @@ class ConfigSyncParserTest {
                 + "    subagents: []\n");
 
     assertEquals(
-        List.of("missing-skill", "another-name"),
-        document.agents().getFirst().properties().getSkills());
+        List.of("missing-skill", "another-name"), document.agents().getFirst().skillNames());
+    assertFalse(document.agents().getFirst().properties().isUseProjectSkills());
     assertTrue(document.skipped().isEmpty());
   }
 

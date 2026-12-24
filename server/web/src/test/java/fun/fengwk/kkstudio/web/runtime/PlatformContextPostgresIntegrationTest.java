@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
 
@@ -89,7 +90,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
                   new HostAgentContext.Skill(
                       "fixture-skill", "first skill description", "/skills/fixture/SKILL.md")))
           .when(localPreparation)
-          .skills(any(), anyString(), any());
+          .skills(any(), anyString(), any(), eq(false));
       UUID skilled = submitIdle(created.threadId(), agent, "host skill added");
       awaitConfirmedExit(skilled);
       assertEquals("", localClients.plans.get(skilled.toString()).getNativeSessionId());
@@ -105,7 +106,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
                   new HostAgentContext.Skill(
                       "fixture-skill", "changed skill description", "/skills/fixture/SKILL.md")))
           .when(localPreparation)
-          .skills(any(), anyString(), any());
+          .skills(any(), anyString(), any(), eq(false));
       UUID skillChanged = submitIdle(created.threadId(), agent, "host skill changed");
       awaitConfirmedExit(skillChanged);
       assertEquals("", localClients.plans.get(skillChanged.toString()).getNativeSessionId());
@@ -169,7 +170,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
                     "private local skill description",
                     "/skills/private/SKILL.md")))
         .when(localPreparation)
-        .skills(any(), anyString(), any());
+        .skills(any(), anyString(), any(), eq(false));
     var cloudRequest = new AgentCreateDTO();
     cloudRequest.setName("cloud-switch");
     cloudRequest.setDriver("builtin");

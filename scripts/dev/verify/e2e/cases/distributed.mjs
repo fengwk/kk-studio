@@ -717,7 +717,8 @@ async function setupDistributedHarness(ctx, suffix, options = {}) {
     defaultModelId: model.id,
     variant: 'default',
     tools: ['shell'],
-    skills: [],
+    skillIds: [],
+    useProjectSkills: false,
     subagentIds: [],
     launchArgs: [],
   })

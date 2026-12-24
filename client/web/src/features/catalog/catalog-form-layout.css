@@ -84,3 +84,9 @@
     grid-template-columns: 1fr;
   }
 }
+
+.agent-project-skills {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}

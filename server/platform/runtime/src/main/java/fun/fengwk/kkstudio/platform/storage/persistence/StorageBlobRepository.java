@@ -11,9 +11,13 @@ import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * {@code storage_blob} 的 JdbcClient 仓库：去重、引用计数与两阶段删除的原子操作。
@@ -48,6 +52,19 @@ public class StorageBlobRepository {
 
   public StorageBlobRepository(JdbcClient jdbcClient) {
     this.jdbcClient = Objects.requireNonNull(jdbcClient, "jdbcClient");
+  }
+
+  public Map<UUID, StorageBlob> getByIds(Collection<UUID> ids) {
+    if (ids.isEmpty()) {
+      return Map.of();
+    }
+    return jdbcClient
+        .sql("select " + COLUMNS + " from storage_blob where id in (:ids)")
+        .param("ids", ids)
+        .query(ROW_MAPPER)
+        .list()
+        .stream()
+        .collect(Collectors.toMap(StorageBlob::getId, Function.identity()));
   }
 
   public StorageBlob getById(UUID id) {

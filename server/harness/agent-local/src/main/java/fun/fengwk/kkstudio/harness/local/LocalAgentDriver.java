@@ -395,12 +395,9 @@ public final class LocalAgentDriver implements AgentDriver {
     }
     Settings settings = applyOverride(prepared.settings(), override);
     if (LocalRuntimeIds.NO_SKILLS.contains(settings.runtime())
-        && (!prepared.skills().isEmpty() || !prepared.skillsPrompt().isBlank())) {
+        && !prepared.skillsPrompt().isBlank()) {
       throw new IllegalArgumentException(
           "The selected Local runtime does not support platform skills.");
-    }
-    if (!prepared.skills().isEmpty() && prepared.skillsPrompt().isBlank()) {
-      throw new IllegalArgumentException("The Local turn has no frozen platform skills prompt.");
     }
     String reminder = prepared.platformPrompt();
     if (reminder.isBlank()) {
@@ -411,7 +408,6 @@ public final class LocalAgentDriver implements AgentDriver {
 
   private record LocalPrepared(
       Settings settings,
-      List<String> skills,
       String environmentId,
       String runtimeVersion,
       JsonNode capabilities,
@@ -420,7 +416,6 @@ public final class LocalAgentDriver implements AgentDriver {
 
   private static LocalPrepared parsePreparation(JsonNode local) {
     Settings settings = settings(local.get("settings"));
-    List<String> skills = strings(local.get("skills"), "skills");
     String environmentId = text(local, "environmentId");
     String runtimeVersion = text(local, "runtimeVersion");
     JsonNode capabilities = local.get("runtimeCapabilities");
@@ -433,27 +428,7 @@ public final class LocalAgentDriver implements AgentDriver {
       throw new IllegalArgumentException("Local preparation is incomplete");
     }
     return new LocalPrepared(
-        settings,
-        skills,
-        environmentId,
-        runtimeVersion,
-        capabilities,
-        platformPrompt,
-        skillsPrompt);
-  }
-
-  private static List<String> strings(JsonNode node, String field) {
-    if (node == null || !node.isArray()) {
-      throw new IllegalArgumentException(field + " must be an array");
-    }
-    List<String> values = new ArrayList<>();
-    for (var value : node) {
-      if (!value.isString()) {
-        throw new IllegalArgumentException(field + " must contain strings");
-      }
-      values.add(value.asString());
-    }
-    return List.copyOf(values);
+        settings, environmentId, runtimeVersion, capabilities, platformPrompt, skillsPrompt);
   }
 
   private static Settings applyOverride(Settings base, ExecutionSelection override) {

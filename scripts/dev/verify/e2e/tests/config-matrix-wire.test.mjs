@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import { cases } from '../cases/config-matrix.mjs'
 import { modelConfigMatrix } from '../lib/fixtures.mjs'
+import { HttpError } from '../lib/http.mjs'
 
 const run = (id, ctx) => {
   const caseDef = cases.find((item) => item.id === id)
@@ -113,10 +114,20 @@ test('Model pricing fixture uses current rules and date plans, and distinguishes
   assert.equal(rows.get('valid.unpriced').build().pricing, null)
 })
 
+/** The Server's checks of the two Agent skill fields for an owner with an empty skill library. */
+function rejectedSkills({ skillIds, useProjectSkills }) {
+  if (skillIds == null) return 'skillIds is required'
+  if (typeof useProjectSkills !== 'boolean') return 'useProjectSkills is required'
+  for (const id of skillIds) assert.match(id, /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/)
+  if (new Set(skillIds).size !== skillIds.length) return 'skillIds must not contain duplicates'
+  return skillIds.length > 0 ? 'skill reference is unavailable' : null
+}
+
 test('agent matrix consumes resource and list bodies for setup and cleanup', async () => {
   // A direct list must discover leftover agents, and each DELETE uses the returned version.
   const deletes = []
   const archives = []
+  const rejections = []
   const deletedAgents = new Set()
   const agents = new Map()
   const modelId = '00000000-0000-4000-8000-000000000001'
@@ -134,11 +145,16 @@ test('agent matrix consumes resource and list bodies for setup and cleanup', asy
         return { status: 201, json: { id: modelId, name: 'model', version: '2' } }
       }
       if (method === 'POST' && path === '/api/platform/agents') {
-        const { name, driver, defaultModelId, variant, tools, skills, subagentIds } = body
+        const { name, driver, defaultModelId, variant, tools, skillIds, useProjectSkills, subagentIds } = body
         assert.equal(defaultModelId, modelId)
         assert.deepEqual(body.launchArgs, [])
-        assert.ok(!('config' in body) && !('execution' in body))
-        const agent = { id: createdId, name, driver, defaultModelId, variant, tools, skills, subagentIds, version: '3' }
+        assert.ok(!('config' in body) && !('execution' in body) && !('skills' in body))
+        const skillError = rejectedSkills(body)
+        if (skillError) {
+          rejections.push(skillError)
+          throw new HttpError(400, JSON.stringify({ code: 'validation', detail: skillError }), path)
+        }
+        const agent = { id: createdId, name, driver, defaultModelId, variant, tools, skillIds, useProjectSkills, subagentIds, version: '3' }
         agents.set(agent.id, agent)
         return { status: 201, json: agent }
       }
@@ -161,9 +177,21 @@ test('agent matrix consumes resource and list bodies for setup and cleanup', asy
   }
   await run('matrix.agent.setup_model', ctx)
   await run('config.agent.valid.empty_lists', ctx)
+  deletedAgents.clear()
+  await run('config.agent.valid.project_skills', ctx)
+  for (const id of ['missing_skill_ids', 'missing_use_project_skills', 'duplicate_skill', 'unknown_skill']) {
+    await run(`config.agent.invalid.${id}`, ctx)
+  }
   await run('matrix.agent.teardown_model', ctx)
   assert.equal(archives.length, 0)
+  assert.deepEqual(rejections, [
+    'skillIds is required',
+    'useProjectSkills is required',
+    'skillIds must not contain duplicates',
+    'skill reference is unavailable',
+  ])
   assert.deepEqual(deletes, [
+    `/api/platform/agents/${createdId}?expectedVersion=3`,
     `/api/platform/agents/${createdId}?expectedVersion=3`,
     `/api/platform/agents/${leftoverId}?expectedVersion=4`,
     '/api/platform/models/model?expectedVersion=2',

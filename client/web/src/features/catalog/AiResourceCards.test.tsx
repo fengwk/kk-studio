@@ -62,7 +62,8 @@ function agent(overrides: Partial<AgentDTO> = {}): AgentDTO {
     defaultModelId: '00000000-0000-4000-8000-000000000020',
     variant: 'quality',
     tools: ['read', 'shell', 'grep'],
-    skills: ['dev'],
+    skillIds: ['skill-dev'],
+    useProjectSkills: false,
     subagentIds: ['00000000-0000-4000-8000-000000000030'],
     runtime: null,
     model: null,
@@ -186,8 +187,9 @@ describe('AI resource cards', () => {
     render(
       <AgentResourceCard
         agent={agent({
-          tools: [], skills: ['skill-alpha', 'skill-beta', 'skill-gamma'], subagentIds: [],
+          tools: [], skillIds: ['id-a', 'id-b', 'id-c'], subagentIds: [],
         })}
+        skillNames={new Map([['id-a', 'skill-alpha'], ['id-b', 'skill-beta'], ['id-c', 'skill-gamma']])}
         models={[]}
         onEdit={() => undefined}
         onDelete={() => undefined}
@@ -204,7 +206,7 @@ describe('AI resource cards', () => {
     const { rerender } = render(
       <AgentResourceCard
         agent={agent({
-          tools: [], skills: [], subagentIds: ['id1', 'id2', 'id3'],
+          tools: [], skillIds: [], useProjectSkills: false, subagentIds: ['id1', 'id2', 'id3'],
         })}
         agentNames={new Map([['id1', 'helper'], ['id2', 'writer'], ['id3', 'architect']])}
         models={[]}
@@ -225,7 +227,7 @@ describe('AI resource cards', () => {
     rerender(
       <AgentResourceCard
         agent={agent({
-          tools: [], skills: [], subagentIds: [],
+          tools: [], skillIds: [], useProjectSkills: false, subagentIds: [],
         })}
         models={[]}
         onEdit={() => undefined}
@@ -243,7 +245,7 @@ describe('AI resource cards', () => {
       <AgentResourceCard
         agent={agent({
           description: null,
-          defaultModelId: 'missing-model', variant: null, tools: [], skills: [], subagentIds: [],
+          defaultModelId: 'missing-model', variant: null, tools: [], skillIds: [], useProjectSkills: false, subagentIds: [],
         })}
         models={[]}
         onEdit={() => undefined}

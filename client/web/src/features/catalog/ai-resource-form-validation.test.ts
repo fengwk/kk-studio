@@ -20,7 +20,7 @@ import { setLocale } from '@/shared/i18n'
 const EMPTY_AGENT_DRAFT: AgentDraft = {
   name: '', description: '', driver: 'builtin', systemPrompt: '',
   defaultModelId: '00000000-0000-4000-8000-000000000001', variant: '',
-  tools: [], skills: [], subagentIds: [], environmentId: '', runtime: '', model: '', effort: '',
+  tools: [], skillIds: [], useProjectSkills: false, subagentIds: [], environmentId: '', runtime: '', model: '', effort: '',
   nativeAgent: '', launchArgs: [],
 }
 
@@ -499,12 +499,6 @@ describe('ai-resource-form-validation', () => {
       ['modelName is required', '请选择默认模型'],
       ['baseUrl is invalid', '请填写基础 URL'],
       ['agent config tools must not contain duplicates: search', '工具名称冲突，请检查勾选项'],
-      ['agent config skills must not contain duplicates: java', '技能名称冲突，请检查勾选项'],
-      [
-        'agent config skills must contain canonical names: Review_Skill',
-        '技能名称须为 1–128 个字符，且不能包含控制字符或换行。',
-      ],
-      ['agent config skills is required', '请填写技能列表'],
     ])('translates %s', (message, expected) => {
       expect(toUserFacingErrorMessage(new Error(message))).toBe(expected)
     })
@@ -653,7 +647,7 @@ describe('ai-resource-form-validation', () => {
     it.each([
       // 空 variant 是合法的「使用 model 默认」覆盖
       [agent({ tools: ['read', 'read'] }), 'tools'],
-      [agent({ skills: ['dev', 'dev'] }), 'skills'],
+      [agent({ skillIds: Array.from({ length: 129 }, (_, index) => `skill-${index}`) }), 'skillIds'],
       [agent({ subagentIds: ['dev', 'dev'] }), 'subagentIds'],
     ] as Array<[AgentDraft, string]>)('maps invalid agent body %# to %s', (agentDraft, field) => {
       const result = validate({ kind: 'agent', mode: 'create' }, { agentDraft })

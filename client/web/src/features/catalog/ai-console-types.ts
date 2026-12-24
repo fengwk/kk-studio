@@ -102,8 +102,10 @@ export interface AgentDraft {
   defaultModelId: string
   variant: string
   tools: string[]
-  /** Skill names resolved by the execution host; Studio does not validate their existence. */
-  skills: string[]
+  /** Ordered skill library UUIDs. */
+  skillIds: string[]
+  /** Also load skills found in the working directory. */
+  useProjectSkills: boolean
   /** Stable Agent UUIDs. */
   subagentIds: string[]
   /** Stable Environment UUID for Local Agents; empty for Builtin Agents. */

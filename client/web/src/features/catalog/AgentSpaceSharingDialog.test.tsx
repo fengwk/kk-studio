@@ -12,8 +12,8 @@ vi.mock('@/features/account/account-context', () => ({ useAccount: () => ({ user
 beforeEach(() => setLocale('en-US'))
 afterEach(() => vi.unstubAllGlobals())
 
-function openSharing({ shared = false, conflict = false, driver = 'local', from = '/spaces/room' } = {}) {
-  const agent = { id: 'mine', name: 'Build helper', driver }
+function openSharing({ shared = false, conflict = false, driver = 'local', from = '/spaces/room', skillIds = [] as string[] } = {}) {
+  const agent = { id: 'mine', name: 'Build helper', driver, skillIds }
   const spaceAgent = { ...agent, ownerId: 'alex', sharedInSpace: shared }
   const spaces = [{ id: 'room', title: 'Research' }, { id: 'other', title: 'Other space' }]
   const writes = vi.fn()
@@ -76,4 +76,10 @@ it('keeps an unavailable-Agent conflict in the settings dialog', async () => {
   fireEvent.click(share)
   expect(await screen.findByRole('alert')).toHaveTextContent('Resource unavailable')
   expect(onClose).not.toHaveBeenCalled()
+})
+
+it('warns that the skills of a shared Agent are installed on the space Environments', async () => {
+  openSharing({ skillIds: ['skill'] })
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Share' })).toBeEnabled())
+  expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription(/Its skills will be installed as needed on Environments shared in this space\.$/)
 })

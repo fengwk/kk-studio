@@ -20,6 +20,7 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/mux"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	runtimeapi "github.com/fengwk/kk-studio/environment/internal/runtime"
+	"github.com/fengwk/kk-studio/environment/internal/skillstore"
 	"github.com/fengwk/kk-studio/environment/internal/temp"
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
 	"github.com/flynn/noise"
@@ -34,6 +35,7 @@ type DialConfig struct {
 	Token, StudioPublicKey string
 	Observer               runtimeapi.ControlObserver
 	Temp                   *temp.Manager
+	Skills                 *skillstore.Store
 	Register               func(*ControlConnection) []capability.Registration
 }
 
@@ -114,7 +116,7 @@ func Dial(ctx context.Context, c DialConfig) (*ControlConnection, error) {
 		ready: make(chan struct{}), done: make(chan struct{}),
 		environmentID: c.Applied.EnvironmentID, instanceID: c.InstanceID,
 		generation: generation, localKey: localKey,
-		ctx: connectionCtx, cancel: cancel, temporary: c.Temp,
+		ctx: connectionCtx, cancel: cancel, temporary: c.Temp, skills: c.Skills,
 		business: make(chan *protocol.Envelope),
 	}
 	var registrations []capability.Registration
@@ -207,6 +209,7 @@ type ControlConnection struct {
 	localKey        noise.DHKey
 	localTurnDispatch
 	temporary    *temp.Manager
+	skills       *skillstore.Store
 	publications sync.Map // request ID -> chan string, scoped to this control connection
 }
 

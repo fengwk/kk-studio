@@ -2056,7 +2056,7 @@ class ChatSpacePostgresIntegrationTest {
 
   private UUID agent(UUID owner, String name) {
     UUID id = UUID.randomUUID();
-    String config = "{\"tools\":[],\"skills\":[],\"subagents\":[]}";
+    String config = "{\"tools\":[],\"useProjectSkills\":false,\"subagents\":[]}";
     jdbc.sql(
             "insert into agent(id,owner_user_id,name,driver,environment_id,config) values (:id,:owner,:name,'local',:environment,cast(:config as jsonb))")
         .param("id", id)

@@ -14,7 +14,6 @@ import (
 const (
 	DaemonLockFileName  = "daemon.lock"
 	InstallLockFileName = "install.lock"
-	SkillsLockFileName  = "skills.lock"
 	defaultLockPoll     = 100 * time.Millisecond
 )
 
@@ -44,7 +43,7 @@ func AcquireDirectoryLock(directory, name string) (DirectoryLock, error) {
 }
 
 func acquireDirectoryLock(directory, name string, openHandle func(string) (directoryLockHandle, error)) (DirectoryLock, error) {
-	if name != DaemonLockFileName && name != InstallLockFileName && name != SkillsLockFileName {
+	if name != DaemonLockFileName && name != InstallLockFileName {
 		return nil, errors.New("invalid directory lock file name")
 	}
 	// Do not reapply an already-private directory ACL. On Windows, replacing

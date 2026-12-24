@@ -40,6 +40,7 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;
 import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
+import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
@@ -75,6 +76,7 @@ class TurnPreparationTest {
   private static final UUID SESSION = UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc");
   private static final UUID THREAD = UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd");
   private static final UUID ENVIRONMENT = UUID.fromString("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee");
+  private static final UUID SKILL = UUID.fromString("99999999-9999-4999-8999-999999999999");
   private static final String AUTHORIZATION = "{\"spaceId\":\"" + SPACE + "\"}";
 
   @AfterEach
@@ -203,18 +205,19 @@ class TurnPreparationTest {
         new HostStamp(environmentId, UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff"));
     when(hostQueries.ready(environmentId)).thenReturn(Optional.of(stamp));
     var local = new LocalTurnPreparation(hostQueries);
+    var skills = mock(SkillRelay.class);
     when(hostQueries.runtime(stamp, "node"))
         .thenReturn(new RuntimeProbe.Available("22.1.0", true, true, true, "turn"));
     var skill = new HostAgentContext.Skill("review", "Review changes", "/skills/review/SKILL.md");
-    when(hostQueries.agentContext(stamp, "/work/&<project>", List.of("review"), List.of(), true))
-        .thenReturn(new HostAgentContext(List.of(skill), List.of(), List.of()));
+    when(hostQueries.agentContext(stamp, "/work/&<project>", List.of(SKILL), List.of(), true, true))
+        .thenReturn(new HostAgentContext(List.of(skill), List.of()));
     var preparation =
         new TurnPreparation(
             spaces(),
             environments,
             connections,
             hostQueries,
-            mock(BuiltinHostPreparation.class),
+            skills,
             local,
             plugins,
             registry,
@@ -252,8 +255,9 @@ class TurnPreparationTest {
 
     TurnPreparation.Prepared prepared = preparation.prepare(selection);
     assertEquals(stamp, prepared.hostStamp());
+    verify(skills).sync(stamp, List.of(SKILL), false);
     verify(hostQueries, times(1))
-        .agentContext(stamp, "/work/&<project>", List.of("review"), List.of(), true);
+        .agentContext(stamp, "/work/&<project>", List.of(SKILL), List.of(), true, true);
     String frozen;
     TransactionSynchronizationManager.setActualTransactionActive(true);
     try {
@@ -289,7 +293,7 @@ class TurnPreparationTest {
     TurnPreparation.Prepared compactionPrepared = preparation.prepare(compactionSelection);
     assertEquals(appendPrompt, compactionPrepared.localSkillsPrompt());
     verify(hostQueries, times(2))
-        .agentContext(stamp, "/work/&<project>", List.of("review"), List.of(), true);
+        .agentContext(stamp, "/work/&<project>", List.of(SKILL), List.of(), true, true);
     plugins.close();
   }
 
@@ -331,7 +335,7 @@ class TurnPreparationTest {
         runtime,
         "fixture-model",
         null,
-        List.of("review"));
+        List.of(SKILL));
   }
 
   private static AgentRuntime runtime(
@@ -341,7 +345,7 @@ class TurnPreparationTest {
       String runtime,
       String model,
       String effort,
-      List<String> skills) {
+      List<UUID> skillIds) {
     Agent agent =
         Agent.builder()
             .id(agentId)
@@ -352,7 +356,8 @@ class TurnPreparationTest {
             .runtime(runtime)
             .model(model)
             .effort(effort)
-            .skills(skills)
+            .skillIds(skillIds)
+            .useProjectSkills(true)
             .version(1L)
             .build();
     return new AgentRuntime(agent, ACTOR, 1L, null, null, List.of(), null);

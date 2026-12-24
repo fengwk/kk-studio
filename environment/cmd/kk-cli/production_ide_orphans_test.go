@@ -47,7 +47,7 @@ func TestProductionRuntimeReportsAndPreservesUnprovenIDEOrphans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = (productionRuntime{}).run(context.Background(), cfg, func(*error) (native.UpdateSupervisor, func(), error) {
+	err = (productionRuntime{}).run(context.Background(), cfg, func(config.DaemonConfig, *error) (native.UpdateSupervisor, func(), error) {
 		return inertSupervisor{}, func() {}, nil
 	})
 	if err == nil {

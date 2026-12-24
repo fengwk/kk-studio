@@ -2,7 +2,7 @@
 
 [`V1__schema.sql`](../../server/schema/src/main/resources/db/migration/V1__schema.sql) 定义 PostgreSQL 17 空库的初始结构。生产服务与隔离测试共用这份基线。**修改基线不会更新已初始化的库**。已有部署要先备份，按部署计划迁移或重建，仅修改 Flyway 校验和不会改变表结构。
 
-52 张业务表（不含 Flyway 历史表）分别由 ChatSpace、Canvas、Platform Runtime 和 Work 写入。下表按用途列出表名；完整列定义见各模块的规格，`check.mjs` 核对文档列清单与 SQL 是否一致。
+55 张业务表（不含 Flyway 历史表）分别由 ChatSpace、Canvas、Platform Runtime 和 Work 写入。下表按用途列出表名；完整列定义见各模块的规格，`check.mjs` 核对文档列清单与 SQL 是否一致。
 
 ```mermaid
 ---
@@ -17,7 +17,7 @@ block-beta
     CV["Canvas（7）<br>canvas_*"]:::info
   end
 
-  block:plat["Server L3 · Platform Runtime（36 表）"]
+  block:plat["Server L3 · Platform Runtime（39 表）"]
     columns 1
     block:p3["Platform L3 · Harness、Driver 与编排（16 表）"]
       columns 3
@@ -25,11 +25,11 @@ block-beta
       DR["Driver 私有（3）<br>builtin_* · local_*"]
       ORC["临时上传（2）<br>temp_upload*"]
     end
-    block:p2["Platform L2 · 核心业务域（19 表）"]
+    block:p2["Platform L2 · 核心业务域（22 表）"]
       columns 3
       Acc["账号认证<br>2 表"]
       Sys["系统设置<br>1 表"]
-      Cat["个人目录<br>6 表"]
+      Cat["个人目录<br>9 表"]
       Env["受管环境<br>2 表"]
       Plg["插件宿主<br>3 表"]
       Stg["对象存储<br>5 表"]
@@ -51,7 +51,7 @@ block-beta
 | **编排层临时上传（2）** | `temp_upload`、`temp_upload_archive` |
 | **账号认证（2）** | `studio_user`、`login_session` |
 | **系统设置（1）** | `system_setting` |
-| **个人目录（6）** | `provider`、`model`、`model_group_member`、`model_group_cooldown`、`agent`、`agent_subagent` |
+| **个人目录（9）** | `provider`、`model`、`model_group_member`、`model_group_cooldown`、`agent`、`agent_subagent`、`skill_repository`、`skill`、`agent_skill` |
 | **受管环境（2）** | `environment`、`environment_connection` |
 | **插件宿主（3）** | `plugin_configuration`、`plugin_credential`、`plugin_auth_attempt` |
 | **对象存储（5）** | `storage_blob`、`storage_upload`、`storage_image_model_view`、`storage_object_cleanup`、`session_blob_ref` |

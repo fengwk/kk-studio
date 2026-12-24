@@ -489,6 +489,51 @@ exec "${realMv}" "$@"
       assert.equal(uninstall().status, 0)
     }))
 
+  it('always deletes only this card skills directory without following links', () =>
+    withInstall(({ fixture, install, uninstall }) => {
+      const outside = path.join(fixture.home, 'outside')
+      mkdirSync(outside)
+      writeFileSync(path.join(outside, 'keep.txt'), 'keep')
+      const root = envRoot(fixture)
+      const skills = path.join(root, 'skills')
+
+      assert.equal(install().status, 0)
+      const nested = path.join(skills, '11111111-1111-4111-8111-111111111111')
+      mkdirSync(nested, { recursive: true })
+      writeFileSync(path.join(nested, 'generated.log'), 'run')
+      symlinkSync(outside, path.join(nested, 'directory-link'))
+      symlinkSync(path.join(outside, 'keep.txt'), path.join(nested, 'file-link'))
+      const otherSkill = path.join(path.dirname(root), SECOND_ENVIRONMENT_ID, 'skills/keep.txt')
+      const personalSkill = path.join(fixture.home, '.agents/skills/keep.txt')
+      const cardData = path.join(root, 'ide/keep.txt')
+      for (const file of [otherSkill, personalSkill, cardData]) {
+        mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+        writeFileSync(file, 'keep')
+      }
+      const result = uninstall()
+      assert.equal(result.status, 0, result.stderr)
+      assert.throws(() => lstatSync(skills), { code: 'ENOENT' })
+      assert.match(result.stdout, /技能已移除/)
+      for (const file of [otherSkill, personalSkill, cardData, path.join(outside, 'keep.txt')]) {
+        assert.equal(text(file), 'keep')
+      }
+
+      // skills 本身是链接时只删除链接。
+      assert.equal(install().status, 0)
+      symlinkSync(outside, skills)
+      const linked = uninstall()
+      assert.equal(linked.status, 0, linked.stderr)
+      assert.throws(() => lstatSync(skills), { code: 'ENOENT' })
+      assert.equal(text(path.join(outside, 'keep.txt')), 'keep')
+
+      // 没有受管程序就无法取得操作锁，不能声称已删除。
+      mkdirSync(skills)
+      const unlocked = uninstall()
+      assert.equal(unlocked.status, 1)
+      assert.match(unlocked.stderr, /未删除技能目录/)
+      assert.ok(existsSync(skills))
+    }))
+
   it('explicitly deletes the entire card directory when requested, leaving no residual files', () =>
     withInstall(({ fixture, install, uninstall }) => {
       assert.equal(install().status, 0)

@@ -46,7 +46,7 @@ type posixStartAPI struct {
 
 func nativePOSIXStartAPI() posixStartAPI {
 	return posixStartAPI{
-		createStateDir: createStateDir,
+		createStateDir: func() (string, error) { return createStateDir(stateDirPrefix) },
 		publishLaunch:  func(dir string, payload []byte) error { return publish(dir, launchFile, payload) },
 		pipe:           os.Pipe,
 		executable:     os.Executable,
@@ -57,6 +57,18 @@ func nativePOSIXStartAPI() posixStartAPI {
 // NewSupervisor enables the required host process adoption behavior and returns a POSIX supervisor.
 func NewSupervisor() (UpdateSupervisor, error) {
 	return newPOSIXSupervisor(enableChildSubreaper)
+}
+
+// NewEnvironmentSupervisor returns a supervisor whose temporary state is identifiable by its
+// Environment, so CleanupProcessState can remove it after an interrupted run.
+func NewEnvironmentSupervisor(environmentID, dataDir string) (UpdateSupervisor, error) {
+	supervisor, err := newPOSIXSupervisor(enableChildSubreaper)
+	if err != nil {
+		return nil, err
+	}
+	prefix := EnvironmentTempPrefix(stateDirPrefix, environmentID, dataDir)
+	supervisor.(*PosixSupervisor).startAPI.createStateDir = func() (string, error) { return createStateDir(prefix) }
+	return supervisor, nil
 }
 
 func newPOSIXSupervisor(enableSubreaper func() error) (UpdateSupervisor, error) {

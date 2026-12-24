@@ -17,6 +17,10 @@ erDiagram
   MODEL ||--o{ GROUP_MEMBER : 组与成员
   MODEL ||--o{ GROUP_COOLDOWN : 组内冷却
   AGENT ||--o{ AGENT_SUBAGENT : 委派
+  USER ||--o{ SKILL_REPOSITORY : 拥有
+  SKILL_REPOSITORY ||--o{ SKILL : 提供
+  AGENT ||--o{ AGENT_SKILL : 勾选
+  SKILL ||--o{ AGENT_SKILL : 引用
 ```
 
 单模型和模型组都保存在 `MODEL` 中。只有单模型直接绑定 Provider，只有 Builtin Agent 需要默认模型。
@@ -42,16 +46,22 @@ erDiagram
 - **双执行驱动模型**：
   - `builtin`：指定同所有者 `defaultModelId`（单模型或模型组），配置变体、系统提示词、工具列表、技能与同所有者子代理列表（禁止自环）。
   - `local`：无默认模型与系统提示词，绑定 `environmentId` 和该主机的 `runtime`，可配置模型、思考强度、`nativeAgent`（仅 `claude`）、`launchArgs` 和平台技能。该绑定存于 `agent.environment_id`，通过同所有者复合外键关联环境，不存入 `agent.config`。Builtin 的环境列为空，Local（含软删除行）的环境列必填。环境软删除后保留原绑定，直到所有者重新绑定；物理删除被引用环境会被拒绝。该绑定不授予环境使用权。
-- **技能选择**：两个驱动均保存有序名称，不保存安装路径和版本。按名称精确匹配，优先选用工作目录的同名技能；缺失项不注入，也不从配置移除。内置 Agent 需启用 `read`；本地 Agent 需支持追加系统提示词。
+- **技能选择**：两个驱动均按顺序引用所有者技能库的技能 ID，另有默认关闭的项目技能开关。同名时项目优先。内置 Agent 需启用 `read`；本地 Agent 需支持追加系统提示词。
 - **子 Agent 引用**：关系表持久化 Agent ID，改名不会改变引用。一个父 Agent 内模型可见的子 Agent 名称必须唯一；本地子 Agent 的绑定必须与父执行环境一致。保存时校验可确定的冲突，执行委派时再次校验本地子 Agent 与父执行环境一致，失败返回 `LOCAL_ENVIRONMENT_MISMATCH`。冻结列表中的名称只供模型选择，目标身份使用冻结的 Agent ID。
 - **展示投影**：Agent 列表携带绑定环境的 ID、名称与在线状态。线程的 Agent 名称按当前目录解析 Agent 身份引用，模型显示名与上下文上限按当前 Agent 配置与模型目录按模型 ID 批量解析，环境名称按执行身份中的环境 ID（尚无执行身份时为空）批量读取，不按 Agent 名称反查。Agent 或模型只有被删除或不存在时才没有展示值，所有者账号停用不影响名称展示。
-- **导入和导出**：配置文件使用 `environmentName` 表示 Local 绑定，先导入环境再按名称解析为 ID。本地 Agent 的选择、冲突检测和排序键是「环境名/Agent 名称」，内置 Agent 的键仍为名称。子 Agent 和插件的可移植引用中，内置 Agent 写名称，本地 Agent 写 `{name, environment}`，导入后解析为 ID。仅名称的引用优先匹配文档内的内置 Agent；文档内仅有一个同名本地定义时也可解析，多个同名本地定义必须明确环境。格式标识为 `kk-studio-user-config-v1`。不导出宿主机程序和技能文件。导出清单仅提供可选择条目：绑定环境已删除的本地 Agent，以及直接或间接引用它的父 Agent、插件，不进入清单；不影响其他条目的列出、单独导出、全选导出和导入预检。显式请求导出这些条目时返回 `AGENT_ENVIRONMENT_UNAVAILABLE`，提示先重新绑定环境。软删除环境的真实名称仅用于识别原引用，不导出该环境，也不将本地引用降为同名内置 Agent。
+- **导入和导出**：配置文件使用 `environmentName` 表示 Local 绑定，先导入环境再按名称解析为 ID。本地 Agent 的选择、冲突检测和排序键是「环境名/Agent 名称」，内置 Agent 的键仍为名称。子 Agent 和插件的可移植引用中，内置 Agent 写名称，本地 Agent 写 `{name, environment}`，导入后解析为 ID。仅名称的引用优先匹配文档内的内置 Agent；文档内仅有一个同名本地定义时也可解析，多个同名本地定义必须明确环境。格式标识为 `kk-studio-user-config-v1`。不导出宿主机程序、仓库、令牌和技能文件。`skills` 按名称和选择顺序导出，`useProjectSkills` 仅在开启时写入。导入按当前用户技能库的名称精确解析，缺失项单独列入跳过清单，确认部分导入时保留 Agent 和其余技能。导出清单仅提供可选择条目：绑定环境已删除的本地 Agent，以及直接或间接引用它的父 Agent、插件，不进入清单；不影响其他条目的列出、单独导出、全选导出和导入预检。显式请求导出这些条目时返回 `AGENT_ENVIRONMENT_UNAVAILABLE`，提示先重新绑定环境。软删除环境的真实名称仅用于识别原引用，不导出该环境，也不将本地引用降为同名内置 Agent。
 - **委派更新**：子代理按集合比较，仅插入新增的边、删除移除的边。集合不变时不写委派关系；只对移除的边发出 `AgentDelegationRemoved`。
 - **直接删除与外键软删降级**：删除接口（`DELETE /api/platform/agents/{id}?expectedVersion=`）按三步完成：
   1. 若仍被其他活跃 Agent 引用为子代理，直接拒绝并返回 **`409 IN_USE`**；
-  2. 在短事务内开启数据库 `SAVEPOINT` 尝试物理删除。若命中历史定时排期或会话的外键约束（`ON DELETE RESTRICT`），回滚保存点并自动降级为软删除：写入 `deleted_at`、清空 `default_model_id` 并删除其出向子代理边，绝不阻塞旧模型或原下属子代理的清理。
+  2. 在短事务内开启数据库 `SAVEPOINT` 尝试物理删除。若命中历史定时排期或会话的外键约束（`ON DELETE RESTRICT`），回滚保存点并自动降级为软删除：写入 `deleted_at`、清空 `default_model_id` 并删除其技能引用和出向子代理边，绝不阻塞旧模型或原下属子代理的清理。
   3. 部分唯一索引（`where deleted_at is null`）立即释放同名名额，`AssetUnavailable(AGENT)` 的监听器在提交后清理共享、暂停排期并停止失权运行。
 - **空间共享统计**：通过 L2 定义、由 ChatSpace 实现的只读 SPI 读取 Agent 被共享的活跃空间数。
+
+## 个人技能库
+
+Studio 从用户指定的 Git 仓库预览技能，只保存用户选中的路径。一个仓库的所有技能来自同一次提交，每个技能包持有一个存储引用。更新同一路径保留 ID，因此改名不会丢失 Agent 的选择。删除路径前展示引用它的 Agent；确认后同时移除引用、递增受影响 Agent 的版本并释放旧包。删除整个仓库不需要再访问上游。
+
+Server 只从公网 HTTPS 地址读取提交树，不检出工作区或执行仓库脚本。私有仓库的令牌只交给 Server，Daemon 只收到技能包。技能脚本会在使用它的环境中运行；共享 Agent 时也允许把所选技能安装到该空间的环境。具体请求和限制见[技能库与同步规格](l3-harness-platform-spec.md)。
 
 ## 运行时工具目录契约与 HTTP 入口
 

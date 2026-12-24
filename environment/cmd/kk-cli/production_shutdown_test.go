@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/fengwk/kk-studio/environment/internal/card"
+	"github.com/fengwk/kk-studio/environment/internal/config"
 	"github.com/fengwk/kk-studio/environment/internal/native"
 )
 
@@ -26,7 +27,7 @@ func TestProductionShutdownReleasesDirectoryLockAfterProcessSupervision(t *testi
 	var probeErr error
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	startSupervision := func(*error) (native.UpdateSupervisor, func(), error) {
+	startSupervision := func(config.DaemonConfig, *error) (native.UpdateSupervisor, func(), error) {
 		cancel()
 		return inertSupervisor{}, func() { probeErr = probeDirectoryLock(directory) }, nil
 	}

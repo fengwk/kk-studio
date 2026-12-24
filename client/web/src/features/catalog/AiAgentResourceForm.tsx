@@ -7,7 +7,9 @@ import { FieldError } from '@/shared/ui/controls/FieldError'
 import { joinDescribedBy, useFieldErrorId } from '@/shared/ui/controls/field-error'
 import { Select } from '@/shared/ui/controls/Select'
 import type { SelectOption } from '@/shared/ui/controls/select-option'
-import { SkillNameInput } from '@/shared/ui/controls/SkillNameInput'
+import { Checkbox } from '@/shared/ui/controls/Checkbox'
+import { HelpHint } from '@/shared/ui/controls/HelpHint'
+import { AgentSkillInput } from '@/features/catalog/AgentSkillInput'
 import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
 import type { ConfirmModalState } from '@/shared/ui/overlays/confirm-modal'
 import {
@@ -24,7 +26,6 @@ import {
   runtimeSupportsNativeAgent,
   runtimeSupportsSkills,
 } from '@/features/catalog/agent-runtime-catalog'
-import { useAgentSkillCandidates } from '@/features/catalog/useAgentSkillCandidates'
 import { useLocalRuntimeProbe } from '@/features/catalog/useLocalRuntimeProbe'
 import type { AgentDraft } from '@/features/catalog/ai-console-types'
 import type { ResourceFieldKey } from '@/features/catalog/ai-resource-form-validation'
@@ -33,6 +34,7 @@ import type {
   AgentDTO,
   EnvironmentDTO,
   ModelDTO,
+  SkillRepositoryDTO,
   ToolCatalogEntryDTO,
 } from '@/shared/api/generated/contracts'
 import { variantOptionsFromModel } from '@/shared/lib/model-variant-options'
@@ -51,6 +53,7 @@ export function AgentForm({
   toolCatalog = [],
   agents = [],
   environments = [],
+  skillRepositories = [],
   capabilityDirectories,
   fieldErrors = {},
   onChange,
@@ -62,7 +65,8 @@ export function AgentForm({
   toolCatalog?: ToolCatalogEntryDTO[]
   agents?: AgentDTO[]
   environments?: EnvironmentDTO[]
-  capabilityDirectories?: Partial<Record<'tools' | 'subagents' | 'environments', CapabilityDirectory>>
+  skillRepositories?: SkillRepositoryDTO[]
+  capabilityDirectories?: Partial<Record<'tools' | 'subagents' | 'environments' | 'skills', CapabilityDirectory>>
   fieldErrors?: Partial<Record<ResourceFieldKey, string>>
   onChange: (draft: AgentDraft) => void
 }) {
@@ -85,7 +89,7 @@ export function AgentForm({
   const modelErrorId = useFieldErrorId(fieldErrors.defaultModelId)
   const variantErrorId = useFieldErrorId(fieldErrors.variant)
   const environmentErrorId = useFieldErrorId(fieldErrors.environmentId)
-  const skillsErrorId = useFieldErrorId(fieldErrors.skills)
+  const skillsErrorId = useFieldErrorId(fieldErrors.skillIds)
   const runtimeErrorId = useFieldErrorId(fieldErrors.runtime)
   const variants = variantOptionsFromModel(models.find((model) => model.id === draft.defaultModelId))
   const variantOptions = variants.map((value) => ({ value, label: value }))
@@ -99,7 +103,6 @@ export function AgentForm({
     selectedTools: visibleSelectedTools,
     subagents: subagentCandidates,
   } = agentCapabilityCandidates({ draft, mode, toolCatalog, agents, parentId })
-  const skillCandidates = useAgentSkillCandidates(environments, isBuiltin ? undefined : draft.environmentId)
   const environmentDirectory = capabilityDirectories?.environments
   const environmentStatus = environmentDirectory?.status ?? 'ready'
   const selectedEnvironment = environments.find((environment) => environment.id === draft.environmentId)
@@ -190,7 +193,8 @@ export function AgentForm({
       effort: '',
       nativeAgent: '',
       launchArgs: [],
-      skills: clearSkills ? [] : draft.skills,
+      skillIds: clearSkills ? [] : draft.skillIds,
+      useProjectSkills: !clearSkills && draft.useProjectSkills,
     })
   }
 
@@ -198,7 +202,7 @@ export function AgentForm({
     if (next === draft.runtime) {
       return
     }
-    if (!runtimeSupportsSkills(next) && draft.skills.length > 0) {
+    if (!runtimeSupportsSkills(next) && (draft.skillIds.length > 0 || draft.useProjectSkills)) {
       requestConfirmation({
         title: t('ai.catalog.form.skillsClearTitle'),
         description: t('ai.catalog.form.skillsClearDescription', { runtime: next }),
@@ -252,34 +256,32 @@ export function AgentForm({
     || installedRuntimeChoices.length === 0
 
   const skillsUnsupported = !isBuiltin && !runtimeSupportsSkills(draft.runtime)
-  const skillsField = skillsUnsupported ? (
-    <div className={`form-group${fieldErrors.skills ? ' is-error' : ''}`}>
-      <FieldLabel>{t('ai.catalog.form.agentSkills')}</FieldLabel>
-      <p className="inline-hint" role="status">{t('ai.catalog.form.skillsUnsupported')}</p>
-      {fieldErrors.skills ? <FieldError id={skillsErrorId}>{fieldErrors.skills}</FieldError> : null}
-    </div>
-  ) : (
-    <div className={`form-group${fieldErrors.skills ? ' is-error' : ''}`}>
+  const skillsField = (
+    <div className={`form-group${fieldErrors.skillIds ? ' is-error' : ''}`}>
       <FieldLabel htmlFor={skillsId}>{t('ai.catalog.form.agentSkills')}</FieldLabel>
-      <SkillNameInput
+      {skillsUnsupported ? <p className="inline-hint" role="status">{t('ai.catalog.form.skillsUnsupported')}</p> : null}
+      <AgentSkillInput
         id={skillsId}
-        label={t('ai.catalog.form.agentSkills')}
-        value={draft.skills}
-        onChange={(skills) => onChange({ ...draft, skills })}
-        candidates={skillCandidates.snapshot.items}
-        candidateStatus={{
-          loading: skillCandidates.snapshot.loading,
-          attempted: skillCandidates.snapshot.attempted,
-          failed: skillCandidates.snapshot.failed,
-          total: skillCandidates.snapshot.total,
-        }}
-        onCandidatesFocus={skillCandidates.refresh}
-        onRetryCandidates={skillCandidates.refresh}
-        invalid={Boolean(fieldErrors.skills)}
-        describedBy={fieldErrors.skills ? skillsErrorId : undefined}
-        placeholder={t('ai.catalog.form.skillsPlaceholder')}
+        value={draft.skillIds}
+        onChange={(skillIds) => onChange({ ...draft, skillIds })}
+        repositories={skillRepositories}
+        directory={capabilityDirectories?.skills}
+        disabled={skillsUnsupported}
+        invalid={Boolean(fieldErrors.skillIds)}
+        describedBy={skillsErrorId}
       />
-      {fieldErrors.skills ? <FieldError id={skillsErrorId}>{fieldErrors.skills}</FieldError> : null}
+      {fieldErrors.skillIds ? <FieldError id={skillsErrorId}>{fieldErrors.skillIds}</FieldError> : null}
+      <div className="agent-project-skills">
+        <Checkbox
+          checked={draft.useProjectSkills}
+          disabled={skillsUnsupported}
+          label={t('ai.catalog.form.useProjectSkills')}
+          onChange={(useProjectSkills) => onChange({ ...draft, useProjectSkills })}
+        />
+        <HelpHint label={t('shared.helpAbout', { topic: t('ai.catalog.form.useProjectSkills') })}>
+          {t('ai.catalog.form.useProjectSkillsHint')}
+        </HelpHint>
+      </div>
     </div>
   )
 

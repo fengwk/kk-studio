@@ -60,6 +60,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.web.StudioAccountFilter;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
@@ -132,7 +133,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
                         invocation.getArgument(0),
                         UUID.fromString("00000000-0000-4000-8000-000000000001"))));
     when(hostQueries.directory(any(), any(), any())).thenReturn(true);
-    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false)))
+    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(false)))
         .thenReturn(HostAgentContext.EMPTY);
     mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(accountFilter).build();
     actorId = WebAccountTestFixture.adminUserId(jdbc);
@@ -479,6 +480,12 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
 
   @Configuration(proxyBeanMethods = false)
   static class CapabilityConfiguration {
+    @Bean
+    @Primary
+    SkillRelay testSkillRelay() {
+      return mock(SkillRelay.class);
+    }
+
     @Bean
     @Primary
     EnvironmentHostQueries controlledHostQueries() {

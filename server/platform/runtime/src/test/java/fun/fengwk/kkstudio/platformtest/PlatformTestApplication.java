@@ -28,6 +28,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
+import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 
 import java.time.Duration;
@@ -78,6 +79,12 @@ public class PlatformTestApplication {
   @Bean
   SpaceRelations spaceRelations() {
     return mock(SpaceRelations.class);
+  }
+
+  @Bean
+  @Primary
+  SkillRelay testSkillRelay() {
+    return mock(SkillRelay.class);
   }
 
   /** 宿主准备查询由 Web 组合根按 Environment owner 路由；Platform 测试宿主不连接 Daemon。 */

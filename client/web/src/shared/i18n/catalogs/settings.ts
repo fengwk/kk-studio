@@ -44,6 +44,7 @@ export const settingsCatalog = {
     'en-US': 'Providers',
     'zh-CN': '提供商',
   },
+  'settings.sections.skills': { 'en-US': 'Skills', 'zh-CN': '技能' },
   'settings.sections.environments': {
     'en-US': 'Environments',
     'zh-CN': '环境',

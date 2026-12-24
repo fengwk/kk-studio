@@ -24,7 +24,7 @@ func TestWindowsDirectoryLockPreservesDescendantAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {
-		lock, err := AcquireDirectoryLock(root, SkillsLockFileName)
+		lock, err := AcquireDirectoryLock(root, InstallLockFileName)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -34,7 +34,7 @@ func TestWindowsDirectoryLockPreservesDescendantAccess(t *testing.T) {
 		if err := verifyPrivateDirectory(root); err != nil {
 			t.Fatal(err)
 		}
-		if err := verifyPrivateFile(filepath.Join(root, SkillsLockFileName)); err != nil {
+		if err := verifyPrivateFile(filepath.Join(root, InstallLockFileName)); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(skill, []byte("after"), 0600); err != nil {

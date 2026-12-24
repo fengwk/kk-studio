@@ -137,6 +137,7 @@ public class ChatSpaceService {
           .param("archive", archived)
           .param("space", spaceId)
           .update();
+      revocations.sharingChanged(spaceId);
       changed(spaceId);
     }
     return space(spaceId);
@@ -168,6 +169,9 @@ public class ChatSpaceService {
         .param("user", member)
         .param("role", role.name())
         .update();
+    if (previous.isEmpty()) {
+      revocations.sharingChanged(spaceId);
+    }
     changed(spaceId);
   }
 

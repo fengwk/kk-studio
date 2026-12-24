@@ -118,8 +118,8 @@ installation operation holds the card lock. .work/managed-transaction-result rec
 failure and whether the old program was proven online. last-operation.json holds at most one
 bounded installer diagnostic record without secrets.
 
-Uninstall stops and removes only this card's service and program; configuration, credentials,
-other user data remain by default. Pass --delete-card-data to explicitly remove
+Uninstall stops and removes only this card's service, program and skills/ directory; configuration,
+credentials and other user data remain by default. Pass --delete-card-data to explicitly remove
 this card's entire directory. It does not delete the Studio card.
 
 Status exits 0 when the service is active/loaded, 1 when it is absent, 3 when it is installed
@@ -1606,6 +1606,10 @@ cmd_status() {
     [ "$loaded" = true ] || return 3
   fi
 }
+remove_skills() {
+  # 不带尾部斜杠：skills 本身或其中的符号链接只删除链接，不进入目标。
+  rm -rf "$ENV_ROOT/skills" || fail "无法删除技能目录：$ENV_ROOT/skills"
+}
 remove_card_data() {
   # 操作锁位于外层 environments/install.lock，可安全移除整个卡片目录，不留壳文件。
   rm -rf "$ENV_ROOT" || fail "无法删除卡片目录：$ENV_ROOT"
@@ -1632,6 +1636,9 @@ cmd_uninstall() {
     if [ "$DELETE_CARD_DATA" = true ]; then
       fail "无法取得卡片操作锁；受管程序不存在，未删除任何卡片数据。"
     fi
+    if [ -e "$ENV_ROOT/skills" ] || [ -L "$ENV_ROOT/skills" ]; then
+      fail "无法取得卡片操作锁；受管程序不存在，未删除技能目录：$ENV_ROOT/skills"
+    fi
     echo "KK Studio 环境未安装受管服务。配置、凭据与用户数据均已保留。"
     return 0
   fi
@@ -1656,6 +1663,8 @@ cmd_uninstall() {
   fi
   PHASE_CODE=publish
   rm -rf "$WORK_DIR" || fail "无法清理受管暂存。"
+  # 先于服务定义和程序删除，失败后仍可取得操作锁重试。
+  remove_skills
   rm -f "$SERVICE_PATH" || fail "无法移除受管服务定义。"
   rm -rf "$INSTALLED_LIB" || fail "无法移除受管程序目录。"
   if [ "$DELETE_CARD_DATA" = true ]; then remove_card_data; fi
@@ -1664,9 +1673,9 @@ cmd_uninstall() {
   if [ "$DELETE_CARD_DATA" = true ]; then
     SUCCESS_OUTPUT="KK Studio 环境已卸载，受管服务、程序与卡片目录已彻底移除。"
   else
-    SUCCESS_OUTPUT="KK Studio 环境已卸载，受管服务和程序已移除。
+    SUCCESS_OUTPUT="KK Studio 环境已卸载，受管服务、程序和技能已移除。
 
-配置、凭据、技能与用户数据已保留。"
+配置、凭据与用户数据已保留。"
   fi
 }
 

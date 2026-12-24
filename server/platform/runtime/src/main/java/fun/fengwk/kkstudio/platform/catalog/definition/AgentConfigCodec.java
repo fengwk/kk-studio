@@ -36,13 +36,7 @@ public class AgentConfigCodec {
       throw new IllegalArgumentException("agent config is required");
     }
     validateToolNames(config.getTools());
-    validateSkills(config.getSkills());
     validateSubagents(config.getSubagents());
-  }
-
-  /** Skill names are shape-checked but resolved only by the host runtime. */
-  private static void validateSkills(List<String> skills) {
-    AgentSkillNames.validateAll(skills);
   }
 
   private static void validateToolNames(List<String> values) {

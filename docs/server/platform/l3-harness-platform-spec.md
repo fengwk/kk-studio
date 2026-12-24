@@ -27,9 +27,18 @@
 
 退出证据与跨环境操作通过外键保留所引用的环境行；删除环境时若仍被引用，沿用软删除路径，不删除执行退出证据。`EXEC` 的源环境与回执环境必须不同，此跨表约束在登记时校验。
 
+## 技能库与同步
+
+`/api/platform/skill-repositories` 只管理登录用户的技能库。`GET` 按地址列出仓库及技能；令牌只返回 `configured`。`POST /preview` 接收 `repositoryId`、`repository`、`branch`、`accessToken`。新增必填地址（`owner/repo`、HTTPS 或 SSH 形式，统一为 HTTPS），分支缺省取默认分支，令牌可省略或 SET。已有仓库按 ID 读取，地址不可改，未指定分支和令牌沿用现值，令牌也可 SET 或 CLEAR。预览返回提交、已有版本、各路径的状态（`AVAILABLE`、`UNCHANGED`、`CHANGED`、`REMOVED`）和引用 Agent。
+
+- `POST` 保存另传 `selectedPaths`（全部保留路径，根为 `.`），非空必传 `commitId`，已有仓库必传 `expectedVersion`。重新拉取发现提交变化报 `SKILL_REPOSITORY_CHANGED`。已有仓库空选择表示删除（204），其他成功返回 200 和仓库。`confirmedRemovals` 必须准确列出所有待删 `skillId` 及引用它的 `agentIds`，不符返回 409 `SKILL_REMOVAL_NOT_CONFIRMED` 和 `errors.removals`。
+- 拉取限时 120 秒，校验公网地址后固定 DNS 结果，禁用代理、重定向和宿主凭据。下载限制 64 MiB，展开最多 128 MiB、4096 个文件、12 层目录、128 个技能。每个技能最多 512 个文件和 16 MiB，`SKILL.md` 最多 64 KiB。临时目录在读取结束时删除。
+- 在事务外读取并暂存变化的包。写事务锁所有者技能库、复核版本，按 ID 先锁相关 Agent 再锁待删技能，重读引用后写入。Agent 创建和更新要求 `skillIds`（同所有者、无重复、最多 128 项）和 `useProjectSkills`，写入时先锁 Agent 再锁技能。名称按用户区分大小写唯一。
+- 环境同步由连接所在节点执行，不在数据库事务内等待网络。Daemon 获得环境锁并发来清单后，Server 在同一只读快照中计算可保留集合。必需 ID 失权报 `SKILL_NOT_ALLOWED`；安装失败报 `SKILL_INSTALL_FAILED`，不启动本轮。只读清单限时 30 秒，同步限时 180 秒，跨节点调用各多留 30 秒。超时报 `SKILL_SYNC_TIMEOUT`，不自动重放。
+
 ## 本地 Agent 的目标与技能
 
-创建空会话、保存排期及准备执行时，Local 目标必须匹配 `agent.environmentId`，绑定错误返回 `LOCAL_ENVIRONMENT_MISMATCH`。权限仍分别核验。只在指定环境与目录请求 `skillsOnly=true`，把按声明顺序渲染的追加文本和运行时能力写入准备结果；准备结果随回合保存在 `local_thread_binding`，首轮运行中即可读取能力，配置指纹变化时不续接或压缩旧会话。线程快照只在当前或最近一次自有回合由 Local 执行时返回这些能力。另选的模型不写入准备结果，由 Local 驱动在生成计划时应用，因此发消息和压缩得到相同的配置指纹。`append_system_prompt` 独立于用户输入和历史交接，仅变更技能正文且清单字节相同时不因该变化重开会话。
+创建空会话、保存排期及准备执行时，Local 目标必须匹配 `agent.environmentId`，绑定错误返回 `LOCAL_ENVIRONMENT_MISMATCH`。权限仍分别核验。有选中技能或启用项目技能时，在指定环境与目录请求 `skillsOnly=true`，把按返回顺序渲染的追加文本和运行时能力写入准备结果；准备结果随回合保存在 `local_thread_binding`，首轮运行中即可读取能力，配置指纹变化时不续接或压缩旧会话。线程快照只在当前或最近一次自有回合由 Local 执行时返回这些能力。另选的模型不写入准备结果，由 Local 驱动在生成计划时应用，因此发消息和压缩得到相同的配置指纹。`append_system_prompt` 独立于用户输入和历史交接，仅变更技能正文且清单字节相同时不因该变化重开会话。
 
 ## `WorkTargetType` 锁序与职责
 

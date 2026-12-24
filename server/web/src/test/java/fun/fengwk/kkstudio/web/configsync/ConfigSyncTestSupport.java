@@ -174,11 +174,9 @@ public abstract class ConfigSyncTestSupport extends WebPostgresTestSupport {
     return config;
   }
 
-  protected static AgentConfigDTO agentConfig(
-      List<String> tools, List<String> skills, List<String> subagents) {
+  protected static AgentConfigDTO agentConfig(List<String> tools, List<String> subagents) {
     AgentConfigDTO config = new AgentConfigDTO();
     config.setTools(tools);
-    config.setSkills(skills);
     config.setSubagents(subagents);
     return config;
   }

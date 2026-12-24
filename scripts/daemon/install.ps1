@@ -135,8 +135,8 @@ Its working directory is the distribution directory for the bundled runtime reso
 Task Scheduler does not capture daemon stdout/stderr; task state is not connection health.
 RestartCount/RestartInterval are best effort settings, not Windows Service/systemd supervision.
 
-Uninstall stops and removes only this card's task and program; configuration, credentials and other
-user data remain by default. Pass -DeleteCardData to explicitly remove this
+Uninstall stops and removes only this card's task, program and skills directory; configuration,
+credentials and other user data remain by default. Pass -DeleteCardData to explicitly remove this
 card's entire directory. It does not delete the Studio card.
 Status exits 0 when Running, 1 when absent, 3 otherwise.
 DAEMON_VERIFY_TIMEOUT_SECONDS=30 and DAEMON_VERIFY_STABLE_SECONDS=3 are nonnegative integers.
@@ -1892,6 +1892,18 @@ function Remove-CardDataItem {
     Remove-Item -LiteralPath $Item.FullName -Force -ErrorAction Stop
 }
 
+function Find-SkillsDirectory {
+    # 从父目录枚举，目标缺失的链接也能找到。
+    return Get-ChildItem -LiteralPath $script:EnvironmentRoot -Force -ErrorAction Stop |
+        Where-Object { $_.Name -eq "skills" }
+}
+
+function Remove-Skills {
+    Assert-PrivateDirectory -Path $script:EnvironmentRoot
+    $skills = Find-SkillsDirectory
+    if ($null -ne $skills) { Remove-CardDataItem -Item $skills }
+}
+
 function Remove-CardData {
     # 操作锁位于外层 environments\install.lock，可安全移除整个卡片目录，不留壳文件。
     foreach ($item in @(Get-ChildItem -LiteralPath $script:EnvironmentRoot -Force -ErrorAction Stop)) {
@@ -2093,6 +2105,9 @@ function Invoke-Uninstall {
         if ($DeleteCardData) {
             Throw-Failure "无法取得卡片操作锁；受管程序不存在，未删除任何卡片数据。" -Action "卸载"
         }
+        if ($null -ne (Find-SkillsDirectory)) {
+            Throw-Failure "无法取得卡片操作锁；受管程序不存在，未删除技能目录。" -Action "卸载"
+        }
         Write-Host "KK Studio 环境未安装受管服务。配置、凭据与用户数据均已保留。"
         return 0
     }
@@ -2117,6 +2132,8 @@ function Invoke-Uninstall {
     $script:PhaseCode = "stop"
     Stop-DaemonTaskAndWait -HelperRoot $helperRoot
     $script:PhaseCode = "publish"
+    # 先于任务和程序删除，失败后仍可取得操作锁重试。
+    Remove-Skills
     if ($null -ne (Find-DaemonTask)) {
         Unregister-ScheduledTask -TaskName $script:TaskName -TaskPath "\" -Confirm:$false
     }
@@ -2129,9 +2146,9 @@ function Invoke-Uninstall {
     }
     else {
         $script:SuccessOutput = @(
-            "KK Studio 环境已卸载，受管服务和程序已移除。"
+            "KK Studio 环境已卸载，受管服务、程序和技能已移除。"
             ""
-            "配置、凭据、技能与用户数据已保留。"
+            "配置、凭据与用户数据已保留。"
         )
     }
     return 0

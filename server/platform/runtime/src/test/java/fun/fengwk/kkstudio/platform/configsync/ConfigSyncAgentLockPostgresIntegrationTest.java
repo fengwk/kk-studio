@@ -152,7 +152,7 @@ class ConfigSyncAgentLockPostgresIntegrationTest extends PostgresSpringTestSuppo
     properties.setSystemPrompt("portable");
     properties.setVariant("default");
     properties.setTools(List.of());
-    properties.setSkills(List.of());
+    properties.setSkillIds(List.of());
     return new ConfigSyncPlan(
         List.of(),
         List.of(),
@@ -163,6 +163,7 @@ class ConfigSyncAgentLockPostgresIntegrationTest extends PostgresSpringTestSuppo
                 new ModelSelection(MODEL, "default"),
                 properties,
                 List.of(SUBAGENT),
+                List.of(),
                 null)),
         List.of(),
         List.of(),
@@ -176,7 +177,7 @@ class ConfigSyncAgentLockPostgresIntegrationTest extends PostgresSpringTestSuppo
     create.setDefaultModelId(selectedModelId);
     create.setVariant("default");
     create.setTools(List.of());
-    create.setSkills(List.of());
+    create.setSkillIds(List.of());
     create.setSubagentIds(List.of());
     return create;
   }
@@ -188,7 +189,7 @@ class ConfigSyncAgentLockPostgresIntegrationTest extends PostgresSpringTestSuppo
     update.setDefaultModelId(selectedModelId);
     update.setVariant("default");
     update.setTools(List.of());
-    update.setSkills(List.of());
+    update.setSkillIds(List.of());
     update.setSystemPrompt(current.systemPrompt());
     update.setDescription("updated while import waits");
     update.setSubagentIds(List.of());

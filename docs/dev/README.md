@@ -23,6 +23,7 @@ flowchart TD
 | **JDK 21** | 确保 `JAVA_HOME` 指向 JDK 21（`maven.compiler.release=21`）；多 JDK 环境下可额外设置 `JAVA_HOME_21` 覆盖，仓库脚本统一优先读取 `JAVA_HOME_21` 并回退 `JAVA_HOME` |
 | **Go** | `1.27.4`（[`environment/go.mod`](../../environment/go.mod)），编译协议需 `protoc` 与 `protoc-gen-go` |
 | **Node / npm** | [`client/web/package-lock.json`](../../client/web/package-lock.json) 锁定依赖；CI 与容器构建统一使用 Node `v24.21.0`；运行分布式/可靠性栈前执行 `npm --prefix client/web ci` |
+| **Git** | Server 读取技能仓库需要支持 `http.curloptResolve` 的 HTTPS Git（可用 `git help --config` 确认）；技能来源集成测试还需要 `git http-backend`。 |
 | **Docker & 工具** | Docker + Compose v2、`curl`、`jq`、`lsof`；数据库维护脚本需要 PostgreSQL 客户端工具；其测试要求 PostgreSQL 17 或更高且各工具主版本一致的客户端 |
 | **宿主媒体探针** | 运行媒体探针/上传测试时 `PATH` 须包含 `ffprobe` 与编译自 [`kk-studio-heif-probe.c`](../../deploy/local/media/kk-studio-heif-probe.c) 的 `kk-studio-heif-probe` |
 

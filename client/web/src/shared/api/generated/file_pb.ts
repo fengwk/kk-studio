@@ -9,7 +9,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file file.proto.
  */
 export const file_file: GenFile = /*@__PURE__*/
-  fileDesc("CgpmaWxlLnByb3RvEhxra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sImYKCEZpbGVPcGVuEgwKBG1vZGUYASABKAkSDAoEbmFtZRgCIAEoCRISCgptZWRpYV90eXBlGAMgASgJEhEKBHNpemUYBCABKANIAIgBARIOCgZzaGEyNTYYBSABKAlCBwoFX3NpemUiWwoJRmlsZVJlcGx5Eg4KBnN0YXR1cxgBIAEoCRISCgpyZWNlaXB0X2lkGAIgASgJEhEKBHNpemUYAyABKANIAIgBARIOCgZzaGEyNTYYBCABKAlCBwoFX3NpemUi1AEKD0ZpbGVTdHJlYW1HcmFudBI/CgZ1cGxvYWQYASABKAsyLS5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkZpbGVVcGxvYWRHcmFudEgAEjsKBHJlYWQYAiABKAsyKy5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkZpbGVSZWFkR3JhbnRIABI7CgRjb3B5GAMgASgLMisua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5GaWxlQ29weUdyYW50SABCBgoEa2luZCI1Cg9GaWxlVXBsb2FkR3JhbnQSCwoDY3dkGAEgASgJEhUKDW9wZXJhdGlvbl9rZXkYAiABKAkiKQoNRmlsZVJlYWRHcmFudBIYChBtYW5hZ2VkX2VudHJ5X2lkGAEgASgJIl0KDUZpbGVDb3B5R3JhbnQSFAoMZXhlY3V0aW9uX2lkGAEgASgJEg8KB3R1cm5faWQYAiABKAkSEQoJcmVhZF9wYXRoGAMgASgJEhIKCndyaXRlX3BhdGgYBCABKAki8wEKD1RlbXBQdWJsaWNhdGlvbhISCgpyZXF1ZXN0X2lkGAEgASgJEhQKDG9wZXJhdGlvbl9pZBgDIAEoCRIYChBtYW5hZ2VkX2VudHJ5X2lkGAQgASgJEhAKCGZpbGVuYW1lGAUgASgJEhIKCm1lZGlhX3R5cGUYBiABKAkSFwoKc2l6ZV9ieXRlcxgHIAEoA0gAiAEBEg4KBnNoYTI1NhgIIAEoCRIVCg1yZWxhdGl2ZV9wYXRoGAkgASgJEhUKDWV4cGlyZXNfYXRfbXMYCiABKANCDQoLX3NpemVfYnl0ZXNKBAgCEANSCnRpY2tldF9yZWYiUwoVVGVtcFB1YmxpY2F0aW9uUmVzdWx0EhIKCnJlcXVlc3RfaWQYASABKAkSFwoKcmVjZWlwdF9pZBgCIAEoCUgAiAEBQg0KC19yZWNlaXB0X2lkQjsKLGZ1bi5mZW5nd2sua2tzdHVkaW8ucGxhdGZvcm0uZGFlbW9uLnByb3RvY29sQglGaWxlUHJvdG9QAWIGcHJvdG8z");
+  fileDesc("CgpmaWxlLnByb3RvEhxra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sImYKCEZpbGVPcGVuEgwKBG1vZGUYASABKAkSDAoEbmFtZRgCIAEoCRISCgptZWRpYV90eXBlGAMgASgJEhEKBHNpemUYBCABKANIAIgBARIOCgZzaGEyNTYYBSABKAlCBwoFX3NpemUiWwoJRmlsZVJlcGx5Eg4KBnN0YXR1cxgBIAEoCRISCgpyZWNlaXB0X2lkGAIgASgJEhEKBHNpemUYAyABKANIAIgBARIOCgZzaGEyNTYYBCABKAlCBwoFX3NpemUikwIKD0ZpbGVTdHJlYW1HcmFudBI/CgZ1cGxvYWQYASABKAsyLS5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkZpbGVVcGxvYWRHcmFudEgAEjsKBHJlYWQYAiABKAsyKy5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkZpbGVSZWFkR3JhbnRIABI7CgRjb3B5GAMgASgLMisua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5GaWxlQ29weUdyYW50SAASPQoFc2tpbGwYBCABKAsyLC5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkZpbGVTa2lsbEdyYW50SABCBgoEa2luZCI1Cg9GaWxlVXBsb2FkR3JhbnQSCwoDY3dkGAEgASgJEhUKDW9wZXJhdGlvbl9rZXkYAiABKAkiKQoNRmlsZVJlYWRHcmFudBIYChBtYW5hZ2VkX2VudHJ5X2lkGAEgASgJIl0KDUZpbGVDb3B5R3JhbnQSFAoMZXhlY3V0aW9uX2lkGAEgASgJEg8KB3R1cm5faWQYAiABKAkSEQoJcmVhZF9wYXRoGAMgASgJEhIKCndyaXRlX3BhdGgYBCABKAkiEAoORmlsZVNraWxsR3JhbnQiRgoMU2tpbGxQYWNrYWdlEgoKAmlkGAEgASgJEg4KBnNoYTI1NhgCIAEoCRIMCgRzaXplGAMgASgDEgwKBG5hbWUYBCABKAkidgoOU2tpbGxJbnZlbnRvcnkSPQoJaW5zdGFsbGVkGAEgAygLMioua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5Ta2lsbFBhY2thZ2USEQoJZmFpbGVkX2lkGAIgASgJEhIKCmVycm9yX2NvZGUYAyABKAkiYAoNU2tpbGxTeW5jUGxhbhISCgpyZXRhaW5faWRzGAEgAygJEjsKB2luc3RhbGwYAiADKAsyKi5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLlNraWxsUGFja2FnZSLzAQoPVGVtcFB1YmxpY2F0aW9uEhIKCnJlcXVlc3RfaWQYASABKAkSFAoMb3BlcmF0aW9uX2lkGAMgASgJEhgKEG1hbmFnZWRfZW50cnlfaWQYBCABKAkSEAoIZmlsZW5hbWUYBSABKAkSEgoKbWVkaWFfdHlwZRgGIAEoCRIXCgpzaXplX2J5dGVzGAcgASgDSACIAQESDgoGc2hhMjU2GAggASgJEhUKDXJlbGF0aXZlX3BhdGgYCSABKAkSFQoNZXhwaXJlc19hdF9tcxgKIAEoA0INCgtfc2l6ZV9ieXRlc0oECAIQA1IKdGlja2V0X3JlZiJTChVUZW1wUHVibGljYXRpb25SZXN1bHQSEgoKcmVxdWVzdF9pZBgBIAEoCRIXCgpyZWNlaXB0X2lkGAIgASgJSACIAQFCDQoLX3JlY2VpcHRfaWRCOwosZnVuLmZlbmd3ay5ra3N0dWRpby5wbGF0Zm9ybS5kYWVtb24ucHJvdG9jb2xCCUZpbGVQcm90b1ABYgZwcm90bzM");
 
 /**
  * EndToEndOpen.params of a file stream (priority 2). The OPEN_ACK payload is a FileReply; a
@@ -20,7 +20,7 @@ export const file_file: GenFile = /*@__PURE__*/
 export type FileOpen = Message<"kkstudio.environment.control.FileOpen"> & {
   /**
    * Under an upload grant: "upload" or "status"; under a read grant: "read"; under a copy
-   * grant: "read" or "upload".
+   * grant: "read" or "upload"; under a skill grant: "skill-sync" with no other field set.
    *
    * @generated from field: string mode = 1;
    */
@@ -65,7 +65,8 @@ export const FileOpenSchema: GenMessage<FileOpen> = /*@__PURE__*/
  */
 export type FileReply = Message<"kkstudio.environment.control.FileReply"> & {
   /**
-   * SEND, RESULT, READ, COMPLETE or REPORT_UNAVAILABLE, a temp failure status, or a copy outcome.
+   * SEND, RESULT, READ, READY, COMPLETE or REPORT_UNAVAILABLE, a temp failure status, or a copy
+   * outcome.
    *
    * @generated from field: string status = 1;
    */
@@ -125,6 +126,14 @@ export type FileStreamGrant = Message<"kkstudio.environment.control.FileStreamGr
      */
     value: FileCopyGrant;
     case: "copy";
+  } | {
+    /**
+     * Studio's own synchronization of the Environment's skills directory.
+     *
+     * @generated from field: kkstudio.environment.control.FileSkillGrant skill = 4;
+     */
+    value: FileSkillGrant;
+    case: "skill";
   } | { case: undefined; value?: undefined };
 };
 
@@ -211,6 +220,131 @@ export const FileCopyGrantSchema: GenMessage<FileCopyGrant> = /*@__PURE__*/
   messageDesc(file_file, 5);
 
 /**
+ * Issued only to Studio under a random reference. It carries no path: the Daemon writes nothing
+ * but <card>/skills/<skill id>/ of the Environment that admitted the stream.
+ *
+ * @generated from message kkstudio.environment.control.FileSkillGrant
+ */
+export type FileSkillGrant = Message<"kkstudio.environment.control.FileSkillGrant"> & {
+};
+
+/**
+ * Describes the message kkstudio.environment.control.FileSkillGrant.
+ * Use `create(FileSkillGrantSchema)` to create a new message.
+ */
+export const FileSkillGrantSchema: GenMessage<FileSkillGrant> = /*@__PURE__*/
+  messageDesc(file_file, 6);
+
+/**
+ * A skill-sync stream holds the Environment's skill lock from its READY OPEN_ACK until the last
+ * replacement. Every message has a 4-byte big-endian length of at most 4 MiB; an empty message is
+ * sent as length 0.
+ *   Daemon: SkillInventory (installed before the synchronization)
+ *   Studio: SkillSyncPlan, then the ZIP bytes of each install entry in order, then FIN
+ *   Daemon: SkillInventory (installed afterwards, with the failure if any), then FIN
+ * Studio only reads the first inventory by sending FIN instead of a plan: the Daemon changes
+ * nothing and answers with FIN alone. An empty plan, in contrast, deletes every skill.
+ *
+ * @generated from message kkstudio.environment.control.SkillPackage
+ */
+export type SkillPackage = Message<"kkstudio.environment.control.SkillPackage"> & {
+  /**
+   * Canonical lowercase UUID; also the directory name.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * Lowercase hex SHA-256 of the ZIP.
+   *
+   * @generated from field: string sha256 = 2;
+   */
+  sha256: string;
+
+  /**
+   * ZIP size in bytes, at most 17 MiB.
+   *
+   * @generated from field: int64 size = 3;
+   */
+  size: bigint;
+
+  /**
+   * Name declared by the package's SKILL.md.
+   *
+   * @generated from field: string name = 4;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message kkstudio.environment.control.SkillPackage.
+ * Use `create(SkillPackageSchema)` to create a new message.
+ */
+export const SkillPackageSchema: GenMessage<SkillPackage> = /*@__PURE__*/
+  messageDesc(file_file, 7);
+
+/**
+ * @generated from message kkstudio.environment.control.SkillInventory
+ */
+export type SkillInventory = Message<"kkstudio.environment.control.SkillInventory"> & {
+  /**
+   * @generated from field: repeated kkstudio.environment.control.SkillPackage installed = 1;
+   */
+  installed: SkillPackage[];
+
+  /**
+   * The skill that could not be installed or removed. An install failure ends the
+   * synchronization; the remaining packages are read and discarded.
+   *
+   * @generated from field: string failed_id = 2;
+   */
+  failedId: string;
+
+  /**
+   * DIGEST_MISMATCH, INVALID_PACKAGE, PACKAGE_TOO_LARGE, INVALID_SKILL, NAME_MISMATCH,
+   * INSTALL_FAILED or REMOVE_FAILED.
+   *
+   * @generated from field: string error_code = 3;
+   */
+  errorCode: string;
+};
+
+/**
+ * Describes the message kkstudio.environment.control.SkillInventory.
+ * Use `create(SkillInventorySchema)` to create a new message.
+ */
+export const SkillInventorySchema: GenMessage<SkillInventory> = /*@__PURE__*/
+  messageDesc(file_file, 8);
+
+/**
+ * @generated from message kkstudio.environment.control.SkillSyncPlan
+ */
+export type SkillSyncPlan = Message<"kkstudio.environment.control.SkillSyncPlan"> & {
+  /**
+   * Installed skills that may stay. Everything else under skills/ is deleted, generated files
+   * included, except the skills listed in install.
+   *
+   * @generated from field: repeated string retain_ids = 1;
+   */
+  retainIds: string[];
+
+  /**
+   * Skills to install or replace.
+   *
+   * @generated from field: repeated kkstudio.environment.control.SkillPackage install = 2;
+   */
+  install: SkillPackage[];
+};
+
+/**
+ * Describes the message kkstudio.environment.control.SkillSyncPlan.
+ * Use `create(SkillSyncPlanSchema)` to create a new message.
+ */
+export const SkillSyncPlanSchema: GenMessage<SkillSyncPlan> = /*@__PURE__*/
+  messageDesc(file_file, 9);
+
+/**
  * Bound to the authenticated Environment connection, not a capability invocation.
  *
  * @generated from message kkstudio.environment.control.TempPublication
@@ -267,7 +401,7 @@ export type TempPublication = Message<"kkstudio.environment.control.TempPublicat
  * Use `create(TempPublicationSchema)` to create a new message.
  */
 export const TempPublicationSchema: GenMessage<TempPublication> = /*@__PURE__*/
-  messageDesc(file_file, 6);
+  messageDesc(file_file, 10);
 
 /**
  * @generated from message kkstudio.environment.control.TempPublicationResult
@@ -291,4 +425,4 @@ export type TempPublicationResult = Message<"kkstudio.environment.control.TempPu
  * Use `create(TempPublicationResultSchema)` to create a new message.
  */
 export const TempPublicationResultSchema: GenMessage<TempPublicationResult> = /*@__PURE__*/
-  messageDesc(file_file, 7);
+  messageDesc(file_file, 11);

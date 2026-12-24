@@ -1341,6 +1341,7 @@ export const chatCatalog = {
     'en-US': 'Tools',
     'zh-CN': '工具',
   },
+  'ai.runtime.debug.turnSkills': { 'en-US': 'Skills in this turn', 'zh-CN': '本轮技能' },
   'ai.runtime.debug.inspector.subagentSkills': {
     'en-US': 'Skills',
     'zh-CN': '技能',

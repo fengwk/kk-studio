@@ -13,7 +13,6 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryPage;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryQuery;
 
-import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 
@@ -22,8 +21,6 @@ public final class EnvironmentNodeRpc {
 
   private static final int RUNTIME_BYTES = 64 * 1024;
   private static final int HOST_BYTES = 2 * 1024 * 1024;
-  private static final int SKILLS_BYTES = 4 * 1024 * 1024;
-  private static final Duration SKILLS_INCOMING_TIMEOUT = Duration.ofSeconds(120);
 
   public static final NodeRpc.Procedure<EnvironmentRequest, EnvironmentRuntimeStatusDTO>
       RUNTIME_STATUS =
@@ -90,15 +87,6 @@ public final class EnvironmentNodeRpc {
           HOST_BYTES,
           HOST_BYTES);
 
-  static final NodeRpc.Procedure<SkillsRequest, SkillsResponse> SKILLS =
-      new NodeRpc.Procedure<>(
-          "environment.skills.execute",
-          SkillsRequest.class,
-          SkillsResponse.class,
-          SKILLS_BYTES,
-          SKILLS_BYTES,
-          SKILLS_INCOMING_TIMEOUT);
-
   private EnvironmentNodeRpc() {}
 
   private static <Q, R> NodeRpc.Procedure<Q, R> procedure(
@@ -118,9 +106,10 @@ public final class EnvironmentNodeRpc {
       UUID environmentId,
       UUID daemonInstanceId,
       String cwd,
-      List<String> skillNames,
+      List<UUID> skillIds,
       List<String> builtinAgentsMdPaths,
-      boolean skillsOnly) {}
+      boolean skillsOnly,
+      boolean useProjectSkills) {}
 
   public record LocalRuntimeRequest(UUID environmentId, UUID daemonInstanceId, String runtime) {}
 
@@ -135,16 +124,6 @@ public final class EnvironmentNodeRpc {
         throw new IllegalArgumentException("runtimes is required");
       }
       runtimes = List.copyOf(runtimes);
-    }
-  }
-
-  public record SkillsRequest(UUID environmentId, UUID daemonInstanceId, String requestJson) {}
-
-  public record SkillsResponse(String resultJson) {
-    public SkillsResponse {
-      if (resultJson == null) {
-        throw new IllegalArgumentException("resultJson is required");
-      }
     }
   }
 

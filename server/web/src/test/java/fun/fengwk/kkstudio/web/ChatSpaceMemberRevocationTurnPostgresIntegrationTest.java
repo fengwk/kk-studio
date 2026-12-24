@@ -36,6 +36,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -73,6 +74,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
   @Autowired private ChatSpaceShares chatSpaceShares;
 
   @MockitoBean private SessionCwdProbe sessionCwdProbe;
+  @MockitoBean private SkillRelay skills;
   @MockitoBean private EnvironmentHostQueries hostQueries;
 
   private MockMvc mvc;
@@ -83,7 +85,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     when(hostQueries.ready(any()))
         .thenAnswer(
             invocation -> Optional.of(new HostStamp(invocation.getArgument(0), UUID.randomUUID())));
-    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false)))
+    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(false)))
         .thenReturn(HostAgentContext.EMPTY);
     mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(filter).build();
     var admin =

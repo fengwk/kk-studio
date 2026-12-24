@@ -11,6 +11,9 @@ export const queryKeys = {
     all: ['agents'] as const,
     list: ['agents', 'list'] as const,
   },
+  skillRepositories: {
+    list: ['skill-repositories', 'list'] as const,
+  },
   tools: {
     all: ['tools'] as const,
     list: ['tools', 'list'] as const,

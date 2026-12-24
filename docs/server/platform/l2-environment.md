@@ -45,9 +45,10 @@ Environment 根据本机软件和随包实现提供 Runtime。平台的类型目
 | --- | --- |
 | `GET /local-runtimes` | 查询安装状态、版本、支持状态与原生角色能力，不安装或升级软件。 |
 | `POST /local-runtimes/{runtime}/inventory` | 指定绝对 `cwd` 和 `kind`（`models`、`skills`、`commands`、`tools` 或 `mcpServers`）。显式发起，可能加载原生插件。结果区分 `ok`、`unsupported`、`unavailable`，`partial` 标识不完整；最多 256 项，不下发原生配置或凭据。 |
-| `POST /skills` | `action` 为 `list`、`discover`、`add`、`check`、`update` 或 `remove`。`discover` 与 `add` 使用 `repository`、可选 `ref` 和名称选择 `names` 或 `patterns`。`add`、`update` 需完整 `commit`；`update` 一次一个名称，与 `remove` 均需 `expected` 逐名称映射当前内容摘要。 |
+| `GET /installed-skills` | 只读查看当前安装清单，每项含 `id`、`name` 和 `sha256`。 |
+| `POST /sync-skills` | 无请求体。更新已安装且仍允许的技能，删除其余安装项，返回实际清单。 |
 
-平台技能文件和来源清单由目标卡片管理。返回的 `items` 是本次请求结果，不是 Server 缓存。断线、超时或跨节点响应不可确认时先重新查询，不自动重放写操作。
+环境所有者才能管理该环境的技能副本。每轮有宿主的消息在读取 Agent 上下文前同步选中的技能；手动同步和仓库更新只刷新已安装项，不预装。上线、取消勾选、删除和共享关系变更会触发清理。通知可能丢失，每次同步都从数据库重新计算保留名单。只有仍被活跃 Agent 勾选，且技能所有者是环境所有者或共享该环境的活跃空间成员，才允许保留。失效账号的技能不保留。
 
 ## 一次性绑定码、安装卸载脚本与在线升级
 

@@ -15,7 +15,8 @@ export interface AgentCreateDTO {
   defaultModelId?: string | null
   variant?: string | null
   tools: string[]
-  skills: string[]
+  skillIds: string[]
+  useProjectSkills: boolean
   subagentIds: string[]
   runtime?: string | null
   model?: string | null
@@ -38,7 +39,8 @@ export interface AgentDTO {
   defaultModelId?: string | null
   variant?: string | null
   tools: string[]
-  skills: string[]
+  skillIds: string[]
+  useProjectSkills: boolean
   subagentIds: string[]
   runtime?: string | null
   model?: string | null
@@ -60,7 +62,8 @@ export interface AgentUpdateDTO {
   defaultModelId?: string | null
   variant?: string | null
   tools: string[]
-  skills: string[]
+  skillIds: string[]
+  useProjectSkills: boolean
   subagentIds: string[]
   runtime?: string | null
   model?: string | null
@@ -1290,35 +1293,6 @@ export interface EnvironmentRuntimeStatusDTO {
   status: EnvironmentRuntimeDTO
 }
 
-/** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSkillDTO */
-export interface EnvironmentSkillDTO {
-  name: string
-  description?: string | null
-  repository?: string | null
-  ref?: string | null
-  path?: string | null
-  commit?: string | null
-  contentHash?: string | null
-  targetCommit?: string | null
-  status: string
-}
-
-/** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSkillsRequestDTO */
-export interface EnvironmentSkillsRequestDTO {
-  action: string
-  repository?: string | null
-  ref?: string | null
-  commit?: string | null
-  names?: string[] | null
-  patterns?: string[] | null
-  expected?: Record<string, string> | null
-}
-
-/** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSkillsResultDTO */
-export interface EnvironmentSkillsResultDTO {
-  items: EnvironmentSkillDTO[]
-}
-
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentStatus */
 export type EnvironmentStatus =
   | 'CONNECTING'
@@ -2029,6 +2003,13 @@ export interface HostDirectoryQuery {
 /** Java：fun.fengwk.kkstudio.platform.settings.dto.ImageInputSettingsDTO */
 export interface ImageInputSettingsDTO {
   maxImagesPerRequest: number
+}
+
+/** Java：fun.fengwk.kkstudio.web.environment.InstalledSkillDTO */
+export interface InstalledSkillDTO {
+  id: string
+  name: string
+  sha256: string
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO.Input */
@@ -2777,6 +2758,100 @@ export const SECRET_UPDATE_OPERATION_VALUES: readonly SecretUpdateOperation[] = 
   'CLEAR',
 ]
 
+/** Java：fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillAgentDTO */
+export interface SkillAgentDTO {
+  id: string
+  name: string
+}
+
+/** Java：fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillChange */
+export type SkillChange =
+  | 'AVAILABLE'
+  | 'UNCHANGED'
+  | 'CHANGED'
+  | 'REMOVED'
+
+export const SKILL_CHANGE_VALUES: readonly SkillChange[] = [
+  'AVAILABLE',
+  'UNCHANGED',
+  'CHANGED',
+  'REMOVED',
+]
+
+/** Java：fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillDTO */
+export interface SkillDTO {
+  id: string
+  path: string
+  name: string
+  description: string
+}
+
+/** Java：fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPreviewDTO */
+export interface SkillPreviewDTO {
+  skillId?: string | null
+  path: string
+  name: string
+  description: string
+  change: SkillChange
+  agents: SkillAgentDTO[]
+}
+
+/** Java：fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillRemovalConfirmationDTO */
+export interface SkillRemovalConfirmationDTO {
+  skillId: string
+  agentIds: string[]
+}
+
+/** Java：fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillRemovalDTO */
+export interface SkillRemovalDTO {
+  skillId: string
+  name: string
+  agents: SkillAgentDTO[]
+}
+
+/** Java：fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillRepositoryDTO */
+export interface SkillRepositoryDTO {
+  id: string
+  repository: string
+  branch: string
+  accessToken: SecretConfiguredDTO
+  commitId: string
+  version: string
+  skills: SkillDTO[]
+  createdAt: number
+  updatedAt: number
+}
+
+/** Java：fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillRepositoryPreviewDTO */
+export interface SkillRepositoryPreviewDTO {
+  repositoryId?: string | null
+  repository: string
+  branch: string
+  commitId: string
+  version?: string | null
+  skills: SkillPreviewDTO[]
+}
+
+/** Java：fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillRepositoryPreviewRequestDTO */
+export interface SkillRepositoryPreviewRequestDTO {
+  repositoryId?: string | null
+  repository?: string | null
+  branch?: string | null
+  accessToken?: SecretUpdate | null
+}
+
+/** Java：fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillRepositorySaveRequestDTO */
+export interface SkillRepositorySaveRequestDTO {
+  repositoryId?: string | null
+  repository?: string | null
+  branch?: string | null
+  accessToken?: SecretUpdate | null
+  commitId?: string | null
+  expectedVersion?: string | null
+  selectedPaths: string[]
+  confirmedRemovals?: SkillRemovalConfirmationDTO[] | null
+}
+
 /** Java：fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO */
 export interface StoragePresignedUrlDTO {
   method: StorageUrlMethod
@@ -3425,6 +3500,10 @@ export interface ApiRoutes {
     response: string
     responseType: 'text'
   }
+  'GET /api/platform/environments/{environmentId}/installed-skills': {
+    path: { environmentId: string }
+    response: InstalledSkillDTO[]
+  }
   'GET /api/platform/environments/{environmentId}/local-runtimes': {
     path: { environmentId: string }
     response: EnvironmentLocalRuntimeDTO[]
@@ -3469,6 +3548,9 @@ export interface ApiRoutes {
   }
   'GET /api/platform/settings/schema': {
     response: SystemSettingsSchemaDTO
+  }
+  'GET /api/platform/skill-repositories': {
+    response: SkillRepositoryDTO[]
   }
   'GET /api/platform/tools': {
     response: ToolCatalogEntryDTO[]
@@ -3717,10 +3799,9 @@ export interface ApiRoutes {
     body: LocalRuntimeInventoryRequestDTO
     response: LocalRuntimeInventoryDTO
   }
-  'POST /api/platform/environments/{environmentId}/skills': {
+  'POST /api/platform/environments/{environmentId}/sync-skills': {
     path: { environmentId: string }
-    body: EnvironmentSkillsRequestDTO
-    response: EnvironmentSkillsResultDTO
+    response: InstalledSkillDTO[]
   }
   'POST /api/platform/environments/{environmentId}/update-daemon': {
     path: { environmentId: string }
@@ -3740,6 +3821,14 @@ export interface ApiRoutes {
   'POST /api/platform/providers': {
     body: ProviderCreateDTO
     response: ProviderDTO
+  }
+  'POST /api/platform/skill-repositories': {
+    body: SkillRepositorySaveRequestDTO
+    response: SkillRepositoryDTO
+  }
+  'POST /api/platform/skill-repositories/preview': {
+    body: SkillRepositoryPreviewRequestDTO
+    response: SkillRepositoryPreviewDTO
   }
   'POST /api/platform/storage/uploads': {
     body: StorageUploadReserveRequestDTO

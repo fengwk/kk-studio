@@ -46,11 +46,23 @@ type windowsSupervisor struct {
 	mu        sync.Mutex
 	admission admissionGate
 	processes map[int]*windowsProcess
+	// statePrefix names the temporary state directories of this supervisor.
+	statePrefix string
 }
 
 // NewSupervisor creates a Job-based Windows process supervisor.
 func NewSupervisor() (UpdateSupervisor, error) {
-	return &windowsSupervisor{processes: make(map[int]*windowsProcess)}, nil
+	return newWindowsSupervisor(stateDirPrefix), nil
+}
+
+// NewEnvironmentSupervisor returns a supervisor whose temporary state is identifiable by its
+// Environment, so CleanupProcessState can remove it after an interrupted run.
+func NewEnvironmentSupervisor(environmentID, dataDir string) (UpdateSupervisor, error) {
+	return newWindowsSupervisor(EnvironmentTempPrefix(stateDirPrefix, environmentID, dataDir)), nil
+}
+
+func newWindowsSupervisor(statePrefix string) *windowsSupervisor {
+	return &windowsSupervisor{processes: make(map[int]*windowsProcess), statePrefix: statePrefix}
 }
 
 func (s *windowsSupervisor) Start(ctx context.Context, spec ProcessSpec) (ManagedProcess, error) {
@@ -64,7 +76,7 @@ func (s *windowsSupervisor) Start(ctx context.Context, spec ProcessSpec) (Manage
 		return nil, err
 	}
 	defer s.admission.finish()
-	stateDir, err := prepareWindowsScopeState(spec)
+	stateDir, err := prepareWindowsScopeState(s.statePrefix, spec)
 	if err != nil {
 		return nil, err
 	}
@@ -141,8 +153,8 @@ func validateWindowsProcessSpec(spec ProcessSpec) error {
 	return nil
 }
 
-func prepareWindowsScopeState(spec ProcessSpec) (stateDir string, err error) {
-	stateDir, err = createStateDir()
+func prepareWindowsScopeState(statePrefix string, spec ProcessSpec) (stateDir string, err error) {
+	stateDir, err = createStateDir(statePrefix)
 	if err != nil {
 		return "", err
 	}

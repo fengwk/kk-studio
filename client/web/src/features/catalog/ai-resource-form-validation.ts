@@ -39,7 +39,7 @@ export type ResourceFieldKey =
   | 'runtime'
   | 'variant'
   | 'tools'
-  | 'skills'
+  | 'skillIds'
   | 'subagentIds'
   | 'general'
 
@@ -69,7 +69,7 @@ function mapError(error: unknown): ResourceFormValidationResult {
     return { ok: false, message, fields: { environmentId: message } }
   }
   if (/skills|技能/i.test(raw)) {
-    return { ok: false, message, fields: { skills: message } }
+    return { ok: false, message, fields: { skillIds: message } }
   }
   if (/nativeAgent|原生 Agent|launchArgs|启动参数|runtime|运行时/i.test(raw)) {
     return { ok: false, message, fields: { runtime: message } }

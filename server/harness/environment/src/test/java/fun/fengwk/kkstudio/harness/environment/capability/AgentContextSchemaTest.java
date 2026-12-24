@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.environment.capability;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -34,11 +35,13 @@ class AgentContextSchemaTest {
     InputSchema schema = descriptor.inputSchema();
 
     assertEquals("agent.context", descriptor.id().value());
-    assertEquals(Set.of("cwd", "skillNames", "builtinAgentsMdPaths"), schema.required());
     assertEquals(
-        Set.of("cwd", "skillNames", "builtinAgentsMdPaths", "skillsOnly"),
+        Set.of("cwd", "skillIds", "useProjectSkills", "builtinAgentsMdPaths"), schema.required());
+    assertEquals(
+        Set.of("cwd", "skillIds", "useProjectSkills", "builtinAgentsMdPaths", "skillsOnly"),
         schema.properties().keySet());
     assertTrue(schema.properties().get("skillsOnly") instanceof BooleanSchema);
+    assertTrue(schema.properties().get("useProjectSkills") instanceof BooleanSchema);
     assertFalse(schema.additionalProperties());
     StringSchema cwd = (StringSchema) schema.properties().get("cwd");
     assertEquals(
@@ -46,12 +49,10 @@ class AgentContextSchemaTest {
         cwd.description());
     assertEquals(1, cwd.minLength());
 
-    ArraySchema skillNames = (ArraySchema) schema.properties().get("skillNames");
-    assertEquals(128, skillNames.maxItems());
-    assertEquals("Non-blank skill name.", skillNames.items().description());
-    assertEquals(1, ((StringSchema) skillNames.items()).minLength());
-    assertTrue(skillNames.description().contains("at most 128"));
-    assertTrue(skillNames.description().contains("empty selection returns no skills"));
+    ArraySchema skillIds = (ArraySchema) schema.properties().get("skillIds");
+    assertEquals(128, skillIds.maxItems());
+    assertInstanceOf(StringSchema.class, skillIds.items());
+    assertTrue(skillIds.description().contains("not installed fails the call"));
     ArraySchema paths = (ArraySchema) schema.properties().get("builtinAgentsMdPaths");
     assertEquals(16, paths.maxItems());
     assertTrue(paths.description().contains("empty list disables global rules"));
@@ -65,7 +66,8 @@ class AgentContextSchemaTest {
   void declaresStrictAgentContextOutputContract() throws IOException {
     JsonNode output = readOutputSchema();
 
-    assertEquals(Set.of("skills", "rules", "missingSkillNames"), textSet(output.path("required")));
+    assertEquals(Set.of("skills", "rules"), textSet(output.path("required")));
+    assertEquals(Set.of("skills", "rules"), Set.copyOf(output.path("properties").propertyNames()));
     assertFalse(output.path("additionalProperties").booleanValue());
 
     JsonNode skills = output.path("properties").path("skills");
@@ -84,16 +86,6 @@ class AgentContextSchemaTest {
     assertEquals(Set.of("path", "content"), textSet(rules.path("required")));
     assertEquals("string", rules.path("properties").path("content").path("type").stringValue());
     assertFalse(rules.path("properties").path("content").has("minLength"));
-    assertEquals(
-        "array", output.path("properties").path("missingSkillNames").path("type").stringValue());
-    assertEquals(
-        "string",
-        output
-            .path("properties")
-            .path("missingSkillNames")
-            .path("items")
-            .path("type")
-            .stringValue());
   }
 
   private static JsonNode readOutputSchema() throws IOException {

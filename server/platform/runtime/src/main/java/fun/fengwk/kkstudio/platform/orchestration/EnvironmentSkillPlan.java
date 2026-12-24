@@ -1,0 +1,51 @@
+package fun.fengwk.kkstudio.platform.orchestration;
+
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery.SelectedSkill;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
+import fun.fengwk.kkstudio.platform.orchestration.relay.SkillPlanSource;
+import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Read one consistent set of eligible packages only after the Daemon has acquired its sync lock.
+ */
+@Component
+@RequiredArgsConstructor
+public class EnvironmentSkillPlan implements SkillPlanSource {
+  private final AgentAccessQuery agents;
+  private final StorageBlobRepository blobs;
+  private final SpaceRelations spaces;
+  private final EnvironmentAccessQuery environments;
+
+  @Override
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public List<Asset> allowed(UUID environmentId) {
+    var environment =
+        environments
+            .find(environmentId)
+            .filter(row -> !row.deleted() && row.ownerEnabled())
+            .orElseThrow(() -> DomainException.notFound("environment"));
+    var owners = new HashSet<>(spaces.environmentMembers(environmentId));
+    owners.add(environment.ownerUserId());
+    var selected = agents.selectedSkills(owners);
+    var packages = blobs.getByIds(selected.stream().map(SelectedSkill::blobId).distinct().toList());
+    return selected.stream()
+        .map(
+            skill -> {
+              var blob = packages.get(skill.blobId());
+              return new Asset(
+                  skill.id(), skill.name(), skill.blobId(), blob.getSha256(), blob.getSizeBytes());
+            })
+        .toList();
+  }
+}

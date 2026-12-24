@@ -5,6 +5,7 @@ import {
   daemonConfigFixture,
   environmentCreateBody,
   providerCreateBody,
+  deleteAgentFixture,
   deleteEnvironmentFixture,
 } from '../lib/fixtures.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
@@ -224,6 +225,70 @@ registerCase({
       assert(!(await providerList(owner)).some((provider) => provider.name === skippedName), 'skipped provider must not exist')
     } finally {
       await deleteProvider(owner, validName)
+    }
+  },
+})
+
+registerCase({
+  id: 'config_sync.agent_missing_skill',
+  level: 'L1',
+  title: 'Config Sync Agent 缺少技能时保留 Agent',
+  docs: 'POST /api/me/config-sync/check-import 与 /import：Agent 的 skills 按技能名称记录；技能库中没有的名称逐个列入 skipped，未授权的 import 不写入，allowPartial=true 导入 Agent 并去掉缺少的技能，useProjectSkills 保留',
+  async run(ctx) {
+    const owner = await ctx.createUser()
+    const suffix = cid().slice(0, 8)
+    const envName = `e2e-sync-skill-env-${suffix}`
+    const agentName = `e2e-sync-skill-agent-${suffix}`
+    const key = `${envName}/${agentName}`
+    const missingSkills = ['e2e-missing-review', 'E2E Missing Helper']
+    const skipped = missingSkills.map((name) => ({ kind: 'agents', name: key, reason: `missing skill: ${name}` }))
+    const yaml = JSON.stringify({
+      format: USER_FORMAT,
+      agents: [{
+        name: agentName,
+        description: 'portable E2E Agent',
+        driver: 'local',
+        environmentName: envName,
+        runtime: 'claude',
+        launchArgs: [],
+        skills: missingSkills,
+        useProjectSkills: true,
+      }],
+      environments: [{ name: envName, note: 'portable E2E card', daemonConfig: daemonConfigFixture() }],
+    })
+    const agentList = async () => (await owner.call('GET', '/api/platform/agents')).json
+
+    try {
+      const { json: check } = await owner.call('POST', `${USER_SYNC}/check-import`, { yaml })
+      assertImportCheck(check)
+      assert(check.created.some((item) => item.kind === 'agents' && item.name === key),
+        'an Agent with missing skills must still be importable')
+      assert.deepEqual(check.skipped, skipped)
+
+      await expectHttpError(
+        () => owner.call('POST', `${USER_SYNC}/import`, { yaml, allowPartial: false }),
+        { status: 400, code: 'validation' },
+      )
+      assert(!(await agentList()).some((agent) => agent.name === agentName),
+        'missing skills without explicit authorization must not write')
+
+      const { json: result } = await owner.call('POST', `${USER_SYNC}/import`, { yaml, allowPartial: true })
+      assert(result.imported.some((item) => item.kind === 'agents' && item.name === key),
+        'the Agent must be imported without its missing skills')
+      assert.deepEqual(result.skipped, skipped)
+      const imported = (await agentList()).find((agent) => agent.name === agentName)
+      assert(imported, 'imported Agent must exist')
+      assert.deepEqual(imported.skillIds, [])
+      assert.equal(imported.useProjectSkills, true)
+
+      const { json: exported } = await owner.call('POST', `${USER_SYNC}/export`, { items: [ref('agents', key)] })
+      assert(/^\s*skills:\s*\[\s*\]\s*$/m.test(exported.yaml), 'exported Agent must record skills by name')
+      assert(/^\s*useProjectSkills:\s*true\s*$/m.test(exported.yaml), 'exported Agent must keep useProjectSkills')
+      assert(!exported.yaml.includes('skillIds'), 'skill IDs must not enter YAML')
+    } finally {
+      await deleteAgentFixture(owner, agentName)
+      const { json: environments } = await owner.call('GET', '/api/platform/environments')
+      await deleteEnvironment(owner, environments.find((environment) => environment.name === envName)?.id)
     }
   },
 })

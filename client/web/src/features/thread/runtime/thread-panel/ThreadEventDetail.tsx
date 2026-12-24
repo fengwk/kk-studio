@@ -1,9 +1,11 @@
-import { useEffect, useRef, type KeyboardEvent, type RefObject } from 'react'
+import { useContext, useEffect, useRef, type KeyboardEvent, type RefObject } from 'react'
 import { KeyValue, KeyValueRow } from '@/shared/ui/data/KeyValue'
 import { Code } from '@/shared/ui/data/Mono'
 import { Eye, LoaderCircle } from 'lucide-react'
 import type { ThreadEventRecord } from '@/features/thread/runtime/thread-timeline/thread-events'
 import { useI18n } from '@/shared/i18n'
+import { SKILLS_SECTION } from '@/shared/lib/system-section-labels'
+import { SystemSectionContext } from '@/features/thread/runtime/thread-panel/messages/system-section-context'
 import { Button } from '@/shared/ui/controls/Button'
 
 /**
@@ -31,6 +33,7 @@ export function ThreadEventDetail({
   historicalPreviewLoading?: boolean
 }) {
   const { t } = useI18n()
+  const renderSection = useContext(SystemSectionContext)
   const internalPanelRef = useRef<HTMLElement | null>(null)
   const resolvedPanelRef = panelRef ?? internalPanelRef
   const previewBtnRef = useRef<HTMLButtonElement>(null)
@@ -88,6 +91,14 @@ export function ThreadEventDetail({
             </KeyValueRow>
           ))}
         </KeyValue>
+      ) : null}
+      {record.turnSkills !== undefined ? (
+        <section className="thread-event-turn-skills" aria-label={t('ai.runtime.debug.turnSkills')}>
+          <h4>{t('ai.runtime.debug.turnSkills')}</h4>
+          {record.turnSkills === null
+            ? <span className="thread-debug-empty-text">{t('ai.runtime.debug.none')}</span>
+            : renderSection?.({ ...record.turnSkills, name: SKILLS_SECTION, label: t('ai.context.skills') })}
+        </section>
       ) : null}
       {canPreviewHistoricalRequest ? (
         <div className="thread-event-detail-actions">

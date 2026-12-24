@@ -24,6 +24,7 @@ import type {
   AgentDTO,
   EnvironmentDTO,
   ProviderDTO,
+  SkillRepositoryDTO,
   ToolCatalogEntryDTO,
 } from '@/shared/api/generated/contracts'
 import './ai-console-resource-editor.css'
@@ -81,6 +82,7 @@ function OpenResourceEditorModal({
   models,
   agents = [],
   environments = [],
+  skillRepositories = [],
   toolCatalog = [],
   capabilityDirectories,
   providerDraft,
@@ -169,6 +171,7 @@ function OpenResourceEditorModal({
             models={models}
             agents={agents}
             environments={environments}
+            skillRepositories={skillRepositories}
             toolCatalog={toolCatalog}
             capabilityDirectories={capabilityDirectories}
             fieldErrors={fieldErrors}
@@ -241,8 +244,9 @@ type ResourceEditorModalProps = {
   models: ModelDTO[]
   agents?: AgentDTO[]
   environments?: EnvironmentDTO[]
+  skillRepositories?: SkillRepositoryDTO[]
   toolCatalog?: ToolCatalogEntryDTO[]
-  capabilityDirectories?: Partial<Record<'tools' | 'subagents' | 'environments', CapabilityDirectory>>
+  capabilityDirectories?: Partial<Record<'tools' | 'subagents' | 'environments' | 'skills', CapabilityDirectory>>
   providerDraft: ProviderDraft
   modelDraft: ModelDraft
   modelGroupDraft: ModelGroupDraft

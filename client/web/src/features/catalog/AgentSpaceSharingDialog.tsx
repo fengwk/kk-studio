@@ -19,7 +19,7 @@ import { Dialog } from '@/shared/ui/overlays/Dialog'
 
 /** Only personal Agent cards open this dialog; the destination must be a current membership. */
 export function AgentSpaceSharingDialog({ agent, environmentName, onClose }: {
-  agent: Pick<AgentDTO, 'id' | 'name' | 'driver'>; environmentName?: string | null; onClose: () => void
+  agent: Pick<AgentDTO, 'id' | 'name' | 'driver' | 'skillIds'>; environmentName?: string | null; onClose: () => void
 }) {
   const { t } = useI18n()
   const { user } = useAccount()
@@ -65,7 +65,10 @@ export function AgentSpaceSharingDialog({ agent, environmentName, onClose }: {
           options={(spaces.data ?? []).map(item => ({ value: item.id, label: item.title }))}
           disabled={!spaces.isSuccess || write.isPending} onChange={id => { write.reset(); setSelected(id) }} />
       </div>
-      <p id={promptId}>{t(shared ? 'chatSpace.shared' : agent.driver === 'local' ? 'chatSpace.shareLocalAgentPrompt' : 'chatSpace.shareBuiltinAgentPrompt')}</p>
+      <div id={promptId}>
+        <p>{t(shared ? 'chatSpace.shared' : agent.driver === 'local' ? 'chatSpace.shareLocalAgentPrompt' : 'chatSpace.shareBuiltinAgentPrompt')}</p>
+        {!shared && agent.skillIds.length > 0 && <p>{t('chatSpace.shareAgentSkillsPrompt')}</p>}
+      </div>
       {readError && <StateBlock tone="danger" title={t('shared.requestFailed')}
         action={<Button variant="secondary" size="compact" onClick={() => void readError.refetch()}>{t('shared.retry')}</Button>} />}
       {write.isError && <FieldError role="alert">{isConflictReason(write.error, 'ASSET_UNAVAILABLE')

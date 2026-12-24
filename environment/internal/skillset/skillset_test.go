@@ -17,7 +17,7 @@ func TestScanReturnsValidSkillsInDirectoryOrder(t *testing.T) {
 	root := t.TempDir()
 	writeSkill(t, root, "b-directory", "---\nname: zeta\ndescription: Last\n---\n")
 	writeSkill(t, root, "a-directory", "\ufeff---\r\nname: alpha\r\ndescription: >-\r\n  First\r\n  skill\r\n---\r\n# body\r\n")
-	files, err := Scan(root)
+	files, err := scan(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +28,7 @@ func TestScanReturnsValidSkillsInDirectoryOrder(t *testing.T) {
 	if fmt.Sprintf("%#v", files) != fmt.Sprintf("%#v", want) {
 		t.Fatalf("Scan(%q) = %#v, want %#v", root, files, want)
 	}
-	again, err := Scan(root)
+	again, err := scan(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,40 +121,14 @@ func TestScanRootStaysConfinedAfterSymlinkRetarget(t *testing.T) {
 	}
 }
 
-func TestScanMissingRootAndValidation(t *testing.T) {
-	missing := filepath.Join(t.TempDir(), "missing")
-	files, err := Scan(missing)
-	if err != nil || len(files) != 0 {
-		t.Fatalf("Scan(missing) = %#v, %v; want empty", files, err)
-	}
-	if _, err := Scan("relative/skills"); err == nil {
-		t.Fatal("relative skill root was accepted")
-	}
-	file := filepath.Join(t.TempDir(), "file")
-	if err := os.WriteFile(file, []byte("not a directory"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Scan(file); err == nil {
-		t.Fatal("file skill root was accepted")
-	}
+func TestScanRootRequiresRoot(t *testing.T) {
 	if _, err := ScanRoot(nil); err == nil {
 		t.Fatal("nil skill root was accepted")
 	}
 }
 
-func TestScanConfinesRootAndEntryLinks(t *testing.T) {
-	parent, outside := t.TempDir(), t.TempDir()
-	writeSkill(t, outside, "outside", "---\nname: outside\ndescription: Outside\n---\n")
-	if err := os.Symlink(outside, filepath.Join(parent, "skills")); err != nil {
-		if goruntime.GOOS == "windows" {
-			t.Skipf("symlinks unavailable: %v", err)
-		}
-		t.Fatal(err)
-	}
-	if _, err := Scan(filepath.Join(parent, "skills")); err == nil {
-		t.Fatal("escaping skill root link was accepted")
-	}
-
+func TestScanConfinesEntryLinks(t *testing.T) {
+	outside := t.TempDir()
 	root := t.TempDir()
 	writeSkill(t, root, "valid", "---\nname: valid\ndescription: Valid\n---\n")
 	if err := os.WriteFile(filepath.Join(root, "metadata.md"), []byte("---\nname: inside\ndescription: Inside\n---\n"), 0o600); err != nil {
@@ -263,7 +237,7 @@ func TestScanRootLimits(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, err := Scan(root); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("exceeds %d directory entries", maxEntries)) {
+		if _, err := scan(root); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("exceeds %d directory entries", maxEntries)) {
 			t.Fatalf("Scan error = %v, want directory entry limit", err)
 		}
 	})
@@ -273,7 +247,7 @@ func TestScanRootLimits(t *testing.T) {
 			name := fmt.Sprintf("skill-%03d", index)
 			writeSkill(t, root, name, "---\nname: "+name+"\ndescription: Test\n---\n")
 		}
-		if _, err := Scan(root); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("exceeds %d skills", maxSkills)) {
+		if _, err := scan(root); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("exceeds %d skills", maxSkills)) {
 			t.Fatalf("Scan error = %v, want skill limit", err)
 		}
 	})
@@ -287,7 +261,7 @@ func TestScanCacheUsesContentAndInvalidatesEdits(t *testing.T) {
 	firstPath := filepath.Join(firstRoot, "one", "SKILL.md")
 	secondPath := filepath.Join(secondRoot, "one", "SKILL.md")
 	for root, location := range map[string]string{firstRoot: firstPath, secondRoot: secondPath} {
-		files, err := Scan(root)
+		files, err := scan(root)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -303,7 +277,7 @@ func TestScanCacheUsesContentAndInvalidatesEdits(t *testing.T) {
 	if err := os.Chtimes(firstPath, previous.ModTime(), previous.ModTime()); err != nil {
 		t.Fatal(err)
 	}
-	files, err := Scan(firstRoot)
+	files, err := scan(firstRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,6 +302,15 @@ func TestMetadataCacheIsBounded(t *testing.T) {
 	if size > 2*maxSkills {
 		t.Fatalf("metadata cache entries = %d, want at most %d", size, 2*maxSkills)
 	}
+}
+
+func scan(path string) ([]File, error) {
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	return ScanRoot(root)
 }
 
 func symlinkOrSkip(t *testing.T, target, path string) {
@@ -357,7 +340,7 @@ func scanWithLogs(t *testing.T, root string) ([]File, []map[string]any) {
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&output, nil)))
 	defer slog.SetDefault(previous)
-	files, err := Scan(root)
+	files, err := scan(root)
 	if err != nil {
 		t.Fatal(err)
 	}

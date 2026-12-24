@@ -9,7 +9,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file local_agent.proto.
  */
 export const file_local_agent: GenFile = /*@__PURE__*/
-  fileDesc("ChFsb2NhbF9hZ2VudC5wcm90bxIca2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbCJbChdMb2NhbEFnZW50Q29uZmlndXJhdGlvbhIkChdtYXhfY29uY3VycmVudF9zZXNzaW9ucxgBIAEoDUgAiAEBQhoKGF9tYXhfY29uY3VycmVudF9zZXNzaW9ucyL6BgoQTG9jYWxUdXJuQ29udHJvbBIOCgZydW5faWQYASABKAkSEgoKcmVxdWVzdF9pZBgCIAEoCRIUCgxyZWNlaXB0X29ubHkYAyABKAgSQAoFcHJvYmUYRiABKAsyLy5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkxvY2FsUnVudGltZVByb2JlSAASPQoFc3RhcnQYRyABKAsyLC5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkxvY2FsVHVyblN0YXJ0SAASPwoGYXR0YWNoGEggASgLMi0ua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5Mb2NhbFR1cm5BdHRhY2hIABI9CgVhYm9ydBhJIAEoCzIsLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTG9jYWxUdXJuQWJvcnRIABI/CgZhbnN3ZXIYSiABKAsyLS5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkxvY2FsVHVybkFuc3dlckgAEj0KBXN0ZWVyGEsgASgLMiwua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5Mb2NhbFR1cm5TdGVlckgAEkIKCHN0b3Bfam9iGFMgASgLMi4ua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5Mb2NhbFR1cm5TdG9wSm9iSAASPwoHY29tcGFjdBhMIAEoCzIsLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTG9jYWxUdXJuU3RhcnRIABJKCg5uYXRpdmVfY29tbWFuZBhNIAEoCzIwLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTG9jYWxOYXRpdmVDb21tYW5kSAASRAoLbGlzdF9tb2RlbHMYTiABKAsyLS5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkxvY2FsTW9kZWxRdWVyeUgAEkYKCWludmVudG9yeRhSIAEoCzIxLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTG9jYWxJbnZlbnRvcnlRdWVyeUgAEkIKBnNraWxscxhPIAEoCzIwLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTG9jYWxTa2lsbHNSZXF1ZXN0SABCCAoGYWN0aW9uIi8KD0xvY2FsTW9kZWxRdWVyeRIPCgdydW50aW1lGAEgASgJEgsKA2N3ZBgCIAEoCSLnAQoOTG9jYWxNb2RlbExpc3QSPwoEa2luZBgBIAEoDjIxLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTG9jYWxNb2RlbExpc3QuS2luZBI4CgZtb2RlbHMYAiADKAsyKC5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkxvY2FsTW9kZWwSDgoGZGV0YWlsGAMgASgJIkoKBEtpbmQSFAoQS0lORF9VTlNQRUNJRklFRBAAEgYKAk9LEAESEwoPVU5BVVRIRU5USUNBVEVEEAISDwoLVU5TVVBQT1JURUQQAyK2AQoKTG9jYWxNb2RlbBIKCgJpZBgBIAEoCRIUCgxkaXNwbGF5X25hbWUYAiABKAkSEwoLcHJvdmlkZXJfaWQYAyABKAkSFQoNcHJvdmlkZXJfbmFtZRgEIAEoCRIVCg1lZmZvcnRfbGV2ZWxzGAUgAygJEhYKDmRlZmF1bHRfZWZmb3J0GAYgASgJEhIKCmlzX2RlZmF1bHQYByABKAgSFwoPZGlzYWJsZWRfcmVhc29uGAggASgJIkEKE0xvY2FsSW52ZW50b3J5UXVlcnkSDwoHcnVudGltZRgBIAEoCRILCgNjd2QYAiABKAkSDAoEa2luZBgDIAEoCSL3AQoUTG9jYWxJbnZlbnRvcnlSZXN1bHQSRQoEa2luZBgBIAEoDjI3Lmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTG9jYWxJbnZlbnRvcnlSZXN1bHQuS2luZBIPCgdwYXJ0aWFsGAIgASgIEj8KBWl0ZW1zGAMgAygLMjAua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5Mb2NhbEludmVudG9yeUl0ZW0iRgoES2luZBIUChBLSU5EX1VOU1BFQ0lGSUVEEAASBgoCT0sQARIPCgtVTlNVUFBPUlRFRBACEg8KC1VOQVZBSUxBQkxFEAMiNwoSTG9jYWxJbnZlbnRvcnlJdGVtEgwKBG5hbWUYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkiJQoRTG9jYWxSdW50aW1lUHJvYmUSEAoIcnVudGltZXMYASADKAkiKgoSTG9jYWxTa2lsbHNSZXF1ZXN0EhQKDHJlcXVlc3RfanNvbhgBIAEoCSJTChFMb2NhbFNraWxsc1Jlc3VsdBITCgtyZXN1bHRfanNvbhgBIAEoCRISCgplcnJvcl9jb2RlGAIgASgJEhUKDWVycm9yX21lc3NhZ2UYAyABKAki8QEKFkxvY2FsUnVudGltZUNhcGFiaWxpdHkSDwoHcnVudGltZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJEhEKCWluc3RhbGxlZBgDIAEoCBIRCglzdXBwb3J0ZWQYBCABKAgSFAoMbmF0aXZlX2FnZW50GAUgASgIEg4KBmFuc3dlchgGIAEoCBIPCgdjb21wYWN0GAcgASgIEg0KBXN0ZWVyGAggASgJEhcKD25hdGl2ZV9jb21tYW5kcxgJIAMoCRIcCg9wZXJtaXNzaW9uX21vZGUYCiABKAlIAIgBAUISChBfcGVybWlzc2lvbl9tb2RlIqcDCg1Mb2NhbFR1cm5QbGFuEg8KB3J1bnRpbWUYASABKAkSDQoFbW9kZWwYAiABKAkSDgoGZWZmb3J0GAMgASgJEhQKDG5hdGl2ZV9hZ2VudBgEIAEoCRITCgtsYXVuY2hfYXJncxgFIAMoCRILCgNjd2QYBiABKAkSGQoRbmF0aXZlX3Nlc3Npb25faWQYByABKAkSHAoUZnJlc2hfc2Vzc2lvbl9wcmVmaXgYCCABKAkSGgoSYWxsb3dlZF9vcGVyYXRpb25zGAkgAygJEg0KBWlucHV0GAogASgJEkYKDHRlbXBfZW50cmllcxgMIAMoCzIwLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTG9jYWxUZW1wUmVmZXJlbmNlEhQKDGhhbmRvZmZfZmlsZRgNIAEoCRJOChRoYW5kb2ZmX3RlbXBfZW50cmllcxgOIAMoCzIwLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTG9jYWxUZW1wUmVmZXJlbmNlEhwKFGFwcGVuZF9zeXN0ZW1fcHJvbXB0GA8gASgJIjgKEkxvY2FsVGVtcFJlZmVyZW5jZRIQCghlbnRyeV9pZBgBIAEoCRIQCghmaWxlbmFtZRgCIAEoCSKRAQoYTG9jYWxMYXVuY2hBdXRob3JpemF0aW9uEg8KB3R1cm5faWQYBSABKAkSFAoMZXhlY3V0aW9uX2lkGAEgASgJEhoKEmRhZW1vbl9pbnN0YW5jZV9pZBgCIAEoCRIYChByb3V0ZV9nZW5lcmF0aW9uGAMgASgJEhgKEGlzc3VlZF9hdF9taWxsaXMYBCABKAMimgEKDkxvY2FsVHVyblN0YXJ0EjkKBHBsYW4YASABKAsyKy5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkxvY2FsVHVyblBsYW4STQoNYXV0aG9yaXphdGlvbhgCIAEoCzI2Lmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTG9jYWxMYXVuY2hBdXRob3JpemF0aW9uIqsBCg9Mb2NhbFR1cm5BdHRhY2gSTQoNYXV0aG9yaXphdGlvbhgBIAEoCzI2Lmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTG9jYWxMYXVuY2hBdXRob3JpemF0aW9uEhQKDHN0cmVhbV9lcG9jaBgCIAEoCRIYChBjb21taXR0ZWRfY3Vyc29yGAMgASgEEhkKEXNlYWxfaWZfdW5zdGFydGVkGAQgASgIIjgKEExvY2FsVHVyblN0b3BKb2ISFAoMZXhlY3V0aW9uX2lkGAEgASgJEg4KBmpvYl9pZBgCIAEoCSImCg5Mb2NhbFR1cm5BYm9ydBIUCgxleGVjdXRpb25faWQYASABKAkiUQoPTG9jYWxUdXJuQW5zd2VyEhQKDGV4ZWN1dGlvbl9pZBgBIAEoCRITCgtxdWVzdGlvbl9pZBgCIAEoCRITCgthbnN3ZXJfanNvbhgDIAEoCSJ9Cg5Mb2NhbFR1cm5TdGVlchIUCgxleGVjdXRpb25faWQYASABKAkSDQoFaW5wdXQYAiABKAkSRgoMdGVtcF9lbnRyaWVzGAMgAygLMjAua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5Mb2NhbFRlbXBSZWZlcmVuY2UiSwoSTG9jYWxOYXRpdmVDb21tYW5kEhQKDGV4ZWN1dGlvbl9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEhEKCWFyZ3VtZW50cxgDIAMoCSKwBgoPTG9jYWxUdXJuUmVzdWx0Eg4KBnJ1bl9pZBgBIAEoCRISCgpyZXF1ZXN0X2lkGAIgASgJEhQKDGV4ZWN1dGlvbl9pZBgDIAEoCRI7CgVzdGF0ZRgEIAEoDjIsLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTG9jYWxUdXJuU3RhdGUSPwoHaGlzdG9yeRgFIAEoDjIuLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTG9jYWxUdXJuSGlzdG9yeRIUCgxzdHJlYW1fZXBvY2gYBiABKAkSFAoMYWNrZWRfY3Vyc29yGAcgASgEEhMKC2xhc3RfY3Vyc29yGAggASgEEhIKCmVycm9yX2NvZGUYCSABKAkSHAoUY29udHJvbF9yZWNlaXB0X2pzb24YCiABKAkSSgoMY2FwYWJpbGl0aWVzGAsgAygLMjQua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5Mb2NhbFJ1bnRpbWVDYXBhYmlsaXR5EhMKC3F1ZXN0aW9uX2lkGAwgASgJEkEKCHRlcm1pbmFsGA0gASgLMi8ua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5Mb2NhbFR1cm5UZXJtaW5hbBI5CgRleGl0GA4gASgLMisua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5Mb2NhbFR1cm5FeGl0Ek0KEW5vX3N0YXJ0X2V2aWRlbmNlGA8gASgOMjIua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5Mb2NhbE5vU3RhcnRFdmlkZW5jZRI8CgZtb2RlbHMYECABKAsyLC5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkxvY2FsTW9kZWxMaXN0EkUKCWludmVudG9yeRhSIAEoCzIyLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTG9jYWxJbnZlbnRvcnlSZXN1bHQSPwoGc2tpbGxzGBEgASgLMi8ua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5Mb2NhbFNraWxsc1Jlc3VsdCJlCg1BZ2VudFR1cm5PcGVuEg4KBnJ1bl9pZBgBIAEoCRIUCgxleGVjdXRpb25faWQYAiABKAkSFAoMc3RyZWFtX2Vwb2NoGAMgASgJEhgKEGNvbW1pdHRlZF9jdXJzb3IYBCABKAQiTgoMQWdlbnRUdXJuQWNrEg4KBnJ1bl9pZBgBIAEoCRIUCgxzdHJlYW1fZXBvY2gYAiABKAkSGAoQY29tbWl0dGVkX2N1cnNvchgDIAEoBCLuAQoOQWdlbnRUdXJuRXZlbnQSDgoGcnVuX2lkGAEgASgJEhQKDHN0cmVhbV9lcG9jaBgCIAEoCRIOCgZjdXJzb3IYAyABKAQSHAoScnVudGltZV9ldmVudF9qc29uGEYgASgJSAASQwoIdGVybWluYWwYRyABKAsyLy5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkxvY2FsVHVyblRlcm1pbmFsSAASOwoEZXhpdBhIIAEoCzIrLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTG9jYWxUdXJuRXhpdEgAQgYKBGJvZHkiJwoRTG9jYWxUdXJuVGVybWluYWwSEgoKZXZlbnRfanNvbhgBIAEoCSJeCg1Mb2NhbFR1cm5FeGl0EhEKCWNvbmZpcm1lZBgBIAEoCBIRCgRjb2RlGAIgASgFSACIAQESEwoGc2lnbmFsGAMgASgJSAGIAQFCBwoFX2NvZGVCCQoHX3NpZ25hbCqiAQoUTG9jYWxOb1N0YXJ0RXZpZGVuY2USHgoaTE9DQUxfTk9fU1RBUlRfVU5TUEVDSUZJRUQQABInCiNMT0NBTF9OT19TVEFSVF9ERUZJTklUSVZFX1JFSkVDVElPThABEhkKFUxPQ0FMX05PX1NUQVJUX1NFQUxFRBACEiYKIkxPQ0FMX05PX1NUQVJUX1BSRV9QUk9DRVNTX0ZBSUxVUkUQAyqoAQoOTG9jYWxUdXJuU3RhdGUSFgoSTE9DQUxfVFVSTl9VTktOT1dOEAASGgoWTE9DQUxfVFVSTl9OT1RfU1RBUlRFRBABEhcKE0xPQ0FMX1RVUk5fQUNDRVBURUQQAhIWChJMT0NBTF9UVVJOX1JVTk5JTkcQAxIaChZMT0NBTF9UVVJOX0xPR0lDQUxfRU5EEAQSFQoRTE9DQUxfVFVSTl9FWElURUQQBSqlAQoQTG9jYWxUdXJuSGlzdG9yeRIdChlMT0NBTF9ISVNUT1JZX1VOQVZBSUxBQkxFEAASGgoWTE9DQUxfSElTVE9SWV9DT01QTEVURRABEhkKFUxPQ0FMX0hJU1RPUllfVFJJTU1FRBACEhkKFUxPQ0FMX0hJU1RPUllfRVhQSVJFRBADEiAKHExPQ0FMX0hJU1RPUllfRVBPQ0hfTUlTTUFUQ0gQBEJBCixmdW4uZmVuZ3drLmtrc3R1ZGlvLnBsYXRmb3JtLmRhZW1vbi5wcm90b2NvbEIPTG9jYWxBZ2VudFByb3RvUAFiBnByb3RvMw");
+  fileDesc("ChFsb2NhbF9hZ2VudC5wcm90bxIca2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbCJbChdMb2NhbEFnZW50Q29uZmlndXJhdGlvbhIkChdtYXhfY29uY3VycmVudF9zZXNzaW9ucxgBIAEoDUgAiAEBQhoKGF9tYXhfY29uY3VycmVudF9zZXNzaW9ucyK2BgoQTG9jYWxUdXJuQ29udHJvbBIOCgZydW5faWQYASABKAkSEgoKcmVxdWVzdF9pZBgCIAEoCRIUCgxyZWNlaXB0X29ubHkYAyABKAgSQAoFcHJvYmUYRiABKAsyLy5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkxvY2FsUnVudGltZVByb2JlSAASPQoFc3RhcnQYRyABKAsyLC5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkxvY2FsVHVyblN0YXJ0SAASPwoGYXR0YWNoGEggASgLMi0ua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5Mb2NhbFR1cm5BdHRhY2hIABI9CgVhYm9ydBhJIAEoCzIsLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTG9jYWxUdXJuQWJvcnRIABI/CgZhbnN3ZXIYSiABKAsyLS5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkxvY2FsVHVybkFuc3dlckgAEj0KBXN0ZWVyGEsgASgLMiwua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5Mb2NhbFR1cm5TdGVlckgAEkIKCHN0b3Bfam9iGFMgASgLMi4ua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5Mb2NhbFR1cm5TdG9wSm9iSAASPwoHY29tcGFjdBhMIAEoCzIsLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTG9jYWxUdXJuU3RhcnRIABJKCg5uYXRpdmVfY29tbWFuZBhNIAEoCzIwLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTG9jYWxOYXRpdmVDb21tYW5kSAASRAoLbGlzdF9tb2RlbHMYTiABKAsyLS5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkxvY2FsTW9kZWxRdWVyeUgAEkYKCWludmVudG9yeRhSIAEoCzIxLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTG9jYWxJbnZlbnRvcnlRdWVyeUgAQggKBmFjdGlvbiIvCg9Mb2NhbE1vZGVsUXVlcnkSDwoHcnVudGltZRgBIAEoCRILCgNjd2QYAiABKAki5wEKDkxvY2FsTW9kZWxMaXN0Ej8KBGtpbmQYASABKA4yMS5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkxvY2FsTW9kZWxMaXN0LktpbmQSOAoGbW9kZWxzGAIgAygLMigua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5Mb2NhbE1vZGVsEg4KBmRldGFpbBgDIAEoCSJKCgRLaW5kEhQKEEtJTkRfVU5TUEVDSUZJRUQQABIGCgJPSxABEhMKD1VOQVVUSEVOVElDQVRFRBACEg8KC1VOU1VQUE9SVEVEEAMitgEKCkxvY2FsTW9kZWwSCgoCaWQYASABKAkSFAoMZGlzcGxheV9uYW1lGAIgASgJEhMKC3Byb3ZpZGVyX2lkGAMgASgJEhUKDXByb3ZpZGVyX25hbWUYBCABKAkSFQoNZWZmb3J0X2xldmVscxgFIAMoCRIWCg5kZWZhdWx0X2VmZm9ydBgGIAEoCRISCgppc19kZWZhdWx0GAcgASgIEhcKD2Rpc2FibGVkX3JlYXNvbhgIIAEoCSJBChNMb2NhbEludmVudG9yeVF1ZXJ5Eg8KB3J1bnRpbWUYASABKAkSCwoDY3dkGAIgASgJEgwKBGtpbmQYAyABKAki9wEKFExvY2FsSW52ZW50b3J5UmVzdWx0EkUKBGtpbmQYASABKA4yNy5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkxvY2FsSW52ZW50b3J5UmVzdWx0LktpbmQSDwoHcGFydGlhbBgCIAEoCBI/CgVpdGVtcxgDIAMoCzIwLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTG9jYWxJbnZlbnRvcnlJdGVtIkYKBEtpbmQSFAoQS0lORF9VTlNQRUNJRklFRBAAEgYKAk9LEAESDwoLVU5TVVBQT1JURUQQAhIPCgtVTkFWQUlMQUJMRRADIjcKEkxvY2FsSW52ZW50b3J5SXRlbRIMCgRuYW1lGAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJIiUKEUxvY2FsUnVudGltZVByb2JlEhAKCHJ1bnRpbWVzGAEgAygJIvEBChZMb2NhbFJ1bnRpbWVDYXBhYmlsaXR5Eg8KB3J1bnRpbWUYASABKAkSDwoHdmVyc2lvbhgCIAEoCRIRCglpbnN0YWxsZWQYAyABKAgSEQoJc3VwcG9ydGVkGAQgASgIEhQKDG5hdGl2ZV9hZ2VudBgFIAEoCBIOCgZhbnN3ZXIYBiABKAgSDwoHY29tcGFjdBgHIAEoCBINCgVzdGVlchgIIAEoCRIXCg9uYXRpdmVfY29tbWFuZHMYCSADKAkSHAoPcGVybWlzc2lvbl9tb2RlGAogASgJSACIAQFCEgoQX3Blcm1pc3Npb25fbW9kZSKnAwoNTG9jYWxUdXJuUGxhbhIPCgdydW50aW1lGAEgASgJEg0KBW1vZGVsGAIgASgJEg4KBmVmZm9ydBgDIAEoCRIUCgxuYXRpdmVfYWdlbnQYBCABKAkSEwoLbGF1bmNoX2FyZ3MYBSADKAkSCwoDY3dkGAYgASgJEhkKEW5hdGl2ZV9zZXNzaW9uX2lkGAcgASgJEhwKFGZyZXNoX3Nlc3Npb25fcHJlZml4GAggASgJEhoKEmFsbG93ZWRfb3BlcmF0aW9ucxgJIAMoCRINCgVpbnB1dBgKIAEoCRJGCgx0ZW1wX2VudHJpZXMYDCADKAsyMC5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkxvY2FsVGVtcFJlZmVyZW5jZRIUCgxoYW5kb2ZmX2ZpbGUYDSABKAkSTgoUaGFuZG9mZl90ZW1wX2VudHJpZXMYDiADKAsyMC5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkxvY2FsVGVtcFJlZmVyZW5jZRIcChRhcHBlbmRfc3lzdGVtX3Byb21wdBgPIAEoCSI4ChJMb2NhbFRlbXBSZWZlcmVuY2USEAoIZW50cnlfaWQYASABKAkSEAoIZmlsZW5hbWUYAiABKAkikQEKGExvY2FsTGF1bmNoQXV0aG9yaXphdGlvbhIPCgd0dXJuX2lkGAUgASgJEhQKDGV4ZWN1dGlvbl9pZBgBIAEoCRIaChJkYWVtb25faW5zdGFuY2VfaWQYAiABKAkSGAoQcm91dGVfZ2VuZXJhdGlvbhgDIAEoCRIYChBpc3N1ZWRfYXRfbWlsbGlzGAQgASgDIpoBCg5Mb2NhbFR1cm5TdGFydBI5CgRwbGFuGAEgASgLMisua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5Mb2NhbFR1cm5QbGFuEk0KDWF1dGhvcml6YXRpb24YAiABKAsyNi5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkxvY2FsTGF1bmNoQXV0aG9yaXphdGlvbiKrAQoPTG9jYWxUdXJuQXR0YWNoEk0KDWF1dGhvcml6YXRpb24YASABKAsyNi5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkxvY2FsTGF1bmNoQXV0aG9yaXphdGlvbhIUCgxzdHJlYW1fZXBvY2gYAiABKAkSGAoQY29tbWl0dGVkX2N1cnNvchgDIAEoBBIZChFzZWFsX2lmX3Vuc3RhcnRlZBgEIAEoCCI4ChBMb2NhbFR1cm5TdG9wSm9iEhQKDGV4ZWN1dGlvbl9pZBgBIAEoCRIOCgZqb2JfaWQYAiABKAkiJgoOTG9jYWxUdXJuQWJvcnQSFAoMZXhlY3V0aW9uX2lkGAEgASgJIlEKD0xvY2FsVHVybkFuc3dlchIUCgxleGVjdXRpb25faWQYASABKAkSEwoLcXVlc3Rpb25faWQYAiABKAkSEwoLYW5zd2VyX2pzb24YAyABKAkifQoOTG9jYWxUdXJuU3RlZXISFAoMZXhlY3V0aW9uX2lkGAEgASgJEg0KBWlucHV0GAIgASgJEkYKDHRlbXBfZW50cmllcxgDIAMoCzIwLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTG9jYWxUZW1wUmVmZXJlbmNlIksKEkxvY2FsTmF0aXZlQ29tbWFuZBIUCgxleGVjdXRpb25faWQYASABKAkSDAoEbmFtZRgCIAEoCRIRCglhcmd1bWVudHMYAyADKAki7wUKD0xvY2FsVHVyblJlc3VsdBIOCgZydW5faWQYASABKAkSEgoKcmVxdWVzdF9pZBgCIAEoCRIUCgxleGVjdXRpb25faWQYAyABKAkSOwoFc3RhdGUYBCABKA4yLC5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkxvY2FsVHVyblN0YXRlEj8KB2hpc3RvcnkYBSABKA4yLi5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkxvY2FsVHVybkhpc3RvcnkSFAoMc3RyZWFtX2Vwb2NoGAYgASgJEhQKDGFja2VkX2N1cnNvchgHIAEoBBITCgtsYXN0X2N1cnNvchgIIAEoBBISCgplcnJvcl9jb2RlGAkgASgJEhwKFGNvbnRyb2xfcmVjZWlwdF9qc29uGAogASgJEkoKDGNhcGFiaWxpdGllcxgLIAMoCzI0Lmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTG9jYWxSdW50aW1lQ2FwYWJpbGl0eRITCgtxdWVzdGlvbl9pZBgMIAEoCRJBCgh0ZXJtaW5hbBgNIAEoCzIvLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTG9jYWxUdXJuVGVybWluYWwSOQoEZXhpdBgOIAEoCzIrLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTG9jYWxUdXJuRXhpdBJNChFub19zdGFydF9ldmlkZW5jZRgPIAEoDjIyLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTG9jYWxOb1N0YXJ0RXZpZGVuY2USPAoGbW9kZWxzGBAgASgLMiwua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5Mb2NhbE1vZGVsTGlzdBJFCglpbnZlbnRvcnkYUiABKAsyMi5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkxvY2FsSW52ZW50b3J5UmVzdWx0ImUKDUFnZW50VHVybk9wZW4SDgoGcnVuX2lkGAEgASgJEhQKDGV4ZWN1dGlvbl9pZBgCIAEoCRIUCgxzdHJlYW1fZXBvY2gYAyABKAkSGAoQY29tbWl0dGVkX2N1cnNvchgEIAEoBCJOCgxBZ2VudFR1cm5BY2sSDgoGcnVuX2lkGAEgASgJEhQKDHN0cmVhbV9lcG9jaBgCIAEoCRIYChBjb21taXR0ZWRfY3Vyc29yGAMgASgEIu4BCg5BZ2VudFR1cm5FdmVudBIOCgZydW5faWQYASABKAkSFAoMc3RyZWFtX2Vwb2NoGAIgASgJEg4KBmN1cnNvchgDIAEoBBIcChJydW50aW1lX2V2ZW50X2pzb24YRiABKAlIABJDCgh0ZXJtaW5hbBhHIAEoCzIvLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuTG9jYWxUdXJuVGVybWluYWxIABI7CgRleGl0GEggASgLMisua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5Mb2NhbFR1cm5FeGl0SABCBgoEYm9keSInChFMb2NhbFR1cm5UZXJtaW5hbBISCgpldmVudF9qc29uGAEgASgJIl4KDUxvY2FsVHVybkV4aXQSEQoJY29uZmlybWVkGAEgASgIEhEKBGNvZGUYAiABKAVIAIgBARITCgZzaWduYWwYAyABKAlIAYgBAUIHCgVfY29kZUIJCgdfc2lnbmFsKqIBChRMb2NhbE5vU3RhcnRFdmlkZW5jZRIeChpMT0NBTF9OT19TVEFSVF9VTlNQRUNJRklFRBAAEicKI0xPQ0FMX05PX1NUQVJUX0RFRklOSVRJVkVfUkVKRUNUSU9OEAESGQoVTE9DQUxfTk9fU1RBUlRfU0VBTEVEEAISJgoiTE9DQUxfTk9fU1RBUlRfUFJFX1BST0NFU1NfRkFJTFVSRRADKqgBCg5Mb2NhbFR1cm5TdGF0ZRIWChJMT0NBTF9UVVJOX1VOS05PV04QABIaChZMT0NBTF9UVVJOX05PVF9TVEFSVEVEEAESFwoTTE9DQUxfVFVSTl9BQ0NFUFRFRBACEhYKEkxPQ0FMX1RVUk5fUlVOTklORxADEhoKFkxPQ0FMX1RVUk5fTE9HSUNBTF9FTkQQBBIVChFMT0NBTF9UVVJOX0VYSVRFRBAFKqUBChBMb2NhbFR1cm5IaXN0b3J5Eh0KGUxPQ0FMX0hJU1RPUllfVU5BVkFJTEFCTEUQABIaChZMT0NBTF9ISVNUT1JZX0NPTVBMRVRFEAESGQoVTE9DQUxfSElTVE9SWV9UUklNTUVEEAISGQoVTE9DQUxfSElTVE9SWV9FWFBJUkVEEAMSIAocTE9DQUxfSElTVE9SWV9FUE9DSF9NSVNNQVRDSBAEQkEKLGZ1bi5mZW5nd2sua2tzdHVkaW8ucGxhdGZvcm0uZGFlbW9uLnByb3RvY29sQg9Mb2NhbEFnZW50UHJvdG9QAWIGcHJvdG8z");
 
 /**
  * @generated from message kkstudio.environment.control.LocalAgentConfiguration
@@ -119,12 +119,6 @@ export type LocalTurnControl = Message<"kkstudio.environment.control.LocalTurnCo
      */
     value: LocalInventoryQuery;
     case: "inventory";
-  } | {
-    /**
-     * @generated from field: kkstudio.environment.control.LocalSkillsRequest skills = 79;
-     */
-    value: LocalSkillsRequest;
-    case: "skills";
   } | { case: undefined; value?: undefined };
 };
 
@@ -414,52 +408,6 @@ export const LocalRuntimeProbeSchema: GenMessage<LocalRuntimeProbe> = /*@__PURE_
   messageDesc(file_local_agent, 8);
 
 /**
- * Skills management JSON is parsed and produced by the Daemon's internal/skills package.
- *
- * @generated from message kkstudio.environment.control.LocalSkillsRequest
- */
-export type LocalSkillsRequest = Message<"kkstudio.environment.control.LocalSkillsRequest"> & {
-  /**
-   * @generated from field: string request_json = 1;
-   */
-  requestJson: string;
-};
-
-/**
- * Describes the message kkstudio.environment.control.LocalSkillsRequest.
- * Use `create(LocalSkillsRequestSchema)` to create a new message.
- */
-export const LocalSkillsRequestSchema: GenMessage<LocalSkillsRequest> = /*@__PURE__*/
-  messageDesc(file_local_agent, 9);
-
-/**
- * @generated from message kkstudio.environment.control.LocalSkillsResult
- */
-export type LocalSkillsResult = Message<"kkstudio.environment.control.LocalSkillsResult"> & {
-  /**
-   * @generated from field: string result_json = 1;
-   */
-  resultJson: string;
-
-  /**
-   * @generated from field: string error_code = 2;
-   */
-  errorCode: string;
-
-  /**
-   * @generated from field: string error_message = 3;
-   */
-  errorMessage: string;
-};
-
-/**
- * Describes the message kkstudio.environment.control.LocalSkillsResult.
- * Use `create(LocalSkillsResultSchema)` to create a new message.
- */
-export const LocalSkillsResultSchema: GenMessage<LocalSkillsResult> = /*@__PURE__*/
-  messageDesc(file_local_agent, 10);
-
-/**
  * @generated from message kkstudio.environment.control.LocalRuntimeCapability
  */
 export type LocalRuntimeCapability = Message<"kkstudio.environment.control.LocalRuntimeCapability"> & {
@@ -519,7 +467,7 @@ export type LocalRuntimeCapability = Message<"kkstudio.environment.control.Local
  * Use `create(LocalRuntimeCapabilitySchema)` to create a new message.
  */
 export const LocalRuntimeCapabilitySchema: GenMessage<LocalRuntimeCapability> = /*@__PURE__*/
-  messageDesc(file_local_agent, 11);
+  messageDesc(file_local_agent, 9);
 
 /**
  * @generated from message kkstudio.environment.control.LocalTurnPlan
@@ -601,7 +549,7 @@ export type LocalTurnPlan = Message<"kkstudio.environment.control.LocalTurnPlan"
  * Use `create(LocalTurnPlanSchema)` to create a new message.
  */
 export const LocalTurnPlanSchema: GenMessage<LocalTurnPlan> = /*@__PURE__*/
-  messageDesc(file_local_agent, 12);
+  messageDesc(file_local_agent, 10);
 
 /**
  * @generated from message kkstudio.environment.control.LocalTempReference
@@ -623,7 +571,7 @@ export type LocalTempReference = Message<"kkstudio.environment.control.LocalTemp
  * Use `create(LocalTempReferenceSchema)` to create a new message.
  */
 export const LocalTempReferenceSchema: GenMessage<LocalTempReference> = /*@__PURE__*/
-  messageDesc(file_local_agent, 13);
+  messageDesc(file_local_agent, 11);
 
 /**
  * @generated from message kkstudio.environment.control.LocalLaunchAuthorization
@@ -660,7 +608,7 @@ export type LocalLaunchAuthorization = Message<"kkstudio.environment.control.Loc
  * Use `create(LocalLaunchAuthorizationSchema)` to create a new message.
  */
 export const LocalLaunchAuthorizationSchema: GenMessage<LocalLaunchAuthorization> = /*@__PURE__*/
-  messageDesc(file_local_agent, 14);
+  messageDesc(file_local_agent, 12);
 
 /**
  * @generated from message kkstudio.environment.control.LocalTurnStart
@@ -682,7 +630,7 @@ export type LocalTurnStart = Message<"kkstudio.environment.control.LocalTurnStar
  * Use `create(LocalTurnStartSchema)` to create a new message.
  */
 export const LocalTurnStartSchema: GenMessage<LocalTurnStart> = /*@__PURE__*/
-  messageDesc(file_local_agent, 15);
+  messageDesc(file_local_agent, 13);
 
 /**
  * @generated from message kkstudio.environment.control.LocalTurnAttach
@@ -714,7 +662,7 @@ export type LocalTurnAttach = Message<"kkstudio.environment.control.LocalTurnAtt
  * Use `create(LocalTurnAttachSchema)` to create a new message.
  */
 export const LocalTurnAttachSchema: GenMessage<LocalTurnAttach> = /*@__PURE__*/
-  messageDesc(file_local_agent, 16);
+  messageDesc(file_local_agent, 14);
 
 /**
  * @generated from message kkstudio.environment.control.LocalTurnStopJob
@@ -736,7 +684,7 @@ export type LocalTurnStopJob = Message<"kkstudio.environment.control.LocalTurnSt
  * Use `create(LocalTurnStopJobSchema)` to create a new message.
  */
 export const LocalTurnStopJobSchema: GenMessage<LocalTurnStopJob> = /*@__PURE__*/
-  messageDesc(file_local_agent, 17);
+  messageDesc(file_local_agent, 15);
 
 /**
  * @generated from message kkstudio.environment.control.LocalTurnAbort
@@ -753,7 +701,7 @@ export type LocalTurnAbort = Message<"kkstudio.environment.control.LocalTurnAbor
  * Use `create(LocalTurnAbortSchema)` to create a new message.
  */
 export const LocalTurnAbortSchema: GenMessage<LocalTurnAbort> = /*@__PURE__*/
-  messageDesc(file_local_agent, 18);
+  messageDesc(file_local_agent, 16);
 
 /**
  * @generated from message kkstudio.environment.control.LocalTurnAnswer
@@ -780,7 +728,7 @@ export type LocalTurnAnswer = Message<"kkstudio.environment.control.LocalTurnAns
  * Use `create(LocalTurnAnswerSchema)` to create a new message.
  */
 export const LocalTurnAnswerSchema: GenMessage<LocalTurnAnswer> = /*@__PURE__*/
-  messageDesc(file_local_agent, 19);
+  messageDesc(file_local_agent, 17);
 
 /**
  * @generated from message kkstudio.environment.control.LocalTurnSteer
@@ -807,7 +755,7 @@ export type LocalTurnSteer = Message<"kkstudio.environment.control.LocalTurnStee
  * Use `create(LocalTurnSteerSchema)` to create a new message.
  */
 export const LocalTurnSteerSchema: GenMessage<LocalTurnSteer> = /*@__PURE__*/
-  messageDesc(file_local_agent, 20);
+  messageDesc(file_local_agent, 18);
 
 /**
  * @generated from message kkstudio.environment.control.LocalNativeCommand
@@ -834,7 +782,7 @@ export type LocalNativeCommand = Message<"kkstudio.environment.control.LocalNati
  * Use `create(LocalNativeCommandSchema)` to create a new message.
  */
 export const LocalNativeCommandSchema: GenMessage<LocalNativeCommand> = /*@__PURE__*/
-  messageDesc(file_local_agent, 21);
+  messageDesc(file_local_agent, 19);
 
 /**
  * @generated from message kkstudio.environment.control.LocalTurnResult
@@ -928,13 +876,6 @@ export type LocalTurnResult = Message<"kkstudio.environment.control.LocalTurnRes
    * @generated from field: kkstudio.environment.control.LocalInventoryResult inventory = 82;
    */
   inventory?: LocalInventoryResult | undefined;
-
-  /**
-   * Answers skills management.
-   *
-   * @generated from field: kkstudio.environment.control.LocalSkillsResult skills = 17;
-   */
-  skills?: LocalSkillsResult | undefined;
 };
 
 /**
@@ -942,7 +883,7 @@ export type LocalTurnResult = Message<"kkstudio.environment.control.LocalTurnRes
  * Use `create(LocalTurnResultSchema)` to create a new message.
  */
 export const LocalTurnResultSchema: GenMessage<LocalTurnResult> = /*@__PURE__*/
-  messageDesc(file_local_agent, 22);
+  messageDesc(file_local_agent, 20);
 
 /**
  * agent-turn OPEN parameters and length-prefixed DATA. A cursor only advances
@@ -977,7 +918,7 @@ export type AgentTurnOpen = Message<"kkstudio.environment.control.AgentTurnOpen"
  * Use `create(AgentTurnOpenSchema)` to create a new message.
  */
 export const AgentTurnOpenSchema: GenMessage<AgentTurnOpen> = /*@__PURE__*/
-  messageDesc(file_local_agent, 23);
+  messageDesc(file_local_agent, 21);
 
 /**
  * @generated from message kkstudio.environment.control.AgentTurnAck
@@ -1004,7 +945,7 @@ export type AgentTurnAck = Message<"kkstudio.environment.control.AgentTurnAck"> 
  * Use `create(AgentTurnAckSchema)` to create a new message.
  */
 export const AgentTurnAckSchema: GenMessage<AgentTurnAck> = /*@__PURE__*/
-  messageDesc(file_local_agent, 24);
+  messageDesc(file_local_agent, 22);
 
 /**
  * @generated from message kkstudio.environment.control.AgentTurnEvent
@@ -1056,7 +997,7 @@ export type AgentTurnEvent = Message<"kkstudio.environment.control.AgentTurnEven
  * Use `create(AgentTurnEventSchema)` to create a new message.
  */
 export const AgentTurnEventSchema: GenMessage<AgentTurnEvent> = /*@__PURE__*/
-  messageDesc(file_local_agent, 25);
+  messageDesc(file_local_agent, 23);
 
 /**
  * @generated from message kkstudio.environment.control.LocalTurnTerminal
@@ -1073,7 +1014,7 @@ export type LocalTurnTerminal = Message<"kkstudio.environment.control.LocalTurnT
  * Use `create(LocalTurnTerminalSchema)` to create a new message.
  */
 export const LocalTurnTerminalSchema: GenMessage<LocalTurnTerminal> = /*@__PURE__*/
-  messageDesc(file_local_agent, 26);
+  messageDesc(file_local_agent, 24);
 
 /**
  * @generated from message kkstudio.environment.control.LocalTurnExit
@@ -1100,7 +1041,7 @@ export type LocalTurnExit = Message<"kkstudio.environment.control.LocalTurnExit"
  * Use `create(LocalTurnExitSchema)` to create a new message.
  */
 export const LocalTurnExitSchema: GenMessage<LocalTurnExit> = /*@__PURE__*/
-  messageDesc(file_local_agent, 27);
+  messageDesc(file_local_agent, 25);
 
 /**
  * @generated from enum kkstudio.environment.control.LocalNoStartEvidence

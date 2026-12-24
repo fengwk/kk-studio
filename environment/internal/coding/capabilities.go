@@ -13,6 +13,7 @@ import (
 	imagescaler "github.com/fengwk/kk-studio/environment/internal/coding/image"
 	"github.com/fengwk/kk-studio/environment/internal/coding/search"
 	"github.com/fengwk/kk-studio/environment/internal/runtime"
+	"github.com/fengwk/kk-studio/environment/internal/skillstore"
 	"github.com/fengwk/kk-studio/environment/internal/temp"
 )
 
@@ -40,13 +41,15 @@ type arguments struct {
 // Provider supplies local coding capability handlers.
 type Provider struct {
 	Temp *temp.Manager
+	// Skills holds the Studio-managed skills selected by ID in agent.context.
+	Skills *skillstore.Store
 	// LSPStatus reports the available language for the optional fs.read header.
 	LSPStatus func(file string) (language string, available bool)
 }
 
 func (p Provider) Capabilities() map[string]runtime.CapabilityExecutor {
 	handlers := map[string]runtime.CapabilityExecutor{
-		"agent.context":    agentContext,
+		"agent.context":    p.agentContext,
 		"host.directories": browseDirectories,
 		"fs.read":          p.readCapability,
 		"fs.write":         writeCapability,

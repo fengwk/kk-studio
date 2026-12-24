@@ -101,7 +101,6 @@ class AgentRepositoryIntegrationTest {
             .defaultModelId(modelId)
             .systemPrompt("prompt")
             .tools(List.of("read"))
-            .skills(List.of("skill"))
             .subagentIds(List.of(childId))
             .version(0L)
             .build();
@@ -248,7 +247,6 @@ class AgentRepositoryIntegrationTest {
         .environmentId(owner)
         .runtime("pi")
         .tools(List.of())
-        .skills(List.of())
         .subagentIds(List.of())
         .launchArgs(List.of())
         .version(0L)

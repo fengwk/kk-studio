@@ -21,6 +21,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -65,6 +66,7 @@ import fun.fengwk.kkstudio.harness.runtime.thread.ThreadLifecycleCoordinator;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
+import fun.fengwk.kkstudio.platform.catalog.SkillTestData;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
@@ -73,6 +75,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsUpdateDTO;
 import fun.fengwk.kkstudio.web.StudioAccountFilter;
@@ -152,7 +155,7 @@ class HostContentPerUserTurnPostgresIntegrationTest extends WebPostgresTestSuppo
                         invocation.getArgument(0),
                         UUID.fromString("00000000-0000-4000-8000-000000000002"))));
     when(hostQueries.directory(any(), any(), any())).thenReturn(true);
-    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false)))
+    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(false)))
         .thenAnswer(
             invocation -> {
               hostReads.incrementAndGet();
@@ -162,8 +165,7 @@ class HostContentPerUserTurnPostgresIntegrationTest extends WebPostgresTestSuppo
                           "host-skill", "skill description " + SKILL_MARKER, "/skills/host-skill")),
                   List.of(
                       new HostAgentContext.Rule(
-                          "/workspace/AGENTS.md", "rule content " + RULE_MARKER)),
-                  List.of());
+                          "/workspace/AGENTS.md", "rule content " + RULE_MARKER)));
             });
     mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(accountFilter).build();
     actorId = WebAccountTestFixture.adminUserId(jdbc);
@@ -255,7 +257,8 @@ class HostContentPerUserTurnPostgresIntegrationTest extends WebPostgresTestSuppo
     dto.setDefaultModelId(modelId);
     dto.setVariant("default");
     dto.setTools(List.of("read", "shell"));
-    dto.setSkills(List.of("host-skill"));
+    dto.setSkillIds(
+        List.of(SkillTestData.insertSkill(JdbcClient.create(jdbc), actorId, "host-skill")));
     dto.setSubagentIds(List.of());
     return agents.createAgent(actorId, dto).getId();
   }
@@ -503,6 +506,12 @@ class HostContentPerUserTurnPostgresIntegrationTest extends WebPostgresTestSuppo
 
   @Configuration(proxyBeanMethods = false)
   static class CapabilityConfiguration {
+    @Bean
+    @Primary
+    SkillRelay testSkillRelay() {
+      return mock(SkillRelay.class);
+    }
+
     @Bean
     @Primary
     EnvironmentHostQueries controlledHostQueries() {

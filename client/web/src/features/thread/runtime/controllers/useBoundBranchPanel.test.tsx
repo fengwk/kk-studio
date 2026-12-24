@@ -154,7 +154,7 @@ const agents: AgentDTO[] = [
   description: null,
   driver: 'builtin',
   tools: [],
-  skills: [],
+  skillIds: [], useProjectSkills: false,
   subagentIds: [],
   launchArgs: [],
   version: '0',

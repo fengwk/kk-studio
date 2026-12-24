@@ -32,8 +32,8 @@ type exitReport struct {
 	Signal   *string `json:"signal"`
 }
 
-func createStateDir() (string, error) {
-	dir, err := os.MkdirTemp(os.TempDir(), stateDirPrefix)
+func createStateDir(prefix string) (string, error) {
+	dir, err := os.MkdirTemp(os.TempDir(), prefix)
 	if err != nil {
 		return "", err
 	}

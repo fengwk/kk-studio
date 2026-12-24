@@ -134,7 +134,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void plansUseSelectedVariantRetentionForEveryTurn() {
-    Fixture fixture = new Fixture(List.of(), List.of());
+    Fixture fixture = new Fixture(List.of());
     fixture.setParsed(
         new ParsedAgentModelConfig(
             4096,
@@ -168,7 +168,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void sessionCacheKeyIsSessionIdAndStableAcrossSessions() {
-    Fixture fixture = new Fixture(List.of(), List.of());
+    Fixture fixture = new Fixture(List.of());
     fixture.setProviderType(ProviderType.OPENAI_RESPONSES);
     fixture.setParsed(
         parsed(
@@ -221,7 +221,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void sessionCacheControlSurvivesMaterialization() {
-    Fixture fixture = new Fixture(List.of(), List.of());
+    Fixture fixture = new Fixture(List.of());
     fixture.setProviderType(ProviderType.OPENAI_RESPONSES);
     fixture.setParsed(
         parsed(
@@ -264,7 +264,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void declaresRequiredEnvironmentToolsWithoutPlacement() {
-    Fixture fixture = new Fixture(List.of("shell", "read"), List.of());
+    Fixture fixture = new Fixture(List.of("shell", "read"));
     ModelRequestSpec spec = fixture.resolved(fixture.pathWithSystemBaseline("role"));
     assertEquals(
         List.of("shell", "read", "job_list", "job_cancel"),
@@ -277,7 +277,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void rejectsTaskWhenCatalogOmitsTask() {
-    Fixture fixture = new Fixture(List.of("task"), List.of());
+    Fixture fixture = new Fixture(List.of("task"));
     fixture.subagents.add(new SubagentRuntime(id(31), "reviewer", "Review", null));
     fixture.reload();
     EnvironmentRepository environments = mock(EnvironmentRepository.class);
@@ -308,7 +308,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void groupCompactionDoesNotReplayPrivateSystem() {
-    Fixture fixture = new Fixture(List.of(), List.of());
+    Fixture fixture = new Fixture(List.of());
     fixture.setGroup(
         List.of(
             new GroupMemberReference(
@@ -346,7 +346,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void compactionChildRejectsWhenSummaryInputExhaustsWindow() {
-    Fixture fixture = new Fixture(List.of(), List.of());
+    Fixture fixture = new Fixture(List.of());
     fixture.setLimits(128, 64);
     BranchSettings settings = new BranchSettings(AGENT_ID, null);
     TurnIdentity identity =
@@ -385,7 +385,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void estimatesSystemBaselineAndChangesSeparately() {
-    Fixture fixture = new Fixture(List.of(), List.of());
+    Fixture fixture = new Fixture(List.of());
     fixture.setProviderType(ProviderType.ANTHROPIC);
     fixture.setParsed(
         new ParsedAgentModelConfig(
@@ -468,15 +468,14 @@ class DatabaseTurnResolverTest {
 
   @Test
   void resolvesCurrentAgentModelDescriptorAndPreparedHostContext() {
-    Fixture fixture = new Fixture(List.of("read"), List.of("review"));
+    Fixture fixture = new Fixture(List.of("read"));
     fixture.setHostPreparation(
         collaboration(),
         new HostAgentContext(
             List.of(
                 new HostAgentContext.Skill(
                     "review", "Review code", "/work/skills/review/SKILL.md")),
-            List.of(new HostAgentContext.Rule("/work/AGENTS.md", "Use concise diffs")),
-            List.of()));
+            List.of(new HostAgentContext.Rule("/work/AGENTS.md", "Use concise diffs"))));
 
     ModelRequestSpec spec = fixture.resolved(fixture.path());
 
@@ -499,7 +498,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void reloadsCurrentAgentToolsAndVariantBetweenModelCalls() {
-    Fixture fixture = new Fixture(List.of("read"), List.of("review"));
+    Fixture fixture = new Fixture(List.of("read"));
     EntryPath path = fixture.path();
 
     ModelRequestSpec first = fixture.resolved(path);
@@ -525,7 +524,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void usesBranchExecutionOverrideToReadCurrentAgent() {
-    Fixture fixture = new Fixture(List.of(), List.of());
+    Fixture fixture = new Fixture(List.of());
     ExecutionSelection override = BuiltinExecution.of(SECOND_MODEL_ID, "default");
     AlternateConfiguration alternate =
         new AlternateConfiguration(
@@ -554,7 +553,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void rejectsTurnWithoutBuiltinIdentityOpenStartOrCurrentModel() {
-    Fixture fixture = new Fixture(List.of(), List.of());
+    Fixture fixture = new Fixture(List.of());
     TurnResolver.Rejected missingIdentity = fixture.rejected(fixture.pathWithStartIdentity(false));
     assertEquals(
         "Builtin Agent identity is unavailable for this turn", missingIdentity.error().message());
@@ -571,7 +570,7 @@ class DatabaseTurnResolverTest {
     TurnResolver.Rejected noModel = fixture.rejected(fixture.path());
     assertEquals("current Agent has no Builtin model", noModel.error().message());
 
-    Fixture providerMissing = new Fixture(List.of(), List.of());
+    Fixture providerMissing = new Fixture(List.of());
     providerMissing.clearProviderId();
     TurnResolver.Rejected unavailableProvider = providerMissing.rejected(providerMissing.path());
     assertEquals("model provider is unavailable: model", unavailableProvider.error().message());
@@ -579,7 +578,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void rejectsModelWithoutToolOrReasoningSupport() {
-    Fixture noTools = new Fixture(List.of("read"), List.of());
+    Fixture noTools = new Fixture(List.of("read"));
     noTools.setParsed(
         parsed(
             4096,
@@ -592,7 +591,7 @@ class DatabaseTurnResolverTest {
     assertEquals(
         "model does not support tools: model", noTools.rejected(noTools.path()).error().message());
 
-    Fixture noReasoning = new Fixture(List.of(), List.of());
+    Fixture noReasoning = new Fixture(List.of());
     noReasoning.setParsed(
         parsed(
             4096,
@@ -610,11 +609,11 @@ class DatabaseTurnResolverTest {
 
   @Test
   void bindsPlacementEnvironmentForFirstContinuationAndNotificationInputModels() {
-    Fixture single = new Fixture(List.of("read"), List.of());
+    Fixture single = new Fixture(List.of("read"));
     single.setHostPreparation(collaboration(), HostAgentContext.EMPTY);
     assertEnvironmentBound(single.resolved(single.path()));
 
-    Fixture group = new Fixture(List.of("read"), List.of());
+    Fixture group = new Fixture(List.of("read"));
     group.setGroup(
         List.of(
             new GroupMemberReference(
@@ -664,7 +663,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void reloadsPromptToolsAndModelBetweenModelCallsInOneTurn() {
-    Fixture fixture = new Fixture(List.of("read"), List.of());
+    Fixture fixture = new Fixture(List.of("read"));
     fixture.setSystemPrompt("first prompt");
     TurnResolver.Result firstResult =
         fixture.resolver.resolve(THREAD_ID, SESSION_ID, fixture.path(), null, null);
@@ -703,7 +702,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void switchingToSmallerContextModelBetweenCallsRequiresCompactionFirst() {
-    Fixture fixture = new Fixture(List.of(), List.of());
+    Fixture fixture = new Fixture(List.of());
     assertInstanceOf(
         TurnResolver.Resolved.class,
         fixture.resolver.resolve(THREAD_ID, SESSION_ID, fixture.path(), null, null));
@@ -727,7 +726,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void rejectsDeletedAgentAsAPlanningFailure() {
-    Fixture fixture = new Fixture(List.of(), List.of());
+    Fixture fixture = new Fixture(List.of());
     doThrow(DomainException.notFound("agent"))
         .when(fixture.runtimes)
         .readCurrent(AGENT_ID, OWNER_ID, null);
@@ -739,7 +738,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void returnsCompactionRequiredWhenInputPlusReserveExceedsContextWindow() {
-    Fixture fixture = new Fixture(List.of(), List.of());
+    Fixture fixture = new Fixture(List.of());
     fixture.setParsed(
         parsed(
             1024,
@@ -759,7 +758,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void resolvesCompactionOutputBudgetFromCurrentModelAndRejectsInvalidLimit() {
-    Fixture fixture = new Fixture(List.of(), List.of());
+    Fixture fixture = new Fixture(List.of());
     CompactionPreparation preparation =
         new CompactionPreparation(CompactionTrigger.THRESHOLD, id(90));
 
@@ -785,7 +784,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void compactionBranchInheritsExistingSystemSectionsAndSkipsCurrentTools() {
-    Fixture fixture = new Fixture(List.of("shell"), List.of());
+    Fixture fixture = new Fixture(List.of("shell"));
     EntryPath withSystem = fixture.pathWithSystemBaseline("[role] stored baseline");
     TurnResolver.Resolved result =
         assertInstanceOf(
@@ -806,7 +805,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void resolvesGroupIntersectionMinimumBudgetAndFallbackExecution() {
-    Fixture fixture = new Fixture(List.of("read"), List.of());
+    Fixture fixture = new Fixture(List.of("read"));
     fixture.setGroup(
         List.of(
             new GroupMemberReference(
@@ -861,7 +860,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void groupCompactionBranchAppliesLowEffortToEveryMember() {
-    Fixture fixture = new Fixture(List.of(), List.of());
+    Fixture fixture = new Fixture(List.of());
     fixture.setGroup(
         List.of(
             new GroupMemberReference(
@@ -915,7 +914,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void propagatesInfrastructureFailuresAndAdaptsSqlAccessFailures() {
-    Fixture crashing = new Fixture(List.of(), List.of());
+    Fixture crashing = new Fixture(List.of());
     crashing.failParse(new IllegalStateException("model configuration store down"));
     assertThrows(
         IllegalStateException.class,
@@ -927,7 +926,7 @@ class DatabaseTurnResolverTest {
             new DataAccessResourceFailureException("connection lost"),
             new DataIntegrityViolationException("constraint violated"));
     for (DataAccessException failure : failures) {
-      Fixture fixture = new Fixture(List.of(), List.of());
+      Fixture fixture = new Fixture(List.of());
       fixture.failParse(failure);
       TurnResolveTransientException transientFailure =
           assertThrows(
@@ -937,7 +936,7 @@ class DatabaseTurnResolverTest {
       assertEquals("turn resolution infrastructure unavailable", transientFailure.getMessage());
     }
 
-    Fixture invalidConfig = new Fixture(List.of(), List.of());
+    Fixture invalidConfig = new Fixture(List.of());
     invalidConfig.failParse(new IllegalArgumentException("bad config"));
     assertEquals(
         "invalid model configuration: bad config",
@@ -946,12 +945,12 @@ class DatabaseTurnResolverTest {
 
   @Test
   void wrapsInvalidPreparationAndAgentIdentityMismatchAsDeterministicRejections() {
-    Fixture fixture = new Fixture(List.of(), List.of());
+    Fixture fixture = new Fixture(List.of());
     assertEquals(
         "turn preparation is invalid",
         fixture.rejected(fixture.path(), null, "not-json").error().message());
 
-    Fixture mismatched = new Fixture(List.of(), List.of());
+    Fixture mismatched = new Fixture(List.of());
     mismatched.stubOwnerMismatch();
     assertEquals(
         "current Agent does not match the turn identity",
@@ -960,14 +959,14 @@ class DatabaseTurnResolverTest {
 
   @Test
   void resolvesProviderTypeFromProviderAndMatchesFactory() {
-    Fixture fixture = new Fixture(List.of(), List.of());
+    Fixture fixture = new Fixture(List.of());
     for (ProviderType providerType : ProviderType.values()) {
       fixture.setProviderType(providerType);
       assertEquals(
           providerType, fixture.resolved(fixture.path()).providerType(), providerType.toString());
     }
 
-    Fixture missingFactory = new Fixture(List.of(), List.of(), false);
+    Fixture missingFactory = new Fixture(List.of(), false);
     TurnResolver.Rejected rejected = missingFactory.rejected(missingFactory.path());
     assertTrue(
         rejected.error().message().startsWith("provider factory not found for provider "),
@@ -976,7 +975,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void contextWindowReadsCurrentAgentBudgetAndFailsClosed() {
-    Fixture fixture = new Fixture(List.of(), List.of());
+    Fixture fixture = new Fixture(List.of());
     TurnIdentity.AgentRef agentRef =
         new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, BuiltinExecution.DRIVER);
 
@@ -995,7 +994,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void rejectsNullThreadOrRootSessionAndMissingIdentity() {
-    Fixture fixture = new Fixture(List.of(), List.of());
+    Fixture fixture = new Fixture(List.of());
     EntryPath path = fixture.path();
     assertThrows(
         NullPointerException.class,
@@ -1010,7 +1009,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void configuredToolsPreserveExactAgentOrderAndNeverAddImplicitTools() {
-    Fixture ordered = new Fixture(List.of("shell", "read"), List.of());
+    Fixture ordered = new Fixture(List.of("shell", "read"));
     ordered.setHostPreparation(collaboration(), HostAgentContext.EMPTY);
     ModelRequestSpec orderedSpec = ordered.resolved(ordered.path());
     assertEquals(
@@ -1021,16 +1020,16 @@ class DatabaseTurnResolverTest {
     assertEquals(EnvironmentSupport.ROUTED, orderedSpec.toolBindings().get(1).environmentSupport());
     assertEquals(EnvironmentSupport.NONE, orderedSpec.toolBindings().get(2).environmentSupport());
 
-    Fixture none = new Fixture(List.of(), List.of());
+    Fixture none = new Fixture(List.of());
     assertTrue(none.resolved(none.path()).toolBindings().isEmpty());
   }
 
   @Test
   void rejectsMissingInternalAndUnsupportedTools() {
-    Fixture missing = new Fixture(List.of("ghost"), List.of());
+    Fixture missing = new Fixture(List.of("ghost"));
     assertEquals("tool not found: ghost", missing.rejected(missing.path()).error().message());
 
-    Fixture base = new Fixture(List.of("secret"), List.of());
+    Fixture base = new Fixture(List.of("secret"));
     EnvironmentRepository environments = mock(EnvironmentRepository.class);
     Environment environment = mock(Environment.class);
     when(environment.getName()).thenReturn("Work environment");
@@ -1103,7 +1102,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void resolvesSubagentAllowlistIntoTaskPromptAndBindings() {
-    Fixture fixture = new Fixture(List.of("task"), List.of());
+    Fixture fixture = new Fixture(List.of("task"));
     fixture.subagents.add(new SubagentRuntime(id(31), "reviewer", "Review <work>", null));
     fixture.reload();
     ModelRequestSpec spec = fixture.resolved(fixture.path());
@@ -1116,7 +1115,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void projectsConversationHistoryInRootToHeadOrderIgnoringBoundariesAndErrors() {
-    Fixture fixture = new Fixture(List.of(), List.of());
+    Fixture fixture = new Fixture(List.of());
     EntryPath path = conversationHistory();
     ModelRequestSpec spec = fixture.resolved(path);
     ProviderRequest request = new ModelRequestMaterializer().materialize(path, spec);
@@ -1127,7 +1126,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void excludesFailedAttemptsAndErrorPartialsFromProviderContext() {
-    Fixture fixture = new Fixture(List.of(), List.of());
+    Fixture fixture = new Fixture(List.of());
     EntryPath path = failedAttemptHistory();
     ModelRequestSpec spec = fixture.resolved(path);
     ProviderRequest request = new ModelRequestMaterializer().materialize(path, spec);
@@ -1136,7 +1135,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void latestCompleteCompactionWinsAndSuppressesInternalCompactionMessages() {
-    Fixture fixture = new Fixture(List.of(), List.of());
+    Fixture fixture = new Fixture(List.of());
     EntryPath path = compactedHistory();
     ModelRequestSpec spec = fixture.resolved(path);
     ProviderRequest request = new ModelRequestMaterializer().materialize(path, spec);
@@ -1152,13 +1151,13 @@ class DatabaseTurnResolverTest {
 
   @Test
   void corruptCompactionCutReferenceFailsClosed() {
-    Fixture fixture = new Fixture(List.of(), List.of());
+    Fixture fixture = new Fixture(List.of());
     assertThrows(IllegalStateException.class, () -> fixture.resolved(corruptCompactionHistory()));
   }
 
   @Test
   void estimatesNamedSystemSectionsAndCompactionOnlyAfterReserveExceedsWindow() {
-    Fixture fixture = new Fixture(List.of(), List.of());
+    Fixture fixture = new Fixture(List.of());
     EntryPath path = fixture.path();
     long estimated =
         TokenEstimator.estimateRequestTokens(
@@ -1180,7 +1179,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void buildsGroupRequestsWithMinimumBudgetsAndRejectsInvalidSelections() {
-    Fixture fixture = new Fixture(List.of(), List.of());
+    Fixture fixture = new Fixture(List.of());
     fixture.setGroup(
         List.of(
             new GroupMemberReference(
@@ -1226,7 +1225,7 @@ class DatabaseTurnResolverTest {
         List.of("wire-model", "wire-second"),
         spec.groupExecution().members().stream().map(m -> m.model().modelId()).toList());
 
-    Fixture empty = new Fixture(List.of(), List.of());
+    Fixture empty = new Fixture(List.of());
     empty.setGroup(List.of(), Map.of());
     assertEquals(
         "model group has no members: group", empty.rejected(empty.path()).error().message());
@@ -1234,7 +1233,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void compactionRejectsWhenSummaryCannotFitOrConfigurationIsInvalid() {
-    Fixture fixture = new Fixture(List.of(), List.of());
+    Fixture fixture = new Fixture(List.of());
     fixture.setParsed(
         parsed(
             4096,
@@ -1250,7 +1249,7 @@ class DatabaseTurnResolverTest {
         "compaction output budget must be a positive int, got 0",
         fixture.rejected(fixture.path(), preparation).error().message());
 
-    Fixture invalid = new Fixture(List.of(), List.of());
+    Fixture invalid = new Fixture(List.of());
     invalid.failParse(new IllegalArgumentException("broken model config"));
     assertEquals(
         "invalid model configuration: broken model config",
@@ -1259,7 +1258,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void persistedRequestSpecStaysFrozenWhileNextCallUsesCurrentAgentConfiguration() {
-    Fixture fixture = new Fixture(List.of("read"), List.of());
+    Fixture fixture = new Fixture(List.of("read"));
     fixture.setSystemPrompt("first prompt");
     fixture.setHostPreparation(collaboration(), HostAgentContext.EMPTY);
     EntryPath path = fixture.path();
@@ -1575,7 +1574,6 @@ class DatabaseTurnResolverTest {
             PromptCacheRetention.NONE);
 
     private List<String> tools = new ArrayList<>();
-    private List<String> skills = new ArrayList<>();
     private String systemPrompt = "agent system prompt";
     private String wireModelId = "wire-model";
     private String modelConfig = "model-config";
@@ -1591,13 +1589,12 @@ class DatabaseTurnResolverTest {
     private CollaborationContext collaboration;
     private List<String> estimatedSystemMessages = List.of();
 
-    private Fixture(List<String> tools, List<String> skills) {
-      this(tools, skills, true);
+    private Fixture(List<String> tools) {
+      this(tools, true);
     }
 
-    private Fixture(List<String> tools, List<String> skills, boolean registerFactories) {
+    private Fixture(List<String> tools, boolean registerFactories) {
       this.tools = new ArrayList<>(tools);
-      this.skills = new ArrayList<>(skills);
       parsedByConfig.put("model-config", defaultParsed);
       when(parser.parse(anyString()))
           .thenAnswer(
@@ -1685,7 +1682,6 @@ class DatabaseTurnResolverTest {
           .driver(driver)
           .systemPrompt(systemPrompt)
           .tools(List.copyOf(tools))
-          .skills(List.copyOf(skills))
           .version(1L)
           .build();
     }

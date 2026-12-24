@@ -72,7 +72,7 @@ const localAgent: AgentDTO = {
   defaultModelId: null,
   variant: null,
   tools: [],
-  skills: [],
+  skillIds: [], useProjectSkills: false,
   subagentIds: [],
   environmentId: SOURCE_ENVIRONMENT_ID,
   runtime: 'codex',

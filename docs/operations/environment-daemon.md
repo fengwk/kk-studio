@@ -25,7 +25,7 @@ flowchart TD
 
 Studio 与 Daemon 使用同一发行版本，控制协议版本为 `1`。
 
-卡片独立管理 `<卡片根>/skills/`，不会自动导入用户的 `~/.agents/skills/`。需要的技能应在各卡片分别安装。勾选删除卡片数据会同时移除卡片技能。原生 CLI 由宿主机账号维护，探测不会代为安装。Pi 使用本机 `pi`；Bottega 使用随包 SDK。
+Studio 按需将技能同步到 `<卡片根>/skills/<技能 ID>/`，不读取 `~/.agents/skills/`。更新和清理会替换或删除整个技能目录，包括脚本生成的文件，即使任务仍在运行。请将要保留的数据写到其他位置。原生 CLI 由宿主机账号维护，探测不会代为安装。Pi 使用本机 `pi`；Bottega 使用随包 SDK。
 
 - 控制协议不匹配时，Studio 在注册阶段返回 `UNAUTHORIZED`，Daemon 向 stderr 打印停止说明后以退出码 `0` 主动退出（不自动重连，也无法走在线更新），防止 systemd / launchd 无限重启。
 - 处理方式：在目标主机执行[手动更新](#手动更新)到匹配版本的 `kk-cli`；若需换绑或重装，直接从环境卡片复制安装命令按[重装与更换 Studio 地址](#重装与更换-studio-地址)执行，随后用 `--version` 与卡片 `READY` 状态确认恢复。
@@ -70,7 +70,7 @@ Studio 与 Daemon 使用同一发行版本，控制协议版本为 `1`。
 | `install` | `--env <UUID> --version <ver> --studio <origin>`（另传 `KK_STUDIO_BIND_CODE`） | 绑定卡片、安装或重装发行版并启动常驻服务 |
 | `update` | `--env <UUID> --version <ver>` | 保留现有绑定，校验并替换为目标版本，失败自动回滚 |
 | `status` | `--env <UUID>` | 退出码：`0` 表示服务管理器报告运行（Linux systemd active、macOS launchd 已加载、Windows 计划任务 Running），`1` 未安装或非受管，`3` 已安装但未运行或未加载 |
-| `uninstall` | `--env <UUID> [--delete-card-data]`（Windows `-DeleteCardData`） | 停止并移除受管服务与程序；默认保留卡片目录，附加清目录选项时在外层锁下**彻底删除整个 `<UUID>/` 目录** |
+| `uninstall` | `--env <UUID> [--delete-card-data]`（Windows `-DeleteCardData`） | 停止并移除受管服务、程序和本卡片的 `skills/`；默认保留其他卡片数据，附加清目录选项时在外层锁下**彻底删除整个 `<UUID>/` 目录** |
 | `help` | 无 | 打印精确用法 |
 
 常用验证时限环境变量：`DAEMON_VERIFY_TIMEOUT_SECONDS`（默认 `30`）、`DAEMON_VERIFY_STABLE_SECONDS`（默认 `3`）。
@@ -87,9 +87,6 @@ Studio 与 Daemon 使用同一发行版本，控制协议版本为 `1`。
     ├── daemon.token               # 注册凭据（仅本地私有，不回显）
     ├── daemon.lock                # 本卡常驻进程独占运行锁
     ├── skills/                    # 卡片独立的平台技能目录
-    ├── skills.json                # 受管技能来源、提交和内容摘要
-    ├── skills.lock                # 技能发布与 Local 启动准入互斥
-    ├── .skills-txn/               # 技能替换与恢复记录
     ├── last-operation.json        # 最近一次安装/更新/卸载诊断记录（≤ 4 KiB）
     ├── managed-launcher.sh        # Unix 受管启动包装器（恢复未完成更新事务）
     ├── lib/kk-cli(.exe)           # 受管发行目录（含 runtime/code-server、ide-extension、localagent）
@@ -163,7 +160,7 @@ Windows 因不提供同等级属主私有文件权限，仅支持 `list`，未�
 
 ### 卸载服务与删除环境卡片
 
-- **卸载**：从 Studio 环境卡片打开「卸载环境」弹窗复制对应命令运行；默认仅移除 OS 服务与程序并保留卡片目录，勾选**「同时删除本机卡片目录」**（对应 `--delete-card-data` / `-DeleteCardData`）将在外层锁保护下彻底清空整个 `<UUID>/` 目录。
+- **卸载**：从 Studio 环境卡片打开「卸载环境」弹窗复制对应命令运行；总是移除 OS 服务、程序和本卡片的 `skills/`，默认保留其余卡片数据，勾选**「同时删除本机卡片目录」**（对应 `--delete-card-data` / `-DeleteCardData`）将在外层锁保护下彻底清空整个 `<UUID>/` 目录。
 - **删除卡片**：在 Studio 中直接点击「删除环境」。若 Daemon 仍在线，服务端返回 `409 ENVIRONMENT_ONLINE` 并引导先卸载；离线后直接删除（无历史引用物理删，有历史会话或排期引用时软删清凭据并立即释放同名名额）。
 
 ### 前台诊断与常见错误

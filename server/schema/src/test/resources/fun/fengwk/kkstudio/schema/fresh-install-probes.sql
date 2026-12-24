@@ -40,7 +40,7 @@ $$;
 -- The target inventory is exact; omit Flyway's history table from public.
 select pg_temp.assert_true('exact V1 public table inventory',
     (select array_agg(tablename::text order by tablename::text collate "C") = array[
-        'agent', 'agent_subagent', 'builtin_model_invocation', 'canvas_command_dedup',
+        'agent', 'agent_skill', 'agent_subagent', 'builtin_model_invocation', 'canvas_command_dedup',
         'canvas_document', 'canvas_function_resource_pin', 'canvas_function_run',
         'canvas_group', 'canvas_node', 'canvas_resource', 'chat_space',
         'chat_space_agent', 'chat_space_environment', 'chat_space_group',
@@ -52,7 +52,7 @@ select pg_temp.assert_true('exact V1 public table inventory',
         'local_thread_binding', 'local_turn_execution', 'login_session', 'model',
         'model_group_cooldown', 'model_group_member', 'plugin_auth_attempt',
         'plugin_configuration', 'plugin_credential', 'provider', 'realtime_subscription',
-        'session_blob_ref', 'storage_blob', 'storage_image_model_view',
+        'session_blob_ref', 'skill', 'skill_repository', 'storage_blob', 'storage_image_model_view',
         'storage_object_cleanup', 'storage_upload', 'studio_user', 'system_setting', 'temp_upload', 'temp_upload_archive'
     ]::text[] from pg_tables where schemaname = 'public'
         and tablename::text <> 'flyway_schema_history'));
@@ -246,6 +246,51 @@ select pg_temp.rejects('agent cannot reference itself as subagent',
     $$insert into agent_subagent(agent_id,subagent_id,owner_user_id)
       values(pg_temp.uid(30),pg_temp.uid(30),pg_temp.uid(1))$$,
     '23514');
+
+-- Skills belong to one owner; names are exact and only checked when the whole update is complete.
+insert into storage_blob(id,sha256,size_bytes,media_type,ref_count)
+    values(pg_temp.uid(700),repeat('7',64),1,'application/zip',1);
+insert into skill_repository(id,owner_user_id,repository,branch,commit_id) values
+    (pg_temp.uid(701),pg_temp.uid(1),'https://git.invalid/a','main',repeat('a',40)),
+    (pg_temp.uid(702),pg_temp.uid(2),'https://git.invalid/a','main',repeat('a',40));
+insert into skill(id,owner_user_id,repository_id,path,name,description,blob_id) values
+    (pg_temp.uid(710),pg_temp.uid(1),pg_temp.uid(701),'a','review','a',pg_temp.uid(700)),
+    (pg_temp.uid(711),pg_temp.uid(1),pg_temp.uid(701),'b','Review','b',pg_temp.uid(700)),
+    (pg_temp.uid(712),pg_temp.uid(2),pg_temp.uid(702),'a','review','a',pg_temp.uid(700));
+select pg_temp.rejects('a repository is added once per owner',
+    $$insert into skill_repository(id,owner_user_id,repository,branch,commit_id)
+      values(pg_temp.uid(703),pg_temp.uid(1),'https://git.invalid/a','dev',repeat('b',40))$$,
+    '23505','uk_skill_repository_owner_repository');
+select pg_temp.rejects('a skill repository must have the same owner',
+    $$insert into skill(id,owner_user_id,repository_id,path,name,description,blob_id)
+      values(pg_temp.uid(713),pg_temp.uid(1),pg_temp.uid(702),'c','c','c',pg_temp.uid(700))$$,
+    '23503','fk_skill_repository');
+select pg_temp.rejects('a skill name is unique within its owner',
+    $$update skill set name='review' where id=pg_temp.uid(711)$$,
+    '23505','uk_skill_owner_name');
+update skill set name='Review' where id=pg_temp.uid(710);
+update skill set name='review' where id=pg_temp.uid(711);
+set constraints all immediate;
+set constraints all deferred;
+select pg_temp.rejects('a skill keeps its blob',
+    $$delete from storage_blob where id=pg_temp.uid(700)$$,'23503','fk_skill_blob');
+insert into agent(id,owner_user_id,name,driver,default_model_id,config)
+    values(pg_temp.uid(714),pg_temp.uid(1),'skill-user','builtin',pg_temp.uid(20),'{}');
+insert into agent_skill(agent_id,skill_id,owner_user_id,position)
+    values(pg_temp.uid(714),pg_temp.uid(710),pg_temp.uid(1),0);
+select pg_temp.rejects('an Agent cannot use a skill of another owner',
+    $$insert into agent_skill(agent_id,skill_id,owner_user_id,position)
+      values(pg_temp.uid(714),pg_temp.uid(712),pg_temp.uid(1),1)$$,
+    '23503','fk_agent_skill_skill');
+select pg_temp.rejects('Agent skill positions are distinct',
+    $$insert into agent_skill(agent_id,skill_id,owner_user_id,position)
+      values(pg_temp.uid(714),pg_temp.uid(711),pg_temp.uid(1),0)$$,
+    '23505','uk_agent_skill_position');
+select pg_temp.rejects('a referenced skill cannot be deleted',
+    $$delete from skill where id=pg_temp.uid(710)$$,'23503','fk_agent_skill_skill');
+delete from agent where id=pg_temp.uid(714);
+select pg_temp.assert_true('deleting an Agent clears its skills',
+    not exists(select from agent_skill where agent_id=pg_temp.uid(714)));
 
 select pg_temp.rejects('environment daemon config must be object',
     $$insert into environment(id,owner_user_id,name,config)

@@ -170,7 +170,8 @@ async function createMockCatalog(apiCtx, mock, state, suffix) {
     defaultModelId: state.model.id,
     variant: 'default',
     tools: [],
-    skills: [],
+    skillIds: [],
+    useProjectSkills: false,
     subagentIds: [],
     launchArgs: [],
   })

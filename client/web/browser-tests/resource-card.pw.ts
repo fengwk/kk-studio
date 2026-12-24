@@ -216,7 +216,7 @@ test.describe('Resource panels and their create actions', () => {
     await page.setViewportSize({ width: 1280, height: 900 })
     await page.goto(PANELS_HARNESS_URL)
     for (const id of ['models', 'providers']) {
-      const empty = page.locator(`#section-${id}-empty .catalog-empty`)
+      const empty = page.locator(`#section-${id}-empty .resource-empty-state`)
       await expect(empty.getByRole('heading')).toBeVisible()
       const action = empty.getByRole('button')
       await expect(action).toHaveCount(1)
@@ -385,7 +385,7 @@ test.describe('Resource panels and their create actions', () => {
     expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth + 1)
 
     for (const id of ['models', 'providers']) {
-      const area = page.locator(`#section-${id}-empty .catalog-empty`)
+      const area = page.locator(`#section-${id}-empty .resource-empty-state`)
       const button = area.getByRole('button')
       const box = (await button.boundingBox())!
       expect(box.width).toBeLessThanOrEqual((await area.boundingBox())!.width)
@@ -412,11 +412,11 @@ test.describe('Resource panels and their create actions', () => {
     await expect(actionLog).toHaveText('idle')
 
     // 1. 点击模型空态新建卡片
-    await page.locator('#section-models-empty .catalog-empty button').click()
+    await page.locator('#section-models-empty .resource-empty-state button').click()
     await expect(actionLog).toHaveText('create-model-empty')
 
     // 2. 点击供应商空态新建卡片
-    await page.locator('#section-providers-empty .catalog-empty button').click()
+    await page.locator('#section-providers-empty .resource-empty-state button').click()
     await expect(actionLog).toHaveText('create-provider-empty')
 
     // 3. 点击有卡片场景下的模型新建卡片

@@ -12,8 +12,8 @@
 #      ide-static assets into the distribution Fat JAR. Editing client/web reuses
 #      the compiled Java layer; editing server/ reuses both static builder layers.
 #
-# Runtime: Temurin JRE 21 (Ubuntu 24.04 Noble base) with FFmpeg and a libheif
-# metadata probe. The Fat JAR ships in the image; no Maven, Node, compiler or source.
+# Runtime: Temurin JRE 21 (Ubuntu 24.04 Noble base) with FFmpeg, Git and
+# a libheif metadata probe. The Fat JAR ships in the image; no Maven, Node, compiler or source.
 # Healthcheck uses `curl` against `/actuator/health`. The JVM runs as `kkstudio`.
 #
 # Two artifact targets share the same runtime stage:
@@ -127,17 +127,18 @@ ENV LANG=C.UTF-8 \
     SERVER_PORT=8080 \
     JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75.0"
 
-# Refresh the Ubuntu base packages and install media tools from the standard Noble
-# repositories, where libheif receives public security updates. `curl` is already
-# shipped by the JRE base image.
+# Refresh the Ubuntu base packages and install media tools and Git (which reads skill
+# repositories over HTTPS) from the standard Noble repositories, where libheif receives
+# public security updates. `curl` is already shipped by the JRE base image.
 RUN set -eux; \
     apt-get update; \
     DEBIAN_FRONTEND=noninteractive apt-get upgrade --yes; \
-    DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends ffmpeg libheif1; \
+    DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends ca-certificates ffmpeg git libheif1; \
     apt-get clean; \
     rm -rf /var/lib/apt/lists/*; \
     command -v ffmpeg; \
     command -v ffprobe; \
+    git --version; \
     groupadd --system --gid 10001 kkstudio; \
     useradd --system --uid 10001 \
             --gid kkstudio \

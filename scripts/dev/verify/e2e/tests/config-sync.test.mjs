@@ -4,11 +4,13 @@ import test from 'node:test'
 import { ALL_CASES, getCase } from '../run-matrix.mjs'
 import { cases as syncCases } from '../cases/config-sync.mjs'
 import { cases as environmentCardCases } from '../cases/environment-install-config.mjs'
+import { HttpError } from '../lib/http.mjs'
 
 const CASE_IDS = [
   'config_sync.inventory_contract',
   'config_sync.provider_roundtrip_same_name',
   'config_sync.import_precheck_and_partial_confirmation',
+  'config_sync.agent_missing_skill',
   'config_sync.environment_identity_and_token',
   'config_sync.config_hard_invalid_precheck',
   'config_sync.system_settings_separate_admin_contract',
@@ -43,6 +45,10 @@ test('Config Sync test inventory covers non-overwrite and no-secret guarantees',
   assert.match(partial, /credentialsRequired/)
   assert.match(partial, /allowPartial=true/)
 
+  const missingSkill = getCase('config_sync.agent_missing_skill').docs
+  assert.match(missingSkill, /按技能名称记录/)
+  assert.match(missingSkill, /allowPartial=true/)
+
   const environment = getCase('config_sync.environment_identity_and_token').docs
   assert.match(environment, /不含 UUID/)
   assert.match(environment, /MCP env\/headers/)
@@ -50,4 +56,57 @@ test('Config Sync test inventory covers non-overwrite and no-secret guarantees',
   const system = getCase('config_sync.system_settings_separate_admin_contract').docs
   assert.match(system, /kk-studio-system-settings-v1/)
   assert.match(system, /allowedPrivateDestinations/)
+})
+
+/** Runs the missing-skill case for an owner with an empty skill library. */
+async function runMissingSkillCase({ dropAgent = false, reportSkipped = true } = {}) {
+  const agentId = '00000000-0000-4000-8000-000000000001'
+  const environmentId = '00000000-0000-4000-8000-000000000002'
+  let agent = null
+  let environment = null
+  const deletes = []
+  const owner = {
+    async call(method, path, body) {
+      if (method === 'DELETE') {
+        deletes.push(path)
+        if (path.includes('/agents/')) agent = null
+        else environment = null
+        return { status: 204, json: null }
+      }
+      if (path === '/api/platform/agents') return { json: agent ? [agent] : [] }
+      if (path === '/api/platform/environments') return { json: environment ? [environment] : [] }
+      if (path === `/api/platform/environments/${environmentId}`) return { json: environment }
+      if (path.endsWith('/export')) {
+        assert.deepEqual(body.items, [{ kind: 'agents', name: `${environment.name}/${agent.name}` }])
+        return {
+          json: { yaml: `format: kk-studio-user-config-v1\nagents:\n- name: ${agent.name}\n  skills: []\n  useProjectSkills: true\n` },
+        }
+      }
+      const { agents: [entry], environments: [card] } = JSON.parse(body.yaml)
+      assert.ok(!('skillIds' in entry), 'YAML records skills by name')
+      const key = `${entry.environmentName}/${entry.name}`
+      const refs = [{ kind: 'environments', name: card.name }, ...(dropAgent ? [] : [{ kind: 'agents', name: key }])]
+      const skipped = reportSkipped
+        ? entry.skills.map((name) => ({ kind: 'agents', name: key, reason: `missing skill: ${name}` }))
+        : []
+      if (path.endsWith('/check-import')) {
+        return { json: { created: refs, conflicts: [], skipped, credentialsRequired: [] } }
+      }
+      if (!body.allowPartial) throw new HttpError(400, JSON.stringify({ code: 'validation' }), path)
+      agent = { id: agentId, name: entry.name, skillIds: [], useProjectSkills: entry.useProjectSkills, version: '0' }
+      environment = { id: environmentId, name: card.name, version: '0' }
+      return { json: { imported: refs, skipped, credentialsRequired: [] } }
+    },
+  }
+  await getCase('config_sync.agent_missing_skill').run({ createUser: async () => owner })
+  return deletes
+}
+
+test('missing skill case requires the kept Agent and every missing skill name in the report', async () => {
+  assert.deepEqual(await runMissingSkillCase(), [
+    '/api/platform/agents/00000000-0000-4000-8000-000000000001?expectedVersion=0',
+    '/api/platform/environments/00000000-0000-4000-8000-000000000002?expectedVersion=0',
+  ])
+  await assert.rejects(runMissingSkillCase({ dropAgent: true }), /must still be importable/)
+  await assert.rejects(runMissingSkillCase({ reportSkipped: false }), /deep-equal/)
 })

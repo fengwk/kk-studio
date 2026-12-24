@@ -84,13 +84,12 @@ class ConfigSyncExporterTest {
   void agentExportsUseFlatBuiltinAndLocalShapes() {
     Model model = model("p", "m");
     Agent builtin =
-        agent("builtin-agent", "m", agentConfig(List.of("tool"), List.of("skill"), List.of()))
-            .toBuilder()
+        agent("builtin-agent", "m", agentConfig(List.of("tool"), List.of())).toBuilder()
             .driver("builtin")
             .defaultModelId(model.id())
             .variant("default")
             .tools(new ArrayList<>(List.of("tool")))
-            .skills(new ArrayList<>(List.of("skill")))
+            .skillNames(List.of("skill"))
             .subagentNames(new ArrayList<>())
             .build();
     var environment = environment("dev-env");
@@ -104,7 +103,8 @@ class ConfigSyncExporterTest {
             .effort("high")
             .nativeAgent("general-purpose")
             .launchArgs(List.of("--verbose"))
-            .skills(List.of("Git Helper"))
+            .skillNames(List.of("Git Helper"))
+            .useProjectSkills(true)
             .build();
     var snapshot =
         snapshot(List.of(), List.of(model), List.of(builtin, local), List.of(environment));
@@ -124,6 +124,7 @@ class ConfigSyncExporterTest {
     assertEquals("default", builtinEntry.get("variant"));
     assertEquals(List.of("tool"), builtinEntry.get("tools"));
     assertEquals(List.of("skill"), builtinEntry.get("skills"));
+    assertFalse(builtinEntry.containsKey("useProjectSkills"));
     assertFalse(builtinEntry.containsKey("execution"));
     assertFalse(builtinEntry.containsKey("config"));
 
@@ -136,6 +137,7 @@ class ConfigSyncExporterTest {
     assertEquals("general-purpose", localEntry.get("nativeAgent"));
     assertEquals(List.of("--verbose"), localEntry.get("launchArgs"));
     assertEquals(List.of("Git Helper"), localEntry.get("skills"));
+    assertEquals(true, localEntry.get("useProjectSkills"));
     assertFalse(localEntry.containsKey("environmentId"));
     assertFalse(localEntry.containsKey("defaultModelName"));
     assertFalse(localEntry.containsKey("execution"));

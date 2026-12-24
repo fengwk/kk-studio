@@ -60,6 +60,6 @@ class ConfigSyncPluginEntriesTest {
   }
 
   private static AgentSpec agent(String name, String environment) {
-    return new AgentSpec(name, null, null, List.of(), environment);
+    return new AgentSpec(name, null, null, List.of(), List.of(), environment);
   }
 }

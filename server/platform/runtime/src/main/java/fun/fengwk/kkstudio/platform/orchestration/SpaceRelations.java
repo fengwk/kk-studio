@@ -5,6 +5,7 @@ import org.jspecify.annotations.Nullable;
 import fun.fengwk.kkstudio.platform.catalog.definition.SharedAssetUsageQuery;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -45,6 +46,14 @@ public interface SpaceRelations extends SharedAssetUsageQuery {
   /** Counts active spaces visible to the user that share the user's Agent. */
   @Override
   int visibleSharedAgentCount(UUID userId, UUID agentId);
+
+  /** Members of active spaces sharing this environment, independent of who shared an Agent. */
+  List<UUID> environmentMembers(UUID environmentId);
+
+  /** Environments shared with a skill owner, or affected by a space membership change. */
+  List<UUID> memberEnvironments(UUID memberId);
+
+  List<UUID> spaceEnvironments(UUID spaceId);
 
   boolean lockShare(UUID spaceId, AssetKind kind, UUID assetId, UUID ownerId);
 

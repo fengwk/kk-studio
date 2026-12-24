@@ -1,162 +1,32 @@
 import { request } from '@/shared/api/client'
 import type {
-  EnvironmentSkillDTO, EnvironmentLocalRuntimeDTO, EnvironmentSkillsRequestDTO,
-  LocalRuntimeInventoryDTO,
+  EnvironmentLocalRuntimeDTO, InstalledSkillDTO, LocalRuntimeInventoryDTO,
 } from '@/shared/api/generated/contracts'
 
-export type SkillItem = EnvironmentSkillDTO
 export type LocalRuntime = EnvironmentLocalRuntimeDTO
-type EnvironmentSkillsActionRequest = EnvironmentSkillsRequestDTO
 export type RuntimeInventory = LocalRuntimeInventoryDTO
 export type RuntimeInventoryKind = 'skills' | 'commands' | 'tools' | 'mcpServers' | 'models'
 
-export interface DiscoverEnvironmentSkillsInput {
-  repository: string
-  ref?: string
-  names?: string[]
-  patterns?: string[]
-}
-
-export interface AddEnvironmentSkillsInput {
-  repository: string
-  ref?: string
-  commit: string
-  names: string[]
-}
-
-export interface CheckEnvironmentSkillsInput {
-  names?: string[]
-}
-
-export interface UpdateEnvironmentSkillInput {
-  name: string
-  commit: string
-  contentHash: string
-}
-
-export interface RemoveEnvironmentSkillInput {
-  name: string
-  contentHash: string
-}
-
 export const environmentResourceQueryKeys = {
-  skills: (environmentId: string) => ['environments', 'skills', environmentId] as const,
+  installedSkills: (environmentId: string) => ['environments', 'installed-skills', environmentId] as const,
   localRuntimes: (environmentId: string) => ['environments', 'local-runtimes', environmentId] as const,
 }
 
 const ENVIRONMENT_RESOURCE_READ_TIMEOUT_MS = 30_000
-const ENVIRONMENT_RESOURCE_WRITE_TIMEOUT_MS = 120_000
+/** 技能流跨节点读超时 60s，再加上回包余量。 */
+const ENVIRONMENT_SKILLS_READ_TIMEOUT_MS = 75_000
+/** 技能同步超时 210s，再加上回包余量。 */
+const ENVIRONMENT_SKILL_SYNC_TIMEOUT_MS = 225_000
 const RUNTIME_INVENTORY_TIMEOUT_MS = 60_000
 
-async function executeSkillsAction(
-  environmentId: string,
-  body: EnvironmentSkillsActionRequest,
-  signal: AbortSignal | undefined,
-  timeoutMs: number,
-): Promise<SkillItem[]> {
-  const response = await request('POST /api/platform/environments/{environmentId}/skills',
-    { path: { environmentId }, body }, { signal, timeoutMs })
-  return response.items
+export function listInstalledSkills(environmentId: string, signal?: AbortSignal): Promise<InstalledSkillDTO[]> {
+  return request('GET /api/platform/environments/{environmentId}/installed-skills',
+    { path: { environmentId } }, { signal, timeoutMs: ENVIRONMENT_SKILLS_READ_TIMEOUT_MS })
 }
 
-export function listEnvironmentSkills(
-  environmentId: string,
-  signal?: AbortSignal,
-): Promise<SkillItem[]> {
-  return executeSkillsAction(
-    environmentId,
-    { action: 'list' },
-    signal,
-    ENVIRONMENT_RESOURCE_READ_TIMEOUT_MS,
-  )
-}
-
-export function discoverEnvironmentSkills(
-  environmentId: string,
-  input: DiscoverEnvironmentSkillsInput,
-  signal?: AbortSignal,
-): Promise<SkillItem[]> {
-  return executeSkillsAction(
-    environmentId,
-    {
-      action: 'discover',
-      repository: input.repository,
-      ref: input.ref,
-      names: input.names,
-      patterns: input.patterns,
-    },
-    signal,
-    ENVIRONMENT_RESOURCE_READ_TIMEOUT_MS,
-  )
-}
-
-export function addEnvironmentSkills(
-  environmentId: string,
-  input: AddEnvironmentSkillsInput,
-  signal?: AbortSignal,
-): Promise<SkillItem[]> {
-  return executeSkillsAction(
-    environmentId,
-    {
-      action: 'add',
-      repository: input.repository,
-      ref: input.ref,
-      commit: input.commit,
-      names: input.names,
-    },
-    signal,
-    ENVIRONMENT_RESOURCE_WRITE_TIMEOUT_MS,
-  )
-}
-
-export function checkEnvironmentSkills(
-  environmentId: string,
-  input: CheckEnvironmentSkillsInput = {},
-  signal?: AbortSignal,
-): Promise<SkillItem[]> {
-  return executeSkillsAction(
-    environmentId,
-    { action: 'check', names: input.names },
-    signal,
-    ENVIRONMENT_RESOURCE_READ_TIMEOUT_MS,
-  )
-}
-
-/** 单次只更新一个技能，并提交确认过的目标提交与当前内容摘要。 */
-export function updateEnvironmentSkill(
-  environmentId: string,
-  input: UpdateEnvironmentSkillInput,
-  signal?: AbortSignal,
-): Promise<SkillItem[]> {
-  return executeSkillsAction(
-    environmentId,
-    {
-      action: 'update',
-      names: [input.name],
-      commit: input.commit,
-      expected: { [input.name]: input.contentHash },
-    },
-    signal,
-    ENVIRONMENT_RESOURCE_WRITE_TIMEOUT_MS,
-  )
-}
-
-/** 单次只删除一个受管技能，并携带当前内容摘要防止覆盖其他修改。 */
-export function removeEnvironmentSkill(
-  environmentId: string,
-  input: RemoveEnvironmentSkillInput,
-  signal?: AbortSignal,
-): Promise<SkillItem[]> {
-  return executeSkillsAction(
-    environmentId,
-    {
-      action: 'remove',
-      names: [input.name],
-      expected: { [input.name]: input.contentHash },
-    },
-    signal,
-    ENVIRONMENT_RESOURCE_WRITE_TIMEOUT_MS,
-  )
+export function syncInstalledSkills(environmentId: string): Promise<InstalledSkillDTO[]> {
+  return request('POST /api/platform/environments/{environmentId}/sync-skills',
+    { path: { environmentId } }, { timeoutMs: ENVIRONMENT_SKILL_SYNC_TIMEOUT_MS })
 }
 
 export function listLocalRuntimes(

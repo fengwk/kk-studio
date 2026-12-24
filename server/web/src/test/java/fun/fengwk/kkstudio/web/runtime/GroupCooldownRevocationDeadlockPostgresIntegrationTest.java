@@ -55,6 +55,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
+import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
 import java.sql.Connection;
@@ -130,7 +131,7 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
                         invocation.getArgument(0),
                         UUID.fromString("00000000-0000-4000-8000-000000000001"))));
     when(hostQueries.directory(any(), any(), any())).thenReturn(true);
-    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false)))
+    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(false)))
         .thenReturn(HostAgentContext.EMPTY);
     enableVerbosePostgresErrors();
 
@@ -603,6 +604,12 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
   }
 
   static class GatewayConfiguration {
+    @Bean
+    @Primary
+    SkillRelay testSkillRelay() {
+      return mock(SkillRelay.class);
+    }
+
     @Bean
     @Primary
     EnvironmentHostQueries controlledHostQueries() {

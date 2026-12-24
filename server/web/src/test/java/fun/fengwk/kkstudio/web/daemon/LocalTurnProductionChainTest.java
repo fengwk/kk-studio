@@ -78,6 +78,7 @@ import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher.Publication;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
 import fun.fengwk.kkstudio.platform.storage.StorageObjectKeys;
@@ -190,6 +191,16 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                           if (fixture != null) {
                             switch (call.getMethod().getName()) {
                               case "openRelay" -> {
+                                if (StackWalker.getInstance()
+                                    .walk(
+                                        frames ->
+                                            frames.anyMatch(
+                                                frame ->
+                                                    frame
+                                                        .getClassName()
+                                                        .equals(SkillRelay.class.getName())))) {
+                                  return call.callRealMethod();
+                                }
                                 return fixture.open().answer(call);
                               }
                               case "signal" -> {
@@ -232,7 +243,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
             repositoryRoot(), files, fixture.environment(), fixture.token(), log, origin());
     try {
       awaitReady(daemon, fixture.environment(), log);
-      assertEnvironmentDiscovery(files, fixture.environment());
+      assertEnvironmentDiscovery(fixture.environment());
       workers.start();
       assertRejectedSteerQueues(files, fixture.actor(), fixture.environment(), fixture.agent());
     } finally {
@@ -241,25 +252,10 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     }
   }
 
-  /** HTTP discovery must read this card, not the login user's global skills or a server cache. */
-  private void assertEnvironmentDiscovery(Path files, UUID environment) throws Exception {
-    String route = "/api/platform/environments/" + environment;
-    Path skill =
-        files
-            .resolve("home/.kk-studio/environments")
-            .resolve(environment.toString())
-            .resolve("skills/review/SKILL.md");
-    Files.createDirectories(skill.getParent());
-    Files.writeString(skill, "---\nname: Review Notes\ndescription: Check the notes\n---\n");
-    var list = request(route + "/skills", "{\"action\":\"list\"}", null, 200).required("items");
-    assertEquals(1, list.size());
-    assertEquals("Review Notes", list.get(0).required("name").asString());
-    assertEquals("local", list.get(0).required("status").asString());
-    Files.delete(skill);
-    Files.delete(skill.getParent());
-    assertTrue(
-        request(route + "/skills", "{\"action\":\"list\"}", null, 200).required("items").isEmpty());
-    var runtimes = request(route + "/local-runtimes", null, null, 200);
+  /** HTTP discovery must probe the runtimes installed on this card's host. */
+  private void assertEnvironmentDiscovery(UUID environment) throws Exception {
+    var runtimes =
+        request("/api/platform/environments/" + environment + "/local-runtimes", null, null, 200);
     assertTrue(
         runtimes
             .valueStream()
@@ -292,7 +288,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         request(
                 "/api/platform/agents",
                 """
-        {"name":"%s","driver":"local","environmentId":"%s","runtime":"claude","nativeAgent":"fixture-profile","tools":[],"skills":[],"subagentIds":[],"launchArgs":[]}
+        {"name":"%s","driver":"local","environmentId":"%s","runtime":"claude","nativeAgent":"fixture-profile","tools":[],"skillIds":[],"useProjectSkills":false,"subagentIds":[],"launchArgs":[]}
         """
                     .formatted(name, environment),
                 null,
@@ -1527,7 +1523,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         request(
                 "/api/platform/agents",
                 """
-        {"name":"acp-fixture","driver":"local","environmentId":"%s","runtime":"opencode","tools":[],"skills":[],"subagentIds":[],"launchArgs":[]}
+        {"name":"acp-fixture","driver":"local","environmentId":"%s","runtime":"opencode","tools":[],"skillIds":[],"useProjectSkills":false,"subagentIds":[],"launchArgs":[]}
         """
                     .formatted(environment),
                 null,
@@ -1678,7 +1674,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     return request(
         "/api/platform/agents",
         """
-        {"name":"builtin-fixture","driver":"builtin","defaultModelId":"%s","tools":["task"],"skills":[],"subagentIds":["%s"],"launchArgs":[]}
+        {"name":"builtin-fixture","driver":"builtin","defaultModelId":"%s","tools":["task"],"skillIds":[],"useProjectSkills":false,"subagentIds":["%s"],"launchArgs":[]}
         """
             .formatted(model, localAgent),
         null,

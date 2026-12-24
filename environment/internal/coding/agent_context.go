@@ -13,12 +13,12 @@ import (
 
 	"github.com/fengwk/kk-studio/environment/internal/config"
 	"github.com/fengwk/kk-studio/environment/internal/runtime"
-	"github.com/fengwk/kk-studio/environment/internal/skills"
 	"github.com/fengwk/kk-studio/environment/internal/skillset"
+	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
 
 const (
-	maxAgentSkills        = 128 // per selection; skillset enforces the same root limit
+	maxAgentSkills        = 128 // selected skill IDs per call
 	maxAgentRuleBytes     = 32 << 10
 	maxAgentRulePaths     = 16
 	maxAgentRulePathUTF16 = 4096
@@ -37,20 +37,27 @@ type agentRule struct {
 }
 
 type agentContextResult struct {
-	Skills            []agentSkill `json:"skills"`
-	Rules             []agentRule  `json:"rules"`
-	MissingSkillNames []string     `json:"missingSkillNames"`
+	Skills []agentSkill `json:"skills"`
+	Rules  []agentRule  `json:"rules"`
+}
+
+type agentContextArguments struct {
+	cwd              string
+	globalRules      []string
+	skillIDs         []string
+	useProjectSkills bool
+	skillsOnly       bool
 }
 
 // Parsed metadata is cached by content digest inside skillset; the filesystem is
 // traversed and files are read on every call, so replacements, additions,
 // deletions and same-mtime edits are visible.
-func agentContext(ctx context.Context, call runtime.CapabilityCall, capability runtime.CapabilityContext) (runtime.CapabilityResult, error) {
-	cwd, globalRules, names, skillsOnly, err := decodeAgentContextArguments(call.Arguments)
+func (p Provider) agentContext(ctx context.Context, call runtime.CapabilityCall, _ runtime.CapabilityContext) (runtime.CapabilityResult, error) {
+	args, err := decodeAgentContextArguments(call.Arguments)
 	if err != nil {
 		return toCapabilityErrorResult(call.InvocationID, err), nil
 	}
-	result, err := readAgentContext(ctx, capability.Config.DataDir, cwd, globalRules, names, skillsOnly)
+	result, err := p.readAgentContext(ctx, args)
 	if err != nil {
 		if ctx.Err() != nil {
 			return toCapabilityErrorResult(call.InvocationID, ctx.Err()), nil
@@ -64,61 +71,69 @@ func agentContext(ctx context.Context, call runtime.CapabilityCall, capability r
 	return runtime.CapabilityResult{CallID: call.InvocationID, Details: details}, nil
 }
 
-func decodeAgentContextArguments(wire json.RawMessage) (cwd string, globalRules, names []string, skillsOnly bool, err error) {
+func decodeAgentContextArguments(wire json.RawMessage) (agentContextArguments, error) {
+	var parsed agentContextArguments
 	var args map[string]json.RawMessage
 	if json.Unmarshal(wire, &args) != nil || args == nil {
-		return "", nil, nil, false, rejectInput("invalid agent.context arguments")
+		return parsed, rejectInput("invalid agent.context arguments")
 	}
 	for key := range args {
-		if key != "cwd" && key != "skillNames" && key != "builtinAgentsMdPaths" && key != "skillsOnly" {
-			return "", nil, nil, false, rejectInput("unknown agent.context argument")
+		switch key {
+		case "cwd", "skillIds", "useProjectSkills", "builtinAgentsMdPaths", "skillsOnly":
+		default:
+			return parsed, rejectInput("unknown agent.context argument")
 		}
 	}
-	if json.Unmarshal(args["cwd"], &cwd) != nil || !filepath.IsAbs(cwd) || strings.ContainsRune(cwd, 0) {
-		return "", nil, nil, false, rejectInput("cwd must be an absolute path")
+	if json.Unmarshal(args["cwd"], &parsed.cwd) != nil || !filepath.IsAbs(parsed.cwd) || strings.ContainsRune(parsed.cwd, 0) {
+		return parsed, rejectInput("cwd must be an absolute path")
 	}
-	rawRules, present := args["builtinAgentsMdPaths"]
-	if !present || json.Unmarshal(rawRules, &globalRules) != nil || globalRules == nil || len(globalRules) > maxAgentRulePaths {
-		return "", nil, nil, false, rejectInput(fmt.Sprintf("builtinAgentsMdPaths must be an array of at most %d paths", maxAgentRulePaths))
+	parsed.cwd = filepath.Clean(parsed.cwd)
+	if json.Unmarshal(args["builtinAgentsMdPaths"], &parsed.globalRules) != nil || parsed.globalRules == nil || len(parsed.globalRules) > maxAgentRulePaths {
+		return parsed, rejectInput(fmt.Sprintf("builtinAgentsMdPaths must be an array of at most %d paths", maxAgentRulePaths))
 	}
-	seenRules := make(map[string]struct{}, len(globalRules))
-	for _, path := range globalRules {
+	seenRules := make(map[string]struct{}, len(parsed.globalRules))
+	for _, path := range parsed.globalRules {
 		if !validAgentRulePath(path) {
-			return "", nil, nil, false, rejectInput(fmt.Sprintf("builtinAgentsMdPaths entries must be non-blank paths of at most %d UTF-16 code units without control characters and be absolute or home-relative", maxAgentRulePathUTF16))
+			return parsed, rejectInput(fmt.Sprintf("builtinAgentsMdPaths entries must be non-blank paths of at most %d UTF-16 code units without control characters and be absolute or home-relative", maxAgentRulePathUTF16))
 		}
 		if _, duplicate := seenRules[path]; duplicate {
-			return "", nil, nil, false, rejectInput("builtinAgentsMdPaths entries must not contain duplicates")
+			return parsed, rejectInput("builtinAgentsMdPaths entries must not contain duplicates")
 		}
 		seenRules[path] = struct{}{}
 	}
-	if json.Unmarshal(args["skillNames"], &names) != nil || names == nil || len(names) > maxAgentSkills {
-		return "", nil, nil, false, rejectInput(fmt.Sprintf("skillNames must be an array of at most %d names", maxAgentSkills))
+	if json.Unmarshal(args["skillIds"], &parsed.skillIDs) != nil || parsed.skillIDs == nil || len(parsed.skillIDs) > maxAgentSkills {
+		return parsed, rejectInput(fmt.Sprintf("skillIds must be an array of at most %d IDs", maxAgentSkills))
 	}
-	seenNames := make(map[string]struct{}, len(names))
-	for _, name := range names {
-		if strings.TrimSpace(name) == "" {
-			return "", nil, nil, false, rejectInput("skill names must be non-blank strings")
+	seenIDs := make(map[string]struct{}, len(parsed.skillIDs))
+	for _, id := range parsed.skillIDs {
+		if !uuid.Canonical(id) {
+			return parsed, rejectInput("skillIds entries must be canonical lowercase UUIDs")
 		}
-		if !skillset.ValidName(name) {
-			return "", nil, nil, false, rejectInput("skill names must be 1-128 Unicode code points without surrounding whitespace, control characters, or line breaks")
+		if _, duplicate := seenIDs[id]; duplicate {
+			return parsed, rejectInput("skillIds entries must not contain duplicates")
 		}
-		if _, duplicate := seenNames[name]; duplicate {
-			return "", nil, nil, false, rejectInput("skill names must not contain duplicates")
-		}
-		seenNames[name] = struct{}{}
+		seenIDs[id] = struct{}{}
 	}
-	if rawSkillsOnly, present := args["skillsOnly"]; present {
-		var value any
-		if json.Unmarshal(rawSkillsOnly, &value) != nil {
-			return "", nil, nil, false, rejectInput("skillsOnly must be a boolean")
-		}
-		parsed, ok := value.(bool)
-		if !ok {
-			return "", nil, nil, false, rejectInput("skillsOnly must be a boolean")
-		}
-		skillsOnly = parsed
+	var ok bool
+	if parsed.useProjectSkills, ok = decodeBoolean(args["useProjectSkills"]); !ok {
+		return parsed, rejectInput("useProjectSkills must be a boolean")
 	}
-	return filepath.Clean(cwd), globalRules, names, skillsOnly, nil
+	if raw, present := args["skillsOnly"]; present {
+		if parsed.skillsOnly, ok = decodeBoolean(raw); !ok {
+			return parsed, rejectInput("skillsOnly must be a boolean")
+		}
+	}
+	return parsed, nil
+}
+
+// decodeBoolean rejects an absent or null value, which json.Unmarshal would read as false.
+func decodeBoolean(raw json.RawMessage) (value, ok bool) {
+	var decoded any
+	if json.Unmarshal(raw, &decoded) != nil {
+		return false, false
+	}
+	value, ok = decoded.(bool)
+	return value, ok
 }
 
 func validAgentRulePath(path string) bool {
@@ -168,61 +183,67 @@ func resolveAgentRulePath(home, path string) (string, error) {
 	return filepath.Clean(path), nil
 }
 
-func readAgentContext(ctx context.Context, cardRoot, cwd string, globalRules, names []string, skillsOnly bool) (agentContextResult, error) {
-	result := agentContextResult{
-		Skills:            []agentSkill{},
-		Rules:             []agentRule{},
-		MissingSkillNames: []string{},
-	}
+func (p Provider) readAgentContext(ctx context.Context, args agentContextArguments) (agentContextResult, error) {
+	result := agentContextResult{Skills: []agentSkill{}, Rules: []agentRule{}}
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
 	var home string
-	if !skillsOnly {
+	if !args.skillsOnly {
 		var err error
 		home, err = os.UserHomeDir()
 		if err != nil || !filepath.IsAbs(home) {
 			return result, errors.New("daemon user home directory is unavailable or not absolute")
 		}
 	}
-	project, err := os.OpenRoot(cwd)
+	project, err := os.OpenRoot(args.cwd)
 	if err != nil {
 		return result, fmt.Errorf("open project directory: %w", err)
 	}
 	defer project.Close()
 
-	if len(names) != 0 {
-		projectSkills, err := scanSkillRoot(ctx, project, ".agents", "skills")
+	projectNames := make(map[string]struct{})
+	if args.useProjectSkills {
+		files, err := scanSkillRoot(ctx, project, ".agents", "skills")
 		if err != nil {
 			return result, err
 		}
-		cardSkills, err := scanCardSkills(ctx, cardRoot)
-		if err != nil {
-			return result, err
-		}
-		for _, name := range names {
-			if skill, ok := projectSkills[name]; ok {
-				result.Skills = append(result.Skills, skill)
-			} else if skill, ok := cardSkills[name]; ok {
-				result.Skills = append(result.Skills, skill)
-			} else {
-				result.MissingSkillNames = append(result.MissingSkillNames, name)
-			}
+		for _, file := range files {
+			projectNames[file.Name] = struct{}{}
+			result.Skills = append(result.Skills, describeSkill(file))
 		}
 	}
-	if skillsOnly {
+	for _, id := range args.skillIDs {
+		if err := ctx.Err(); err != nil {
+			return result, err
+		}
+		if p.Skills == nil {
+			return result, errors.New("environment skill storage is unavailable")
+		}
+		file, err := p.Skills.Read(id)
+		if errors.Is(err, os.ErrNotExist) {
+			return result, fmt.Errorf("skill %s is not installed", id)
+		}
+		if err != nil {
+			return result, fmt.Errorf("read skill %s: %w", id, err)
+		}
+		if _, shadowed := projectNames[file.Name]; !shadowed {
+			result.Skills = append(result.Skills, describeSkill(file))
+		}
+	}
+	if args.skillsOnly {
 		return result, nil
 	}
 
-	rulePaths := make([]string, 0, len(globalRules)+1)
-	for _, path := range globalRules {
+	rulePaths := make([]string, 0, len(args.globalRules)+1)
+	for _, path := range args.globalRules {
 		resolved, err := resolveAgentRulePath(home, path)
 		if err != nil {
 			return result, fmt.Errorf("resolve rule file %q: %w", path, err)
 		}
 		rulePaths = append(rulePaths, resolved)
 	}
-	rulePaths = append(rulePaths, filepath.Join(cwd, "AGENTS.md"))
+	rulePaths = append(rulePaths, filepath.Join(args.cwd, "AGENTS.md"))
 	seenRulePaths := make(map[string]struct{}, len(rulePaths))
 	for _, path := range rulePaths {
 		if _, duplicate := seenRulePaths[path]; duplicate {
@@ -244,8 +265,8 @@ func readAgentContext(ctx context.Context, cardRoot, cwd string, globalRules, na
 }
 
 // scanSkillRoot walks a skill directory below owner, treating an absent
-// directory as empty. skillset.Scan owns per-entry parsing and limits.
-func scanSkillRoot(ctx context.Context, owner *os.Root, path ...string) (map[string]agentSkill, error) {
+// directory as empty. skillset.ScanRoot owns per-entry parsing and limits.
+func scanSkillRoot(ctx context.Context, owner *os.Root, path ...string) ([]skillset.File, error) {
 	current := owner
 	var opened []*os.Root
 	defer func() {
@@ -271,30 +292,11 @@ func scanSkillRoot(ctx context.Context, owner *os.Root, path ...string) (map[str
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return indexSkills(files), nil
+	return files, nil
 }
 
-func indexSkills(files []skillset.File) map[string]agentSkill {
-	skills := make(map[string]agentSkill, len(files))
-	for _, file := range files {
-		skills[file.Name] = agentSkill{Name: file.Name, Description: file.Description, Path: file.Location}
-	}
-	return skills
-}
-
-// scanCardSkills reads <card-root>/skills from the bound Environment card.
-func scanCardSkills(ctx context.Context, cardRoot string) (map[string]agentSkill, error) {
-	if cardRoot == "" {
-		return nil, nil
-	}
-	if !filepath.IsAbs(cardRoot) || strings.ContainsRune(cardRoot, 0) {
-		return nil, errors.New("environment card root must be an absolute path")
-	}
-	files, err := skills.ScanCard(ctx, cardRoot)
-	if err != nil {
-		return nil, fmt.Errorf("open skill directory under environment card root: %w", err)
-	}
-	return indexSkills(files), nil
+func describeSkill(file skillset.File) agentSkill {
+	return agentSkill{Name: file.Name, Description: file.Description, Path: file.Location}
 }
 
 func openAgentDirectory(parent *os.Root, name string) (*os.Root, error) {

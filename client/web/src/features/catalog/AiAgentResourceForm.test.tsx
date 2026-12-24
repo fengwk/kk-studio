@@ -4,13 +4,14 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentForm } from '@/features/catalog/AiAgentResourceForm'
 import { emptyAgentDraft } from '@/features/catalog/ai-agent-draft-codec'
-import { listEnvironmentSkills, listLocalRuntimes, type LocalRuntime } from '@/features/environment/local-resources'
+import { listLocalRuntimes, type LocalRuntime } from '@/features/environment/local-resources'
+import type { CapabilityDirectory } from '@/features/catalog/CapabilitySelectionPanels'
 import type { AgentDraft } from '@/features/catalog/ai-console-types'
 import type { EnvironmentDTO, ModelDTO, ToolCatalogEntryDTO } from '@/shared/api/generated/contracts'
+import { SKILL_IDS, testSkillRepository } from '@/test-support/skill-fixtures'
 import { testEnvironment } from '@/test-support/environment-test-fixtures'
 
 vi.mock('@/features/environment/local-resources', () => ({
-  listEnvironmentSkills: vi.fn(async () => []),
   listLocalRuntimes: vi.fn(async () => [
     { runtime: 'claude', version: '1.2.3', installed: true, supported: true, nativeAgent: true },
     { runtime: 'codex', version: '0.9.0', installed: true, supported: true, nativeAgent: false },
@@ -29,7 +30,6 @@ const installedRuntimes: LocalRuntime[] = [
 ]
 
 beforeEach(() => {
-  vi.mocked(listEnvironmentSkills).mockReset().mockResolvedValue([])
   vi.mocked(listLocalRuntimes).mockReset().mockResolvedValue([
     ...installedRuntimes,
     { runtime: 'opencode', version: '', installed: false, supported: true, nativeAgent: false },
@@ -59,7 +59,7 @@ function model(): ModelDTO {
 
 const agent = {
   id: agentId, name: 'helper', description: null, driver: 'builtin', systemPrompt: null,
-  defaultModelId: null, variant: null, tools: [], skills: [], subagentIds: [], runtime: null,
+  defaultModelId: null, variant: null, tools: [], skillIds: [], useProjectSkills: false, subagentIds: [], runtime: null,
   model: null, effort: null, nativeAgent: null, launchArgs: [],
   sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
 }
@@ -68,9 +68,11 @@ const tool: ToolCatalogEntryDTO = {
   name: 'read', description: 'Read files', provider: { kind: 'BUILTIN', id: 'builtin', name: 'Built-in' },
 }
 
-function Harness({ initial = emptyAgentDraft(model()), environments = [environment], mode = 'create' }: { initial?: AgentDraft; environments?: EnvironmentDTO[]; mode?: 'create' | 'edit' }) {
+function Harness({ initial = emptyAgentDraft(model()), environments = [environment], mode = 'create', skillDirectory, onDraft }: { initial?: AgentDraft; skillDirectory?: CapabilityDirectory; onDraft?: (draft: AgentDraft) => void; environments?: EnvironmentDTO[]; mode?: 'create' | 'edit' }) {
   const [draft, setDraft] = useState(initial)
-  return <AgentForm draft={draft} mode={mode} models={[model()]} agents={[agent]} environments={environments} toolCatalog={[tool]} onChange={setDraft} />
+  return <AgentForm draft={draft} mode={mode} models={[model()]} agents={[agent]} environments={environments} toolCatalog={[tool]}
+    skillRepositories={[testSkillRepository()]} capabilityDirectories={{ skills: skillDirectory }}
+    onChange={next => { setDraft(next); onDraft?.(next) }} />
 }
 
 describe('AgentForm flat catalog contract', () => {
@@ -115,7 +117,7 @@ describe('AgentForm flat catalog contract', () => {
   it('renders Environment before Runtime and preserves an offline binding without alternative runtime choices', async () => {
     render(<Harness
       environments={[environment, offlineEnvironment]}
-      initial={{ ...emptyAgentDraft(), name: 'offline-agent', driver: 'local', environmentId: offlineEnvironment.id, runtime: 'claude', model: 'offline-model', effort: 'high', skills: ['review'] }}
+      initial={{ ...emptyAgentDraft(), name: 'offline-agent', driver: 'local', environmentId: offlineEnvironment.id, runtime: 'claude', model: 'offline-model', effort: 'high', skillIds: [SKILL_IDS.review] }}
     />)
     const environmentButton = screen.getByRole('button', { name: '环境' })
     const runtimeButton = screen.getByRole('button', { name: '运行时' })
@@ -136,7 +138,7 @@ describe('AgentForm flat catalog contract', () => {
     vi.mocked(listLocalRuntimes).mockReturnValue(new Promise((resolve) => { resolveProbe = resolve }))
     render(<Harness
       environments={[environment, secondEnvironment]}
-      initial={{ ...emptyAgentDraft(), name: 'online-agent', driver: 'local', environmentId: environment.id, runtime: 'opencode', skills: ['review'] }}
+      initial={{ ...emptyAgentDraft(), name: 'online-agent', driver: 'local', environmentId: environment.id, runtime: 'opencode', skillIds: [SKILL_IDS.review] }}
     />)
     const runtimeButton = screen.getByRole('button', { name: '运行时' })
     expect(runtimeButton).toBeDisabled()
@@ -179,28 +181,39 @@ describe('AgentForm flat catalog contract', () => {
     expect(screen.queryByRole('option', { name: /opencode|qoder/ })).not.toBeInTheDocument()
   })
 
-  it('loads real runtime and skill options for the pinned online Environment', async () => {
+  it('selects library skills in order and stores their UUIDs without accepting free text', async () => {
     const user = userEvent.setup()
-    vi.mocked(listEnvironmentSkills).mockResolvedValue([
-      { name: 'review', description: 'Review changes', status: 'installed' },
-    ])
-    render(<Harness
-      environments={[environment, secondEnvironment]}
-      initial={{ ...emptyAgentDraft(), name: 'online-agent', driver: 'local', environmentId: environment.id, runtime: 'codex' }}
-    />)
-    await waitFor(() => expect(listLocalRuntimes).toHaveBeenCalledWith(environment.id, expect.any(AbortSignal)))
-    await waitFor(() => expect(screen.getByRole('button', { name: '运行时' })).toBeEnabled())
+    const onDraft = vi.fn<(draft: AgentDraft) => void>()
+    render(<Harness onDraft={onDraft} />)
+    const latest = () => onDraft.mock.lastCall![0]
+    const input = screen.getByRole('combobox', { name: '技能' })
 
-    await user.click(screen.getByRole('button', { name: '运行时' }))
-    expect(screen.getByRole('option', { name: 'claude · 1.2.3' })).toBeEnabled()
-    expect(screen.queryByRole('option', { name: /opencode|qoder/ })).not.toBeInTheDocument()
-    await user.keyboard('{Escape}')
+    await user.type(input, 'unknown{Enter}')
+    expect(input).toHaveValue('unknown')
+    expect(onDraft).not.toHaveBeenCalled()
+    await user.clear(input)
+    await user.click(screen.getByRole('option', { name: /release/ }))
+    await user.type(input, 'review{Enter}')
+    expect(latest().skillIds).toEqual([SKILL_IDS.release, SKILL_IDS.review])
 
-    await user.click(screen.getByRole('combobox', { name: '技能' }))
-    await waitFor(() => expect(listEnvironmentSkills).toHaveBeenCalledTimes(1))
-    expect(listEnvironmentSkills).toHaveBeenCalledWith(environment.id, expect.any(AbortSignal))
-    await user.click(await screen.findByRole('option', { name: /review/ }))
-    expect(screen.getByText('review')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '上移 review' }))
+    expect(latest().skillIds).toEqual([SKILL_IDS.review, SKILL_IDS.release])
+
+    const projectSkills = screen.getByRole('checkbox', { name: '使用项目技能' })
+    expect(projectSkills).not.toBeChecked()
+    await user.click(projectSkills)
+    expect(latest().useProjectSkills).toBe(true)
+  })
+
+  it('keeps the selection while the skill library is unavailable and offers retry', async () => {
+    const user = userEvent.setup()
+    const retry = vi.fn()
+    render(<Harness skillDirectory={{ status: 'error', retry }}
+      initial={{ ...emptyAgentDraft(model()), skillIds: [SKILL_IDS.review] }} />)
+    expect(screen.getByRole('alert')).toHaveTextContent('技能库加载失败')
+    expect(screen.queryByText(SKILL_IDS.review)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '重试' }))
+    expect(retry).toHaveBeenCalledOnce()
   })
 
   it('requires confirmation before rebinding and clears runtime, model, effort, native agent, and launch arguments while keeping skills', async () => {
@@ -210,7 +223,7 @@ describe('AgentForm flat catalog contract', () => {
       environments={[environment, secondEnvironment]}
       initial={{
         ...emptyAgentDraft(), name: 'existing', driver: 'local', environmentId: environment.id,
-        runtime: 'claude', model: 'sonnet', effort: 'high', nativeAgent: 'helper', launchArgs: ['--safe'], skills: ['review'],
+        runtime: 'claude', model: 'sonnet', effort: 'high', nativeAgent: 'helper', launchArgs: ['--safe'], skillIds: [SKILL_IDS.review],
       }}
     />)
     await waitFor(() => expect(screen.getByRole('button', { name: '运行时' })).toBeEnabled())
@@ -244,7 +257,7 @@ describe('AgentForm flat catalog contract', () => {
       environments={[environment]}
       initial={{
         ...emptyAgentDraft(), name: 'runtime-change', driver: 'local', environmentId: environment.id,
-        runtime: 'claude', model: 'sonnet', effort: 'high', nativeAgent: 'helper', launchArgs: ['--safe'], skills: ['review'],
+        runtime: 'claude', model: 'sonnet', effort: 'high', nativeAgent: 'helper', launchArgs: ['--safe'], skillIds: [SKILL_IDS.review],
       }}
     />)
     await waitFor(() => expect(screen.getByRole('button', { name: '运行时' })).toBeEnabled())
@@ -270,7 +283,9 @@ describe('AgentForm flat catalog contract', () => {
     await user.click(screen.getByRole('button', { name: '清空并切换' }))
     expect(screen.getByRole('button', { name: '运行时' })).toHaveTextContent('codebuddy')
     expect(screen.getByRole('status')).toHaveTextContent('当前运行时不支持 KK Skills')
-    expect(screen.queryByRole('combobox', { name: '技能' })).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '技能' })).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: '使用项目技能' })).toBeDisabled()
+    expect(screen.queryByText('review')).not.toBeInTheDocument()
   })
 
   it('clears nonportable fields immediately when changing environment during creation', async () => {
@@ -279,7 +294,7 @@ describe('AgentForm flat catalog contract', () => {
       environments={[environment, secondEnvironment]}
       initial={{
         ...emptyAgentDraft(), name: 'new-agent', driver: 'local', environmentId: environment.id,
-        runtime: 'claude', model: 'sonnet', effort: 'high', nativeAgent: 'helper', launchArgs: ['--safe'], skills: ['review'],
+        runtime: 'claude', model: 'sonnet', effort: 'high', nativeAgent: 'helper', launchArgs: ['--safe'], skillIds: [SKILL_IDS.review],
       }}
     />)
     await waitFor(() => expect(screen.getByRole('button', { name: '运行时' })).toBeEnabled())

@@ -64,7 +64,7 @@ func ValidName(s string) bool {
 
 // Parse parses one SKILL.md byte slice and returns its metadata without a
 // location. It enforces the same bounded size, UTF-8, and name constraints as
-// Scan and shares the content-digest metadata cache.
+// ScanRoot and shares the content-digest metadata cache.
 func Parse(data []byte) (File, error) {
 	if len(data) > maxSkillBytes {
 		return File{}, fmt.Errorf("exceeds %d bytes", maxSkillBytes)
@@ -79,26 +79,27 @@ func Parse(data []byte) (File, error) {
 	return File{Name: parsed.name, Description: parsed.description}, nil
 }
 
-// Scan enumerates root, which must be an absolute skills directory path, and
-// returns valid skills ordered by directory entry name. A missing root is
-// empty. Invalid entries are diagnosed and skipped; an inaccessible or escaping
-// root and root-wide entry or skill limits are errors.
-func Scan(root string) ([]File, error) {
-	if !filepath.IsAbs(root) || strings.ContainsRune(root, 0) {
-		return nil, errors.New("skill root must be an absolute path")
+// ReadSkill reads the SKILL.md of one directory below root. A directory without
+// SKILL.md reports os.ErrNotExist.
+func ReadSkill(root *os.Root, directory string) (File, error) {
+	path := filepath.Join(directory, "SKILL.md")
+	data, present, err := ReadFile(root, path, maxSkillBytes, true)
+	if err != nil {
+		return File{}, err
 	}
-	rootPath := filepath.Clean(root)
-	dir, ok, err := openSkillsRoot(rootPath)
-	if err != nil || !ok {
-		return []File{}, err
+	if !present {
+		return File{}, os.ErrNotExist
 	}
-	defer dir.Close()
-	return scanRoot(dir, rootPath)
+	file, err := Parse(data)
+	file.Location = filepath.Join(root.Name(), path)
+	return file, err
 }
 
 // ScanRoot scans an already opened skills directory without reopening its
 // path, so a confined *os.Root stays confined even if a parent symlink changes.
-// The caller owns root and must close it.
+// It returns valid skills ordered by directory entry name. Invalid entries are
+// diagnosed and skipped; exceeding the entry or skill limit is an error. The
+// caller owns root and must close it.
 func ScanRoot(root *os.Root) ([]File, error) {
 	if root == nil {
 		return nil, errors.New("skill root is required")
@@ -166,42 +167,6 @@ func scanRoot(dir *os.Root, rootPath string) ([]File, error) {
 		files = append(files, parsed)
 	}
 	return files, nil
-}
-
-// openSkillsRoot confines a symlinked root to its parent directory and treats
-// an absent root as empty. A dangling or escaping link is an error.
-func openSkillsRoot(root string) (*os.Root, bool, error) {
-	parentPath, base := filepath.Dir(root), filepath.Base(root)
-	if parentPath == root {
-		dir, err := os.OpenRoot(root)
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, false, nil
-		}
-		if err != nil {
-			return nil, false, fmt.Errorf("open skill root %q: %w", root, err)
-		}
-		return dir, true, nil
-	}
-	parent, err := os.OpenRoot(parentPath)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, false, nil
-	}
-	if err != nil {
-		return nil, false, fmt.Errorf("open skill root %q: %w", root, err)
-	}
-	dir, err := parent.OpenRoot(base)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			if _, linkErr := parent.Lstat(base); errors.Is(linkErr, os.ErrNotExist) {
-				parent.Close()
-				return nil, false, nil
-			}
-		}
-		parent.Close()
-		return nil, false, fmt.Errorf("open skill root %q: %w", root, err)
-	}
-	parent.Close()
-	return dir, true, nil
 }
 
 func logDiagnostic(operation, path string, err error) {

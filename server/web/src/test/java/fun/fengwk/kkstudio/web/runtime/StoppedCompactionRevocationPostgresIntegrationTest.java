@@ -74,6 +74,7 @@ import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Purpose;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Selection;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.web.StudioAccountFilter;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
@@ -152,7 +153,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
               HOST_CAPABILITY_CALLS.incrementAndGet();
               return true;
             });
-    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false)))
+    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(false)))
         .thenAnswer(
             invocation -> {
               HOST_CAPABILITY_CALLS.incrementAndGet();
@@ -803,6 +804,12 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
 
   @Configuration(proxyBeanMethods = false)
   static class CapabilityConfiguration {
+    @Bean
+    @Primary
+    SkillRelay testSkillRelay() {
+      return mock(SkillRelay.class);
+    }
+
     @Bean
     @Primary
     EnvironmentHostQueries controlledHostQueries() {

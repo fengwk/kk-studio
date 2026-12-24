@@ -204,8 +204,8 @@ class ConfigSyncPlannerTest {
   }
 
   @Test
-  void agentUnresolvedDependenciesAreSkippedAndSkillNamesDoNotRequireCatalogEntries() {
-    // 缺失模型与 subagent 仍会 skip；skill 名称不参与 Studio 侧依赖判定。
+  void agentUnresolvedDependenciesAreSkippedAndMissingSkillsDoNotBlockTheAgent() {
+    // 缺失模型与 subagent 会 skip 整个 Agent；缺失技能只单独列出，Agent 仍导入。
     when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
         .thenReturn(
             snapshot(
@@ -213,16 +213,14 @@ class ConfigSyncPlannerTest {
                 List.of(model("p", "m")),
                 List.of(
                     ConfigSyncFixtures.agent(
-                        "existing",
-                        "m",
-                        ConfigSyncFixtures.agentConfig(List.of(), List.of(), List.of()))),
+                        "existing", "m", ConfigSyncFixtures.agentConfig(List.of(), List.of()))),
                 List.of()));
 
     String yamlText =
         "agents:\n"
             + agent("missing_model", "x", agentConfigLines())
             + agent(
-                "skills_without_catalog_entries",
+                "missing_skill",
                 "m",
                 "      tools: []\n      skills: [no-catalog-skill]\n      subagents: []\n")
             + agent(
@@ -236,9 +234,9 @@ class ConfigSyncPlannerTest {
     ConfigSyncPlan plan = plan(yamlText);
 
     assertEquals("missing model: x", reason(plan.skipped(), "agents", "missing_model"));
-    assertTrue(
-        plan.imported()
-            .contains(new ConfigSyncRef(ConfigSyncKind.AGENTS, "skills_without_catalog_entries")));
+    assertTrue(plan.imported().contains(new ConfigSyncRef(ConfigSyncKind.AGENTS, "missing_skill")));
+    assertEquals(
+        "missing skill: no-catalog-skill", reason(plan.skipped(), "agents", "missing_skill"));
     assertEquals("missing subagent: ghost", reason(plan.skipped(), "agents", "missing_sub"));
     assertTrue(plan.imported().contains(new ConfigSyncRef(ConfigSyncKind.ENVIRONMENTS, "env")));
   }
@@ -330,10 +328,7 @@ class ConfigSyncPlannerTest {
     Map<String, Object> unknown =
         document(
             agent(
-                "a",
-                "m",
-                "raw-variant-xyz",
-                ConfigSyncFixtures.agentConfig(List.of(), List.of(), List.of())));
+                "a", "m", "raw-variant-xyz", ConfigSyncFixtures.agentConfig(List.of(), List.of())));
     DomainException error =
         assertThrows(DomainException.class, () -> plan(ConfigSyncFixtures.documentYaml(unknown)));
     assertTrue(error.getMessage().contains("unknown model variant"));
@@ -344,10 +339,7 @@ class ConfigSyncPlannerTest {
     Map<String, Object> missingModel =
         document(
             agent(
-                "b",
-                "x",
-                "raw-variant-xyz",
-                ConfigSyncFixtures.agentConfig(List.of(), List.of(), List.of())));
+                "b", "x", "raw-variant-xyz", ConfigSyncFixtures.agentConfig(List.of(), List.of())));
     ConfigSyncPlan plan = plan(ConfigSyncFixtures.documentYaml(missingModel));
     assertEquals("missing model: x", reason(plan.skipped(), "agents", "b"));
   }
@@ -359,7 +351,7 @@ class ConfigSyncPlannerTest {
         .thenReturn(
             snapshot(List.of(provider("p")), List.of(model("p", "m")), List.of(), List.of()));
 
-    AgentConfigDTO config = ConfigSyncFixtures.agentConfig(List.of(), List.of(), List.of());
+    AgentConfigDTO config = ConfigSyncFixtures.agentConfig(List.of(), List.of());
     ConfigSyncPlan plan =
         plan(ConfigSyncFixtures.documentYaml(document(agent("no_variant", "m", null, config))));
     assertTrue(plan.imported().contains(new ConfigSyncRef(ConfigSyncKind.AGENTS, "no_variant")));
@@ -417,9 +409,7 @@ class ConfigSyncPlannerTest {
             .getModelName());
     // 即便组及成员都将被导入，组级 Variant 仍必须在预检中拒绝。
     document.put(
-        "agents",
-        List.of(
-            agent("group-agent", "g", "default", agentConfig(List.of(), List.of(), List.of()))));
+        "agents", List.of(agent("group-agent", "g", "default", agentConfig(List.of(), List.of()))));
     DomainException error =
         assertThrows(DomainException.class, () -> plan(ConfigSyncFixtures.documentYaml(document)));
     assertTrue(error.getMessage().contains("model group with variant"));
@@ -457,16 +447,14 @@ class ConfigSyncPlannerTest {
     Map<String, Object> withNew =
         documentWithModel(
             fileModel,
-            agent(
-                "a", "m", "new", ConfigSyncFixtures.agentConfig(List.of(), List.of(), List.of())));
+            agent("a", "m", "new", ConfigSyncFixtures.agentConfig(List.of(), List.of())));
     ConfigSyncPlan plan = plan(ConfigSyncFixtures.documentYaml(withNew));
     assertTrue(plan.imported().contains(new ConfigSyncRef(ConfigSyncKind.AGENTS, "a")));
 
     Map<String, Object> withOld =
         documentWithModel(
             fileModel,
-            agent(
-                "a", "m", "old", ConfigSyncFixtures.agentConfig(List.of(), List.of(), List.of())));
+            agent("a", "m", "old", ConfigSyncFixtures.agentConfig(List.of(), List.of())));
     assertThrows(DomainException.class, () -> plan(ConfigSyncFixtures.documentYaml(withOld)));
   }
 
@@ -494,7 +482,7 @@ class ConfigSyncPlannerTest {
       entry.put("variant", variant);
     }
     entry.put("tools", config.getTools());
-    entry.put("skills", config.getSkills());
+    entry.put("skills", List.of());
     entry.put("subagents", config.getSubagents());
     return entry;
   }
@@ -507,9 +495,7 @@ class ConfigSyncPlannerTest {
             snapshotWithPlugins(
                 List.of(provider("p")),
                 List.of(model("p", "m")),
-                List.of(
-                    ConfigSyncFixtures.agent(
-                        "h3", "m", agentConfig(List.of(), List.of(), List.of()))),
+                List.of(ConfigSyncFixtures.agent("h3", "m", agentConfig(List.of(), List.of()))),
                 List.of(),
                 List.of(
                     ConfigSyncFixtures.pluginRow(PLUGIN_ID, 7L, "{\"promptAgentId\":\"h3\"}"))));
@@ -540,9 +526,7 @@ class ConfigSyncPlannerTest {
                 snapshotWithPlugins(
                     List.of(provider("p")),
                     List.of(model("p", "m")),
-                    List.of(
-                        ConfigSyncFixtures.agent(
-                            "h3", "m", agentConfig(List.of(), List.of(), List.of()))),
+                    List.of(ConfigSyncFixtures.agent("h3", "m", agentConfig(List.of(), List.of()))),
                     List.of(),
                     List.of()));
 
@@ -583,9 +567,7 @@ class ConfigSyncPlannerTest {
             snapshotWithPlugins(
                 List.of(provider("p")),
                 List.of(model("p", "m")),
-                List.of(
-                    ConfigSyncFixtures.agent(
-                        "a", "m", agentConfig(List.of(), List.of(), List.of()))),
+                List.of(ConfigSyncFixtures.agent("a", "m", agentConfig(List.of(), List.of()))),
                 List.of(),
                 List.of(ConfigSyncFixtures.pluginRow(PLUGIN_ID, 7L, "{\"promptAgentId\":\"a\"}"))));
     // 文件内同名 Agent 引用不存在的工具：它必须被跳过，且不能以旧快照同名 Agent 满足插件依赖。

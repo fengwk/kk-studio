@@ -19,6 +19,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -31,6 +32,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityI
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
+import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
@@ -52,6 +54,7 @@ import java.util.concurrent.atomic.AtomicReference;
 @ResourceLock("jvm-proxy-selector")
 @Import(ProviderProxyFailurePostgresIntegrationTest.HookConfiguration.class)
 class ProviderProxyFailurePostgresIntegrationTest extends WebPostgresTestSupport {
+  @MockitoBean SkillRelay skillRelay;
   private static final String REMEDIATION =
       "Add the destination host to backendNetwork.noProxyHosts and retry.";
 
@@ -218,7 +221,7 @@ class ProviderProxyFailurePostgresIntegrationTest extends WebPostgresTestSupport
         details = "{\"kind\":\"directory\"}";
       } else {
         assertEquals(EnvironmentCapabilityIds.AGENT_CONTEXT, request.descriptor().id());
-        details = "{\"skills\":[],\"rules\":[],\"missingSkillNames\":[]}";
+        details = "{\"skills\":[],\"rules\":[]}";
       }
       listener.onComplete(
           new EnvironmentCapabilityResult(request.call().id(), List.of(), false, details));

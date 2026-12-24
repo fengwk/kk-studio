@@ -13,7 +13,7 @@ test('seed case reads the flat Agent contract and checks its UUID-based Model re
   const agent = {
     id: id(10), name: 'default-assistant', description: 'fixture', systemPrompt: 'prompt',
     driver: 'builtin', defaultModelId: id(12), variant: 'high',
-    tools: [], skills: [], subagentIds: [], launchArgs: [], sharedSpaceCount: 0,
+    tools: [], skillIds: [], useProjectSkills: false, subagentIds: [], launchArgs: [], sharedSpaceCount: 0,
     version: '0', createdAt: 0, updatedAt: 0,
   }
   const providers = Object.entries({

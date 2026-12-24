@@ -48,7 +48,6 @@ class LocalPlatformPlanTest {
     local.put("runtimeVersion", "1");
     local.put("platformPrompt", "platform text");
     local.put("skillsPrompt", prefix ? "" : "skills text");
-    local.set("skills", HarnessJson.STRICT_DECIMAL.createArrayNode());
     local
         .putObject("runtimeCapabilities")
         .put("answer", false)

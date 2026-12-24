@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
 import fun.fengwk.kkstudio.platform.events.PlatformAccountEnabledEvent;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
+import fun.fengwk.kkstudio.platform.orchestration.EnvironmentSkillRefresh.SharingChanged;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
@@ -100,6 +101,10 @@ public class ChatSpaceRevocations {
 
   private void submit(String listener, Runnable action) {
     dispatcher.submit(listener, () -> transactions.executeWithoutResult(status -> action.run()));
+  }
+
+  void sharingChanged(UUID spaceId) {
+    events.publishEvent(new SharingChanged(spaceId));
   }
 
   /** Caller holds the single space lock; share IDs must be captured before member cascade. */

@@ -1,12 +1,12 @@
 # Platform 数据模型
 
-Platform 独占 PostgreSQL 中的 **36 张业务表**（完整 DDL 定义在唯一基线 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)，由自动化架构门禁按表归属强制校验模块写权限，列清单受 `check.mjs` 自动核对）。
+Platform 独占 PostgreSQL 中的 **39 张业务表**（完整 DDL 定义在唯一基线 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)，由自动化架构门禁按表归属强制校验模块写权限，列清单受 `check.mjs` 自动核对）。
 
 ## 持久化表分层总览
 
 ```mermaid
 ---
-title: Platform L2 与 L1 持久化表（20 表）
+title: Platform L2 与 L1 持久化表（23 表）
 ---
 block-beta
   columns 1
@@ -19,7 +19,7 @@ block-beta
 
   SS["L2 · 系统设置（1 表）：system_setting"]:::info
 
-  block:cat["L2 · 个人目录（6 表）"]
+  block:cat["L2 · 个人目录（9 表）"]
     columns 3
     C1["provider"]
     C2["model"]
@@ -27,6 +27,9 @@ block-beta
     C4["model_group_cooldown"]
     C5["agent"]
     C6["agent_subagent"]
+    C7["skill_repository"]
+    C8["skill"]
+    C9["agent_skill"]
   end
 
   block:env["L2 · 受管环境（2 表）"]
@@ -96,7 +99,7 @@ block-beta
 | --- | --- | --- |
 | **L2 账号**（2） | `studio_user`、`login_session` | 用户名归一化唯一；会话表只存 token SHA-256 摘要与过期时间；停用写 `disabled_at` |
 | **L2 设置**（1） | `system_setting` | 单行全局配置，版本号 CAS；`mux_static_key` 32 字节 X25519 私钥仅内部读写 |
-| **L2 目录**（6） | `provider`、`model`、`model_group_member`、`model_group_cooldown`、`agent`、`agent_subagent` | 除冷却行外均带非空 `owner_user_id`，复合外键限制同所有者关联；冷却行通过 `(group_model_id, member_model_id, variant)` 引用成员，删除成员时级联删除冷却；生成列锁定模型组成员类型；`uk_agent_owner_name` 在 `(owner_user_id, environment_id, name_key)` 上使用 `nulls not distinct` 部分唯一索引（`where deleted_at is null`）；子代理禁止自引用 |
+| **L2 目录**（9） | `provider`、`model`、`model_group_member`、`model_group_cooldown`、`agent`、`agent_subagent`、`skill_repository`、`skill`、`agent_skill` | 除冷却行外均带非空 `owner_user_id`，复合外键限制同所有者关联；冷却行通过 `(group_model_id, member_model_id, variant)` 引用成员，删除成员时级联删除冷却；生成列锁定模型组成员类型；`uk_agent_owner_name` 在 `(owner_user_id, environment_id, name_key)` 上使用 `nulls not distinct` 部分唯一索引（`where deleted_at is null`）；子代理禁止自引用 |
 | **L2 环境**（2） | `environment`、`environment_connection` | `uk_environment_owner_name` 为部分唯一索引；约束保证软删行无凭据与绑定码；连接表维护 `cluster_node_id`、`lease_token`、`daemon_instance_id`、`route_generation` 与 Noise 公钥 |
 | **L2 存储**（5） | `storage_blob`、`storage_upload`、`storage_image_model_view`、`storage_object_cleanup`、`session_blob_ref` | 正引用 Blob 按 `(sha256, size_bytes)` 部分唯一去重；`storage_upload` 只保存 Blob 上传；清理表按 `next_attempt_at` 安排 S3 删除 |
 | **L2 插件**（3） | `plugin_configuration`、`plugin_credential`、`plugin_auth_attempt` | 主键均为 `(owner_user_id, plugin_id)`；配置与凭据各自维护独立乐观锁 `version`；凭据另含 `generation` 与刷新租约列 |
@@ -105,7 +108,7 @@ block-beta
 | **L3 Driver 私有**（3） | `builtin_model_invocation`、`local_thread_binding`、`local_turn_execution` | 由 Builtin 与 Local 各自私有存储适配器通过注册工厂隔离表结构访问，并与公共 Harness 共享同一数据库物理事务 |
 | **L3 编排临时上传**（2） | `temp_upload`、`temp_upload_archive` | 宿主临时文件回执与会话内归档；绑定会话的回执随会话级联删除，全部回执由过期扫描回收；归档随会话 Blob 引用删除 |
 
-## 逐表字段结构（36 表）
+## 逐表字段结构（39 表）
 
 ### L2 账号认证（2 表）
 
@@ -145,7 +148,7 @@ block-beta
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近修改时间 |
 
-### L2 个人能力目录（6 表）
+### L2 个人能力目录（9 表）
 
 #### `provider`
 
@@ -219,7 +222,7 @@ block-beta
 | `environment_id` | `uuid` | 可空，复合 FK 同用户 Environment | Local 绑定的执行环境；Builtin 为空，环境软删除后保留绑定直至所有者重新绑定 |
 | `default_model_id` | `uuid` | 可空 | Builtin 默认模型或模型组 ID（Local 与软删行必空） |
 | `system_prompt` | `text` | 可空 | Builtin 系统提示词（Local 必空） |
-| `config` | `jsonb` | `NOT NULL` | 工具集合、有序技能名称、压缩预算、Runtime 与启动参数 |
+| `config` | `jsonb` | `NOT NULL` | 工具集合、项目技能开关、压缩预算、Runtime 与启动参数 |
 | `deleted_at` | `timestamptz(3)` | 可空 | 软删时间（非空时释放活跃名额） |
 | `version` | `bigint` | `NOT NULL`，默认 `0` | 乐观锁版本号（CAS） |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
@@ -232,6 +235,44 @@ block-beta
 | `agent_id` | `uuid` | 复合 PK | 父 Agent ID |
 | `subagent_id` | `uuid` | 复合 PK | 被委派子 Agent ID（禁止等于 agent_id） |
 | `owner_user_id` | `uuid` | `NOT NULL` | 冗余所有者 ID（复合外键锁定两端同所有者） |
+| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
+
+#### `skill_repository`
+
+| 字段 | 类型 | 约束与默认 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `uuid` | PK，`NOT NULL` | 技能仓库唯一标识 |
+| `owner_user_id` | `uuid` | `NOT NULL` | 所有者账号 ID |
+| `repository` | `text` | `NOT NULL` | 规范化的 HTTPS 仓库地址，创建后不可修改 |
+| `branch` | `text` | `NOT NULL` | 读取的分支短名 |
+| `access_token` | `varchar(4096)` | 可空 | 私有仓库访问令牌（敏感，不回显）；匿名访问时为空 |
+| `commit_id` | `varchar(64)` | `NOT NULL` | 无外键：已选技能所在的 Git 提交 |
+| `version` | `bigint` | `NOT NULL`，默认 `0` | 乐观锁版本号（CAS） |
+| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
+| `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近修改时间 |
+
+#### `skill`
+
+| 字段 | 类型 | 约束与默认 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `uuid` | PK，`NOT NULL` | 技能唯一标识；仓库更新时同一路径保持不变 |
+| `owner_user_id` | `uuid` | `NOT NULL` | 所有者账号 ID（复合外键锁定与仓库同所有者） |
+| `repository_id` | `uuid` | `NOT NULL` | 所属技能仓库 ID |
+| `path` | `text` | `NOT NULL` | 仓库内的技能目录；仓库根目录为 . |
+| `name` | `varchar(128)` | `NOT NULL` | 技能名称，同一所有者内唯一且区分大小写 |
+| `description` | `text` | `NOT NULL` | 技能说明 |
+| `blob_id` | `uuid` | `NOT NULL` | 当前技能包 ZIP 的 Blob ID |
+| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
+| `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近内容变更时间 |
+
+#### `agent_skill`
+
+| 字段 | 类型 | 约束与默认 | 说明 |
+| --- | --- | --- | --- |
+| `agent_id` | `uuid` | 复合 PK | 勾选技能的 Agent ID |
+| `skill_id` | `uuid` | 复合 PK | 技能 ID |
+| `owner_user_id` | `uuid` | `NOT NULL` | 冗余所有者 ID（复合外键锁定两端同所有者） |
+| `position` | `integer` | `NOT NULL` | 排序位置，从小到大；删除技能后允许不连续 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 
 ### L2 受管环境（2 表）

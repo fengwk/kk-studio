@@ -111,7 +111,8 @@ public class StudioAccountFilter extends OncePerRequestFilter {
   private static boolean isPersonalCatalog(String path) {
     return under(path, "/api/platform/providers")
         || under(path, "/api/platform/models")
-        || under(path, "/api/platform/agents");
+        || under(path, "/api/platform/agents")
+        || under(path, "/api/platform/skill-repositories");
   }
 
   private static boolean under(String path, String root) {

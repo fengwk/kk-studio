@@ -33,6 +33,7 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;
 import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
+import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStore;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
@@ -53,6 +54,7 @@ class BuiltinHostPreparationTest {
   private static final UUID DAEMON_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
   private static final String AUTHORIZATION = "{\"spaceId\":\"" + SPACE_ID + "\"}";
   private static final String CWD = "/work/project";
+  private static final List<UUID> SKILLS = List.of(UUID.randomUUID(), UUID.randomUUID());
   private static final String BUILTIN_AGENTS_MD_PATH = "/work/shared/AGENTS.md";
 
   @AfterEach
@@ -70,13 +72,9 @@ class BuiltinHostPreparationTest {
     String frozen = fixture.freeze(prepared, selection);
 
     verify(fixture.queries(), never()).ready(ENVIRONMENT_ID);
+    verify(fixture.skills()).sync(fixture.stamp(), SKILLS, false);
     verify(fixture.queries())
-        .agentContext(
-            fixture.stamp(),
-            CWD,
-            List.of("review", "not-installed"),
-            List.of(BUILTIN_AGENTS_MD_PATH),
-            false);
+        .agentContext(fixture.stamp(), CWD, SKILLS, List.of(BUILTIN_AGENTS_MD_PATH), false, false);
     var frozenNode = HarnessJson.STRICT.readTree(frozen);
     var builtin = frozenNode.required("builtin");
     var host = builtin.required("host");
@@ -85,7 +83,6 @@ class BuiltinHostPreparationTest {
     assertEquals(
         "/work/skills/review/SKILL.md", host.required("skills").get(0).required("path").asString());
     assertEquals("Use concise diffs", host.required("rules").get(0).required("content").asString());
-    assertEquals("not-installed", host.required("missingSkillNames").get(0).asString());
     assertEquals(1, host.required("skills").size());
     assertEquals("x86_64", builtin.required("collaboration").required("architecture").asString());
     assertEquals(
@@ -108,8 +105,9 @@ class BuiltinHostPreparationTest {
         .agentContext(
             fixture.stamp(),
             CWD,
-            List.of("review", "not-installed"),
+            SKILLS,
             DaemonConfigDTO.DEFAULT_BUILTIN_AGENTS_MD_PATHS,
+            false,
             false);
   }
 
@@ -120,8 +118,7 @@ class BuiltinHostPreparationTest {
 
     fixture.preparation().prepare(selection);
 
-    verify(fixture.queries())
-        .agentContext(fixture.stamp(), CWD, List.of("review", "not-installed"), List.of(), false);
+    verify(fixture.queries()).agentContext(fixture.stamp(), CWD, SKILLS, List.of(), false, false);
   }
 
   @Test
@@ -142,11 +139,7 @@ class BuiltinHostPreparationTest {
     when(fixture
             .queries()
             .agentContext(
-                fixture.stamp(),
-                CWD,
-                List.of("review", "not-installed"),
-                List.of(BUILTIN_AGENTS_MD_PATH),
-                false))
+                fixture.stamp(), CWD, SKILLS, List.of(BUILTIN_AGENTS_MD_PATH), false, false))
         .thenThrow(EnvironmentHostQueries.unavailable("private host diagnostic"));
     var selection = fixture.select(agent("[]"), placement(), TurnPreparation.Purpose.MESSAGE);
 
@@ -180,7 +173,7 @@ class BuiltinHostPreparationTest {
     String frozen = fixture.freeze(prepared, selection);
 
     assertEquals("{}", frozen);
-    verifyNoInteractions(fixture.queries());
+    verifyNoInteractions(fixture.queries(), fixture.skills());
   }
 
   @Test
@@ -241,22 +234,24 @@ class BuiltinHostPreparationTest {
         builtinAgentsMdPaths == null
             ? DaemonConfigDTO.DEFAULT_BUILTIN_AGENTS_MD_PATHS
             : builtinAgentsMdPaths;
-    when(queries.agentContext(stamp, CWD, List.of("review", "not-installed"), expectedPaths, false))
+    when(queries.agentContext(stamp, CWD, SKILLS, expectedPaths, false, false))
         .thenReturn(
             new HostAgentContext(
                 List.of(
                     new HostAgentContext.Skill(
                         "review", "Review code", "/work/skills/review/SKILL.md")),
-                List.of(new HostAgentContext.Rule("/work/project/AGENTS.md", "Use concise diffs")),
-                List.of("not-installed")));
+                List.of(
+                    new HostAgentContext.Rule("/work/project/AGENTS.md", "Use concise diffs"))));
 
+    var skills = mock(SkillRelay.class);
     return new Fixture(
+        skills,
         new TurnPreparation(
             spaces,
             environments,
             connections,
             queries,
-            new BuiltinHostPreparation(queries),
+            skills,
             mock(LocalTurnPreparation.class),
             mock(PluginCatalogRuntime.class),
             new PluginRegistry(List.of()),
@@ -278,7 +273,7 @@ class BuiltinHostPreparationTest {
             .name("assistant")
             .driver("builtin")
             .tools(tools.contains("shell") ? List.of("shell") : List.of())
-            .skills(List.of("review", "not-installed"))
+            .skillIds(SKILLS)
             .version(1L)
             .build();
     return new AgentRuntime(agent, owner, 1L, null, null, List.of(), null);
@@ -289,6 +284,7 @@ class BuiltinHostPreparationTest {
   }
 
   private record Fixture(
+      SkillRelay skills,
       TurnPreparation preparation,
       EnvironmentRepository environmentRepository,
       EnvironmentRegistry environmentRegistry,

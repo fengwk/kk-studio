@@ -84,6 +84,7 @@ public class ChatSpaceShares {
             .param("actor", actor)
             .update()
         != 0) {
+      revocations.sharingChanged(space);
       notifications.publish(ChatSpaceService.CHANGED_TOPIC, space.toString());
     }
   }

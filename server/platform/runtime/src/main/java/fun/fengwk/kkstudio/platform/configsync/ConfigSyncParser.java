@@ -111,6 +111,7 @@ public final class ConfigSyncParser {
                   parent.builtinModel(),
                   parent.properties(),
                   references,
+                  parent.skillNames(),
                   parent.environmentName());
             })
         .toList();
@@ -198,6 +199,7 @@ public final class ConfigSyncParser {
       ModelSelection builtinModel,
       AgentEditablePropertiesDTO properties,
       List<String> subagentNames,
+      List<String> skillNames,
       String environmentName) {
     public String key() {
       return environmentName == null ? name : environmentName + "/" + name;
@@ -205,6 +207,11 @@ public final class ConfigSyncParser {
 
     public AgentSpec {
       subagentNames = List.copyOf(subagentNames);
+      skillNames = List.copyOf(skillNames);
+    }
+
+    AgentSpec withSkillNames(List<String> names) {
+      return new AgentSpec(name, builtinModel, properties, subagentNames, names, environmentName);
     }
   }
 

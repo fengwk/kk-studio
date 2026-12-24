@@ -8,7 +8,10 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 
-/** Imported by the server host to install Daemon relay and Temp transfer services. */
+/**
+ * Imported by the server host to install Daemon relay, Temp transfer and skill synchronization
+ * services.
+ */
 @Import({
   RelayRouter.class,
   RelayTarget.class,
@@ -17,7 +20,8 @@ import java.util.concurrent.ScheduledThreadPoolExecutor;
   RelayP2pSignalService.class,
   FileGrants.class,
   ManagedTempPublisher.class,
-  TempArchiveTransfer.class
+  TempArchiveTransfer.class,
+  SkillRelay.class
 })
 public class DaemonRelayConfiguration {
   @Bean

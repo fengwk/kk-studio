@@ -16,8 +16,11 @@ import fun.fengwk.kkstudio.platform.persistence.PostgresqlIntegrityViolationClas
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 /** Owner-scoped Agent persistence; product permissions are enforced by callers. */
@@ -44,7 +47,9 @@ public class AgentRepository {
             rs.getString("system_prompt"),
             variant,
             strings(config.path("tools")),
-            strings(config.path("skills")),
+            List.of(),
+            List.of(),
+            config.path("useProjectSkills").asBoolean(false),
             List.of(),
             List.of(),
             text(config, "runtime"),
@@ -125,6 +130,7 @@ public class AgentRepository {
         .param("config", encodeConfig(agent))
         .update();
     insertSubagents(agent, agent.subagentIds());
+    insertSkills(agent);
     return true;
   }
 
@@ -164,6 +170,8 @@ public class AgentRepository {
             .update();
       }
       insertSubagents(agent, addedSubagentIds);
+      deleteSkills(agent.ownerUserId(), agent.id());
+      insertSkills(agent);
     }
     return count == 1;
   }
@@ -171,7 +179,8 @@ public class AgentRepository {
   /**
    * Physically deletes an unreferenced Agent, or falls back via a PostgreSQL savepoint to
    * soft-deletion when historical schedules or sessions reference the row. Soft-deletion releases
-   * outgoing subagent edges, the default model reference, and the owner-scoped active name index.
+   * outgoing subagent edges, skill selections, the default model reference, and the owner-scoped
+   * active name index.
    */
   public boolean deleteOrSoftDelete(UUID owner, UUID id, long expectedVersion) {
     jdbcClient.sql("savepoint agent_physical_delete").update();
@@ -199,6 +208,7 @@ public class AgentRepository {
           .param("owner", owner)
           .param("id", id)
           .update();
+      deleteSkills(owner, id);
       return jdbcClient
               .sql(
                   "update agent set deleted_at=statement_timestamp(),default_model_id=null,"
@@ -251,6 +261,52 @@ public class AgentRepository {
             .query(UUID.class)
             .optional()
             .isPresent();
+  }
+
+  /**
+   * Locks the selected skills in stable UUID order against deletion; callers lock Agent rows first.
+   *
+   * @return whether every skill exists and belongs to the owner
+   */
+  boolean lockSkills(UUID owner, List<UUID> skillIds) {
+    return skillIds.isEmpty()
+        || jdbcClient
+                .sql(
+                    "select id from skill where owner_user_id=:owner and id in (:ids)"
+                        + " order by id for key share")
+                .param("owner", owner)
+                .param("ids", skillIds)
+                .query(UUID.class)
+                .list()
+                .size()
+            == skillIds.size();
+  }
+
+  /** Resolves exact skill names to IDs under the same ordered locks; absent names are omitted. */
+  public Map<String, UUID> lockSkillsByName(UUID owner, Set<String> names) {
+    Map<String, UUID> ids = new HashMap<>();
+    if (!names.isEmpty()) {
+      jdbcClient
+          .sql(
+              "select id,name from skill where owner_user_id=:owner and name in (:names)"
+                  + " order by id for key share")
+          .param("owner", owner)
+          .param("names", names)
+          .query(
+              rs -> {
+                ids.put(rs.getString("name"), rs.getObject("id", UUID.class));
+              });
+    }
+    return ids;
+  }
+
+  /** Names of all skills in the owner's library. */
+  public Set<String> skillNames(UUID owner) {
+    return jdbcClient
+        .sql("select name from skill where owner_user_id=:owner")
+        .param("owner", owner)
+        .query(String.class)
+        .set();
   }
 
   boolean activeSubagents(UUID owner, List<UUID> ids) {
@@ -321,18 +377,33 @@ public class AgentRepository {
             .param("id", agent.id())
             .query(String.class)
             .list();
+    List<UUID> skillIds = new ArrayList<>();
+    List<String> skillNames = new ArrayList<>();
+    jdbcClient
+        .sql(
+            "select s.id,s.name from agent_skill r join skill s on"
+                + " s.owner_user_id=r.owner_user_id and s.id=r.skill_id where"
+                + " r.owner_user_id=:owner and r.agent_id=:id order by r.position")
+        .param("owner", agent.ownerUserId())
+        .param("id", agent.id())
+        .query(
+            rs -> {
+              skillIds.add(rs.getObject("id", UUID.class));
+              skillNames.add(rs.getString("name"));
+            });
     ObjectNode projected = MAPPER.createObjectNode();
     put(
         projected,
         "environmentId",
         agent.environmentId() == null ? null : agent.environmentId().toString());
     projected.set("tools", MAPPER.valueToTree(agent.tools()));
-    projected.set("skills", MAPPER.valueToTree(agent.skills()));
     ArrayNode subagents = projected.putArray("subagents");
     names.forEach(subagents::add);
     return agent.toBuilder()
         .subagentIds(ids)
         .subagentNames(names)
+        .skillIds(skillIds)
+        .skillNames(skillNames)
         .configJson(MAPPER.writeValueAsString(projected))
         .build();
   }
@@ -348,6 +419,31 @@ public class AgentRepository {
           .param("subagent", subagent)
           .update();
     }
+  }
+
+  private void insertSkills(Agent agent) {
+    if (agent.skillIds().isEmpty()) {
+      return;
+    }
+    jdbcClient
+        .sql(
+            """
+            insert into agent_skill(owner_user_id,agent_id,skill_id,position)
+            select :owner, :agent, s.id, s.ordinal - 1
+            from unnest(:ids::uuid[]) with ordinality as s(id, ordinal)
+            """)
+        .param("owner", agent.ownerUserId())
+        .param("agent", agent.id())
+        .param("ids", new SqlArrayValue("uuid", agent.skillIds().toArray()))
+        .update();
+  }
+
+  private void deleteSkills(UUID owner, UUID agentId) {
+    jdbcClient
+        .sql("delete from agent_skill where owner_user_id=:owner and agent_id=:id")
+        .param("owner", owner)
+        .param("id", agentId)
+        .update();
   }
 
   private Agent findById(UUID owner, UUID id, String lockClause) {
@@ -370,7 +466,7 @@ public class AgentRepository {
       config.put("variant", agent.variant());
     }
     config.set("tools", MAPPER.valueToTree(agent.tools()));
-    config.set("skills", MAPPER.valueToTree(agent.skills()));
+    config.put("useProjectSkills", agent.useProjectSkills());
     if ("local".equals(agent.driver())) {
       put(config, "runtime", agent.runtime());
       put(config, "model", agent.model());

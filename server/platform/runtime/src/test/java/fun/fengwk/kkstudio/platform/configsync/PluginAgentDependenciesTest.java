@@ -115,6 +115,7 @@ class PluginAgentDependenciesTest {
             List.of(),
             List.of(),
             List.of(agent),
+            Set.of(),
             List.of(),
             List.of(ConfigSyncFixtures.pluginRow(PLUGIN_ID, 1L, LOCAL_VALUES)));
 

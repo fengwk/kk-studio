@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.configsync;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -141,13 +142,15 @@ class ConfigSyncApplierTest {
 
     AgentEditablePropertiesDTO properties = editableProperties();
     ConfigSyncParser.AgentSpec leaf =
-        new ConfigSyncParser.AgentSpec("leaf", null, properties, List.of(), null);
+        new ConfigSyncParser.AgentSpec(
+            "leaf", null, properties, List.of(), List.of("skill-b", "skill-a"), null);
     ConfigSyncParser.AgentSpec root =
         new ConfigSyncParser.AgentSpec(
             "root",
             new ModelSelection("builtin-model", "default"),
             properties,
             List.of("leaf"),
+            List.of("skill-a"),
             null);
     ConfigSyncPlan plan =
         plan(
@@ -158,6 +161,10 @@ class ConfigSyncApplierTest {
             List.of(environment),
             List.of(leaf, root),
             List.of(new ConfigSyncPlan.PluginImport("portable.plugin", 3L, "{\"enabled\":true}")));
+    UUID skillA = UUID.randomUUID();
+    UUID skillB = UUID.randomUUID();
+    when(agents.lockSkillsByName(ConfigSyncFixtures.OWNER_USER_ID, Set.of("skill-a", "skill-b")))
+        .thenReturn(Map.of("skill-a", skillA, "skill-b", skillB));
     UUID leafId = UUID.randomUUID();
     UUID rootId = UUID.randomUUID();
     when(agents.getByReference(
@@ -181,6 +188,7 @@ class ConfigSyncApplierTest {
     lockOrder
         .verify(environments)
         .create(eq(ConfigSyncFixtures.OWNER_USER_ID), environmentCaptor.capture());
+    lockOrder.verify(agents).lockSkillsByName(eq(ConfigSyncFixtures.OWNER_USER_ID), any());
     lockOrder
         .verify(agentService, times(2))
         .createAgent(eq(ConfigSyncFixtures.OWNER_USER_ID), any());
@@ -192,6 +200,9 @@ class ConfigSyncApplierTest {
     verify(agentService, times(2))
         .createAgent(eq(ConfigSyncFixtures.OWNER_USER_ID), createCaptor.capture());
     assertEquals(List.of(), createCaptor.getAllValues().get(0).getSubagentIds());
+    assertEquals(List.of(skillB, skillA), createCaptor.getAllValues().get(0).getSkillIds());
+    assertEquals(List.of(skillA), createCaptor.getAllValues().get(1).getSkillIds());
+    assertTrue(createCaptor.getAllValues().get(1).isUseProjectSkills());
     assertEquals("description", createCaptor.getAllValues().get(1).getDescription());
     assertEquals(importedModelId, createCaptor.getAllValues().get(1).getDefaultModelId());
     assertEquals(List.of("tool"), createCaptor.getAllValues().get(1).getTools());
@@ -202,6 +213,8 @@ class ConfigSyncApplierTest {
         .updateAgent(eq(ConfigSyncFixtures.OWNER_USER_ID), eq(rootId), updateCaptor.capture());
     assertEquals(7L, updateCaptor.getValue().getExpectedVersion());
     assertEquals(List.of(leafId), updateCaptor.getValue().getSubagentIds());
+    assertEquals(List.of(skillA), updateCaptor.getValue().getSkillIds());
+    assertTrue(updateCaptor.getValue().isUseProjectSkills());
     verify(pluginAgentDependencies)
         .importPortableValues(
             ConfigSyncFixtures.OWNER_USER_ID, "portable.plugin", 3L, "{\"enabled\":true}");
@@ -269,7 +282,24 @@ class ConfigSyncApplierTest {
             new ModelSelection("missing", "default"),
             editableProperties(),
             List.of(),
+            List.of(),
             null);
+
+    assertThrows(
+        DomainException.class,
+        () ->
+            applier.apply(
+                ConfigSyncFixtures.OWNER_USER_ID,
+                plan(List.of(), List.of(), List.of(), List.of(agent), List.of())));
+    verify(agentService, never()).createAgent(any(), any());
+  }
+
+  // A skill deleted after planning aborts instead of silently shrinking the confirmed selection.
+  @Test
+  void rejectsSkillRemovedAfterPlanning() {
+    ConfigSyncParser.AgentSpec agent =
+        new ConfigSyncParser.AgentSpec(
+            "agent", null, editableProperties(), List.of(), List.of("removed"), null);
 
     assertThrows(
         DomainException.class,
@@ -285,7 +315,7 @@ class ConfigSyncApplierTest {
   void rejectsMissingOrArchivedPortableSubagent() {
     ConfigSyncParser.AgentSpec parent =
         new ConfigSyncParser.AgentSpec(
-            "parent", null, editableProperties(), List.of("child"), null);
+            "parent", null, editableProperties(), List.of("child"), List.of(), null);
     when(agents.getByReference(
             ConfigSyncFixtures.OWNER_USER_ID, new AgentNameReference("child", null)))
         .thenReturn(null);
@@ -351,7 +381,7 @@ class ConfigSyncApplierTest {
     properties.setSystemPrompt("system");
     properties.setVariant("default");
     properties.setTools(List.of("tool"));
-    properties.setSkills(List.of("skill"));
+    properties.setUseProjectSkills(true);
     return properties;
   }
 }

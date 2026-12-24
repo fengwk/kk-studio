@@ -129,7 +129,7 @@ class EnvironmentCapabilityCatalogTest {
             .inputSchema()
             .required());
     assertEquals(
-        Set.of("cwd", "skillNames", "builtinAgentsMdPaths"),
+        Set.of("cwd", "skillIds", "useProjectSkills", "builtinAgentsMdPaths"),
         EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.AGENT_CONTEXT)
             .inputSchema()
             .required());

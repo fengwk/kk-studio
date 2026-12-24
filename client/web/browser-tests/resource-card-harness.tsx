@@ -265,7 +265,7 @@ const MINIMAL_AGENT: AgentDTO = {
   defaultModelId: '00000000-0000-4000-8000-000000002001',
   variant: 'standard',
   tools: [],
-  skills: [],
+  skillIds: [], useProjectSkills: false,
   subagentIds: [],
   environmentId: null,
   runtime: null,
@@ -288,7 +288,8 @@ const FULL_AGENT: AgentDTO = {
   defaultModelId: '00000000-0000-4000-8000-000000002002',
   variant: 'variant-alpha-primary',
   tools: ['read', 'grep', 'shell', 'edit'],
-  skills: ['dev', 'review', 'test'],
+  skillIds: ['dev', 'review', 'test'],
+  useProjectSkills: false,
   subagentIds: [
     '00000000-0000-4000-8000-000000002011',
     '00000000-0000-4000-8000-000000002012',

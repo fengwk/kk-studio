@@ -395,7 +395,7 @@ func (m *codeServerManager) startArguments(launch CodeServerLaunch, port int) ([
 		if err != nil {
 			return nil, err
 		}
-		args = append(args, "--session-socket", filepath.Join(ipcDirectory, "session.sock"))
+		args = append(args, "--session-socket", filepath.Join(ipcDirectory, sessionSocketName))
 	}
 	return append(args, "--config", m.paths.ConfigFile, "--bind-addr", fmt.Sprintf("127.0.0.1:%d", port), "--auth", "password", "--user-data-dir", m.paths.UserDataDir, "--extensions-dir", m.paths.ExtensionsDir, "--disable-proxy", "--disable-telemetry", "--disable-update-check", "--disable-workspace-trust", "--disable-getting-started-override"), nil
 }
@@ -408,7 +408,7 @@ func (m *codeServerManager) ensureIPCDirectory() (string, error) {
 	if ipcDirectory != "" {
 		return ipcDirectory, nil
 	}
-	ipcDirectory, err := os.MkdirTemp("/tmp", "kk-studio-ide-")
+	ipcDirectory, err := os.MkdirTemp(ipcParentDirectory, ipcPrefix(m.cfg))
 	if err != nil {
 		return "", NewError("code-server IPC storage is unavailable", "UNAVAILABLE")
 	}
@@ -900,7 +900,7 @@ func installBridgeExtension(distributionDir, extensionsDir string) error {
 	if data, readErr := os.ReadFile(marker); readErr == nil && string(data) == digest {
 		return nil
 	}
-	staging, err := os.MkdirTemp(extensionsDir, bridgeExtensionName+".staging-")
+	staging, err := os.MkdirTemp(extensionsDir, bridgeStagingPrefix)
 	if err != nil {
 		return NewError("code-server storage is unavailable", "UNAVAILABLE")
 	}

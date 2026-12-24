@@ -22,7 +22,7 @@ SPI 定义位于 [`server/platform/plugin-api/src/main/java/fun/fengwk/kkstudio/
 | **插件定义与静态注册** | 声明插件身份与能力，启动期冻结 | 每个插件声明唯一 `pluginId`、展示名、版本、配置 Schema 与认证方式；可通过 `agentIdFields` 声明引用了个人 Agent 的配置项以接入目录校验和配置同步；启动期按 `pluginId` 升序冻结 classpath 全部插件（重名直接启动失败，无热插拔） |
 | **配置 Schema 与代次** | 严格隔离普通配置与敏感凭据 | 复用 Common 的 `InputSchema`，JSON 上限 **64 KiB** UTF-8，拒绝未知字段与重复键；人工更新配置、授权或断开会推进用户级配置 `version`（写入凭据或保留原凭据保存配置时切换 `generation`），常规后台凭据刷新仅递增凭据自身版本并保持原代次与配置版本不变 |
 | **认证模式（三选一）** | 覆盖无鉴权、静态密钥与外部授权 | 封闭三态：`None`（无凭据）、`StaticKey`（绑定 Schema 秘密字段）与 `DeepLink`（配合授权回调与可选的后台租约刷新器） |
-| **独立插件工具（`PluginTool`）** | 让插件提供 Agent 可调用的同步工具 | 不进入 Harness 内置工具目录，由平台按 `pluginId` 列出与执行；入参含 `(operationId, argumentsJson, sessionId)`，返回 `(contents, error, detailsJson)` |
+| **独立插件工具（`PluginTool`）** | 让插件提供 Agent 可调用的同步工具 | 不进入 Harness 内置工具目录，由平台按 `pluginId` 列出与执行；入参含 `(operationId, argumentsJson, sessionId)`，返回 `(contents, error, detailsJson)`。工具调用抛出运行时异常或被中断时，结果标记为未知；Server 记录插件 ID、工具名、操作 ID、异常类型和最多 32 帧代码位置，不记录实参、凭据、异常消息或原因链 |
 | **按类型获取扩展** | 让平台不感知具体产品类型 | `PluginInstance.contributions(Class<T>)` 返回配置期冻结的扩展列表（如 `PluginTool`、Canvas Function 适配器），宿主无需导入或理解产品域类型 |
 
 ## 插件配置与出站目标

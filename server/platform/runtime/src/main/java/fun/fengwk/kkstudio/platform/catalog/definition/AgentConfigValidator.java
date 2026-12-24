@@ -13,8 +13,7 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * 依据 {@link RuntimeToolCatalogSource} 的 current 租用校验可选择工具；Skill 名只校验格式，不检查其是否存在，subagent 名复用 {@link
- * SubagentNames} 的共享规则。
+ * 依据 {@link RuntimeToolCatalogSource} 的 current 租用校验可选择工具；subagent 名复用 {@link SubagentNames} 的共享规则。
  *
  * <p>Agent 与 Environment 解耦：环境工具的可用性由每个 branch 的 Environment 选择在执行期决定，配置阶段不对环境工具做环境绑定的过滤。
  */
@@ -30,7 +29,6 @@ public final class AgentConfigValidator {
   public void validate(AgentConfigDTO config) {
     Objects.requireNonNull(config, "config");
     validateToolNames(config.getTools());
-    validateSkills(config.getSkills());
     validateSubagents(config.getSubagents());
   }
 
@@ -56,14 +54,6 @@ public final class AgentConfigValidator {
               "agent", "internal tool cannot be selected by an Agent: " + toolName);
         }
       }
-    }
-  }
-
-  private static void validateSkills(List<String> skills) {
-    try {
-      AgentSkillNames.validateAll(skills);
-    } catch (IllegalArgumentException error) {
-      throw DomainException.validation("agent", error.getMessage(), error);
     }
   }
 

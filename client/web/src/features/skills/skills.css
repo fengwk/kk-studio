@@ -1,0 +1,109 @@
+/* 技能库弹窗：仓库来源、预览选择与删除确认。 */
+.skill-repository-dialog {
+  width: min(680px, 100%);
+}
+
+.skill-removal-dialog {
+  width: min(480px, 100%);
+}
+
+.skill-source-form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.skill-source-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-4) var(--space-3);
+}
+
+.skill-source-fields > :first-child {
+  grid-column: 1 / -1;
+}
+
+.skill-source-form > button {
+  justify-self: start;
+}
+
+.skill-preview {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.skill-preview-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+
+.skill-preview-revision {
+  min-width: 0;
+  color: var(--fg-muted);
+  font-size: var(--font-size-xs);
+  overflow-wrap: anywhere;
+}
+
+.skill-preview-list,
+.skill-removal-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.skill-preview-list > li {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.skill-choice {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.skill-choice-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.skill-choice-detail {
+  color: var(--fg-muted);
+  font-size: var(--font-size-xs);
+}
+
+.skill-removal-list > li {
+  display: grid;
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.skill-removal-agents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  color: var(--fg-muted);
+  font-size: var(--font-size-xs);
+}
+
+.skill-removal-agents > * {
+  max-width: 100%;
+  white-space: normal;
+}
+
+@media (max-width: 640px) {
+  .skill-source-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

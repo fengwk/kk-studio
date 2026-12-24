@@ -18,6 +18,25 @@ import java.util.UUID;
 @Component
 public class AgentAccessQuery {
 
+  public record SelectedSkill(UUID id, String name, UUID blobId) {}
+
+  /** Skills of enabled owners with at least one active reference. */
+  public List<SelectedSkill> selectedSkills(Collection<UUID> owners) {
+    return jdbcClient
+        .sql(
+            """
+        select s.id,s.name,s.blob_id from skill s
+        join studio_user u on u.id=s.owner_user_id and u.disabled_at is null
+        where s.owner_user_id in (:owners) and exists (
+          select 1 from agent_skill r join agent a on a.id=r.agent_id
+          where r.skill_id=s.id and a.deleted_at is null)
+        order by s.id
+        """)
+        .param("owners", owners)
+        .query(SelectedSkill.class)
+        .list();
+  }
+
   public record GroupMemberReference(
       UUID modelId,
       String modelName,

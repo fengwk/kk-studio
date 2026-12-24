@@ -248,7 +248,7 @@ class LocalNativeBindingTest {
     return "{\"local\":{\"environmentId\":\""
         + environment
         + "\",\"runtimeVersion\":\"1\","
-        + "\"platformPrompt\":\"platform text\",\"skillsPrompt\":\"\",\"skills\":[],"
+        + "\"platformPrompt\":\"platform text\",\"skillsPrompt\":\"\","
         + "\"runtimeCapabilities\":{\"answer\":false,\"steer\":\"supported\",\"compact\":true,\"nativeAgent\":false},"
         + "\"settings\":{\"runtime\":\""
         + runtime
@@ -316,7 +316,7 @@ class LocalNativeBindingTest {
         "{\"local\":{\"environmentId\":\""
             + id(8)
             + "\",\"runtimeVersion\":\"1\","
-            + "\"platformPrompt\":\"platform text\",\"skillsPrompt\":\"\",\"skills\":[],"
+            + "\"platformPrompt\":\"platform text\",\"skillsPrompt\":\"\","
             + "\"runtimeCapabilities\":{\"answer\":false,\"steer\":\"supported\",\"compact\":true,\"nativeAgent\":false},"
             + "\"settings\":{\"runtime\":\"claude\",\"model\":null,\"effort\":null,\"nativeAgent\":null,\"launchArgs\":[]}}}";
     String configHash = LocalAgentDriver.configHash(preparation, settings.execution());

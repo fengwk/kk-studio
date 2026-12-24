@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -63,6 +64,40 @@ class ChatSpaceJdbcRelations implements SpaceRelations {
   @Override
   public boolean shared(UUID spaceId, AssetKind kind, UUID assetId, UUID ownerId) {
     return share(spaceId, kind, assetId, ownerId, "");
+  }
+
+  @Override
+  public List<UUID> environmentMembers(UUID environmentId) {
+    return jdbc.sql(
+            """
+        select distinct m.user_id from chat_space_environment e
+        join chat_space s on s.id=e.space_id and s.archived_at is null
+        join chat_space_member m on m.space_id=e.space_id
+        where e.environment_id=:environment
+        """)
+        .param("environment", environmentId)
+        .query(UUID.class)
+        .list();
+  }
+
+  @Override
+  public List<UUID> memberEnvironments(UUID memberId) {
+    return jdbc.sql(
+            """
+        select distinct e.environment_id from chat_space_environment e
+        join chat_space_member m on m.space_id=e.space_id where m.user_id=:member
+        """)
+        .param("member", memberId)
+        .query(UUID.class)
+        .list();
+  }
+
+  @Override
+  public List<UUID> spaceEnvironments(UUID spaceId) {
+    return jdbc.sql("select environment_id from chat_space_environment where space_id=:space")
+        .param("space", spaceId)
+        .query(UUID.class)
+        .list();
   }
 
   @Override

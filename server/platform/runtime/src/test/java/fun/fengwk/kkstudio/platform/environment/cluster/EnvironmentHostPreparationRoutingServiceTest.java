@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.environment.cluster;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -84,8 +85,9 @@ class EnvironmentHostPreparationRoutingServiceTest {
   }
 
   @Test
-  void routesBuiltinAgentsPathsToTheRemoteOwnerRpc() throws IOException {
+  void routesAgentContextArgumentsToTheRemoteOwnerRpc() throws IOException {
     var remote = ClusterOwnerRoute.remote(OWNER, URI.create("https://unused.invalid"));
+    UUID skill = UUID.randomUUID();
     List<String> paths = List.of("~/.agents/AGENTS.md", "/work/AGENTS.md");
     when(routes.route(STAMP)).thenReturn(remote);
     when(rpc.call(
@@ -93,11 +95,23 @@ class EnvironmentHostPreparationRoutingServiceTest {
             eq(EnvironmentNodeRpc.AGENT_CONTEXT),
             any(EnvironmentNodeRpc.AgentContextRequest.class),
             eq(Duration.ofSeconds(17))))
-        .thenReturn(HostAgentContext.EMPTY);
+        .thenAnswer(
+            call -> {
+              var mapper = JsonValues.strictBuilder(JsonMapper.builder()).build();
+              EnvironmentNodeRpc.AgentContextRequest request = call.getArgument(2);
+              assertEquals(
+                  request,
+                  mapper.readValue(
+                      mapper.writeValueAsBytes(request),
+                      EnvironmentNodeRpc.AGENT_CONTEXT.request()));
+              return mapper.readValue(
+                  mapper.writeValueAsBytes(HostAgentContext.EMPTY),
+                  EnvironmentNodeRpc.AGENT_CONTEXT.response());
+            });
 
     assertEquals(
         HostAgentContext.EMPTY,
-        service.agentContext(STAMP, "/work", List.of("review"), paths, false));
+        service.agentContext(STAMP, "/work", List.of(skill), paths, false, true));
 
     verify(rpc)
         .call(
@@ -107,12 +121,13 @@ class EnvironmentHostPreparationRoutingServiceTest {
                 STAMP.environmentId().value(),
                 STAMP.daemonInstanceId(),
                 "/work",
-                List.of("review"),
+                List.of(skill),
                 paths,
-                false),
+                false,
+                true),
             Duration.ofSeconds(17));
     verify(routes).requireCurrent(STAMP);
-    verify(local, never()).agentContext(any(), any(), any(), any(), eq(false));
+    verify(local, never()).agentContext(any(), any(), any(), any(), anyBoolean(), anyBoolean());
   }
 
   @Test

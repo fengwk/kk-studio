@@ -173,9 +173,10 @@ public class ConfigSyncApplier {
   /** Only rows inserted in this transaction are eligible for edge updates. */
   private void applyAgents(UUID ownerUserId, List<ConfigSyncParser.AgentSpec> agents) {
     Map<String, UUID> environmentIds = resolveEnvironmentIds(ownerUserId, agents);
+    Map<String, UUID> skillIds = lockSkills(ownerUserId, agents);
     for (var spec : agents) {
       AgentCreateDTO create = new AgentCreateDTO();
-      copyAgent(ownerUserId, spec, create, environmentIds);
+      copyAgent(ownerUserId, spec, create, environmentIds, skillIds);
       create.setName(spec.name());
       create.setSubagentIds(List.of());
       agentService.createAgent(ownerUserId, create);
@@ -187,7 +188,7 @@ public class ConfigSyncApplier {
       Agent current =
           agentRepository.getByReference(ownerUserId, AgentNameReference.fromKey(spec.key()));
       AgentUpdateDTO update = new AgentUpdateDTO();
-      copyAgent(ownerUserId, spec, update, environmentIds);
+      copyAgent(ownerUserId, spec, update, environmentIds, skillIds);
       update.setExpectedVersion(current.version());
       update.setSubagentIds(
           spec.subagentNames().stream()
@@ -207,6 +208,19 @@ public class ConfigSyncApplier {
     }
   }
 
+  /**
+   * Lock the skills of all imported Agents at once so successive creates cannot lock out of order.
+   */
+  private Map<String, UUID> lockSkills(UUID ownerUserId, List<ConfigSyncParser.AgentSpec> agents) {
+    Set<String> names = new LinkedHashSet<>();
+    agents.forEach(spec -> names.addAll(spec.skillNames()));
+    Map<String, UUID> ids = agentRepository.lockSkillsByName(ownerUserId, names);
+    if (!ids.keySet().containsAll(names)) {
+      throw DomainException.notFound("skill");
+    }
+    return ids;
+  }
+
   private Map<String, UUID> resolveEnvironmentIds(
       UUID ownerUserId, List<ConfigSyncParser.AgentSpec> agents) {
     if (agents.stream().noneMatch(spec -> spec.environmentName() != null)) {
@@ -223,14 +237,16 @@ public class ConfigSyncApplier {
       UUID ownerUserId,
       ConfigSyncParser.AgentSpec spec,
       AgentEditablePropertiesDTO target,
-      Map<String, UUID> environmentIds) {
+      Map<String, UUID> environmentIds,
+      Map<String, UUID> skillIds) {
     AgentEditablePropertiesDTO source = spec.properties();
     target.setDescription(source.getDescription());
     target.setDriver(source.getDriver());
     target.setSystemPrompt(source.getSystemPrompt());
     target.setVariant(source.getVariant());
     target.setTools(source.getTools());
-    target.setSkills(source.getSkills());
+    target.setSkillIds(spec.skillNames().stream().map(skillIds::get).toList());
+    target.setUseProjectSkills(source.isUseProjectSkills());
     target.setRuntime(source.getRuntime());
     target.setModel(source.getModel());
     target.setEffort(source.getEffort());

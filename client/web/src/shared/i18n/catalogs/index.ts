@@ -10,6 +10,7 @@ import { resourcesCatalog } from '@/shared/i18n/catalogs/resources'
 import { relayCatalog } from '@/shared/i18n/catalogs/relay'
 import { settingsCatalog } from '@/shared/i18n/catalogs/settings'
 import { sharedCatalog } from '@/shared/i18n/catalogs/shared'
+import { skillsCatalog } from '@/shared/i18n/catalogs/skills'
 import { shortcutsCatalog } from '@/shared/i18n/catalogs/shortcuts'
 import { syncCatalog } from '@/shared/i18n/catalogs/sync'
 import { chatSpaceCatalog } from '@/shared/i18n/catalogs/chatSpace'
@@ -28,6 +29,7 @@ export const messageCatalog = {
   ...environmentResourcesCatalog,
   ...canvasCatalog,
   ...settingsCatalog,
+  ...skillsCatalog,
   ...shortcutsCatalog,
   ...syncCatalog,
   ...chatSpaceCatalog,

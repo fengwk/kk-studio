@@ -24,7 +24,7 @@ vi.mock('@/features/environment/local-resources', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/features/environment/local-resources')>()
   return {
     ...actual,
-    listEnvironmentSkills: vi.fn(),
+    listInstalledSkills: vi.fn(),
     listLocalRuntimes: vi.fn(),
     getLocalRuntimeInventory: vi.fn(),
   }
@@ -109,7 +109,7 @@ describe('EnvironmentManagementModal', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(environmentService.getEnvironmentRuntime).mockResolvedValue(testRuntimeStatus())
-    vi.mocked(localResources.listEnvironmentSkills).mockResolvedValue([])
+    vi.mocked(localResources.listInstalledSkills).mockResolvedValue([])
     vi.mocked(localResources.listLocalRuntimes).mockResolvedValue([])
   })
 

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -17,12 +18,19 @@ func TestProductionAgentContextUsesCardRoot(t *testing.T) {
 	underTest := newProductionRuntimeUnderTest(t)
 	cwd := t.TempDir()
 	writeProductionSkill(t, filepath.Join(home, ".agents", "skills", "host"), "host", "Host")
-	writeProductionSkill(t, filepath.Join(underTest.dataDir, "skills", "card"), "card", "Card")
-	writeProductionSkill(t, filepath.Join(underTest.dataDir, "skills", "shared"), "shared", "Card shared")
+	const card, shared = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
+	for id, name := range map[string]string{card: "card", shared: "shared"} {
+		directory := filepath.Join(underTest.dataDir, "skills", id)
+		writeProductionSkill(t, directory, name, "Card "+name)
+		record := `{"sha256":"` + strings.Repeat("0", 64) + `","size":1,"name":"` + name + `"}`
+		if err := os.WriteFile(filepath.Join(directory, ".kk-studio-skill.json"), []byte(record), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	writeProductionSkill(t, filepath.Join(cwd, ".agents", "skills", "shared"), "shared", "Project shared")
 
 	frames := invokeProductionCapability(t, underTest, "agent-context-card-root", "agent.context", productionArguments(t, map[string]any{
-		"cwd": cwd, "builtinAgentsMdPaths": []string{}, "skillNames": []string{"shared", "card", "host"},
+		"cwd": cwd, "builtinAgentsMdPaths": []string{}, "skillIds": []string{shared, card}, "useProjectSkills": true,
 	}))
 	var details string
 	for _, frame := range frames {
@@ -43,8 +51,7 @@ func TestProductionAgentContextUsesCardRoot(t *testing.T) {
 			Description string `json:"description"`
 			Path        string `json:"path"`
 		} `json:"skills"`
-		Rules             []json.RawMessage `json:"rules"`
-		MissingSkillNames []string          `json:"missingSkillNames"`
+		Rules []json.RawMessage `json:"rules"`
 	}
 	if err := json.Unmarshal([]byte(details), &got); err != nil {
 		t.Fatal(err)
@@ -55,10 +62,10 @@ func TestProductionAgentContextUsesCardRoot(t *testing.T) {
 		Path        string `json:"path"`
 	}{
 		{"shared", "Project shared", filepath.Join(cwd, ".agents", "skills", "shared", "SKILL.md")},
-		{"card", "Card", filepath.Join(underTest.dataDir, "skills", "card", "SKILL.md")},
+		{"card", "Card card", filepath.Join(underTest.dataDir, "skills", card, "SKILL.md")},
 	}
-	if !reflect.DeepEqual(got.Skills, wantSkills) || len(got.Rules) != 0 || !reflect.DeepEqual(got.MissingSkillNames, []string{"host"}) {
-		t.Fatalf("agent.context details = %s, want skills %#v and missing [host]", details, wantSkills)
+	if !reflect.DeepEqual(got.Skills, wantSkills) || len(got.Rules) != 0 {
+		t.Fatalf("agent.context details = %s, want skills %#v", details, wantSkills)
 	}
 }
 

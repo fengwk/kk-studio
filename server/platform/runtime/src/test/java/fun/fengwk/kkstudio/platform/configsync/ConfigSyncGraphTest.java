@@ -45,7 +45,7 @@ class ConfigSyncGraphTest {
     List<Agent> agents =
         agentPresent
             ? List.of(
-                agent(agentName, "m", agentConfig(List.of(), List.of(), List.of())).toBuilder()
+                agent(agentName, "m", agentConfig(List.of(), List.of())).toBuilder()
                     .id(PROMPT_AGENT_ID)
                     .build())
             : List.of();
@@ -64,8 +64,8 @@ class ConfigSyncGraphTest {
         List.of(provider("p")),
         List.of(model("p", "m")),
         List.of(
-            agent("a", "m", agentConfig(List.of(), List.of("dev"), List.of("b"))),
-            agent("b", "m", agentConfig(List.of(), List.of(), List.of("a")))),
+            agent("a", "m", agentConfig(List.of(), List.of("b"))),
+            agent("b", "m", agentConfig(List.of(), List.of("a")))),
         List.of(environment("env")));
   }
 
@@ -187,7 +187,7 @@ class ConfigSyncGraphTest {
         snapshotWithPlugins(
             List.of(provider("p")),
             List.of(model("p", "m")),
-            List.of(agent("a", "m", agentConfig(List.of(), List.of(), List.of("ghost")))),
+            List.of(agent("a", "m", agentConfig(List.of(), List.of("ghost")))),
             List.of(),
             List.of());
     ConfigSyncGraph.Graph prepared = graph.graph(snapshot);

@@ -50,13 +50,17 @@ public interface EnvironmentHostQueries {
   /** Browse only the immediate child directories; never read file contents. */
   HostDirectoryPage directories(HostStamp stamp, HostDirectoryQuery input);
 
-  /** Read selected host skills, and rules only when skillsOnly is false. */
+  /**
+   * Read the selected installed skills, plus the project's own skills when useProjectSkills is
+   * true, and rules only when skillsOnly is false.
+   */
   HostAgentContext agentContext(
       HostStamp stamp,
       String cwd,
-      List<String> skillNames,
+      List<UUID> skillIds,
       List<String> builtinAgentsMdPaths,
-      boolean skillsOnly);
+      boolean skillsOnly,
+      boolean useProjectSkills);
 
   /** Probe a runtime; explicit unsupported is distinct from host/query unavailability. */
   RuntimeProbe runtime(HostStamp stamp, String runtime);

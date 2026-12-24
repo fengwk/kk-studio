@@ -184,11 +184,9 @@ final class ConfigSyncFixtures {
     return config;
   }
 
-  static AgentConfigDTO agentConfig(
-      List<String> tools, List<String> skills, List<String> subagents) {
+  static AgentConfigDTO agentConfig(List<String> tools, List<String> subagents) {
     AgentConfigDTO config = new AgentConfigDTO();
     config.setTools(tools);
-    config.setSkills(skills);
     config.setSubagents(subagents);
     return config;
   }
@@ -254,7 +252,6 @@ final class ConfigSyncFixtures {
         .defaultModelId(
             UUID.nameUUIDFromBytes(("model-" + modelName).getBytes(StandardCharsets.UTF_8)))
         .tools(new ArrayList<>(config.getTools()))
-        .skills(new ArrayList<>(config.getSkills()))
         .subagentNames(new ArrayList<>(config.getSubagents()))
         .configJson(AGENT_CONFIG_CODEC.encode(config))
         .version(0L)
@@ -287,7 +284,17 @@ final class ConfigSyncFixtures {
       List<Agent> agents,
       List<Environment> environments,
       List<PluginConfigurationRow> plugins) {
-    return new ConfigSyncSnapshot(providers, models, agents, environments, plugins);
+    return new ConfigSyncSnapshot(providers, models, agents, Set.of(), environments, plugins);
+  }
+
+  static ConfigSyncSnapshot withSkillLibrary(ConfigSyncSnapshot snapshot, String... names) {
+    return new ConfigSyncSnapshot(
+        snapshot.providers(),
+        snapshot.models(),
+        snapshot.agents(),
+        Set.of(names),
+        snapshot.environments(),
+        snapshot.plugins());
   }
 
   static final UUID OWNER_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");

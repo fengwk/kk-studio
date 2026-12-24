@@ -985,7 +985,8 @@ async function createCompletedUsageFixture(apiCtx, stamp) {
       defaultModelId: state.model.id,
       variant: 'default',
       tools: [],
-      skills: [],
+      skillIds: [],
+      useProjectSkills: false,
       subagentIds: [],
       launchArgs: [],
     })
@@ -1076,7 +1077,8 @@ async function createActiveTaskFixture(apiCtx, stamp) {
       defaultModelId: state.model.id,
       variant: 'default',
       tools: [],
-      skills: [],
+      skillIds: [],
+      useProjectSkills: false,
       subagentIds: [],
       launchArgs: [],
     })
@@ -1091,7 +1093,8 @@ async function createActiveTaskFixture(apiCtx, stamp) {
       defaultModelId: state.model.id,
       variant: 'default',
       tools: ['task'],
-      skills: [],
+      skillIds: [],
+      useProjectSkills: false,
       subagentIds: [state.childAgent.id],
       launchArgs: [],
     })
@@ -1226,7 +1229,8 @@ async function createToolCardFixture(apiCtx, stamp, daemonEnv) {
       defaultModelId: state.model.id,
       variant: 'default',
       tools: ['write', 'edit', 'shell'],
-      skills: [],
+      skillIds: [],
+      useProjectSkills: false,
       subagentIds: [],
       launchArgs: [],
     })

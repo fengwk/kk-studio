@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;
+import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStore;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
@@ -47,7 +48,7 @@ public class TurnPreparation {
   private final EnvironmentRepository environments;
   private final EnvironmentRegistry connections;
   private final EnvironmentHostQueries hostQueries;
-  private final BuiltinHostPreparation builtin;
+  private final SkillRelay skills;
   private final LocalTurnPreparation local;
   private final PluginCatalogRuntime plugins;
   private final PluginRegistry registry;
@@ -59,7 +60,7 @@ public class TurnPreparation {
       EnvironmentRepository environments,
       EnvironmentRegistry connections,
       EnvironmentHostQueries hostQueries,
-      BuiltinHostPreparation builtin,
+      SkillRelay skills,
       LocalTurnPreparation local,
       PluginCatalogRuntime plugins,
       PluginRegistry registry,
@@ -69,7 +70,7 @@ public class TurnPreparation {
     this.environments = environments;
     this.connections = connections;
     this.hostQueries = hostQueries;
-    this.builtin = builtin;
+    this.skills = skills;
     this.local = local;
     this.plugins = plugins;
     this.registry = registry;
@@ -211,13 +212,15 @@ public class TurnPreparation {
         boolean shell = agent.agent().tools().contains("shell");
         var context = collaboration(selected, shell);
         var stamp = hostStamp(placement, cwdStamp, "AGENT_CONTEXT_UNAVAILABLE");
+        skills.sync(stamp, agent.agent().skillIds(), false);
         var host =
-            builtin.read(
+            hostQueries.agentContext(
                 stamp,
-                agent,
                 placement.cwd(),
-                agent.agent().skills(),
-                selected.environment().builtinAgentsMdPaths());
+                agent.agent().skillIds(),
+                selected.environment().builtinAgentsMdPaths(),
+                false,
+                agent.agent().useProjectSkills());
         yield new Prepared(selected, context, host, null, stamp, null);
       }
       case LOCAL_DRIVER -> {
@@ -226,9 +229,11 @@ public class TurnPreparation {
           throw DomainException.conflict(
               "LOCAL_RUNTIME_UNSUPPORTED", "Local Agent runtime is not configured");
         }
-        List<String> skillNames = agent.agent().skills();
+        var skillIds = agent.agent().skillIds();
+        boolean useProjectSkills = agent.agent().useProjectSkills();
         boolean compact = selected.purpose() == Purpose.COMPACTION;
-        if (!skillNames.isEmpty() && LocalRuntimeIds.NO_SKILLS.contains(runtime)) {
+        if ((!skillIds.isEmpty() || useProjectSkills)
+            && LocalRuntimeIds.NO_SKILLS.contains(runtime)) {
           throw DomainException.conflict(
               "LOCAL_SKILLS_UNSUPPORTED",
               "The selected Local runtime does not support platform skills");
@@ -243,7 +248,9 @@ public class TurnPreparation {
           throw DomainException.conflict(
               "MANUAL_COMPACTION_UNAVAILABLE", "The selected runtime does not support compaction");
         }
-        String skillsPrompt = SkillsPrompt.local(local.skills(stamp, placement.cwd(), skillNames));
+        skills.sync(stamp, skillIds, false);
+        String skillsPrompt =
+            SkillsPrompt.local(local.skills(stamp, placement.cwd(), skillIds, useProjectSkills));
         yield new Prepared(
             selected, collaboration(selected, true), null, evidence, stamp, skillsPrompt);
       }
@@ -310,7 +317,6 @@ public class TurnPreparation {
       putNullable(settings, "nativeAgent", agent.agent().nativeAgent());
       settings.set(
           "launchArgs", HarnessJson.STRICT_DECIMAL.valueToTree(agent.agent().launchArgs()));
-      local.set("skills", HarnessJson.STRICT_DECIMAL.valueToTree(agent.agent().skills()));
       local.put("runtimeVersion", evidence.version());
       ObjectNode capabilities = local.putObject("runtimeCapabilities");
       capabilities.put("answer", evidence.answer());

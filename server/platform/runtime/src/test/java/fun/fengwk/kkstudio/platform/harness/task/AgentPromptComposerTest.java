@@ -48,8 +48,7 @@ class AgentPromptComposerTest {
                 List.of(
                     new HostAgentContext.Rule("/home/user/.agents/AGENTS.md", "User instructions"),
                     new HostAgentContext.Rule(
-                        "/workspace/project/AGENTS.md", "Project instructions")),
-                List.of("missing")));
+                        "/workspace/project/AGENTS.md", "Project instructions"))));
 
     var sections = composer.composeSections(input);
     assertEquals(
@@ -91,8 +90,7 @@ class AgentPromptComposerTest {
             CollaborationContext.internal(SESSION_ID, THREAD_ID),
             new HostAgentContext(
                 List.of(new HostAgentContext.Skill("skill", "description", "/skill")),
-                List.of(new HostAgentContext.Rule("/AGENTS.md", "rule")),
-                List.of()));
+                List.of(new HostAgentContext.Rule("/AGENTS.md", "rule"))));
 
     var sections = composer.composeSections(input);
     assertEquals(
@@ -109,9 +107,7 @@ class AgentPromptComposerTest {
             List.of(),
             CollaborationContext.internal(SESSION_ID, THREAD_ID),
             new HostAgentContext(
-                List.of(new HostAgentContext.Skill("skill", "description", "/skill")),
-                List.of(),
-                List.of()));
+                List.of(new HostAgentContext.Skill("skill", "description", "/skill")), List.of()));
     assertFalse(composer.composeSections(withoutRead).containsKey("4-skills"));
   }
 
@@ -173,8 +169,7 @@ class AgentPromptComposerTest {
                 List.of("plugin<&>")),
             new HostAgentContext(
                 List.of(new HostAgentContext.Skill("skill<&>", "desc <&>", "/skill/<&>")),
-                List.of(new HostAgentContext.Rule("/AGENTS<&>.md", "Rule <&>")),
-                List.of()));
+                List.of(new HostAgentContext.Rule("/AGENTS<&>.md", "Rule <&>"))));
 
     var sections = composer.composeSections(input);
     String prompt = String.join("\n\n", sections.values());
@@ -208,7 +203,7 @@ class AgentPromptComposerTest {
 
     List<HostAgentContext.Skill> skills =
         new ArrayList<>(List.of(new HostAgentContext.Skill("skill", "description", "/skill")));
-    HostAgentContext hostContext = new HostAgentContext(skills, List.of(), List.of());
+    HostAgentContext hostContext = new HostAgentContext(skills, List.of());
     skills.clear();
     assertEquals(1, hostContext.skills().size());
     assertThrows(

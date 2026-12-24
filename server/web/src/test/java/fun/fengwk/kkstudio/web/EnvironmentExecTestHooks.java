@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.platform.daemon.server.DaemonRegistration;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessExecutionLookup;
+import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
@@ -43,7 +44,7 @@ final class EnvironmentExecTestHooks implements BeanPostProcessor {
               .spiedInstance(real)
               .defaultAnswer(
                   call ->
-                      call.getMethod().getName().equals("openRelay")
+                      call.getMethod().getName().equals("openRelay") && !fromSkillRelay()
                           ? callHook(call, openRelay.get())
                           : call.callRealMethod()));
     }
@@ -98,6 +99,13 @@ final class EnvironmentExecTestHooks implements BeanPostProcessor {
       default -> {}
     }
     return call.callRealMethod();
+  }
+
+  private static boolean fromSkillRelay() {
+    return StackWalker.getInstance()
+        .walk(
+            frames ->
+                frames.anyMatch(frame -> frame.getClassName().equals(SkillRelay.class.getName())));
   }
 
   private static Object callHook(InvocationOnMock call, Answer<?> hook) throws Throwable {

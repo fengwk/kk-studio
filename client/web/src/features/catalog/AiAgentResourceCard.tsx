@@ -26,6 +26,7 @@ function formatEffectiveModel(model: ModelDTO | undefined, modelId: string, vari
 export function AgentResourceCard({
   agent,
   agentNames,
+  skillNames,
   models = [],
   environments = [],
   onEdit,
@@ -34,6 +35,7 @@ export function AgentResourceCard({
 }: {
   agent: AgentDTO
   agentNames?: ReadonlyMap<string, string>
+  skillNames?: ReadonlyMap<string, string>
   models?: ModelDTO[]
   environments?: EnvironmentDTO[]
   onEdit: () => void
@@ -66,7 +68,7 @@ export function AgentResourceCard({
   }
   if (agent.runtime) rows.push([t('ai.catalog.form.agentRuntime'), agent.runtime])
   if (agent.tools.length) rows.push({ label: t('ai.catalog.form.agentTools'), tags: agent.tools, limit: 2 })
-  if (agent.skills.length) rows.push({ label: t('ai.catalog.form.agentSkills'), tags: agent.skills, limit: 2 })
+  if (agent.skillIds.length) rows.push({ label: t('ai.catalog.form.agentSkills'), tags: agent.skillIds.map(id => skillNames?.get(id) ?? id), limit: 2 })
   if (agent.subagentIds.length) rows.push({ label: t('ai.catalog.form.agentSubagents'), tags: agent.subagentIds.map(id => agentNames?.get(id) ?? id), limit: 2 })
 
   return <>

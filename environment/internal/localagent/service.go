@@ -17,7 +17,6 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/localjournal"
 	"github.com/fengwk/kk-studio/environment/internal/native"
 	p "github.com/fengwk/kk-studio/environment/internal/protocol"
-	"github.com/fengwk/kk-studio/environment/internal/skills"
 	"github.com/fengwk/kk-studio/environment/internal/temp"
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
 	"google.golang.org/protobuf/proto"
@@ -168,9 +167,6 @@ func (s *Service) ControlWithAdmission(ctx context.Context, route Route, q *p.Lo
 	}
 	if probe := q.GetProbe(); probe != nil {
 		return s.probe(ctx, probe, out)
-	}
-	if request := q.GetSkills(); request != nil {
-		return s.executeSkills(ctx, request, out)
 	}
 	if !canonicalID(q.RunId) || q.RequestId == "" || len(q.RequestId) > 256 || (q.GetReceiptOnly() && q.GetAnswer() == nil && q.GetSteer() == nil && q.GetStopJob() == nil) {
 		out.ErrorCode = "INVALID_REQUEST"
@@ -413,13 +409,6 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 	releases := held.releases()
 	defer func() { releaseAll(releases) }()
 
-	// The final journal admission is the only point that must exclude a card
-	// skill mutation. Capability probes and the runtime launch stay outside.
-	admissionLock, admissionErr := skills.AcquireCardLock(ctx, filepath.Dir(s.dir), s.stopped)
-	if admissionLock != nil {
-		defer func() { _ = admissionLock.Close() }()
-	}
-
 	finalize := func(gateAllows bool) *p.LocalTurnResult {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -459,14 +448,6 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 		if prepareErr != nil {
 			return reject("HANDOFF_UNAVAILABLE")
 		}
-		if admissionLock == nil {
-			if errors.Is(admissionErr, native.ErrDirectoryLockTimeout) {
-				out.ErrorCode = "BUSY"
-			} else {
-				out.ErrorCode = "UNAVAILABLE"
-			}
-			return out
-		}
 		ops := make([]executionipc.Operation, len(plan.AllowedOperations))
 		for i, op := range plan.AllowedOperations {
 			ops[i] = executionipc.Operation(op)
@@ -487,7 +468,6 @@ func (s *Service) startControl(ctx context.Context, route Route, out *p.LocalTur
 		s.installHolds(id, "start", releases)
 		releases = nil
 		s.snapshot(out, r)
-		_ = admissionLock.Close()
 		// The operation belongs to this daemon, not the requesting connection.
 		s.work.Go(func() { s.launch(id, r, launchPlan, compact, handle, live) })
 		return out

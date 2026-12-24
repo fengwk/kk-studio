@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.harness.runtime.execution.RemoteExitReconciler;
 import fun.fengwk.kkstudio.ide.view.IdeLeaseCoordinator;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
+import fun.fengwk.kkstudio.platform.orchestration.EnvironmentSkillRefresh;
 
 import java.util.List;
 import java.util.Set;
@@ -47,6 +48,7 @@ class CompositeEnvironmentSessionListenerTest {
   private RemoteExitReconciler reconciler;
   private ObjectProvider<RemoteExitReconciler> reconcilerProvider;
   private EnvironmentSessionListener listener;
+  private final EnvironmentSkillRefresh skills = mock(EnvironmentSkillRefresh.class);
 
   @SuppressWarnings("unchecked")
   @BeforeEach
@@ -85,9 +87,18 @@ class CompositeEnvironmentSessionListenerTest {
         .when(reconcilerProvider)
         .ifAvailable(any());
 
+    ObjectProvider<EnvironmentSkillRefresh> skillProvider = mock(ObjectProvider.class);
+    doAnswer(
+            invocation -> {
+              Consumer<EnvironmentSkillRefresh> consumer = invocation.getArgument(0);
+              consumer.accept(skills);
+              return null;
+            })
+        .when(skillProvider)
+        .ifAvailable(any());
     listener =
         config.compositeEnvironmentSessionListener(
-            dispatcherProvider, leaseCoordinatorProvider, reconcilerProvider);
+            dispatcherProvider, leaseCoordinatorProvider, reconcilerProvider, skillProvider);
   }
 
   @Test
@@ -114,6 +125,9 @@ class CompositeEnvironmentSessionListenerTest {
     verifyNoInteractions(leaseCoordinator);
     assertDoesNotThrow(() -> listener.onEnvironmentCapabilitiesApplied(envId, Set.of("ide")));
     verify(leaseCoordinator).onEnvironmentReady(envId);
+    verifyNoInteractions(skills);
+    listener.onEnvironmentCapabilitiesApplied(envId, Set.of("file"));
+    verify(skills).online(envId);
   }
 
   @Test

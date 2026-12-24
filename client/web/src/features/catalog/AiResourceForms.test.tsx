@@ -313,7 +313,7 @@ describe('AiResourceForms', () => {
             defaultModelId: '',
             variant: 'default',
             tools: [],
-            skills: [],
+            skillIds: [], useProjectSkills: false,
             subagentIds: [],
             environmentId: '',
             runtime: '',
@@ -913,7 +913,7 @@ describe('AiResourceForms', () => {
         draft={{
           name: '',
           description: '', driver: 'builtin', systemPrompt: '', defaultModelId: '',
-          variant: 'default', tools: [], skills: [], subagentIds: [], environmentId: '', runtime: '',
+          variant: 'default', tools: [], skillIds: [], useProjectSkills: false, subagentIds: [], environmentId: '', runtime: '',
           model: '', effort: '', nativeAgent: '', launchArgs: [],
         }}
         models={[]}
@@ -1009,7 +1009,7 @@ function EditModelFormHarness() {
 function AgentFormHarness() {
   const [draft, setDraft] = useState<AgentDraft>({
     name: '', description: '', driver: 'builtin', systemPrompt: '', defaultModelId: '',
-    variant: 'default', tools: [], skills: [], subagentIds: [], environmentId: '', runtime: '', model: '',
+    variant: 'default', tools: [], skillIds: [], useProjectSkills: false, subagentIds: [], environmentId: '', runtime: '', model: '',
     effort: '', nativeAgent: '', launchArgs: [],
   })
   return (

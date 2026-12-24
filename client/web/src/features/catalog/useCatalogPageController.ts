@@ -23,6 +23,7 @@ const resourceQueryEnabledByScope: Record<
     agents: true,
     tools: true,
     environments: true,
+    skills: true,
   },
   models: {
     providers: true,
@@ -87,6 +88,7 @@ export function useCatalogPageController(scope: CatalogPageScope) {
     agentPanelProps: {
       agents,
       agentNames: new Map(resources.agents.map(agent => [agent.id, formatAgentLabel(agent.name, agent.environmentName)])),
+      skillNames: new Map(resources.skillRepositories.flatMap(repository => repository.skills.map(skill => [skill.id, skill.name]))),
       models: resources.models,
       environments: resources.environments,
       deletePending: deletePending.agent,

@@ -1088,6 +1088,7 @@ const tableOwners = [
   ['studio_user', 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/account'],
   ['login_session', 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/account'],
   ['agent', 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog'],
+  ['skill', 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog'],
   ['builtin_model_', 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/builtin'],
   ['canvas_', 'server/apps/canvas'],
   ['chat_space', 'server/apps/chat-space'],
@@ -1421,7 +1422,7 @@ function* goImports(source) {
 function checkEnvironmentLayering() {
   const layerByPackage = new Map([
     [1, ['mux', 'native', 'executionipc', 'toolcli', 'textcodec', 'uuid', 'skillset']],
-    [2, ['capability', 'runtime', 'localagent', 'localjournal', 'temp', 'update', 'card', 'config', 'protocol', 'skills']],
+    [2, ['capability', 'runtime', 'localagent', 'localjournal', 'temp', 'update', 'card', 'config', 'protocol', 'skillstore']],
     [3, ['transport', 'ide', 'coding', 'lsp', 'hostmcp']],
   ].flatMap(([layer, packages]) => packages.map((name) => [name, layer])))
   const files = walkRepositoryFiles(path.join(repositoryRoot, 'environment'))

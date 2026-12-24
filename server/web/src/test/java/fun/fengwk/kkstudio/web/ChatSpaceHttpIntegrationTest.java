@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -26,16 +27,22 @@ import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityRegistry;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
+import fun.fengwk.kkstudio.platform.catalog.SkillTestData;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadataCodec;
 import fun.fengwk.kkstudio.platform.daemon.server.LeaseBindResult;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.orchestration.relay.SkillPlanSource;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
 import java.sql.Timestamp;
@@ -182,6 +189,96 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
                 alice,
                 "{\"expectedVersion\":\"0\",\"title\":\"Stale\"}"))
         .andExpect(status().isConflict());
+  }
+
+  @Test
+  void deletionRequiresConfirmationOfTheDisplayedAgentIdsAndReturnsNoContent() throws Exception {
+    UUID skill = selectedSkill(aliceId, "review");
+    String path = "/api/platform/skill-repositories";
+    JsonNode repository =
+        json(mvc.perform(get(path).cookie(alice)).andExpect(status().isOk()).andReturn()).get(0);
+    var deletion =
+        mapper
+            .createObjectNode()
+            .put("repositoryId", repository.get("id").asString())
+            .put("expectedVersion", repository.get("version").asString());
+    deletion.putArray("selectedPaths");
+    JsonNode conflict =
+        json(
+            mvc.perform(write(post(path), alice, deletion.toString()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.reason").value("SKILL_REMOVAL_NOT_CONFIRMED"))
+                .andExpect(jsonPath("$.errors.removals[0].skillId").value(skill.toString()))
+                .andExpect(jsonPath("$.errors.removals[0].agents.length()").value(1))
+                .andReturn());
+    String agentId =
+        conflict.path("errors").path("removals").get(0).path("agents").get(0).get("id").asString();
+    deletion
+        .putArray("confirmedRemovals")
+        .addObject()
+        .put("skillId", skill.toString())
+        .putArray("agentIds")
+        .add(agentId);
+    mvc.perform(write(post(path), alice, deletion.toString())).andExpect(status().isNoContent());
+    assertEquals(
+        0,
+        jdbc.queryForObject(
+            "select count(*) from agent_skill where skill_id=?", Integer.class, skill));
+    assertEquals(
+        1L,
+        jdbc.queryForObject(
+            "select version from agent where id=?", Long.class, UUID.fromString(agentId)));
+    mvc.perform(get(path).cookie(alice))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.length()").value(0));
+  }
+
+  @Test
+  void skillRetentionRequiresAnActiveReferenceAndOwnerOrCurrentMembership() throws Exception {
+    var plans = context.getBean(SkillPlanSource.class);
+    var spaces = context.getBean(ChatSpaceService.class);
+    var shares = context.getBean(ChatSpaceShares.class);
+    var space = spaces.create(aliceId, "Skill sharing").id();
+    UUID env = environment(aliceId, "skill-env");
+    UUID own = selectedSkill(aliceId, "review");
+    UUID shared = selectedSkill(bobId, "review");
+    SkillTestData.insertSkill(JdbcClient.create(jdbc), aliceId, "unused");
+    assertEquals(List.of(own), plans.allowed(env).stream().map(SkillPlanSource.Asset::id).toList());
+    spaces.putMember(aliceId, space, bobId, Role.MEMBER);
+    assertEquals(List.of(own), plans.allowed(env).stream().map(SkillPlanSource.Asset::id).toList());
+    shares.share(aliceId, space, AssetKind.ENVIRONMENT, env);
+    assertEquals(
+        Set.of(shared, own),
+        plans.allowed(env).stream().map(SkillPlanSource.Asset::id).collect(Collectors.toSet()));
+    String path = "/api/platform/environments/" + env;
+    mvc.perform(get(path + "/installed-skills").cookie(bob)).andExpect(status().isNotFound());
+    mvc.perform(write(post(path + "/sync-skills"), bob, "")).andExpect(status().isNotFound());
+    mvc.perform(get("/api/platform/skill-repositories").cookie(bob))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.length()").value(1))
+        .andExpect(jsonPath("$[0].skills[0].id").value(shared.toString()));
+    var archived =
+        spaces.setArchived(aliceId, space, spaces.requireMember(aliceId, space).version(), true);
+    assertEquals(List.of(own), plans.allowed(env).stream().map(SkillPlanSource.Asset::id).toList());
+    spaces.setArchived(aliceId, space, archived.version(), false);
+    jdbc.update("update studio_user set disabled_at=current_timestamp where id=?", bobId);
+    assertEquals(List.of(own), plans.allowed(env).stream().map(SkillPlanSource.Asset::id).toList());
+    jdbc.update("update studio_user set disabled_at=null where id=?", bobId);
+    assertEquals(2, plans.allowed(env).size());
+    spaces.removeMember(aliceId, space, bobId);
+    assertEquals(List.of(own), plans.allowed(env).stream().map(SkillPlanSource.Asset::id).toList());
+    jdbc.update("delete from agent_skill where skill_id=?", own);
+    assertEquals(List.of(), plans.allowed(env));
+  }
+
+  private UUID selectedSkill(UUID owner, String name) {
+    UUID skill = SkillTestData.insertSkill(JdbcClient.create(jdbc), owner, name);
+    jdbc.update(
+        "insert into agent_skill(owner_user_id,agent_id,skill_id,position) values(?,?,?,0)",
+        owner,
+        agent(owner, "test"),
+        skill);
+    return skill;
   }
 
   @Test
@@ -830,7 +927,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         owner,
         name + "-" + id.toString().substring(0, 8),
         environment(owner, "agent-env-" + id),
-        "{\"tools\":[],\"skills\":[],\"subagents\":[]}");
+        "{\"tools\":[],\"useProjectSkills\":false,\"subagents\":[]}");
     return id;
   }
 

@@ -14,7 +14,7 @@ import (
 
 func writeRecord(t *testing.T, cardRoot string, fields map[string]any) string {
 	t.Helper()
-	dir := filepath.Join(cardRoot, directoryName)
+	dir := filepath.Join(cardRoot, "local-turns")
 	if err := native.EnsurePrivateDirectory(dir); err != nil {
 		t.Fatal(err)
 	}
@@ -49,12 +49,8 @@ func writeRecord(t *testing.T, cardRoot string, fields map[string]any) string {
 	return path
 }
 
-func TestInUseJournalEvidence(t *testing.T) {
-	cardRoot := t.TempDir()
-	if inUse, err := InUse(cardRoot); err != nil || inUse {
-		t.Fatalf("missing journal = %v, %v", inUse, err)
-	}
-	cases := []struct {
+func TestUnconfirmedRecordEvidence(t *testing.T) {
+	for _, tc := range []struct {
 		name   string
 		fields map[string]any
 		want   bool
@@ -66,89 +62,36 @@ func TestInUseJournalEvidence(t *testing.T) {
 		{name: "sealed", fields: map[string]any{"State": 1, "NoStartEvidence": 2}, want: false},
 		{name: "definitive rejection", fields: map[string]any{"State": 1, "NoStartEvidence": 1}, want: false},
 		{name: "pre-process failure", fields: map[string]any{"State": 1, "NoStartEvidence": 3}, want: false},
-	}
-	for _, tc := range cases {
+	} {
 		t.Run(tc.name, func(t *testing.T) {
-			path := writeRecord(t, cardRoot, tc.fields)
-			defer func() { _ = os.Remove(path) }()
-			got, err := InUse(cardRoot)
-			if err != nil || got != tc.want {
-				t.Fatalf("InUse = %v, %v; want %v", got, err, tc.want)
+			r, err := DecodeRecord(readRecord(t, tc.fields))
+			if err != nil || r.Unconfirmed() != tc.want {
+				t.Fatalf("record = %+v, %v; want unconfirmed %v", r, err, tc.want)
 			}
 		})
-	}
-	confirmed := writeRecord(t, cardRoot, map[string]any{"State": 5, "Exit": map[string]any{"confirmed": true}})
-	defer func() { _ = os.Remove(confirmed) }()
-	active := writeRecord(t, cardRoot, map[string]any{"State": 2})
-	defer func() { _ = os.Remove(active) }()
-	if got, err := InUse(cardRoot); err != nil || !got {
-		t.Fatalf("mixed journal = %v, %v; want true", got, err)
 	}
 }
 
-func TestInUseFailsClosedOnInvalidJournal(t *testing.T) {
-	cases := []struct {
-		name  string
-		setup func(t *testing.T, cardRoot string)
-	}{
-		{
-			name: "malformed record",
-			setup: func(t *testing.T, cardRoot string) {
-				dir := filepath.Join(cardRoot, directoryName)
-				if err := native.EnsurePrivateDirectory(dir); err != nil {
-					t.Fatal(err)
-				}
-				if err := native.WritePrivateFile(filepath.Join(dir, uuid.New()+".json"), []byte("{")); err != nil {
-					t.Fatal(err)
-				}
-			},
-		},
-		{
-			name: "unknown field with confirmed exit",
-			setup: func(t *testing.T, cardRoot string) {
-				dir := filepath.Join(cardRoot, directoryName)
-				if err := native.EnsurePrivateDirectory(dir); err != nil {
-					t.Fatal(err)
-				}
-				body := []byte(`{"Authorization":{},"State":5,"Exit":{"confirmed":true},"Expires":"2099-01-01T00:00:00Z","Requests":{},"FutureField":1}`)
-				if err := native.WritePrivateFile(filepath.Join(dir, uuid.New()+".json"), body); err != nil {
-					t.Fatal(err)
-				}
-			},
-		},
-		{
-			name: "non-directory journal",
-			setup: func(t *testing.T, cardRoot string) {
-				if err := os.WriteFile(filepath.Join(cardRoot, directoryName), []byte("not a directory"), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			},
-		},
-		{
-			name: "invalid record name",
-			setup: func(t *testing.T, cardRoot string) {
-				dir := filepath.Join(cardRoot, directoryName)
-				if err := native.EnsurePrivateDirectory(dir); err != nil {
-					t.Fatal(err)
-				}
-				if err := native.WritePrivateFile(filepath.Join(dir, "not-an-id.json"), []byte("{}")); err != nil {
-					t.Fatal(err)
-				}
-			},
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			cardRoot := t.TempDir()
-			tc.setup(t, cardRoot)
-			if inUse, err := InUse(cardRoot); err == nil || inUse {
-				t.Fatalf("InUse = %v, %v; want error", inUse, err)
+func TestDecodeRecordRejectsInvalidJSON(t *testing.T) {
+	for name, body := range map[string][]byte{
+		"malformed":     []byte("{"),
+		"unknown field": readRecord(t, map[string]any{"State": 5, "Exit": map[string]any{"confirmed": true}, "Unexpected": true}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := DecodeRecord(body); err == nil {
+				t.Fatal("invalid record was accepted")
 			}
 		})
 	}
-	if _, err := InUse("relative"); err == nil {
-		t.Fatal("relative card root was accepted")
+}
+
+func readRecord(t *testing.T, fields map[string]any) []byte {
+	t.Helper()
+	body, err := os.ReadFile(writeRecord(t, t.TempDir(), fields))
+	if err != nil {
+		t.Fatal(err)
 	}
+	return body
 }
 
 // Dispatch state is process-local even though receipts are now shared types.

@@ -5,6 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.environment.LocalRuntimeIds;
+
+import java.util.ArrayList;
+import java.util.List;
+
 /** LocalTurn control/reply validation rejects missing routing and correlation fields. */
 class ControlProtocolLocalTurnTest {
   private static Envelope control(LocalTurnControl control) {
@@ -43,6 +48,41 @@ class ControlProtocolLocalTurnTest {
                         .setRequestId("req-a")
                         .setState(LocalTurnState.LOCAL_TURN_RUNNING)
                         .setHistory(LocalTurnHistory.LOCAL_HISTORY_COMPLETE)
+                        .build())));
+  }
+
+  @Test
+  void capsProbeRuntimesAtTheReviewedCatalog() {
+    List<String> all = new ArrayList<>(LocalRuntimeIds.ALL);
+    assertDoesNotThrow(
+        () ->
+            ControlProtocolCodec.encodeBinary(
+                control(
+                    LocalTurnControl.newBuilder()
+                        .setRunId("turn-a")
+                        .setRequestId("req-a")
+                        .setProbe(LocalRuntimeProbe.newBuilder().addAllRuntimes(all))
+                        .build())));
+    all.add("claude");
+    assertThrows(
+        ControlProtocolException.class,
+        () ->
+            ControlProtocolCodec.encodeBinary(
+                control(
+                    LocalTurnControl.newBuilder()
+                        .setRunId("turn-a")
+                        .setRequestId("req-a")
+                        .setProbe(LocalRuntimeProbe.newBuilder().addAllRuntimes(all))
+                        .build())));
+    assertThrows(
+        ControlProtocolException.class,
+        () ->
+            ControlProtocolCodec.encodeBinary(
+                control(
+                    LocalTurnControl.newBuilder()
+                        .setRunId("turn-a")
+                        .setRequestId("req-a")
+                        .setProbe(LocalRuntimeProbe.newBuilder().addRuntimes(" "))
                         .build())));
   }
 

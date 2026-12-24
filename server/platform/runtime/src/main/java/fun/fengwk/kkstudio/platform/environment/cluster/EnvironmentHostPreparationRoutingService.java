@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 /** Routes bounded, read-only queries to one current READY owner without holding a transaction. */
 public class EnvironmentHostPreparationRoutingService implements EnvironmentHostQueries {
@@ -81,23 +82,26 @@ public class EnvironmentHostPreparationRoutingService implements EnvironmentHost
   public HostAgentContext agentContext(
       HostStamp stamp,
       String cwd,
-      List<String> skillNames,
+      List<UUID> skillIds,
       List<String> builtinAgentsMdPaths,
-      boolean skillsOnly) {
+      boolean skillsOnly,
+      boolean useProjectSkills) {
     return onOwner(
         stamp,
         route -> {
           if (route.local()) {
-            return local.agentContext(stamp, cwd, skillNames, builtinAgentsMdPaths, skillsOnly);
+            return local.agentContext(
+                stamp, cwd, skillIds, builtinAgentsMdPaths, skillsOnly, useProjectSkills);
           }
           var request =
               new EnvironmentNodeRpc.AgentContextRequest(
                   stamp.environmentId().value(),
                   stamp.daemonInstanceId(),
                   cwd,
-                  skillNames,
+                  skillIds,
                   builtinAgentsMdPaths,
-                  skillsOnly);
+                  skillsOnly,
+                  useProjectSkills);
           return call(route, EnvironmentNodeRpc.AGENT_CONTEXT, request, Duration.ofSeconds(17));
         });
   }
