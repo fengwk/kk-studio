@@ -25,7 +25,7 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Child;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Ticket;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
-import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
@@ -54,7 +54,7 @@ class PostgresqlCancelledChildAgentNameTest {
         environment,
         actor);
     jdbc.update(
-        "insert into agent (id, owner_user_id, name, driver, environment_id, config) values (?, ?, 'reviewer', 'local', ?, '{}'::jsonb)",
+        "insert into agent (id, owner_user_id, name, driver, environment_id, runtime) values (?, ?, 'reviewer', 'local', ?, 'claude')",
         AGENT_ID,
         actor,
         environment);

@@ -12,8 +12,6 @@ import org.yaml.snakeyaml.nodes.Tag;
 import org.yaml.snakeyaml.representer.Representer;
 import org.yaml.snakeyaml.resolver.Resolver;
 
-import fun.fengwk.kkstudio.platform.catalog.definition.AgentSkillNames;
-
 import java.io.StringReader;
 import java.nio.charset.CharacterCodingException;
 import java.util.HashSet;

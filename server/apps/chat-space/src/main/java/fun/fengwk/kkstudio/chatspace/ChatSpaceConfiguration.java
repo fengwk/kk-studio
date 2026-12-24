@@ -6,7 +6,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
-import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceRelations;

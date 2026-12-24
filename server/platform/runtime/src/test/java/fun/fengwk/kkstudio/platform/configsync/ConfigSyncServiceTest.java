@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.configsync;
 
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.agent;
-import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.agentConfig;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.model;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.provider;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.snapshot;
@@ -88,7 +87,7 @@ class ConfigSyncServiceTest {
         List.of(provider("p")),
         List.of(model("p", "m")),
         List.of(
-            agent("a", "m", agentConfig(List.of(), List.of())).toBuilder()
+            agent("a", "m", List.of(), List.of()).toBuilder()
                 .skillNames(List.of("not-installed-skill"))
                 .build()),
         List.of());
@@ -118,9 +117,9 @@ class ConfigSyncServiceTest {
             .environmentId(env.getId())
             .runtime("pi")
             .build();
-    var builtin = agent("a", "m", agentConfig(List.of(), List.of()));
+    var builtin = agent("a", "m", List.of(), List.of());
     var parent =
-        agent("root", "m", agentConfig(List.of(), List.of())).toBuilder()
+        agent("root", "m", List.of(), List.of()).toBuilder()
             .subagentIds(List.of(orphan.id()))
             .build();
     String pluginId = "acme.blocked";
@@ -217,7 +216,7 @@ class ConfigSyncServiceTest {
             .runtime("claude")
             .build();
     var parent =
-        agent("root", "m", agentConfig(List.of(), List.of())).toBuilder()
+        agent("root", "m", List.of(), List.of()).toBuilder()
             .subagentIds(List.of(oldAgent.id()))
             .build();
     when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))

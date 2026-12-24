@@ -446,7 +446,7 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
           "minimax:MiniMax-M2.7:MODEL:high",
           singleString(
               st,
-              "select p.name || ':' || m.name || ':' || m.kind || ':' || (a.config ->> 'variant')"
+              "select p.name || ':' || m.name || ':' || m.kind || ':' || a.variant"
                   + " from agent a"
                   + " join model m on m.owner_user_id = a.owner_user_id and m.id = a.default_model_id"
                   + " join provider p on p.owner_user_id = m.owner_user_id and p.id = m.provider_id"

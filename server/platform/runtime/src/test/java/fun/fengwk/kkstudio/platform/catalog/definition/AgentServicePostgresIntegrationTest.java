@@ -20,7 +20,6 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
-import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.SkillTestData;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentDTO;
@@ -99,7 +98,6 @@ class AgentServicePostgresIntegrationTest {
             new ModelRepository(jdbcClient),
             new ModelRuntimeConfigParser(mapper),
             new AgentConfigValidator(mock(RuntimeToolCatalogSource.class)),
-            new AgentConfigCodec(mapper),
             new AgentAccessQuery(jdbcClient),
             mock(SharedAssetUsageQuery.class),
             new EnvironmentRepository(jdbcClient, mock(EnvironmentChangeNotifier.class)),
@@ -701,16 +699,14 @@ class AgentServicePostgresIntegrationTest {
     assertThat(skillPositions(created.getId())).containsExactly(0, 1, 2);
     assertThat(
             jdbcClient
-                .sql(
-                    "select jsonb_exists_any(config, array['environmentId','skills','skillIds','skillNames'])"
-                        + " from agent where id=:id")
+                .sql("select cardinality(tools) from agent where id=:id")
                 .param("id", created.getId())
-                .query(Boolean.class)
+                .query(Integer.class)
                 .single())
-        .isFalse();
+        .isZero();
     assertThat(
             jdbcClient
-                .sql("select config->'useProjectSkills' = 'true'::jsonb from agent where id=:id")
+                .sql("select use_project_skills from agent where id=:id")
                 .param("id", created.getId())
                 .query(Boolean.class)
                 .single())

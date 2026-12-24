@@ -80,9 +80,8 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
         providerId,
         config("SHORT"));
     jdbc.update(
-        "insert into agent (id, owner_user_id, name, driver, default_model_id, system_prompt, config)"
-            + " values (?, ?, 'cache-agent', 'builtin', ?, 'system',"
-            + " '{\"tools\":[],\"useProjectSkills\":false,\"subagents\":[],\"variant\":\"default\"}'::jsonb)",
+        "insert into agent (id, owner_user_id, name, driver, default_model_id, system_prompt, variant)"
+            + " values (?, ?, 'cache-agent', 'builtin', ?, 'system', 'default')",
         agentId,
         ownerUserId,
         modelId);

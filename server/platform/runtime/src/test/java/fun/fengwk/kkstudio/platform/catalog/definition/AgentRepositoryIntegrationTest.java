@@ -183,6 +183,64 @@ class AgentRepositoryIntegrationTest {
   }
 
   @Test
+  void configColumnsRoundTripAndSoftDeletionRetainsShape() {
+    Agent builtin =
+        Agent.builder()
+            .id(UUID.randomUUID())
+            .ownerUserId(owner)
+            .name("configured-builtin")
+            .driver("builtin")
+            .defaultModelId(modelId)
+            .systemPrompt("prompt")
+            .variant("default")
+            .tools(List.of("read", "shell"))
+            .useProjectSkills(true)
+            .version(0L)
+            .build();
+    repository.create(builtin);
+    Agent builtinRead = repository.getById(owner, builtin.id());
+    assertThat(builtinRead.variant()).isEqualTo("default");
+    assertThat(builtinRead.tools()).containsExactly("read", "shell");
+    assertThat(builtinRead.useProjectSkills()).isTrue();
+    assertThat(builtinRead.runtime()).isNull();
+    assertThat(builtinRead.model()).isNull();
+    assertThat(builtinRead.effort()).isNull();
+    assertThat(builtinRead.nativeAgent()).isNull();
+    assertThat(builtinRead.launchArgs()).isEmpty();
+
+    Agent local =
+        local(UUID.randomUUID(), owner, "configured-local").toBuilder()
+            .model("sonnet")
+            .effort("high")
+            .nativeAgent("general-purpose")
+            .launchArgs(List.of("--verbose", "--verbose"))
+            .useProjectSkills(true)
+            .build();
+    repository.create(local);
+    Agent localRead = repository.getById(owner, local.id());
+    assertThat(localRead.variant()).isNull();
+    assertThat(localRead.tools()).isEmpty();
+    assertThat(localRead.useProjectSkills()).isTrue();
+    assertThat(localRead.runtime()).isEqualTo("pi");
+    assertThat(localRead.model()).isEqualTo("sonnet");
+    assertThat(localRead.effort()).isEqualTo("high");
+    assertThat(localRead.nativeAgent()).isEqualTo("general-purpose");
+    assertThat(localRead.launchArgs()).containsExactly("--verbose", "--verbose");
+
+    jdbcClient
+        .sql(
+            "update agent set deleted_at=current_timestamp,default_model_id=null,version=version+1 where id=:id")
+        .param("id", builtin.id())
+        .update();
+    jdbcClient
+        .sql("update agent set deleted_at=current_timestamp,version=version+1 where id=:id")
+        .param("id", local.id())
+        .update();
+    assertThat(repository.getById(owner, builtin.id()).variant()).isEqualTo("default");
+    assertThat(repository.getById(owner, local.id()).runtime()).isEqualTo("pi");
+  }
+
+  @Test
   void concurrentCreationAdmitsExactlyOneName() throws Exception {
     CountDownLatch start = new CountDownLatch(1);
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -215,14 +273,14 @@ class AgentRepositoryIntegrationTest {
     UUID id = UUID.randomUUID();
     jdbcClient
         .sql(
-            "insert into agent(id,owner_user_id,name,driver,environment_id,default_model_id,config) values(:id,:owner,:name,:driver,:env,:model,cast(:config as jsonb))")
+            "insert into agent(id,owner_user_id,name,driver,environment_id,default_model_id,runtime) values(:id,:owner,:name,:driver,:env,:model,:runtime)")
         .param("id", id)
         .param("owner", owner)
         .param("name", name)
         .param("driver", environment == null ? "builtin" : "local")
         .param("env", environment, Types.OTHER)
         .param("model", environment == null ? modelId : null, Types.OTHER)
-        .param("config", environment == null ? "{}" : "{\"runtime\":\"pi\"}")
+        .param("runtime", environment == null ? null : "pi", Types.VARCHAR)
         .update();
     return id;
   }

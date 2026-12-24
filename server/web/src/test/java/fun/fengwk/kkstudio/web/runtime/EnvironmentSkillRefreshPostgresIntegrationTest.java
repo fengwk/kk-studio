@@ -26,11 +26,11 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
+import fun.fengwk.kkstudio.platform.catalog.SkillLibraryService;
 import fun.fengwk.kkstudio.platform.catalog.SkillTestData;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillLibraryService;
 import fun.fengwk.kkstudio.platform.catalog.skill.SkillSource;
 import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillRemovalConfirmationDTO;
 import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillRepositoryDTO;
@@ -373,8 +373,8 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
     UUID providerId = UUID.randomUUID();
     bobModel = UUID.randomUUID();
     jdbc.update(
-        "insert into provider(id,owner_user_id,name,kind,config)"
-            + " values (?,?,'bob-provider','openai','{}'::jsonb)",
+        "insert into provider(id,owner_user_id,name,kind)"
+            + " values (?,?,'bob-provider','openai')",
         providerId,
         bob);
     jdbc.update(
@@ -502,13 +502,12 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
       UUID owner, UUID environment, String name, List<UUID> skillIds, List<UUID> subagentIds) {
     UUID id = UUID.randomUUID();
     jdbc.update(
-        "insert into agent(id,owner_user_id,name,driver,environment_id,config)"
-            + " values (?,?,?,'local',?,?::jsonb)",
+        "insert into agent(id,owner_user_id,name,driver,environment_id,runtime)"
+            + " values (?,?,?,'local',?,'claude')",
         id,
         owner,
         name,
-        environment,
-        "{\"runtime\":\"claude\",\"useProjectSkills\":false,\"tools\":[]}");
+        environment);
     linkAgent(owner, id, skillIds, subagentIds);
     return id;
   }
@@ -516,13 +515,12 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
   private UUID builtinAgent(UUID owner, String name, List<UUID> skillIds, List<UUID> subagentIds) {
     UUID id = UUID.randomUUID();
     jdbc.update(
-        "insert into agent(id,owner_user_id,name,driver,default_model_id,config)"
-            + " values (?,?,?,'builtin',?,?::jsonb)",
+        "insert into agent(id,owner_user_id,name,driver,default_model_id,variant)"
+            + " values (?,?,?,'builtin',?,'default')",
         id,
         owner,
         name,
-        bobModel,
-        "{\"variant\":\"default\",\"useProjectSkills\":false,\"tools\":[]}");
+        bobModel);
     linkAgent(owner, id, skillIds, subagentIds);
     return id;
   }

@@ -25,7 +25,6 @@ import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
-import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.HarnessExecutionSelectionDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelAbilitiesDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelConfigDTO;
@@ -171,13 +170,6 @@ public abstract class ConfigSyncTestSupport extends WebPostgresTestSupport {
     config.setPricing(pricing);
     config.setDefaultVariant("default");
     config.setVariants(List.of(variant));
-    return config;
-  }
-
-  protected static AgentConfigDTO agentConfig(List<String> tools, List<String> subagents) {
-    AgentConfigDTO config = new AgentConfigDTO();
-    config.setTools(tools);
-    config.setSubagents(subagents);
     return config;
   }
 

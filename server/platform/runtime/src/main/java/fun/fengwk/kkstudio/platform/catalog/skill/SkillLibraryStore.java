@@ -18,7 +18,7 @@ import java.util.UUID;
 
 /** 按所有者隔离的技能库持久化；全部写入都要求调用方先取得 {@link #lockLibrary}。 */
 @Repository
-class SkillLibraryStore {
+public class SkillLibraryStore {
 
   private static final String REPOSITORY_SQL =
       "select id, repository, branch, access_token, commit_id, version, created_at, updated_at"
@@ -37,12 +37,12 @@ class SkillLibraryStore {
 
   private final JdbcClient jdbc;
 
-  SkillLibraryStore(JdbcClient jdbc) {
+  public SkillLibraryStore(JdbcClient jdbc) {
     this.jdbc = jdbc;
   }
 
   /** 串行化同一所有者的技能库写入，直到事务结束。 */
-  void lockLibrary(UUID owner) {
+  public void lockLibrary(UUID owner) {
     jdbc.sql(
             "select true from pg_advisory_xact_lock(hashtextextended('skill-library:' || :owner, 0))")
         .param("owner", owner.toString())
@@ -50,14 +50,14 @@ class SkillLibraryStore {
         .single();
   }
 
-  List<StoredSkillRepository> repositories(UUID owner) {
+  public List<StoredSkillRepository> repositories(UUID owner) {
     return jdbc.sql(REPOSITORY_SQL + " order by repository")
         .param("owner", owner)
         .query(REPOSITORY)
         .list();
   }
 
-  Optional<StoredSkillRepository> repository(UUID owner, UUID id) {
+  public Optional<StoredSkillRepository> repository(UUID owner, UUID id) {
     return jdbc.sql(REPOSITORY_SQL + " and id = :id")
         .param("owner", owner)
         .param("id", id)
@@ -65,7 +65,7 @@ class SkillLibraryStore {
         .optional();
   }
 
-  boolean repositoryExists(UUID owner, String repository) {
+  public boolean repositoryExists(UUID owner, String repository) {
     return jdbc.sql(
             "select exists(select 1 from skill_repository"
                 + " where owner_user_id = :owner and repository = :repository)")
@@ -75,7 +75,8 @@ class SkillLibraryStore {
         .single();
   }
 
-  void insertRepository(UUID owner, UUID id, Snapshot snapshot, @Nullable String accessToken) {
+  public void insertRepository(
+      UUID owner, UUID id, Snapshot snapshot, @Nullable String accessToken) {
     jdbc.sql(
             """
             insert into skill_repository (
@@ -92,7 +93,8 @@ class SkillLibraryStore {
   }
 
   /** 地址不可修改，只更新分支、令牌与提交。 */
-  void updateRepository(UUID owner, UUID id, Snapshot snapshot, @Nullable String accessToken) {
+  public void updateRepository(
+      UUID owner, UUID id, Snapshot snapshot, @Nullable String accessToken) {
     jdbc.sql(
             """
             update skill_repository
@@ -108,7 +110,7 @@ class SkillLibraryStore {
         .update();
   }
 
-  void deleteRepository(UUID owner, UUID id) {
+  public void deleteRepository(UUID owner, UUID id) {
     jdbc.sql("delete from skill_repository where owner_user_id = :owner and id = :id")
         .param("owner", owner)
         .param("id", id)
@@ -116,7 +118,7 @@ class SkillLibraryStore {
   }
 
   /** 所有者的全部技能，按路径排序。 */
-  List<StoredSkill> skills(UUID owner) {
+  public List<StoredSkill> skills(UUID owner) {
     return jdbc.sql(
             """
             select id, repository_id, path, name, description, blob_id
@@ -127,7 +129,7 @@ class SkillLibraryStore {
         .list();
   }
 
-  void insertSkill(UUID owner, UUID repositoryId, Candidate candidate, UUID blobId) {
+  public void insertSkill(UUID owner, UUID repositoryId, Candidate candidate, UUID blobId) {
     jdbc.sql(
             """
             insert into skill (id, owner_user_id, repository_id, path, name, description, blob_id)
@@ -143,7 +145,7 @@ class SkillLibraryStore {
         .update();
   }
 
-  void updateSkill(UUID owner, UUID id, Candidate candidate, UUID blobId) {
+  public void updateSkill(UUID owner, UUID id, Candidate candidate, UUID blobId) {
     jdbc.sql(
             """
             update skill
@@ -159,48 +161,13 @@ class SkillLibraryStore {
         .update();
   }
 
-  /** 与 Agent 写入一致，按 ID 顺序锁定。 */
-  void lockAgents(UUID owner, Collection<UUID> agentIds) {
-    lockRows("select id from agent", owner, agentIds);
-  }
-
   /** 阻止新的引用写入，并等待已写入引用的事务结束。 */
-  void lockSkills(UUID owner, Collection<UUID> skillIds) {
+  public void lockSkills(UUID owner, Collection<UUID> skillIds) {
     lockRows("select id from skill", owner, skillIds);
   }
 
-  /** 未删除的引用 Agent，按名称排序。 */
-  List<AgentReference> references(UUID owner, Collection<UUID> skillIds) {
-    return jdbc.sql(
-            """
-            select r.skill_id, a.id as agent_id, a.name as agent_name
-            from agent_skill r
-            join agent a on a.owner_user_id = r.owner_user_id and a.id = r.agent_id
-            where r.owner_user_id = :owner and r.skill_id = any(:skillIds)
-              and a.deleted_at is null
-            order by a.name_key, a.id
-            """)
-        .param("owner", owner)
-        .param("skillIds", array(skillIds))
-        .query(AgentReference.class)
-        .list();
-  }
-
-  /** 从 Agent 中去掉技能、推进这些 Agent 的版本并删除技能行；Blob 引用由调用方释放。 */
-  void deleteSkills(UUID owner, Collection<UUID> skillIds, Collection<UUID> agentIds) {
-    jdbc.sql("delete from agent_skill where owner_user_id = :owner and skill_id = any(:ids)")
-        .param("owner", owner)
-        .param("ids", array(skillIds))
-        .update();
-    jdbc.sql(
-            """
-            update agent
-            set version = version + 1, updated_at = greatest(updated_at, current_timestamp)
-            where owner_user_id = :owner and id = any(:ids)
-            """)
-        .param("owner", owner)
-        .param("ids", array(agentIds))
-        .update();
+  /** 删除技能行；Agent 侧引用与版本推进由 Agent 仓储完成，Blob 引用由调用方释放。 */
+  public void deleteSkills(UUID owner, Collection<UUID> skillIds) {
     jdbc.sql("delete from skill where owner_user_id = :owner and id = any(:ids)")
         .param("owner", owner)
         .param("ids", array(skillIds))
@@ -218,6 +185,4 @@ class SkillLibraryStore {
   private static SqlArrayValue array(Collection<UUID> ids) {
     return new SqlArrayValue("uuid", ids.toArray());
   }
-
-  record AgentReference(UUID skillId, UUID agentId, String agentName) {}
 }

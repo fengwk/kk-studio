@@ -76,8 +76,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
           NATIVE_SESSION_ID, localClients.plans.get(reused.toString()).getNativeSessionId());
       assertBaseline(created.threadId(), 1);
       jdbc.update(
-          "update agent set config=jsonb_set(config,'{nativeAgent}',to_jsonb(?::text)),"
-              + " version=version+1 where id=?",
+          "update agent set native_agent=?, version=version+1 where id=?",
           "changed-profile",
           agent);
       UUID changed = submitIdle(created.threadId(), agent, "after native binding change");
@@ -124,10 +123,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
     UUID generation = UUID.randomUUID();
     UUID space = UUID.randomUUID();
     UUID agent = createLocalAgent(actor, environment);
-    jdbc.update(
-        "update agent set config=jsonb_set(config - 'nativeAgent','{runtime}',to_jsonb(?::text)) where id=?",
-        runtime,
-        agent);
+    jdbc.update("update agent set runtime=?, native_agent=null where id=?", runtime, agent);
     insertFixture(actor, environment, daemonId, nodeInstanceId, generation, space, agent);
     localClients.client = new FakeLocalTurnClient(environment, daemonId, generation, localClients);
     when(daemon.localTurn(environment)).thenReturn(Optional.of(localClients.client));

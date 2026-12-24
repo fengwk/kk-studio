@@ -7,7 +7,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
-import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 
 import java.util.Objects;
 import java.util.UUID;

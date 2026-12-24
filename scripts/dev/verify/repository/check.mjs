@@ -1216,7 +1216,7 @@ function checkTableOwnership() {
           ((operation === 'from' &&
             relativePath === 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/SpaceAccess.java') ||
            (operation === 'join' && [
-             'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/AgentAccessQuery.java',
+             'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/definition/AgentAccessQuery.java',
              'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentAccessQuery.java',
            ].includes(relativePath)))
         ) {

@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.configsync;
 
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.agent;
-import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.agentConfig;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.environment;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.groupMember;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.groupModel;
@@ -121,7 +120,7 @@ class ConfigSyncExporterTest {
   void agentExportsUseFlatBuiltinAndLocalShapes() {
     Model model = model("p", "m");
     Agent builtin =
-        agent("builtin-agent", "m", agentConfig(List.of("tool"), List.of())).toBuilder()
+        agent("builtin-agent", "m", List.of("tool"), List.of()).toBuilder()
             .driver("builtin")
             .defaultModelId(model.id())
             .variant("default")

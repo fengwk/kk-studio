@@ -181,8 +181,11 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
     undeclaredAgentId = UUID.randomUUID();
     jdbc.update(
         "insert into agent (id, owner_user_id, name, description, driver, default_model_id,"
-            + " system_prompt, config) select ?, owner_user_id, 'prompt-other-agent', description,"
-            + " driver, default_model_id, system_prompt, config from agent where id = ?",
+            + " system_prompt, variant, tools, use_project_skills, runtime, runtime_model, effort,"
+            + " native_agent, launch_args) select ?, owner_user_id, 'prompt-other-agent',"
+            + " description, driver, default_model_id, system_prompt, variant, tools,"
+            + " use_project_skills, runtime, runtime_model, effort, native_agent, launch_args"
+            + " from agent where id = ?",
         undeclaredAgentId,
         configuredAgentId);
 

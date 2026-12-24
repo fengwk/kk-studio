@@ -224,7 +224,14 @@ block-beta
 | `environment_id` | `uuid` | 可空，复合 FK 同用户 Environment | Local 绑定的执行环境；Builtin 为空，环境软删除后保留绑定直至所有者重新绑定 |
 | `default_model_id` | `uuid` | 可空 | Builtin 默认模型或模型组 ID（Local 与软删行必空） |
 | `system_prompt` | `text` | 可空 | Builtin 系统提示词（Local 必空） |
-| `config` | `jsonb` | `NOT NULL` | 工具集合、项目技能开关、压缩预算、Runtime 与启动参数 |
+| `variant` | `text` | 可空 | Builtin 模型变体名（Local 必空） |
+| `tools` | `text[]` | `NOT NULL`，默认 `'{}'` | Builtin 可选工具名列表（Local 必空，元素不含空值） |
+| `use_project_skills` | `boolean` | `NOT NULL`，默认 `false` | 项目技能开关 |
+| `runtime` | `text` | 可空 | Local 执行运行时（Builtin 必空，Local 必填） |
+| `runtime_model` | `text` | 可空 | Local 模型名（Builtin 必空） |
+| `effort` | `text` | 可空 | Local 思考强度（Builtin 必空） |
+| `native_agent` | `text` | 可空 | Local 原生代理名（Builtin 必空） |
+| `launch_args` | `text[]` | `NOT NULL`，默认 `'{}'` | Local 启动参数列表（Builtin 必空，元素不含空值） |
 | `deleted_at` | `timestamptz(3)` | 可空 | 软删时间（非空时释放活跃名额） |
 | `version` | `bigint` | `NOT NULL`，默认 `0` | 乐观锁版本号（CAS） |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |

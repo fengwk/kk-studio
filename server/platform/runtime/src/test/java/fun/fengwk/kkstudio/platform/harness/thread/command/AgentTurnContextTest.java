@@ -7,7 +7,6 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
-import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
 import fun.fengwk.kkstudio.platform.harness.task.CurrentEnvironmentContext;
 
 import java.util.ArrayList;
@@ -23,23 +22,25 @@ class AgentTurnContextTest {
         NullPointerException.class,
         () ->
             new AgentTurnContext(
-                null, new AgentConfigDTO(), environment, List.of(), List.of(), "instruction"));
-    assertThrows(
-        NullPointerException.class,
-        () ->
-            new AgentTurnContext(agent(), null, environment, List.of(), List.of(), "instruction"));
+                null, List.of(), List.of(), environment, List.of(), List.of(), "instruction"));
     assertThrows(
         NullPointerException.class,
         () ->
             new AgentTurnContext(
-                agent(), new AgentConfigDTO(), null, List.of(), List.of(), "instruction"));
+                agent(), null, List.of(), environment, List.of(), List.of(), "instruction"));
+    assertThrows(
+        NullPointerException.class,
+        () ->
+            new AgentTurnContext(
+                agent(), List.of(), List.of(), null, List.of(), List.of(), "instruction"));
 
     SubagentBinding subagent = new SubagentBinding("helper", "Assists with delegated work");
     List<SubagentBinding> subagents = new ArrayList<>(List.of(subagent));
     AgentTurnContext context =
         new AgentTurnContext(
             agent(),
-            new AgentConfigDTO(),
+            List.of(),
+            List.of(),
             environment,
             subagents,
             new ArrayList<>(),

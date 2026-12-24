@@ -6,8 +6,8 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
-import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery.SelectedSkill;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery.SelectedSkill;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillPlanSource;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;

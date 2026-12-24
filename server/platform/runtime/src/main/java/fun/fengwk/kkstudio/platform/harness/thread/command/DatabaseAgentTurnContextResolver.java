@@ -16,7 +16,6 @@ import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
-import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalog;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.environment.Environment;
@@ -78,7 +77,7 @@ public final class DatabaseAgentTurnContextResolver {
     Agent agent = runtime.agent();
     TurnIdentity.Placement placement = identity.placement();
     List<SubagentBinding> subagentBindings = subagents(runtime, placement);
-    AgentConfigDTO agentConfig = agentConfig(agent, subagentBindings, placement);
+    List<String> subagents = subagentBindings.stream().map(SubagentBinding::name).toList();
     BuiltinPreparation prepared = builtinPreparation(preparationJson);
     CurrentEnvironmentContext environment = environment(placement, prepared);
     if (placement != null
@@ -92,7 +91,7 @@ public final class DatabaseAgentTurnContextResolver {
             ? CollaborationContext.internal(rootSessionId, threadId)
             : forPlanThread(prepared.collaboration(), threadId, environment, placement.cwd());
     HostAgentContext hostContext = prepared == null ? HostAgentContext.EMPTY : prepared.host();
-    List<ToolBinding> toolBindings = planTools(agentConfig, environment, placement);
+    List<ToolBinding> toolBindings = planTools(agent.tools(), subagents, environment, placement);
     Map<String, String> systemSections =
         composeSections(
             agent,
@@ -104,7 +103,8 @@ public final class DatabaseAgentTurnContextResolver {
             prepared != null);
     return new AgentTurnContext(
         agent,
-        agentConfig,
+        agent.tools(),
+        subagents,
         environment,
         subagentBindings,
         toolBindings,
@@ -268,32 +268,28 @@ public final class DatabaseAgentTurnContextResolver {
     return List.copyOf(result);
   }
 
-  private static AgentConfigDTO agentConfig(
-      Agent agent, List<SubagentBinding> subagents, TurnIdentity.Placement placement) {
-    AgentConfigDTO config = new AgentConfigDTO();
-    config.setEnvironmentId(placement == null ? null : placement.environmentId());
-    config.setTools(agent.tools());
-    config.setSubagents(subagents.stream().map(SubagentBinding::name).toList());
-    return config;
-  }
-
   private List<ToolBinding> planTools(
-      AgentConfigDTO agentConfig,
+      List<String> tools,
+      List<String> subagents,
       CurrentEnvironmentContext environment,
       TurnIdentity.Placement placement) {
-    if (agentConfig.getTools().isEmpty()) {
+    if (tools.isEmpty()) {
       return List.of();
     }
     try (RuntimeToolCatalogSource.Lease lease = toolCatalogSource.acquire()) {
       return resolveTools(
-          lease.catalog(), environment, placement, resolveToolNames(lease.catalog(), agentConfig));
+          lease.catalog(),
+          environment,
+          placement,
+          resolveToolNames(lease.catalog(), tools, subagents));
     }
   }
 
-  private List<String> resolveToolNames(RuntimeToolCatalog catalog, AgentConfigDTO config) {
-    boolean hasSubagents = !config.getSubagents().isEmpty();
+  private List<String> resolveToolNames(
+      RuntimeToolCatalog catalog, List<String> tools, List<String> subagents) {
+    boolean hasSubagents = !subagents.isEmpty();
     LinkedHashSet<String> validated = new LinkedHashSet<>();
-    for (String toolName : AgentTools.configured(config.getTools(), hasSubagents)) {
+    for (String toolName : AgentTools.configured(tools, hasSubagents)) {
       if (toolName == null || toolName.isBlank()) {
         throw rejection("invalid agent tool name: " + toolName);
       }

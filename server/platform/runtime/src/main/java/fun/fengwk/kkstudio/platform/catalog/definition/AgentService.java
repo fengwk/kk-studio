@@ -14,8 +14,6 @@ import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.LocalRuntimeIds;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
-import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
-import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentEditablePropertiesDTO;
@@ -25,6 +23,7 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelDefaultVariantResolver;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
+import fun.fengwk.kkstudio.platform.catalog.skill.AgentSkillNames;
 import fun.fengwk.kkstudio.platform.catalog.skill.SkillLibraryChanged;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
@@ -56,7 +55,6 @@ public class AgentService {
   private final ModelRepository modelRepository;
   private final ModelRuntimeConfigParser modelConfigParser;
   private final AgentConfigValidator configValidator;
-  private final AgentConfigCodec configCodec;
   private final AgentAccessQuery access;
   private final SharedAssetUsageQuery sharedAssetUsage;
   private final EnvironmentRepository environments;
@@ -69,7 +67,6 @@ public class AgentService {
       ModelRepository modelRepository,
       ModelRuntimeConfigParser modelConfigParser,
       AgentConfigValidator configValidator,
-      AgentConfigCodec configCodec,
       AgentAccessQuery access,
       SharedAssetUsageQuery sharedAssetUsage,
       EnvironmentRepository environments,
@@ -80,7 +77,6 @@ public class AgentService {
     this.modelRepository = Objects.requireNonNull(modelRepository, "modelRepository");
     this.modelConfigParser = Objects.requireNonNull(modelConfigParser, "modelConfigParser");
     this.configValidator = Objects.requireNonNull(configValidator, "configValidator");
-    this.configCodec = Objects.requireNonNull(configCodec, "configCodec");
     this.access = Objects.requireNonNull(access, "access");
     this.sharedAssetUsage = Objects.requireNonNull(sharedAssetUsage, "sharedAssetUsage");
     this.environments = Objects.requireNonNull(environments, "environments");
@@ -309,11 +305,7 @@ public class AgentService {
       throw DomainException.conflict(
           "AGENT_REFERENCE_UNAVAILABLE", "Agent references are no longer active");
     }
-    AgentConfigDTO config = new AgentConfigDTO();
-    config.setEnvironmentId(agent.environmentId());
-    config.setTools(agent.tools());
-    config.setSubagents(agent.subagentNames());
-    configValidator.validate(config);
+    configValidator.validate(agent.tools(), agent.subagentNames());
     if (model != null && model.kind() == ModelKind.GROUP) {
       model =
           model.toBuilder()
@@ -524,15 +516,7 @@ public class AgentService {
       systemPrompt = trim(dto.getSystemPrompt());
       variant = trim(dto.getVariant());
       effectiveVariant(owner, modelId, variant);
-      AgentConfigDTO config = new AgentConfigDTO();
-      config.setTools(tools);
-      config.setSubagents(List.of());
-      try {
-        configValidator.validate(config);
-        configCodec.encode(config);
-      } catch (IllegalArgumentException ex) {
-        throw DomainException.validation(RESOURCE, ex.getMessage(), ex);
-      }
+      configValidator.validate(tools, List.of());
     } else {
       if (dto.getDefaultModelId() != null
           || dto.getVariant() != null
@@ -550,16 +534,6 @@ public class AgentService {
           runtime, nativeAgent, args, !skillIds.isEmpty() || dto.isUseProjectSkills());
       if (dto.getEnvironmentId() == null) {
         throw DomainException.validation(RESOURCE, "environmentId is required for local Agents");
-      }
-      AgentConfigDTO config = new AgentConfigDTO();
-      config.setEnvironmentId(dto.getEnvironmentId());
-      config.setTools(List.of());
-      config.setSubagents(List.of());
-      try {
-        configValidator.validate(config);
-        configCodec.encode(config);
-      } catch (IllegalArgumentException ex) {
-        throw DomainException.validation(RESOURCE, ex.getMessage(), ex);
       }
       return Agent.builder()
           .id(id)
@@ -580,7 +554,6 @@ public class AgentService {
           .effort(effort)
           .nativeAgent(nativeAgent)
           .launchArgs(args)
-          .configJson("{}")
           .version(old == null ? 0L : old.version())
           .createdAt(createdAt)
           .build();
@@ -604,7 +577,6 @@ public class AgentService {
         .effort(null)
         .nativeAgent(null)
         .launchArgs(List.of())
-        .configJson("{}")
         .version(old == null ? 0L : old.version())
         .createdAt(createdAt)
         .build();

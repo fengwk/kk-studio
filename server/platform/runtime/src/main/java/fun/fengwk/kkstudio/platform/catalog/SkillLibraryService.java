@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.platform.catalog.skill;
+package fun.fengwk.kkstudio.platform.catalog;
 
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -11,9 +11,15 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillLibraryStore.AgentReference;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository.SkillAgentReference;
+import fun.fengwk.kkstudio.platform.catalog.skill.SkillLibraryChanged;
+import fun.fengwk.kkstudio.platform.catalog.skill.SkillLibraryStore;
+import fun.fengwk.kkstudio.platform.catalog.skill.SkillSource;
 import fun.fengwk.kkstudio.platform.catalog.skill.SkillSource.Candidate;
 import fun.fengwk.kkstudio.platform.catalog.skill.SkillSource.Snapshot;
+import fun.fengwk.kkstudio.platform.catalog.skill.StoredSkill;
+import fun.fengwk.kkstudio.platform.catalog.skill.StoredSkillRepository;
 import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillAgentDTO;
 import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillChange;
 import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillDTO;
@@ -58,20 +64,23 @@ public class SkillLibraryService {
 
   private final SkillSource source;
   private final SkillLibraryStore store;
+  private final AgentRepository agentRepository;
   private final StorageUploadService uploads;
   private final StorageBlobManager blobs;
   private final ApplicationEventPublisher events;
   private final TransactionTemplate transaction;
 
-  SkillLibraryService(
+  public SkillLibraryService(
       SkillSource source,
       SkillLibraryStore store,
+      AgentRepository agentRepository,
       StorageUploadService uploads,
       StorageBlobManager blobs,
       ApplicationEventPublisher events,
       PlatformTransactionManager transactionManager) {
     this.source = source;
     this.store = store;
+    this.agentRepository = agentRepository;
     this.uploads = uploads;
     this.blobs = blobs;
     this.events = events;
@@ -264,7 +273,7 @@ public class SkillLibraryService {
       UUID owner, Collection<StoredSkill> removed, Map<UUID, Set<UUID>> confirmed) {
     Set<UUID> agentIds =
         confirmed.values().stream().flatMap(Set::stream).collect(Collectors.toSet());
-    store.lockAgents(owner, agentIds);
+    agentRepository.lockSkillReferences(owner, agentIds);
     List<UUID> skillIds = removed.stream().map(StoredSkill::id).toList();
     store.lockSkills(owner, skillIds);
     Map<UUID, List<SkillAgentDTO>> agents = agentsBySkill(owner, removed);
@@ -283,7 +292,8 @@ public class SkillLibraryService {
           "confirm the skills to delete and the agents using them",
           Map.of("removals", removals));
     }
-    store.deleteSkills(owner, skillIds, agentIds);
+    agentRepository.removeSkillReferences(owner, skillIds, agentIds);
+    store.deleteSkills(owner, skillIds);
   }
 
   private void requireAvailableNames(
@@ -458,7 +468,7 @@ public class SkillLibraryService {
   private Map<UUID, List<SkillAgentDTO>> agentsBySkill(UUID owner, Collection<StoredSkill> skills) {
     Map<UUID, List<SkillAgentDTO>> agents = new HashMap<>();
     skills.forEach(skill -> agents.put(skill.id(), new ArrayList<>()));
-    for (AgentReference reference : store.references(owner, agents.keySet())) {
+    for (SkillAgentReference reference : agentRepository.skillReferences(owner, agents.keySet())) {
       agents
           .get(reference.skillId())
           .add(new SkillAgentDTO(reference.agentId(), reference.agentName()));

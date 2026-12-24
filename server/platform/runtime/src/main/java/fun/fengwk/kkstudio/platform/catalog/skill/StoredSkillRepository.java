@@ -6,7 +6,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 /** 技能仓库行；访问令牌不进入日志。 */
-record StoredSkillRepository(
+public record StoredSkillRepository(
     UUID id,
     String repository,
     String branch,

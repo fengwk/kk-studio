@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.platform.catalog.definition;
+package fun.fengwk.kkstudio.platform.catalog.skill;
 
 import java.util.HashSet;
 import java.util.List;

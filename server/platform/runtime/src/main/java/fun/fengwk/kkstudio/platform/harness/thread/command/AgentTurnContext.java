@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.platform.harness.thread.command;
 import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
-import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
 import fun.fengwk.kkstudio.platform.harness.task.CurrentEnvironmentContext;
 
 import java.util.Collections;
@@ -20,7 +19,8 @@ import java.util.Objects;
  */
 public record AgentTurnContext(
     Agent agent,
-    AgentConfigDTO agentConfig,
+    List<String> tools,
+    List<String> subagents,
     CurrentEnvironmentContext currentEnvironment,
     List<SubagentBinding> subagentBindings,
     List<ToolBinding> toolBindings,
@@ -29,14 +29,16 @@ public record AgentTurnContext(
 
   public AgentTurnContext(
       Agent agent,
-      AgentConfigDTO agentConfig,
+      List<String> tools,
+      List<String> subagents,
       CurrentEnvironmentContext currentEnvironment,
       List<SubagentBinding> subagentBindings,
       List<ToolBinding> toolBindings,
       String systemInstruction) {
     this(
         agent,
-        agentConfig,
+        tools,
+        subagents,
         currentEnvironment,
         subagentBindings,
         toolBindings,
@@ -46,7 +48,8 @@ public record AgentTurnContext(
 
   public AgentTurnContext {
     agent = Objects.requireNonNull(agent, "agent");
-    agentConfig = Objects.requireNonNull(agentConfig, "agentConfig");
+    tools = List.copyOf(Objects.requireNonNull(tools, "tools"));
+    subagents = List.copyOf(Objects.requireNonNull(subagents, "subagents"));
     currentEnvironment = Objects.requireNonNull(currentEnvironment, "currentEnvironment");
     subagentBindings = List.copyOf(Objects.requireNonNull(subagentBindings, "subagentBindings"));
     toolBindings = List.copyOf(Objects.requireNonNull(toolBindings, "toolBindings"));

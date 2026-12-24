@@ -29,7 +29,6 @@ public record Agent(
     String effort,
     String nativeAgent,
     List<String> launchArgs,
-    String configJson,
     Instant deletedAt,
     Long version,
     Instant createdAt,

@@ -26,7 +26,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
-import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.tool.TestRuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.harness.tool.BuiltinFileToolsTestSupport;
 
@@ -37,7 +36,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
-/** Agent 配置的校验：工具名必须来自运行时目录的当前 epoch 且对应可选择条目。 */
+/** Agent 配置的校验：工具名语法、存在性与可见性、去重以及 subagent 共享规则。 */
 class AgentConfigValidatorTest {
 
   private static final String CUSTOM_TOOL_NAME = "custom_tool";
@@ -52,11 +51,13 @@ class AgentConfigValidatorTest {
     Tool fixedEnvironmentTool =
         tool(hostDescriptor(CUSTOM_TOOL_NAME), ToolRequirements.environment());
     try (Fixture fixture = new Fixture(List.of(hostTool("host_tool"), fixedEnvironmentTool))) {
-      AgentConfigDTO config = new AgentConfigDTO();
-      config.setTools(List.of(ENVIRONMENT_TOOL_NAME, "host_tool", CUSTOM_TOOL_NAME));
-      config.setSubagents(List.of("reviewer"));
-
-      var error = assertThrows(DomainException.class, () -> fixture.validator.validate(config));
+      var error =
+          assertThrows(
+              DomainException.class,
+              () ->
+                  fixture.validator.validate(
+                      List.of(ENVIRONMENT_TOOL_NAME, "host_tool", CUSTOM_TOOL_NAME),
+                      List.of("reviewer")));
       assertTrue(error.getMessage().contains("tool is not builtin: host_tool"));
     }
   }
@@ -65,22 +66,18 @@ class AgentConfigValidatorTest {
   void acceptsGenericEnvironmentToolRequirements() {
     // environmentRequired 但无固定 Environment 的通用环境能力同样随时可配置。
     try (Fixture fixture = new Fixture(List.of())) {
-      AgentConfigDTO config = new AgentConfigDTO();
-      config.setTools(List.of(ENVIRONMENT_TOOL_NAME));
-      config.setSubagents(List.of());
-
-      assertDoesNotThrow(() -> fixture.validator.validate(config));
+      assertDoesNotThrow(
+          () -> fixture.validator.validate(List.of(ENVIRONMENT_TOOL_NAME), List.of()));
     }
   }
 
   @Test
   void rejectsUnknownToolName() {
     try (Fixture fixture = new Fixture(List.of())) {
-      AgentConfigDTO config = new AgentConfigDTO();
-      config.setTools(List.of("missing_tool"));
-      config.setSubagents(List.of());
       assertTrue(
-          assertThrows(DomainException.class, () -> fixture.validator.validate(config))
+          assertThrows(
+                  DomainException.class,
+                  () -> fixture.validator.validate(List.of("missing_tool"), List.of()))
               .getMessage()
               .contains("unknown agent tool: missing_tool"));
     }
@@ -89,44 +86,74 @@ class AgentConfigValidatorTest {
   @Test
   void rejectsInternalToolSelection() {
     try (Fixture fixture = new Fixture(List.of())) {
-      AgentConfigDTO config = new AgentConfigDTO();
-      config.setTools(List.of(INTERNAL_TOOL_NAME));
-      config.setSubagents(List.of());
-
       DomainException error =
-          assertThrows(DomainException.class, () -> fixture.validator.validate(config));
+          assertThrows(
+              DomainException.class,
+              () -> fixture.validator.validate(List.of(INTERNAL_TOOL_NAME), List.of()));
       assertTrue(error.getMessage().contains("internal tool"));
+    }
+  }
+
+  @Test
+  void rejectsMissingAndMalformedToolLists() {
+    try (Fixture fixture = new Fixture(List.of())) {
+      assertEquals(
+          "agent config tools is required",
+          assertThrows(DomainException.class, () -> fixture.validator.validate(null, List.of()))
+              .getMessage());
+      assertEquals(
+          "agent config tools must contain valid model-visible tool names:  read ",
+          assertThrows(
+                  DomainException.class,
+                  () -> fixture.validator.validate(List.of(" read "), List.of()))
+              .getMessage());
+      assertEquals(
+          "agent config tools must not contain duplicates: read",
+          assertThrows(
+                  DomainException.class,
+                  () ->
+                      fixture.validator.validate(
+                          List.of(ENVIRONMENT_TOOL_NAME, ENVIRONMENT_TOOL_NAME), List.of()))
+              .getMessage());
     }
   }
 
   @Test
   void rejectsSubagentNameExceeding64Characters() {
     try (Fixture fixture = new Fixture(List.of())) {
-      AgentConfigDTO config = new AgentConfigDTO();
-      config.setTools(List.of());
-      config.setSubagents(List.of("x".repeat(65)));
-
       assertTrue(
-          assertThrows(DomainException.class, () -> fixture.validator.validate(config))
+          assertThrows(
+                  DomainException.class,
+                  () -> fixture.validator.validate(List.of(), List.of("x".repeat(65))))
               .getMessage()
               .contains("subagent name must be <= 64 characters"));
     }
   }
 
-  /** 测试意图：subagent 名与 Agent 名共用同一字符集与长度规则，目录校验器必须与配置 codec 给出同一结论（validation， 而非仅长度一条）。 */
   @Test
-  void rejectsSubagentNamesOutsideTheSharedRule() {
+  void rejectsMissingMalformedAndDuplicateSubagentNames() {
     try (Fixture fixture = new Fixture(List.of())) {
+      assertEquals(
+          "agent config subagents is required",
+          assertThrows(DomainException.class, () -> fixture.validator.validate(List.of(), null))
+              .getMessage());
       for (String name :
           List.of(" ", " agent", "agent ", "my:agent", "my/agent", "my@agent", "my\\agent")) {
-        AgentConfigDTO config = new AgentConfigDTO();
-        config.setTools(List.of());
-        config.setSubagents(List.of(name));
         assertEquals(
             DomainErrorCode.VALIDATION,
-            assertThrows(DomainException.class, () -> fixture.validator.validate(config)).code(),
+            assertThrows(
+                    DomainException.class,
+                    () -> fixture.validator.validate(List.of(), List.of(name)))
+                .code(),
             name);
       }
+      assertEquals(
+          "agent config subagents must not contain duplicates: reviewer",
+          assertThrows(
+                  DomainException.class,
+                  () -> fixture.validator.validate(List.of(), List.of("reviewer", "reviewer")))
+              .getMessage());
+      assertDoesNotThrow(() -> fixture.validator.validate(List.of(), List.of("a".repeat(64))));
     }
   }
 

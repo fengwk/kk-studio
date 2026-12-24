@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.platform.catalog;
+package fun.fengwk.kkstudio.platform.catalog.definition;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -137,9 +137,9 @@ public class AgentAccessQuery {
         .sql(
             """
             select a.id, a.owner_user_id, a.name, a.driver, a.default_model_id,
-                   a.config ->> 'variant' as variant,
-                   a.config ->> 'model' as model,
-                   a.config ->> 'effort' as effort,
+                   a.variant,
+                   a.runtime_model as model,
+                   a.effort,
                    a.deleted_at is not null as deleted
             from agent a
             where a.id in (:ids)

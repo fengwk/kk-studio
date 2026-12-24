@@ -13,7 +13,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
-import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
@@ -71,7 +71,7 @@ class HarnessResponseCatalogPostgresIntegrationTest {
         .param("name", "provider-" + provider.toString().substring(0, 8))
         .update();
     model = insertModel(owner, provider, "model-a", MODEL_CONFIG);
-    agent = insertAgent(owner, "agent-a", "builtin", model, "{\"variant\":null}");
+    agent = insertAgent(owner, "agent-a", "builtin", model, null);
     var mapper = JsonMapper.builder().build();
     catalog =
         new HarnessResponseCatalog(
@@ -137,9 +137,7 @@ class HarnessResponseCatalogPostgresIntegrationTest {
     assertNull(deleted.contextWindow(override));
 
     UUID environment = insertEnvironment(owner, "local-env");
-    UUID localAgent =
-        insertLocalAgent(
-            owner, environment, "local-agent", "{\"model\":\"claude\",\"effort\":\"high\"}");
+    UUID localAgent = insertLocalAgent(owner, environment, "local-agent", "pi", "claude", "high");
     BranchSettings localBranch = new BranchSettings(localAgent, null);
     HarnessResponseCatalog.Lookup local = lookup(localBranch);
     assertEquals("local-agent", local.agentName(localAgent));
@@ -189,31 +187,39 @@ class HarnessResponseCatalogPostgresIntegrationTest {
   }
 
   private UUID insertAgent(
-      UUID ownerId, String name, String driver, UUID defaultModelId, String config) {
+      UUID ownerId, String name, String driver, UUID defaultModelId, String variant) {
     UUID id = UUID.randomUUID();
     jdbc.sql(
-            "insert into agent(id,owner_user_id,name,driver,default_model_id,config)"
-                + " values (:id,:owner,:name,:driver,:model,cast(:config as jsonb))")
+            "insert into agent(id,owner_user_id,name,driver,default_model_id,variant)"
+                + " values (:id,:owner,:name,:driver,:model,:variant)")
         .param("id", id)
         .param("owner", ownerId)
         .param("name", name)
         .param("driver", driver)
         .param("model", defaultModelId)
-        .param("config", config)
+        .param("variant", variant)
         .update();
     return id;
   }
 
-  private UUID insertLocalAgent(UUID ownerId, UUID environmentId, String name, String config) {
+  private UUID insertLocalAgent(
+      UUID ownerId,
+      UUID environmentId,
+      String name,
+      String runtime,
+      String runtimeModel,
+      String effort) {
     UUID id = UUID.randomUUID();
     jdbc.sql(
-            "insert into agent(id,owner_user_id,name,driver,environment_id,config)"
-                + " values (:id,:owner,:name,'local',:env,cast(:config as jsonb))")
+            "insert into agent(id,owner_user_id,name,driver,environment_id,runtime,runtime_model,effort)"
+                + " values (:id,:owner,:name,'local',:env,:runtime,:runtimeModel,:effort)")
         .param("id", id)
         .param("owner", ownerId)
         .param("name", name)
         .param("env", environmentId)
-        .param("config", config)
+        .param("runtime", runtime)
+        .param("runtimeModel", runtimeModel)
+        .param("effort", effort)
         .update();
     return id;
   }

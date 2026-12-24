@@ -97,8 +97,8 @@ import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
-import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
@@ -1756,14 +1756,12 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
 
   private UUID agent(UUID owner) {
     UUID id = UUID.randomUUID();
-    String config = "{\"tools\":[],\"useProjectSkills\":false,\"subagents\":[]}";
     jdbc.sql(
-            "insert into agent(id,owner_user_id,name,driver,environment_id,config) values(:id,:owner,:name,'local',:environment,cast(:config as jsonb))")
+            "insert into agent(id,owner_user_id,name,driver,environment_id,runtime) values(:id,:owner,:name,'local',:environment,'claude')")
         .param("id", id)
         .param("owner", owner)
         .param("name", "scheduled-agent-" + id.toString().substring(0, 8))
         .param("environment", environment(owner))
-        .param("config", config)
         .update();
     return id;
   }
