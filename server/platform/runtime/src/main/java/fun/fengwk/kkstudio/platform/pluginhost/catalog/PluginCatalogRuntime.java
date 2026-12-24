@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.platform.pluginhost.catalog;
 
-import lombok.extern.slf4j.Slf4j;
-
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
@@ -23,7 +21,6 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 
 /** Owns the node's bounded, versioned instances. Only the host catalog has no user. */
-@Slf4j
 public final class PluginCatalogRuntime implements AutoCloseable {
 
   private final PluginRegistry registry;
@@ -298,13 +295,12 @@ public final class PluginCatalogRuntime implements AutoCloseable {
     }
   }
 
+  /** 快照关闭只会抛出致命错误；全部关闭后再抛出首个。 */
   private void closeSnapshots(List<PluginCatalogSnapshot> closing) {
     Error fatal = null;
     for (PluginCatalogSnapshot snapshot : closing) {
       try {
         snapshot.close();
-      } catch (RuntimeException error) {
-        log.warn("Plugin catalog snapshot close failed; exception={}", error.getClass().getName());
       } catch (Error error) {
         if (fatal == null) {
           fatal = error;

@@ -546,6 +546,113 @@ class PluginCatalogRuntimeTest {
     assertRuntimeEmpty(runtime);
   }
 
+  /** 聚合租用中途失败时归还已取得的实例：它回到空闲缓存，可复用，也能按空闲时间回收。 */
+  @Test
+  void aggregateAcquireReturnsAlreadyAcquiredEntriesWhenALaterPluginFails() {
+    UUID owner = UUID.randomUUID();
+    TestPlugin failing = new TestPlugin("beta.plugin");
+    failing.failure = new IllegalStateException("configure failed");
+    runtime.close();
+    runtime = runtime(List.of(plugin, failing), 4);
+
+    DomainException failure = assertThrows(DomainException.class, () -> runtime.acquire(owner));
+
+    assertEquals("PLUGIN_NOT_APPLIED", failure.reason());
+    assertCachedHolders(runtime, 0);
+    assertLiveEntries(runtime, 1);
+    snapshotFor(owner);
+    assertEquals(1, plugin.instances.size());
+    clock.advance(IDLE_TIMEOUT);
+    runtime.reapIdle();
+    assertEquals(1, plugin.instances.getFirst().closeCount);
+    assertRuntimeEmpty(runtime);
+  }
+
+  /** 缓存已满时淘汰最久未用的空闲实例，仍被租用和最近用过的实例保留。 */
+  @Test
+  void fullCacheEvictsTheLeastRecentlyUsedIdleEntry() {
+    runtime.close();
+    runtime = runtime(List.of(plugin), 3);
+    UUID leasedOwner = UUID.randomUUID();
+    UUID staleOwner = UUID.randomUUID();
+    UUID recentOwner = UUID.randomUUID();
+
+    try (PluginCatalogRuntime.Lease leased = runtime.acquire(leasedOwner, PLUGIN_ID)) {
+      snapshotFor(staleOwner);
+      PluginCatalogSnapshot recent = snapshotFor(recentOwner);
+      snapshotFor(UUID.randomUUID());
+
+      assertEquals(
+          List.of(0, 1, 0, 0), plugin.instances.stream().map(it -> it.closeCount).toList());
+      assertLiveEntries(runtime, 3);
+      assertSame(recent, snapshotFor(recentOwner));
+      assertSame(leased.snapshot(), snapshotFor(leasedOwner));
+    }
+  }
+
+  /** 清空缓存立即关闭空闲实例；仍被租用的实例等最后一个租用释放后关闭。 */
+  @Test
+  void clearClosesIdleEntriesNowAndLeasedEntriesOnRelease() {
+    UUID leasedOwner = UUID.randomUUID();
+    PluginCatalogRuntime.Lease leased = runtime.acquire(leasedOwner, PLUGIN_ID);
+    snapshotFor(UUID.randomUUID());
+
+    runtime.clear();
+
+    assertEquals(List.of(0, 1), plugin.instances.stream().map(it -> it.closeCount).toList());
+    assertLiveEntries(runtime, 1);
+    assertNotSame(leased.snapshot(), snapshotFor(leasedOwner));
+    leased.close();
+    assertEquals(List.of(1, 1, 0), plugin.instances.stream().map(it -> it.closeCount).toList());
+  }
+
+  /** 多余候选关闭时抛致命错误，已取得的共享实例必须归还，否则会永久占用缓存名额。 */
+  @Test
+  void fatalCandidateCloseReturnsTheSharedEntry() throws Exception {
+    UUID owner = UUID.randomUUID();
+    BuildGate gate = new BuildGate();
+    AtomicBoolean firstBuild = new AtomicBoolean(true);
+    runtime.close();
+    runtime =
+        runtime(
+            List.of(plugin),
+            1,
+            (id, definition, config) -> {
+              if (firstBuild.getAndSet(false)) {
+                gate.block();
+              }
+              return context();
+            });
+
+    try (var executor = Executors.newSingleThreadExecutor()) {
+      var delayed = executor.submit(() -> snapshotFor(owner));
+      PluginCatalogSnapshot kept;
+      try {
+        gate.awaitBuild();
+        kept = snapshotFor(owner);
+        plugin.closeFailure = new AssertionError("close failed");
+      } finally {
+        gate.resume.countDown();
+      }
+      ExecutionException failure =
+          assertThrows(ExecutionException.class, () -> delayed.get(5, TimeUnit.SECONDS));
+      assertSame(plugin.closeFailure, failure.getCause());
+      assertCachedHolders(runtime, 0);
+      assertSame(kept, snapshotFor(owner));
+    }
+  }
+
+  /** 缓存上限和空闲时间必须为正数。 */
+  @Test
+  void cacheBoundsMustBePositive() {
+    PluginRegistry registry = new PluginRegistry(List.of(plugin));
+    assertThrows(
+        IllegalArgumentException.class, () -> boundedRuntime(registry, 0, Duration.ofSeconds(1)));
+    assertThrows(IllegalArgumentException.class, () -> boundedRuntime(registry, 1, Duration.ZERO));
+    assertThrows(
+        IllegalArgumentException.class, () -> boundedRuntime(registry, 1, Duration.ofSeconds(-1)));
+  }
+
   private static void assertCachedHolders(PluginCatalogRuntime runtime, int expected) {
     assertEquals(expected, cachedHolders(runtime));
   }
@@ -627,6 +734,19 @@ class PluginCatalogRuntimeTest {
         this::productCatalog,
         maxEntries,
         IDLE_TIMEOUT,
+        clock);
+  }
+
+  private PluginCatalogRuntime boundedRuntime(
+      PluginRegistry registry, int maxEntries, Duration idleTimeout) {
+    return new PluginCatalogRuntime(
+        registry,
+        repository,
+        this::createContext,
+        List.of(),
+        this::productCatalog,
+        maxEntries,
+        idleTimeout,
         clock);
   }
 
