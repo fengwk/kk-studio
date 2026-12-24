@@ -33,6 +33,8 @@
 
 分支的命令邮箱接收用户消息、定制消息、执行设置（`SET_EXECUTION`）和内部通知。`THREAD` 后台任务串行处理，设置本身不触发模型；续写只消费排队的设置，消息和通知留给下一次输入处理。停止、审批、问卷提交和切换免审批走专用控制接口，**无需排在当前工具之后**。
 
+排队与已取消的命令保留正文，停止回执据此退回未发送的输入。应用命令时，写入历史并在同一事务中清空命令正文。重试按原请求指纹和提交者判定；已应用的输入通过 `applied_entry_id` 找到对应的 `TURN_START`，从中读取原回合身份，不从当前分支头推断。
+
 输入步骤按执行身份合并连续的排队消息与通知，遇到不同 `turnId` 时截止，剩余命令留待后续步骤。本次输入中有携带身份的用户消息时优先采用其身份，包括排在已应用旧通知之后的新输入；只有通知时，携带派发身份的通知唤醒沿用最近一个由当前分支发起的 `TURN_START` 中的执行身份，不以通知 ID 创建执行身份。
 
 `RUNNABLE` / `STOPPED` 控制能否自动开工，`yoloEnabledBy` 记录谁开启免审批。对外状态另按下表从上到下取第一个匹配项：
@@ -161,14 +163,6 @@ Driver 可通过 `liveExecution` 返回运行 ID、首个 `TURN_START` 锚点、
 
 `AgentDriver` 声明是否支持 Fork 和手动压缩模式（`UNSUPPORTED` / `IDLE_SUMMARY` / `IDLE_NATIVE`）。驱动接收回合时可拒绝（`Rejected`）、处理压缩（`Compaction`）、要求先压缩再试（`CompactionRequired`），或接受并生成任务（`Accepted`）。驱动自行管理私有表的锁、停止、响应写入和两阶段删除，通用存储不引用驱动私有结构。
 
-## 参考文档
-
-- [Harness Model](model.md)：模型协议、流式响应限制和按次计价
-- [Harness Environment](environment.md)：环境能力、参数校验和远端执行回执
-- [Common](../common.md)：领域错误模型、严格 JSON 编解码与统一输入 Schema
-
----
-
 ## 停止单个云端任务
 
 `POST /api/harness/threads/{threadId}/jobs/{jobId}/cancel` 接收 `{turnId}`，成功返回 204。云端 `jobId` 是该父线程的 `NOTIFY_PARENT` Join 调用 UUID；命中 Join 但不属于该父线程或非通知 Join 返回 404。未命中 Join 时依次匹配本线程的后台 shell 与 Driver 原生任务。
@@ -187,14 +181,26 @@ Driver 可通过 `liveExecution` 返回运行 ID、首个 `TURN_START` 锚点、
 
 后台 shell 与子任务、Driver 原生任务合并投影到线程快照，按开始时间和任务 ID 排序。shell 任务提供截止时间，不重复提供活动描述；已请求取消的任务显示 `STOPPING` 且不可重复停止。云端压缩提交时，同时保存尚未结束的 shell 清单，包括任务 ID、标题、`SHELL` 类型、命令首行和截止时间；压缩不终止任务，终态仍通过原有结果回执交付。
 
-上级：[Harness](README.md) · [Server](../README.md) · [系统设计](../../system-design.md)
-
 ### 任务结果通知
 
-`JOB_RESULT` 通知和命令都携带非空 `JobReceipt`；`TASK_BUDGET` 不携带回执。回执中的 `report`、`error` 各限制为 16 KiB UTF-8。子任务报告超过上限时保留首部并附截断标记，模型可见文本仍使用完整的任务通知消息。
+通知只保存 `notificationId`、`kind`、`sourceThreadId` 和对应的结构化结果。排队与写入历史使用同一格式，不另存模型输入文本。
+
+- `JOB_RESULT` 保存 `job`，包含任务 ID、类型、标题、状态及可选的工具调用 ID、子线程 ID、报告和错误。`COMPLETED` 的 `report` 是完整报告，其他状态下是部分结果。子任务报告与错误原文完整保存；后台 shell 输出超过 16 KiB 时保留尾部。
+- 模型历史和 token 估算使用同一份 `<job_result>` 文本。生成时转义 XML，错误详情限制为 1000 个 Unicode 码点（含截断标记）。失败或取消且有子线程 ID 时提示如何续接。不拼接 Agent 名称或委派指令。
+- `TASK_BUDGET` 只附带非负整数 `used` 和正整数 `budget`，分别表示已用步骤与软预算。
 
 ### 助手步骤元数据
 
 云端助手响应必须报告 `usage`；本地响应带 `nativeStep` 时允许 `usage=null`，表示没有原生用量事实，不折算为零，也不参与缓存复用推断或上下文压力判断。`nativeStep` 保存 runtime，以及可空的模型、思考强度、上下文 token 数、窗口与原生费用；金额和币种同时存在或同时缺省，金额以十进制字符串编码。
 
 费用读取按执行 Driver 区分：本地步骤直接投影 `nativeStep.costAmount/costCurrency`，标记 `estimated=true`，缺失时不返回费用；云端按实际用量与当前目录价计算，标记 `estimated=false`。本地费用读取不访问模型目录。
+
+## 参考文档
+
+- [Harness Model](model.md)：模型协议、流式响应限制和按次计价
+- [Harness Environment](environment.md)：环境能力、参数校验和远端执行回执
+- [Common](../common.md)：领域错误模型、严格 JSON 编解码与统一输入 Schema
+
+---
+
+上级：[Harness](README.md) · [Server](../README.md) · [系统设计](../../system-design.md)

@@ -29,6 +29,7 @@ import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
+import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -204,18 +205,19 @@ class TurnPlanBuilderCompactionTest {
                 store,
                 baseline.threadId(),
                 new NotificationCommandPayload(
-                    TestIds.id(906),
-                    NotificationKind.JOB_RESULT,
-                    TestIds.id(907),
-                    userMessage("result"),
-                    new JobReceipt(
-                        "job",
-                        JobKind.SUBAGENT,
-                        JobStatus.COMPLETED,
-                        "agent",
-                        null,
-                        null,
-                        null,
+                    new NotificationPayload(
+                        TestIds.id(906),
+                        NotificationKind.JOB_RESULT,
+                        TestIds.id(907),
+                        new JobReceipt(
+                            "job",
+                            JobKind.SUBAGENT,
+                            JobStatus.COMPLETED,
+                            "agent",
+                            null,
+                            null,
+                            null,
+                            null),
                         null))));
     TurnPlan notificationInput =
         build(baseline.threadId(), source, TurnStartReason.INPUT, List.of(notification), null);
@@ -255,12 +257,20 @@ class TurnPlanBuilderCompactionTest {
             new UserMessageCommandPayload(
                 userMessage("append"), identity, identity.turnId(), null, null),
             new NotificationCommandPayload(
-                TestIds.id(904),
-                NotificationKind.JOB_RESULT,
-                TestIds.id(905),
-                userMessage("result"),
-                new JobReceipt(
-                    "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null)),
+                new NotificationPayload(
+                    TestIds.id(904),
+                    NotificationKind.JOB_RESULT,
+                    TestIds.id(905),
+                    new JobReceipt(
+                        "job",
+                        JobKind.SUBAGENT,
+                        JobStatus.COMPLETED,
+                        "agent",
+                        null,
+                        null,
+                        null,
+                        null),
+                    null)),
             new UserMessageCommandPayload(
                 userMessage("another execution"), other, null, null, null));
     var commands =

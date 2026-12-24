@@ -6,14 +6,14 @@ import { createJobViewResolver, resolveJobViews } from './job-views'
 const call: ToolDialogueMessage = { id: 'call', callIdentity: 'assistant:0', subjectEntryId: 'assistant', createdAt: 100, role: 'tool', phase: 'call', toolCallId: 'tool', toolName: 'task', rendererKey: 'task', arguments: '{"prompt":"Inspect"}', contents: [] }
 const result: ToolDialogueMessage = { ...call, id: 'result', phase: 'result', details: { kind: 'job.started', jobId: 'job', jobKind: 'SUBAGENT', title: 'Inspect' } }
 const job: HarnessJobDTO = { waitingJobs: null, jobId: 'job', kind: 'SUBAGENT', status: 'RUNNING', title: 'Inspect', toolCallId: 'tool', agent: 'Coder', model: 'model', activity: 'Reading', turns: 2, toolCalls: 3, childThreadId: null, startedAt: 50, deadlineAt: null, stoppable: true }
-const receipt = (status = 'COMPLETED', id = 'receipt'): DialogueMessage => ({ id, subjectEntryId: id, createdAt: 300, role: 'entry', kind: 'notification', title: 'Done', text: 'raw', notification: { kind: 'JOB_RESULT', sourceThreadId: null, job: { jobId: 'job', kind: 'SUBAGENT', status: status as 'COMPLETED', title: 'Inspect', toolCallId: 'tool', agent: 'Coder', childThreadId: null, report: 'Report', error: null } } })
+const receipt = (status = 'COMPLETED', id = 'receipt'): DialogueMessage => ({ id, subjectEntryId: id, createdAt: 300, role: 'entry', kind: 'notification', title: 'Done', text: 'raw', notification: { kind: 'JOB_RESULT', sourceThreadId: null, budget: null, job: { jobId: 'job', kind: 'SUBAGENT', status: status as 'COMPLETED', title: 'Inspect', toolCallId: 'tool', agent: 'Reviewer', childThreadId: null, report: 'Report', error: null } } })
 
 describe('job views', () => {
   it('resolves unknown dispatch, live snapshot, stopping, and terminal precedence', () => {
     expect(resolveJobViews([call, result], []).byToolCall.get('assistant:0')).toMatchObject({ status: 'UNKNOWN', startedAt: 100 })
-    for (const status of ['RUNNING', 'STOPPING'] as const) expect(resolveJobViews([call, result], [{ ...job, status }]).byToolCall.get('assistant:0')).toMatchObject({ status, model: 'model', startedAt: 50, stoppable: true })
+    for (const status of ['RUNNING', 'STOPPING'] as const) expect(resolveJobViews([call, result], [{ ...job, status }]).byToolCall.get('assistant:0')).toMatchObject({ status, agent: 'Coder', model: 'model', startedAt: 50, stoppable: true })
     const resolved = resolveJobViews([call, result, receipt(), receipt('FAILED', 'last')], [job])
-    expect(resolved.byToolCall.get('assistant:0')).toMatchObject({ status: 'FAILED', endedAt: 300, startedAt: 50, stoppable: false })
+    expect(resolved.byToolCall.get('assistant:0')).toMatchObject({ status: 'FAILED', agent: 'Reviewer', endedAt: 300, startedAt: 50, stoppable: false })
     expect([...resolved.anchoredReceipts]).toEqual(['receipt', 'last'])
   })
   it('matches repeated tool ids to the latest preceding dispatch, not other entries', () => {

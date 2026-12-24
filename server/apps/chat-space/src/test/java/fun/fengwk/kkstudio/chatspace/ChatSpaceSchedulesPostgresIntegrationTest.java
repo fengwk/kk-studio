@@ -1221,6 +1221,91 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             .reason());
   }
 
+  /** Each write keeps the newest 100 runs of its own schedule, always including itself. */
+  @Test
+  void keepsTheLatestHundredRunsOfEachSchedule() {
+    var created = create(once("2099-01-01"));
+    var other = create(once("2099-01-01"));
+    seedRuns(created.id(), 100, "1 minute");
+    seedRuns(other.id(), 101, "1 minute");
+    // Give the oldest write the fifth most recent scheduled time so pruning removes the cursor row.
+    jdbc.sql(
+            "update chat_space_schedule_run set scheduled_at = (select scheduled_at from chat_space_schedule_run where schedule_id=:id and occurrence_key='seed:4') - interval '30 seconds' where schedule_id=:id and occurrence_key='seed:100'")
+        .param("id", created.id())
+        .update();
+    var page = schedules.runs(actor, space, created.id(), null);
+    var next = schedules.runs(actor, space, created.id(), page.olderCursor());
+    assertEquals(5, next.items().size());
+    UUID key = UUID.randomUUID();
+
+    var written = schedules.run(actor, space, created.id(), key);
+
+    assertEquals(100, runCount(created.id()));
+    assertEquals(0, seededRun(created.id(), 100), "the oldest run is removed");
+    assertEquals(1, seededRun(created.id(), 99));
+    assertEquals(101, runCount(other.id()));
+    assertEquals(written.id(), schedules.run(actor, space, created.id(), key).id());
+    assertEquals(100, runCount(created.id()));
+
+    assertEquals(
+        0L,
+        jdbc.sql("select count(*) from chat_space_schedule_run where id=:cursor")
+            .param("cursor", page.items().getLast().id())
+            .query(Long.class)
+            .single());
+    assertEquals(next, schedules.runs(actor, space, created.id(), page.olderCursor()));
+  }
+
+  @Test
+  void keepsTheRunJustWrittenEvenWhenOthersCarryLaterTimes() {
+    var created = create(once("2099-01-01"));
+    seedRuns(created.id(), 100, "-1 minute");
+
+    var written = schedules.run(actor, space, created.id(), UUID.randomUUID());
+
+    assertEquals(100, runCount(created.id()));
+    assertEquals(
+        1L,
+        jdbc.sql("select count(*) from chat_space_schedule_run where id=:id")
+            .param("id", written.id())
+            .query(Long.class)
+            .single());
+  }
+
+  /** Inserts runs whose write time is n steps before now, keyed {@code seed:n}. */
+  private void seedRuns(UUID schedule, int count, String step) {
+    jdbc.sql(
+            """
+        insert into chat_space_schedule_run
+            (id, schedule_id, actor_user_id, occurrence_key, scheduled_at, outcome, created_at)
+        select gen_random_uuid(), :schedule, :actor, 'seed:' || n,
+            current_timestamp - n * cast(:step as interval), 'SKIPPED',
+            current_timestamp - n * cast(:step as interval)
+        from generate_series(1, :count) n
+        """)
+        .param("schedule", schedule)
+        .param("actor", actor)
+        .param("step", step)
+        .param("count", count)
+        .update();
+  }
+
+  private long runCount(UUID schedule) {
+    return jdbc.sql("select count(*) from chat_space_schedule_run where schedule_id=:id")
+        .param("id", schedule)
+        .query(Long.class)
+        .single();
+  }
+
+  private long seededRun(UUID schedule, int index) {
+    return jdbc.sql(
+            "select count(*) from chat_space_schedule_run where schedule_id=:id and occurrence_key=:key")
+        .param("id", schedule)
+        .param("key", "seed:" + index)
+        .query(Long.class)
+        .single();
+  }
+
   /** A claim received before deletion cannot resurrect the schedule or its history. */
   @Test
   void deleteRemovesRunsAndWorkEvenWithAnOutstandingClaim() {

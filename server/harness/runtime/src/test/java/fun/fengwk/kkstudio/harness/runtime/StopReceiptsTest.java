@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
+import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
@@ -48,18 +49,19 @@ class StopReceiptsTest {
         command(
             3L,
             new NotificationCommandPayload(
-                id(11L),
-                NotificationKind.JOB_RESULT,
-                id(12L),
-                userMessage("notice"),
-                new JobReceipt(
-                    "job",
-                    JobKind.SUBAGENT,
-                    JobStatus.COMPLETED,
-                    "agent",
-                    null,
-                    null,
-                    null,
+                new NotificationPayload(
+                    id(11L),
+                    NotificationKind.JOB_RESULT,
+                    id(12L),
+                    new JobReceipt(
+                        "job",
+                        JobKind.SUBAGENT,
+                        JobStatus.COMPLETED,
+                        "agent",
+                        null,
+                        null,
+                        null,
+                        null),
                     null)));
     ThreadCommand setting =
         command(4L, new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")));

@@ -295,7 +295,6 @@ class ChatSpaceScheduleControllerTest {
         UUID.fromString("60000000-0000-0000-0000-000000000006"),
         DUE,
         DUE,
-        "UTC",
         ACTOR_ID,
         Result.SUBMITTED,
         null,

@@ -33,6 +33,7 @@ import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
@@ -43,9 +44,6 @@ import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
-import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
-import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
-import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
@@ -477,13 +475,13 @@ class HarnessRuntimeStopSubtreeTest {
         root.threadId(),
         1L,
         new NotificationCommandPayload(
-            notificationId,
-            NotificationKind.JOB_RESULT,
-            sourceThreadId,
-            new AgentMessage(
-                AgentMessageRole.USER, List.of(new TextMessageContent("child-result"))),
-            new JobReceipt(
-                "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null)),
+            new NotificationPayload(
+                notificationId,
+                NotificationKind.JOB_RESULT,
+                sourceThreadId,
+                new JobReceipt(
+                    "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null),
+                null)),
         TestIds.id(30));
 
     // 手工种入的 QUEUED notification 也须预留序列，保持 nextCommandSequence 领先于已用 sequence。
@@ -552,7 +550,8 @@ class HarnessRuntimeStopSubtreeTest {
         store.transaction(tx -> loadCommandsByThread(tx, root.threadId()));
     assertEquals(1, parentCommands.size());
     ThreadCommand delivered = parentCommands.getFirst();
-    assertTrue(delivered.payload() instanceof NotificationCommandPayload);
+    assertNull(delivered.payload());
+    assertEquals(ThreadCommandType.NOTIFICATION, delivered.type());
     assertEquals(ThreadCommandState.APPLIED, delivered.state());
     assertNotNull(delivered.appliedEntryId());
     assertEquals(1, notifications(root.threadId()).size());

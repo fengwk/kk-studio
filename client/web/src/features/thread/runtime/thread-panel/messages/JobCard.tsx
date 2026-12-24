@@ -1,4 +1,3 @@
-import { formatAgentLabel } from '@/shared/lib/agent-label'
 import { Button } from '@/shared/ui/controls/Button'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { CircleCheck, CircleSlash, CircleX, LoaderCircle } from 'lucide-react'
@@ -49,7 +48,7 @@ export function JobCard({ job, call, identity }: { job: JobCardView; call?: Tool
   const command = canonical ? parseToolArguments(canonical.arguments).values.command : undefined
   const agent = job.kind === 'SHELL'
     ? `$ ${typeof command === 'string' ? command.split(/\r?\n/)[0] : job.title}`
-    : job.agent ?? (job.childThreadId ? formatAgentLabel(null) : t('ai.runtime.job.task'))
+    : job.agent || t('ai.runtime.job.task')
   const Icon = active ? LoaderCircle : failed ? CircleX : job.status === 'CANCELLED' ? CircleSlash : CircleCheck
   const activity = active ? [job.activity ?? (job.waitingJobs == null ? null : t('ai.runtime.job.waitingJobs', { count: job.waitingJobs })), job.model,
     job.turns == null ? null : t('ai.runtime.job.turns', { count: job.turns }),

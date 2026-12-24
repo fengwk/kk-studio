@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.harness.api.generation.FailureProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
@@ -212,6 +213,14 @@ public final class HarnessRuntimeResponseMapper {
     }
     if (entry.payload() instanceof TurnStartPayload start && start.identity() != null) {
       payload.put("turnId", start.identity().turnId().toString());
+    }
+    if (entry.payload() instanceof NotificationPayload notification
+        && notification.job() != null
+        && notification.job().childThreadId() != null) {
+      String name = lookup.childAgentName(notification.job().childThreadId());
+      if (name != null) {
+        ((ObjectNode) payload.required("job")).put("agent", name);
+      }
     }
     BranchSettings branchSettings = HarnessResponseCatalog.branchSettings(entry.payload());
     if (branchSettings != null) {

@@ -11,6 +11,7 @@ import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -140,14 +141,20 @@ public final class HarnessResponseCatalog {
       Collection<UUID> childThreadIds,
       Collection<JobView> jobs) {
     Set<BranchSettings> allBranches = new LinkedHashSet<>(branches);
+    Set<UUID> children = new LinkedHashSet<>(childThreadIds);
     for (Entry entry : entries) {
+      if (entry.payload() instanceof NotificationPayload notification
+          && notification.job() != null
+          && notification.job().childThreadId() != null) {
+        children.add(notification.job().childThreadId());
+      }
       BranchSettings settings = branchSettings(entry.payload());
       if (settings != null) {
         allBranches.add(settings);
       }
     }
     Map<UUID, UUID> threadAgentIds =
-        childThreadIds.isEmpty() ? Map.of() : treeActors.currentAgentIds(childThreadIds);
+        children.isEmpty() ? Map.of() : treeActors.currentAgentIds(children);
     Set<UUID> agentIds = new LinkedHashSet<>();
     for (BranchSettings branch : allBranches) {
       agentIds.add(branch.agentId());

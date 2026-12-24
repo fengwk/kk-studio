@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.runtime.join;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -25,7 +24,6 @@ class ThreadJoinReceiptTest {
             INVOCATION_ID,
             CHILD_THREAD_ID,
             ThreadJoinOutcome.COMPLETED,
-            "solve issue",
             "all tests pass",
             null,
             null);
@@ -33,13 +31,9 @@ class ThreadJoinReceiptTest {
     assertEquals(INVOCATION_ID, receipt.invocationId());
     assertEquals(CHILD_THREAD_ID, receipt.childThreadId());
     assertEquals(ThreadJoinOutcome.COMPLETED, receipt.outcome());
-    assertEquals("solve issue", receipt.prompt());
     assertEquals("all tests pass", receipt.report());
     assertNull(receipt.partialResult());
     assertNull(receipt.error());
-
-    String xml = receipt.renderCompletionXml();
-    assertTrue(xml.contains("<result>\nall tests pass\n</result>"), xml);
   }
 
   @Test
@@ -48,31 +42,14 @@ class ThreadJoinReceiptTest {
         NullPointerException.class,
         () ->
             new ThreadJoinReceipt(
-                null, CHILD_THREAD_ID, ThreadJoinOutcome.COMPLETED, "p", "r", null, null));
+                null, CHILD_THREAD_ID, ThreadJoinOutcome.COMPLETED, "r", null, null));
     assertThrows(
         NullPointerException.class,
         () ->
             new ThreadJoinReceipt(
-                INVOCATION_ID, null, ThreadJoinOutcome.COMPLETED, "p", "r", null, null));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new ThreadJoinReceipt(
-                    INVOCATION_ID,
-                    CHILD_THREAD_ID,
-                    ThreadJoinOutcome.COMPLETED,
-                    "  ",
-                    "r",
-                    null,
-                    null)
-                .renderCompletionXml());
+                INVOCATION_ID, null, ThreadJoinOutcome.COMPLETED, "r", null, null));
     assertThrows(
         NullPointerException.class,
-        () -> new ThreadJoinReceipt(INVOCATION_ID, CHILD_THREAD_ID, null, "p", "r", null, null));
-    assertTrue(
-        new ThreadJoinReceipt(
-                INVOCATION_ID, CHILD_THREAD_ID, ThreadJoinOutcome.COMPLETED, "p", "r", null, null)
-            .renderCompletionXml()
-            .contains("<result>\nr\n</result>"));
+        () -> new ThreadJoinReceipt(INVOCATION_ID, CHILD_THREAD_ID, null, "r", null, null));
   }
 }

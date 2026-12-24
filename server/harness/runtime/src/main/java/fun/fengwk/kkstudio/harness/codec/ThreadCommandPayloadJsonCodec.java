@@ -24,7 +24,6 @@ import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.history.JsonObjects;
-import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 
 import java.nio.charset.StandardCharsets;
@@ -50,8 +49,6 @@ public final class ThreadCommandPayloadJsonCodec {
 
   private static final Set<String> USER_MESSAGE_FIELDS = orderedSet("message");
   private static final Set<String> SET_EXECUTION_FIELDS = orderedSet("execution");
-  private static final Set<String> NOTIFICATION_FIELDS =
-      orderedSet("notificationId", "kind", "sourceThreadId", "message");
 
   private static final AgentMessageJsonCodec MESSAGE_CODEC = new AgentMessageJsonCodec();
 
@@ -112,7 +109,8 @@ public final class ThreadCommandPayloadJsonCodec {
       case USER_MESSAGE -> decodeUserMessage(root);
       case CUSTOM_MESSAGE -> decodeCustomMessage(root);
       case SET_EXECUTION -> decodeSetExecution(root);
-      case NOTIFICATION -> decodeNotification(root);
+      case NOTIFICATION -> new NotificationCommandPayload(
+          HistoryEntryPayloadJsonCodec.decodeNotification(root));
     };
   }
 
@@ -167,17 +165,8 @@ public final class ThreadCommandPayloadJsonCodec {
       case SetExecutionCommandPayload value -> NODES
           .objectNode()
           .set("execution", ExecutionSelectionJsonCodec.encode(value.execution()));
-      case NotificationCommandPayload value -> {
-        ObjectNode node = NODES.objectNode();
-        node.put("notificationId", value.notificationId().toString());
-        node.put("kind", value.kind().name());
-        node.put("sourceThreadId", value.sourceThreadId().toString());
-        node.set("message", MESSAGE_CODEC.encodeNode(value.message()));
-        if (value.job() != null) {
-          node.set("job", JobReceiptJsonCodec.encode(value.job()));
-        }
-        yield node;
-      }
+      case NotificationCommandPayload value -> HistoryEntryPayloadJsonCodec.encodeNotification(
+          value.notification());
     };
   }
 
@@ -221,17 +210,6 @@ public final class ThreadCommandPayloadJsonCodec {
         ExecutionSelectionJsonCodec.decode(node.get("execution"), "SET_EXECUTION.execution"));
   }
 
-  private static NotificationCommandPayload decodeNotification(JsonNode value) {
-    ObjectNode node = object(value, "NOTIFICATION");
-    requireFields(node, NOTIFICATION_FIELDS, Set.of("job"), "NOTIFICATION");
-    return new NotificationCommandPayload(
-        requiredUuid(node, "notificationId", "NOTIFICATION"),
-        requiredNotificationKind(node, "kind", "NOTIFICATION"),
-        requiredUuid(node, "sourceThreadId", "NOTIFICATION"),
-        MESSAGE_CODEC.decodeNode(node.get("message")),
-        JobReceiptJsonCodec.decode(node.get("job")));
-  }
-
   private static UUID requiredUuid(ObjectNode node, String field, String context) {
     JsonNode value = node.get(field);
     if (value == null || !value.isString()) {
@@ -241,20 +219,6 @@ public final class ThreadCommandPayloadJsonCodec {
       return Uuids.parseCanonical(value.stringValue(), context + "." + field);
     } catch (IllegalArgumentException error) {
       throw new IllegalArgumentException(context + "." + field + " must be a UUID string", error);
-    }
-  }
-
-  private static NotificationKind requiredNotificationKind(
-      ObjectNode node, String field, String context) {
-    JsonNode value = node.get(field);
-    if (value == null || !value.isString()) {
-      throw new IllegalArgumentException(context + "." + field + " must be a notification kind");
-    }
-    try {
-      return NotificationKind.valueOf(value.stringValue());
-    } catch (IllegalArgumentException error) {
-      throw new IllegalArgumentException(
-          context + "." + field + " must be a notification kind", error);
     }
   }
 }

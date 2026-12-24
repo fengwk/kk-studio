@@ -1,13 +1,14 @@
 import { JobClock } from './JobClock'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { JobCardView } from '../../thread-timeline/job-views'
-import type { ToolDialogueMessage } from '../../thread-timeline/thread-timeline-types'
+import { resolveJobViews, type JobCardView } from '../../thread-timeline/job-views'
+import type { DialogueMessage, ToolDialogueMessage } from '../../thread-timeline/thread-timeline-types'
 import { JobViewsProvider } from './JobViewsProvider'
 import { JobCard } from './JobCard'
 import { JobReceiptCard } from './JobReceiptCard'
 import { JobViewsContext, jobAnchorId } from './JobViewsContext'
 import { ThreadNavigationContext } from '../../panes/thread-navigation-context'
+import type { HarnessJobDTO } from '@/shared/api/generated/contracts'
 
 const cancel = vi.fn<(jobId: string) => Promise<void>>()
 const call: ToolDialogueMessage = { id: 'call', subjectEntryId: 'entry', callIdentity: 'entry:0', createdAt: 100, role: 'tool', phase: 'call', toolCallId: 'tool', toolName: 'task', rendererKey: 'task', arguments: '{"prompt":"Inspect workspace"}', contents: [] }
@@ -90,12 +91,35 @@ describe('JobCard', () => {
     rerender(<ThreadNavigationContext.Provider value={open}><JobCard job={{ ...job, status: 'COMPLETED', startedAt: null }} call={call} identity="entry:0" /></ThreadNavigationContext.Provider>)
     expect(container.querySelector('[aria-live]')).toHaveTextContent('已完成')
   })
+  it('shows the live Agent while running and the receipt Agent after completion', () => {
+    const started: ToolDialogueMessage = { ...call, id: 'result', phase: 'result', details: { kind: 'job.started', jobId: 'job', jobKind: 'SUBAGENT', title: 'Inspect' } }
+    const live: HarnessJobDTO = { waitingJobs: null, jobId: 'job', kind: 'SUBAGENT', status: 'RUNNING', title: 'Inspect', toolCallId: 'tool', agent: 'Coder', model: 'model', activity: 'Reading', turns: 2, toolCalls: 3, childThreadId: null, startedAt: 0, deadlineAt: null, stoppable: true }
+    const running = resolveJobViews([call, started], [live]).byToolCall.get('entry:0')!
+    const runtime = { jobs: [], threadId: 'thread', turnId: 'turn', onCancelJob: cancel }
+    const { rerender } = render(<JobViewsContext.Provider value={{ ...resolveJobViews([call, started], [live]), ...runtime }}><JobCard job={running} call={call} identity="entry:0" /></JobViewsContext.Provider>)
+    expect(screen.getByText('Coder')).toBeVisible()
+    expect(screen.getByText('Inspect')).toBeVisible()
+    expect(screen.getByRole('button', { name: '停止' })).toBeVisible()
+    const receipt: DialogueMessage = { id: 'receipt', subjectEntryId: 'receipt', createdAt: 300, role: 'entry', kind: 'notification', title: '任务结果', text: '', notification: { kind: 'JOB_RESULT', sourceThreadId: null, budget: null, job: { jobId: 'job', kind: 'SUBAGENT', status: 'COMPLETED', title: 'Inspect', toolCallId: 'tool', agent: 'Reviewer', childThreadId: null, report: 'Done', error: null } } }
+    const completed = resolveJobViews([call, started, receipt], [])
+    const terminal = completed.byToolCall.get('entry:0')!
+    rerender(<JobViewsContext.Provider value={{ ...completed, ...runtime }}><JobCard job={terminal} call={call} identity="entry:0" /></JobViewsContext.Provider>)
+    expect(screen.getByText('Reviewer')).toBeVisible()
+    expect(screen.queryByText('Coder')).not.toBeInTheDocument()
+    expect(screen.getByText('Inspect')).toBeVisible()
+    expect(screen.queryByRole('button', { name: '停止' })).not.toBeInTheDocument()
+  })
+  it('falls back to Task when a completed job has no Agent name', () => {
+    mount({ ...job, agent: null, childThreadId: 'child', status: 'COMPLETED', startedAt: null, endedAt: 1000 })
+    expect(screen.getByText('任务')).toBeVisible()
+    expect(screen.queryByText('已删除的 Agent')).not.toBeInTheDocument()
+  })
   it('renders shell identity and anchored receipts focus the dispatch', () => {
     const scroll = vi.fn()
     const element = document.createElement('div')
     element.id = jobAnchorId('entry:0'); element.tabIndex = -1; element.scrollIntoView = scroll
     document.body.append(element)
-    const { unmount } = render(<JobViewsContext.Provider value={{ jobs: [], byToolCall: new Map(), anchoredReceipts: new Set(['receipt']), receiptTargets: new Map([['receipt', 'entry:0']]) }}><JobReceiptCard messageId="receipt" job={{ jobId: 'job', kind: 'SHELL', status: 'COMPLETED', title: 'Done', agent: null, toolCallId: 'tool', childThreadId: null, report: 'Hidden', error: null }} /></JobViewsContext.Provider>)
+    const { unmount } = render(<JobViewsContext.Provider value={{ jobs: [], byToolCall: new Map(), anchoredReceipts: new Set(['receipt']), receiptTargets: new Map([['receipt', 'entry:0']]) }}><JobReceiptCard messageId="receipt" job={{ jobId: 'job', kind: 'SHELL', status: 'COMPLETED', title: 'Done', toolCallId: 'tool', agent: null, childThreadId: null, report: 'Hidden', error: null }} /></JobViewsContext.Provider>)
     fireEvent.click(screen.getByRole('button'))
     expect(scroll).toHaveBeenCalledOnce()
     expect(document.activeElement).toBe(element)

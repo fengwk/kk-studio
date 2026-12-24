@@ -450,9 +450,7 @@ public class ChatSpaceSchedules {
             UUID output = submit(actor, current, initial, currentAgent, preparation, currentGrant);
             Instant after = repository.now();
             Instant next = claim == null ? null : following(current, after);
-            var record =
-                runRecord(
-                    current, actor, occurrence, scheduledAt, after, Result.SUBMITTED, null, output);
+            var record = runRecord(actor, scheduledAt, after, Result.SUBMITTED, null, output);
             repository.insertRun(current.id(), occurrence, record);
             if (claim != null) {
               work.finishUnchangedClaim(claim, next);
@@ -633,9 +631,7 @@ public class ChatSpaceSchedules {
           }
           Instant started = repository.now();
           Result result = busy ? Result.SKIPPED : Result.NOT_SUBMITTED;
-          var record =
-              runRecord(
-                  current, actor, occurrence, scheduledAt, started, result, outcomeReason, null);
+          var record = runRecord(actor, scheduledAt, started, result, outcomeReason, null);
           repository.insertRun(schedule.id(), occurrence, record);
           if (claim != null) {
             work.finishUnchangedClaim(claim, following(current, scheduledAt));
@@ -746,15 +742,7 @@ public class ChatSpaceSchedules {
       case RECORD_EXPIRED -> {
         if (repository.findRun(current.id(), occurrence).isEmpty()) {
           var record =
-              runRecord(
-                  current,
-                  current.ownerUserId(),
-                  occurrence,
-                  scheduledAt,
-                  null,
-                  Result.SKIPPED,
-                  "EXPIRED",
-                  null);
+              runRecord(current.ownerUserId(), scheduledAt, null, Result.SKIPPED, "EXPIRED", null);
           repository.insertRun(current.id(), occurrence, record);
           changed(current.chatSpaceId());
         }
@@ -930,23 +918,14 @@ public class ChatSpaceSchedules {
   }
 
   private static ChatSpaceScheduleRunDTO runRecord(
-      ChatSpaceScheduleDTO schedule,
       UUID actor,
-      String occurrence,
       Instant scheduled,
       @Nullable Instant started,
       Result result,
       @Nullable String reason,
       @Nullable UUID outputThread) {
     return new ChatSpaceScheduleRunDTO(
-        UUID.randomUUID(),
-        scheduled,
-        started,
-        schedule.timeZone(),
-        actor,
-        result,
-        reason,
-        outputThread);
+        UUID.randomUUID(), scheduled, started, actor, result, reason, outputThread);
   }
 
   private static void validateDraft(ChatSpaceScheduleDraftDTO draft) {

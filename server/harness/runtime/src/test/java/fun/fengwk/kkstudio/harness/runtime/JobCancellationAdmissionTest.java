@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
@@ -49,6 +50,7 @@ class JobCancellationAdmissionTest {
     var identity = mock(TurnIdentity.class);
     when(identity.actorId()).thenReturn(actor);
     var command = mock(ThreadCommand.class);
+    when(command.type()).thenReturn(ThreadCommandType.USER_MESSAGE);
     when(command.payload())
         .thenReturn(
             new UserMessageCommandPayload(AgentMessage.user("task"), identity, null, null, null));
@@ -112,6 +114,7 @@ class JobCancellationAdmissionTest {
   void identitylessSourceCannotBeCancelledEvenWhenFrozen() {
     when(join.matched()).thenReturn(true);
     var command = mock(ThreadCommand.class);
+    when(command.type()).thenReturn(ThreadCommandType.USER_MESSAGE);
     when(command.payload())
         .thenReturn(new UserMessageCommandPayload(AgentMessage.user("internal")));
     when(tx.commands().find(childId, 1L)).thenReturn(Optional.of(command));

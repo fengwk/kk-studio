@@ -46,6 +46,7 @@ class ThreadCommandTest {
         List.of(
             "threadId",
             "sequence",
+            "type",
             "payload",
             "idempotencyKey",
             "requestHash",
@@ -101,7 +102,8 @@ class ThreadCommandTest {
     // identity 不变
     assertEquals(queued.threadId(), applied.threadId());
     assertEquals(queued.sequence(), applied.sequence());
-    assertEquals(queued.payload(), applied.payload());
+    assertEquals(queued.type(), applied.type());
+    assertNull(applied.payload());
     assertEquals(queued.idempotencyKey(), applied.idempotencyKey());
     assertEquals(queued.requestHash(), applied.requestHash());
     assertEquals(queued.createdAt(), applied.createdAt());
@@ -116,7 +118,72 @@ class ThreadCommandTest {
     assertEquals(STOP_REQUEST, cancelled.stopRequestId());
     assertEquals(CANCELLED, cancelled.cancelledAt());
     assertNull(cancelled.appliedEntryId());
+    assertEquals(queued.payload(), cancelled.payload());
     assertEquals(id(7L), cancelled.submittedBy());
+  }
+
+  @Test
+  void payloadPresenceMatchesStateAndPayloadTypeMatchesCommandType() {
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new ThreadCommand(
+                id(1L),
+                1L,
+                ThreadCommandType.SET_EXECUTION,
+                payload(),
+                id(99L),
+                HASH,
+                id(88),
+                null,
+                null,
+                CREATED,
+                id(7L)));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new ThreadCommand(
+                id(1L),
+                1L,
+                ThreadCommandType.SET_EXECUTION,
+                null,
+                id(99L),
+                HASH,
+                null,
+                null,
+                null,
+                CREATED,
+                id(7L)));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new ThreadCommand(
+                id(1L),
+                1L,
+                ThreadCommandType.SET_EXECUTION,
+                null,
+                id(99L),
+                HASH,
+                null,
+                STOP_REQUEST,
+                CANCELLED,
+                CREATED,
+                id(7L)));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new ThreadCommand(
+                id(1L),
+                1L,
+                ThreadCommandType.CUSTOM_MESSAGE,
+                payload(),
+                id(99L),
+                HASH,
+                null,
+                null,
+                null,
+                CREATED,
+                id(7L)));
   }
 
   @Test
@@ -147,6 +214,20 @@ class ThreadCommandTest {
       UUID appliedEntryId,
       UUID stopRequestId,
       Instant cancelledAt) {
+    if (appliedEntryId != null) {
+      return new ThreadCommand(
+          id(threadId),
+          sequence,
+          ThreadCommandType.SET_EXECUTION,
+          null,
+          id(id),
+          HASH,
+          appliedEntryId,
+          stopRequestId,
+          cancelledAt,
+          CREATED,
+          id(7L));
+    }
     return new ThreadCommand(
         id(threadId),
         sequence,

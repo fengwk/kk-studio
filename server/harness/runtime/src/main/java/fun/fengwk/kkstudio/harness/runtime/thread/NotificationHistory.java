@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.runtime.thread;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
-import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.time.Instant;
@@ -32,19 +31,7 @@ public final class NotificationHistory {
     for (ThreadCommand command : commands) {
       NotificationCommandPayload payload = (NotificationCommandPayload) command.payload();
       UUID entryId = tx.nextId();
-      tx.entries()
-          .insert(
-              new Entry(
-                  entryId,
-                  sessionId,
-                  head,
-                  new NotificationPayload(
-                      payload.notificationId(),
-                      payload.kind(),
-                      payload.sourceThreadId(),
-                      payload.message(),
-                      payload.job()),
-                  now));
+      tx.entries().insert(new Entry(entryId, sessionId, head, payload.notification(), now));
       applied.add(command.markApplied(entryId));
       head = entryId;
     }

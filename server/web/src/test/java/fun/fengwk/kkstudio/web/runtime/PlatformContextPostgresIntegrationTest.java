@@ -271,9 +271,9 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
       assertEquals(
           NATIVE_SESSION_ID,
           jdbc.queryForObject(
-              "select native_session_id from local_turn_execution where id = ?",
+              "select native_session_id from local_thread_binding where thread_id = ?",
               String.class,
-              previousTurn));
+              created.threadId()));
 
       // Mutable display names never change frozen platform sections or the reuse fingerprint.
       spaces.rename(actor, space, 0, "Renamed fixture");

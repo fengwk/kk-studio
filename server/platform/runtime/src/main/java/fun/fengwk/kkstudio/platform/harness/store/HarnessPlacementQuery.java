@@ -41,7 +41,8 @@ public class HarnessPlacementQuery {
           union all
           select c.thread_id, cast(null as uuid), max(c.created_at)
           from harness_thread_command c
-          where c.cancelled_at is null
+          where c.applied_entry_id is null
+            and c.cancelled_at is null
             and c.payload #>> '{identity,actorId}' = cast(:actor as text)
           group by c.thread_id
         )

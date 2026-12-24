@@ -22,6 +22,10 @@ input.on('line', line => {
     // The Go host runs the bridge from its installed bundle directory; fixtures belong to the
     // authorized turn's cwd, which the bridge receives in the start plan.
     fixtureCwd = command.plan.cwd;
+    if (command.type === 'compact') {
+      const { model, effort, nativeSessionId } = command.plan;
+      appendFileSync(join(fixtureCwd, 'fixture-compact-plan'), JSON.stringify({ type: command.type, model, effort, nativeSessionId }));
+    }
   }
   if (command.type === 'answer') {
     const rejectOnce = join(fixtureCwd, 'fixture-reject-next-native-answer');

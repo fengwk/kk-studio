@@ -14,6 +14,7 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProces
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -33,7 +34,9 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
+import fun.fengwk.kkstudio.harness.api.history.NotificationText;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -172,13 +175,14 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     assertEquals(1, countReminders(childPathAfterReminder));
     NotificationPayload reminder = taskBudgetReminder(childPathAfterReminder, invocationId, 2);
     assertEquals(childId, reminder.sourceThreadId());
-    TextMessageContent reminderText = (TextMessageContent) reminder.message().contents().get(0);
+    assertEquals(new TaskBudget(2, 2), reminder.budget());
+    assertNull(reminder.job());
     assertEquals(
         PromptRenderer.render(
                 "fun/fengwk/kkstudio/harness/prompts/messages/task-budget.md",
                 Map.of("used", 2, "budget", 2))
             .stripTrailing(),
-        reminderText.text());
+        NotificationText.render(reminder));
 
     // Turn 3: 提醒已在历史中作为上下文；后续继续边界不重复物化，reminderTurn 不倒退。
     fixture.resolver.results.add(new TurnResolver.Resolved(tooledRequest(List.of("bash"))));

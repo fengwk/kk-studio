@@ -1,9 +1,7 @@
 package fun.fengwk.kkstudio.harness.api.session;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -16,12 +14,5 @@ class SystemReminderTest {
     assertThrows(IllegalArgumentException.class, () -> SystemReminder.wrap(" "));
     assertThrows(IllegalArgumentException.class, () -> SystemReminder.wrap(""));
     assertThrows(NullPointerException.class, () -> SystemReminder.wrap(null));
-  }
-
-  @Test
-  void recognizesReminderPrefix() {
-    assertTrue(SystemReminder.isReminderText("<system-reminder>\nbody"));
-    assertFalse(SystemReminder.isReminderText("<system-reminder>inline"));
-    assertFalse(SystemReminder.isReminderText(null));
   }
 }

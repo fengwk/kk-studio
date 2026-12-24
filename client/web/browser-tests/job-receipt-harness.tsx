@@ -9,7 +9,7 @@ import { ThreadNavigationContext } from '@/features/thread/runtime/panes/thread-
 import { setLocale } from '@/shared/i18n'
 import type { HarnessSessionEntryDTO } from '@/shared/api/generated/contracts'
 
-setLocale('zh-CN')
+setLocale(new URLSearchParams(window.location.search).get('locale') === 'en-US' ? 'en-US' : 'zh-CN')
 
 /** 结构化后台任务回执。 */
 function receiptFacts(options: {
@@ -25,9 +25,9 @@ function receiptFacts(options: {
 }
 
 function notificationEntry(
-  text: string | JobReceipt,
   entryId: string,
-  kind = 'JOB_RESULT',
+  kind: string,
+  fields: Record<string, unknown>,
   sourceThreadId = 'child-thread-1',
 ): HarnessSessionEntryDTO {
   return {
@@ -39,8 +39,7 @@ function notificationEntry(
       notificationId: `notification-${entryId}`,
       kind,
       sourceThreadId,
-      job: typeof text === 'string' ? null : text,
-      message: { role: 'USER', contents: [{ type: 'text', text: typeof text === 'string' ? text : text.report ?? '' }] },
+      ...fields,
     },
     createdAt: 1785232800,
     usageCost: null,
@@ -60,12 +59,7 @@ function receiptEntry(
     partial?: string
   },
 ): HarnessSessionEntryDTO {
-  return notificationEntry(
-    receiptFacts({ ...options, threadId }),
-    entryId,
-    'JOB_RESULT',
-    threadId,
-  )
+  return notificationEntry(entryId, 'JOB_RESULT', { job: receiptFacts({ ...options, threadId }) }, threadId)
 }
 
 const LONG_TASK = `${'Refactor the receipt rendering path and verify every delegated run. '.repeat(4)}FINAL_TASK_TAIL_MARKER`
@@ -119,8 +113,8 @@ const ENTRIES: HarnessSessionEntryDTO[] = [
     ].join('\n'),
     partial: 'partial diagnostics',
   }),
-  notificationEntry('budget **exhausted**', 'entry-budget', 'TASK_BUDGET'),
-  notificationEntry('opaque system fact', 'entry-unknown', 'SOMETHING_ELSE'),
+  notificationEntry('entry-budget', 'TASK_BUDGET', { used: 49, budget: 50 }),
+  notificationEntry('entry-unknown', 'SOMETHING_ELSE', {}),
 ]
 
 const MESSAGES = buildThreadTimeline(ENTRIES, [], []).messages

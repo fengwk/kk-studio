@@ -86,7 +86,8 @@ select pg_temp.assert_true('actor activity and turn outcome partial indexes',
             '((kind)::text = ''TURN_END''::text)',
             array['(payload #>> ''{turnStartEntryId}''::text[])', 'session_id']),
         ('idx_harness_thread_command_actor'::regclass, 'harness_thread_command'::regclass,
-            '(cancelled_at IS NULL)', array['(payload #>> ''{identity,actorId}''::text[])'])
+            '((applied_entry_id IS NULL) AND (cancelled_at IS NULL))',
+            array['(payload #>> ''{identity,actorId}''::text[])'])
      ) expected(index_id, table_id, predicate, keys)
      join pg_index i on i.indexrelid = expected.index_id and i.indrelid = expected.table_id));
 

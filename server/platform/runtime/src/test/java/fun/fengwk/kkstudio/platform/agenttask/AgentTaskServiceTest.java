@@ -117,8 +117,7 @@ class AgentTaskServiceTest {
     assertTrue(service.result(ticketId).isEmpty());
 
     ThreadJoinReceipt receipt =
-        new ThreadJoinReceipt(
-            ticketId, childId, ThreadJoinOutcome.COMPLETED, "prompt", "final", null, null);
+        new ThreadJoinReceipt(ticketId, childId, ThreadJoinOutcome.COMPLETED, "final", null, null);
     when(runtime.projectJoinReceipt(ticketId)).thenReturn(Optional.of(receipt));
 
     assertSame(receipt, service.result(ticketId).orElseThrow());

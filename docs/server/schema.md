@@ -111,6 +111,16 @@ block-beta
 4. **同级排序与全局单次放置**：支持同级重排的目录与分组表使用 `UNIQUE NULLS NOT DISTINCT ... DEFERRABLE INITIALLY DEFERRED` 延迟唯一约束，允许在单事务内无冲突交换顺序。需要跨多态列保证全局唯一放置的表通过生成列 `coalesce(...)` 作主键。
 5. **路径隔离与只存摘要**：正式对象存储与宿主机临时上传回执分别保存在 `storage_upload` 和 `temp_upload`，按表隔离。登录会话令牌、环境注册令牌与一次性绑定码在库内只存 SHA-256 哈希摘要，绝不落明文。
 
+## 命令与历史约束
+
+`harness_thread_command.payload` 仅在 `applied_entry_id` 为空时保留。已应用的命令指向历史条目，已取消的命令保留正文。通知正文不含 `message`：`JOB_RESULT` 必须携带 `job` 对象；`TASK_BUDGET` 只携带 `used` 和 `budget` 两个整数，不含 `job`。
+
+`harness_thread_join.reminder_turn` 记录上次软预算提醒时的已用步骤数，初始为 `0`，每次提醒单调递增。`harness_thread_join` 以 `terminal_entry_id IS NULL` 判定结果尚未冻结；按父线程与子线程检索的部分索引仅覆盖这些记录。
+
+本地原生会话绑定保存准备结果（含运行时版本、能力）和配置指纹；平台说明与技能清单并入该指纹，不另存上下文哈希。
+
+消息历史统一使用 message、assistantMetadata 与 toolResultMetadata 三个组件。原生工具调用保存在助手消息内容中，工具结果使用独立 TOOL 消息；平台提示词使用 SYSTEM 段落。
+
 ## Seed 与自动化验证
 
 生产环境仅加载 `classpath:db/migration`（唯一基线 [`V1__schema.sql`](../../server/schema/src/main/resources/db/migration/V1__schema.sql)），不预置账号、个人目录或空间。测试与本地隔离环境按需附加 `classpath:db/seed/<profile>`：
@@ -127,11 +137,3 @@ block-beta
 ---
 
 上级：[Server](README.md) · [系统设计](../system-design.md)
-
-通知记录约束：`ck_harness_entry_notification_job` 与 `ck_harness_thread_command_notification_job` 要求 `NOTIFICATION` 的 `JOB_RESULT` 携带 `job` 对象，`TASK_BUDGET` 的 `job` 缺省或为 null。回执保存终态、关联工具调用及有界报告，不替代模型可见的 `message`。
-
-`harness_thread_join.reminder_turn` 记录上次软预算提醒时的已用步骤数，初始为 `0`，每次提醒单调递增。`harness_thread_join` 以 `terminal_entry_id IS NULL` 判定结果尚未冻结；按父线程与子线程检索的部分索引仅覆盖这些记录。
-
-本地原生会话绑定仅保存配置指纹；平台说明与技能清单并入该指纹，不另存上下文哈希。
-
-消息历史统一使用 message、assistantMetadata 与 toolResultMetadata 三个组件。原生工具调用保存在助手消息内容中，工具结果使用独立 TOOL 消息；平台提示词使用 SYSTEM 段落。

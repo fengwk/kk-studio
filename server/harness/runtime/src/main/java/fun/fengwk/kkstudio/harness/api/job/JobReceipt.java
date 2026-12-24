@@ -6,7 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.UUID;
 
-/** 一个后台任务的不可变终态回执；正文大小以 UTF-8 字节计。 */
+/** 一个后台任务的不可变终态回执；report 在 COMPLETED 时是完整报告，其余状态是部分结果。 */
 public record JobReceipt(
     String jobId,
     JobKind kind,
@@ -28,10 +28,6 @@ public record JobReceipt(
     }
     if (title == null || title.isBlank() || title.length() > 200) {
       throw new IllegalArgumentException("title must be nonblank and at most 200 characters");
-    }
-    if ((report != null && bytes(report) > 16 * 1024)
-        || (error != null && bytes(error) > 16 * 1024)) {
-      throw new IllegalArgumentException("report and error must each be at most 16 KiB UTF-8");
     }
   }
 

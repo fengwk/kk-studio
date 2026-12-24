@@ -36,15 +36,11 @@ class JobReceiptTest {
   }
 
   @Test
-  void limitsReportAndErrorIndependentlyByUtf8Bytes() {
-    String boundary = "界".repeat(5461) + "x";
-    receipt("job", JobStatus.FAILED, "title", boundary, boundary);
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> receipt("job", JobStatus.FAILED, "title", boundary + "x", null));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> receipt("job", JobStatus.FAILED, "title", null, boundary + "x"));
+  void keepsLargeReportAndErrorComplete() {
+    String large = "界".repeat(10000);
+    var receipt = receipt("job", JobStatus.FAILED, "title", large, large);
+    assertEquals(large, receipt.report());
+    assertEquals(large, receipt.error());
   }
 
   @Test

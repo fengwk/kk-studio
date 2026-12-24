@@ -1,12 +1,82 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.branchSettings;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.command;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.inTransaction;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.HarnessStoreCommandContract;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
 
 class PostgresqlCommandTest extends HarnessStoreCommandContract {
 
   @Override
   protected HarnessStore createStore() {
     return PostgresqlHarnessStoreFixture.resetAndCreate();
+  }
+
+  @Test
+  void appliedCommandClearsPayloadColumn() {
+    HarnessStore store = createStore();
+    Baseline baseline = seedThreadBaseline(store);
+    inTransaction(
+        store,
+        tx -> {
+          tx.threads().lock(baseline.threadId());
+          tx.commands().insert(List.of(command(baseline.threadId(), 1, TestIds.id(1))));
+        });
+    UUID turnStartEntryId =
+        store.transaction(
+            tx -> {
+              UUID id = tx.nextId();
+              tx.entries()
+                  .insert(
+                      new Entry(
+                          id,
+                          baseline.sessionId(),
+                          baseline.rootEntryId(),
+                          new TurnStartPayload(
+                              TurnStartReason.INPUT, branchSettings(), baseline.threadId()),
+                          Instant.ofEpochMilli(2000)));
+              return id;
+            });
+    inTransaction(
+        store,
+        tx -> {
+          tx.threads().lock(baseline.threadId());
+          ThreadCommand queued = tx.commands().loadQueued(baseline.threadId()).getFirst();
+          tx.commands().update(List.of(queued.markApplied(turnStartEntryId)));
+        });
+    JdbcTemplate jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
+    assertEquals(
+        ThreadCommandType.USER_MESSAGE,
+        store.transaction(
+            tx ->
+                tx.commands()
+                    .findByIdempotencyKey(baseline.threadId(), TestIds.id(1))
+                    .orElseThrow()
+                    .type()));
+    assertTrue(
+        jdbc.queryForObject(
+            "select payload is null from harness_thread_command"
+                + " where thread_id = ? and sequence = 1",
+            Boolean.class,
+            baseline.threadId()));
   }
 }

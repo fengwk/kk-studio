@@ -496,8 +496,8 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
 
       NotificationCommandPayload payload =
           assertInstanceOf(NotificationCommandPayload.class, queuedCmd.payload());
-      assertEquals(fixture.childThreadId(), payload.sourceThreadId());
-      assertNotNull(payload.message());
+      assertEquals(fixture.childThreadId(), payload.notification().sourceThreadId());
+      assertNotNull(payload.notification().job());
 
       // 第二步：对父线程发起 Stop
       UUID stopRequestId = UUID.randomUUID();

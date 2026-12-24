@@ -60,14 +60,12 @@ final class TurnAdmission {
     if (existing.isPresent()) {
       var saved = existing.get();
       if (!Objects.equals(saved.submittedBy(), command.actorId())
-          || !saved.requestHash().equals(digest)
-          || !(saved.payload() instanceof UserMessageCommandPayload message)
-          || message.identity() == null) {
+          || !saved.requestHash().equals(digest)) {
         throw conflict(
             HarnessConflictReason.IDEMPOTENCY_KEY_REUSED,
             "key does not match the accepted request");
       }
-      return receipt(root, saved, message);
+      return receipt(tx, root, saved);
     }
 
     var activity = ExecutionActivity.read(tx, root, drivers);
@@ -187,19 +185,19 @@ final class TurnAdmission {
     tx.commands().insert(List.of(accepted));
     tx.threads().update(root.acceptTurnInput(clearYolo, now));
     tx.work().request(new WorkTarget(WorkTargetType.THREAD, root.id()));
-    return receipt(root, accepted, durable);
+    return receipt(tx, root, accepted);
   }
 
   static Optional<TurnIdentity> acceptedAppendAuthorization(
       HarnessStore.Transaction tx, TurnCommand.Append append) {
+    String digest = requestDigest(append, new UserMessageCommandPayload(append.message()));
     return tx.commands()
         .findByIdempotencyKey(append.threadId(), append.idempotencyKey())
         .filter(command -> append.actorId().equals(command.submittedBy()))
-        .map(ThreadCommand::payload)
-        .filter(UserMessageCommandPayload.class::isInstance)
-        .map(UserMessageCommandPayload.class::cast)
-        .filter(payload -> append.turnId().equals(payload.appendToTurnId()))
-        .map(UserMessageCommandPayload::identity);
+        .filter(command -> command.requestHash().equals(digest))
+        .map(command -> CommandTurns.identity(tx, command))
+        .filter(identity -> append.actorId().equals(identity.actorId()))
+        .filter(identity -> append.turnId().equals(identity.turnId()));
   }
 
   static TurnIdentity current(
@@ -241,11 +239,13 @@ final class TurnAdmission {
     return active;
   }
 
-  static TurnReceipt receipt(
-      ThreadState root, ThreadCommand command, UserMessageCommandPayload message) {
-    UUID turnId =
-        message.appendToTurnId() == null ? message.identity().turnId() : message.appendToTurnId();
-    return new TurnReceipt(root.sessionId(), root.id(), command.sequence(), turnId);
+  static TurnReceipt receipt(HarnessStore.Transaction tx, ThreadState root, ThreadCommand command) {
+    var identity = CommandTurns.identity(tx, command);
+    if (identity == null) {
+      throw conflict(
+          HarnessConflictReason.IDEMPOTENCY_KEY_REUSED, "key does not match an accepted turn");
+    }
+    return new TurnReceipt(root.sessionId(), root.id(), command.sequence(), identity.turnId());
   }
 
   static String requestDigest(TurnCommand command, UserMessageCommandPayload input) {

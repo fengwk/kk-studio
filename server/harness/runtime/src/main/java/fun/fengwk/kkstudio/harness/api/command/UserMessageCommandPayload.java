@@ -37,6 +37,9 @@ public record UserMessageCommandPayload(
     if (appendToTurnId != null && identity == null) {
       throw new IllegalArgumentException("append requires a frozen execution identity");
     }
+    if (appendToTurnId != null && !appendToTurnId.equals(identity.turnId())) {
+      throw new IllegalArgumentException("appendToTurnId must equal the identity turnId");
+    }
     if (message.role() != AgentMessageRole.USER) {
       throw new IllegalArgumentException("USER_MESSAGE requires a USER AgentMessage");
     }

@@ -369,6 +369,36 @@ class PostgresqlHarnessSchemaTest {
   }
 
   @Test
+  void queuedAndStoredNotificationsEnforceTheSameStructuredBody() {
+    UUID thread = seedExecutionExitThread();
+    String queued =
+        """
+        insert into harness_thread_command(thread_id,sequence,kind,payload,idempotency_key,request_hash)
+        values (?,1,'NOTIFICATION',cast(? as jsonb),gen_random_uuid(),repeat('a',64))
+        """;
+    String stored =
+        """
+        insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_count,path_tool_call_count)
+        select gen_random_uuid(),session_id,head_entry_id,'NOTIFICATION',cast(? as jsonb),0,0
+        from harness_thread where id=?
+        """;
+    for (String body :
+        List.of(
+            "{\"kind\":\"JOB_RESULT\"}",
+            "{\"kind\":\"JOB_RESULT\",\"job\":{},\"message\":{}}",
+            "{\"kind\":\"JOB_RESULT\",\"job\":{},\"budget\":1}",
+            "{\"kind\":\"TASK_BUDGET\",\"used\":2,\"budget\":0}",
+            "{\"kind\":\"TASK_BUDGET\",\"used\":1.5,\"budget\":1}",
+            "{\"kind\":\"TASK_BUDGET\",\"used\":1,\"budget\":1,\"job\":null}")) {
+      assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(queued, thread, body));
+      assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(stored, body, thread));
+    }
+    String reminder = "{\"kind\":\"TASK_BUDGET\",\"used\":5,\"budget\":5}";
+    assertEquals(1, jdbc.update(queued, thread, reminder));
+    assertEquals(1, jdbc.update(stored, reminder, thread));
+  }
+
+  @Test
   void threadJoinTableStoresOnlyItsOwnedDurableState() {
     // 测试意图：验证 harness_thread_join 表列定义严格与契约对齐，无多余状态枚举或 prompt/report 冗余复制。
     List<String> columns =
@@ -623,6 +653,93 @@ class PostgresqlHarnessSchemaTest {
     for (String nonWaiting : List.of("'READY'", "'RUNNING'")) {
       assertFalse(pending.contains(nonWaiting));
     }
+  }
+
+  @Test
+  void harnessThreadCommandPayloadMatchesAppliedLifecycle() {
+    UUID sessionId = UUID.randomUUID();
+    UUID rootEntryId = UUID.randomUUID();
+    UUID turnStartEntryId = UUID.randomUUID();
+    UUID threadId = UUID.randomUUID();
+    String hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    jdbc.update(
+        "insert into harness_session (id, title, created_at) values (?, 'command', statement_timestamp())",
+        sessionId);
+    jdbc.update(
+        "insert into harness_entry (id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count, created_at)"
+            + " values (?, ?, null, 'ROOT', '{}'::jsonb, 0, 0, statement_timestamp())",
+        rootEntryId,
+        sessionId);
+    jdbc.update(
+        "insert into harness_entry (id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count, created_at)"
+            + " values (?, ?, ?, 'TURN_START', '{\"reason\":\"INPUT\"}'::jsonb, 1, 0, statement_timestamp())",
+        turnStartEntryId,
+        sessionId,
+        rootEntryId);
+    jdbc.update(
+        "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, constraints, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
+            + " values (?, ?, null, ?, repeat('a', 64), 'command', ?, null, 'USER', '{}'::jsonb, 'RUNNABLE', 0, 6, 0, statement_timestamp(), statement_timestamp())",
+        threadId,
+        sessionId,
+        turnStartEntryId,
+        threadId);
+
+    jdbc.update(
+        "insert into harness_thread_command (thread_id, sequence, kind, payload, idempotency_key, request_hash, created_at)"
+            + " values (?, 1, 'USER_MESSAGE', '{\"message\":{}}'::jsonb, ?, ?, statement_timestamp())",
+        threadId,
+        UUID.randomUUID(),
+        hash);
+
+    DataIntegrityViolationException queuedWithoutPayload =
+        assertThrows(
+            DataIntegrityViolationException.class,
+            () ->
+                jdbc.update(
+                    "insert into harness_thread_command (thread_id, sequence, kind, payload, idempotency_key, request_hash, created_at)"
+                        + " values (?, 2, 'USER_MESSAGE', null, ?, ?, statement_timestamp())",
+                    threadId,
+                    UUID.randomUUID(),
+                    hash));
+    assertTrue(queuedWithoutPayload.getMessage().contains("ck_harness_thread_command_payload"));
+
+    DataIntegrityViolationException appliedWithPayload =
+        assertThrows(
+            DataIntegrityViolationException.class,
+            () ->
+                jdbc.update(
+                    "insert into harness_thread_command (thread_id, sequence, kind, payload, idempotency_key, request_hash, applied_entry_id, created_at)"
+                        + " values (?, 3, 'USER_MESSAGE', '{\"message\":{}}'::jsonb, ?, ?, ?, statement_timestamp())",
+                    threadId,
+                    UUID.randomUUID(),
+                    hash,
+                    turnStartEntryId));
+    assertTrue(appliedWithPayload.getMessage().contains("ck_harness_thread_command_payload"));
+
+    jdbc.update(
+        "insert into harness_thread_command (thread_id, sequence, kind, payload, idempotency_key, request_hash, applied_entry_id, created_at)"
+            + " values (?, 4, 'NOTIFICATION', null, ?, ?, ?, statement_timestamp())",
+        threadId,
+        UUID.randomUUID(),
+        hash,
+        turnStartEntryId);
+    assertTrue(
+        jdbc.queryForObject(
+            "select payload is null from harness_thread_command where thread_id = ? and sequence = 4",
+            Boolean.class,
+            threadId));
+
+    DataIntegrityViolationException badPayloadShape =
+        assertThrows(
+            DataIntegrityViolationException.class,
+            () ->
+                jdbc.update(
+                    "insert into harness_thread_command (thread_id, sequence, kind, payload, idempotency_key, request_hash, created_at)"
+                        + " values (?, 5, 'USER_MESSAGE', '[]'::jsonb, ?, ?, statement_timestamp())",
+                    threadId,
+                    UUID.randomUUID(),
+                    hash));
+    assertTrue(badPayloadShape.getMessage().contains("harness_thread_command_payload_check"));
   }
 
   /** 测试意图：tool 回执只保留 JSON object 形状约束；状态与回执的耦合由应用维护。 */

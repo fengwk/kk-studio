@@ -5,7 +5,6 @@ import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.*;
-import fun.fengwk.kkstudio.harness.api.join.ThreadJoinCompletionRenderer;
 import fun.fengwk.kkstudio.harness.api.session.*;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
@@ -122,12 +121,8 @@ public final class LocalHistoryWriter {
                 writer.commit.nextId(),
                 NotificationKind.JOB_RESULT,
                 thread.id(),
-                new AgentMessage(
-                    AgentMessageRole.USER,
-                    List.of(
-                        new TextMessageContent(
-                            ThreadJoinCompletionRenderer.render(receipt.receipt())))),
-                receipt.receipt()));
+                receipt.receipt(),
+                null));
       } else if (action instanceof LocalStepAction.WriteCompaction compact) {
         writer.compacted = true;
         var f = compact.frame();

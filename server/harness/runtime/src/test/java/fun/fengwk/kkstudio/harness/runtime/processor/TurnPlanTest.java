@@ -25,6 +25,7 @@ import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
+import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -343,12 +344,13 @@ class TurnPlanTest {
       InMemoryHarnessStore store, UUID threadId, long id, TurnIdentity dispatch) {
     var payload =
         new NotificationCommandPayload(
-            TestIds.id(id),
-            NotificationKind.JOB_RESULT,
-            TestIds.id(111),
-            AgentMessage.user("delegation result"),
-            new JobReceipt(
-                "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null));
+            new NotificationPayload(
+                TestIds.id(id),
+                NotificationKind.JOB_RESULT,
+                TestIds.id(111),
+                new JobReceipt(
+                    "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null),
+                null));
     return command(store, threadId, seedCommand(store, threadId, payload));
   }
 

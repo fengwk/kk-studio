@@ -247,7 +247,7 @@ final class NewExecutionRoots {
       HarnessStore.Transaction tx, ThreadState thread, OpeningTurn opening) {
     var command =
         tx.commands().findByIdempotencyKey(thread.id(), opening.idempotencyKey()).orElseThrow();
-    return TurnAdmission.receipt(thread, command, (UserMessageCommandPayload) command.payload());
+    return TurnAdmission.receipt(tx, thread, command);
   }
 
   private static DomainException conflict(HarnessConflictReason reason, String detail) {

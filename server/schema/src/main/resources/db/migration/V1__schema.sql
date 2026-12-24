@@ -426,9 +426,17 @@ create table harness_entry (
     constraint fk_harness_entry_parent foreign key (session_id, parent_entry_id)
         references harness_entry (session_id, id) on delete no action,
     constraint ck_harness_entry_notification_job check (
-        kind <> 'NOTIFICATION' or coalesce(
-            (payload ->> 'kind' = 'JOB_RESULT' and jsonb_typeof(payload -> 'job') = 'object')
-            or (payload ->> 'kind' = 'TASK_BUDGET' and (not (payload ? 'job') or payload -> 'job' = 'null'::jsonb)),
+        kind <> 'NOTIFICATION' or not (payload ? 'message') and coalesce(
+            (payload ->> 'kind' = 'JOB_RESULT'
+                and jsonb_typeof(payload -> 'job') = 'object'
+                and not (payload ? 'used')
+                and not (payload ? 'budget'))
+            or (payload ->> 'kind' = 'TASK_BUDGET'
+                and not (payload ? 'job')
+                and jsonb_typeof(payload -> 'used') = 'number'
+                and jsonb_typeof(payload -> 'budget') = 'number'
+                and payload ->> 'used' ~ '^[0-9]+$'
+                and payload ->> 'budget' ~ '^[1-9][0-9]*$'),
             false
         )
     ),
@@ -492,7 +500,7 @@ comment on column harness_entry.id is 'Entry 的全局唯一 UUID';
 comment on column harness_entry.session_id is '所属 Session';
 comment on column harness_entry.parent_entry_id is '父 Entry；ROOT 为 null，其余必须非 null 且不能指向自身';
 comment on column harness_entry.kind is 'Entry 类型（ROOT/SYSTEM/TURN_START/MESSAGE/MODEL_ATTEMPT_FAILURE/NATIVE_COMPACTION/CUSTOM_MESSAGE/ASSISTANT_ERROR/ASSISTANT_ABORTED/COMPACTION/TURN_END/NOTIFICATION/SETTINGS/FORK）';
-comment on column harness_entry.payload is 'NOTIFICATION 的 JOB_RESULT 必须含 job 对象，TASK_BUDGET 不含 job；按 kind 编码的不可变 JSON object；TURN_START 只保存回合身份引用、执行设置与压缩事实，不保存提示词、模型配置或工具定义；MESSAGE 保存文本、思考、工具调用或工具结果';
+comment on column harness_entry.payload is 'NOTIFICATION 只存结构化结果，JOB_RESULT 含 job 对象，TASK_BUDGET 含 used 和 budget；按 kind 编码的不可变 JSON object；TURN_START 只保存回合身份引用、执行设置与压缩事实，不保存提示词、模型配置或工具定义；MESSAGE 保存文本、思考、工具调用或工具结果';
 comment on column harness_entry.path_turn_count is '物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 INPUT 与 CONTINUATION 回合起始数，供有界成本读取';
 comment on column harness_entry.path_tool_call_count is '物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 ASSISTANT 消息工具调用数，供有界成本读取';
 comment on column harness_entry.sequence is '数据库分配的追加序号：同一 Session 内严格递增且父先于子，只用于创建序读取与 keyset 分页';
@@ -623,7 +631,7 @@ create table harness_thread_command (
     sequence              bigint          not null check (sequence > 0),
     kind                  varchar(32)     not null,
     submitted_by_user_id  uuid            references studio_user (id) on delete restrict,
-    payload               jsonb           not null check (jsonb_typeof(payload) = 'object'),
+    payload               jsonb           check (jsonb_typeof(payload) = 'object'),
     idempotency_key       uuid            not null,
     request_hash          char(64)        not null,
     applied_entry_id      uuid,
@@ -632,15 +640,26 @@ create table harness_thread_command (
     created_at            timestamptz(3)  not null default current_timestamp,
     updated_at            timestamptz(3)  not null default current_timestamp,
     primary key (thread_id, sequence),
+    constraint ck_harness_thread_command_payload check (
+        (applied_entry_id is null) = (payload is not null)
+    ),
     constraint fk_harness_thread_command_thread foreign key (thread_id)
         references harness_thread (id) on delete restrict,
     constraint fk_harness_thread_command_applied foreign key (applied_entry_id)
         references harness_entry (id) on delete restrict,
     constraint uk_harness_thread_command_idempotency unique (thread_id, idempotency_key),
     constraint ck_harness_thread_command_notification_job check (
-        kind <> 'NOTIFICATION' or coalesce(
-            (payload ->> 'kind' = 'JOB_RESULT' and jsonb_typeof(payload -> 'job') = 'object')
-            or (payload ->> 'kind' = 'TASK_BUDGET' and (not (payload ? 'job') or payload -> 'job' = 'null'::jsonb)),
+        payload is null or kind <> 'NOTIFICATION' or not (payload ? 'message') and coalesce(
+            (payload ->> 'kind' = 'JOB_RESULT'
+                and jsonb_typeof(payload -> 'job') = 'object'
+                and not (payload ? 'used')
+                and not (payload ? 'budget'))
+            or (payload ->> 'kind' = 'TASK_BUDGET'
+                and not (payload ? 'job')
+                and jsonb_typeof(payload -> 'used') = 'number'
+                and jsonb_typeof(payload -> 'budget') = 'number'
+                and payload ->> 'used' ~ '^[0-9]+$'
+                and payload ->> 'budget' ~ '^[1-9][0-9]*$'),
             false
         )
     ),
@@ -680,14 +699,14 @@ create index idx_harness_command_revocation_edges on harness_thread_command usin
     where applied_entry_id is null and cancelled_at is null and payload -> 'identity' is not null;
 create index idx_harness_thread_command_actor
     on harness_thread_command ((payload #>> '{identity,actorId}'))
-    where cancelled_at is null;
+    where applied_entry_id is null and cancelled_at is null;
 
-comment on table harness_thread_command is 'ThreadCommand：无代理主键，身份为 (thread_id, sequence)；QUEUED 只能推进为 APPLIED 或 CANCELLED，CANCELLED 必须 stop_request_id 与 cancelled_at 成对';
+comment on table harness_thread_command is 'ThreadCommand：无代理主键，身份为 (thread_id, sequence)；QUEUED 只能推进为 APPLIED 或 CANCELLED，CANCELLED 必须 stop_request_id 与 cancelled_at 成对；APPLIED 清空 payload';
 comment on column harness_thread_command.thread_id is '所属 Thread';
 comment on column harness_thread_command.sequence is 'Thread 内单调递增序号（与身份一起构成主键）';
 comment on column harness_thread_command.kind is 'Command payload 类型';
 comment on column harness_thread_command.submitted_by_user_id is '用户提交者；纯内部命令可以为空';
-comment on column harness_thread_command.payload is '按 kind 编码的 payload（JSON object）';
+comment on column harness_thread_command.payload is '排队中或已取消时为 JSON 对象，已应用时必须为空';
 comment on column harness_thread_command.idempotency_key is '客户端幂等键（UUID），同一 Thread 内唯一';
 comment on column harness_thread_command.request_hash is '客户端 raw 命令（含 ordered contents 与 uploadId）的 canonical SHA-256（64 小写 hex）；同 idempotencyKey 重放必须精确匹配';
 comment on column harness_thread_command.applied_entry_id is 'APPLIED 时应用的 Entry；与 cancelled_at 互斥';
@@ -697,7 +716,7 @@ comment on column harness_thread_command.created_at is 'Command 创建时间（�
 comment on column harness_thread_command.updated_at is '记录最后更新时间（毫秒精度）';
 comment on index idx_harness_thread_command_queued is '按 sequence 升序读取 QUEUED Command（for update 锁序）';
 comment on index idx_harness_thread_command_stop_request is 'Stop 幂等键：(thread_id, stop_request_id) 按 sequence 升序汇总被该 stopRequestId 取消的 Command';
-comment on index idx_harness_thread_command_actor is '按持久回合身份定位 Actor 已接受且未取消的 Command 活动';
+comment on index idx_harness_thread_command_actor is '按排队身份定位 Actor 仍在排队的 Command 活动（已应用由 TURN_START 覆盖）';
 
 create table harness_tool_invocation (
     id                   uuid            primary key,
@@ -2267,7 +2286,6 @@ create table chat_space_schedule_run (
     occurrence_key    text            not null,
     scheduled_at      timestamptz(3)  not null,
     started_at        timestamptz(3),
-    time_zone         text            not null,
     outcome           varchar(16)     not null,
     reason            text,
     output_thread_id  uuid,
@@ -2288,14 +2306,13 @@ create index idx_chat_space_schedule_run_page
 create index idx_chat_space_schedule_run_output on chat_space_schedule_run (output_thread_id)
     where output_thread_id is not null;
 
-comment on table chat_space_schedule_run is '定时任务触发记录；任务删除时级联删除';
+comment on table chat_space_schedule_run is '定时任务触发记录；每个任务只保留最近写入的 100 条，任务删除时级联删除';
 comment on column chat_space_schedule_run.id is '单次运行记录唯一标识';
 comment on column chat_space_schedule_run.schedule_id is '删除排期时一并删除提交记录';
 comment on column chat_space_schedule_run.actor_user_id is '本次手动运行或定时触发的任务创建者账号';
 comment on column chat_space_schedule_run.occurrence_key is '自动触发按排期时刻去重；手动触发按发起账号和请求键去重';
 comment on column chat_space_schedule_run.scheduled_at is '计划触发时刻';
 comment on column chat_space_schedule_run.started_at is '实际开始处理时刻';
-comment on column chat_space_schedule_run.time_zone is '本次触发使用的时区快照';
 comment on column chat_space_schedule_run.outcome is '提交结局：`SUBMITTED`、`SKIPPED` 或 `NOT_SUBMITTED`';
 comment on column chat_space_schedule_run.reason is '跳过或未提交的稳定原因码';
 comment on column chat_space_schedule_run.output_thread_id is '成功提交后可选的产出 Thread；删除产出时清空链接';

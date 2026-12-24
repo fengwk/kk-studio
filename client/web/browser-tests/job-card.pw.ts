@@ -6,6 +6,7 @@ for (const width of [1440, 390]) {
     await page.goto('/browser-tests/job-card-harness.html')
     const card = page.locator('.thread-job-card')
     await expect(card).toBeVisible()
+    await expect(card).toContainText('Coder')
     await expect(card).toContainText('读取组件 · test-model · 2 轮 · 3 次工具')
     const stop = card.getByRole('button', { name: '停止', exact: true })
     await expect(stop).toBeVisible()

@@ -1,8 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime.join;
 
-import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -61,14 +59,13 @@ public final class ThreadJoinProjector {
       return Optional.empty();
     }
     ThreadCommand sourceCommand = requireSourceCommand(tx, join);
-    String prompt = extractPrompt(sourceCommand);
     UUID appliedStart = sourceCommand.appliedEntryId();
     if (appliedStart == null) {
-      return Optional.of(cancelledBeforeExecution(join, sourceCommand, prompt));
+      return Optional.of(cancelledBeforeExecution(join, sourceCommand));
     }
     EntryPath path = requireTerminalPath(tx, join, appliedStart);
     TurnEndPayload end = requireTurnEnd(join, path);
-    return Optional.of(toReceipt(join, path, appliedStart, prompt, end));
+    return Optional.of(toReceipt(join, path, appliedStart, end));
   }
 
   /** join 冻结的源命令：缺失即分支损坏，绝不返回空回执。 */
@@ -86,7 +83,7 @@ public final class ThreadJoinProjector {
 
   /** 源命令已被取消、从未开始执行：回执只说明取消，不带报告与部分结果。 */
   private static ThreadJoinReceipt cancelledBeforeExecution(
-      ThreadJoin join, ThreadCommand sourceCommand, String prompt) {
+      ThreadJoin join, ThreadCommand sourceCommand) {
     if (sourceCommand.cancelledAt() == null) {
       throw new IllegalStateException(
           "matched join source command sequence "
@@ -99,7 +96,6 @@ public final class ThreadJoinProjector {
         join.invocationId(),
         join.childThreadId(),
         ThreadJoinOutcome.CANCELLED,
-        prompt,
         null,
         null,
         "Cancelled before execution.");
@@ -131,7 +127,7 @@ public final class ThreadJoinProjector {
 
   /** 按已冻结的 TURN_END outcome 投影固定结果：COMPLETED 只取最终回答，其余带部分结果与错误说明。 */
   private static ThreadJoinReceipt toReceipt(
-      ThreadJoin join, EntryPath path, UUID appliedStart, String prompt, TurnEndPayload end) {
+      ThreadJoin join, EntryPath path, UUID appliedStart, TurnEndPayload end) {
     int startIndex = indexOf(path, appliedStart);
     String lastAssistantText = extractLastAssistantText(path, startIndex);
     String lastErrorText = extractLastErrorText(path, startIndex);
@@ -140,7 +136,6 @@ public final class ThreadJoinProjector {
           join.invocationId(),
           join.childThreadId(),
           ThreadJoinOutcome.COMPLETED,
-          prompt,
           extractFinalAnswerText(path, join.finalAnswerEntryId()),
           null,
           null);
@@ -148,7 +143,6 @@ public final class ThreadJoinProjector {
           join.invocationId(),
           join.childThreadId(),
           ThreadJoinOutcome.ERROR,
-          prompt,
           null,
           lastAssistantText,
           lastErrorText != null ? lastErrorText : "subagent turn failed: " + end.reason());
@@ -156,7 +150,6 @@ public final class ThreadJoinProjector {
           join.invocationId(),
           join.childThreadId(),
           ThreadJoinOutcome.CANCELLED,
-          prompt,
           null,
           lastAssistantText,
           lastErrorText != null ? lastErrorText : "Cancelled by user.");
@@ -164,7 +157,6 @@ public final class ThreadJoinProjector {
           join.invocationId(),
           join.childThreadId(),
           ThreadJoinOutcome.CANCELLED,
-          prompt,
           null,
           lastAssistantText,
           lastErrorText != null ? lastErrorText : "Cancelled before completion.");
@@ -205,16 +197,6 @@ public final class ThreadJoinProjector {
       }
     }
     return -1;
-  }
-
-  private static String extractPrompt(ThreadCommand command) {
-    if (command.payload() instanceof UserMessageCommandPayload user) {
-      return extractMessageText(user.message());
-    }
-    if (command.payload() instanceof CustomMessageCommandPayload custom) {
-      return extractMessageText(custom.message());
-    }
-    return "";
   }
 
   private static String extractLastAssistantText(EntryPath path, int startIndex) {

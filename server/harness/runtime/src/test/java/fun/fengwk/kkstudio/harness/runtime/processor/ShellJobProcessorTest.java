@@ -592,6 +592,7 @@ public class ShellJobProcessorTest {
             tx ->
                 ((NotificationCommandPayload)
                         tx.commands().findByIdempotencyKey(threadId, jobId).orElseThrow().payload())
+                    .notification()
                     .job());
     assertEquals(started ? JobStatus.UNKNOWN : JobStatus.TIMED_OUT, receipt.status());
     assertEquals(

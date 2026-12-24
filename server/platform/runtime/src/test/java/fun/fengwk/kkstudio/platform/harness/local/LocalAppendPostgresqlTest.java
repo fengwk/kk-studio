@@ -634,6 +634,12 @@ class LocalAppendPostgresqlTest {
   @Test
   void unchangedConfigurationAfterCompletedTurnAllowsIdleCompactionAndSameNativeSession() {
     completeTurn();
+    assertTrue(store.readSnapshot(tx -> privateStore(tx).find(run)).isPresent());
+    journal.yield(claim, true, true);
+    assertTrue(store.readSnapshot(tx -> privateStore(tx).find(run)).isEmpty());
+    assertTrue(
+        store.<Boolean>transaction(
+            tx -> tx.work().find(new WorkTarget(LocalTurnWorker.TYPE, run)).isEmpty()));
     var binding = binding();
     assertEquals("native-append", binding.nativeSessionId());
     var runtime = localRuntime();

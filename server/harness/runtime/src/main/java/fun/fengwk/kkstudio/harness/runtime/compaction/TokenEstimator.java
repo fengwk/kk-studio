@@ -8,6 +8,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
+import fun.fengwk.kkstudio.harness.api.history.NotificationText;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
@@ -89,7 +90,7 @@ public final class TokenEstimator {
       return contentTokens(message.message().contents());
     }
     if (entry.payload() instanceof NotificationPayload notification) {
-      return contentTokens(notification.message().contents());
+      return estimateTextTokens(NotificationText.modelInput(notification));
     }
     if (entry.payload() instanceof AssistantAbortedPayload message) {
       return contentTokens(message.message().contents());

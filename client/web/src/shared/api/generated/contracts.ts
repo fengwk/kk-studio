@@ -744,7 +744,6 @@ export interface ChatSpaceScheduleRunDTO {
   id: string
   scheduledAt: number
   startedAt?: number | null
-  timeZone: string
   actorUserId: string
   result: ChatSpaceScheduleRunResult
   reason?: string | null

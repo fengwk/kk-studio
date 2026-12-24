@@ -6,7 +6,7 @@ package fun.fengwk.kkstudio.harness.api.history;
  * <p>普通客户端不能伪造内部通知；用户写出的 {@code <system-reminder>} 仍然是用户输入。
  */
 public enum NotificationKind {
-  /** 子 Thread 委派执行结果（subagent completion）。 */
+  /** 子任务、后台 shell 或原生任务的终态回执。 */
   JOB_RESULT,
   /** 委派任务短期 turn 预算提醒。 */
   TASK_BUDGET

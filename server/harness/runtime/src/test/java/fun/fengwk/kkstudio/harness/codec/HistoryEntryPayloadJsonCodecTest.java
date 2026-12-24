@@ -35,6 +35,7 @@ import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemHostedTool;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
+import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultReason;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
@@ -1180,8 +1181,7 @@ class HistoryEntryPayloadJsonCodecTest {
   }
 
   /**
-   * 测试意图：NOTIFICATION Entry 四字段严格往返，canonical 字段序固定为 {@code
-   * {notificationId,kind,sourceThreadId,message}}，message 只允许 USER 角色。
+   * 测试意图：NOTIFICATION Entry 只保存结构化结果，canonical 字段序固定；JOB_RESULT 携带 job，TASK_BUDGET 携带 used/budget。
    */
   @Test
   void roundTripsNotificationPayloadWithStrictFieldOrder() {
@@ -1190,93 +1190,82 @@ class HistoryEntryPayloadJsonCodecTest {
             new UUID(0L, 21L),
             NotificationKind.JOB_RESULT,
             new UUID(0L, 7L),
-            user("child finished"),
             new JobReceipt(
-                "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null));
+                "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null),
+            null);
     String json = CODEC.encode(payload);
     assertEquals(
         "{\"notificationId\":\"00000000-0000-0000-0000-000000000015\","
             + "\"kind\":\"JOB_RESULT\","
             + "\"sourceThreadId\":\"00000000-0000-0000-0000-000000000007\","
-            + "\"message\":{\"role\":\"USER\",\"contents\":[{\"type\":\"text\","
-            + "\"text\":\"child finished\"}]},\"job\":{\"jobId\":\"job\",\"kind\":\"SUBAGENT\",\"status\":\"COMPLETED\",\"title\":\"agent\"}}",
+            + "\"job\":{\"jobId\":\"job\",\"kind\":\"SUBAGENT\",\"status\":\"COMPLETED\",\"title\":\"agent\"}}",
         json);
     assertEquals(payload, CODEC.decode(EntryType.NOTIFICATION, json));
     assertEquals(payload, CODEC.decodeNode(EntryType.NOTIFICATION, CODEC.encodeNode(payload)));
-    // 通知类型是受限枚举：TASK_BUDGET 同样精确编码/解码，不落回自由文本。
+    // 通知类型是受限枚举：TASK_BUDGET 精确编码 used/budget 与整数步数。
     NotificationPayload budget =
         new NotificationPayload(
             new UUID(0L, 22L),
             NotificationKind.TASK_BUDGET,
             new UUID(0L, 7L),
-            user("budget"),
-            null);
-    assertEquals(budget, CODEC.decode(EntryType.NOTIFICATION, CODEC.encode(budget)));
+            null,
+            new TaskBudget(3, 5));
+    String budgetJson = CODEC.encode(budget);
+    assertEquals(
+        "{\"notificationId\":\"00000000-0000-0000-0000-000000000016\","
+            + "\"kind\":\"TASK_BUDGET\","
+            + "\"sourceThreadId\":\"00000000-0000-0000-0000-000000000007\","
+            + "\"used\":3,\"budget\":5}",
+        budgetJson);
+    assertEquals(budget, CODEC.decode(EntryType.NOTIFICATION, budgetJson));
   }
 
-  /** 测试意图：非 USER 角色的 NOTIFICATION 必须被拒绝，禁止把 assistant/tool 消息伪装成系统通知。 */
-  @Test
-  void rejectsNotificationWithNonUserMessageRole() {
-    String assistantMessage =
-        "{\"role\":\"ASSISTANT\",\"contents\":[{\"type\":\"text\",\"text\":\"x\"}]}";
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> CODEC.decode(EntryType.NOTIFICATION, notificationJson(assistantMessage)));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new NotificationPayload(
-                new UUID(0L, 21L),
-                NotificationKind.JOB_RESULT,
-                new UUID(0L, 7L),
-                assistant("x"),
-                new JobReceipt(
-                    "job",
-                    JobKind.SUBAGENT,
-                    JobStatus.COMPLETED,
-                    "agent",
-                    null,
-                    null,
-                    null,
-                    null)));
-  }
-
-  /** 测试意图：NOTIFICATION 四字段全必填；缺失、未知、kind 越界与类型错误都必须严格拒绝且不丢字段。 */
+  /** 测试意图：两种通知各自要求自己的字段、禁止对方的字段；缺失、未知、kind 越界与类型错误都必须严格拒绝。 */
   @Test
   void rejectsNotificationMissingUnknownOrWrongTypedFields() {
-    String message = "{\"role\":\"USER\",\"contents\":[{\"type\":\"text\",\"text\":\"n\"}]}";
     String id21 = "\"notificationId\":\"00000000-0000-0000-0000-000000000015\"";
     String kind = "\"kind\":\"JOB_RESULT\"";
     String id7 = "\"sourceThreadId\":\"00000000-0000-0000-0000-000000000007\"";
-    String msg = "\"message\":" + message;
+    String jobValue =
+        "{\"jobId\":\"job\",\"kind\":\"SUBAGENT\",\"status\":\"COMPLETED\",\"title\":\"t\"}";
+    String job = "\"job\":" + jobValue;
+    String budgetKind = "\"kind\":\"TASK_BUDGET\"";
+    String steps = "\"used\":3,\"budget\":5";
 
     for (String json :
         List.of(
-            "{" + kind + "," + id7 + "," + msg + "}", // 缺 notificationId
-            "{" + id21 + "," + id7 + "," + msg + "}", // 缺 kind
-            "{" + id21 + "," + kind + "," + msg + "}", // 缺 sourceThreadId
-            "{" + id21 + "," + kind + "," + id7 + "}", // 缺 message
-            "{" + id21 + "," + kind + "," + id7 + "," + msg + ",\"extra\":1}", // 未知字段
-            "{" + id21 + ",\"kind\":\"BOGUS\"," + id7 + "," + msg + "}", // kind 越界
-            "{" + id21 + ",\"kind\":\"subagent_result\"," + id7 + "," + msg + "}", // kind 大小写不放松
-            "{\"notificationId\":\"not-a-uuid\"," + kind + "," + id7 + "," + msg + "}",
-            "{" + id21 + "," + kind + ",\"sourceThreadId\":\"not-a-uuid\"," + msg + "}",
-            "{" + id21 + "," + kind + "," + id7 + ",\"message\":5}",
-            "{" + id21 + "," + kind + "," + id7 + ",\"message\":\"text\"}")) {
+            "{" + kind + "," + id7 + "," + job + "}", // 缺 notificationId
+            "{" + id21 + "," + id7 + "," + job + "}", // 缺 kind
+            "{" + id21 + "," + kind + "," + job + "}", // 缺 sourceThreadId
+            "{" + id21 + "," + kind + "," + id7 + "}", // JOB_RESULT 缺 job
+            "{" + id21 + "," + kind + "," + id7 + "," + job + ",\"extra\":1}", // 未知字段
+            "{" + id21 + "," + budgetKind + "," + id7 + "}", // TASK_BUDGET 缺 used/budget
+            "{" + id21 + "," + budgetKind + "," + id7 + ",\"used\":3}", // TASK_BUDGET 缺 budget
+            "{"
+                + id21
+                + ","
+                + budgetKind
+                + ","
+                + id7
+                + ","
+                + steps
+                + ","
+                + job
+                + "}", // TASK_BUDGET 禁止 job
+            "{" + id21 + "," + kind + "," + id7 + "," + job + "," + steps
+                + "}", // JOB_RESULT 禁止 used/budget
+            "{" + id21 + ",\"kind\":\"BOGUS\"," + id7 + "," + job + "}", // kind 越界
+            "{" + id21 + ",\"kind\":\"job_result\"," + id7 + "," + job + "}", // kind 大小写不放松
+            "{\"notificationId\":\"not-a-uuid\"," + kind + "," + id7 + "," + job + "}",
+            "{" + id21 + "," + kind + ",\"sourceThreadId\":\"not-a-uuid\"," + job + "}",
+            "{" + id21 + "," + budgetKind + "," + id7 + ",\"used\":\"3\",\"budget\":5}",
+            "{" + id21 + "," + budgetKind + "," + id7 + ",\"used\":3.5,\"budget\":5}",
+            "{" + id21 + "," + budgetKind + "," + id7 + ",\"used\":-1,\"budget\":5}")) {
       assertThrows(
           IllegalArgumentException.class,
           () -> CODEC.decode(EntryType.NOTIFICATION, json),
           "NOTIFICATION must reject: " + json);
     }
-  }
-
-  private static String notificationJson(String messageJson) {
-    return "{\"notificationId\":\"00000000-0000-0000-0000-000000000015\","
-        + "\"kind\":\"JOB_RESULT\","
-        + "\"sourceThreadId\":\"00000000-0000-0000-0000-000000000007\","
-        + "\"message\":"
-        + messageJson
-        + "}";
   }
 
   /** TURN_END 的 requiredPositiveId / nullablePositiveId 只接受 canonical UUID 文本：短写与大写都被拒绝。 */

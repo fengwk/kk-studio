@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.api.command;
 
+import org.jspecify.annotations.Nullable;
+
 import fun.fengwk.kkstudio.common.hash.Sha256;
 
 import java.time.Instant;
@@ -13,13 +15,16 @@ import java.util.UUID;
  * 派生；不存储 status 或 appliedAt 投影。{@code requestHash} 是客户端 raw 命令（含 ordered contents 与 uploadId）的
  * canonical SHA-256，与 {@code idempotencyKey} 一起构成幂等键：同 id + 同 hash 精确重放，同 id + 不同 hash 冲突。
  *
+ * <p>{@code type} 与 {@code payload} 分别持久化：排队与已取消的命令保留 payload，已应用的命令只保留类型、请求指纹与应用坐标，payload 清空。
+ *
  * <p>CANCELLED 必须 {@code stopRequestId} 与 {@code cancelledAt} 成对出现且 applied 为空：{@code
  * stopRequestId} 是取消它的那次 Stop 的 stopRequestId（queued-only receipt 的幂等键）。
  */
 public record ThreadCommand(
     UUID threadId,
     long sequence,
-    ThreadCommandPayload payload,
+    ThreadCommandType type,
+    @Nullable ThreadCommandPayload payload,
     UUID idempotencyKey,
     String requestHash,
     UUID appliedEntryId,
@@ -28,7 +33,33 @@ public record ThreadCommand(
     Instant createdAt,
     UUID submittedBy) {
 
-  /** Constructs a command without a user submitter, such as a Join notification. */
+  /** 以 payload 推导类型的便捷构造；payload 缺失时由 canonical 构造拒绝。 */
+  public ThreadCommand(
+      UUID threadId,
+      long sequence,
+      ThreadCommandPayload payload,
+      UUID idempotencyKey,
+      String requestHash,
+      UUID appliedEntryId,
+      UUID stopRequestId,
+      Instant cancelledAt,
+      Instant createdAt,
+      UUID submittedBy) {
+    this(
+        threadId,
+        sequence,
+        Objects.requireNonNull(payload, "payload").type(),
+        payload,
+        idempotencyKey,
+        requestHash,
+        appliedEntryId,
+        stopRequestId,
+        cancelledAt,
+        createdAt,
+        submittedBy);
+  }
+
+  /** 不带用户提交者的便捷构造，例如系统通知命令。 */
   public ThreadCommand(
       UUID threadId,
       long sequence,
@@ -57,7 +88,7 @@ public record ThreadCommand(
     if (sequence <= 0) {
       throw new IllegalArgumentException("sequence must be positive");
     }
-    payload = Objects.requireNonNull(payload, "payload");
+    type = Objects.requireNonNull(type, "type");
     Objects.requireNonNull(idempotencyKey, "idempotencyKey");
     requestHash = Sha256.requireHex(requestHash, "requestHash");
     if (appliedEntryId != null && stopRequestId != null) {
@@ -74,6 +105,15 @@ public record ThreadCommand(
     if (cancelledAt != null && stopRequestId == null) {
       throw new IllegalArgumentException("stopRequestId must be present when cancelled");
     }
+    if (appliedEntryId != null && payload != null) {
+      throw new IllegalArgumentException("applied commands must not carry a payload");
+    }
+    if (appliedEntryId == null && payload == null) {
+      throw new IllegalArgumentException("queued and cancelled commands require a payload");
+    }
+    if (payload != null && payload.type() != type) {
+      throw new IllegalArgumentException("payload type must match the command type");
+    }
     createdAt = Objects.requireNonNull(createdAt, "createdAt");
   }
 
@@ -88,15 +128,10 @@ public record ThreadCommand(
     return ThreadCommandState.QUEUED;
   }
 
-  /** 返回 typed command kind，不存储重复的 discriminator。 */
-  public ThreadCommandType type() {
-    return payload.type();
-  }
-
   /**
-   * 纯 QUEUED -&gt; APPLIED 迁移：附加该 command 应用到的 TURN_START Entry id 并清空 cancel marker。 只有 QUEUED 状态的
-   * command 可被 markApplied；{@code appliedEntryId} 不得为 null。用户输入/配置引用其 TURN_START Entry，通知引用自身的
-   * NOTIFICATION Entry。
+   * 纯 QUEUED -&gt; APPLIED 迁移：附加该 command 应用到的 TURN_START Entry id 并清空 cancel marker 与 payload。只有
+   * QUEUED 状态的 command 可被 markApplied；{@code appliedEntryId} 不得为 null。用户输入/配置引用其 TURN_START
+   * Entry，通知引用自身的 NOTIFICATION Entry。
    */
   public ThreadCommand markApplied(UUID appliedEntryId) {
     if (state() != ThreadCommandState.QUEUED) {
@@ -106,7 +141,8 @@ public record ThreadCommand(
     return new ThreadCommand(
         threadId,
         sequence,
-        payload,
+        type,
+        null,
         idempotencyKey,
         requestHash,
         appliedEntryId,
@@ -117,8 +153,8 @@ public record ThreadCommand(
   }
 
   /**
-   * 纯 QUEUED -&gt; CANCELLED 迁移：附加取消该 command 的 stopRequestId 与取消时间并清空 applied marker。只有 QUEUED 状态
-   * 的 command 可被 cancel。
+   * 纯 QUEUED -&gt; CANCELLED 迁移：附加取消该 command 的 stopRequestId 与取消时间并清空 applied marker，保留 payload
+   * 供退回草稿。 只有 QUEUED 状态的 command 可被 cancel。
    */
   public ThreadCommand cancel(UUID stopRequestId, Instant cancelledAt) {
     if (state() != ThreadCommandState.QUEUED) {
@@ -129,6 +165,7 @@ public record ThreadCommand(
     return new ThreadCommand(
         threadId,
         sequence,
+        type,
         payload,
         idempotencyKey,
         requestHash,

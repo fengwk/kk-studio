@@ -28,7 +28,9 @@ import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
+import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
@@ -482,12 +484,26 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
   }
 
   private List<ThreadCommand> resultCommands(UUID parentThreadId) {
-    return commandsOf(parentThreadId).stream()
-        .filter(
-            command ->
-                command.payload() instanceof NotificationCommandPayload notification
-                    && notification.kind() == NotificationKind.JOB_RESULT)
-        .toList();
+    return commandsOf(parentThreadId).stream().filter(this::isJobResultNotification).toList();
+  }
+
+  private boolean isJobResultNotification(ThreadCommand command) {
+    if (command.type() != ThreadCommandType.NOTIFICATION) {
+      return false;
+    }
+    if (command.appliedEntryId() != null) {
+      return store.transaction(
+          tx ->
+              tx.entries()
+                  .find(command.appliedEntryId())
+                  .map(
+                      entry ->
+                          entry.payload() instanceof NotificationPayload notification
+                              && notification.kind() == NotificationKind.JOB_RESULT)
+                  .orElse(false));
+    }
+    return command.payload() instanceof NotificationCommandPayload notification
+        && notification.notification().kind() == NotificationKind.JOB_RESULT;
   }
 
   private static void awaitTrue(BooleanSupplier condition, String message) {

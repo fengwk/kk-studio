@@ -39,6 +39,8 @@ Local 协议封闭定义了 5 条控制指令（`Attach`、`Start`、`Abort`、`
 
 一次执行的 `TurnIdentity.turnId` 保持不变，每次启动原生进程另行分配运行 ID（`local_turn_execution.id`）。运行行通过 `thread_id` 与 `turn_start_entry_id` 定位，不以执行身份作主键。后台任务、Daemon 控制、日志、流式 `generationId` 和 `LOCAL_TURN` 退出记录都使用运行 ID；执行授权、ExecScope 与 RelayGrants 使用冻结身份中的 `turnId`。退出记录通过 `turn_start_entry_id` 解析发起人及执行身份。
 
+运行结束或停止后，Server 在确认进程已退出或从未启动时，一并删除 `local_turn_execution` 和对应的 `LOCAL_TURN` 工作。用户放弃等待不算确认退出。删除后再提交该次运行的问卷答案，返回 `409 LOCAL_QUESTION_NOT_ACTIVE`。空闲时续接和压缩读取 `local_thread_binding`，不依赖执行记录。
+
 恢复同一次运行与下一个步骤复用原生会话是两件事。前者核对运行 ID、执行代次和连续的事件序号，先提交事件再向 Daemon 确认（ACK）。如果提交后 ACK 丢失，下次连接可补发确认。后者以本次运行首个 `TURN_START` 的父条目为历史切点，忽略尾部控制条目，与成功退出后保存的绑定 head 比较；不使用执行开始时冻结的 `acceptedHeadEntryId`。因此同一执行的后续步骤可以复用原生会话，另开分支不会直接沿用原分支的原生会话。
 
 追加输入的送达回执不直接写历史，也不标记命令已应用。只有原生 input 帧后的步骤才物化用户消息；已送达或送达无法确认的输入不会重发，运行结束前仍未生效的输入以未答复步骤保留，无法确认送达时使用 LOCAL_INPUT_UNCERTAIN。明确被拒的输入仍排队，交给后续执行。

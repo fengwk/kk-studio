@@ -372,8 +372,8 @@ describe('SchedulesPanel', () => {
       const url = new URL(String(input), 'http://localhost')
       if (url.pathname === `/api/chat-spaces/${spaceId}/schedules/${schedule.id}/runs`) {
         const before = url.searchParams.get('before')
-        return json(before ? { items: [{ id: id(22), scheduledAt: 1700000000000, timeZone: 'UTC', actorUserId: userId, result: 'SKIPPED', reason: 'BUSY' }], olderCursor: null } : {
-          items: [{ id: id(21), scheduledAt: 1700000000000, startedAt: 1700000001000, timeZone: 'UTC', actorUserId: userId, result: 'SUBMITTED', reason: null, outputThreadId: id(23) }], olderCursor: 'older-cursor',
+        return json(before ? { items: [{ id: id(22), scheduledAt: 1700000000000, actorUserId: userId, result: 'SKIPPED', reason: 'BUSY' }], olderCursor: null } : {
+          items: [{ id: id(21), scheduledAt: 1700000000000, startedAt: 1700000001000, actorUserId: userId, result: 'SUBMITTED', reason: null, outputThreadId: id(23) }], olderCursor: 'older-cursor',
         })
       }
       if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) return json([schedule])

@@ -23,13 +23,16 @@ import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.NotificationText;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobKind;
+import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
-import fun.fengwk.kkstudio.harness.api.join.ThreadJoinCompletionRenderer;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
@@ -244,7 +247,6 @@ class ThreadJoinProjectorTest {
           assertEquals(id(20), receipt.invocationId());
           assertEquals(childThreadId, receipt.childThreadId());
           assertEquals(ThreadJoinOutcome.CANCELLED, receipt.outcome());
-          assertEquals("second prompt", receipt.prompt());
           assertNull(receipt.report());
           assertNull(receipt.partialResult());
           assertEquals("Cancelled before execution.", receipt.error());
@@ -443,13 +445,22 @@ class ThreadJoinProjectorTest {
           ThreadJoinReceipt receipt = projected.get();
 
           assertEquals(ThreadJoinOutcome.COMPLETED, receipt.outcome());
-          assertEquals("implement feature", receipt.prompt());
           assertEquals("final solution", receipt.report());
           assertNull(receipt.partialResult());
           assertNull(receipt.error());
 
-          String xml = receipt.renderCompletionXml();
-          assertTrue(xml.contains("state=\"completed\""), xml);
+          String xml =
+              NotificationText.render(
+                  new JobReceipt(
+                      join.invocationId().toString(),
+                      JobKind.SUBAGENT,
+                      JobStatus.COMPLETED,
+                      join.title(),
+                      join.toolCallId(),
+                      receipt.childThreadId(),
+                      receipt.report(),
+                      receipt.error()));
+          assertTrue(xml.contains("status=\"COMPLETED\""), xml);
           assertTrue(xml.contains("<result>\nfinal solution\n</result>"), xml);
           return null;
         });
@@ -512,12 +523,11 @@ class ThreadJoinProjectorTest {
         tx -> {
           ThreadJoinReceipt receipt = ThreadJoinProjector.INSTANCE.project(tx, join).orElseThrow();
           assertEquals(ThreadJoinOutcome.COMPLETED, receipt.outcome());
-          assertEquals("do work", receipt.prompt());
           assertNull(receipt.report());
           assertNull(receipt.partialResult());
           assertNull(receipt.error());
-          // 渲染回退为明确占位，且绝不泄露切片内更早的助手文本。
-          assertFalse(receipt.renderCompletionXml().contains("old draft answer"));
+          // 绝不泄露切片内更早的助手文本。
+          assertNull(receipt.report() == null ? null : receipt.report());
           return null;
         });
   }
@@ -621,7 +631,6 @@ class ThreadJoinProjectorTest {
           ThreadJoinReceipt receipt = projected.get();
 
           assertEquals(ThreadJoinOutcome.ERROR, receipt.outcome());
-          assertEquals("run task", receipt.prompt());
           assertNull(receipt.report());
           assertEquals("partial draft solution", receipt.partialResult());
           assertEquals("rate limit exceeded", receipt.error());
@@ -696,7 +705,6 @@ class ThreadJoinProjectorTest {
           ThreadJoinReceipt receipt = projected.get();
 
           assertEquals(ThreadJoinOutcome.ERROR, receipt.outcome());
-          assertEquals("run task", receipt.prompt());
           assertNull(receipt.report());
           assertNull(receipt.partialResult());
           assertEquals("rate limit", receipt.error());
@@ -770,10 +778,19 @@ class ThreadJoinProjectorTest {
           assertEquals(ThreadJoinOutcome.ERROR, receipt.outcome());
           assertEquals(longError, receipt.error(), "durable/source error must stay complete");
 
-          String xml = receipt.renderCompletionXml();
+          String xml =
+              NotificationText.render(
+                  new JobReceipt(
+                      join.invocationId().toString(),
+                      JobKind.SUBAGENT,
+                      JobStatus.FAILED,
+                      join.title(),
+                      join.toolCallId(),
+                      receipt.childThreadId(),
+                      receipt.partialResult(),
+                      receipt.error()));
           assertFalse(xml.contains(longError), "model-visible error must be bounded");
-          assertTrue(
-              xml.contains("错".repeat(988) + ThreadJoinCompletionRenderer.TRUNCATION_MARKER), xml);
+          assertTrue(xml.contains("错".repeat(988) + NotificationText.TRUNCATION_MARKER), xml);
           return null;
         });
   }
@@ -848,7 +865,6 @@ class ThreadJoinProjectorTest {
           ThreadJoinReceipt receipt = projected.get();
 
           assertEquals(ThreadJoinOutcome.ERROR, receipt.outcome());
-          assertEquals("run task", receipt.prompt());
           assertNull(receipt.report());
           assertEquals("partial progress", receipt.partialResult());
           assertEquals("subagent turn failed: OUTPUT_TRUNCATED", receipt.error());
@@ -929,7 +945,6 @@ class ThreadJoinProjectorTest {
           ThreadJoinReceipt receipt = projected.get();
 
           assertEquals(ThreadJoinOutcome.CANCELLED, receipt.outcome());
-          assertEquals("long task", receipt.prompt());
           assertNull(receipt.report());
           assertEquals("halfway done", receipt.partialResult());
           assertEquals("Cancelled by user.", receipt.error());
@@ -1030,7 +1045,6 @@ class ThreadJoinProjectorTest {
           ThreadJoinReceipt receipt = projected.get();
 
           assertEquals(ThreadJoinOutcome.CANCELLED, receipt.outcome());
-          assertEquals("long task", receipt.prompt());
           assertNull(receipt.report());
           assertEquals("halfway done", receipt.partialResult());
           assertEquals("Stopped by admin.", receipt.error());
@@ -1102,7 +1116,6 @@ class ThreadJoinProjectorTest {
           ThreadJoinReceipt receipt = projected.get();
 
           assertEquals(ThreadJoinOutcome.CANCELLED, receipt.outcome());
-          assertEquals("task x", receipt.prompt());
           assertNull(receipt.report());
           assertEquals("some progress", receipt.partialResult());
           assertEquals("Cancelled before completion.", receipt.error());
@@ -1197,8 +1210,6 @@ class ThreadJoinProjectorTest {
           Optional<ThreadJoinReceipt> projected = ThreadJoinProjector.INSTANCE.project(tx, join2);
           assertTrue(projected.isPresent());
           ThreadJoinReceipt receipt = projected.get();
-
-          assertEquals("prompt 2", receipt.prompt());
           assertEquals("reply turn 2", receipt.report());
           assertFalse(receipt.report().contains("turn 1"));
           return null;
@@ -1296,7 +1307,6 @@ class ThreadJoinProjectorTest {
         tx -> {
           Optional<ThreadJoinReceipt> projected = ThreadJoinProjector.INSTANCE.project(tx, join1);
           assertTrue(projected.isPresent());
-          assertEquals("task 1", projected.get().prompt());
           assertEquals("first answer", projected.get().report());
           return null;
         });
@@ -1304,7 +1314,7 @@ class ThreadJoinProjectorTest {
 
   @Test
   void handlesMultiInputAndCustomCommandPayloads() {
-    // 测试意图：验证 UserMessage、CustomMessage 以及多段 contents（Text + Json）等 prompt 提取与多输入场景。
+    // 测试意图：验证 UserMessage、CustomMessage 与多段 contents（Text + Json）的结果投影。
     UUID turnStart = id(900);
     UUID user = id(901);
     UUID assistant = id(902);
@@ -1435,20 +1445,20 @@ class ThreadJoinProjectorTest {
                   null);
           ThreadJoinReceipt receiptUser =
               ThreadJoinProjector.INSTANCE.project(tx, joinUser).orElseThrow();
-          assertEquals("multi text {\"input\":1}", receiptUser.prompt());
           assertEquals("part A {\"key\":\"value\"}", receiptUser.report());
 
           ThreadJoinReceipt receiptCustom =
               ThreadJoinProjector.INSTANCE.project(tx, joinCustom).orElseThrow();
-          assertEquals("custom instruction", receiptCustom.prompt());
+          assertEquals(receiptUser.report(), receiptCustom.report());
+          assertEquals(joinCustom.invocationId(), receiptCustom.invocationId());
 
           return null;
         });
   }
 
   @Test
-  void handlesOtherCommandPayloadTypesWithoutTextPrompt() {
-    // 测试意图：验证对于非消息命令（如 SetExecutionCommandPayload）投影时 prompt 为空字符串。
+  void projectsTheFrozenReportIndependentlyOfCommandType() {
+    // 已应用命令无正文，投影应只读取冻结的最终回答。
     UUID turnStart = id(960);
     UUID user = id(961);
     UUID assistant = id(962);
@@ -1516,7 +1526,6 @@ class ThreadJoinProjectorTest {
     store.transaction(
         tx -> {
           ThreadJoinReceipt receipt = ThreadJoinProjector.INSTANCE.project(tx, join).orElseThrow();
-          assertEquals("", receipt.prompt());
           assertEquals("report after agent set", receipt.report());
           assertEquals(ThreadJoinOutcome.COMPLETED, receipt.outcome());
           return null;

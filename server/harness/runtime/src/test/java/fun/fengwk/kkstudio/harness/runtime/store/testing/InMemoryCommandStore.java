@@ -102,14 +102,19 @@ final class InMemoryCommandStore implements CommandStore {
   public boolean hasAppliedNotificationAfter(UUID threadId, long afterSequence) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
-    return state.commands.values().stream()
-        .anyMatch(
-            command ->
-                command.threadId().equals(threadId)
-                    && command.sequence() > afterSequence
-                    && command.state() == ThreadCommandState.APPLIED
-                    && command.payload() instanceof NotificationCommandPayload notification
-                    && notification.wakesModel());
+    for (ThreadCommand command : state.commands.values()) {
+      if (command.threadId().equals(threadId)
+          && command.sequence() > afterSequence
+          && command.state() == ThreadCommandState.APPLIED
+          && command.type().isNotification()) {
+        Entry applied = tx.requireExistingEntry(command.appliedEntryId());
+        if (applied.payload() instanceof NotificationPayload notification
+            && notification.wakesModel()) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   @Override
@@ -213,7 +218,7 @@ final class InMemoryCommandStore implements CommandStore {
       // 伪造身份的 update 仍以 IllegalArgumentException 拒绝。
       locks.requireLocked(InMemoryHarnessLocks.LockKey.thread(command.threadId()));
       requireValidCommandLifecycle(stored, command);
-      requireValidAppliedEntry(command);
+      requireValidAppliedEntry(stored, command);
     }
     for (ThreadCommand command : copied) {
       state.commands.put(
@@ -226,9 +231,9 @@ final class InMemoryCommandStore implements CommandStore {
    * 分支设置命令（SET_EXECUTION）可以引用本 Thread 拥有的 SETTINGS 快照 Entry；其它命令必须引用本 Thread 拥有的 TURN_START
    * Entry（不得借用同 Session 的任意 Entry）。
    */
-  private void requireValidAppliedEntry(ThreadCommand command) {
+  private void requireValidAppliedEntry(ThreadCommand stored, ThreadCommand command) {
     UUID appliedEntryId = command.appliedEntryId();
-    if (appliedEntryId == null) {
+    if (appliedEntryId == null || stored.appliedEntryId() != null) {
       return;
     }
     Entry applied = tx.requireExistingEntry(appliedEntryId);
@@ -241,14 +246,11 @@ final class InMemoryCommandStore implements CommandStore {
     }
     if (command.type().isNotification()) {
       if (!(applied.payload() instanceof NotificationPayload notification)
-          || !(command.payload() instanceof NotificationCommandPayload submitted)) {
+          || !(stored.payload() instanceof NotificationCommandPayload submitted)) {
         throw new IllegalArgumentException(
             "NOTIFICATION command must apply its own NOTIFICATION entry");
       }
-      if (!notification.notificationId().equals(submitted.notificationId())
-          || notification.kind() != submitted.kind()
-          || !notification.sourceThreadId().equals(submitted.sourceThreadId())
-          || !notification.message().equals(submitted.message())) {
+      if (!notification.equals(submitted.notification())) {
         throw new IllegalArgumentException(
             "NOTIFICATION applied entry must match the command payload");
       }
@@ -295,11 +297,14 @@ final class InMemoryCommandStore implements CommandStore {
 
   private static void requireSameCommandIdentity(ThreadCommand stored, ThreadCommand command) {
     if (!stored.threadId().equals(command.threadId())
-        || !stored.payload().equals(command.payload())
+        || stored.type() != command.type()
+        || (command.appliedEntryId() == null
+            && !Objects.equals(stored.payload(), command.payload()))
         || !stored.idempotencyKey().equals(command.idempotencyKey())
         || !stored.requestHash().equals(command.requestHash())
         || stored.sequence() != command.sequence()
-        || !stored.createdAt().equals(command.createdAt())) {
+        || !stored.createdAt().equals(command.createdAt())
+        || !Objects.equals(stored.submittedBy(), command.submittedBy())) {
       throw new IllegalArgumentException(
           "command identity (thread/payload/idempotencyKey/requestHash/sequence/createdAt) must not change");
     }

@@ -1,4 +1,4 @@
-import type { JobReceipt } from './job-facts'
+import type { JobReceipt, TaskBudget } from './job-facts'
 import type { NativeToolDetails } from './native-tool'
 import type { EditReview } from '@/features/thread/runtime/state/mutation-review'
 import type { ImageInputTier } from '@/shared/api/contracts/ai-runtime'
@@ -225,6 +225,7 @@ export interface MetaDialogueMessage extends BaseDialogueMessage {
  */
 export interface EntryNotification {
   job: JobReceipt | null
+  budget: TaskBudget | null
   kind: string
   sourceThreadId: string | null
 }

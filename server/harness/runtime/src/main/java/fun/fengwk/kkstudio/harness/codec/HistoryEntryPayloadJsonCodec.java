@@ -38,6 +38,7 @@ import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
+import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultReason;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
@@ -99,8 +100,6 @@ public final class HistoryEntryPayloadJsonCodec {
   private static final Set<String> ASSISTANT_ABORTED_FIELDS = orderedSet("message");
   private static final Set<String> COMPACTION_FIELDS =
       orderedSet("summaryText", "assistantMetadata");
-  private static final Set<String> NOTIFICATION_FIELDS =
-      orderedSet("notificationId", "kind", "sourceThreadId", "message");
   private static final Set<String> SETTINGS_FIELDS = orderedSet("settings", "ownerThreadId");
   private static final Set<String> FORK_FIELDS =
       orderedSet("mode", "sourceEntryId", "sourceThreadId");
@@ -349,14 +348,17 @@ public final class HistoryEntryPayloadJsonCodec {
     return node;
   }
 
-  private static ObjectNode encodeNotification(NotificationPayload value) {
+  static ObjectNode encodeNotification(NotificationPayload value) {
     ObjectNode node = NODES.objectNode();
     node.put("notificationId", value.notificationId().toString());
     node.put("kind", value.kind().name());
     node.put("sourceThreadId", value.sourceThreadId().toString());
-    node.set("message", MESSAGE_CODEC.encodeNode(value.message()));
     if (value.job() != null) {
       node.set("job", JobReceiptJsonCodec.encode(value.job()));
+    } else {
+      TaskBudget budget = value.budget();
+      node.put("used", budget.used());
+      node.put("budget", budget.budget());
     }
     return node;
   }
@@ -615,16 +617,33 @@ public final class HistoryEntryPayloadJsonCodec {
         HistoryValueCodecs.nullablePositiveId(node, "closeRequestId", "TURN_END"));
   }
 
-  private static NotificationPayload decodeNotification(JsonNode value) {
+  static NotificationPayload decodeNotification(JsonNode value) {
     ObjectNode node = object(value, "NOTIFICATION");
-    JsonCodecSupport.requireFields(node, NOTIFICATION_FIELDS, Set.of("job"), "NOTIFICATION");
+    JsonNode kindNode = node.get("kind");
+    if (kindNode == null || !kindNode.isString()) {
+      throw new IllegalArgumentException("NOTIFICATION.kind must be a notification kind");
+    }
+    NotificationKind kind =
+        readEnum(NotificationKind.class, kindNode.stringValue(), "NOTIFICATION.kind");
+    if (kind == NotificationKind.JOB_RESULT) {
+      JsonCodecSupport.requireFields(
+          node, orderedSet("notificationId", "kind", "sourceThreadId", "job"), "NOTIFICATION");
+    } else {
+      JsonCodecSupport.requireFields(
+          node,
+          orderedSet("notificationId", "kind", "sourceThreadId", "used", "budget"),
+          "NOTIFICATION");
+    }
     return new NotificationPayload(
         HistoryValueCodecs.requiredPositiveId(node, "notificationId", "NOTIFICATION"),
-        readEnum(
-            NotificationKind.class, HistoryValueCodecs.text(node, "kind"), "NOTIFICATION.kind"),
+        kind,
         HistoryValueCodecs.requiredPositiveId(node, "sourceThreadId", "NOTIFICATION"),
-        MESSAGE_CODEC.decodeNode(node.get("message")),
-        JobReceiptJsonCodec.decode(node.get("job")));
+        kind == NotificationKind.JOB_RESULT ? JobReceiptJsonCodec.decode(node.get("job")) : null,
+        kind == NotificationKind.TASK_BUDGET
+            ? new TaskBudget(
+                HistoryValueCodecs.requiredNonNegativeInt(node, "used", "NOTIFICATION"),
+                HistoryValueCodecs.requiredPositiveInt(node, "budget", "NOTIFICATION"))
+            : null);
   }
 
   private static SettingsPayload decodeSettings(JsonNode value) {

@@ -1252,16 +1252,7 @@ public final class HarnessRuntimeTestSupport {
   }
 
   static ThreadCommand withConsumedTurnStart(ThreadCommand command, UUID turnStartEntryId) {
-    return new ThreadCommand(
-        command.threadId(),
-        command.sequence(),
-        command.payload(),
-        command.idempotencyKey(),
-        command.requestHash(),
-        turnStartEntryId,
-        null,
-        null,
-        command.createdAt());
+    return command.markApplied(turnStartEntryId);
   }
 
   /** 使用给定的稳定 client id 与文本构造一条 USER_MESSAGE command。 */

@@ -9,7 +9,6 @@ public record ChatSpaceScheduleRunDTO(
     UUID id,
     Instant scheduledAt,
     @Nullable Instant startedAt,
-    String timeZone,
     UUID actorUserId,
     Result result,
     @Nullable String reason,

@@ -503,7 +503,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       AnswerSubmission answer = answerAndWait(thread, turn, question);
       UUID appliedStep = applied(root, steerSequence);
       assertNotNull(appliedStep);
-      assertNotEquals(UUID.fromString(localFact(turn, "turn_start_entry_id")), appliedStep);
+      assertNotEquals(localTurnStart(turn), appliedStep);
       assertEquals(
           "TURN_START",
           jdbc.queryForObject(
@@ -514,16 +514,16 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
               "select count(*) from harness_entry where parent_entry_id=? and kind='MESSAGE' and payload #>> '{message,contents,0,text}'='fixture steer'",
               Integer.class,
               appliedStep));
-      assertSuccessfulAnswerReplay(thread, turn, answer);
+      assertLateAnswerInactive(thread, turn, answer);
       assertProjectedAssistantOutput(turn);
       assertTrue(request(thread, null, null, 200).toString().contains("fixture text"));
+      String original = boundNativeSession(turn);
       assertOldHandleDenied(
           files.resolve("distribution/kk-cli"),
-          cwd.resolve("fixture-cli-auth-" + localFact(turn, "native_session_id") + ".json"));
-      String original = localFact(turn, "native_session_id");
+          cwd.resolve("fixture-cli-auth-" + original + ".json"));
       String resumed = startAtHead(thread, agent);
       answerAndWait(thread, resumed, question(root.thread(), resumed));
-      assertEquals(original, localFact(resumed, "native_session_id"));
+      assertEquals(original, boundNativeSession(resumed));
 
       // Keep the override-backed compaction fixture isolated from the existing reuse chain.
       Path overrideCwd = Files.createDirectory(files.resolve("override-work"));
@@ -537,6 +537,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
           startAtHeadWithLocalOverride(compactThread, agent, "fixture-override-model", "high");
       assertRootInteractionNotice(notices, compactRoot.thread());
       JsonNode overrideQuestion = question(compactRoot.thread(), overrideTurn);
+      JsonNode deliveredOverride = localPlan(overrideTurn);
       assertEquals("UNANSWERED", overrideQuestion.required("answerStatus").asString());
       assertNull(overrideQuestion.path("answerRequestId").asString(null));
       Files.createFile(overrideCwd.resolve("fixture-reject-next-native-answer"));
@@ -632,27 +633,28 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
           compactRoot.thread(), overrideTurn, "UNKNOWN", acceptedAnswer.requestId(), secondCookie);
       link.disconnect();
       await(
-          () -> "REMOTE_ACKNOWLEDGED".equals(exitState(overrideTurn)) ? Boolean.TRUE : null,
+          () ->
+              "REMOTE_ACKNOWLEDGED".equals(exitState(overrideTurn)) && localCleaned(overrideTurn)
+                  ? Boolean.TRUE
+                  : null,
           "receipt-only answer and exit reconciliation after the daemon reconnects");
-      assertEquals("SUCCEEDED", localFact(overrideTurn, "terminal_status"));
+      assertEquals("SUCCEEDED", localTerminalStatus(overrideTurn));
       assertRootInteractionNotice(notices, compactRoot.thread());
       try (var unlisten = noticeConnection.createStatement()) {
         unlisten.execute("unlisten harness_tool_interaction");
       }
       JsonNode acceptedReceipt =
-          request(answerRoute, answerRequest(acceptedAnswer), null, 200, secondCookie);
-      assertEquals("ACCEPTED", acceptedReceipt.required("status").asString());
-      assertEquals("ANSWERED", acceptedReceipt.required("resultCode").asString());
-      assertSuccessfulAnswerReplay(compactThread, overrideTurn, acceptedAnswer);
+          request(answerRoute, answerRequest(acceptedAnswer), null, 409, secondCookie);
+      assertEquals("LOCAL_QUESTION_NOT_ACTIVE", acceptedReceipt.required("reason").asString());
+      assertLateAnswerInactive(compactThread, overrideTurn, acceptedAnswer);
       assertEquals(
           List.of("rejected:native-question", "held:native-question", "forwarded:native-question"),
           Files.readAllLines(overrideCwd.resolve("fixture-native-answer-control-calls")));
-      String compressionSession = localFact(overrideTurn, "native_session_id");
+      String compressionSession = boundNativeSession(overrideTurn);
       assertNotEquals(original, compressionSession);
       JsonNode frozenOverride = localExecutionSettings(overrideTurn);
       assertEquals("fixture-override-model", frozenOverride.required("model").asString());
       assertEquals("high", frozenOverride.required("effort").asString());
-      JsonNode deliveredOverride = localPlan(overrideTurn);
       assertEquals("fixture-override-model", deliveredOverride.required("model").asString());
       assertEquals("high", deliveredOverride.required("effort").asString());
 
@@ -674,18 +676,22 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       assertTrue(Files.readAllLines(probes).size() > probeCount, "POST must freshly probe");
       String compactTurn = compactionReceipt.required("turnId").asString();
       await(
-          () -> "REMOTE_ACKNOWLEDGED".equals(exitState(compactTurn)) ? Boolean.TRUE : null,
+          () ->
+              "REMOTE_ACKNOWLEDGED".equals(exitState(compactTurn)) && localCleaned(compactTurn)
+                  ? Boolean.TRUE
+                  : null,
           "confirmed native compaction exit");
-      assertEquals("SUCCEEDED", localFact(compactTurn, "terminal_status"));
-      assertEquals(compressionSession, localFact(compactTurn, "native_session_id"));
-      JsonNode frozenCompaction = localExecutionSettings(compactTurn);
-      assertEquals("fixture-override-model", frozenCompaction.required("model").asString());
-      assertEquals("high", frozenCompaction.required("effort").asString());
-      JsonNode deliveredCompaction = localPlan(compactTurn);
+      assertEquals("SUCCEEDED", localTerminalStatus(compactTurn));
+      assertEquals(compressionSession, boundNativeSession(compactTurn));
+      JsonNode deliveredCompaction =
+          json.readTree(Files.readString(overrideCwd.resolve("fixture-compact-plan")));
       assertEquals("fixture-override-model", deliveredCompaction.required("model").asString());
       assertEquals("high", deliveredCompaction.required("effort").asString());
       assertEquals(compressionSession, deliveredCompaction.required("nativeSessionId").asString());
-      assertTrue(deliveredCompaction.required("compact").asBoolean());
+      assertEquals("compact", deliveredCompaction.required("type").asString());
+      JsonNode frozenCompaction = localExecutionSettings(compactTurn);
+      assertEquals("fixture-override-model", frozenCompaction.required("model").asString());
+      assertEquals("high", frozenCompaction.required("effort").asString());
       assertEquals(
           beforeCompaction.get("threads"),
           persistedFacts(compactRoot.thread()).get("threads"),
@@ -707,7 +713,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
 
       String continuation = startAtHead(thread, agent);
       answerAndWait(thread, continuation, question(root.thread(), continuation));
-      assertEquals(original, localFact(continuation, "native_session_id"));
+      assertEquals(original, boundNativeSession(continuation));
       assertEquals(
           List.of(original, original, original), Files.readAllLines(cwd.resolve("fixture-inputs")));
 
@@ -719,7 +725,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       Files.createFile(cwd.resolve("fixture-missing-history"));
       String next = startAtHead(thread, agent);
       var fallbackQuestion = question(root.thread(), next);
-      String fresh = localFact(next, "native_session_id");
+      String fresh = activeNativeSession(next);
       assertNotEquals(original, fresh);
       assertEquals(
           List.of(original, original, original),
@@ -768,7 +774,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       assertTrue(objectReads.stream().anyMatch(call -> call.key().equals(missingObject)));
       assertFalse(
           objectReads.stream().anyMatch(InMemoryS3StorageService.NetworkCall::transactionActive));
-      String newActorSession = localFact(newActorTurn, "native_session_id");
+      String newActorSession = activeNativeSession(newActorTurn);
       assertNotEquals(fresh, newActorSession);
       assertEquals(
           List.of(original, original, original),
@@ -804,7 +810,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
               chatSpaceShares.unshare(
                   remoteOwner, root.space(), AssetKind.ENVIRONMENT, publicationEnvironment));
       Path revokedHandle =
-          cwd.resolve("fixture-cli-auth-" + localFact(stopTurn, "native_session_id") + ".json");
+          cwd.resolve("fixture-cli-auth-" + activeNativeSession(stopTurn) + ".json");
       stop(thread, stopTurn);
       assertCancelledAndExited(stopTurn);
       assertOldHandleDenied(files.resolve("distribution/kk-cli"), revokedHandle);
@@ -822,7 +828,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
           "/api/harness/threads/" + revokeParent.thread(), builtin, revokeParent.head().toString());
       String revokedChild = delegatedQuestion(revokeParent).required("turnId").asString();
       Path revokedChildHandle =
-          cwd.resolve("fixture-cli-auth-" + localFact(revokedChild, "native_session_id") + ".json");
+          cwd.resolve("fixture-cli-auth-" + activeNativeSession(revokedChild) + ".json");
       await(
           () -> Files.exists(revokedChildHandle) ? Boolean.TRUE : null,
           "revoked Local child authorization capture");
@@ -965,7 +971,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
             "Capability snapshot: "
                 + request(thread, null, null, 200)
                 + " journal: "
-                + localFact(turn, "journal"),
+                + activeLocalRowField(turn, "journal"),
             failure);
       }
       assertEquals(turn, opened.required("activeTurnId").asString());
@@ -1039,7 +1045,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
           return stream;
         };
 
-    String session = localFact(turn, "native_session_id");
+    String session = activeNativeSession(turn);
     Path authorizationFile = cwd.resolve("fixture-cli-auth-" + session + ".json");
     // A large payload is gated below so the target has reserved and staged but cannot publish.
     Path stagedSource = sourceCwd.resolve("revocation-fixture-payload.bin");
@@ -1291,7 +1297,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
       Path secondaryCwd,
       UUID secondaryEnvironment)
       throws Exception {
-    String session = localFact(turn, "native_session_id");
+    String session = activeNativeSession(turn);
     Path authFile = cwd.resolve("fixture-cli-auth-" + session + ".json");
     await(() -> Files.exists(authFile) ? Boolean.TRUE : null, "private CLI authorization capture");
     assertEquals(
@@ -1408,8 +1414,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         accepted,
         appendWithAttachment(thread, turn, "fixture steer", attachment, resource.uploadId(), key));
     assertEquals(
-        List.of(localFact(turn, "native_session_id")),
-        Files.readAllLines(cwd.resolve("fixture-steers")));
+        List.of(activeNativeSession(turn)), Files.readAllLines(cwd.resolve("fixture-steers")));
     assertEquals(
         List.of(
             "start:start-note.txt:start attachment bytes",
@@ -1477,11 +1482,11 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     String next = turn;
     assertEquals(turn, request(thread, null, null, 200).required("activeTurnId").asString());
     answerAndWait(thread, next, question(root.thread(), next));
-    assertEquals(UUID.fromString(localFact(next, "turn_start_entry_id")), applied(root, queued));
+    assertEquals(localTurnStart(next), applied(root, queued));
     assertEquals(
         turn,
         jdbc.queryForObject(
-            "select e.payload #>> '{identity,turnId}' from local_turn_execution l join harness_entry e on e.id=l.turn_start_entry_id where l.id=?",
+            "select e.payload #>> '{identity,turnId}' from harness_execution_exit x join harness_entry e on e.id=x.turn_start_entry_id where x.execution_id=?",
             String.class,
             localRunId(turn)));
     List<String> prompts = Files.readAllLines(inputs);
@@ -1536,7 +1541,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     await(
         () -> Files.exists(inputs) && !Files.readAllLines(inputs).isEmpty() ? Boolean.TRUE : null,
         "ACP fixture holding its first prompt");
-    await(() -> localFact(turn, "native_session_id"), "opened ACP session");
+    await(() -> activeNativeSession(turn), "opened ACP session");
     var capabilities = request(thread, null, null, 200).required("localRuntimeCapabilities");
     assertEquals("opencode", capabilities.required("runtime").asString());
     assertEquals("2.2.7", capabilities.required("version").asString());
@@ -1561,8 +1566,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
             jdbc.queryForObject(
                         """
                 select count(*) from harness_execution_exit e
-                join local_turn_execution l on l.id = e.execution_id
-                where l.thread_id = ? and e.status = 'REMOTE_ACKNOWLEDGED'
+                where e.thread_id = ? and e.kind = 'LOCAL_TURN' and e.status = 'REMOTE_ACKNOWLEDGED'
                 """,
                         Long.class,
                         root.thread())
@@ -1584,9 +1588,12 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     String unsupportedThread = "/api/harness/threads/" + unsupported.thread();
     String v1Turn = start(unsupportedThread, agent, unsupported.head().toString());
     await(
-        () -> "REMOTE_ACKNOWLEDGED".equals(exitState(v1Turn)) ? Boolean.TRUE : null,
+        () ->
+            "REMOTE_ACKNOWLEDGED".equals(exitState(v1Turn)) && localCleaned(v1Turn)
+                ? Boolean.TRUE
+                : null,
         "OpenCode V1 scope exited");
-    assertEquals("SUCCEEDED", localFact(v1Turn, "terminal_status"));
+    assertEquals("SUCCEEDED", localTerminalStatus(v1Turn));
     assertRejectedCompactionWithoutWrites(
         unsupportedThread,
         unsupported.thread(),
@@ -1694,7 +1701,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     assertNotEquals(parentTurn, childTurn);
     String childThread = "/api/harness/threads/" + childThreadId;
     answerAndWait(childThread, childTurn, pending, member.cookie());
-    assertFalse(localFact(childTurn, "native_session_id").isBlank());
+    assertFalse(boundNativeSession(childTurn).isBlank());
     await(
         () ->
             request(parentThread, null, null, 200).toString().contains("joined Local child")
@@ -1706,10 +1713,10 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         jdbc.queryForObject(
             """
         select count(*) from harness_thread_join j
-        join local_turn_execution l on l.thread_id = j.child_thread_id
-        join harness_entry e on e.id = l.turn_start_entry_id
+        join harness_execution_exit x on x.thread_id = j.child_thread_id and x.kind = 'LOCAL_TURN'
+        join harness_entry e on e.id = x.turn_start_entry_id
         where j.parent_thread_id = ? and j.child_thread_id = ? and j.delivery = 'NOTIFY_PARENT'
-          and j.final_answer_entry_id is not null and l.environment_id = ?
+          and j.final_answer_entry_id is not null and x.environment_id = ?
           and e.payload #>> '{identity,actorId}' = ?
           and e.payload #>> '{identity,placement,cwd}' = ?
         """,
@@ -1762,10 +1769,14 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
   }
 
   private void assertCancelledAndExited(String turn) throws Exception {
+    UUID runId = localRunId(turn);
     await(
-        () -> "REMOTE_ACKNOWLEDGED".equals(exitState(turn)) ? Boolean.TRUE : null,
+        () ->
+            "REMOTE_ACKNOWLEDGED".equals(exitState(runId)) && localCleaned(runId)
+                ? Boolean.TRUE
+                : null,
         "confirmed exit after cancellation");
-    assertEquals("CANCELLED", localFact(turn, "terminal_status"));
+    assertEquals("CANCELLED", localTerminalStatus(runId));
   }
 
   private String startAtHead(String thread, String agent) throws Exception {
@@ -1800,7 +1811,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     var submission = answerSubmission(question);
     JsonNode admitted =
         request(
-            thread + "/local-turns/" + localRunId(turn) + "/question",
+            thread + "/local-turns/" + runId + "/question",
             answerRequest(submission),
             null,
             200,
@@ -1811,19 +1822,11 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
     assertNull(admitted.path("resultCode").asString(null));
     await(
         () ->
-            "REMOTE_ACKNOWLEDGED"
-                    .equals(
-                        jdbc.queryForObject(
-                            "select status from harness_execution_exit where execution_id=?",
-                            String.class,
-                            runId))
+            "REMOTE_ACKNOWLEDGED".equals(exitState(runId)) && localCleaned(runId)
                 ? Boolean.TRUE
                 : null,
         "confirmed exit after answer");
-    assertEquals(
-        "SUCCEEDED",
-        jdbc.queryForObject(
-            "select terminal_status from local_turn_execution where id=?", String.class, runId));
+    assertEquals("SUCCEEDED", localTerminalStatus(runId));
     return submission;
   }
 
@@ -1834,17 +1837,11 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         json.readTree("{\"kind\":\"answered\",\"answers\":{\"Continue?\":{\"text\":\"Yes\"}}}"));
   }
 
-  private void assertSuccessfulAnswerReplay(String thread, String turn, AnswerSubmission accepted)
+  private void assertLateAnswerInactive(String thread, String turn, AnswerSubmission accepted)
       throws Exception {
     String route = thread + "/local-turns/" + localRunId(turn) + "/question";
-    // Replay reads the terminal outcome instead of redelivering through the worker.
-    JsonNode receipt = request(route, answerRequest(accepted), null, 200);
-    assertEquals(accepted.requestId(), receipt.required("requestId").asString());
-    assertEquals(accepted.questionId(), receipt.required("questionId").asString());
-    assertEquals("ACCEPTED", receipt.required("status").asString());
-    assertEquals("ANSWERED", receipt.required("resultCode").asString());
-    assertNoPendingQuestion(UUID.fromString(thread.substring(thread.lastIndexOf('/') + 1)), turn);
-
+    JsonNode replay = request(route, answerRequest(accepted), null, 409);
+    assertEquals("LOCAL_QUESTION_NOT_ACTIVE", replay.required("reason").asString());
     var conflictingAnswer =
         json.readTree("{\"kind\":\"answered\",\"answers\":{\"Continue?\":{\"text\":\"No\"}}}");
     var conflict =
@@ -1855,7 +1852,8 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                     accepted.requestId(), accepted.questionId(), conflictingAnswer)),
             null,
             409);
-    assertEquals("LOCAL_QUESTION_ALREADY_ANSWERED", conflict.required("reason").asString());
+    assertEquals("LOCAL_QUESTION_NOT_ACTIVE", conflict.required("reason").asString());
+    assertNoPendingQuestion(UUID.fromString(thread.substring(thread.lastIndexOf('/') + 1)), turn);
   }
 
   private static void assertRootInteractionNotice(PGConnection notices, UUID root)
@@ -1918,17 +1916,20 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
   }
 
   private void assertProjectedAssistantOutput(String turn) throws Exception {
+    UUID start = localTurnStart(turn);
+    UUID end = localTurnEnd(turn);
     var payloads =
         jdbc.queryForList(
             """
-        select e.payload::text from local_turn_execution l
-        join harness_entry first on first.id=l.turn_start_entry_id
-        join harness_entry last on last.id=l.turn_end_entry_id
-        join harness_entry e on e.session_id=l.session_id and e.sequence>first.sequence and e.sequence<last.sequence
-        where l.id=? and e.kind='MESSAGE' order by e.sequence
+        select e.payload::text from harness_entry first
+        join harness_entry last on last.id = ?
+        join harness_entry e on e.session_id = first.session_id
+          and e.sequence > first.sequence and e.sequence < last.sequence
+        where first.id = ? and e.kind = 'MESSAGE' order by e.sequence
         """,
             String.class,
-            localRunId(turn));
+            end,
+            start);
     JsonNode assistant = null;
     JsonNode result = null;
     for (String text : payloads) {
@@ -1983,20 +1984,23 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
   private JsonNode localExecutionSettings(String turn) throws Exception {
     String settings =
         jdbc.queryForObject(
-            "select e.payload #>> '{settings,execution,settings}' from harness_entry e join local_turn_execution l on e.id = l.turn_start_entry_id where l.id = ?",
+            "select payload #>> '{settings,execution,settings}' from harness_entry where id = ?",
             String.class,
-            localRunId(turn));
+            localTurnStart(turn));
     return json.readTree(settings);
   }
 
   private String runtimeVersion(String turn) {
     return jdbc.queryForObject(
         """
-        select b.preparation #>> '{local,runtimeVersion}' from local_turn_execution l
-          join local_thread_binding b on b.thread_id = l.thread_id where l.id = ?
+        select b.preparation #>> '{local,runtimeVersion}' from local_thread_binding b
+          join harness_execution_exit x on x.thread_id = b.thread_id
+          join harness_entry e on e.id = x.turn_start_entry_id
+        where x.kind = 'LOCAL_TURN' and e.payload #>> '{identity,turnId}' = ?
+        order by x.created_at desc limit 1
         """,
         String.class,
-        localRunId(turn));
+        turn);
   }
 
   private UploadedResource uploadResource(String filename, String text) throws Exception {
@@ -2097,15 +2101,41 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
 
   private UUID localRunId(String turn) {
     return jdbc.queryForObject(
-        "select l.id from local_turn_execution l join harness_entry e on e.id=l.turn_start_entry_id where e.payload #>> '{identity,turnId}' = ? order by l.created_at desc limit 1",
+        """
+        select x.execution_id from harness_execution_exit x
+        join harness_entry e on e.id = x.turn_start_entry_id
+        where x.kind = 'LOCAL_TURN' and e.payload #>> '{identity,turnId}' = ?
+        order by x.created_at desc limit 1
+        """,
         UUID.class,
         turn);
+  }
+
+  private UUID localRunIdOrNull(String turn) {
+    return jdbc
+        .query(
+            """
+            select x.execution_id from harness_execution_exit x
+            join harness_entry e on e.id = x.turn_start_entry_id
+            where x.kind = 'LOCAL_TURN' and e.payload #>> '{identity,turnId}' = ?
+            order by x.created_at desc limit 1
+            """,
+            (rs, row) -> rs.getObject(1, UUID.class),
+            turn)
+        .stream()
+        .findFirst()
+        .orElse(null);
   }
 
   private String exitState(String turn) {
     return jdbc
         .query(
-            "select x.status from harness_execution_exit x join local_turn_execution l on l.id=x.execution_id join harness_entry e on e.id=l.turn_start_entry_id where e.payload #>> '{identity,turnId}' = ? order by l.created_at desc limit 1",
+            """
+            select x.status from harness_execution_exit x
+            join harness_entry e on e.id = x.turn_start_entry_id
+            where x.kind = 'LOCAL_TURN' and e.payload #>> '{identity,turnId}' = ?
+            order by x.created_at desc limit 1
+            """,
             (rs, row) -> rs.getString(1),
             turn)
         .stream()
@@ -2113,12 +2143,113 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         .orElse("");
   }
 
-  private String localFact(String turn, String field) {
+  private UUID localTurnStart(String turn) {
+    return jdbc.queryForObject(
+        """
+        select x.turn_start_entry_id from harness_execution_exit x
+        join harness_entry e on e.id = x.turn_start_entry_id
+        where x.kind = 'LOCAL_TURN' and e.payload #>> '{identity,turnId}' = ?
+        order by x.created_at desc limit 1
+        """,
+        UUID.class,
+        turn);
+  }
+
+  private UUID localTurnEnd(String turn) {
+    return jdbc.queryForObject(
+        """
+        select e.id from harness_entry e
+        join harness_entry s on s.id = (e.payload ->> 'turnStartEntryId')::uuid
+        where e.kind = 'TURN_END' and s.payload #>> '{identity,turnId}' = ?
+        order by s.sequence desc, e.sequence desc limit 1
+        """,
+        UUID.class,
+        turn);
+  }
+
+  private String localTerminalStatus(String turn) {
+    return localTerminalStatus(localRunId(turn));
+  }
+
+  private String localTerminalStatus(UUID runId) {
+    String outcome =
+        jdbc.queryForObject(
+            """
+            select e.payload ->> 'outcome' from harness_execution_exit x
+            join harness_entry start on start.id = x.turn_start_entry_id
+            join harness_entry e on e.kind = 'TURN_END'
+              and (e.payload ->> 'turnStartEntryId')::uuid = start.id
+            where x.execution_id = ?
+            order by e.sequence desc limit 1
+            """,
+            String.class,
+            runId);
+    return switch (outcome) {
+      case "COMPLETED" -> "SUCCEEDED";
+      case "FAILED" -> "FAILED";
+      case "STOPPED", "CANCELLED" -> "CANCELLED";
+      default -> throw new IllegalStateException("Unknown TurnEnd outcome " + outcome);
+    };
+  }
+
+  private boolean localCleaned(String turn) {
+    UUID runId = localRunIdOrNull(turn);
+    return runId != null && localCleaned(runId);
+  }
+
+  private boolean localCleaned(UUID runId) {
+    Boolean cleaned =
+        jdbc.queryForObject(
+            """
+            select not exists(select 1 from local_turn_execution where id = ?)
+              and not exists(select 1 from durable_work where target_kind = 'LOCAL_TURN' and target_id = ?)
+            """,
+            Boolean.class,
+            runId,
+            runId);
+    return Boolean.TRUE.equals(cleaned);
+  }
+
+  private String exitState(UUID runId) {
+    return jdbc
+        .query(
+            "select status from harness_execution_exit where execution_id = ?",
+            (rs, row) -> rs.getString(1),
+            runId)
+        .stream()
+        .findFirst()
+        .orElse("");
+  }
+
+  private String activeLocalRowField(String turn, String field) {
     return jdbc.queryForObject(
         "select to_jsonb(l) ->> ? from local_turn_execution l where id = ?",
         String.class,
         field,
         localRunId(turn));
+  }
+
+  private String activeNativeSession(String turn) {
+    return jdbc.queryForObject(
+        """
+        select l.native_session_id from local_turn_execution l
+        where l.id = ?
+        """,
+        String.class,
+        localRunId(turn));
+  }
+
+  private String boundNativeSession(String turn) {
+    return jdbc.queryForObject(
+        """
+        select b.native_session_id from local_thread_binding b
+        join harness_execution_exit x on x.thread_id = b.thread_id
+        join harness_entry e on e.id = x.turn_start_entry_id
+        where x.kind = 'LOCAL_TURN' and e.payload #>> '{identity,turnId}' = ?
+        order by x.created_at desc limit 1
+        """,
+        String.class,
+        turn);
   }
 
   private Root place(UUID actor, UUID environment, Path cwd) {
@@ -2405,7 +2536,9 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
           (select count(*) from local_turn_execution) as local_turns,
           (select count(*) from harness_execution_exit) as exits,
           (select count(*) from durable_work w where w.target_id = t.id or w.target_id in
-             (select l.id from local_turn_execution l where l.thread_id = t.id)) as work
+             (select l.id from local_turn_execution l where l.thread_id = t.id
+              union select x.execution_id from harness_execution_exit x
+                where x.thread_id = t.id and x.kind = 'LOCAL_TURN')) as work
         from harness_thread t where t.id = ?
         """,
         threadId);
@@ -2414,15 +2547,15 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
   private List<String> nativeTurnEntries(String turn) {
     return jdbc.queryForList(
         """
-        select e.kind from local_turn_execution l
-        join harness_entry start_entry on start_entry.id = l.turn_start_entry_id
-        join harness_entry end_entry on end_entry.id = l.turn_end_entry_id
-        join harness_entry e on e.session_id = l.session_id
+        select e.kind from harness_entry start_entry
+        join harness_entry end_entry on end_entry.id = ?
+        join harness_entry e on e.session_id = start_entry.session_id
           and e.sequence > start_entry.sequence and e.sequence < end_entry.sequence
-        where l.id = ? order by e.sequence
+        where start_entry.id = ? order by e.sequence
         """,
         String.class,
-        localRunId(turn));
+        localTurnEnd(turn),
+        localTurnStart(turn));
   }
 
   private String origin() {
@@ -2521,7 +2654,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
                     null,
                     null,
                     null);
-          } else if (history.contains("<subagent_result")) {
+          } else if (history.contains("<job_result") && history.contains("kind=\"SUBAGENT\"")) {
             boolean revoked = history.contains("Access revoked");
             assertTrue(revoked || history.contains("fixture text"), history);
             response =

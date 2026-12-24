@@ -35,6 +35,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -52,6 +53,7 @@ import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
+import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -129,6 +131,9 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
             fixture.store,
             baseline.threadId(),
             new UserMessageCommandPayload(userMessage("second")));
+    var acceptedIdentity =
+        ((UserMessageCommandPayload) command(fixture.store, baseline.threadId(), first).payload())
+            .identity();
     requestThreadWork(fixture.store, baseline.threadId());
     fixture.resolver.autoConsistent = true;
 
@@ -143,10 +148,18 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
             .map(TurnStartPayload.class::cast)
             .toList();
     assertEquals(1, starts.size());
-    assertEquals(
-        ((UserMessageCommandPayload) command(fixture.store, baseline.threadId(), first).payload())
-            .identity(),
-        starts.getFirst().identity());
+    assertEquals(acceptedIdentity, starts.getFirst().identity());
+    Entry turnStart =
+        path.entries().stream()
+            .filter(entry -> entry.payload() instanceof TurnStartPayload)
+            .findFirst()
+            .orElseThrow();
+    ThreadCommand firstCommand = command(fixture.store, baseline.threadId(), first);
+    ThreadCommand secondCommand = command(fixture.store, baseline.threadId(), second);
+    assertNull(firstCommand.payload());
+    assertNull(secondCommand.payload());
+    assertEquals(turnStart.id(), firstCommand.appliedEntryId());
+    assertEquals(turnStart.id(), secondCommand.appliedEntryId());
     assertEquals(
         List.of("first", "second"),
         path.entries().stream()
@@ -707,14 +720,22 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
         fixture.store,
         baseline.threadId(),
         new NotificationCommandPayload(
-            UUID.randomUUID(),
-            kind,
-            UUID.randomUUID(),
-            userMessage("notification"),
-            kind == NotificationKind.JOB_RESULT
-                ? new JobReceipt(
-                    "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "task", null, null, null, null)
-                : null));
+            new NotificationPayload(
+                UUID.randomUUID(),
+                kind,
+                UUID.randomUUID(),
+                kind == NotificationKind.JOB_RESULT
+                    ? new JobReceipt(
+                        "job",
+                        JobKind.SUBAGENT,
+                        JobStatus.COMPLETED,
+                        "task",
+                        null,
+                        null,
+                        null,
+                        null)
+                    : null,
+                kind == NotificationKind.TASK_BUDGET ? new TaskBudget(2, 5) : null)));
     requestThreadWork(fixture.store, baseline.threadId());
     fixture.resolver.autoConsistent = true;
     fixture.nextClaim(baseline.threadId());
@@ -744,12 +765,13 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
         fixture.store,
         baseline.threadId(),
         new NotificationCommandPayload(
-            UUID.randomUUID(),
-            NotificationKind.JOB_RESULT,
-            UUID.randomUUID(),
-            userMessage("cancelled"),
-            new JobReceipt(
-                "job", JobKind.SUBAGENT, JobStatus.CANCELLED, "task", null, null, null, null)));
+            new NotificationPayload(
+                UUID.randomUUID(),
+                NotificationKind.JOB_RESULT,
+                UUID.randomUUID(),
+                new JobReceipt(
+                    "job", JobKind.SUBAGENT, JobStatus.CANCELLED, "task", null, null, null, null),
+                null)));
     seedCommand(
         fixture.store,
         baseline.threadId(),
@@ -775,18 +797,19 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
             fixture.store,
             baseline.threadId(),
             new NotificationCommandPayload(
-                UUID.randomUUID(),
-                NotificationKind.JOB_RESULT,
-                UUID.randomUUID(),
-                userMessage("child done"),
-                new JobReceipt(
-                    "job",
-                    JobKind.SUBAGENT,
-                    JobStatus.COMPLETED,
-                    "agent",
-                    null,
-                    null,
-                    null,
+                new NotificationPayload(
+                    UUID.randomUUID(),
+                    NotificationKind.JOB_RESULT,
+                    UUID.randomUUID(),
+                    new JobReceipt(
+                        "job",
+                        JobKind.SUBAGENT,
+                        JobStatus.COMPLETED,
+                        "agent",
+                        null,
+                        null,
+                        null,
+                        null),
                     null)));
     requestThreadWork(fixture.store, baseline.threadId());
     fixture.resolver.autoConsistent = true;
@@ -847,7 +870,6 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                               UUID.randomUUID(),
                               NotificationKind.JOB_RESULT,
                               UUID.randomUUID(),
-                              userMessage("inherited"),
                               new JobReceipt(
                                   "job",
                                   JobKind.SUBAGENT,
@@ -856,7 +878,8 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                                   null,
                                   null,
                                   null,
-                                  null)),
+                                  null),
+                              null),
                           NOW));
               UUID forkedId = tx.nextId();
               tx.threads()

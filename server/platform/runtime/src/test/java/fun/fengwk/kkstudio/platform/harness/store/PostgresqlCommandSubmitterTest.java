@@ -323,6 +323,138 @@ class PostgresqlCommandSubmitterTest {
   }
 
   @Test
+  void appliedStartsAndAppendsReplayOnlyExactAcceptedRequests() {
+    var root = seedThreadBaseline(store);
+    var first = start(root.threadId(), root.rootEntryId(), ACTOR, KEY, "first");
+    var firstReceipt = runtime.submitTurn(first, AcceptancePreflight.IDENTITY);
+    processOneTurn();
+    assertEquals(firstReceipt, runtime.submitTurn(first, AcceptancePreflight.IDENTITY));
+    assertEquals(
+        HarnessConflictReason.IDEMPOTENCY_KEY_REUSED.name(),
+        assertThrows(
+                DomainException.class,
+                () ->
+                    runtime.submitTurn(
+                        start(root.threadId(), root.rootEntryId(), ACTOR, KEY, "changed"),
+                        AcceptancePreflight.IDENTITY))
+            .reason());
+    assertEquals(
+        HarnessConflictReason.IDEMPOTENCY_KEY_REUSED.name(),
+        assertThrows(
+                DomainException.class,
+                () ->
+                    runtime.submitTurn(
+                        start(root.threadId(), root.rootEntryId(), OTHER_ACTOR, KEY, "first"),
+                        AcceptancePreflight.IDENTITY))
+            .reason());
+
+    UUID secondKey = new UUID(2, 2);
+    UUID secondHead =
+        store.transaction(tx -> tx.threads().find(root.threadId()).orElseThrow().headEntryId());
+    var second = start(root.threadId(), secondHead, ACTOR, secondKey, "second");
+    var secondReceipt = runtime.submitTurn(second, AcceptancePreflight.IDENTITY);
+    var append =
+        new TurnCommand.Append(
+            root.threadId(), ACTOR, new UUID(2, 4), secondReceipt.turnId(), message("append"));
+    var appendReceipt = runtime.submitTurn(append, AcceptancePreflight.IDENTITY);
+    assertEquals(secondReceipt.turnId(), appendReceipt.turnId());
+    processOneTurn();
+    assertTrue(queued(root.threadId()).isEmpty());
+    assertEquals(secondReceipt, runtime.submitTurn(second, AcceptancePreflight.IDENTITY));
+    assertEquals(appendReceipt, runtime.submitTurn(append, AcceptancePreflight.IDENTITY));
+    assertEquals(
+        HarnessConflictReason.IDEMPOTENCY_KEY_REUSED.name(),
+        assertThrows(
+                DomainException.class,
+                () ->
+                    runtime.submitTurn(
+                        start(root.threadId(), secondHead, ACTOR, secondKey, "changed"),
+                        AcceptancePreflight.IDENTITY))
+            .reason());
+    assertEquals(
+        HarnessConflictReason.IDEMPOTENCY_KEY_REUSED.name(),
+        assertThrows(
+                DomainException.class,
+                () ->
+                    runtime.submitTurn(
+                        start(root.threadId(), secondHead, OTHER_ACTOR, secondKey, "second"),
+                        AcceptancePreflight.IDENTITY))
+            .reason());
+    assertEquals(
+        HarnessConflictReason.IDEMPOTENCY_KEY_REUSED.name(),
+        assertThrows(
+                DomainException.class,
+                () ->
+                    runtime.submitTurn(
+                        new TurnCommand.Append(
+                            root.threadId(),
+                            ACTOR,
+                            append.idempotencyKey(),
+                            secondReceipt.turnId(),
+                            message("changed")),
+                        AcceptancePreflight.IDENTITY))
+            .reason());
+    assertEquals(
+        HarnessConflictReason.IDEMPOTENCY_KEY_REUSED.name(),
+        assertThrows(
+                DomainException.class,
+                () ->
+                    runtime.submitTurn(
+                        new TurnCommand.Append(
+                            root.threadId(),
+                            OTHER_ACTOR,
+                            append.idempotencyKey(),
+                            secondReceipt.turnId(),
+                            append.message()),
+                        AcceptancePreflight.IDENTITY))
+            .reason());
+    assertTrue(
+        runtime
+            .findAcceptedAppendAuthorization(
+                new TurnCommand.Append(
+                    root.threadId(), ACTOR, KEY, firstReceipt.turnId(), first.message()))
+            .isEmpty());
+  }
+
+  @Test
+  void acceptedAppendAuthorizationRejectsStartKeyAndChangedRequest() {
+    var root = seedThreadBaseline(store);
+    var first = start(root.threadId(), root.rootEntryId(), ACTOR, KEY, "first");
+    var firstReceipt = runtime.submitTurn(first, AcceptancePreflight.IDENTITY);
+    var appendKey = new UUID(2, 5);
+    var append =
+        new TurnCommand.Append(
+            root.threadId(), ACTOR, appendKey, firstReceipt.turnId(), message("append"));
+    runtime.submitTurn(append, AcceptancePreflight.IDENTITY);
+    processOneTurn();
+    assertTrue(
+        runtime
+            .findAcceptedAppendAuthorization(
+                new TurnCommand.Append(
+                    root.threadId(), ACTOR, KEY, firstReceipt.turnId(), first.message()))
+            .isEmpty());
+    assertTrue(
+        runtime
+            .findAcceptedAppendAuthorization(
+                new TurnCommand.Append(
+                    root.threadId(), ACTOR, appendKey, firstReceipt.turnId(), message("changed")))
+            .isEmpty());
+    assertTrue(
+        runtime
+            .findAcceptedAppendAuthorization(
+                new TurnCommand.Append(
+                    root.threadId(),
+                    OTHER_ACTOR,
+                    appendKey,
+                    firstReceipt.turnId(),
+                    append.message()))
+            .isEmpty());
+    assertEquals(
+        firstReceipt.turnId(),
+        runtime.findAcceptedAppendAuthorization(append).orElseThrow().turnId());
+  }
+
+  @Test
   void idleEnablerKeepsYoloEvenWhenThePreviousTurnBelongedToSomeoneElse() {
     var root = seedThreadBaseline(store);
     runtime.submitTurn(

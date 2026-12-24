@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
@@ -51,7 +52,17 @@ class CommandHarvestReducerTest {
     ThreadCommand foreign = queued(id(1L), 1L, setting(), id(8L));
     ThreadCommand applied =
         new ThreadCommand(
-            id(7L), 2L, setting(), id(2L), hash(setting()), id(99L), null, null, CREATED);
+            id(7L),
+            2L,
+            ThreadCommandType.SET_EXECUTION,
+            null,
+            id(2L),
+            hash(setting()),
+            id(99L),
+            null,
+            null,
+            CREATED,
+            null);
     ThreadCommand cancelled =
         new ThreadCommand(
             id(7L),

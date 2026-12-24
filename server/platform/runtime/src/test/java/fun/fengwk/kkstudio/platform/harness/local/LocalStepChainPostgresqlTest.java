@@ -211,6 +211,7 @@ class LocalStepChainPostgresqlTest {
       }
       assertEquals(
           ThreadRuntimeStatus.IDLE, runtime.getThreadSnapshot(seed.threadId()).runtimeStatus());
+      final var expectedCheckpoint = projected;
       if (frames.stream()
           .anyMatch(
               frame ->
@@ -247,19 +248,11 @@ class LocalStepChainPostgresqlTest {
 
       store.readSnapshot(
           tx -> {
-            var run = privateStore(tx).find(runId).orElseThrow();
             var thread = tx.threads().find(seed.threadId()).orElseThrow();
-            assertNotNull(run.endEntryId(), scenario.toString());
-            var checkpoint =
-                LocalStepCheckpoint.fromJson(
-                    HarnessJson.STRICT_DECIMAL
-                        .readTree(run.journal())
-                        .path("checkpoint")
-                        .asString());
-            assertTrue(checkpoint.ended());
+            assertTrue(expectedCheckpoint.ended());
             var path = tx.entries().loadPath(thread.headEntryId());
             assertEquals(
-                checkpoint.lastClosedStep(),
+                expectedCheckpoint.lastClosedStep(),
                 path.entries().stream().filter(e -> e.payload() instanceof TurnEndPayload).count());
             assertTrue(tx.commands().listQueued(thread.id()).isEmpty());
             assertEquals(
@@ -290,9 +283,11 @@ class LocalStepChainPostgresqlTest {
                     .filter(TextMessageContent.class::isInstance)
                     .toList());
 
-            assertEquals(run.cursor(), connection.acked);
+            assertTrue(privateStore(tx).find(runId).isEmpty());
+            assertTrue(tx.work().find(new WorkTarget(LocalTurnWorker.TYPE, runId)).isEmpty());
             return null;
           });
+      assertEquals((long) connection.events.size(), connection.acked);
     }
     assertTrue(tested > 0);
   }

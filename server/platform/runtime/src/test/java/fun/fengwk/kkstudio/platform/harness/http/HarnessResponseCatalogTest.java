@@ -17,10 +17,14 @@ import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
+import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
+import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
+import fun.fengwk.kkstudio.harness.api.history.NotificationText;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
+import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
@@ -38,6 +42,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /** Response-only names and display model data follow the current catalog without stored names. */
@@ -361,6 +366,45 @@ class HarnessResponseCatalogTest {
     assertEquals("subagent", lookup.childAgentName(childThreadId));
     assertEquals("subagent", lookup.agentName(subagent));
     assertEquals("Subagent Model", lookup.branchModelName(delegated));
+  }
+
+  @Test
+  void completedJobShowsCurrentChildAgentWithoutChangingModelText() {
+    UUID child = UUID.randomUUID();
+    var actors = mock(HarnessThreadTreeActorQuery.class);
+    when(actors.currentAgentIds(any())).thenReturn(Map.of(child, AGENT_ID));
+    var agents = mock(AgentAccessQuery.class);
+    var mapper = JsonMapper.builder().build();
+    var catalog =
+        new HarnessResponseCatalog(
+            agents,
+            mock(ModelRepository.class),
+            actors,
+            new ModelRuntimeConfigParser(mapper),
+            new ModelGroupConfigCodec(mapper));
+    var receipt =
+        new JobReceipt(
+            "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "Review", "call", child, "done", null);
+    var notification =
+        new NotificationPayload(
+            UUID.randomUUID(), NotificationKind.JOB_RESULT, child, receipt, null);
+    var entry =
+        new Entry(
+            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), notification, Instant.EPOCH);
+    String original = NotificationText.render(notification);
+    for (String name : List.of("worker-a", "worker-b", "deleted")) {
+      boolean deleted = name.equals("deleted");
+      when(agents.findDisplayRows(any()))
+          .thenReturn(
+              List.of(
+                  new AgentAccessQuery.DisplayRow(
+                      AGENT_ID, OWNER_ID, name, "builtin", MODEL_ID, null, null, null, deleted)));
+      var lookup = catalog.lookup(List.of(), List.of(entry), List.of(), List.of());
+      var payload = HarnessRuntimeResponseMapper.toEntryDto(entry, null, lookup).getPayload();
+      assertEquals(deleted ? null : name, payload.path("job").path("agent").asString(null));
+      assertEquals(original, NotificationText.render(notification));
+    }
+    verify(actors, times(3)).currentAgentIds(Set.of(child));
   }
 
   private static void assertView(

@@ -38,12 +38,12 @@ import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
+import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
-import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
@@ -330,17 +330,14 @@ class HostContentPerUserTurnPostgresIntegrationTest extends WebPostgresTestSuppo
                   null);
           NotificationCommandPayload payload =
               new NotificationCommandPayload(
-                  UUID.randomUUID(),
-                  NotificationKind.JOB_RESULT,
-                  threadId,
-                  AgentMessage.user(text),
-                  receipt);
+                  new NotificationPayload(
+                      UUID.randomUUID(), NotificationKind.JOB_RESULT, threadId, receipt, null));
           ThreadCommand command =
               new ThreadCommand(
                   thread.id(),
                   thread.nextCommandSequence(),
                   payload,
-                  payload.notificationId(),
+                  payload.notification().notificationId(),
                   ThreadCommandPayloadJsonCodec.requestHash(payload),
                   null,
                   null,

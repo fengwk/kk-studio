@@ -790,6 +790,6 @@ class PluginPromptTaskServiceTest {
   private static ThreadJoinReceipt receipt(
       ThreadJoinOutcome outcome, String report, String partialResult, String error) {
     return new ThreadJoinReceipt(
-        UUID.randomUUID(), UUID.randomUUID(), outcome, "prompt", report, partialResult, error);
+        UUID.randomUUID(), UUID.randomUUID(), outcome, report, partialResult, error);
   }
 }

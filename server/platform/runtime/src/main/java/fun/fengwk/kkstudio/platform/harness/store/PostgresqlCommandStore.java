@@ -104,10 +104,11 @@ final class PostgresqlCommandStore implements CommandStore {
             """
             select exists(
               select 1
-              from harness_thread_command
-              where thread_id = ? and sequence > ?
-                and kind = 'NOTIFICATION' and applied_entry_id is not null
-                and payload #>> '{job,status}' is distinct from 'CANCELLED'
+              from harness_thread_command c
+              join harness_entry e on e.id = c.applied_entry_id
+              where c.thread_id = ? and c.sequence > ?
+                and c.kind = 'NOTIFICATION' and c.applied_entry_id is not null
+                and e.payload #>> '{job,status}' is distinct from 'CANCELLED'
             )
             """,
             Boolean.class,
@@ -219,16 +220,19 @@ final class PostgresqlCommandStore implements CommandStore {
       requireSameCommandIdentity(stored, command);
       tx.requireLocked(LockKey.thread(command.threadId()));
       requireValidCommandLifecycle(stored, command);
-      requireValidAppliedEntry(command);
+      requireValidAppliedEntry(stored, command);
     }
     for (ThreadCommand command : copied) {
       int updated =
           tx.updateJdbc(
               """
               update harness_thread_command
-              set updated_at = current_timestamp, applied_entry_id = ?, stop_request_id = ?, cancelled_at = ?
+              set updated_at = current_timestamp, payload = cast(? as jsonb), applied_entry_id = ?, stop_request_id = ?, cancelled_at = ?
               where thread_id = ? and sequence = ?
               """,
+              command.payload() == null
+                  ? null
+                  : PostgresqlHarnessRows.COMMAND_PAYLOADS.encode(command.payload()),
               command.appliedEntryId(),
               command.stopRequestId(),
               PostgresqlHarnessRows.timestamp(command.cancelledAt()),
@@ -291,13 +295,13 @@ final class PostgresqlCommandStore implements CommandStore {
   }
 
   /**
-   * {@code appliedEntryId}（若有）必须与命令类型精确匹配：{@code NOTIFICATION} 必须引用自身四字段完全一致的 NOTIFICATION
+   * {@code appliedEntryId}（若有）必须与命令类型精确匹配：{@code NOTIFICATION} 必须引用自身结构化内容完全一致的 NOTIFICATION
    * Entry；standalone 分支设置命令（SET_EXECUTION）可以引用本 Thread 拥有的 SETTINGS 快照 Entry；其它命令 必须引用本 Thread 拥有的
    * TURN_START Entry（不得借用同 Session 的任意 Entry）。
    */
-  private void requireValidAppliedEntry(ThreadCommand command) {
+  private void requireValidAppliedEntry(ThreadCommand stored, ThreadCommand command) {
     UUID appliedEntryId = command.appliedEntryId();
-    if (appliedEntryId == null) {
+    if (appliedEntryId == null || stored.appliedEntryId() != null) {
       return;
     }
     Entry applied = tx.requireExistingEntry(appliedEntryId);
@@ -313,14 +317,11 @@ final class PostgresqlCommandStore implements CommandStore {
     }
     if (command.type().isNotification()) {
       if (!(applied.payload() instanceof NotificationPayload notification)
-          || !(command.payload() instanceof NotificationCommandPayload submitted)) {
+          || !(stored.payload() instanceof NotificationCommandPayload submitted)) {
         throw new IllegalArgumentException(
             "NOTIFICATION command must apply its own NOTIFICATION entry");
       }
-      if (!notification.notificationId().equals(submitted.notificationId())
-          || notification.kind() != submitted.kind()
-          || !notification.sourceThreadId().equals(submitted.sourceThreadId())
-          || !notification.message().equals(submitted.message())) {
+      if (!notification.equals(submitted.notification())) {
         throw new IllegalArgumentException(
             "NOTIFICATION applied entry must match the command payload");
       }
@@ -361,7 +362,9 @@ final class PostgresqlCommandStore implements CommandStore {
 
   private static void requireSameCommandIdentity(ThreadCommand stored, ThreadCommand command) {
     if (!stored.threadId().equals(command.threadId())
-        || !stored.payload().equals(command.payload())
+        || stored.type() != command.type()
+        || (command.appliedEntryId() == null
+            && !Objects.equals(stored.payload(), command.payload()))
         || !stored.idempotencyKey().equals(command.idempotencyKey())
         || !stored.requestHash().equals(command.requestHash())
         || stored.sequence() != command.sequence()

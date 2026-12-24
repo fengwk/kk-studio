@@ -137,10 +137,12 @@ final class PostgresqlHarnessRows {
   static final RowMapper<ThreadCommand> COMMAND =
       (resultSet, rowNumber) -> {
         ThreadCommandType type = ThreadCommandType.valueOf(resultSet.getString("kind"));
+        String payload = resultSet.getString("payload");
         return new ThreadCommand(
             uuid(resultSet, "thread_id"),
             resultSet.getLong("sequence"),
-            COMMAND_PAYLOADS.decode(type, resultSet.getString("payload")),
+            type,
+            payload == null ? null : COMMAND_PAYLOADS.decode(type, payload),
             uuid(resultSet, "idempotency_key"),
             resultSet.getString("request_hash"),
             nullableUuid(resultSet, "applied_entry_id"),

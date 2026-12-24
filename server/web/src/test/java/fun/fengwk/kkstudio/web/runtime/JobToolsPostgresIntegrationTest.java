@@ -25,7 +25,9 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceSessionCreation;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
+import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
@@ -333,9 +335,25 @@ class JobToolsPostgresIntegrationTest extends WebPostgresTestSupport {
     return commandsOf(parentThreadId).stream()
         .filter(
             command ->
-                command.payload() instanceof NotificationCommandPayload notification
-                    && notification.kind() == NotificationKind.JOB_RESULT)
+                command.type() == ThreadCommandType.NOTIFICATION
+                    && isJobResultNotification(command))
         .toList();
+  }
+
+  private boolean isJobResultNotification(ThreadCommand command) {
+    if (command.appliedEntryId() != null) {
+      return store.transaction(
+          tx ->
+              tx.entries()
+                  .find(command.appliedEntryId())
+                  .map(
+                      entry ->
+                          entry.payload() instanceof NotificationPayload notification
+                              && notification.kind() == NotificationKind.JOB_RESULT)
+                  .orElse(false));
+    }
+    return command.payload() instanceof NotificationCommandPayload notification
+        && notification.notification().kind() == NotificationKind.JOB_RESULT;
   }
 
   private static void awaitTrue(BooleanSupplier condition, String message) {

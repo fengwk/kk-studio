@@ -38,6 +38,7 @@ import fun.fengwk.kkstudio.harness.api.history.ForkPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
+import fun.fengwk.kkstudio.harness.api.history.NotificationText;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemHostedTool;
@@ -95,6 +96,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicRequestEncoder;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionBranchPrompts;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionPrompts;
+import fun.fengwk.kkstudio.harness.runtime.compaction.TokenEstimator;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
@@ -1341,62 +1343,33 @@ class ModelRequestMaterializerTest {
   }
 
   @Test
-  void notificationPayloadWrapsTextMessageInReminderPreservingOriginalRoleAndDurableMessage() {
-    String originalText = "subagent execution completed";
-    AgentMessage durableMessage =
-        new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(originalText)));
-    NotificationPayload notificationPayload =
-        new NotificationPayload(
-            id(99L),
-            NotificationKind.JOB_RESULT,
-            id(98L),
-            durableMessage,
-            new JobReceipt(
-                "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null));
-
-    List<Entry> entries =
-        List.of(
-            entry(1L, 0L, new RootPayload(SETTINGS)),
-            entry(2L, 1L, start(TurnStartReason.INPUT, SETTINGS, id(100L), null)),
-            entry(3L, 2L, notificationPayload));
-
-    ProviderRequest request =
-        MATERIALIZER.materialize(new EntryPath(entries), liveSpec(bashBinding()));
-
-    // 1. 模型投影单一边界：Notification 文本被包装在 <system-reminder> 中，保留原始 USER role
-    assertEquals(1, request.messages().size());
-    ProviderMessage projected = request.messages().getFirst();
-    assertEquals(ProviderMessageRole.USER, projected.role());
-    assertTrue(textOf(projected).contains("<system-reminder>"));
-    assertTrue(textOf(projected).contains(originalText));
-    assertEquals(SystemReminder.wrap(originalText), textOf(projected));
-
-    // 2. 原生 durable message 与 payload 未被变异或双重包装
-    assertEquals(originalText, ((TextMessageContent) durableMessage.contents().getFirst()).text());
-    assertEquals(AgentMessageRole.USER, durableMessage.role());
-
-    // 3. 已经包含 reminder 的文本不会被二次包装
-    AgentMessage alreadyWrappedMessage =
-        new AgentMessage(
-            AgentMessageRole.USER,
-            List.of(new TextMessageContent(SystemReminder.wrap(originalText))));
-    NotificationPayload alreadyWrappedPayload =
-        new NotificationPayload(
-            id(97L),
-            NotificationKind.JOB_RESULT,
-            id(96L),
-            alreadyWrappedMessage,
-            new JobReceipt(
-                "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null));
-    List<Entry> wrappedEntries =
-        List.of(
-            entry(1L, 0L, new RootPayload(SETTINGS)),
-            entry(2L, 1L, start(TurnStartReason.INPUT, SETTINGS, id(100L), null)),
-            entry(4L, 2L, alreadyWrappedPayload));
-
-    ProviderRequest wrappedRequest =
-        MATERIALIZER.materialize(new EntryPath(wrappedEntries), liveSpec(bashBinding()));
-    assertEquals(SystemReminder.wrap(originalText), textOf(wrappedRequest.messages().getFirst()));
+  void materializesOneReminderFromStructuredNotificationWithoutChangingTheReport() {
+    String original = SystemReminder.wrap("subagent execution completed");
+    var receipt =
+        new JobReceipt(
+            "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "Check", null, id(98L), original, null);
+    var notification =
+        new NotificationPayload(id(99L), NotificationKind.JOB_RESULT, id(98L), receipt, null);
+    Entry entry = entry(3L, 2L, notification);
+    var path =
+        new EntryPath(
+            List.of(
+                entry(1L, 0L, new RootPayload(SETTINGS)),
+                entry(2L, 1L, start(TurnStartReason.INPUT, SETTINGS, id(100L), null)),
+                entry));
+    String expected = SystemReminder.wrap(NotificationText.render(notification));
+    assertTrue(
+        expected.contains(
+            "&lt;system-reminder&gt;\nsubagent execution completed\n&lt;/system-reminder&gt;"));
+    assertEquals(TokenEstimator.estimateTextTokens(expected), TokenEstimator.estimateTokens(entry));
+    for (int i = 0; i < 2; i++) {
+      ProviderRequest request = MATERIALIZER.materialize(path, liveSpec(bashBinding()));
+      assertEquals(1, request.messages().size());
+      ProviderMessage projected = request.messages().getFirst();
+      assertEquals(ProviderMessageRole.USER, projected.role());
+      assertEquals(expected, textOf(projected));
+      assertEquals(original, notification.job().report());
+    }
   }
 
   /** 测试意图：二次压缩切点不早于首次已完成压缩回合结束位置时，派生的压缩子分支能投影出前次压缩摘要以及保留段回合 B、C。 */
@@ -1519,16 +1492,9 @@ class ModelRequestMaterializerTest {
                 id(91L),
                 NotificationKind.JOB_RESULT,
                 id(92L),
-                AgentMessage.user("done"),
                 new JobReceipt(
-                    "job",
-                    JobKind.SUBAGENT,
-                    JobStatus.COMPLETED,
-                    "agent",
-                    null,
-                    null,
-                    null,
-                    null))));
+                    "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null),
+                null)));
     entries.add(entry(15, 14, assistant("notification reply")));
     entries.add(
         entry(16, 15, new TurnEndPayload(id(13L), TurnEndOutcome.COMPLETED, false, null, null)));

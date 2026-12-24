@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.runtime;
 
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
 import fun.fengwk.kkstudio.harness.api.join.TaskAppendReceipt;
@@ -47,8 +48,7 @@ final class TaskAppends {
     if (saved.isPresent()) {
       var command = saved.get();
       if (!command.requestHash().equals(request.requestHash())
-          || !(command.payload() instanceof UserMessageCommandPayload message)
-          || message.appendToTurnId() == null) {
+          || command.type() != ThreadCommandType.USER_MESSAGE) {
         throw new IllegalArgumentException(
             "task invocation was already accepted for a different append");
       }

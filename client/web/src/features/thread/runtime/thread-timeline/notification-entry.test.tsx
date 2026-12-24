@@ -1,15 +1,24 @@
 import { describe, expect, it } from 'vitest'
 import { buildThreadTimeline } from '@/features/thread/runtime/thread-timeline/thread-timeline'
-import type { EntryEventDialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
+import type { EntryNotificationMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import type {
   HarnessSessionEntryDTO,
   HarnessThreadCommandDTO,
 } from '@/shared/api/generated/contracts'
 
-/** NOTIFICATION Entry：message 是标准 USER AgentMessage，只作为 runtime 上下文事实。 */
+const jobReceipt = {
+  jobId: 'job-1',
+  kind: 'SUBAGENT',
+  status: 'COMPLETED',
+  title: 'child finished',
+  agent: 'child-agent',
+  childThreadId: 'child-thread-1',
+  report: 'report',
+}
+
 function notificationEntry(
   kind: string,
-  text: string,
+  fields: Record<string, unknown>,
   entryId = `entry-${kind}`,
 ): HarnessSessionEntryDTO {
   return {
@@ -18,10 +27,10 @@ function notificationEntry(
     parentEntryId: null,
     entryType: 'NOTIFICATION',
     payload: {
-      notificationId: `notification-${kind}`,
+      notificationId: `notification-${entryId}`,
       kind,
       sourceThreadId: 'child-thread-1',
-      message: { role: 'USER', contents: [{ type: 'text', text }] },
+      ...fields,
     },
     createdAt: 1785232800000,
     usageCost: null,
@@ -55,12 +64,7 @@ function queuedCommand(
     idempotencyKey: `queued-${type}-${sequence}`,
     payload: type === 'USER_MESSAGE'
       ? { message: { role: 'USER', contents: [{ type: 'text', text }] } }
-      : {
-          notificationId: `notification-${sequence}`,
-          kind: 'JOB_RESULT',
-          sourceThreadId: 'child-thread-1',
-          message: { role: 'USER', contents: [{ type: 'text', text }] },
-        },
+      : { notificationId: `notification-${sequence}`, kind: 'JOB_RESULT', sourceThreadId: 'child-thread-1', job: jobReceipt },
     cancelledAt: null,
     createdAt: 1785232801000,
   }
@@ -68,16 +72,15 @@ function queuedCommand(
 
 function notificationMessages(messages: ReturnType<typeof buildThreadTimeline>['messages']) {
   return messages.filter(
-    (message): message is EntryEventDialogueMessage =>
+    (message): message is EntryNotificationMessage =>
       message.role === 'entry' && message.kind === 'notification',
   )
 }
 
 describe('NOTIFICATION timeline projection', () => {
-  it('projects a durable NOTIFICATION entry with its kind, source and text', () => {
-    // 测试意图：NOTIFICATION 是系统结果事实，必须投影为 notification 条目并保留 kind/sourceThreadId。
+  it('projects a durable NOTIFICATION entry from structured fields', () => {
     const timeline = buildThreadTimeline(
-      [userEntry('hello', 'entry-user-1'), notificationEntry('JOB_RESULT', 'child finished')],
+      [userEntry('hello', 'entry-user-1'), notificationEntry('JOB_RESULT', { job: jobReceipt })],
       [],
       [],
     )
@@ -86,34 +89,48 @@ describe('NOTIFICATION timeline projection', () => {
     expect(notifications).toHaveLength(1)
     expect(notifications[0]).toMatchObject({
       kind: 'notification',
-      title: '系统通知',
-      text: 'child finished',
-      notification: { kind: 'JOB_RESULT', sourceThreadId: 'child-thread-1', job: null },
+      title: '任务结果',
+      text: '该通知没有附带文本内容。',
+      notification: {
+        kind: 'JOB_RESULT',
+        sourceThreadId: 'child-thread-1',
+        budget: null,
+        job: {
+          jobId: 'job-1',
+          kind: 'SUBAGENT',
+          status: 'COMPLETED',
+          title: 'child finished',
+          toolCallId: null,
+          agent: 'child-agent',
+          childThreadId: 'child-thread-1',
+          report: 'report',
+          error: null,
+        },
+      },
     })
-    // 普通对话消息仍然保留，且没有被误判为 notification。
     expect(timeline.messages.some((message) => message.role === 'user')).toBe(true)
   })
 
   it('distinguishes the JOB_RESULT and TASK_BUDGET notification kinds', () => {
     const timeline = buildThreadTimeline(
       [
-        notificationEntry('JOB_RESULT', 'child finished', 'entry-a'),
-        notificationEntry('TASK_BUDGET', 'budget nearly exhausted', 'entry-b'),
+        notificationEntry('JOB_RESULT', { job: jobReceipt }, 'entry-a'),
+        notificationEntry('TASK_BUDGET', { used: 2, budget: 5 }, 'entry-b'),
       ],
       [],
       [],
     )
 
-    const titles = notificationMessages(timeline.messages).map((message) => message.title)
-    expect(titles).toEqual(['系统通知', '任务预算提醒'])
+    const notifications = notificationMessages(timeline.messages)
+    expect(notifications.map((message) => message.title)).toEqual(['任务结果', '任务预算提醒'])
+    expect(notifications[1]?.notification.budget).toEqual({ used: 2, budget: 5 })
   })
 
   it('keeps two receipts from the same source thread as separate entries', () => {
-    // 测试意图：同一 subagent 的多次报告都是独立事实，投影不得按 sourceThreadId 去重。
     const timeline = buildThreadTimeline(
       [
-        notificationEntry('JOB_RESULT', 'first report', 'entry-a'),
-        notificationEntry('JOB_RESULT', 'second report', 'entry-b'),
+        notificationEntry('JOB_RESULT', { job: { ...jobReceipt, jobId: 'first', report: 'first report' } }, 'entry-a'),
+        notificationEntry('JOB_RESULT', { job: { ...jobReceipt, jobId: 'second', report: 'second report' } }, 'entry-b'),
       ],
       [],
       [],
@@ -122,13 +139,12 @@ describe('NOTIFICATION timeline projection', () => {
     const notifications = notificationMessages(timeline.messages)
     expect(notifications).toHaveLength(2)
     expect(notifications.map((message) => message.subjectEntryId)).toEqual(['entry-a', 'entry-b'])
-    expect(notifications.map((message) => message.text)).toEqual(['first report', 'second report'])
+    expect(notifications.map((message) => message.notification.job?.jobId)).toEqual(['first', 'second'])
   })
 
   it('does not assume an unknown notification kind is a subagent result', () => {
-    // 测试意图：未知 kind 保留原文并使用通用系统标题，绝不冒充子代理结果。
     const timeline = buildThreadTimeline(
-      [notificationEntry('SOMETHING_ELSE', 'opaque payload', 'entry-x')],
+      [notificationEntry('SOMETHING_ELSE', {}, 'entry-x')],
       [],
       [],
     )
@@ -137,14 +153,32 @@ describe('NOTIFICATION timeline projection', () => {
       {
         kind: 'notification',
         title: '系统通知',
-        text: 'opaque payload',
-        notification: { kind: 'SOMETHING_ELSE', sourceThreadId: 'child-thread-1' },
+        text: '该通知没有附带文本内容。',
+        notification: { kind: 'SOMETHING_ELSE', sourceThreadId: 'child-thread-1', job: null, budget: null },
       },
     ])
   })
 
+  it('projects malformed structured notifications with empty structured facts', () => {
+    const timeline = buildThreadTimeline(
+      [
+        notificationEntry('JOB_RESULT', { job: null }, 'entry-bad-job'),
+        notificationEntry('TASK_BUDGET', { used: -1, budget: 0 }, 'entry-bad-budget'),
+      ],
+      [],
+      [],
+    )
+
+    const notifications = notificationMessages(timeline.messages)
+    expect(notifications.map((message) => message.title)).toEqual(['任务结果', '任务预算提醒'])
+    expect(notifications.map((message) => message.text)).toEqual(['该通知没有附带文本内容。', '该通知没有附带文本内容。'])
+    expect(notifications.map((message) => message.notification)).toEqual([
+      { kind: 'JOB_RESULT', sourceThreadId: 'child-thread-1', job: null, budget: null },
+      { kind: 'TASK_BUDGET', sourceThreadId: 'child-thread-1', job: null, budget: null },
+    ])
+  })
+
   it('keeps a queued NOTIFICATION out of the editable queue while a queued USER_MESSAGE stays editable', () => {
-    // 测试意图：队列只承载可编辑的人类输入；系统通知不得进入队列、草稿与上下键历史。
     const timeline = buildThreadTimeline(
       [],
       [
@@ -155,7 +189,7 @@ describe('NOTIFICATION timeline projection', () => {
     )
 
     expect(timeline.queuedMessages.map((message) => message.text)).toEqual(['human input'])
-    expect(timeline.queuedMessages.some((message) => message.text === 'system fact')).toBe(false)
+    expect(timeline.messages.some((message) => message.role === 'entry' && message.text === 'system fact')).toBe(false)
     expect(timeline.hasPendingInputs).toBe(true)
   })
 

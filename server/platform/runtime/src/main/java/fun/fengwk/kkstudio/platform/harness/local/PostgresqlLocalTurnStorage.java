@@ -272,6 +272,14 @@ public final class PostgresqlLocalTurnStorage
     }
   }
 
+  @Override
+  public void delete(UUID id) {
+    tx.checkOpen();
+    Objects.requireNonNull(id, "id");
+    tx.requireLocked(LockKey.driver(id));
+    tx.updateJdbc("delete from local_turn_execution where id = ?", id);
+  }
+
   private static JsonNode journalOf(Turn turn) {
     return HarnessJson.STRICT_DECIMAL.readTree(turn.journal());
   }

@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.ForkPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
+import fun.fengwk.kkstudio.harness.api.history.NotificationText;
 import fun.fengwk.kkstudio.harness.api.history.SystemContext;
 import fun.fengwk.kkstudio.harness.api.history.SystemHostedTool;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
@@ -19,8 +20,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.RedactedThinkingMessageContent;
-import fun.fengwk.kkstudio.harness.api.session.SystemReminder;
-import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.builtin.request.ProviderMessageProjector;
@@ -179,7 +178,7 @@ final class ModelHistoryProjection {
     } else if (payload instanceof NotificationPayload notification) {
       projectedMessages.add(
           ProviderMessageProjector.ProjectedMessage.of(
-              wrapNotificationMessage(notification.message())));
+              AgentMessage.user(NotificationText.modelInput(notification))));
       flushDeferredSystemMessages();
     } else if (payload instanceof ForkPayload fork) {
       projectedMessages.add(
@@ -285,26 +284,5 @@ final class ModelHistoryProjection {
       }
     }
     return -1;
-  }
-
-  /**
-   * NOTIFICATION 在模型投影单一边界包装为 system-reminder。
-   *
-   * <p>依据 {@link NotificationPayload} 事实判断来源，保持历史原始角色与数据库 UI 原文，不改 provider 契约。
-   */
-  private static AgentMessage wrapNotificationMessage(AgentMessage message) {
-    List<AgentMessageContent> wrappedContents = new ArrayList<>(message.contents().size());
-    for (AgentMessageContent content : message.contents()) {
-      if (content instanceof TextMessageContent text) {
-        String wrappedText =
-            SystemReminder.isReminderText(text.text())
-                ? text.text()
-                : SystemReminder.wrap(text.text());
-        wrappedContents.add(new TextMessageContent(wrappedText));
-      } else {
-        wrappedContents.add(content);
-      }
-    }
-    return new AgentMessage(message.role(), wrappedContents);
   }
 }

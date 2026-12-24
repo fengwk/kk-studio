@@ -420,7 +420,7 @@ public final class ThreadProcessor {
             .filter(
                 command ->
                     command.payload() instanceof NotificationCommandPayload notification
-                        && !notification.wakesModel())
+                        && !notification.notification().wakesModel())
             .toList();
     if (receipts.isEmpty()) {
       return false;

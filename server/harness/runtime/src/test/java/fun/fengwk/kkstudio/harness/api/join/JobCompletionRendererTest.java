@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.api.history.NotificationText;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
@@ -16,16 +17,18 @@ import java.util.regex.Pattern;
 
 class JobCompletionRendererTest {
   @Test
-  void shellPromptNamesActualCompletionEnvelopeTag() {
-    // 测试意图：shell.md 告知模型的完成消息标签必须与 Job 完成消息渲染的外层标签一致。
-    String prompt = PromptRenderer.read("fun/fengwk/kkstudio/harness/prompts/tools/shell.md");
+  void promptsNameTheSharedCompletionEnvelopeTag() {
+    // 测试意图：子任务与 shell 提示词中提到的完成消息标签必须与实际共享的渲染外层标签一致。
+    String shellPrompt = PromptRenderer.read("fun/fengwk/kkstudio/harness/prompts/tools/shell.md");
+    String taskPrompt = PromptRenderer.read("fun/fengwk/kkstudio/harness/prompts/tools/task.md");
     String message =
-        ThreadJoinCompletionRenderer.render(
+        NotificationText.render(
             new JobReceipt(
                 "job-1", JobKind.SHELL, JobStatus.COMPLETED, "echo", null, null, "ok", null));
     String tag = outerTag(message);
     assertEquals("job_result", tag, message);
-    assertTrue(prompt.contains("<" + tag + ">"), prompt);
+    assertTrue(shellPrompt.contains("<" + tag + ">"), shellPrompt);
+    assertTrue(taskPrompt.contains("<" + tag + ">"), taskPrompt);
   }
 
   private static String outerTag(String message) {
@@ -46,7 +49,7 @@ class JobCompletionRendererTest {
             null,
             "output & report",
             "error </error>");
-    String message = ThreadJoinCompletionRenderer.render(receipt);
+    String message = NotificationText.render(receipt);
     assertTrue(message.contains("kind=\"SHELL\" status=\"FAILED\""));
     assertTrue(message.contains("Build &lt;app&gt;"));
     assertTrue(message.contains("output &amp; report"));
@@ -56,11 +59,14 @@ class JobCompletionRendererTest {
   @Test
   void omitsMissingFieldsAndIncludesEscapedJobId() {
     String message =
-        ThreadJoinCompletionRenderer.render(
+        NotificationText.render(
             new JobReceipt(
                 "a<&", JobKind.SHELL, JobStatus.COMPLETED, "Build", null, null, null, null));
     assertTrue(message.contains("id=\"a&lt;&amp;\""));
-    assertFalse(message.contains("<report>"));
+    assertFalse(message.contains("<result>"));
+    assertFalse(message.contains("<partial_result>"));
     assertFalse(message.contains("<error>"));
+    assertFalse(message.contains("<thread_id>"));
+    assertFalse(message.contains("<resume>"));
   }
 }

@@ -981,6 +981,10 @@ export const chatCatalog = {
     'en-US': 'Task budget reminder',
     'zh-CN': '任务预算提醒',
   },
+  'ai.runtime.notification.entry.taskBudget': {
+    'en-US': 'Used {{used}} of {{budget}} steps',
+    'zh-CN': '已用 {{used}} / {{budget}} 步',
+  },
   'ai.runtime.notification.entry.unknownTitle': {
     'en-US': 'System notification',
     'zh-CN': '系统通知',

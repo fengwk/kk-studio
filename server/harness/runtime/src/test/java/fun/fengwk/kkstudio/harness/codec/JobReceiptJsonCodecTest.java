@@ -6,9 +6,9 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.history.*;
 import fun.fengwk.kkstudio.harness.api.job.*;
-import fun.fengwk.kkstudio.harness.api.session.*;
 
 import java.util.*;
 
@@ -26,34 +26,32 @@ class JobReceiptJsonCodecTest {
             "partial",
             "error");
     assertEquals(job, JobReceiptJsonCodec.decode(JobReceiptJsonCodec.encode(job)));
-    var message =
-        new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("unchanged")));
     var payload =
         new NotificationCommandPayload(
-            UUID.randomUUID(), NotificationKind.JOB_RESULT, UUID.randomUUID(), message, job);
+            new NotificationPayload(
+                UUID.randomUUID(), NotificationKind.JOB_RESULT, UUID.randomUUID(), job, null));
+    var codec = new ThreadCommandPayloadJsonCodec();
+    var stored = codec.encode(payload);
+    var decoded = codec.decode(ThreadCommandType.NOTIFICATION, stored);
+    assertEquals(payload, decoded);
     assertEquals(
         ThreadCommandPayloadJsonCodec.requestHash(payload),
-        ThreadCommandPayloadJsonCodec.requestHash(payload));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new NotificationPayload(
-                UUID.randomUUID(), NotificationKind.JOB_RESULT, UUID.randomUUID(), message, null));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new NotificationPayload(
-                UUID.randomUUID(), NotificationKind.TASK_BUDGET, UUID.randomUUID(), message, job));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new NotificationCommandPayload(
-                UUID.randomUUID(), NotificationKind.JOB_RESULT, UUID.randomUUID(), message, null));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new NotificationCommandPayload(
-                UUID.randomUUID(), NotificationKind.TASK_BUDGET, UUID.randomUUID(), message, job));
+        ThreadCommandPayloadJsonCodec.requestHash(decoded));
+    assertEquals(stored, new HistoryEntryPayloadJsonCodec().encode(payload.notification()));
+    assertFalse(codec.encodeNode(payload).has("message"));
+    assertThrows(NullPointerException.class, () -> new NotificationCommandPayload(null));
+    for (var kind : NotificationKind.values()) {
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> new NotificationPayload(UUID.randomUUID(), kind, UUID.randomUUID(), null, null));
+      assertThrows(
+          IllegalArgumentException.class,
+          () ->
+              new NotificationPayload(
+                  UUID.randomUUID(), kind, UUID.randomUUID(), job, new TaskBudget(1, 2)));
+    }
+    assertThrows(IllegalArgumentException.class, () -> new TaskBudget(-1, 1));
+    assertThrows(IllegalArgumentException.class, () -> new TaskBudget(0, 0));
     var node = (ObjectNode) JobReceiptJsonCodec.encode(job);
     node.put("extra", true);
     assertThrows(IllegalArgumentException.class, () -> JobReceiptJsonCodec.decode(node));

@@ -7,7 +7,6 @@ import fun.fengwk.kkstudio.harness.api.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
@@ -116,9 +115,8 @@ final class StopControl {
             .orElseThrow(() -> DomainException.notFound("job", "Job not found"));
     var source =
         tx.commands().find(join.childThreadId(), join.sourceCommandSequence()).orElseThrow();
-    if (!(source.payload() instanceof UserMessageCommandPayload message)
-        || message.identity() == null
-        || !actorId.equals(message.identity().actorId())) {
+    var sourceIdentity = CommandTurns.identity(tx, source);
+    if (sourceIdentity == null || !actorId.equals(sourceIdentity.actorId())) {
       throw DomainException.notFound("job", "Job not found");
     }
     var child = tx.threads().find(join.childThreadId()).orElseThrow();

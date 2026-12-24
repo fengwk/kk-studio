@@ -34,9 +34,6 @@ final class JobReceiptJsonCodec {
   }
 
   static JobReceipt decode(JsonNode value) {
-    if (value == null) {
-      return null;
-    }
     ObjectNode n = object(value, "job");
     requireFields(
         n,

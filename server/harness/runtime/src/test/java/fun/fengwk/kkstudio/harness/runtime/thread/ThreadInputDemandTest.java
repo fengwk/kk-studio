@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
+import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
@@ -119,12 +120,13 @@ class ThreadInputDemandTest {
 
   private static ThreadCommandPayload notification(UUID notificationId) {
     return new NotificationCommandPayload(
-        notificationId,
-        NotificationKind.JOB_RESULT,
-        TestIds.id(9),
-        AgentMessage.user("receipt"),
-        new JobReceipt(
-            "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null));
+        new NotificationPayload(
+            notificationId,
+            NotificationKind.JOB_RESULT,
+            TestIds.id(9),
+            new JobReceipt(
+                "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null),
+            null));
   }
 
   private static ThreadCommand command(

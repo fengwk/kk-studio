@@ -16,7 +16,9 @@ import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.local.LocalTurnWorker;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport;
 import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 
@@ -32,6 +34,36 @@ class LocalRuntimeCapabilityProjectionTest {
     EnvironmentId environment = EnvironmentId.of(UUID.randomUUID());
     LocalTurnStoreTestSupport.seedEnvironment(environment.value());
     var seed = LocalTurnStoreTestSupport.seedLocalTurn(store, environment, UUID.randomUUID());
+    LocalRuntimeCapabilityProjection projection = new LocalRuntimeCapabilityProjection(store);
+
+    var capabilities = projection.project(snapshot(seed.threadId(), "local", null));
+
+    assertNotNull(capabilities);
+    assertEquals("claude", capabilities.runtime());
+    assertEquals("test", capabilities.version());
+    assertTrue(capabilities.compact());
+    assertFalse(capabilities.nativeAgent());
+    assertFalse(capabilities.answer());
+    assertFalse(capabilities.steer());
+  }
+
+  @Test
+  void keepsBindingCapabilitiesAfterTheCompletedExecutionRowIsDeleted() {
+    HarnessStore store = LocalTurnStoreTestSupport.resetStore();
+    EnvironmentId environment = EnvironmentId.of(UUID.randomUUID());
+    LocalTurnStoreTestSupport.seedEnvironment(environment.value());
+    UUID runId = UUID.randomUUID();
+    var seed = LocalTurnStoreTestSupport.seedLocalTurn(store, environment, runId);
+    store.transaction(
+        tx -> {
+          tx.threads().lock(seed.threadId()).orElseThrow();
+          var local = LocalTurnStoreTestSupport.privateStore(tx);
+          local.lock(runId).orElseThrow();
+          local.end(runId, seed.input(), "SUCCEEDED");
+          tx.work().delete(new WorkTarget(LocalTurnWorker.TYPE, runId));
+          local.delete(runId);
+          return null;
+        });
     LocalRuntimeCapabilityProjection projection = new LocalRuntimeCapabilityProjection(store);
 
     var capabilities = projection.project(snapshot(seed.threadId(), "local", null));

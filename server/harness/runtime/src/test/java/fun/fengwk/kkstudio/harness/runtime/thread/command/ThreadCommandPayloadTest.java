@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
@@ -19,6 +20,7 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 
 import java.util.List;
+import java.util.UUID;
 
 /** 类型化 command payload 的 role、字段与 canonical 值不变量。 */
 class ThreadCommandPayloadTest {
@@ -55,6 +57,39 @@ class ThreadCommandPayloadTest {
     assertThrows(
         IllegalArgumentException.class, () -> new CustomMessageCommandPayload(tool("call-1")));
     assertThrows(NullPointerException.class, () -> new UserMessageCommandPayload(null));
+  }
+
+  @Test
+  void appendTurnMustMatchFrozenTurnIdentity() {
+    UUID turnId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+    UUID actorId = UUID.fromString("00000000-0000-0000-0000-000000000002");
+    TurnIdentity identity =
+        new TurnIdentity(
+            turnId,
+            actorId,
+            new TurnIdentity.AgentRef(
+                UUID.fromString("00000000-0000-0000-0000-000000000003"), actorId, "builtin"),
+            new TurnIdentity.Placement(
+                UUID.fromString("00000000-0000-0000-0000-000000000004"), "/work"),
+            "test",
+            UUID.fromString("00000000-0000-0000-0000-000000000005"),
+            0L);
+    assertEquals(
+        turnId,
+        new UserMessageCommandPayload(user("append"), identity, turnId, null, null)
+            .appendToTurnId());
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new UserMessageCommandPayload(
+                user("append"),
+                identity,
+                UUID.fromString("00000000-0000-0000-0000-000000000099"),
+                null,
+                null));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new UserMessageCommandPayload(user("append"), null, turnId, null, null));
   }
 
   /** SET_EXECUTION 保存完整的 execution selection，缺失选择必须拒绝。 */

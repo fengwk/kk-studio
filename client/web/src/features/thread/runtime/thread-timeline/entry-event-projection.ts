@@ -1,5 +1,5 @@
 import { formatAgentLabel } from '@/shared/lib/agent-label'
-import { parseJobReceipt } from './job-facts'
+import { parseJobReceipt, parseTaskBudget } from './job-facts'
 import type {
   EntryAuditMessage,
   EntryForkMessage,
@@ -211,44 +211,20 @@ export function projectNotificationEntry(
   const sourceThreadId = typeof record.sourceThreadId === 'string' && record.sourceThreadId
     ? record.sourceThreadId
     : null
-  const message = record.message
-  const text = message != null && typeof message === 'object' && !Array.isArray(message)
-    ? messageContentsText((message as Record<string, unknown>).contents)
-    : ''
   const job = kind === 'JOB_RESULT' ? parseJobReceipt(record.job) : null
-  const titleKey = kind === 'JOB_RESULT' && !job ? undefined : NOTIFICATION_TITLE_KEYS[kind]
+  const budget = kind === 'TASK_BUDGET' ? parseTaskBudget(record) : null
+  const titleKey = NOTIFICATION_TITLE_KEYS[kind]
   return {
     ...eventFields(
       entry,
       titleKey != null
         ? translate(titleKey)
         : translate('ai.runtime.notification.entry.unknownTitle'),
-      text || translate('ai.runtime.notification.entry.emptyText'),
+      translate('ai.runtime.notification.entry.emptyText'),
     ),
     kind: 'notification',
-    notification: { kind, sourceThreadId, job },
+    notification: { kind, sourceThreadId, job, budget },
   }
-}
-
-/** NOTIFICATION 的 message 是 USER AgentMessage；只提取文本内容作为展示事实。 */
-function messageContentsText(contents: unknown): string {
-  if (!Array.isArray(contents)) {
-    return ''
-  }
-  return contents
-    .map((content) => {
-      if (content == null || typeof content !== 'object' || Array.isArray(content)) {
-        return ''
-      }
-      const record = content as Record<string, unknown>
-      if (record.type !== 'text') {
-        return ''
-      }
-      return typeof record.text === 'string' ? record.text : ''
-    })
-    .filter(Boolean)
-    .join('\n')
-    .trim()
 }
 
 /** 每条 Entry 事实共享的稳定身份与展示字段；具体 kind 与结构化事实由调用方补上。 */

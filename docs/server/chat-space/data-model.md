@@ -48,7 +48,7 @@ block-beta
 | `chat_space_group` | `id`；同父分组归一化名唯一；同级 `position` 延迟唯一 | 复合外键保证父子同空间；根目录 `parent_group_id` 为空；名称唯一天然防重，无多余幂等列 |
 | `chat_space_item` | 生成列 `id = coalesce(session_id, canvas_id)`；会话/画布各全局唯一；同级 `position` 延迟唯一 | 会话与画布严格二选一；会话行必填 `environment_id`（`ON DELETE RESTRICT`）与 `cwd`，画布行两者必空；可选保存创建幂等摘要 |
 | `chat_space_schedule` | `id` | `owner_user_id` 引用 `studio_user`。账号停用不改 `enabled`，创建者退出空间则关闭排期并保留历史；按 `target_kind` 校验 `NEW_SESSION` / `CONTINUE` / `BRANCH` 必填列；带创建幂等摘要 |
-| `chat_space_schedule_run` | `id`；`(schedule_id, occurrence_key)` 唯一 | 记录 `actor_user_id`、`scheduled_at`、`time_zone`、提交结果和可选的产出分支。因归档或账号停用跳过的触发点不写行 |
+| `chat_space_schedule_run` | `id`；`(schedule_id, occurrence_key)` 唯一 | 记录 `actor_user_id`、`scheduled_at`、提交结果和可选的产出分支；每个任务只保留最近写入的 100 条。因归档或账号停用跳过的触发点不写行 |
 
 ## 逐表字段结构
 
@@ -161,7 +161,6 @@ block-beta
 | `occurrence_key` | `text` | `NOT NULL`，与 `schedule_id` 联合唯一 | 自动触发按排期时刻去重；手动触发按发起账号和请求键去重 |
 | `scheduled_at` | `timestamptz(3)` | `NOT NULL` | 计划触发时刻 |
 | `started_at` | `timestamptz(3)` | 可空 | 实际开始处理时刻 |
-| `time_zone` | `text` | `NOT NULL` | 本次触发使用的时区快照 |
 | `outcome` | `varchar(16)` | `NOT NULL` | 提交结局：`SUBMITTED`、`SKIPPED` 或 `NOT_SUBMITTED` |
 | `reason` | `text` | 可空 | 跳过或未提交的稳定原因码 |
 | `output_thread_id` | `uuid` | 可空，FK `harness_thread`，`ON DELETE SET NULL` | 成功提交后可选的产出 Thread；删除产出时清空链接 |

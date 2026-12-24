@@ -24,6 +24,8 @@ import java.util.UUID;
 
 @Repository
 class ChatSpaceScheduleRepository {
+
+  private static final int RETAINED_RUNS = 100;
   private static final String SCHEDULE_COLUMNS =
       "s.id,s.space_id,s.title,s.message,s.enabled,s.trigger::text trigger,s.time_zone,"
           + "s.owner_user_id,s.agent_id,s.target_kind,s.thread_id,s.group_id,s.environment_id,s.cwd,"
@@ -176,7 +178,7 @@ class ChatSpaceScheduleRepository {
 
   Optional<ChatSpaceScheduleRunDTO> findRun(UUID scheduleId, String key) {
     return jdbc.sql(
-            "select id,scheduled_at,started_at,time_zone,actor_user_id,outcome,reason,output_thread_id"
+            "select id,scheduled_at,started_at,actor_user_id,outcome,reason,output_thread_id"
                 + " from chat_space_schedule_run where schedule_id=:schedule and occurrence_key=:key")
         .param("schedule", scheduleId)
         .param("key", key)
@@ -205,7 +207,7 @@ class ChatSpaceScheduleRepository {
     }
     List<ChatSpaceScheduleRunDTO> rows =
         jdbc.sql(
-                "select id,scheduled_at,started_at,time_zone,actor_user_id,outcome,reason,output_thread_id"
+                "select id,scheduled_at,started_at,actor_user_id,outcome,reason,output_thread_id"
                     + " from chat_space_schedule_run where schedule_id=:schedule"
                     + " and (cast(:at as timestamptz) is null or (scheduled_at,id)<(cast(:at as timestamptz),:id))"
                     + " order by scheduled_at desc,id desc limit 6")
@@ -231,21 +233,30 @@ class ChatSpaceScheduleRepository {
     return new ChatSpaceScheduleRunPageDTO(rows, next);
   }
 
+  /**
+   * Records a run and keeps only the most recently written {@value #RETAINED_RUNS} per schedule.
+   */
   void insertRun(UUID scheduleId, String occurrence, ChatSpaceScheduleRunDTO run) {
     jdbc.sql(
             "insert into chat_space_schedule_run(id,schedule_id,actor_user_id,occurrence_key,scheduled_at,"
-                + "started_at,time_zone,outcome,reason,output_thread_id)"
-                + " values(:id,:schedule,:actor,:key,:scheduled,:started,:zone,:outcome,:reason,:output)")
+                + "started_at,outcome,reason,output_thread_id,created_at)"
+                + " values(:id,:schedule,:actor,:key,:scheduled,:started,:outcome,:reason,:output,statement_timestamp())")
         .param("id", run.id())
         .param("schedule", scheduleId)
         .param("actor", run.actorUserId())
         .param("key", occurrence)
         .param("scheduled", offset(run.scheduledAt()))
         .param("started", offset(run.startedAt()))
-        .param("zone", run.timeZone())
         .param("outcome", run.result().name())
         .param("reason", run.reason())
         .param("output", run.outputThreadId())
+        .update();
+    jdbc.sql(
+            "delete from chat_space_schedule_run where id in (select id from chat_space_schedule_run"
+                + " where schedule_id=:schedule and id<>:id order by created_at desc,id desc offset :others)")
+        .param("schedule", scheduleId)
+        .param("id", run.id())
+        .param("others", RETAINED_RUNS - 1)
         .update();
   }
 
@@ -276,7 +287,6 @@ class ChatSpaceScheduleRepository {
         result.getObject("id", UUID.class),
         instant(result, "scheduled_at"),
         instant(result, "started_at"),
-        result.getString("time_zone"),
         result.getObject("actor_user_id", UUID.class),
         ChatSpaceScheduleRunDTO.Result.valueOf(result.getString("outcome")),
         result.getString("reason"),

@@ -436,12 +436,12 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     JsonNode localEvidence = localTurnParameters(localTurn);
     assertEquals("1.2.3", localEvidence.required("runtimeVersion").asString());
     assertTrue(localEvidence.path("runtimeCapabilities").path("compact").asBoolean());
-    String nativeSession = localFact(localTurn, "native_session_id");
+    String nativeSession = boundNativeSession(localTurn);
     assertEquals("host-routing-native-session", nativeSession);
 
     String compactTurn = compactLocalTurn(secondClient, secondOrigin, threadPath);
     awaitLocalCompletion(compactTurn);
-    assertEquals(nativeSession, localFact(compactTurn, "native_session_id"));
+    assertEquals(nativeSession, boundNativeSession(compactTurn));
     assertEquals(List.of("NATIVE_COMPACTION"), nativeTurnEntries(compactTurn));
     JsonNode compactEvidence = localTurnParameters(compactTurn);
     assertEquals("1.2.3", compactEvidence.required("runtimeVersion").asString());
@@ -645,42 +645,84 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
 
   private UUID localRunId(String turn) {
     return jdbc.queryForObject(
-        "select l.id from local_turn_execution l join harness_entry e on e.id=l.turn_start_entry_id where e.payload #>> '{identity,turnId}' = ? order by l.created_at desc limit 1",
+        """
+        select x.execution_id from harness_execution_exit x
+        join harness_entry e on e.id = x.turn_start_entry_id
+        where x.kind = 'LOCAL_TURN' and e.payload #>> '{identity,turnId}' = ?
+        order by x.created_at desc limit 1
+        """,
         UUID.class,
         turn);
+  }
+
+  private UUID localRunIdOrNull(String turn) {
+    return jdbc
+        .query(
+            """
+            select x.execution_id from harness_execution_exit x
+            join harness_entry e on e.id = x.turn_start_entry_id
+            where x.kind = 'LOCAL_TURN' and e.payload #>> '{identity,turnId}' = ?
+            order by x.created_at desc limit 1
+            """,
+            (rs, row) -> rs.getObject(1, UUID.class),
+            turn)
+        .stream()
+        .findFirst()
+        .orElse(null);
   }
 
   private JsonNode localTurnParameters(String turn) throws Exception {
     return JSON.readTree(
         jdbc.queryForObject(
-            "select b.preparation #> '{local}' from local_turn_execution l join local_thread_binding b on b.thread_id=l.thread_id where l.id=?",
+            """
+            select b.preparation #> '{local}' from harness_execution_exit x
+            join local_thread_binding b on b.thread_id = x.thread_id
+            join harness_entry e on e.id = x.turn_start_entry_id
+            where x.kind = 'LOCAL_TURN' and e.payload #>> '{identity,turnId}' = ?
+            order by x.created_at desc limit 1
+            """,
             String.class,
-            localRunId(turn)));
+            turn));
   }
 
   private void awaitLocalCompletion(String turn) throws Exception {
     long deadline = System.nanoTime() + Duration.ofSeconds(45).toNanos();
     while (System.nanoTime() < deadline) {
-      String terminal = localFact(turn, "terminal_status");
-      String exit = localExitState(turn);
-      if ("SUCCEEDED".equals(terminal) && "REMOTE_ACKNOWLEDGED".equals(exit)) {
+      boolean cleaned = localCleaned(turn);
+      if ("SUCCEEDED".equals(localTerminalStatus(turn))
+          && "REMOTE_ACKNOWLEDGED".equals(localExitState(turn))
+          && cleaned
+          && localIdleBound(turn)) {
         return;
       }
       Thread.sleep(100);
     }
-    assertEquals("SUCCEEDED", localFact(turn, "terminal_status"));
+    assertEquals("SUCCEEDED", localTerminalStatus(turn));
     assertEquals("REMOTE_ACKNOWLEDGED", localExitState(turn));
+    assertTrue(localCleaned(turn), "completed Local turn must delete its execution row and Work");
+    assertTrue(localIdleBound(turn), "completed Local turn must leave an idle native binding");
   }
 
-  private String localFact(String turn, String field) {
+  private String localTerminalStatus(String turn) {
     return jdbc
         .query(
-            "select to_jsonb(l) ->> ? from local_turn_execution l join harness_entry e on e.id=l.turn_start_entry_id where e.payload #>> '{identity,turnId}' = ? order by l.created_at desc limit 1",
+            """
+            select e.payload ->> 'outcome' from harness_execution_exit x
+            join harness_entry start_entry on start_entry.id = x.turn_start_entry_id
+            join harness_entry e on e.kind = 'TURN_END'
+              and (e.payload ->> 'turnStartEntryId')::uuid = start_entry.id
+            where x.kind = 'LOCAL_TURN' and start_entry.payload #>> '{identity,turnId}' = ?
+            order by x.created_at desc, e.sequence desc limit 1
+            """,
             (rs, row) -> {
-              String value = rs.getString(1);
-              return value == null ? "" : value;
+              String outcome = rs.getString(1);
+              return switch (outcome) {
+                case "COMPLETED" -> "SUCCEEDED";
+                case "FAILED" -> "FAILED";
+                case "STOPPED", "CANCELLED" -> "CANCELLED";
+                default -> outcome;
+              };
             },
-            field,
             turn)
         .stream()
         .findFirst()
@@ -690,7 +732,12 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
   private String localExitState(String turn) {
     return jdbc
         .query(
-            "select x.status from harness_execution_exit x join local_turn_execution l on l.id=x.execution_id join harness_entry e on e.id=l.turn_start_entry_id where e.payload #>> '{identity,turnId}' = ? order by l.created_at desc limit 1",
+            """
+            select x.status from harness_execution_exit x
+            join harness_entry e on e.id = x.turn_start_entry_id
+            where x.kind = 'LOCAL_TURN' and e.payload #>> '{identity,turnId}' = ?
+            order by x.created_at desc limit 1
+            """,
             (rs, row) -> rs.getString(1),
             turn)
         .stream()
@@ -698,15 +745,86 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         .orElse("");
   }
 
+  private boolean localCleaned(String turn) {
+    UUID runId = localRunIdOrNull(turn);
+    if (runId == null) {
+      return false;
+    }
+    Boolean cleaned =
+        jdbc.queryForObject(
+            """
+            select not exists(select 1 from local_turn_execution where id = ?)
+              and not exists(select 1 from durable_work where target_kind = 'LOCAL_TURN' and target_id = ?)
+            """,
+            Boolean.class,
+            runId,
+            runId);
+    return Boolean.TRUE.equals(cleaned);
+  }
+
+  private boolean localIdleBound(String turn) {
+    UUID runId = localRunIdOrNull(turn);
+    if (runId == null) {
+      return false;
+    }
+    UUID end =
+        jdbc
+            .query(
+                """
+                select e.id from harness_execution_exit x
+                join harness_entry start_entry on start_entry.id = x.turn_start_entry_id
+                join harness_entry e on e.kind = 'TURN_END'
+                  and (e.payload ->> 'turnStartEntryId')::uuid = start_entry.id
+                where x.execution_id = ?
+                order by e.sequence desc limit 1
+                """,
+                (rs, row) -> rs.getObject(1, UUID.class),
+                runId)
+            .stream()
+            .findFirst()
+            .orElse(null);
+    if (end == null) {
+      return false;
+    }
+    UUID head =
+        jdbc
+            .query(
+                """
+                select b.last_head_entry_id from local_thread_binding b
+                join harness_execution_exit x on x.thread_id = b.thread_id
+                where x.execution_id = ? and b.native_session_id is not null
+                """,
+                (rs, row) -> rs.getObject(1, UUID.class),
+                runId)
+            .stream()
+            .findFirst()
+            .orElse(null);
+    return end.equals(head);
+  }
+
+  private String boundNativeSession(String turn) {
+    return jdbc.queryForObject(
+        """
+        select b.native_session_id from local_thread_binding b
+        join harness_execution_exit x on x.thread_id = b.thread_id
+        join harness_entry e on e.id = x.turn_start_entry_id
+        where x.kind = 'LOCAL_TURN' and e.payload #>> '{identity,turnId}' = ?
+        order by x.created_at desc limit 1
+        """,
+        String.class,
+        turn);
+  }
+
   private List<String> nativeTurnEntries(String turn) {
     return jdbc.queryForList(
         """
-        select e.kind from local_turn_execution l
-          join harness_entry start_entry on start_entry.id=l.turn_start_entry_id
-          join harness_entry end_entry on end_entry.id=l.turn_end_entry_id
-          join harness_entry e on e.session_id=l.session_id
+        select e.kind from harness_entry start_entry
+          join harness_execution_exit x on x.turn_start_entry_id = start_entry.id
+          join harness_entry end_entry on end_entry.kind = 'TURN_END'
+            and (end_entry.payload ->> 'turnStartEntryId')::uuid = start_entry.id
+          join harness_entry e on e.session_id = start_entry.session_id
             and e.sequence > start_entry.sequence and e.sequence < end_entry.sequence
-        where l.id=? order by e.sequence
+        where x.execution_id = ? order by e.sequence
         """,
         String.class,
         localRunId(turn));

@@ -7,7 +7,6 @@ import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
-import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.JsonMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
@@ -48,7 +47,6 @@ final class SessionEntryResources {
           switch (payload) {
             case MessagePayload message -> message.message().contents();
             case CustomMessagePayload message -> message.message().contents();
-            case NotificationPayload message -> message.message().contents();
             case AssistantAbortedPayload message -> message.message().contents();
             default -> List.of();
           };

@@ -751,8 +751,8 @@ class ChatSpacePostgresIntegrationTest {
     UUID run = UUID.randomUUID();
     jdbc.sql(
             """
-        insert into chat_space_schedule_run (id,schedule_id,actor_user_id,occurrence_key,scheduled_at,time_zone,outcome)
-        values (:id,:schedule,:actor,'fixture',current_timestamp,'UTC','SKIPPED')
+        insert into chat_space_schedule_run (id,schedule_id,actor_user_id,occurrence_key,scheduled_at,outcome)
+        values (:id,:schedule,:actor,'fixture',current_timestamp,'SKIPPED')
         """)
         .param("id", run)
         .param("schedule", schedule)
@@ -837,8 +837,8 @@ class ChatSpacePostgresIntegrationTest {
     }
     UUID run = UUID.randomUUID();
     jdbc.sql(
-            "insert into chat_space_schedule_run (id,schedule_id,actor_user_id,occurrence_key,scheduled_at,time_zone,outcome)"
-                + " values (:id,:schedule,:actor,'preserved',current_timestamp,'UTC','SKIPPED')")
+            "insert into chat_space_schedule_run (id,schedule_id,actor_user_id,occurrence_key,scheduled_at,outcome)"
+                + " values (:id,:schedule,:actor,'preserved',current_timestamp,'SKIPPED')")
         .param("id", run)
         .param("schedule", archivedSchedule)
         .param("actor", actor)

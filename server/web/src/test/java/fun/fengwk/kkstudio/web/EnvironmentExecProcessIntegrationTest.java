@@ -365,7 +365,12 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   private Optional<JobReceipt> receipt(UUID id) {
     return jdbc
         .queryForList(
-            "select payload ->> 'job' from harness_thread_command where idempotency_key = ? and kind = 'NOTIFICATION'",
+            """
+            select (case when c.applied_entry_id is null then c.payload else e.payload end) ->> 'job'
+            from harness_thread_command c
+            left join harness_entry e on e.id = c.applied_entry_id
+            where c.idempotency_key = ? and c.kind = 'NOTIFICATION'
+            """,
             String.class,
             id)
         .stream()

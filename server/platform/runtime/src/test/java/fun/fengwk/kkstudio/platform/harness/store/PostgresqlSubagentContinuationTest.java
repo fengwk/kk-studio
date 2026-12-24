@@ -28,6 +28,7 @@ import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
@@ -179,6 +180,55 @@ class PostgresqlSubagentContinuationTest {
   }
 
   @Test
+  void appliedChildAppendReplaysExactRequestAndRejectsChangedRequest() {
+    Delegation delegation = runningChild();
+    UUID childId = delegation.child().thread().id();
+    SubagentTaskRequest request =
+        new SubagentTaskRequest(
+            UUID.randomUUID(),
+            delegation.parentThreadId(),
+            "second task",
+            null,
+            null,
+            childId,
+            null,
+            "append-call");
+    var accepted = runtime.appendSubagentTask(request).orElseThrow();
+    assertEquals(delegation.firstJoin(), accepted.jobId());
+    finishModel(childId, "first answer");
+    processNext(childId);
+    if (!snapshot(childId).queuedCommands().isEmpty()) {
+      processNext(childId);
+    }
+    assertTrue(snapshot(childId).queuedCommands().isEmpty());
+    ThreadCommand applied =
+        commands(childId).stream()
+            .filter(
+                command ->
+                    command.type() == ThreadCommandType.USER_MESSAGE
+                        && command.state() == ThreadCommandState.APPLIED)
+            .findFirst()
+            .orElseThrow();
+    assertNull(applied.payload());
+    var replay = runtime.appendSubagentTask(request).orElseThrow();
+    assertTrue(replay.replayed());
+    assertEquals(delegation.firstJoin(), replay.jobId());
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            runtime.appendSubagentTask(
+                new SubagentTaskRequest(
+                    request.invocationId(),
+                    delegation.parentThreadId(),
+                    "changed task",
+                    null,
+                    null,
+                    childId,
+                    null,
+                    "append-call")));
+  }
+
+  @Test
   void forkDoesNotTakeRunningChildOrItsReceipt() {
     Delegation delegation = runningChild();
     UUID parentId = delegation.parentThreadId();
@@ -248,7 +298,10 @@ class PostgresqlSubagentContinuationTest {
     assertEquals(settled.invocationId(), receipts.getFirst().idempotencyKey());
     assertEquals(settled.deliveryCommandSequence(), receipts.getFirst().sequence());
     assertEquals(
-        childId, ((NotificationCommandPayload) receipts.getFirst().payload()).sourceThreadId());
+        childId,
+        ((NotificationCommandPayload) receipts.getFirst().payload())
+            .notification()
+            .sourceThreadId());
     assertTrue(hasThreadWork(parentId));
     assertFalse(hasThreadWork(forkId));
     assertEquals(

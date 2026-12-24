@@ -14,6 +14,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.withConsumedTurnStart;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -23,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
@@ -714,7 +716,7 @@ public abstract class HarnessStoreCommandContract {
           // APPLIED -> CANCELLED（跨到 CANCELLED）
           assertThrows(
               IllegalArgumentException.class,
-              () -> tx.commands().update(List.of(withCancelledAt(applied, TestIds.id(1), T2))));
+              () -> tx.commands().update(List.of(withCancelledAt(queued, TestIds.id(1), T2))));
           // APPLIED 改为带不同 consumed marker 的同 session TURN_START
           assertThrows(
               IllegalArgumentException.class,
@@ -744,6 +746,59 @@ public abstract class HarnessStoreCommandContract {
                         .findByIdempotencyKey(baseline.threadId(), TestIds.id(2))
                         .orElseThrow())
             .state());
+  }
+
+  @Test
+  void appliedCommandClearsPayloadWhileCancelledCommandKeepsPayload() {
+    inTransaction(
+        store,
+        tx -> {
+          tx.threads().lock(baseline.threadId());
+          tx.commands()
+              .insert(
+                  List.of(
+                      command(baseline.threadId(), 1, TestIds.id(1)),
+                      command(baseline.threadId(), 2, TestIds.id(2))));
+        });
+    UUID turnStartEntryId =
+        store.transaction(
+            tx -> {
+              UUID id = tx.nextId();
+              tx.entries()
+                  .insert(
+                      turnStartEntry(
+                          id,
+                          baseline.sessionId(),
+                          baseline.rootEntryId(),
+                          baseline.threadId(),
+                          T1));
+              return id;
+            });
+    inTransaction(
+        store,
+        tx -> {
+          tx.threads().lock(baseline.threadId());
+          List<ThreadCommand> queued = tx.commands().loadQueued(baseline.threadId());
+          tx.commands()
+              .update(
+                  List.of(
+                      queued.get(0).markApplied(turnStartEntryId),
+                      withCancelledAt(queued.get(1), TestIds.id(9), T2)));
+        });
+    store.transaction(
+        tx -> {
+          ThreadCommand applied =
+              tx.commands().findByIdempotencyKey(baseline.threadId(), TestIds.id(1)).orElseThrow();
+          assertEquals(ThreadCommandState.APPLIED, applied.state());
+          assertEquals(ThreadCommandType.USER_MESSAGE, applied.type());
+          assertNull(applied.payload());
+          ThreadCommand cancelled =
+              tx.commands().findByIdempotencyKey(baseline.threadId(), TestIds.id(2)).orElseThrow();
+          assertEquals(ThreadCommandState.CANCELLED, cancelled.state());
+          assertEquals(
+              command(baseline.threadId(), 2, TestIds.id(2)).payload(), cancelled.payload());
+          return null;
+        });
   }
 
   @Test
@@ -1097,11 +1152,9 @@ public abstract class HarnessStoreCommandContract {
     // 测试意图：NOTIFICATION 命令必须精确匹配同四字段的 NOTIFICATION Entry；其它命令不得引用 NOTIFICATION Entry。
     UUID notificationId = TestIds.id(41);
     UUID sourceThreadId = TestIds.id(42);
-    insertNotificationCommand(
-        notificationId, NotificationKind.JOB_RESULT, sourceThreadId, "delegated result", 1);
+    insertNotificationCommand(notificationId, NotificationKind.JOB_RESULT, sourceThreadId, 1);
     UUID matchingEntryId =
-        insertNotificationEntry(
-            notificationId, NotificationKind.JOB_RESULT, sourceThreadId, "delegated result");
+        insertNotificationEntry(notificationId, NotificationKind.JOB_RESULT, sourceThreadId);
     // 正向：四字段一致的 NOTIFICATION Entry 可被应用。
     inTransaction(
         store,
@@ -1121,11 +1174,9 @@ public abstract class HarnessStoreCommandContract {
             .state());
 
     // 负向：kind 不一致的 NOTIFICATION Entry 被拒绝。
-    insertNotificationCommand(
-        notificationId, NotificationKind.JOB_RESULT, sourceThreadId, "delegated result", 2);
+    insertNotificationCommand(notificationId, NotificationKind.JOB_RESULT, sourceThreadId, 2);
     UUID mismatchedEntryId =
-        insertNotificationEntry(
-            notificationId, NotificationKind.TASK_BUDGET, sourceThreadId, "delegated result");
+        insertNotificationEntry(notificationId, NotificationKind.TASK_BUDGET, sourceThreadId);
     assertCommandRejected(
         "NOTIFICATION applied entry must match the command payload",
         () ->
@@ -1138,8 +1189,7 @@ public abstract class HarnessStoreCommandContract {
                 }));
 
     // 负向：NOTIFICATION 命令不得引用非 NOTIFICATION Entry（TURN_START）。
-    insertNotificationCommand(
-        notificationId, NotificationKind.JOB_RESULT, sourceThreadId, "delegated result", 3);
+    insertNotificationCommand(notificationId, NotificationKind.JOB_RESULT, sourceThreadId, 3);
     UUID turnStartEntryId =
         store.transaction(
             tx -> {
@@ -1188,15 +1238,11 @@ public abstract class HarnessStoreCommandContract {
   void hasAppliedNotificationAfterCountsOnlyAppliedNotificationsBeyondTheSequence() {
     // 测试意图：未接纳通知判据只看给定 sequence 之后已应用的 NOTIFICATION；QUEUED/CANCELLED 通知、已应用的其它命令与其它 Thread 都不算。
     UUID sourceThreadId = TestIds.id(42);
-    insertNotificationCommand(
-        TestIds.id(41), NotificationKind.JOB_RESULT, sourceThreadId, "applied", 1);
+    insertNotificationCommand(TestIds.id(41), NotificationKind.JOB_RESULT, sourceThreadId, 1);
     UUID appliedEntryId =
-        insertNotificationEntry(
-            TestIds.id(41), NotificationKind.JOB_RESULT, sourceThreadId, "applied");
-    insertNotificationCommand(
-        TestIds.id(43), NotificationKind.JOB_RESULT, sourceThreadId, "queued", 2);
-    insertNotificationCommand(
-        TestIds.id(44), NotificationKind.JOB_RESULT, sourceThreadId, "cancelled", 3);
+        insertNotificationEntry(TestIds.id(41), NotificationKind.JOB_RESULT, sourceThreadId);
+    insertNotificationCommand(TestIds.id(43), NotificationKind.JOB_RESULT, sourceThreadId, 2);
+    insertNotificationCommand(TestIds.id(44), NotificationKind.JOB_RESULT, sourceThreadId, 3);
     inTransaction(
         store,
         tx -> {
@@ -1249,19 +1295,20 @@ public abstract class HarnessStoreCommandContract {
     UUID notificationId = TestIds.id(801);
     var payload =
         new NotificationCommandPayload(
-            notificationId,
-            NotificationKind.JOB_RESULT,
-            baseline.threadId(),
-            AgentMessage.user("cancelled"),
-            new JobReceipt(
-                "cancelled-job",
-                JobKind.SUBAGENT,
-                JobStatus.CANCELLED,
-                "Review task",
-                "call-1",
+            new NotificationPayload(
+                notificationId,
+                NotificationKind.JOB_RESULT,
                 baseline.threadId(),
-                null,
-                "cancelled"));
+                new JobReceipt(
+                    "cancelled-job",
+                    JobKind.SUBAGENT,
+                    JobStatus.CANCELLED,
+                    "Review task",
+                    "call-1",
+                    baseline.threadId(),
+                    null,
+                    "cancelled"),
+                null));
     inTransaction(
         store,
         tx -> {
@@ -1285,12 +1332,7 @@ public abstract class HarnessStoreCommandContract {
                       entryId,
                       baseline.sessionId(),
                       baseline.rootEntryId(),
-                      new NotificationPayload(
-                          notificationId,
-                          payload.kind(),
-                          payload.sourceThreadId(),
-                          payload.message(),
-                          payload.job()),
+                      payload.notification(),
                       T1));
           tx.commands().update(List.of(cancellation.markApplied(entryId)));
           tx.threads()
@@ -1307,6 +1349,57 @@ public abstract class HarnessStoreCommandContract {
         0L,
         store.<Long>transaction(
             tx -> tx.threads().find(baseline.threadId()).orElseThrow().inputThroughSequence()));
+  }
+
+  @Test
+  void appliedFailedNotificationStillDemandsInput() {
+    UUID notificationId = TestIds.id(901);
+    var payload =
+        new NotificationCommandPayload(
+            new NotificationPayload(
+                notificationId,
+                NotificationKind.JOB_RESULT,
+                baseline.threadId(),
+                new JobReceipt(
+                    "failed-job",
+                    JobKind.SUBAGENT,
+                    JobStatus.FAILED,
+                    "Review task",
+                    "call-1",
+                    baseline.threadId(),
+                    null,
+                    "failed"),
+                null));
+    inTransaction(
+        store,
+        tx -> {
+          var thread = tx.threads().lock(baseline.threadId()).orElseThrow();
+          ThreadCommand command =
+              new ThreadCommand(
+                  thread.id(),
+                  1,
+                  payload,
+                  TestIds.id(902),
+                  ThreadCommandPayloadJsonCodec.requestHash(payload),
+                  null,
+                  null,
+                  null,
+                  T0);
+          tx.commands().insert(List.of(command));
+          UUID entryId = tx.nextId();
+          tx.entries()
+              .insert(
+                  new Entry(
+                      entryId,
+                      baseline.sessionId(),
+                      baseline.rootEntryId(),
+                      payload.notification(),
+                      T1));
+          tx.commands().update(List.of(command.markApplied(entryId)));
+        });
+    assertTrue(
+        store.<Boolean>transaction(
+            tx -> tx.commands().hasAppliedNotificationAfter(baseline.threadId(), 0)));
   }
 
   /** 断言命令更新被拒绝且异常信息包含给定片段。 */
@@ -1326,7 +1419,7 @@ public abstract class HarnessStoreCommandContract {
 
   /** 写入 NOTIFICATION 命令；sequence 与 idempotencyKey 相同以便定位。 */
   private void insertNotificationCommand(
-      UUID notificationId, NotificationKind kind, UUID sourceThreadId, String text, long sequence) {
+      UUID notificationId, NotificationKind kind, UUID sourceThreadId, long sequence) {
     inTransaction(
         store,
         tx -> {
@@ -1340,14 +1433,13 @@ public abstract class HarnessStoreCommandContract {
                           TestIds.id(sequence),
                           notificationId,
                           kind,
-                          sourceThreadId,
-                          text)));
+                          sourceThreadId)));
         });
   }
 
   /** 在根 Entry 下写入 NOTIFICATION Entry 并返回其 id。 */
   private UUID insertNotificationEntry(
-      UUID notificationId, NotificationKind kind, UUID sourceThreadId, String text) {
+      UUID notificationId, NotificationKind kind, UUID sourceThreadId) {
     return store.transaction(
         tx -> {
           UUID id = tx.nextId();
@@ -1360,7 +1452,6 @@ public abstract class HarnessStoreCommandContract {
                       notificationId,
                       kind,
                       sourceThreadId,
-                      text,
                       T1));
           return id;
         });

@@ -730,10 +730,10 @@ public final class LocalAgentDriver implements AgentDriver {
       var checkpoint = checkpoint(journal);
       var first = (TurnStartPayload) tx.entries().find(run.startEntryId()).orElseThrow().payload();
       var projector = new LocalStepProjector(run.id(), decodePlan(run.plan()).runtime());
+      var queued = tx.commands().listQueued(thread.id());
       checkpoint =
           projector.includePendingInputs(
-              checkpoint,
-              LocalStepProjector.pendingInputs(journal, tx.commands().listQueued(thread.id())));
+              checkpoint, LocalStepProjector.pendingInputs(journal, queued));
       var projection =
           projector.terminate(checkpoint, new LocalStepFrame.Outcome("aborted", null, null));
       var current = tx.threads().find(thread.id()).orElseThrow();
@@ -744,8 +744,9 @@ public final class LocalAgentDriver implements AgentDriver {
               current,
               projection.actions(),
               request ->
-                  tx.commands()
-                      .find(thread.id(), Long.parseLong(request.substring("steer:".length())))
+                  queued.stream()
+                      .filter(command -> request.equals("steer:" + command.sequence()))
+                      .findFirst()
                       .orElseThrow(),
               stopRequestId,
               reason);

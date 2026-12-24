@@ -69,10 +69,12 @@ class HarnessPlacementQueryPostgresTest {
     turnStart(sessionOf(child), child, actor, 9);
     command(branch, actor, 1, 0, null, false);
     command(queued, actor, 1, 4, null, false);
-    command(applied, actor, 1, 3, sessionOf(applied), false);
+    UUID appliedStart = turnStart(sessionOf(applied), applied, actor, 3);
+    command(applied, actor, 1, 0, appliedStart, false);
     command(cancelled, actor, 1, 8, null, true);
     command(unrelated, otherActor, 1, 9, null, false);
 
+    // Applied commands no longer carry payload identity; only queued commands contribute here.
     assertEquals(List.of(queued, applied, branch, started), recentIds(actor, 50));
     assertEquals(List.of(queued), recentIds(actor, 1));
     assertEquals(List.of(), recentIds(UUID.randomUUID(), 50));
@@ -107,7 +109,8 @@ class HarnessPlacementQueryPostgresTest {
         "select session_id from harness_thread where id = ?", UUID.class, thread);
   }
 
-  private void turnStart(UUID session, UUID owner, UUID actor, int second) {
+  private UUID turnStart(UUID session, UUID owner, UUID actor, int second) {
+    UUID startId = UUID.randomUUID();
     jdbc.update(
         """
         insert into harness_entry (id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count, created_at)
@@ -116,12 +119,13 @@ class HarnessPlacementQueryPostgresTest {
               'identity', jsonb_build_object('actorId', cast(? as text))),
           1, 0, timestamptz '2026-01-01 00:00:00Z' + ? * interval '1 second')
         """,
-        UUID.randomUUID(),
+        startId,
         session,
         session,
         owner,
         actor,
         second);
+    return startId;
   }
 
   private void command(
@@ -131,12 +135,16 @@ class HarnessPlacementQueryPostgresTest {
         insert into harness_thread_command
           (thread_id, sequence, kind, payload, idempotency_key, request_hash, created_at,
            applied_entry_id, stop_request_id, cancelled_at)
-        values (?, ?, 'USER_MESSAGE', jsonb_build_object('identity', jsonb_build_object('actorId', cast(? as text))),
+        values (?, ?, 'USER_MESSAGE',
+          case when cast(? as uuid) is null
+            then jsonb_build_object('identity', jsonb_build_object('actorId', cast(? as text)))
+          end,
           ?, repeat('a', 64), timestamptz '2026-01-01 00:00:00Z' + ? * interval '1 second',
           ?, ?, ?)
         """,
         thread,
         sequence,
+        appliedEntry,
         actor,
         UUID.randomUUID(),
         second,

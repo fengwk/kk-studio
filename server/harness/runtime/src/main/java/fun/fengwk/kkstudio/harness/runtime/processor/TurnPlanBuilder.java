@@ -16,7 +16,6 @@ import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
-import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.runtime.history.HistoryNormalization;
 import fun.fengwk.kkstudio.harness.runtime.thread.command.CommandHarvestReducer;
@@ -190,8 +189,7 @@ final class TurnPlanBuilder {
           return message.identity();
         }
       }
-      if (inputs.stream()
-          .anyMatch(command -> command.payload() instanceof NotificationCommandPayload)) {
+      if (inputs.stream().anyMatch(command -> command.type().isNotification())) {
         return sourcePath.entries().reversed().stream()
             .map(Entry::payload)
             .filter(TurnStartPayload.class::isInstance)
@@ -269,14 +267,7 @@ final class TurnPlanBuilder {
                   value.message(),
                   CustomMessagePayload.CORE_DETAILS_JSON));
           case NotificationCommandPayload value -> appliedEntryIds.put(
-              command.sequence(),
-              candidates.append(
-                  new NotificationPayload(
-                      value.notificationId(),
-                      value.kind(),
-                      value.sourceThreadId(),
-                      value.message(),
-                      value.job())));
+              command.sequence(), candidates.append(value.notification()));
           case SetExecutionCommandPayload ignored -> {}
         }
       }

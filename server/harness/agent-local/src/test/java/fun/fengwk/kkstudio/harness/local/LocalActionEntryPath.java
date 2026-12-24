@@ -110,8 +110,8 @@ final class LocalActionEntryPath {
                 new UUID(4, entries.size()),
                 NotificationKind.JOB_RESULT,
                 new UUID(2, 1),
-                user("Job result"),
-                receipt.receipt()));
+                receipt.receipt(),
+                null));
       } else if (action instanceof LocalStepAction.WriteCompaction compact) {
         var f = compact.frame();
         add(

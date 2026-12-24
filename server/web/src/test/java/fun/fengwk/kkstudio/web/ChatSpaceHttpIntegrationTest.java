@@ -533,7 +533,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         scheduleId,
         environmentId);
     jdbc.update(
-        "insert into chat_space_schedule_run(id,schedule_id,actor_user_id,occurrence_key,scheduled_at,time_zone,outcome) values (?,?,?,'history',current_timestamp,'UTC','SKIPPED')",
+        "insert into chat_space_schedule_run(id,schedule_id,actor_user_id,occurrence_key,scheduled_at,outcome) values (?,?,?,'history',current_timestamp,'SKIPPED')",
         runId,
         scheduleId,
         aliceId);
@@ -640,7 +640,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         "select available_at,wake_version from durable_work where target_kind='SCHEDULE' and target_id=?";
     var alarm = jdbc.queryForMap(alarmSql, scheduleId);
     jdbc.update(
-        "insert into chat_space_schedule_run(id,schedule_id,actor_user_id,occurrence_key,scheduled_at,time_zone,outcome) values (?,?,?,'history',current_timestamp,'UTC','SKIPPED')",
+        "insert into chat_space_schedule_run(id,schedule_id,actor_user_id,occurrence_key,scheduled_at,outcome) values (?,?,?,'history',current_timestamp,'SKIPPED')",
         runId,
         scheduleId,
         aliceId);

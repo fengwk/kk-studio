@@ -270,9 +270,9 @@ class EntryCurrentStateTest {
             id(80L),
             NotificationKind.JOB_RESULT,
             OWNER,
-            new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("notice"))),
             new JobReceipt(
-                "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null)),
+                "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null),
+            null),
         BASE.plusSeconds(entryId.getLeastSignificantBits()));
   }
 

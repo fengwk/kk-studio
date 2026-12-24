@@ -63,6 +63,7 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
+import fun.fengwk.kkstudio.harness.api.history.NotificationText;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -557,7 +558,6 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     ThreadJoinReceipt receipt = receiptOf(invocationId);
     assertEquals(ThreadJoinOutcome.CANCELLED, receipt.outcome());
     assertEquals(childThreadId, receipt.childThreadId());
-    assertEquals("child work", receipt.prompt());
 
     // 交付是历史物化而非 QUEUED/唤醒：恰一条 APPLIED NOTIFICATION 命令，父无 queued 命令、无残留 Work。
     List<ThreadCommand> delivered = resultCommands(parentThreadId);
@@ -567,8 +567,9 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     assertEquals(ThreadCommandState.APPLIED, delivery.state());
     assertNotNull(delivery.appliedEntryId());
     String deliveredText = resultMessageText(delivery);
-    assertTrue(deliveredText.contains("<subagent_result"), deliveredText);
-    assertTrue(deliveredText.contains("state=\"cancelled\""), deliveredText);
+    assertTrue(deliveredText.contains("<job_result"), deliveredText);
+    assertTrue(deliveredText.contains("status=\"CANCELLED\""), deliveredText);
+    assertTrue(deliveredText.contains(childThreadId.toString()), deliveredText);
     assertTrue(
         store.<Boolean>transaction(
             tx -> {
@@ -883,7 +884,6 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         "child must settle at its first idle");
     ThreadJoinReceipt frozen = receiptOf(invocationId);
     assertEquals(ThreadJoinOutcome.COMPLETED, frozen.outcome());
-    assertEquals("child work", frozen.prompt());
     assertEquals("ACK:child work", frozen.report());
 
     ThreadJoin matched = joinOf(invocationId);
@@ -1056,7 +1056,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     assertSubagentDelivery(
         childDelivery, childThreadId, grandChildThreadId, grandChildInvocationId);
     assertTrue(
-        resultMessageText(childDelivery).contains("state=\"completed\""),
+        resultMessageText(childDelivery).contains("status=\"COMPLETED\""),
         resultMessageText(childDelivery));
 
     awaitTrue(
@@ -1065,8 +1065,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     ThreadCommand rootDelivery = resultCommands(rootThreadId).getFirst();
     assertSubagentDelivery(rootDelivery, rootThreadId, childThreadId, childInvocationId);
     // 祖先只收直接 child 的 first-final：target/source/keys 都不带孙身份。
-    NotificationCommandPayload rootPayload =
-        assertInstanceOf(NotificationCommandPayload.class, rootDelivery.payload());
+    NotificationPayload rootPayload = notificationOf(rootDelivery);
     assertNotEquals(grandChildInvocationId, rootDelivery.idempotencyKey());
     assertNotEquals(grandChildThreadId, rootPayload.sourceThreadId());
     assertNotEquals(
@@ -1150,8 +1149,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         deliveriesToRoot.stream().map(ThreadCommand::idempotencyKey).collect(Collectors.toSet()));
     for (ThreadCommand delivery : deliveriesToRoot) {
       assertEquals(rootThreadId, delivery.threadId());
-      NotificationCommandPayload payload =
-          assertInstanceOf(NotificationCommandPayload.class, delivery.payload());
+      NotificationPayload payload = notificationOf(delivery);
       assertTrue(
           payload.sourceThreadId().equals(childAThreadId)
               || payload.sourceThreadId().equals(childBThreadId),
@@ -1207,18 +1205,13 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     return true;
   }
 
-  /**
-   * task prompt 携带字面量 {@code <task>}、{@code &}、引号、换行与制表符时，必须经真实 join 交付路径按合法 XML 信封逐字往返。
-   *
-   * <p>测试意图：交付正文是模型消费的 XML，只断言 {@code contains} 会掩盖转义/截断缺陷；这里用标准 DOM 解析器解析真实 delivered JOB_RESULT
-   * 后才比较 {@code <task>} 正文，证明特殊字符不丢正文也不破坏信封结构。
-   */
+  /** 子任务报告超过 16 KiB 时，持久通知和 XML 解码后的结果必须逐字相同。 */
   @Test
-  void taskPromptWithXmlSpecialCharactersRoundTripsThroughRealReceipt() throws Exception {
+  void largeJobReportRoundTripsThroughStorageAndXml() throws Exception {
     UUID parentThreadId = UUID.randomUUID();
     acceptRootSession(UUID.randomUUID(), parentThreadId, "root work");
 
-    String prompt = "plan <task>inner & \"quoted\" 'apos'</task>\nsecond\tline";
+    String prompt = "界".repeat(6000) + "plan <task>inner & \"quoted\" 'apos'</task>\nsecond\tline";
     UUID childThreadId = UUID.randomUUID();
     UUID invocationId = UUID.randomUUID();
     acceptChildSession(
@@ -1237,13 +1230,14 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     ThreadCommand delivery = resultCommands(parentThreadId).getFirst();
     assertSubagentDelivery(delivery, parentThreadId, childThreadId, invocationId);
 
+    assertEquals("ACK:" + prompt, notificationOf(delivery).job().report());
     Document document = parseXml(resultMessageText(delivery));
     Element root = document.getDocumentElement();
-    assertEquals("subagent_result", root.getTagName());
-    assertEquals(childThreadId.toString(), root.getAttribute("thread_id"));
-    assertEquals("completed", root.getAttribute("state"));
-    // 渲染器在 <task> 正文两侧各加一个换行；解析后的正文必须与原 prompt 逐字相同。
-    assertEquals("\n" + prompt + "\n", directChildText(root, "task"));
+    assertEquals("job_result", root.getTagName());
+    assertEquals("COMPLETED", root.getAttribute("status"));
+    assertEquals(childThreadId.toString(), directChildText(root, "thread_id"));
+    // 渲染器在 <result> 正文两侧各加一个换行；解析后的正文必须与完整报告逐字相同。
+    assertEquals("\nACK:" + prompt + "\n", directChildText(root, "result"));
   }
 
   /**
@@ -1774,15 +1768,42 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
               "waiting child must respond before the grandchild completes");
           assertFalse(joinOf(jobId).matched());
         }
-        var queued = commandsOf(job.childThreadId());
-        assertTrue(
-            queued.stream()
-                .anyMatch(
-                    command ->
-                        command.payload() instanceof UserMessageCommandPayload message
-                            && message.appendToTurnId() != null
-                            && message.appendToTurnId().equals(message.identity().turnId())
-                            && message.message().toString().contains("added direction")));
+        var inputs =
+            commandsOf(job.childThreadId()).stream()
+                .filter(c -> c.type() == ThreadCommandType.USER_MESSAGE)
+                .toList();
+        assertEquals(2, inputs.size());
+        var appended = inputs.getLast();
+        if (mode.equals("NESTED_TASK_APPEND")) {
+          assertEquals(ThreadCommandState.APPLIED, appended.state());
+          assertNull(appended.payload());
+          var entries = runtime.getThreadHistory(job.childThreadId()).path().entries();
+          var firstStart =
+              entries.stream()
+                  .filter(e -> e.id().equals(inputs.getFirst().appliedEntryId()))
+                  .findFirst()
+                  .orElseThrow();
+          var appendStart =
+              entries.stream()
+                  .filter(e -> e.id().equals(appended.appliedEntryId()))
+                  .findFirst()
+                  .orElseThrow();
+          assertEquals(
+              ((TurnStartPayload) firstStart.payload()).identity().turnId(),
+              ((TurnStartPayload) appendStart.payload()).identity().turnId());
+          assertTrue(
+              entries.stream()
+                  .anyMatch(
+                      entry ->
+                          entry.payload() instanceof MessagePayload message
+                              && message.message().role() == AgentMessageRole.USER
+                              && messageText(message.message()).equals("added direction")));
+          assertEquals(replay, productionRunner.accept(appendedRequest));
+        } else {
+          var message = assertInstanceOf(UserMessageCommandPayload.class, appended.payload());
+          assertEquals(message.identity().turnId(), message.appendToTurnId());
+          assertEquals("added direction", messageText(message.message()));
+        }
       }
       if (mode.equals("TASK_APPEND_TWO")) {
         awaitTrue(
@@ -2530,12 +2551,28 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
 
   /** 父 Thread 上已入队的 join 结果交付命令（NOTIFICATION/JOB_RESULT），按 sequence 升序。 */
   private List<ThreadCommand> resultCommands(UUID parentThreadId) {
-    return commandsOf(parentThreadId).stream()
-        .filter(
-            command ->
-                command.payload() instanceof NotificationCommandPayload notification
-                    && notification.kind() == NotificationKind.JOB_RESULT)
-        .toList();
+    return commandsOf(parentThreadId).stream().filter(this::isJobResultNotification).toList();
+  }
+
+  private boolean isJobResultNotification(ThreadCommand command) {
+    if (command.type() != ThreadCommandType.NOTIFICATION) {
+      return false;
+    }
+    return notificationOf(command).kind() == NotificationKind.JOB_RESULT;
+  }
+
+  /** 读取通知的结构化内容：未应用命令读 payload，已应用命令读其 NOTIFICATION 条目。 */
+  private NotificationPayload notificationOf(ThreadCommand command) {
+    if (command.appliedEntryId() != null) {
+      return store.transaction(
+          tx ->
+              assertInstanceOf(
+                  NotificationPayload.class,
+                  tx.entries().find(command.appliedEntryId()).orElseThrow().payload()));
+    }
+    NotificationCommandPayload payload =
+        assertInstanceOf(NotificationCommandPayload.class, command.payload());
+    return payload.notification();
   }
 
   private boolean hasWork(WorkTargetType type, UUID targetId) {
@@ -2588,22 +2625,21 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         (rootStopRequestId + ":" + childThreadId).getBytes(StandardCharsets.UTF_8));
   }
 
-  private static String resultMessageText(ThreadCommand command) {
-    return messageText(((NotificationCommandPayload) command.payload()).message());
+  private String resultMessageText(ThreadCommand command) {
+    return NotificationText.render(notificationOf(command));
   }
 
   /**
    * 断言一条 join 结果交付命令的 typed 身份：target 是 {@code command.threadId()}，source 与 notificationId 在
    * payload， idempotencyKey 恒为 invocationId，kind 恒为 JOB_RESULT，requestHash 与 payload 一致。
    */
-  private static void assertSubagentDelivery(
+  private void assertSubagentDelivery(
       ThreadCommand command, UUID expectedTarget, UUID expectedSource, UUID expectedInvocationId) {
     assertEquals(expectedTarget, command.threadId(), "result command target");
     assertEquals(ThreadCommandType.NOTIFICATION, command.type());
     assertEquals(
         expectedInvocationId, command.idempotencyKey(), "idempotencyKey must be the invocationId");
-    NotificationCommandPayload payload =
-        assertInstanceOf(NotificationCommandPayload.class, command.payload());
+    NotificationPayload payload = notificationOf(command);
     assertEquals(NotificationKind.JOB_RESULT, payload.kind());
     assertEquals(expectedSource, payload.sourceThreadId(), "result command source");
     assertEquals(
@@ -2611,7 +2647,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         payload.notificationId(),
         "notificationId must be derived from the invocationId");
     assertEquals(
-        ThreadCommandPayloadJsonCodec.requestHash(payload),
+        ThreadCommandPayloadJsonCodec.requestHash(new NotificationCommandPayload(payload)),
         command.requestHash(),
         "requestHash must match the typed payload");
   }

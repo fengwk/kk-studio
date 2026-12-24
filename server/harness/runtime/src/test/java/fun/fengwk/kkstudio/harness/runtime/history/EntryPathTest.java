@@ -1313,9 +1313,9 @@ class EntryPathTest {
             id(900L),
             NotificationKind.JOB_RESULT,
             id(901L),
-            new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("notified"))),
             new JobReceipt(
-                "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null)),
+                "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null),
+            null),
         time(id));
   }
 

@@ -967,7 +967,7 @@ registerCase({
   level: 'L2',
   title: '真实 task 委派创建 durable 子 Thread',
   requires: ['real', 'tools'],
-  docs: '父 ModelInvocation 冻结 subagent allowlist 并调用内部 task；task 立即返回后台任务，tool_result{toolName:"task", rendererKey:"task", detailsJson} 精确为 kind=job.started/jobId/threadId/title/agent，正文告知 Job ID 与 thread_id；子 Thread 由 details.threadId 定位，其不可变执行父关系 HarnessThreadDTO.parentThreadId=父 Thread，且子 ROOT payload 只有 settings（无 subagentContext）；子 Thread 完成后父 Thread 恰好收到一条 kind=JOB_RESULT 通知，sourceThreadId 等于子 Thread，消息外层为 subagent_result，并自动续跑父模型产出包含子报告的答复；模型由 --real-model 显式选择；未指定时来自 E2E_BUILTIN_MODEL（默认 minimax_anthropic），实际选择写入 artifact',
+  docs: '父 ModelInvocation 冻结 subagent allowlist 并调用内部 task；task 立即返回后台任务，tool_result{toolName:"task", rendererKey:"task", detailsJson} 精确为 kind=job.started/jobId/jobKind/threadId/title，正文告知 Job ID 与 thread_id；子 Thread 由 details.threadId 定位，其不可变执行父关系 HarnessThreadDTO.parentThreadId=父 Thread，且子 ROOT payload 只有 settings（无 subagentContext）；子 Thread 完成后父 Thread 恰好收到一条 kind=JOB_RESULT 通知，sourceThreadId 等于子 Thread，job 含本次任务 ID、当前 Agent 名称和子报告，并自动续跑父模型产出包含子报告的答复；模型由 --real-model 显式选择；未指定时来自 E2E_BUILTIN_MODEL（默认 minimax_anthropic），实际选择写入 artifact',
   async run(ctx) {
     const model = await requireBuiltinModel(ctx)
     const modelChoice = builtinModelChoice(model)
@@ -999,9 +999,9 @@ registerCase({
             description: 'Always delegates once to the configured child.',
             systemPrompt:
               'You delegate at most once per conversation: the only request you ever delegate is the very first '
-              + `human instruction. Call task exactly once with subagent_type="${childAgent.name}" and prompt `
+              + `human instruction. Call task exactly once with subagent_type="${childAgent.name}" and title="Return marker" and prompt `
               + `"Return exactly ${marker}". After the task starts, do not call task again and do not claim the `
-              + 'marker is available yet. When a <subagent_result> block arrives for that task, answer with the '
+              + 'marker is available yet. When a <job_result> block arrives for that task, answer with the '
               + 'marker from that report.',
             driver: 'builtin',
             defaultModelId: model.model.id,
@@ -1059,7 +1059,6 @@ registerCase({
         .join('')
       assert(taskResult.error === false, `task execution failed: ${taskText}`)
       const details = taskResultDetails(taskResult)
-      assert(details.agent === childAgent.name, safeDiagnosticJson(details))
       const taskId = details.threadId
       assert(taskText.includes(details.jobId), `task result missing jobId: ${taskText}`)
       assert(taskText.includes(taskId), `task result missing thread_id: ${taskText}`)
@@ -1075,15 +1074,16 @@ registerCase({
       const completion = completions[0]
       assert(completion.sourceThreadId === taskId, safeDiagnosticJson(completion))
       assert(completion.notificationId.length > 0, safeDiagnosticJson(completion))
-      assert(completion.text.includes('<subagent_result'), completion.text)
-      assert(completion.text.includes(marker), completion.text)
+      assert(completion.job.jobId === details.jobId && completion.job.childThreadId === taskId, safeDiagnosticJson(completion))
+      assert(completion.job.title === details.title && completion.job.agent === childAgent.name, safeDiagnosticJson(completion))
+      assert(completion.job.status === 'COMPLETED' && completion.job.report?.trim() === marker, safeDiagnosticJson(completion))
 
       const childSnapshot = await getThreadSnapshot(ctx, taskId)
       assert(
         String(childSnapshot.thread.sessionId) === String(sessionId),
         `child thread session ${childSnapshot.thread.sessionId} != parent session ${sessionId}`,
       )
-      // <task> 也含 marker；必须验证子线程真实答复，不能把回显的委派指令当执行成功。
+      // 同时验证子线程的真实答复。
       const childAnswer = normalAssistantEntries(childSnapshot.entries || []).at(-1)
       assert(
         childAnswer && messageText(childAnswer).trim() === marker,
@@ -1904,7 +1904,7 @@ export function collectTaskToolResults(entries) {
 
 /**
  * 解析异步 `task` 工具结果的 `detailsJson`：当前 wire 固定为
- * `{kind:"job.started", jobId, threadId, title, agent}`。
+ * `{kind:"job.started", jobId, jobKind:"SUBAGENT", threadId, title}`。
  */
 export function taskResultDetails(content) {
   assert(
@@ -1924,10 +1924,8 @@ export function taskResultDetails(content) {
     typeof details.title === 'string' && details.title.trim().length > 0,
     `task result title missing: ${JSON.stringify(details)}`,
   )
-  assert(
-    typeof details.agent === 'string' && details.agent.length > 0,
-    `task result agent missing: ${JSON.stringify(details)}`,
-  )
+  assertExactFields(details, ['kind', 'jobId', 'jobKind', 'threadId', 'title'], 'task result')
+  assert(details.jobKind === 'SUBAGENT', `task result jobKind mismatch: ${JSON.stringify(details)}`)
   return details
 }
 
@@ -1941,18 +1939,9 @@ export function subagentResults(entries) {
   for (const entry of entries || []) {
     if (entryType(entry) !== 'NOTIFICATION') continue
     const payload = parseEntryPayload(entry)
-    if (payload.kind !== 'JOB_RESULT') continue
-    const message = payload.message
-    if (message?.role !== 'USER') continue
-    const text = (message.contents || [])
-      .filter((content) => content?.type === 'text')
-      .map((content) => String(content.text || ''))
-      .join('\n')
-    results.push({
-      notificationId: String(payload.notificationId || ''),
-      sourceThreadId: String(payload.sourceThreadId || ''),
-      text,
-    })
+    if (payload.kind !== 'JOB_RESULT' || payload.job?.kind !== 'SUBAGENT') continue
+    assertExactFields(payload, ['notificationId', 'kind', 'sourceThreadId', 'job'], 'task notification')
+    results.push(payload)
   }
   return results
 }

@@ -740,9 +740,13 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           claim,
           null,
           work -> {
-            if (work.fact != null && work.fact.state().confirmed()
-                || work.fact == null && (work.stopped() || work.turn.endEntryId() != null)
-                || work.data.path("incompatiblePlan").asBoolean()) {
+            if (work.terminal()) {
+              fence(work.tx, claim);
+              work.tx.work().delete(new WorkTarget(LocalTurnWorker.TYPE, work.turn.id()));
+              work.local.delete(work.turn.id());
+              return null;
+            }
+            if (work.data.path("incompatiblePlan").asBoolean()) {
               fence(work.tx, claim);
               work.tx.work().complete(claim);
               return null;
@@ -968,6 +972,11 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
       return thread.executionControl().isStopped()
           || data.path("stop").asBoolean()
           || fact != null && (fact.abandonedAt() != null || fact.accessRevokedAt() != null);
+    }
+
+    /** 本轮已结束或停止，且执行已确认退出（或从未启动过进程）。 */
+    boolean terminal() {
+      return (turn.endEntryId() != null || stopped()) && (fact == null || fact.state().confirmed());
     }
 
     LocalAnswerJournal answers() {

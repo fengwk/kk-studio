@@ -6,14 +6,11 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
+import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
-import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
-import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
-import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionTurns;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.join.ThreadJoinCompletion;
@@ -321,15 +318,8 @@ public final class ThreadLifecycleCoordinator {
                   notificationId,
                   NotificationKind.TASK_BUDGET,
                   join.childThreadId(),
-                  new AgentMessage(
-                      AgentMessageRole.USER,
-                      List.of(
-                          new TextMessageContent(
-                              PromptRenderer.render(
-                                      "fun/fengwk/kkstudio/harness/prompts/messages/task-budget.md",
-                                      Map.of("used", actualTurns, "budget", join.maxTurns()))
-                                  .stripTrailing()))),
-                  null),
+                  null,
+                  new TaskBudget(actualTurns, join.maxTurns())),
               now);
       tx.entries().insert(entry);
       current = current.advanceHead(entryId, now);

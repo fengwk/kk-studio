@@ -3,10 +3,13 @@ package fun.fengwk.kkstudio.harness.runtime;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
-import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
+import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
+import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobCancelReason;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -45,11 +48,15 @@ final class ShellJobCancellation {
       return true;
     }
     var command = tx.commands().findByIdempotencyKey(thread.id(), jobId);
-    if (command.isEmpty()
-        || !(command.orElseThrow().payload() instanceof NotificationCommandPayload notification)
-        || notification.kind() != NotificationKind.JOB_RESULT
-        || notification.job().kind() != JobKind.SHELL
-        || !jobId.toString().equals(notification.job().jobId())) {
+    if (command.isEmpty()) {
+      return false;
+    }
+    ThreadCommand saved = command.orElseThrow();
+    if (saved.type() != ThreadCommandType.NOTIFICATION) {
+      return false;
+    }
+    JobReceipt job = notificationJob(tx, saved);
+    if (job == null || job.kind() != JobKind.SHELL || !jobId.toString().equals(job.jobId())) {
       return false;
     }
     // job.started is the immutable result of the original shell invocation, not the possibly later
@@ -72,6 +79,18 @@ final class ShellJobCancellation {
       }
     }
     throw notFound();
+  }
+
+  /** 未应用的命令读 payload；已应用的命令读应用坐标对应的 NOTIFICATION 条目。 */
+  private static JobReceipt notificationJob(HarnessStore.Transaction tx, ThreadCommand command) {
+    if (command.payload() instanceof NotificationCommandPayload notification) {
+      return notification.notification().job();
+    }
+    if (command.appliedEntryId() == null) {
+      return null;
+    }
+    var entry = tx.entries().find(command.appliedEntryId()).orElseThrow();
+    return entry.payload() instanceof NotificationPayload notification ? notification.job() : null;
   }
 
   private static void requireActor(TurnIdentity identity, UUID actorId) {

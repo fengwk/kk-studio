@@ -32,6 +32,9 @@ public interface LocalTurnStore {
 
   void journal(UUID id, String json);
 
+  /** 删除已结束并确认退出的执行记录；调用方必须先删除对应的 durable_work。 */
+  void delete(UUID id);
+
   Optional<Binding> binding(UUID threadId);
 
   void bind(Binding binding);

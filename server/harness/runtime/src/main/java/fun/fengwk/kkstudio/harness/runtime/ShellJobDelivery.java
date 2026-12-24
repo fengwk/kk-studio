@@ -5,13 +5,12 @@ import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
+import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.job.ShellJob;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
-import fun.fengwk.kkstudio.harness.api.join.ThreadJoinCompletionRenderer;
-import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadLifecycleCoordinator;
@@ -40,11 +39,13 @@ public final class ShellJobDelivery implements ShellJobs.TerminalListener {
     JobReceipt receipt = receipt(job);
     var payload =
         new NotificationCommandPayload(
-            UUID.nameUUIDFromBytes(("shell-result:" + job.id()).getBytes(StandardCharsets.UTF_8)),
-            NotificationKind.JOB_RESULT,
-            thread.id(),
-            AgentMessage.user(ThreadJoinCompletionRenderer.render(receipt)),
-            receipt);
+            new NotificationPayload(
+                UUID.nameUUIDFromBytes(
+                    ("shell-result:" + job.id()).getBytes(StandardCharsets.UTF_8)),
+                NotificationKind.JOB_RESULT,
+                thread.id(),
+                receipt,
+                null));
     var command =
         new ThreadCommand(
             thread.id(),

@@ -402,6 +402,7 @@ class PostgresqlLocalTurnStorageTest {
         ExecutionExitState.REMOTE_ACKNOWLEDGED,
         store.transaction(tx -> tx.exits().find(turnId).orElseThrow().state()));
     assertTrue(store.transaction(tx -> tx.work().find(target)).isEmpty());
+    assertTrue(store.readSnapshot(tx -> privateStore(tx).find(turnId)).isEmpty());
   }
 
   @ParameterizedTest
@@ -452,6 +453,10 @@ class PostgresqlLocalTurnStorageTest {
     journal.commitEvents(
         first, route, List.of(event(firstRunId, "first", 3, EventKind.EXIT, null, true)));
     journal.yield(first, true, true);
+    assertTrue(store.readSnapshot(tx -> privateStore(tx).find(firstRunId)).isEmpty());
+    assertTrue(
+        store.<Boolean>transaction(
+            tx -> tx.work().find(new WorkTarget(LocalTurnWorker.TYPE, firstRunId)).isEmpty()));
 
     var driver =
         PostgresqlLocalTurnJournal.driver(
@@ -523,6 +528,9 @@ class PostgresqlLocalTurnStorageTest {
           assertEquals(
               ExecutionExitState.REMOTE_ACKNOWLEDGED,
               tx.exits().find(second.id()).orElseThrow().state());
+          assertTrue(privateStore(tx).find(firstRunId).isEmpty());
+          assertTrue(privateStore(tx).find(second.id()).isEmpty());
+          assertTrue(tx.work().find(new WorkTarget(LocalTurnWorker.TYPE, second.id())).isEmpty());
           assertEquals(
               identity,
               ((TurnStartPayload) tx.entries().find(second.startEntryId()).orElseThrow().payload())
@@ -573,7 +581,15 @@ class PostgresqlLocalTurnStorageTest {
                 false)));
     journal.commitEvents(
         first, route, List.of(event(ordinary, firstEpoch, 3, EventKind.EXIT, null, true)));
+    assertTrue(store.readSnapshot(tx -> privateStore(tx).find(ordinary)).isPresent());
+    assertTrue(
+        store.<Boolean>transaction(
+            tx -> tx.work().find(new WorkTarget(LocalTurnWorker.TYPE, ordinary)).isPresent()));
     journal.yield(first, true, true);
+    assertTrue(store.readSnapshot(tx -> privateStore(tx).find(ordinary)).isEmpty());
+    assertTrue(
+        store.<Boolean>transaction(
+            tx -> tx.work().find(new WorkTarget(LocalTurnWorker.TYPE, ordinary)).isEmpty()));
 
     var identity =
         store.readSnapshot(
@@ -629,6 +645,17 @@ class PostgresqlLocalTurnStorageTest {
           assertEquals(
               ExecutionExitState.REMOTE_ACKNOWLEDGED,
               tx.exits().find(compact).orElseThrow().state());
+          assertEquals(
+              oldBinding.advanceHead(ended.endEntryId()),
+              privateStore(tx).binding(baseline.threadId()).orElseThrow());
+          assertTrue(privateStore(tx).find(compact).isPresent());
+          return null;
+        });
+    journal.yield(claim, true, true);
+    store.readSnapshot(
+        tx -> {
+          assertTrue(privateStore(tx).find(compact).isEmpty());
+          assertTrue(tx.work().find(new WorkTarget(LocalTurnWorker.TYPE, compact)).isEmpty());
           assertEquals(
               oldBinding.advanceHead(ended.endEntryId()),
               privateStore(tx).binding(baseline.threadId()).orElseThrow());
@@ -775,14 +802,28 @@ class PostgresqlLocalTurnStorageTest {
     var abandoned = store.readSnapshot(tx -> tx.exits().find(turnId).orElseThrow());
     assertEquals(ExecutionExitState.ABANDONED, abandoned.state());
     assertNull(abandoned.confirmedAt());
+    assertTrue(store.readSnapshot(tx -> privateStore(tx).find(turnId)).isPresent());
     assertTrue(journal.prepare(claim, route).abort());
     assertThrows(ClaimLostSignal.class, () -> journal.beforeStart(claim, route));
     journal.commitEvents(
         claim, route, List.of(event(turnId, epoch, 2, EventKind.EXIT, null, true)));
     assertTrue(store.readSnapshot(tx -> privateStore(tx).binding(threadId)).isEmpty());
+    assertTrue(store.readSnapshot(tx -> privateStore(tx).find(turnId)).isPresent());
     var confirmed = store.readSnapshot(tx -> tx.exits().find(turnId).orElseThrow());
     assertEquals(ExecutionExitState.REMOTE_ACKNOWLEDGED, confirmed.state());
     assertEquals(abandoned.abandonedAt(), confirmed.abandonedAt());
+    journal.yield(claim, true, true);
+    store.readSnapshot(
+        tx -> {
+          assertTrue(privateStore(tx).find(turnId).isEmpty());
+          assertTrue(tx.work().find(new WorkTarget(LocalTurnWorker.TYPE, turnId)).isEmpty());
+          assertEquals(
+              ExecutionExitState.REMOTE_ACKNOWLEDGED,
+              tx.exits().find(turnId).orElseThrow().state());
+          assertEquals(
+              abandoned.abandonedAt(), tx.exits().find(turnId).orElseThrow().abandonedAt());
+          return null;
+        });
   }
 
   @Test
@@ -831,6 +872,7 @@ class PostgresqlLocalTurnStorageTest {
         ExecutionExitState.UNCONFIRMED,
         store.readSnapshot(tx -> tx.exits().find(turnId).orElseThrow().state()));
     assertTrue(store.readSnapshot(tx -> tx.work().find(target)).isEmpty());
+    assertTrue(store.readSnapshot(tx -> privateStore(tx).find(turnId)).isPresent());
   }
 
   @Test
@@ -1250,12 +1292,13 @@ class PostgresqlLocalTurnStorageTest {
             false,
             NoStart.UNSPECIFIED);
     assertTrue(journal.recordAnswer(claim, route, retryAnswer, accepted));
-    assertEquals(
-        Status.ACCEPTED,
-        answerService
-            .answer(
-                actor, fixture.threadId(), turnId, retryRequestId, question.questionId(), response)
-            .status());
+    var replay =
+        answerService.answer(
+            actor, fixture.threadId(), turnId, retryRequestId, question.questionId(), response);
+    assertEquals(Status.ACCEPTED, replay.status());
+    assertEquals("ANSWERED", replay.resultCode());
+    assertEquals(retryRequestId.toString(), replay.requestId());
+    assertEquals(question.questionId(), replay.questionId());
     assertTrue(pending.page(fixture.actor(), null, Instant.EPOCH, zero, 1).isEmpty());
   }
 

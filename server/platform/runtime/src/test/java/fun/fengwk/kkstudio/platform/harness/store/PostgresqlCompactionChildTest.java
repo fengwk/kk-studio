@@ -419,9 +419,17 @@ class PostgresqlCompactionChildTest {
         tx -> {
           Set<UUID> notificationIds = new HashSet<>();
           for (ThreadCommand command : loadCommandsByThread(tx, parentThreadId)) {
-            if (command.type().isNotification()) {
+            if (!command.type().isNotification()) {
+              continue;
+            }
+            if (command.appliedEntryId() != null) {
+              Entry applied = tx.entries().find(command.appliedEntryId()).orElseThrow();
+              if (applied.payload() instanceof NotificationPayload notification) {
+                notificationIds.add(notification.notificationId());
+              }
+            } else {
               notificationIds.add(
-                  ((NotificationCommandPayload) command.payload()).notificationId());
+                  ((NotificationCommandPayload) command.payload()).notification().notificationId());
             }
           }
           EntryPath path =

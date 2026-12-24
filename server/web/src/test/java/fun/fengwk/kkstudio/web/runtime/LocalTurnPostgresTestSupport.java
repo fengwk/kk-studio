@@ -280,9 +280,16 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
     while (System.nanoTime() < deadline) {
       UUID runId =
           jdbc.query(
-              "select l.id from local_turn_execution l join harness_entry e on e.id = l.turn_start_entry_id"
-                  + " where l.thread_id = ? and e.payload #>> '{identity,turnId}' = ?",
+              "select candidate.id from ("
+                  + " select l.id from local_turn_execution l join harness_entry e on e.id = l.turn_start_entry_id"
+                  + " where l.thread_id = ? and e.payload #>> '{identity,turnId}' = ?"
+                  + " union all"
+                  + " select x.execution_id from harness_execution_exit x join harness_entry e on e.id = x.turn_start_entry_id"
+                  + " where x.thread_id = ? and x.kind = 'LOCAL_TURN' and e.payload #>> '{identity,turnId}' = ?"
+                  + ") candidate limit 1",
               result -> result.next() ? result.getObject(1, UUID.class) : null,
+              threadId,
+              executionId.toString(),
               threadId,
               executionId.toString());
       if (runId != null) {
@@ -313,8 +320,16 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
 
   UUID latestTurn(UUID threadId) {
     return jdbc.queryForObject(
-        "select id from local_turn_execution where thread_id = ? order by created_at desc limit 1",
+        """
+        select candidate.id from (
+          select l.id, l.created_at from local_turn_execution l where l.thread_id = ?
+          union all
+          select x.execution_id, x.created_at from harness_execution_exit x
+            where x.thread_id = ? and x.kind = 'LOCAL_TURN'
+        ) candidate order by candidate.created_at desc limit 1
+        """,
         UUID.class,
+        threadId,
         threadId);
   }
 
@@ -344,7 +359,16 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
     while (System.nanoTime() < deadline) {
       UUID turnEnd =
           jdbc.query(
-              "select turn_end_entry_id from local_turn_execution where thread_id = ? and turn_end_entry_id is not null order by created_at desc limit 1",
+              """
+              select e.id from harness_execution_exit x
+              join harness_entry start on start.id = x.turn_start_entry_id
+              join harness_entry s on s.session_id = start.session_id and s.kind = 'TURN_START'
+                and s.payload #>> '{identity,turnId}' = start.payload #>> '{identity,turnId}'
+              join harness_entry e on e.kind = 'TURN_END'
+                and (e.payload ->> 'turnStartEntryId')::uuid = s.id
+              where x.thread_id = ? and x.kind = 'LOCAL_TURN'
+              order by x.created_at desc, e.sequence desc limit 1
+              """,
               result -> result.next() ? result.getObject(1, UUID.class) : null,
               threadId);
       if (turnEnd != null) {
@@ -360,15 +384,25 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
     while (System.nanoTime() < deadline) {
       String state =
           jdbc.query(
-              "select status from harness_execution_exit where turn_start_entry_id = (select turn_start_entry_id from local_turn_execution where id = ?)",
+              "select status from harness_execution_exit where execution_id = ?",
               result -> result.next() ? result.getString(1) : null,
               turnId);
-      if ("REMOTE_ACKNOWLEDGED".equals(state)) {
+      Boolean deleted =
+          jdbc.queryForObject(
+              """
+              select not exists(select 1 from local_turn_execution where id = ?)
+                and not exists(select 1 from durable_work where target_kind = 'LOCAL_TURN' and target_id = ?)
+              """,
+              Boolean.class,
+              turnId,
+              turnId);
+      if ("REMOTE_ACKNOWLEDGED".equals(state) && Boolean.TRUE.equals(deleted)) {
         return;
       }
       Thread.sleep(25);
     }
-    throw new AssertionError("Local turn exit was not confirmed by the host: " + turnId);
+    throw new AssertionError(
+        "Local turn exit was not confirmed and cleaned by the host: " + turnId);
   }
 
   String origin() {

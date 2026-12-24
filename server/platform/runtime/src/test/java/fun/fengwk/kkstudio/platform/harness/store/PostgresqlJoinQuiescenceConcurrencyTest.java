@@ -529,6 +529,7 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
       assertEquals(
           tree.threadC(),
           ((NotificationCommandPayload) observed.queuedCommands().getFirst().payload())
+              .notification()
               .sourceThreadId());
 
       // 释放后：C 结算 + J_BC 交付；B 恰好一条 queued NOTIFICATION + THREAD wake；A-上游仍未结算、A 无命令无唤醒。
@@ -547,7 +548,7 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
       assertEquals(ThreadCommandState.QUEUED, bDelivery.state());
       assertEquals(joinBC.invocationId(), bDelivery.idempotencyKey());
       NotificationCommandPayload payload = (NotificationCommandPayload) bDelivery.payload();
-      assertEquals(tree.threadC(), payload.sourceThreadId());
+      assertEquals(tree.threadC(), payload.notification().sourceThreadId());
       assertTrue(hasThreadWork(tree.threadB()), "B must be woken to consume the report");
       assertFalse(hasThreadWork(tree.threadA()), "A must not be woken while B is unsettled");
       assertTrue(

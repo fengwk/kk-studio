@@ -549,18 +549,19 @@ class ThreadLifecycleCoordinatorJoinTest {
           tx.threads().lock(childId);
           var payload =
               new NotificationCommandPayload(
-                  UUID.randomUUID(),
-                  NotificationKind.JOB_RESULT,
-                  childId,
-                  AgentMessage.user("queued-result"),
-                  new JobReceipt(
-                      "job",
-                      JobKind.SUBAGENT,
-                      JobStatus.COMPLETED,
-                      "agent",
-                      null,
-                      null,
-                      null,
+                  new NotificationPayload(
+                      UUID.randomUUID(),
+                      NotificationKind.JOB_RESULT,
+                      childId,
+                      new JobReceipt(
+                          "job",
+                          JobKind.SUBAGENT,
+                          JobStatus.COMPLETED,
+                          "agent",
+                          null,
+                          null,
+                          null,
+                          null),
                       null));
           tx.commands()
               .insert(
@@ -589,18 +590,19 @@ class ThreadLifecycleCoordinatorJoinTest {
           AgentMessage receipt = AgentMessage.user("receipt");
           NotificationCommandPayload payload =
               new NotificationCommandPayload(
-                  notificationId,
-                  NotificationKind.JOB_RESULT,
-                  childId,
-                  receipt,
-                  new JobReceipt(
-                      "job",
-                      JobKind.SUBAGENT,
-                      JobStatus.COMPLETED,
-                      "agent",
-                      null,
-                      null,
-                      null,
+                  new NotificationPayload(
+                      notificationId,
+                      NotificationKind.JOB_RESULT,
+                      childId,
+                      new JobReceipt(
+                          "job",
+                          JobKind.SUBAGENT,
+                          JobStatus.COMPLETED,
+                          "agent",
+                          null,
+                          null,
+                          null,
+                          null),
                       null));
           ThreadCommand command =
               new ThreadCommand(
@@ -625,7 +627,6 @@ class ThreadLifecycleCoordinatorJoinTest {
                           notificationId,
                           NotificationKind.JOB_RESULT,
                           childId,
-                          receipt,
                           new JobReceipt(
                               "job",
                               JobKind.SUBAGENT,
@@ -634,7 +635,8 @@ class ThreadLifecycleCoordinatorJoinTest {
                               null,
                               null,
                               null,
-                              null)),
+                              null),
+                          null),
                       T1));
           tx.commands().update(List.of(command.markApplied(entryId)));
           tx.threads().update(child.reserveCommandSequences(1, T1));

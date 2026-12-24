@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultReason;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
@@ -488,22 +489,22 @@ public final class StoreTestSupport {
         T0);
   }
 
-  /** NOTIFICATION 命令；其四字段必须与物化 NOTIFICATION Entry 完全一致。 */
+  /** NOTIFICATION 命令；其结构化结果必须与物化 NOTIFICATION Entry 完全一致。 */
   static ThreadCommand notificationCommand(
       UUID threadId,
       long sequence,
       UUID idempotencyKey,
       UUID notificationId,
       NotificationKind kind,
-      UUID sourceThreadId,
-      String text) {
+      UUID sourceThreadId) {
     NotificationCommandPayload payload =
         new NotificationCommandPayload(
-            notificationId,
-            kind,
-            sourceThreadId,
-            AgentMessage.user(text),
-            jobReceipt(kind, sourceThreadId));
+            new NotificationPayload(
+                notificationId,
+                kind,
+                sourceThreadId,
+                jobReceipt(kind, sourceThreadId),
+                taskBudget(kind)));
     return new ThreadCommand(
         threadId,
         sequence,
@@ -514,6 +515,11 @@ public final class StoreTestSupport {
         null,
         null,
         T0);
+  }
+
+  /** TASK_BUDGET 携带固定步数预算；同一来源的命令与 Entry 得到相同预算。 */
+  private static TaskBudget taskBudget(NotificationKind kind) {
+    return kind == NotificationKind.TASK_BUDGET ? new TaskBudget(3, 5) : null;
   }
 
   /** 只有 JOB_RESULT 携带回执；同一来源的命令与 Entry 得到相同回执。 */
@@ -540,7 +546,6 @@ public final class StoreTestSupport {
       UUID notificationId,
       NotificationKind kind,
       UUID sourceThreadId,
-      String text,
       Instant createdAt) {
     return new Entry(
         id,
@@ -550,23 +555,14 @@ public final class StoreTestSupport {
             notificationId,
             kind,
             sourceThreadId,
-            AgentMessage.user(text),
-            jobReceipt(kind, sourceThreadId)),
+            jobReceipt(kind, sourceThreadId),
+            taskBudget(kind)),
         createdAt);
   }
 
   /** 返回仅设置了 consumed marker 的 command；其余身份信息保持不变。 */
   public static ThreadCommand withConsumedTurnStart(ThreadCommand command, UUID turnStartEntryId) {
-    return new ThreadCommand(
-        command.threadId(),
-        command.sequence(),
-        command.payload(),
-        command.idempotencyKey(),
-        command.requestHash(),
-        turnStartEntryId,
-        null,
-        null,
-        command.createdAt());
+    return command.markApplied(turnStartEntryId);
   }
 
   /** 返回仅设置了 cancelled marker（stopRequestId + cancelledAt 成对）的 command；其余身份信息保持不变。 */
