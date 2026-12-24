@@ -1,4 +1,4 @@
-package localjournal
+package localagent
 
 import (
 	"encoding/json"
@@ -64,8 +64,8 @@ func TestUnconfirmedRecordEvidence(t *testing.T) {
 		{name: "pre-process failure", fields: map[string]any{"State": 1, "NoStartEvidence": 3}, want: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r, err := DecodeRecord(readRecord(t, tc.fields))
-			if err != nil || r.Unconfirmed() != tc.want {
+			r, err := decodeRecord(readRecord(t, tc.fields))
+			if err != nil || r.unconfirmed() != tc.want {
 				t.Fatalf("record = %+v, %v; want unconfirmed %v", r, err, tc.want)
 			}
 		})
@@ -78,7 +78,7 @@ func TestDecodeRecordRejectsInvalidJSON(t *testing.T) {
 		"unknown field": readRecord(t, map[string]any{"State": 5, "Exit": map[string]any{"confirmed": true}, "Unexpected": true}),
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := DecodeRecord(body); err == nil {
+			if _, err := decodeRecord(body); err == nil {
 				t.Fatal("invalid record was accepted")
 			}
 		})
@@ -94,27 +94,27 @@ func readRecord(t *testing.T, fields map[string]any) []byte {
 	return body
 }
 
-// Dispatch state is process-local even though receipts are now shared types.
+// Dispatch state is process-local; only the uncertainty it implies is persisted.
 func TestReceiptInFlightIsNotPersisted(t *testing.T) {
 	path := writeRecord(t, t.TempDir(), nil)
 	body, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := DecodeRecord(body)
+	r, err := decodeRecord(body)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.Requests["steer"] = Receipt{InFlight: true, Error: "DELIVERY_UNKNOWN"}
+	r.Requests["steer"] = requestReceipt{inFlight: true, Error: "DELIVERY_UNKNOWN"}
 	body, err = json.Marshal(r)
 	if err != nil {
 		t.Fatal(err)
 	}
-	loaded, err := DecodeRecord(body)
+	loaded, err := decodeRecord(body)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := loaded.Requests["steer"]; got.InFlight || got.Error != "DELIVERY_UNKNOWN" {
+	if got := loaded.Requests["steer"]; got.inFlight || got.Error != "DELIVERY_UNKNOWN" {
 		t.Fatalf("persisted receipt lost uncertainty or retained process state: %+v", got)
 	}
 }
@@ -127,7 +127,7 @@ func TestDecodeRecordRequiresCurrentFormat(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := DecodeRecord(body); err == nil {
+			if _, err := decodeRecord(body); err == nil {
 				t.Fatalf("format %d was accepted", format)
 			}
 		})

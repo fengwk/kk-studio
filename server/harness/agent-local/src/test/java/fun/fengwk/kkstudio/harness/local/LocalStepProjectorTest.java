@@ -213,6 +213,24 @@ class LocalStepProjectorTest {
                     frame("ended", 1, "\"outcome\":{\"kind\":\"completed\"}")));
   }
 
+  // Daemon 无法启动桥接进程时发出的结束帧能通过协议解码，启动失败的原因就是本轮错误码。
+  @Test
+  void aBridgeThatCouldNotLaunchKeepsItsOwnFailure() {
+    var ended =
+        LocalStepProtocol.decode(
+            "{\"type\":\"ended\",\"streamEpoch\":\"e\",\"seq\":1,\"outcome\":{\"kind\":\"failed\","
+                + "\"code\":\"launch_failed\",\"message\":\"could not launch the local bridge\"}}");
+    var failed =
+        new LocalStepProjector(EXECUTION, "claude")
+            .apply(LocalStepCheckpoint.initial(), ended).actions().stream()
+                .filter(LocalStepAction.CloseStep.class::isInstance)
+                .map(LocalStepAction.CloseStep.class::cast)
+                .findFirst()
+                .orElseThrow();
+    assertEquals("LAUNCH_FAILED", failed.errorCode());
+    assertEquals("could not launch the local bridge", failed.errorMessage());
+  }
+
   @Test
   void hundredThousandFragmentsShareAllPreviousNodes() {
     var c = start();

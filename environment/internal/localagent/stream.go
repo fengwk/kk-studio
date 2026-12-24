@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 
-	"github.com/fengwk/kk-studio/environment/internal/localjournal"
 	p "github.com/fengwk/kk-studio/environment/internal/protocol"
 )
 
@@ -16,7 +15,7 @@ var ErrJournalGap = errors.New("local turn stream identity or cursor is unavaila
 type Subscription struct {
 	service *Service
 	id      string
-	record  *localjournal.Record
+	record  *journalRecord
 }
 
 func (s *Service) Subscribe(open *p.AgentTurnOpen) (*Subscription, error) {
@@ -67,7 +66,7 @@ func (sub *Subscription) Ack(ack *p.AgentTurnAck, sent uint64) error {
 	}
 	r.Ack = ack.CommittedCursor
 	if r.Ack > r.Floor {
-		r.Trim(r.Ack)
+		r.trim(r.Ack)
 	}
 	s.notify()
 	return nil

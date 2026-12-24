@@ -1,5 +1,4 @@
-// Package localjournal defines the Local turn journal format and its event segments.
-package localjournal
+package localagent
 
 import (
 	"bytes"
@@ -14,26 +13,27 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/temp"
 )
 
+// The journal format of one Local turn run; its events live in separate segments.
 const (
-	Records      = 128
-	RecordBudget = 4 << 20
+	maxRecords   = 128
+	recordBudget = 4 << 20
 )
 
-type Receipt struct {
+type requestReceipt struct {
 	Digest          [32]byte
 	Question        string                `json:",omitempty"`
 	Result          string                `json:",omitempty"`
 	Error           string                `json:",omitempty"`
 	HeldTempEntries []temp.ExecutionEntry `json:",omitempty"`
-	InFlight        bool                  `json:"-"` // process-local; a persisted dispatch intent means unknown after restart
+	inFlight        bool                  // process-local; a persisted dispatch intent means unknown after restart
 }
 
-type Record struct {
-	AfterWrite                 func(string) error `json:"-"`
+type journalRecord struct {
+	afterWrite                 func(string) error
 	Format                     int
-	Persisted, RemovedSegments uint64 `json:"-"`
-	BackpressureUsed           bool   `json:"-"`
-	BackpressureAck            uint64 `json:"-"`
+	persisted, removedSegments uint64
+	backpressureUsed           bool
+	backpressureAck            uint64
 	Authorization              *p.LocalLaunchAuthorization
 	Cwd                        string
 	HeldTempEntries            []temp.ExecutionEntry `json:",omitempty"`
@@ -44,18 +44,18 @@ type Record struct {
 	Ack, Last, Floor           uint64
 	Events                     [][]byte `json:",omitempty"` // protobuf AgentTurnEvent; JSON encodes each as base64
 	BodyBytes                  int
-	Requests                   map[string]Receipt
+	Requests                   map[string]requestReceipt
 	Question                   string
 	Terminal                   *p.LocalTurnTerminal
 	Exit                       *p.LocalTurnExit
 	Expires                    time.Time
 }
 
-func DecodeRecord(body []byte) (*Record, error) {
-	if len(body) > RecordBudget {
+func decodeRecord(body []byte) (*journalRecord, error) {
+	if len(body) > recordBudget {
 		return nil, errors.New("record exceeds budget")
 	}
-	r := new(Record)
+	r := new(journalRecord)
 	d := json.NewDecoder(bytes.NewReader(body))
 	d.DisallowUnknownFields()
 	if err := d.Decode(r); err != nil {
@@ -81,7 +81,7 @@ func validKeys(keys []temp.ExecutionEntry) bool {
 	return true
 }
 
-func (r *Record) HasHolds() bool {
+func (r *journalRecord) hasHolds() bool {
 	if len(r.HeldTempEntries) != 0 {
 		return true
 	}
@@ -93,8 +93,8 @@ func (r *Record) HasHolds() bool {
 	return false
 }
 
-func (r *Record) validHolds() bool {
-	if r.HasHolds() && (!filepath.IsAbs(r.Cwd) || strings.ContainsRune(r.Cwd, 0) || r.NoStartEvidence != p.LocalNoStartEvidence_LOCAL_NO_START_UNSPECIFIED || r.Exit.GetConfirmed()) {
+func (r *journalRecord) validHolds() bool {
+	if r.hasHolds() && (!filepath.IsAbs(r.Cwd) || strings.ContainsRune(r.Cwd, 0) || r.NoStartEvidence != p.LocalNoStartEvidence_LOCAL_NO_START_UNSPECIFIED || r.Exit.GetConfirmed()) {
 		return false
 	}
 	for _, req := range r.Requests {
@@ -105,7 +105,7 @@ func (r *Record) validHolds() bool {
 	return validKeys(r.HeldTempEntries)
 }
 
-func (r *Record) ClearHolds() {
+func (r *journalRecord) clearHolds() {
 	r.HeldTempEntries = nil
 	for id, req := range r.Requests {
 		req.HeldTempEntries = nil
@@ -113,13 +113,13 @@ func (r *Record) ClearHolds() {
 	}
 }
 
-// Unconfirmed reports whether the record still owns an active or unconfirmed
+// unconfirmed reports whether the record still owns an active or unconfirmed
 // process scope. No-start evidence and confirmed exits release the turn.
-func (r *Record) Unconfirmed() bool {
+func (r *journalRecord) unconfirmed() bool {
 	return r.NoStartEvidence == p.LocalNoStartEvidence_LOCAL_NO_START_UNSPECIFIED && (r.Exit == nil || !r.Exit.Confirmed)
 }
 
-func (r *Record) Trim(cursor uint64) {
+func (r *journalRecord) trim(cursor uint64) {
 	for r.Floor < cursor {
 		r.BodyBytes -= len(r.Events[0])
 		r.Events[0] = nil

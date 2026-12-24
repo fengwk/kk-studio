@@ -1,4 +1,4 @@
-package localjournal
+package localagent
 
 import (
 	"os"
@@ -7,25 +7,25 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/native"
 )
 
-func eventFixture(t *testing.T) (string, *Record) {
+func eventFixture(t *testing.T) (string, *journalRecord) {
 	t.Helper()
 	dir := t.TempDir()
 	if err := native.EnsurePrivateDirectory(dir); err != nil {
 		t.Fatal(err)
 	}
-	return dir, &Record{Format: 1, Last: 2, Events: [][]byte{[]byte("first"), []byte("second")}, BodyBytes: 11}
+	return dir, &journalRecord{Format: 1, Last: 2, Events: [][]byte{[]byte("first"), []byte("second")}, BodyBytes: 11}
 }
 
 func TestEventRecoveryCrashBoundaries(t *testing.T) {
 	for _, last := range []uint64{0, 1, 2} {
 		t.Run(string(rune('0'+last)), func(t *testing.T) {
 			dir, r := eventFixture(t)
-			if err := r.AppendEvents(dir, "run"); err != nil {
+			if err := r.appendEvents(dir, "run"); err != nil {
 				t.Fatal(err)
 			}
 			// Persisted metadata can precede either event append; extra tail is not delivery evidence.
-			recovered := &Record{Format: 1, Last: last}
-			if err := recovered.LoadEvents(dir, "run"); err != nil {
+			recovered := &journalRecord{Format: 1, Last: last}
+			if err := recovered.loadEvents(dir, "run"); err != nil {
 				t.Fatal(err)
 			}
 			if recovered.Last != last || recovered.Floor > last {
@@ -42,7 +42,7 @@ func TestEventCorruptionReportsGap(t *testing.T) {
 	for _, where := range []string{"tail", "middle"} {
 		t.Run(where, func(t *testing.T) {
 			dir, r := eventFixture(t)
-			if err := r.AppendEvents(dir, "run"); err != nil {
+			if err := r.appendEvents(dir, "run"); err != nil {
 				t.Fatal(err)
 			}
 			path := eventPath(dir, "run", 1)
@@ -61,8 +61,8 @@ func TestEventCorruptionReportsGap(t *testing.T) {
 			if err = file.Close(); err != nil {
 				t.Fatal(err)
 			}
-			recovered := &Record{Format: 1, Last: 2}
-			if err = recovered.LoadEvents(dir, "run"); err != nil {
+			recovered := &journalRecord{Format: 1, Last: 2}
+			if err = recovered.loadEvents(dir, "run"); err != nil {
 				t.Fatal(err)
 			}
 			if recovered.Floor != 2 || len(recovered.Events) != 0 {
@@ -81,7 +81,7 @@ func TestEventsRejectSymlink(t *testing.T) {
 	if err := os.Symlink(target, eventPath(dir, "run", 1)); err != nil {
 		t.Skipf("symlink unavailable: %v", err)
 	}
-	if r.AppendEvents(dir, "run") == nil {
+	if r.appendEvents(dir, "run") == nil {
 		t.Fatal("accepted symlink")
 	}
 }
@@ -89,15 +89,15 @@ func TestEventsRejectSymlink(t *testing.T) {
 func TestEveryPartialAppendBoundary(t *testing.T) {
 	for cut := int64(0); cut < 43; cut++ {
 		dir, r := eventFixture(t)
-		if err := r.AppendEvents(dir, "run"); err != nil {
+		if err := r.appendEvents(dir, "run"); err != nil {
 			t.Fatal(err)
 		}
 		path := eventPath(dir, "run", 1)
 		if err := os.Truncate(path, cut); err != nil {
 			t.Fatal(err)
 		}
-		recovered := &Record{Format: 1, Last: 2}
-		if err := recovered.LoadEvents(dir, "run"); err != nil {
+		recovered := &journalRecord{Format: 1, Last: 2}
+		if err := recovered.loadEvents(dir, "run"); err != nil {
 			t.Fatalf("cut %d: %v", cut, err)
 		}
 		if recovered.Floor != 2 {

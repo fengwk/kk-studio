@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
-	"github.com/fengwk/kk-studio/environment/internal/localjournal"
 	"github.com/fengwk/kk-studio/environment/internal/native"
 	p "github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/fengwk/kk-studio/environment/internal/temp"
@@ -160,18 +159,18 @@ func (tr *dependencyTurn) steer(refs ...*p.LocalTempReference) *p.LocalTurnContr
 	return &p.LocalTurnControl{RunId: tr.start.RunId, RequestId: "steer", Action: &p.LocalTurnControl_Steer{Steer: &p.LocalTurnSteer{ExecutionId: tr.start.GetStart().Authorization.ExecutionId, Input: "continue", TempEntries: refs}}}
 }
 
-func readTestRecord(t *testing.T, filename string) *localjournal.Record {
+func readTestRecord(t *testing.T, filename string) *journalRecord {
 	t.Helper()
 	body, err := os.ReadFile(filename)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var r localjournal.Record
+	var r journalRecord
 	if err := json.Unmarshal(body, &r); err != nil {
 		t.Fatal(err)
 	}
 	if r.Format == 1 {
-		if err := r.LoadEvents(filepath.Dir(filename), strings.TrimSuffix(filepath.Base(filename), ".json")); err != nil {
+		if err := r.loadEvents(filepath.Dir(filename), strings.TrimSuffix(filepath.Base(filename), ".json")); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -329,7 +328,7 @@ func TestSteerJournalsOnlyRetainedTempHolds(t *testing.T) {
 					}
 				}
 				final := readTestRecord(t, tr.service.file(q.RunId))
-				if !final.Exit.GetConfirmed() || final.HasHolds() {
+				if !final.Exit.GetConfirmed() || final.hasHolds() {
 					t.Fatalf("confirmed exit left durable holds: %+v", final)
 				}
 				checkQuota(t, manager, cwd, false)
@@ -433,7 +432,7 @@ func TestUnavailableHandoffRejectsDirectButNotResume(t *testing.T) {
 	if got.State != notStarted || got.NoStartEvidence != p.LocalNoStartEvidence_LOCAL_NO_START_DEFINITIVE_REJECTION || got.ErrorCode != "HANDOFF_UNAVAILABLE" || got.Exit != nil {
 		t.Fatalf("missing required handoff: %v", got)
 	}
-	if r := readTestRecord(t, runtime.service.file(q.RunId)); r.HasHolds() || r.NoStartEvidence != got.NoStartEvidence {
+	if r := readTestRecord(t, runtime.service.file(q.RunId)); r.hasHolds() || r.NoStartEvidence != got.NoStartEvidence {
 		t.Fatalf("unexpected durable rejection: %+v", r)
 	}
 	plan := proto.CloneOf(q.GetStart().Plan)

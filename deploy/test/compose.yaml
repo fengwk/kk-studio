@@ -60,6 +60,7 @@ services:
       MINIO_ROOT_USER: canvas-test
       MINIO_ROOT_PASSWORD: canvas-test-only
       MINIO_BUCKET: canvas-test
+      KK_STUDIO_STORAGE_S3_REGION: us-east-1
     entrypoint: ["/bin/sh", "/init-bucket.sh"]
     volumes:
       - ../dependencies/minio/init-bucket.sh:/init-bucket.sh:ro
@@ -188,6 +189,7 @@ services:
       MINIO_ROOT_USER: kk-studio-reliability
       MINIO_ROOT_PASSWORD: kk-studio-reliability-only
       MINIO_BUCKET: kk-studio-reliability
+      KK_STUDIO_STORAGE_S3_REGION: us-east-1
     networks:
       - reliability
 
