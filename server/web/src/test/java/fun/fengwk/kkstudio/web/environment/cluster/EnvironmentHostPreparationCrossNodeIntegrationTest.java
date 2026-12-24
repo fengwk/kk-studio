@@ -748,8 +748,8 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     UUID providerId = UUID.randomUUID();
     UUID modelId = UUID.randomUUID();
     jdbc.update(
-        "insert into provider(id,owner_user_id,name,kind,base_url,credential,config)"
-            + " values (?,?,?,'openai',?,?,'{}'::jsonb)",
+        "insert into provider(id,owner_user_id,name,kind,base_url,credential)"
+            + " values (?,?,?,'openai',?,?)",
         providerId,
         bobId,
         "bob-provider",

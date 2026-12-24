@@ -93,6 +93,14 @@ class IdeBrowserSessionRegistryTest {
         identity, viewId, epoch, workspace, userId, chatSpaceId, DIGEST, STUDIO_ORIGIN, IDE_ORIGIN);
   }
 
+  /** 浏览器证明进入日志或异常信息时只显示来源，不得带出会话 Cookie。 */
+  @Test
+  void browserProofTextHidesTheSessionCookie() {
+    BrowserProof proof = new BrowserProof("https://ide.example", "session-cookie-value");
+
+    assertEquals("BrowserProof[origin=https://ide.example, cookie=<redacted>]", proof.toString());
+  }
+
   @Test
   void provenSessionChecksLiveAccountSessionIdeAuthorityAndViewCookie() {
     StudioAccountService accounts = mock(StudioAccountService.class);
