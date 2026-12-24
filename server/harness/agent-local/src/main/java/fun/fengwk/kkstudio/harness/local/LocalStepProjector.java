@@ -451,7 +451,8 @@ public final class LocalStepProjector {
                 data.callId(),
                 null,
                 data.report(),
-                data.error());
+                // 本地运行时对成功任务可能上报空串 error，回执以缺失表示没有错误。
+                status == JobStatus.COMPLETED && "".equals(data.error()) ? null : data.error());
         if (open != null) {
           receipts.add(value);
         } else {

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.api.history.NotificationText;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.session.*;
 
@@ -65,6 +66,23 @@ class LocalStepProjectorTest {
     return new LocalStepProjector(EXECUTION, "pi")
         .apply(LocalStepCheckpoint.initial(), session())
         .checkpoint();
+  }
+
+  /** 本地运行时可能为成功任务上报空串 error，回执与模型文本都不能因此出现错误块。 */
+  @Test
+  void completedJobWithEmptyErrorHasNoErrorDetail() {
+    var actions =
+        new LocalStepProjector(EXECUTION, "pi")
+            .apply(
+                start(),
+                frame(
+                    "job",
+                    2,
+                    "\"job\":{\"jobId\":\"j\",\"kind\":\"SHELL\",\"status\":\"COMPLETED\",\"title\":\"t\",\"report\":\"done\",\"error\":\"\",\"startedAt\":\"2026-01-01T00:00:00Z\",\"stoppable\":false}"))
+            .actions();
+    var receipt = ((LocalStepAction.WriteReceipt) actions.getFirst()).receipt();
+    assertNull(receipt.error());
+    assertFalse(NotificationText.render(receipt).contains("<error>"));
   }
 
   @Test
