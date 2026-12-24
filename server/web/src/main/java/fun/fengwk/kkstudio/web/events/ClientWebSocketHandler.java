@@ -452,19 +452,15 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
             hub,
             codec,
             browserUseRegistry,
-            identity,
-            generation,
+            new ClientEventConnection.BrowserRegistration(identity, generation),
             settings.heartbeatIntervalMillis(),
             sender,
-            token,
-            principal.userId(),
-            accounts,
+            new ClientEventConnection.AccountBinding(
+                accounts, token, principal.userId(), loginRequired),
             chatSpaces,
             harnessVisibility,
-            chatSpaceTreePublisher,
-            threadTreePublisher,
-            chatSpaceTreeExecutor,
-            loginRequired,
+            new ClientEventConnection.TreeProjection(
+                chatSpaceTreePublisher, threadTreePublisher, chatSpaceTreeExecutor),
             accessRevision,
             nanoClock.getAsLong());
     try {

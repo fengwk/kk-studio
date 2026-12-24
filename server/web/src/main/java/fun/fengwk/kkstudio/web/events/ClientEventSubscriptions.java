@@ -67,9 +67,7 @@ final class ClientEventSubscriptions {
       AtomicLong accessRevision,
       SpaceAccess chatSpaces,
       HarnessVisibility harnessVisibility,
-      ChatSpaceTreeEventPublisher chatSpaceTreePublisher,
-      ThreadTreeEventPublisher threadTreePublisher,
-      Executor chatSpaceTreeExecutor,
+      ClientEventConnection.TreeProjection treeProjection,
       ClientEventConnection connection) {
     this.closeLock = closeLock;
     this.hub = hub;
@@ -79,9 +77,9 @@ final class ClientEventSubscriptions {
     this.accessRevision = accessRevision;
     this.chatSpaces = chatSpaces;
     this.harnessVisibility = harnessVisibility;
-    this.chatSpaceTreePublisher = chatSpaceTreePublisher;
-    this.threadTreePublisher = threadTreePublisher;
-    this.chatSpaceTreeExecutor = chatSpaceTreeExecutor;
+    this.chatSpaceTreePublisher = treeProjection.chatSpaceTreePublisher();
+    this.threadTreePublisher = treeProjection.threadTreePublisher();
+    this.chatSpaceTreeExecutor = treeProjection.executor();
     this.connection = connection;
   }
 

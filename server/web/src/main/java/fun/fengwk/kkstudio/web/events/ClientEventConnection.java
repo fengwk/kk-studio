@@ -41,6 +41,22 @@ final class ClientEventConnection {
 
   private static final long AUTHENTICATION_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(59);
 
+  /** 本连接在 IDE 使用登记表中的身份：连接身份与登记代际。 */
+  record BrowserRegistration(ConnectionIdentity identity, long generation) {}
+
+  /** 登录账号绑定：账号服务、登录令牌、所属用户与登录失效时的撤销回调。 */
+  record AccountBinding(
+      StudioAccountService accounts,
+      String token,
+      UUID userId,
+      Consumer<ClientEventConnection> loginRequired) {}
+
+  /** 两棵树的事件投影发布器与执行器。 */
+  record TreeProjection(
+      ChatSpaceTreeEventPublisher chatSpaceTreePublisher,
+      ThreadTreeEventPublisher threadTreePublisher,
+      Executor executor) {}
+
   private final EventFrameCodec codec;
   private final IdeBrowserUseRegistry browserUseRegistry;
   private final ConnectionIdentity identity;
@@ -64,31 +80,25 @@ final class ClientEventConnection {
       ApplicationEventHub hub,
       EventFrameCodec codec,
       IdeBrowserUseRegistry browserUseRegistry,
-      ConnectionIdentity identity,
-      long generation,
+      BrowserRegistration registration,
       long heartbeatIntervalMillis,
       EventStreamSender sender,
-      String token,
-      UUID userId,
-      StudioAccountService accounts,
+      AccountBinding account,
       SpaceAccess chatSpaces,
       HarnessVisibility harnessVisibility,
-      ChatSpaceTreeEventPublisher chatSpaceTreePublisher,
-      ThreadTreeEventPublisher threadTreePublisher,
-      Executor chatSpaceTreeExecutor,
-      Consumer<ClientEventConnection> loginRequired,
+      TreeProjection treeProjection,
       AtomicLong accessRevision,
       long nowNanos) {
     this.codec = codec;
     this.browserUseRegistry = browserUseRegistry;
-    this.identity = identity;
-    this.generation = generation;
+    this.identity = registration.identity();
+    this.generation = registration.generation();
     this.heartbeatIntervalMillis = heartbeatIntervalMillis;
     this.sender = sender;
-    this.token = token;
-    this.userId = userId;
-    this.accounts = accounts;
-    this.loginRequired = loginRequired;
+    this.token = account.token();
+    this.userId = account.userId();
+    this.accounts = account.accounts();
+    this.loginRequired = account.loginRequired();
     this.accessRevision = accessRevision;
     this.lastPeriodicAuthenticationCheckNanos = nowNanos;
     this.subscriptions =
@@ -101,9 +111,7 @@ final class ClientEventConnection {
             accessRevision,
             chatSpaces,
             harnessVisibility,
-            chatSpaceTreePublisher,
-            threadTreePublisher,
-            chatSpaceTreeExecutor,
+            treeProjection,
             this);
     this.lastHeartbeatNanos = nowNanos;
   }
