@@ -113,7 +113,7 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
                 .content("{\"expectedVersion\":\"4\"}"))
         .andExpect(status().isBadRequest());
 
-    verifyNoInteractions(runtime, modelRequestDebugService, interactionService);
+    verifyNoInteractions(runtime, requestSummaryService, interactionService);
   }
 
   /** 意图：压缩请求只接受一个 target；缺失、重复与旧 expectedVersion 均在 Runtime 前以 400 拒绝。 */

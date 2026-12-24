@@ -1,9 +1,8 @@
 import type { RefObject } from 'react'
-import type { DebugInspectorSelection } from '@/features/thread/runtime/thread-panel/ThreadDebugInspector'
 import type { ThreadEventRecord } from '@/features/thread/runtime/thread-timeline/thread-events'
 import type {
-  ThreadModelRequestDebugData,
   ThreadProviderRequestPreviewData,
+  ThreadRequestSummaryData,
 } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import type { TranslationKey } from '@/shared/i18n'
 
@@ -19,7 +18,7 @@ export const DEBUG_TAB_LABEL_KEYS: Record<DebugViewTab, TranslationKey> = {
   detail: 'ai.runtime.debug.tabDetail',
 }
 
-/** Debug 视图的全部输入：事件历史、请求投影与两条只读的历史预览通道。 */
+/** Debug 视图的全部输入：事件历史、请求投影与一条只读的历史预览通道。 */
 export interface ThreadEventViewProps {
   events: ThreadEventRecord[]
   historyLoading?: boolean
@@ -29,12 +28,10 @@ export interface ThreadEventViewProps {
   onSelectedEventIdChange: (eventId: string | null) => void
   initialScrollTop?: number | null
   bodyRef?: RefObject<HTMLDivElement | null>
-  debug?: ThreadModelRequestDebugData | null
-  /** Debug 请求投影的独立读取状态：loading/error 不被吞成「暂无请求预览数据」空态。 */
-  debugLoading?: boolean
-  debugError?: string | null
-  debugSelection?: DebugInspectorSelection | null
-  onSelectInspector?: (selection: DebugInspectorSelection | null) => void
+  summary?: ThreadRequestSummaryData | null
+  /** 请求摘要的独立读取状态：loading/error 不被吞成「暂无请求摘要」空态。 */
+  summaryLoading?: boolean
+  summaryError?: string | null
   /** 选中历史 ASSISTANT Entry 后按需读取到的调用前请求预览（只读）。 */
   historicalPreview?: ThreadProviderRequestPreviewData | null
   historicalPreviewLoading?: boolean

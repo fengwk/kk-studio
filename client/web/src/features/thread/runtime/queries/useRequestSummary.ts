@@ -1,71 +1,35 @@
-import { useEffect, useRef, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { harnessService } from '@/shared/api/harness-service'
 import { queryKeys } from '@/shared/lib/query-keys'
-import type { ThreadModelRequestDebugData } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
+import type { ThreadRequestSummaryData } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import type {
-  HarnessModelRequestDebugDTO,
-  HarnessModelRequestDebugRequestDTO,
   HarnessProviderRequestPreviewDTO,
+  HarnessRequestSummaryDTO,
 } from '@/shared/api/generated/contracts'
 
 /**
- * 仅在 Debug 视图启用。进入 `/debug` 拉取一次，并跟随当前 Thread 快照的调用身份 / phase /
- * requestHead、head、界面当前草稿 model/environment 与目录事实刷新。
+ * 仅在 Debug 视图启用。请求摘要只取决于线程历史；查询身份由线程 ID（query key）、版本、head
+ * 与当前活动调用身份构成，不依赖目录事实或界面草稿选择。
  *
  * <p>它绝不依赖 `working` 的一次 true/false：连续 model -> tool -> 下一 model 期间 `working`
- * 一直为 true，但活动 invocation 的身份已经改变，旧冻结输入必须随新的调用身份换成新的读取，
- * 不能残留。`revision` 与 `request`（model + environmentName）共同构成查询身份：身份变化即更换读取，
- * 迟到的旧请求响应只会落在旧身份上，绝不覆盖当前查看；加载 / 读取错误独立呈现，不被吞成空态。
+ * 一直为 true，但活动调用身份已经改变，旧摘要必须随新的调用身份换成新的读取，不能残留。
+ * 身份变化即更换读取，迟到的旧请求响应只会落在旧身份上，绝不覆盖当前查看；加载 / 读取错误独立呈现，
+ * 不被吞成空态。
  */
-export function useModelRequestDebug(
-  threadId: string,
-  enabled: boolean,
-  revision: string,
-  request: HarnessModelRequestDebugRequestDTO | null,
-) {
-  const client = useQueryClient()
-  const [catalogRevision, setCatalogRevision] = useState(0)
-  useEffect(() => {
-    if (!enabled || !threadId) return
-    // Catalog mutations already invalidate these query roots. No credentials or definitions
-    // enter the debug query key, and this listener exists only while Debug is visible.
-    return client.getQueryCache().subscribe((event) => {
-      if (event.type !== 'updated') return
-      const root = event.query.queryKey[0]
-      if (!['agents', 'models', 'providers', 'tools', 'environments'].includes(String(root))) return
-      if (event.action.type === 'invalidate' || event.action.type === 'success') {
-        setCatalogRevision((value) => value + 1)
-      }
-    })
-  }, [client, enabled, threadId])
-  const normalizedRequest: HarnessModelRequestDebugRequestDTO | null = request == null
-    ? null
-    : {
-        model: {
-          modelName: request.model.modelName,
-          variant: request.model.variant ?? null,
-        },
-        environmentName: request.environmentName ?? null,
-      }
-  const active = Boolean(threadId) && enabled && normalizedRequest != null
-  const query = useQuery<HarnessModelRequestDebugDTO>({
-    // revision 与草稿 model/environment 是查询身份而非缓存提示：换调用/换设置就换一次读取，绝不沿用上一身份的数据或冻结输入。
-    queryKey: [
-      ...queryKeys.threads.modelRequestDebug(threadId),
-      revision,
-      normalizedRequest,
-      catalogRevision,
-    ],
-    queryFn: () => harnessService.getModelRequestDebug(threadId, normalizedRequest!),
+export function useRequestSummary(threadId: string, enabled: boolean, revision: string) {
+  const active = Boolean(threadId) && enabled
+  const query = useQuery<HarnessRequestSummaryDTO>({
+    queryKey: [...queryKeys.threads.requestSummary(threadId), revision],
+    queryFn: () => harnessService.getRequestSummary(threadId),
     enabled: active,
     staleTime: 0,
     gcTime: 0,
   })
 
-  const debug: ThreadModelRequestDebugData | null = active ? query.data ?? null : null
+  const summary: ThreadRequestSummaryData | null = active ? query.data ?? null : null
   return {
-    debug,
+    summary,
     loading: active && query.isLoading,
     error: query.error,
     refetch: query.refetch,

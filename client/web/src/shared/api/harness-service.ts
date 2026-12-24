@@ -2,9 +2,8 @@ import { request } from '@/shared/api/client'
 import type {
   HarnessExecutionAbandonDTO,
   HarnessManualCompactionDTO,
-  HarnessModelRequestDebugDTO,
-  HarnessModelRequestDebugRequestDTO,
   HarnessProviderRequestPreviewDTO,
+  HarnessRequestSummaryDTO,
   HarnessTurnReceiptDTO,
   HarnessThreadCompactResultDTO,
   HarnessThreadDTO,
@@ -103,13 +102,9 @@ export const harnessService = {
       body: data,
     }),
 
-  getModelRequestDebug: (
-    threadId: string,
-    data: HarnessModelRequestDebugRequestDTO,
-  ): Promise<HarnessModelRequestDebugDTO> =>
-    request('POST /api/harness/builtin/threads/{threadId}/model-request-debug', {
+  getRequestSummary: (threadId: string): Promise<HarnessRequestSummaryDTO> =>
+    request('GET /api/harness/builtin/threads/{threadId}/request-summary', {
       path: { threadId },
-      body: data,
     }),
 
   previewHistoricalRequest: (

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { createChatSpace } from '../lib/harness.mjs'
 import { getCase } from '../run-matrix.mjs'
 import { problemError } from './fixtures/problem.mjs'
 
 const id = (n) => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`
 const userId = id(90)
+const otherUserId = id(91)
 
 test('seed case reads the flat Agent contract and checks its UUID-based Model reference', async () => {
   // Execute the registered case against a faithful catalog response, not a source-text probe.
@@ -49,55 +49,112 @@ test('seed case reads the flat Agent contract and checks its UUID-based Model re
 })
 
 /**
- * 只 fake HTTP 的 Model Request Debug 后端：按当前契约建模只读 POST（草稿 model/environmentName
- * 回显、无活动回合的安全空投影）与缺 model / 非 canonical environmentName
- * 的 400、GET 的 405，用来真实执行 `thread.model_request_debug_draft_settings` case。
+ * 只 fake HTTP 的 Request Summary 后端：按当前契约建模 GET 只读摘要、空闲/非所有者 messages=null、
+ * 进行中具体消息、缺失 Thread 的 404、POST 的 405，以及模型/目录/会话清理所需的最小控制面。
  */
-function modelRequestDebugFixture() {
-  const agent = {
-    id: id(10),
-    name: 'fixture-agent',
-    driver: 'builtin',
-    defaultModelId: id(12),
-    variant: 'default',
-  }
-  const model = {
-    id: id(12),
-    providerName: 'fixture-provider',
-    name: 'fixture-model',
-    config: { defaultVariant: 'default' },
-    version: '1',
+function requestSummaryFixture() {
+  const ownerId = userId
+  const env = {
+    id: id(11),
+    name: 'fixture-env',
+    ready: true,
+    status: 'READY',
+    statusExpiresAt: null,
+    homeDirectory: '/workspace/fixture',
   }
   const requests = []
+  let settings = {
+    version: '1',
+    tool: {},
+    aiRuntime: {},
+    environment: {},
+    backendNetwork: { allowedPrivateDestinations: '' },
+    storageMedia: {},
+    mux: {},
+    advanced: {},
+  }
+  let provider = null
+  let model = null
+  let agent = null
   let space = null
   let session = null
   let thread = null
-  const call = async (method, path, body) => {
-    requests.push({ method, path, body })
+  let active = false
+  let stopped = false
+  let memberAdded = false
+  const handle = async (method, path, body, headers, actorId) => {
+    requests.push({ method, path, body, headers, actorId })
     const pathname = new URL(path, 'http://fixture.local').pathname
-    if (method === 'GET' && pathname === '/api/platform/agents') {
-      return { status: 200, json: [agent] }
+    if (method === 'GET' && pathname === '/api/platform/settings') {
+      return { status: 200, json: settings }
     }
-    if (method === 'GET' && pathname === '/api/platform/models') {
-      return { status: 200, json: [model] }
+    if (method === 'PUT' && pathname === '/api/platform/settings') {
+      assert.equal(body.expectedVersion, settings.version)
+      settings = {
+        ...body,
+        version: String(Number(settings.version) + 1),
+      }
+      delete settings.expectedVersion
+      return { status: 200, json: settings }
     }
     if (method === 'GET' && pathname === '/api/platform/environments') {
-      return { status: 200, json: [{ id: id(11), name: 'fixture-env', ready: true, status: 'READY', statusExpiresAt: null, homeDirectory: '/workspace/fixture' }] }
+      return { status: 200, json: [env] }
+    }
+    if (method === 'POST' && pathname === '/api/platform/providers') {
+      provider = { ...body, version: '1' }
+      return { status: 200, json: provider }
+    }
+    if (method === 'POST' && pathname === '/api/platform/models') {
+      model = { ...body, id: id(12), version: '1' }
+      return { status: 200, json: model }
+    }
+    if (method === 'POST' && pathname === '/api/platform/agents') {
+      agent = { ...body, id: id(10), version: '1' }
+      return { status: 200, json: agent }
+    }
+    if (method === 'GET' && pathname === '/api/platform/agents') {
+      return { status: 200, json: agent ? [agent] : [] }
+    }
+    if (method === 'DELETE' && pathname === `/api/platform/agents/${agent?.id}`) {
+      agent = null
+      return { status: 200, json: null }
+    }
+    if (method === 'DELETE' && pathname.startsWith('/api/platform/models/')) {
+      model = null
+      return { status: 200, json: null }
+    }
+    if (method === 'DELETE' && pathname.startsWith('/api/platform/providers/')) {
+      provider = null
+      return { status: 200, json: null }
     }
     if (method === 'POST' && pathname === '/api/chat-spaces') {
       space = { id: id(1), title: body.title, version: '0', treeVersion: '0', archivedAt: null }
       return { status: 200, json: { ...space } }
     }
-    if (method === 'PUT' && pathname === `/api/chat-spaces/${space?.id}/agents/${agent.id}`) {
+    if (method === 'PUT' && pathname === `/api/chat-spaces/${space?.id}/agents/${agent?.id}`) {
       return { status: 200, json: null }
     }
-    if (method === 'PUT' && pathname === `/api/chat-spaces/${space?.id}/environments/${id(11)}`) {
+    if (method === 'PUT' && pathname === `/api/chat-spaces/${space?.id}/environments/${env.id}`) {
+      return { status: 200, json: null }
+    }
+    if (method === 'PUT' && pathname === `/api/chat-spaces/${space?.id}/members/${otherUserId}`) {
+      assert.deepEqual(body, { role: 'MEMBER' })
+      memberAdded = true
       return { status: 200, json: null }
     }
     if (method === 'POST' && pathname === `/api/chat-spaces/${space?.id}/sessions`) {
-      assert.deepEqual(body, {
-        title: 'model request debug', groupId: null, environmentId: id(11), cwd: '/workspace/fixture', agentId: agent.id, contents: null,
-      })
+      assert.equal(body.title.startsWith('request-summary-'), true)
+      assert.deepEqual(
+        { ...body, title: 'fixture' },
+        {
+          title: 'fixture',
+          groupId: null,
+          environmentId: env.id,
+          cwd: env.homeDirectory,
+          agentId: agent.id,
+          contents: null,
+        },
+      )
       session = { sessionId: id(3), threadId: id(4), initialCommandId: null, treeVersion: '1' }
       const { threadId, sessionId } = session
       thread = {
@@ -110,55 +167,84 @@ function modelRequestDebugFixture() {
         nextCommandSequence: '1',
         status: 'IDLE',
         executionControl: 'RUNNABLE',
-        rootThreadId: threadId, yoloEnabled: false,
+        rootThreadId: threadId,
+        yoloEnabled: false,
       }
       return { status: 201, json: session }
     }
     if (method === 'GET' && pathname === `/api/harness/threads/${thread?.threadId}`) {
+      assert.equal(actorId, ownerId)
       return {
         status: 200,
         json: {
-          thread: { ...thread },
+          thread: {
+            ...thread,
+            status: active ? 'RUNNING' : 'IDLE',
+            version: active ? '2' : stopped ? '3' : '1',
+          },
           entries: [],
           queuedCommands: [],
-          activeAssistantOutput: null,
+          activeAssistantOutput: active
+            ? { generationId: id(50), turnId: id(55), assistantOutputId: id(51), status: 'RUNNING' }
+            : null,
           toolInvocations: [],
           generationFailures: [],
           stopReceipts: [],
         },
       }
     }
-    if (pathname === `/api/harness/builtin/threads/${thread.threadId}/model-request-debug`) {
-      if (method === 'GET') {
-        throw problemError(405, 'validation', 'Method Not Allowed', pathname)
-      }
-      assert.equal(method, 'POST')
-      if (body.model == null) {
-        throw problemError(400, 'validation', 'model must not be null', pathname)
-      }
-      if (body.environmentName != null && String(body.environmentName).includes('/')) {
-        throw problemError(
-          400,
-          'validation',
-          "environmentName must not contain '/'",
-          pathname,
-        )
-      }
+    if (method === 'POST' && pathname === `/api/harness/threads/${thread?.threadId}/turns`) {
+      assert.equal(typeof headers['Idempotency-Key'], 'string')
+      assert.equal(headers['Idempotency-Key'].length > 0, true)
+      assert.equal(body.expectedHeadEntryId, id(2))
+      assert.equal(body.agentId, agent.id)
+      assert.equal(body.contents.length, 1)
+      assert.equal(body.contents[0].type, 'TEXT')
+      assert.equal(body.contents[0].text.startsWith('REQUEST-SUMMARY-'), true)
+      assert.deepEqual(Object.keys(body).sort(), ['agentId', 'contents', 'expectedHeadEntryId'])
+      assert.equal(typeof provider?.baseUrl, 'string')
+      const providerResponse = await fetch(`${provider.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: model.modelId, messages: [{ role: 'user', content: body.contents[0].text }] }),
+      })
+      assert.equal(providerResponse.status, 200)
+      void providerResponse.body?.cancel().catch(() => {})
+      active = true
       return {
         status: 200,
         json: {
-          kind: 'NEXT_REQUEST_PREVIEW',
-          generatedAt: Date.parse('2026-10-02T00:00:00Z'),
-          model: body.model,
-          environmentName: body.environmentName ?? null,
-          systemInstruction: '',
-          tools: [],
-          subagents: [],
-          cacheControl: null,
-          planningError: 'REQUEST_PREVIEW_UNAVAILABLE',
-          frozenInvocation: null,
+          sessionId: session.sessionId,
+          threadId: thread.threadId,
+          turnId: id(55),
+          commandSequence: '1',
         },
       }
+    }
+    if (method === 'POST' && pathname === `/api/harness/threads/${thread?.threadId}/stop`) {
+      assert.equal(body.turnId, id(55))
+      assert.equal(body.expectedVersion, '2')
+      active = false
+      stopped = true
+      return { status: 202, json: {} }
+    }
+    if (pathname === `/api/harness/builtin/threads/${thread?.threadId}/request-summary`) {
+      if (method !== 'GET') {
+        throw problemError(405, 'validation', 'Method Not Allowed', pathname)
+      }
+      assert.equal(actorId === ownerId || actorId === otherUserId, true)
+      return {
+        status: 200,
+        json: {
+          messages: actorId !== ownerId ? null : active ? [{ role: 'USER', contentCount: 1 }] : null,
+        },
+      }
+    }
+    if (pathname.startsWith('/api/harness/builtin/threads/') && pathname.endsWith('/request-summary')) {
+      if (method !== 'GET') {
+        throw problemError(405, 'validation', 'Method Not Allowed', pathname)
+      }
+      throw problemError(404, 'not_found', 'Thread not found', pathname, 'RESOURCE_NOT_FOUND')
     }
     if (method === 'GET' && pathname === `/api/chat-spaces/${space?.id}/tree`) {
       return { status: 200, json: { treeVersion: '1', groups: [], items: [] } }
@@ -168,45 +254,69 @@ function modelRequestDebugFixture() {
     }
     throw new Error(`unexpected call ${method} ${pathname}`)
   }
-  const request = async (path, options = {}) => {
-    requests.push({ method: options.method || 'GET', path, body: options.body, headers: options.headers })
-    return call(options.method || 'GET', path, options.body)
-  }
+  const requestAs = (actorId, path, options = {}) => handle(
+    options.method || 'GET',
+    path,
+    options.body,
+    options.headers,
+    actorId,
+  )
   const ctx = {
-    call,
-    request,
-    async createSpace(title) {
-      return (await createChatSpace(this, { title })).id
+    writeArtifact() {},
+    call(method, path, body) {
+      return handle(method, path, body, {}, ownerId)
+    },
+    request(path, options = {}) {
+      return requestAs(ownerId, path, options)
+    },
+    async createUser() {
+      return {
+        user: { id: otherUserId },
+        call(method, path, body) {
+          return handle(method, path, body, {}, otherUserId)
+        },
+        request(path, options = {}) {
+          return requestAs(otherUserId, path, options)
+        },
+      }
     },
   }
-  return { ctx, requests }
+  return {
+    ctx,
+    requests,
+    state: () => ({ provider, model, agent, active, stopped, memberAdded }),
+  }
 }
 
-test('model request debug case executes the draft wire and read-only invariants', async () => {
-  // 测试意图：真实执行 thread.model_request_debug_draft_settings（只 fake HTTP），证明它发送
-  // {model, environmentName:null} 草稿、GET 被 405 拒绝，并且查询前后 head/version/sequence 不变。
-  const fake = modelRequestDebugFixture()
-  await getCase('thread.model_request_debug_draft_settings').run(fake.ctx)
-
-  const debugPosts = fake.requests.filter(
-    (request) => request.method === 'POST' && request.path.endsWith('/model-request-debug'),
+test('request summary case executes owner-scoped idle/in-progress snapshots without writes', async () => {
+  // 测试意图：真实执行 thread.request_summary_contract（只 fake HTTP），证明空闲与非所有者显式
+  // messages=null、进行中返回具体消息、读取不改变 Thread 快照且只触发一次 Provider 请求。
+  const fake = requestSummaryFixture()
+  await getCase('thread.request_summary_contract').run(fake.ctx)
+  const state = fake.state()
+  assert.equal(state.memberAdded, true)
+  assert.equal(state.provider, null)
+  assert.equal(state.model, null)
+  assert.equal(state.agent, null)
+  const summaryReads = fake.requests.filter(
+    (request) => request.method === 'GET' && request.path.endsWith('/request-summary'),
   )
-  assert.ok(debugPosts.length >= 1)
-  const draft = debugPosts[0].body
-  assert.deepEqual(draft.model, {
-    modelName: 'fixture-model',
-    variant: 'default',
-  })
-  // environmentName 是 required-nullable：显式出现且为 null。
-  assert.equal(Object.hasOwn(draft, 'environmentName'), true)
-  assert.equal(draft.environmentName, null)
-  // 缺 model 与非 canonical environmentName 的拒绝请求确实被发出。
-  assert.ok(debugPosts.some((request) => request.body.model == null))
-  assert.ok(debugPosts.some((request) => request.body.environmentName === 'bad/name'))
-  assert.ok(
-    fake.requests.some(
-      (request) =>
-        request.method === 'GET' && request.path.endsWith('/model-request-debug'),
-    ),
+  assert.deepEqual(
+    summaryReads.map((request) => request.actorId),
+    [userId, userId, otherUserId],
+  )
+  assert.equal(
+    fake.requests.filter((request) => request.method === 'POST' && request.path.endsWith('/turns')).length,
+    1,
+  )
+})
+
+test('missing thread case rejects GET with 404 and POST with 405 through the new route', async () => {
+  // 测试意图：证明缺失 Thread 的只读摘要仍按 404 not_found + RESOURCE_NOT_FOUND 隐藏存在性。
+  const fake = requestSummaryFixture()
+  await getCase('thread.request_summary_missing_thread').run(fake.ctx)
+  assert.deepEqual(
+    fake.requests.map((request) => [request.method, request.path.endsWith('/request-summary')]),
+    [['GET', true], ['POST', true]],
   )
 })

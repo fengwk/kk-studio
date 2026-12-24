@@ -1,0 +1,49 @@
+package fun.fengwk.kkstudio.platform.harness.http;
+
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.harness.builtin.query.RequestSummaryService;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessProviderRequestPreviewDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessRequestSummaryDTO;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
+
+import java.util.Objects;
+import java.util.UUID;
+
+/** 已授权 Thread 与历史模型输出的只读请求摘要。 */
+@RestController
+@RequestMapping("/api/harness/builtin")
+public class HarnessRequestSummaryController {
+
+  private final RequestSummaryService requestSummaryService;
+  private final HarnessVisibility visibility;
+
+  public HarnessRequestSummaryController(
+      RequestSummaryService requestSummaryService, HarnessVisibility visibility) {
+    this.requestSummaryService =
+        Objects.requireNonNull(requestSummaryService, "requestSummaryService");
+    this.visibility = Objects.requireNonNull(visibility, "visibility");
+  }
+
+  @GetMapping("/threads/{threadId}/request-summary")
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public HarnessRequestSummaryDTO getThreadRequestSummary(
+      @PathVariable UUID threadId, StudioPrincipal principal) {
+    visibility.requireThread(principal, threadId);
+    return requestSummaryService.getThreadRequestSummary(principal.userId(), threadId);
+  }
+
+  @GetMapping("/sessions/{sessionId}/entries/{entryId}/provider-request")
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public HarnessProviderRequestPreviewDTO getProviderRequest(
+      @PathVariable UUID sessionId, @PathVariable UUID entryId, StudioPrincipal principal) {
+    visibility.requireSession(principal, sessionId);
+    return requestSummaryService.previewHistorical(principal.userId(), sessionId, entryId);
+  }
+}

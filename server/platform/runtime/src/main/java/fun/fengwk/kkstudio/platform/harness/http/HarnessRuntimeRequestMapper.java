@@ -12,7 +12,6 @@ import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -24,12 +23,9 @@ import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApprovalDecision;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
-import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessExecutionAbandonDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessImageInputTier;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessModelOverrideDTO;
-import fun.fengwk.kkstudio.platform.harness.dto.HarnessModelRequestDebugRequestDTO;
-import fun.fengwk.kkstudio.platform.harness.dto.HarnessModelSelectionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadCompactDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadStopDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadYoloUpdateDTO;
@@ -233,28 +229,6 @@ public final class HarnessRuntimeRequestMapper {
               }
             });
   }
-
-  private static ModelSelection toModelSelection(HarnessModelSelectionDTO dto) {
-    requireNonNull(dto, "model");
-    return validation(
-        "model",
-        () ->
-            new ModelSelection(
-                requireText(dto.getModelName(), "model.modelName"), dto.getVariant()));
-  }
-
-  /** Validates the draft dimensions without changing the diagnostic authorization. */
-  public static ModelRequestDebugSelection toModelRequestDebugSelection(
-      HarnessModelRequestDebugRequestDTO dto) {
-    requireNonNull(dto, "modelRequestDebugRequest");
-    String environment = dto.getEnvironmentName();
-    return new ModelRequestDebugSelection(
-        toModelSelection(dto.getModel()),
-        environment == null ? null : EnvironmentService.validateName(environment));
-  }
-
-  /** Model Request Debug 的草稿选择：canonical model selection 与可空 Environment name。 */
-  public record ModelRequestDebugSelection(ModelSelection model, String environmentName) {}
 
   public static List<AgentMessageContent> toUserMessageContents(
       List<HarnessUserMessageContentDTO> contents) {

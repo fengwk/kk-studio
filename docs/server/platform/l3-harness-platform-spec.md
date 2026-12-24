@@ -84,7 +84,7 @@
 | **控制与恢复** | `PUT /threads/{threadId}/yolo`、`POST /threads/{threadId}/stop`、`POST /threads/{threadId}/jobs/{jobId}/cancel`、`GET /threads/{threadId}/compaction-availability`、`POST /threads/{threadId}/compact`、`POST /threads/{threadId}/executions/{executionId}/abandon` | 切换免审批、停止回合（精确 CAS）、停止单个后台任务、检查并触发手动压缩、显式放弃未确认退出账本 |
 | **人工交互** | `PUT /threads/{threadId}/tool-invocations/{toolInvocationId}/approval`、`POST /threads/{threadId}/tool-invocations/{toolInvocationId}/input`、`GET /interactions`、`GET/POST /threads/{threadId}/local-turns/{runId}/question` | 审批写/执行工具、提交问卷（`ANSWER`/`DECLINE`）、聚合待办交互、读写 Local 原生问题 |
 | **资源访问** | `GET /sessions/{sessionId}/resources/{resourceId}`、`POST /sessions/{sessionId}/blobs/{blobId}/download-url`、`POST /sessions/{sessionId}/blobs/{blobId}/preview-url` | 校验会话持有并读取受管资源或签发短期下载/预览地址 |
-| **Builtin 调试** | `POST /builtin/threads/{threadId}/model-request-debug`、`GET /builtin/sessions/{sessionId}/entries/{entryId}/provider-request`、`POST /builtin/threads/{threadId}/stream-catchup` | 预演模型请求物化、查看历史请求快照、主动触发检查点追帧 |
+| **Builtin 调试** | `GET /builtin/threads/{threadId}/request-summary`、`GET /builtin/sessions/{sessionId}/entries/{entryId}/provider-request`、`POST /builtin/threads/{threadId}/stream-catchup` | 读取请求摘要与历史输出前的请求摘要（不含提示词、工具定义或冻结请求正文），主动触发检查点追帧 |
 
 ### 当前用户最近执行事实
 
@@ -102,7 +102,7 @@
 
 快照与历史接口不返回 `TURN_START` 的冻结身份，只在 payload 中附带 `turnId`（步骤所属的执行）。HTTP 分支设置（线程快照 `branchSettings`、执行树节点与分页历史的 Entry `settings`）统一为 `{agentId, agentName, execution}`；`execution` 仅在用户另选模型时存在，形如 `{driver, settings, modelName}`，模型名为另选模型的当前名称（Builtin 按模型 ID 查目录，Local 取选择的模型）。线程快照、树节点与分支设置额外返回当前执行方式 `driver`（Agent 已删除且未另选模型时为 `null`）和实际生效模型的 `modelName` 与 `variant`：Builtin 取目录中的当前名称和变体（变体未设置时仅当规划会使用模型默认变体才返回），Local 取模型与 effort，未设置时为 `null`；历史 Entry 的 `settings` 不包含这些当前值，当时使用的模型看每条回复的 `MESSAGE.modelName`。助手消息、压缩结果与失败尝试记录的模型选择按记录的模型 ID 查询当前模型目录并附带 `modelName`（模型已删除时为 `null`），不返回所有者与模型 UUID 组合的内部身份。线程快照附带 `contextWindow`（当前分支执行设置对应模型的上下文窗口）。Agent 或模型只有被删除或不存在时才没有名称或上限；所有者账号停用不影响名称、模型名与上下文上限。压缩回合另附 `compaction.childThreadId`，压缩卡片据此打开执行过程。Builtin 执行设置与请求覆盖使用 `modelId`（UUID）与 `variant`，不按模型名称解析。
 
-HTTP 快照、分页历史与事件的 `payload.sections` 均为 `[{name, bytes}]`，`bytes` 是正文 UTF-8 字节数，所有者也不接收正文；保留 `baseline`、`removedSections` 与工具增删信息，其中新增工具只给名称，不含说明与参数结构。Markdown 历史导出和执行内的历史读取不输出 SYSTEM 正文。模型内部上下文重建不受此投影影响；模型请求诊断仅提供结构摘要，subagent 只给名称、工具、技能与子 Agent 声明，不返回 canonical config。
+HTTP 快照、分页历史与事件的 `payload.sections` 均为 `[{name, bytes}]`，`bytes` 是正文 UTF-8 字节数，所有者也不接收正文；保留 `baseline`、`removedSections` 与工具增删信息，其中新增工具只给名称，不含说明与参数结构。Markdown 历史导出和执行内的历史读取不输出 SYSTEM 正文。模型内部上下文重建不受此投影影响；模型请求摘要返回历史消息角色及内容数量，`messages` 字段恒输出且没有可读开放回合或查看者不是冻结配置所有者时为 `null`；历史请求预览返回记录时间、模型名、非空基础 Entry 与同一 `messages` 结构，不返回提示词、工具清单、子 Agent 配置或冻结请求正文。
 
 `GET /api/harness/sessions/{sessionId}/entries/{entryId}/system/{section}` 返回 `{text}`。服务先验证会话可见性、Entry 归属、SYSTEM 类型及段落存在性，不存在返回 404；再按该 Entry 对应执行的冻结来源授权，无权或无法确定所有者返回 403：
 

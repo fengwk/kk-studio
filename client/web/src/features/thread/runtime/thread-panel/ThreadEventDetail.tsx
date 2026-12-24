@@ -106,8 +106,6 @@ export function ThreadEventDetail({
             ref={previewBtnRef}
             variant="secondary"
             data-testid="historical-request-preview"
-            title={t('ai.runtime.debug.historicalRequestHint')}
-            aria-label={t('ai.runtime.debug.historicalRequestHint')}
             disabled={historicalPreviewLoading}
             onClick={() => onRequestHistoricalPreview(entryId)}
           >
