@@ -1,3 +1,4 @@
+import { isRecord } from '@/shared/lib/value'
 import type {
   DaemonConfigDTO,
   DaemonLspConfiguration,
@@ -39,10 +40,6 @@ const mcpServerFields = [
   'cwd', 'includeTools', 'excludeTools',
 ]
 const serverIdPattern = /^[A-Za-z0-9_.-]{1,256}$/
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 function hasUnknownField(value: Record<string, unknown>, allowed: string[]): boolean {
   return Object.keys(value).some((key) => !allowed.includes(key))
@@ -228,7 +225,7 @@ export function isLspExtension(item: string): boolean {
 
 function lspEnvironment(value: unknown, field: string): Record<string, string> {
   if (value === null || value === undefined) return Object.create(null)
-  if (!isPlainObject(value)) fail(field)
+  if (!isRecord(value)) fail(field)
   const entries = Object.entries(value)
   if (entries.length > 64) fail(field)
   const env: Record<string, string> = Object.create(null)
@@ -243,15 +240,15 @@ function lspEnvironment(value: unknown, field: string): Record<string, string> {
 
 function lspConfiguration(value: unknown): DaemonLspConfiguration | null {
   if (value === null || value === undefined) return null
-  if (!isPlainObject(value) || hasUnknownField(value, ['servers'])) fail('daemonConfig.lsp')
+  if (!isRecord(value) || hasUnknownField(value, ['servers'])) fail('daemonConfig.lsp')
   const nodes = value.servers
-  if (!isPlainObject(nodes) || Object.keys(nodes).length === 0) {
+  if (!isRecord(nodes) || Object.keys(nodes).length === 0) {
     fail('daemonConfig.lsp.servers')
   }
   const servers: Record<string, DaemonLspServerConfiguration> = Object.create(null)
   for (const [id, node] of Object.entries(nodes)) {
     const path = `daemonConfig.lsp.servers.${id}`
-    if (!serverIdPattern.test(id) || !isPlainObject(node) || hasUnknownField(node, serverFields)) {
+    if (!serverIdPattern.test(id) || !isRecord(node) || hasUnknownField(node, serverFields)) {
       fail(path)
     }
     if (node.enabled !== undefined && typeof node.enabled !== 'boolean') fail(`${path}.enabled`)
@@ -295,11 +292,11 @@ function cwdPath(value: unknown, field: string): string {
 function mcpConfiguration(value: unknown): DaemonConfigDTO['mcpServers'] {
   if (value == null) return null
   const path = 'daemonConfig.mcpServers'
-  if (!isPlainObject(value)) fail(path)
+  if (!isRecord(value)) fail(path)
   const servers: Record<string, DaemonMcpServerConfiguration> = Object.create(null)
   for (const [id, node] of Object.entries(value)) {
     const serverPath = `${path}.${id}`
-    if (!serverIdPattern.test(id) || !isPlainObject(node) || hasUnknownField(node, mcpServerFields)) fail(serverPath)
+    if (!serverIdPattern.test(id) || !isRecord(node) || hasUnknownField(node, mcpServerFields)) fail(serverPath)
     if (node.enabled !== undefined && typeof node.enabled !== 'boolean') fail(`${serverPath}.enabled`)
     let description: string | null = null
     if (node.description != null) {
@@ -399,7 +396,7 @@ function validateBuiltinAgentsMdPaths(value: unknown): string[] {
  */
 export function validateDaemonConfig(config: DaemonConfigDTO): DaemonConfigDTO {
   const input: unknown = config
-  if (!isPlainObject(input) || hasUnknownField(input, configFields)) fail('daemonConfig')
+  if (!isRecord(input) || hasUnknownField(input, configFields)) fail('daemonConfig')
   const limit = config.localAgent?.maxConcurrentSessions
   if (config.localAgent != null && (limit === undefined || !Number.isInteger(limit) || limit < 1 || limit > 128)) {
     fail('daemonConfig.localAgent')

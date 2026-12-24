@@ -41,7 +41,7 @@ export class ApiError extends Error {
 }
 
 /** version 过期或 Thread 未处于静默状态；调用方必须先刷新再重试。 */
-export function isConflictError(error: unknown): boolean {
+export function isConflictError(error: unknown): error is ApiError {
   return error instanceof ApiError && error.status === 409
 }
 
@@ -57,6 +57,17 @@ export function isConflictReason(error: unknown, reason: string): boolean {
 /** 请求的资源已不存在；调用方可以丢弃过期的本地引用。 */
 export function isNotFoundError(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404
+}
+
+/** 确定的 4xx 终态：401/408/429 保留原请求供恢复，其余 4xx 视为拒绝。 */
+export function isTerminalClientError(error: unknown): boolean {
+  return error instanceof ApiError
+    && typeof error.status === 'number'
+    && error.status >= 400
+    && error.status < 500
+    && error.status !== 401
+    && error.status !== 408
+    && error.status !== 429
 }
 
 /** 后端回执中的去敏失败原因；没有可展示文本时返回 null。 */

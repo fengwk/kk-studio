@@ -1,7 +1,7 @@
 import { createUuid, isCanonicalUuid } from '@/shared/lib/uuid'
 import { hasExactKeys, isRecord, isValidIdeDirectory, utf8ByteLength } from '@/shared/lib/value'
 import { serializeTabSnapshot, writeTabSnapshot, TAB_SESSION_PREFIX, TAB_STATE_MAX_BYTES, type TabStorageArea } from '@/shared/lib/tab-storage'
-import { CANONICAL_POSITIVE_DECIMAL, isCanonicalPositiveSigned64 } from '@/features/environment/ide/ide-decimal'
+import { CANONICAL_POSITIVE_DECIMAL, isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
 
 export { isValidIdeDirectory as isIdeDirectory }
 

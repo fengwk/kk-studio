@@ -1,4 +1,5 @@
 import { translate } from '@/shared/i18n'
+import { isCanonicalDecimal } from '@/shared/lib/decimal'
 import type {
   RealtimeModelStream,
 } from '@/features/thread/runtime/thread-realtime/model-stream'
@@ -132,14 +133,10 @@ export function isProjectableGenerationFailure(failure: HarnessGenerationFailure
     && failure.requestHeadEntryId
     && Number.isSafeInteger(failure.attempt)
     && failure.attempt > 0
-    && isCanonicalNonNegativeDecimal(failure.sequence)
+    && isCanonicalDecimal(failure.sequence)
     && typeof failure.text === 'string'
     && typeof failure.thinking === 'string'
     && typeof failure.errorCode === 'string'
     && typeof failure.errorMessage === 'string',
   )
-}
-
-function isCanonicalNonNegativeDecimal(value: unknown): value is string {
-  return typeof value === 'string' && /^(?:0|[1-9]\d*)$/.test(value)
 }

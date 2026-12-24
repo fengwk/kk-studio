@@ -392,7 +392,6 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
         sessionStatus={ide.sessionStatus}
         connectionState={ide.connectionState}
         selectedView={view ?? null}
-        selectedEnvironmentId={environmentId}
         viewBusy={busy}
         claimError={capabilityDisabled ? IDE_CAPABILITY_DISABLED : view?.errorMessage}
         capabilityAction={capabilityDisabled && isOwner && environment ? <DaemonUpgradeButton environmentId={environmentId} name={environment.name} /> : undefined}
