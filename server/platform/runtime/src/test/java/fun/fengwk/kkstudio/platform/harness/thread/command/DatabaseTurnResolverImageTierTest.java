@@ -106,7 +106,7 @@ class DatabaseTurnResolverImageTierTest {
             .build();
     AgentRuntimeReader agentRuntimes = mock(AgentRuntimeReader.class);
     when(agentRuntimes.readCurrent(AGENT_ID, ACTOR_ID, null))
-        .thenReturn(new AgentRuntime(agent, ACTOR_ID, 1L, model, "default", List.of(), null));
+        .thenReturn(new AgentRuntime(agent, ACTOR_ID, model, "default", List.of(), null));
     AgentAccessQuery access = mock(AgentAccessQuery.class);
     when(access.providerType(ACTOR_ID, PROVIDER_ID)).thenReturn(ProviderType.OPENAI.wireValue());
 

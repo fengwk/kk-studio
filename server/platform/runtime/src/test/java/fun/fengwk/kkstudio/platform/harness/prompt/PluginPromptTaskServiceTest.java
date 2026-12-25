@@ -164,7 +164,7 @@ class PluginPromptTaskServiceTest {
     when(agents.getByIdForUpdate(ACTOR_ID, AGENT_ID)).thenReturn(agent);
     when(materializer.materialize(ACTOR_ID, AGENT_ID, "worker")).thenReturn(SETTINGS);
     when(agentSnapshots.resolve(AGENT_ID, ACTOR_ID, 1L, null))
-        .thenReturn(new AgentRuntime(agent, ACTOR_ID, 1L, null, null, List.of(), null));
+        .thenReturn(new AgentRuntime(agent, ACTOR_ID, null, null, List.of(), null));
     changeSource = new TestThreadChangeSource();
     uploadService = mock(StorageUploadService.class);
     refManager = mock(SessionBlobRefManager.class);

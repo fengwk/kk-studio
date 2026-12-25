@@ -191,8 +191,7 @@ public class AgentService {
       throw DomainException.notFound(RESOURCE);
     }
     Agent agent = requireActiveSnapshotAgent(repository.getById(authorizedOwnerId, agentId));
-    return new AgentRuntime(
-        agent, agent.ownerUserId(), agent.version(), null, null, subagents(agent), null);
+    return new AgentRuntime(agent, agent.ownerUserId(), null, null, subagents(agent), null);
   }
 
   /** Resolves the current Agent and selected model inside the caller's planning transaction. */
@@ -318,7 +317,7 @@ public class AgentService {
       canonicalOverride = model != null ? BuiltinExecution.of(model.id(), variant) : override;
     }
     return new AgentRuntime(
-        agent, agent.ownerUserId(), agent.version(), model, variant, subagents, canonicalOverride);
+        agent, agent.ownerUserId(), model, variant, subagents, canonicalOverride);
   }
 
   private record SnapshotSelection(Model model, String variant) {}

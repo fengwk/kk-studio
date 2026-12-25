@@ -16,7 +16,6 @@ import java.util.UUID;
 public record AgentRuntime(
     Agent agent,
     UUID ownerId,
-    long version,
     Model model,
     String effectiveVariant,
     List<SubagentRuntime> subagents,

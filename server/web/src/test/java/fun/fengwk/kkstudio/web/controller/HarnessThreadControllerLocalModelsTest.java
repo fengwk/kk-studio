@@ -110,7 +110,7 @@ class HarnessThreadControllerLocalModelsTest extends HarnessThreadControllerTest
             .version(1L)
             .build();
     when(catalogAgents.readCurrentAgent(id(2), id(3)))
-        .thenReturn(new AgentRuntime(agent, id(3), 1L, null, null, List.of(), null));
+        .thenReturn(new AgentRuntime(agent, id(3), null, null, List.of(), null));
   }
 
   private static MockHttpServletRequestBuilder request() {

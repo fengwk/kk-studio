@@ -189,7 +189,6 @@ class DatabaseAgentTurnContextResolverTest {
                     .version(7L)
                     .build(),
                 new UUID(0L, 555L),
-                7L,
                 null,
                 null,
                 List.of(),
@@ -332,7 +331,7 @@ class DatabaseAgentTurnContextResolverTest {
             .tools(tools)
             .version(7L)
             .build();
-    return new AgentRuntime(agent, OWNER_ID, 7L, null, null, subagents, null);
+    return new AgentRuntime(agent, OWNER_ID, null, null, subagents, null);
   }
 
   private static CurrentEnvironmentContext environment() {

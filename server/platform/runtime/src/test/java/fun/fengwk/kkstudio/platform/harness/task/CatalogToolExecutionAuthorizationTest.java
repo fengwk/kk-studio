@@ -103,7 +103,7 @@ class CatalogToolExecutionAuthorizationTest {
             .tools(tools)
             .version(1L)
             .build();
-    return new AgentRuntime(agent, OWNER_ID, 1L, null, null, subagents, null);
+    return new AgentRuntime(agent, OWNER_ID, null, null, subagents, null);
   }
 
   private static ToolInvocationRequest request(String toolName) {

@@ -152,7 +152,7 @@ class AgentServicePostgresIntegrationTest {
 
     var snapshot = service.resolveRuntime(edited.getId(), owner, edited.getVersion(), null);
     assertThat(snapshot.ownerId()).isEqualTo(owner);
-    assertThat(snapshot.version()).isEqualTo(edited.getVersion());
+    assertThat(snapshot.agent().version()).isEqualTo(edited.getVersion());
     assertThat(snapshot.agent().environmentId()).isEqualTo(ownerEnvironment);
     assertThat(snapshot.agent().runtime()).isEqualTo("claude");
     var keys = List.of(new AgentSharedProjection.Key(owner, edited.getId()));
@@ -164,7 +164,7 @@ class AgentServicePostgresIntegrationTest {
     var frozen = reader.resolve(edited.getId(), null);
     var current = reader.readCurrent(edited.getId(), owner, null);
     var agentOnly = reader.readCurrentAgent(edited.getId(), owner);
-    assertThat(current.version()).isEqualTo(edited.getVersion());
+    assertThat(current.agent().version()).isEqualTo(edited.getVersion());
     assertThat(current.driverId()).isEqualTo("local");
     assertThat(agentOnly.agentId()).isEqualTo(edited.getId());
     assertThat(agentOnly.ownerId()).isEqualTo(owner);
@@ -172,7 +172,7 @@ class AgentServicePostgresIntegrationTest {
     assertThrows(DomainException.class, () -> reader.readCurrentAgent(edited.getId(), otherOwner));
     assertThat(frozen.agentId()).isEqualTo(edited.getId());
     assertThat(frozen.ownerId()).isEqualTo(owner);
-    assertThat(frozen.version()).isEqualTo(edited.getVersion());
+    assertThat(frozen.agent().version()).isEqualTo(edited.getVersion());
     assertThat(frozen.driverId()).isEqualTo("local");
     assertThat(frozen.agent().runtime()).isEqualTo("claude");
     assertThat(frozen.agent().environmentId()).isEqualTo(ownerEnvironment);

@@ -523,7 +523,7 @@ class ChatSpacePostgresIntegrationTest {
             .driver("builtin")
             .version(1L)
             .build();
-    return new AgentRuntime(agent, owner, 1L, null, null, List.of(), null);
+    return new AgentRuntime(agent, owner, null, null, List.of(), null);
   }
 
   private void mockCwdResponse(boolean online, boolean directory) {
