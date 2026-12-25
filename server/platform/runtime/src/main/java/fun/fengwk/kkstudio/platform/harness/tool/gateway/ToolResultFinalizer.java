@@ -1,20 +1,16 @@
 package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 
 import lombok.extern.slf4j.Slf4j;
-import tools.jackson.databind.JsonNode;
 
-import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
-import fun.fengwk.kkstudio.common.result.JsonResultContent;
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.ResultContent;
 import fun.fengwk.kkstudio.common.result.TextArtifactMetadata;
-import fun.fengwk.kkstudio.common.result.TextResultContent;
-import fun.fengwk.kkstudio.common.text.NullCharacters;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.contributor.builtin.environment.FileTool;
 import fun.fengwk.kkstudio.harness.spi.ToolResultSizeLimits;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
+import fun.fengwk.kkstudio.harness.tool.ToolResultSanitizer;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -108,7 +104,7 @@ public final class ToolResultFinalizer {
     if (maxOutputBytes <= 0) {
       throw new IllegalStateException("tool output size limit must be positive");
     }
-    result = sanitizeResult(result);
+    result = ToolResultSanitizer.replaceNul(result);
     TerminalResultPlan.Plan plan;
     try {
       plan = TerminalResultPlan.plan(toolName, result, maxOutputBytes);
@@ -118,61 +114,6 @@ public final class ToolResultFinalizer {
       return Outcome.invalid(invalid.getMessage());
     }
     return stage(plan, result, maxOutputBytes);
-  }
-
-  private static ToolResult sanitizeResult(ToolResult result) {
-    List<ResultContent> contents = new ArrayList<>(result.contents().size());
-    for (ResultContent content : result.contents()) {
-      contents.add(sanitizeContent(content));
-    }
-    String detailsJson = sanitizeJsonObject(result.detailsJson());
-    if (contents.equals(result.contents()) && detailsJson.equals(result.detailsJson())) {
-      return result;
-    }
-    return new ToolResult(result.toolCallId(), contents, result.error(), detailsJson);
-  }
-
-  private static ResultContent sanitizeContent(ResultContent content) {
-    if (content instanceof TextResultContent text) {
-      String replaced = NullCharacters.replace(text.text());
-      return replaced.equals(text.text()) ? text : new TextResultContent(replaced);
-    }
-    if (content instanceof JsonResultContent json) {
-      String replaced = sanitizeJson(json.json());
-      return replaced.equals(json.json()) ? json : new JsonResultContent(replaced);
-    }
-    if (content instanceof ResourceResultContent resource) {
-      String preview =
-          resource.preview() == null ? null : NullCharacters.replace(resource.preview());
-      ResourceRef ref = sanitizeResourceRef(resource.resource());
-      if (Objects.equals(preview, resource.preview()) && ref == resource.resource()) {
-        return resource;
-      }
-      return new ResourceResultContent(ref, preview, resource.textMetadata());
-    }
-    return content;
-  }
-
-  private static ResourceRef sanitizeResourceRef(ResourceRef resource) {
-    if (resource.name() == null) {
-      return resource;
-    }
-    String name = NullCharacters.replace(resource.name());
-    return name.equals(resource.name())
-        ? resource
-        : new ResourceRef(
-            resource.uri(), resource.mediaType(), name, resource.size(), resource.sha256());
-  }
-
-  private static String sanitizeJsonObject(String json) {
-    String replaced = sanitizeJson(json);
-    return replaced.equals(json) ? json : replaced;
-  }
-
-  private static String sanitizeJson(String json) {
-    JsonNode tree = JsonValues.readTree(json);
-    JsonNode replaced = NullCharacters.replace(tree);
-    return replaced == tree ? json : JsonValues.write(replaced);
   }
 
   /** 逐个落实计划项；任一失败先逆序放弃已写入的上传，再收敛为确定性结果。 */
