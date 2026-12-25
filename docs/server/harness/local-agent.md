@@ -37,7 +37,7 @@ Local 协议封闭定义了 6 条控制指令（`Attach`、`Start`、`Abort`、`
 
 ## 流式投影、历史交接与原生交互
 
-一次执行的 `TurnIdentity.turnId` 保持不变，每次启动原生进程另行分配运行 ID（`local_turn_execution.id`）。运行行通过 `thread_id` 与 `turn_start_entry_id` 定位，不以执行身份作主键。后台任务、Daemon 控制、日志、流式 `generationId` 和 `LOCAL_TURN` 退出记录都使用运行 ID；执行授权、ExecScope 与 RelayGrants 使用冻结身份中的 `turnId`。退出记录通过 `turn_start_entry_id` 解析发起人及执行身份。
+一次执行的 `TurnIdentity.turnId` 保持不变，每次启动原生进程另行分配运行 ID（`local_turn_execution.id`）。运行行通过 `thread_id` 与 `turn_start_entry_id` 定位，不以执行身份作主键。后台任务、Daemon 控制、日志、流式 `generationId` 和 `LOCAL_TURN` 退出记录都使用运行 ID；执行授权登记与 RelayGrants 使用冻结身份中的 `turnId`。退出记录通过 `turn_start_entry_id` 解析发起人及执行身份。
 
 运行结束或停止后，Server 在确认进程已退出或从未启动时，一并删除 `local_turn_execution` 和对应的 `LOCAL_TURN` 工作。用户放弃等待不算确认退出。删除后再提交该次运行的问卷答案，返回 `409 LOCAL_QUESTION_NOT_ACTIVE`。空闲时续接和压缩读取 `local_thread_binding`，不依赖执行记录。
 
