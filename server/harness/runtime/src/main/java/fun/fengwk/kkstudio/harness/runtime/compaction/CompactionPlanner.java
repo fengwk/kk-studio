@@ -9,7 +9,6 @@ import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
-import fun.fengwk.kkstudio.harness.api.history.ForkPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptFailurePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
@@ -174,7 +173,6 @@ public final class CompactionPlanner {
     return entry.payload() instanceof MessagePayload
         || entry.payload() instanceof CustomMessagePayload
         || entry.payload() instanceof NotificationPayload
-        || entry.payload() instanceof ForkPayload
         || entry.payload() instanceof AssistantAbortedPayload;
   }
 

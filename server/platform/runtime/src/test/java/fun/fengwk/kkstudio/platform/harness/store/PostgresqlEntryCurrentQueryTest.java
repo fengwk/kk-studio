@@ -26,15 +26,19 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathTestMetrics;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
-import fun.fengwk.kkstudio.harness.api.history.ForkPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
+import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobKind;
+import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -101,7 +105,18 @@ class PostgresqlEntryCurrentQueryTest {
     UUID end = insert(baseline, user, closed(start), 3);
     UUID settingsEntry =
         insert(baseline, end, new SettingsPayload(applied, baseline.threadId()), 4);
-    UUID head = insert(baseline, settingsEntry, ForkPayload.branch(baseline.rootEntryId()), 5);
+    UUID head =
+        insert(
+            baseline,
+            settingsEntry,
+            new NotificationPayload(
+                UUID.randomUUID(),
+                NotificationKind.JOB_RESULT,
+                baseline.threadId(),
+                new JobReceipt(
+                    "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null),
+                null),
+            5);
     fullPathCounter.set(0);
 
     EntryCurrentState state = store.transaction(tx -> tx.entries().loadCurrent(head));

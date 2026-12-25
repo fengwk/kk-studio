@@ -20,8 +20,8 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
-import fun.fengwk.kkstudio.harness.api.history.ForkPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
@@ -74,7 +74,7 @@ class InMemoryEntryCurrentReadTest {
             store,
             baseline.sessionId(),
             settingsEntry,
-            ForkPayload.branch(baseline.rootEntryId()),
+            new NativeCompactionPayload("auto", null, 0L, 12L, null, "native", null, null),
             5);
 
     store.transaction(

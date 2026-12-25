@@ -8,9 +8,6 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
-import fun.fengwk.kkstudio.harness.api.history.ForkPayload;
-import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
-import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
@@ -137,7 +134,7 @@ final class PostgresqlEntryStore implements EntryStore {
               coalesce(
                   a.non_control_id,
                   case
-                      when e.kind not in ('NOTIFICATION', 'SETTINGS', 'FORK', 'NATIVE_COMPACTION') then e.id
+                      when e.kind not in ('NOTIFICATION', 'SETTINGS', 'NATIVE_COMPACTION') then e.id
                   end
               ),
               coalesce(
@@ -373,7 +370,7 @@ final class PostgresqlEntryStore implements EntryStore {
     if (rows.isEmpty()) {
       throw new IllegalArgumentException("entry " + headEntryId + " does not exist");
     }
-    Entry nonControl = firstMatching(rows, entry -> !isControl(entry));
+    Entry nonControl = firstMatching(rows, entry -> !entry.payload().type().isControl());
     Entry turnAnchor =
         firstMatching(
             rows,
@@ -632,13 +629,6 @@ final class PostgresqlEntryStore implements EntryStore {
         return total;
       }
     }
-  }
-
-  private static boolean isControl(Entry entry) {
-    return entry.payload() instanceof NotificationPayload
-        || entry.payload() instanceof SettingsPayload
-        || entry.payload() instanceof ForkPayload
-        || entry.payload() instanceof NativeCompactionPayload;
   }
 
   private static BranchSettings settingsOf(Entry entry) {

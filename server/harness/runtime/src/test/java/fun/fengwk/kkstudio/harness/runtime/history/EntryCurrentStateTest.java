@@ -21,7 +21,6 @@ import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathTestMetrics;
-import fun.fengwk.kkstudio.harness.api.history.ForkPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
@@ -56,20 +55,18 @@ class EntryCurrentStateTest {
 
   @Test
   void trailingControlEntriesDoNotHideClosedTurnOrAppliedSettings() {
-    // 意图：尾部 Notification/Settings/Fork 不改变已关闭回合，settings 取最近 SETTINGS。
+    // 意图：尾部 Notification/Settings 不改变已关闭回合，settings 取最近 SETTINGS。
     Entry root = root(settings("root"));
     Entry start = turn(id(2L), root.id(), TurnStartReason.INPUT, settings("turn"));
     Entry user = message(id(3L), start.id(), AgentMessageRole.USER, false);
     Entry end = turnEnd(id(4L), user.id(), start.id());
     Entry settings = settings(id(5L), end.id(), settings("applied"));
     Entry notice = notification(id(6L), settings.id());
-    Entry fork = fork(id(7L), notice.id(), root.id());
 
     EntryCurrentState state =
-        EntryCurrentState.from(
-            new EntryPath(List.of(root, start, user, end, settings, notice, fork)));
+        EntryCurrentState.from(new EntryPath(List.of(root, start, user, end, settings, notice)));
 
-    assertEquals(fork, state.head());
+    assertEquals(notice, state.head());
     assertEquals(end, state.headIgnoringTrailingControlEntries());
     assertTrue(state.openTurnStart().isEmpty());
     assertEquals(start, state.referencedTurnStartEntry());
@@ -273,15 +270,6 @@ class EntryCurrentStateTest {
             new JobReceipt(
                 "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null),
             null),
-        BASE.plusSeconds(entryId.getLeastSignificantBits()));
-  }
-
-  private static Entry fork(UUID entryId, UUID parentId, UUID sourceEntryId) {
-    return new Entry(
-        entryId,
-        SESSION,
-        parentId,
-        ForkPayload.branch(sourceEntryId),
         BASE.plusSeconds(entryId.getLeastSignificantBits()));
   }
 

@@ -6,7 +6,6 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
-import fun.fengwk.kkstudio.harness.api.history.ForkPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
@@ -132,9 +131,7 @@ final class SessionForkCopy {
   }
 
   private static boolean isBetweenTurnControl(EntryPayload payload) {
-    return payload instanceof NotificationPayload
-        || payload instanceof SettingsPayload
-        || payload instanceof ForkPayload;
+    return payload instanceof NotificationPayload || payload instanceof SettingsPayload;
   }
 
   /** 返回 {@code index} 处 Entry 所属 Turn 的 TURN_START；位于回合之间的控制 Entry 直接返回自身。 */

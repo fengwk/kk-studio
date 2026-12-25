@@ -10,7 +10,6 @@ import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
-import fun.fengwk.kkstudio.harness.api.history.ForkPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
@@ -137,22 +136,13 @@ final class ThreadCreations {
       throw new IllegalArgumentException("compaction cut entry is not on the owner's current path");
     }
     Instant now = tx.now();
-    UUID forkEntryId = tx.nextId();
-    tx.entries()
-        .insert(
-            new Entry(
-                forkEntryId,
-                request.sessionId(),
-                branch.startEntryId(),
-                ForkPayload.branch(branch.startEntryId()),
-                now));
     UUID settingsEntryId = tx.nextId();
     tx.entries()
         .insert(
             new Entry(
                 settingsEntryId,
                 request.sessionId(),
-                forkEntryId,
+                branch.startEntryId(),
                 new SettingsPayload(request.settings(), request.threadId()),
                 now));
     ThreadState thread =

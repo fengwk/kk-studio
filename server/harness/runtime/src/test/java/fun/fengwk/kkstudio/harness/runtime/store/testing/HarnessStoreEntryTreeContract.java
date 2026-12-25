@@ -36,7 +36,7 @@ import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
-import fun.fengwk.kkstudio.harness.api.history.ForkPayload;
+import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -492,23 +492,26 @@ public abstract class HarnessStoreEntryTreeContract {
     Baseline baseline = seedThreadBaseline(store);
     UUID turnEnd =
         insertClosedInputTurn(baseline.sessionId(), baseline.rootEntryId(), T1, branchSettings());
-    UUID fork =
+    UUID head =
         insertChildEntry(
-            store, baseline.sessionId(), turnEnd, ForkPayload.branch(baseline.rootEntryId()));
+            store,
+            baseline.sessionId(),
+            turnEnd,
+            new SettingsPayload(branchSettings(), baseline.threadId()));
 
     store.transaction(
         tx -> {
-          EntrySlice afterRoot = tx.entries().loadSlice(fork, baseline.rootEntryId());
-          List<UUID> full = tx.entries().loadPath(fork).entries().stream().map(Entry::id).toList();
+          EntrySlice afterRoot = tx.entries().loadSlice(head, baseline.rootEntryId());
+          List<UUID> full = tx.entries().loadPath(head).entries().stream().map(Entry::id).toList();
           assertEquals(baseline.rootEntryId(), afterRoot.baseEntryId());
           assertEquals(
               full.subList(1, full.size()), afterRoot.entries().stream().map(Entry::id).toList());
 
-          EntrySlice atHead = tx.entries().loadSlice(fork, fork);
-          assertEquals(fork, atHead.baseEntryId());
+          EntrySlice atHead = tx.entries().loadSlice(head, head);
+          assertEquals(head, atHead.baseEntryId());
           assertTrue(atHead.entries().isEmpty());
 
-          EntrySlice complete = tx.entries().loadSlice(fork, null);
+          EntrySlice complete = tx.entries().loadSlice(head, null);
           assertNull(complete.baseEntryId());
           assertEquals(full, complete.entries().stream().map(Entry::id).toList());
           return null;

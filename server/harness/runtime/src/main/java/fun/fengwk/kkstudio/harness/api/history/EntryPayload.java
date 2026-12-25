@@ -18,8 +18,7 @@ public sealed interface EntryPayload
         CompactionPayload,
         TurnEndPayload,
         NotificationPayload,
-        SettingsPayload,
-        ForkPayload {
+        SettingsPayload {
 
   /** 返回该负载对应的 Entry 类型。 */
   EntryType type();

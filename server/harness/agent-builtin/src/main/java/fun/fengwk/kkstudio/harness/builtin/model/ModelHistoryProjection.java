@@ -7,7 +7,6 @@ import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
-import fun.fengwk.kkstudio.harness.api.history.ForkPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationText;
@@ -179,10 +178,6 @@ final class ModelHistoryProjection {
       projectedMessages.add(
           ProviderMessageProjector.ProjectedMessage.of(
               AgentMessage.user(NotificationText.modelInput(notification))));
-      flushDeferredSystemMessages();
-    } else if (payload instanceof ForkPayload fork) {
-      projectedMessages.add(
-          ProviderMessageProjector.ProjectedMessage.of(AgentMessage.user(fork.notice())));
       flushDeferredSystemMessages();
     } else if (payload instanceof AssistantAbortedPayload message) {
       lastAssistantEntry = null;
