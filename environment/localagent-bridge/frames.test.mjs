@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { boundedName, clip, toolFrame, Metrics } from './frames.mjs';
+import { boundedName, clip, outcomeOf, toolFrame, Metrics } from './frames.mjs';
 import { encodeFrame } from './protocol.mjs';
 test('tool actions use OAR and previews preserve UTF8 head and tail without binary bodies', () => {
   const frame = toolFrame('claude', { kind: 'tool_call_started', callId: '🙂'.repeat(100), tool: 'Bash', input: JSON.stringify({ command: 'echo hello' }) });
@@ -79,6 +79,12 @@ test('tool names from multi-line titles become one bounded line', () => {
   assert.equal(toolFrame('qwen', { kind: 'tool_call_ended', callId: 'c', result: 'ok' }, started).tool, started.tool);
   assert.equal(toolFrame('qwen', { kind: 'tool_call_started', callId: 'c', tool: ' \u001f\n' }).tool, 'unknown');
   assert.equal(toolFrame('claude', { kind: 'tool_call_started', callId: 'c', tool: 'Bash', input: '{"command":"ls"}' }).tool, 'Bash');
+});
+
+test('a native outcome message keeps at most 16 KiB from both ends', () => {
+  const outcome = outcomeOf({ kind: 'failed', code: 'boom', reason: `${'a'.repeat(1 << 20)}${'b'.repeat(1 << 20)}` });
+  assert.deepEqual(outcome, { kind: 'failed', code: 'boom', message: `${'a'.repeat(8 << 10)}${'b'.repeat(8 << 10)}` });
+  assert.deepEqual(outcomeOf({ kind: 'completed' }), { kind: 'completed', code: undefined, message: undefined });
 });
 
 test('bounded names neither end in a space nor split a surrogate pair', () => {

@@ -13,9 +13,15 @@ export function clip(value, limit) {
 export function callId(value) {
   return Buffer.byteLength(value ?? '') <= 256 ? value : `sha256:${createHash('sha256').update(value).digest('hex')}`;
 }
-/** Native names can be whole ACP titles such as a multi-line command; history keeps one bounded line. */
+// Native names and titles can be whole multi-line commands; history keeps one bounded line.
+const oneLine = value => value.replace(/[\s\p{Cc}]+/gu, ' ').trim();
+/** Name limits count UTF-16 units. */
 export function boundedName(value, limit) {
-  return value.replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, limit).trimEnd().toWellFormed();
+  return oneLine(value).slice(0, limit).trimEnd().toWellFormed();
+}
+/** Job titles and activity are limited to 200 code points. */
+export function boundedTitle(value) {
+  return [...oneLine(value)].slice(0, 200).join('').trimEnd();
 }
 const count = value => Number.isSafeInteger(value) && value >= 0;
 
@@ -110,6 +116,7 @@ export class Metrics {
 }
 
 export function outcomeOf(outcome) {
+  const message = outcome?.message ?? outcome?.reason;
   return { kind: ['completed', 'aborted', 'failed', 'handled'].includes(outcome?.kind) ? outcome.kind : 'failed',
-    code: outcome?.code, message: outcome?.message ?? outcome?.reason };
+    code: outcome?.code, message: message && clip(message, 16 << 10).text };
 }

@@ -2,6 +2,17 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Jobs } from './jobs.mjs';
 import { callId } from './frames.mjs';
+
+test('job titles and activity become one bounded line', () => {
+  const frames = [];
+  const jobs = new Jobs((_, frame) => frames.push(frame.job));
+  const started = description => { jobs.event({ kind: 'task_started', taskId: `task-${frames.length}`, taskType: 'shell', background: true, description }); return frames.at(-1); };
+  assert.equal(started(`cat <<EOF\n${'x'.repeat(300)}`).title, `cat <<EOF ${'x'.repeat(190)}`);
+  assert.equal(started(' \n\t ').title, 'task-1');
+  assert.equal(started('\u001f').title, 'task-2');
+  jobs.event({ kind: 'task_updated', taskId: 'task-2', description: `Reading\n${'y'.repeat(300)}` });
+  assert.equal(frames.at(-1).activity, `Reading ${'y'.repeat(192)}`);
+});
 test('task facts and pi structured receipts update complete job snapshots without reading text', () => {
   const frames = [], receipts = [];
   const jobs = new Jobs((_, frame) => frames.push(frame.job), { stoppable: true, onReceipt: id => receipts.push(id) });

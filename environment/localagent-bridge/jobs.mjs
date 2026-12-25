@@ -1,4 +1,4 @@
-import { callId, clip } from './frames.mjs';
+import { boundedTitle, callId, clip } from './frames.mjs';
 
 const statuses = { pending: 'RUNNING', running: 'RUNNING', paused: 'RUNNING', completed: 'COMPLETED', succeeded: 'COMPLETED', failed: 'FAILED', stopped: 'CANCELLED', cancelled: 'CANCELLED', killed: 'CANCELLED', timed_out: 'TIMED_OUT' };
 export class Jobs {
@@ -46,8 +46,8 @@ export class Jobs {
       job.stoppable = false;
       if (wakes && ['COMPLETED', 'FAILED', 'TIMED_OUT'].includes(job.status) && (!previous || ['RUNNING', 'STOPPING'].includes(previous.status))) this.onReceipt(id);
     }
-    job.title = [...job.title].slice(0, 200).join('');
-    if (job.activity) job.activity = [...job.activity].slice(0, 200).join('');
+    job.title = boundedTitle(job.title) || id;
+    if (job.activity) job.activity = boundedTitle(job.activity);
     if (job.report) job.report = clip(job.report, 16 << 10).text;
     if (job.error) job.error = clip(job.error, 16 << 10).text;
     this.jobs.set(id, job);
