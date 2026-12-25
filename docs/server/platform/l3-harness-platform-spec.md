@@ -24,7 +24,7 @@
 ```
 
 - 命令写入、Entry 物化、工具成功提交、手工压缩与会话创建对 Session 取 `FOR KEY SHARE`；删除、重命名与从已有分支创建分支取 `FOR UPDATE`。
-- 写入外键引用 Session 的行也会锁定 Session，因此这类事务须在锁 Thread 之前先锁 Session。
+- 写入外键引用 Session 的行也会锁定 Session，因此这类事务须先取执行树锁，或在锁 Thread 之前先锁 Session。
 - Join 交付与 Stop 只锁目标子树与直接父；整树读取锁定同根 Thread 并读取 Command，不额外锁 Model / Tool。
 
 退出证据与跨环境操作通过外键保留所引用的环境行；删除环境时若仍被引用，沿用软删除路径，不删除执行退出证据。`EXEC` 的源环境与回执环境必须不同，此跨表约束在登记时校验。
