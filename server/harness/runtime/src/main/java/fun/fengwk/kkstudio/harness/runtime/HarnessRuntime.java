@@ -228,7 +228,7 @@ public final class HarnessRuntime implements JobOperations {
         });
   }
 
-  /** 整棵执行树无活动义务，且没有尚待归约的控制命令，才允许定时输入。 */
+  /** 整棵执行树无活动义务，且邮箱中没有排队命令，才允许定时输入。 */
   public boolean isTreeConverged(UUID rootThreadId) {
     return store.transaction(
         tx -> {
