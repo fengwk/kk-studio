@@ -7,6 +7,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityRegistry;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
@@ -194,15 +195,8 @@ public class EnvironmentService {
   @Transactional
   public Optional<EnvironmentBindResponseDTO> redeemBindCode(
       String environmentId, String bindCode) {
-    if (environmentId == null
-        || environmentId.length() != 36
-        || !RegistrationTokens.isCredential(bindCode)) {
-      return Optional.empty();
-    }
-    UUID id;
-    try {
-      id = UUID.fromString(environmentId);
-    } catch (IllegalArgumentException invalidId) {
+    UUID id = Uuids.parseCanonicalOrNull(environmentId);
+    if (id == null || !RegistrationTokens.isCredential(bindCode)) {
       return Optional.empty();
     }
     String token = RegistrationTokens.generate();

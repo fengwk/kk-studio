@@ -30,6 +30,7 @@ import java.sql.Statement;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -103,6 +104,8 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
     EnvironmentBindCodeDTO current = service.issueBindCode(owner, id, created.getVersion());
     assertThat(current.getCode()).isNotEqualTo(prior.getCode());
     assertThat(service.redeemBindCode(created.getId(), prior.getCode())).isEmpty();
+    assertThat(service.redeemBindCode(created.getId().toUpperCase(Locale.ROOT), current.getCode()))
+        .isEmpty();
     var redeemed = service.redeemBindCode(created.getId(), current.getCode()).orElseThrow();
 
     assertThat(redeemed.getDaemonToken()).isNotEqualTo(oldToken);

@@ -231,6 +231,30 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
     verifyNoInteractions(runtime);
   }
 
+  @Test
+  void cancelJobAcceptsOnlyCanonicalTurnId() throws Exception {
+    String turnId = "abcdef00-0000-4000-8000-000000000001";
+    String path = "/api/harness/threads/" + idText(1) + "/jobs/job-1/cancel";
+    for (String invalid : List.of("null", "\"not-a-uuid\"", "\"" + turnId.toUpperCase() + "\"")) {
+      mockMvc
+          .perform(
+              post(path)
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("{\"turnId\":" + invalid + "}"))
+          .andExpect(status().isBadRequest());
+    }
+    verifyNoInteractions(runtime);
+
+    mockMvc
+        .perform(
+            post(path)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"turnId\":\"" + turnId + "\"}"))
+        .andExpect(status().isNoContent());
+
+    verify(runtime).cancelJob(id(1), "job-1", PRINCIPAL.userId(), UUID.fromString(turnId));
+  }
+
   /** Thread control writes require the active turn's current Chat Space authorization. */
   @Test
   void yoloAndStopAreRejectedWhenTurnAuthorizationIsRevoked() throws Exception {

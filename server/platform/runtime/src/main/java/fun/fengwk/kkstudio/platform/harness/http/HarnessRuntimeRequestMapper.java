@@ -25,6 +25,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessExecutionAbandonDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessImageInputTier;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessJobCancelDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessModelOverrideDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadCompactDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadStopDTO;
@@ -89,6 +90,11 @@ public final class HarnessRuntimeRequestMapper {
   public static UUID toTurnYoloTurnId(HarnessThreadYoloUpdateDTO dto) {
     requireNonNull(dto, "yoloUpdateDTO");
     return dto.getTurnId() == null ? null : parseUuid(dto.getTurnId(), "turnId");
+  }
+
+  public static UUID toJobCancelTurnId(HarnessJobCancelDTO dto) {
+    requireNonNull(dto, "jobCancelDTO");
+    return parseUuid(dto.turnId(), "turnId");
   }
 
   public static SetThreadYoloCommand toSetThreadYoloCommand(
