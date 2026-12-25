@@ -30,6 +30,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -76,6 +77,22 @@ import java.util.stream.Stream;
 class OpenCliCanvasFunctionAdaptersTest {
 
   private static final ObjectMapper MAPPER = JsonMapper.builder().build();
+  private static final JsonNode REAL_CLI_COMMANDS = loadRealCliCommands();
+  private static final List<String> REAL_CLI_RESERVED_OPTIONS =
+      List.of(
+          "--profile",
+          "--format",
+          "--site-session",
+          "--keep-tab",
+          "--window",
+          "--trace",
+          "--verbose",
+          "--help",
+          "--version",
+          "-f",
+          "-v",
+          "-h",
+          "-V");
   private static final UUID CANVAS = new UUID(0L, 1L);
   private static final UUID SPACE = new UUID(0L, 4L);
   private static final UUID NODE = new UUID(0L, 2L);
@@ -213,6 +230,7 @@ class OpenCliCanvasFunctionAdaptersTest {
             "900"),
         tokens.subList(3, tokens.size()));
     assertNoHubManagedArguments(tokens);
+    validateRealCliArgv(tokens);
     assertEquals(List.of(RESOURCE_100, RESOURCE_101), context.openedResourceIds);
     assertEquals("GPT_IMAGE_MATERIALIZING", context.stages.get(context.stages.size() - 1));
     assertArrayEquals(new byte[] {1, 2, 3, 4}, context.materialized);
@@ -1532,6 +1550,97 @@ class OpenCliCanvasFunctionAdaptersTest {
             "--max-pages",
             "5"),
         argv.getAllValues().get(1));
+    validateRealCliArgv(argv.getAllValues().get(0));
+    validateRealCliArgv(argv.getAllValues().get(1));
+  }
+
+  /** 真实 OpenCLI commands.json：拒绝旧下划线参数，且适配器读取的结果列必须在命令列中声明。 */
+  @Test
+  void realOpenCliCommandsCatalogRejectsLegacyUnderscoreOptionsAndDeclaresReadColumns() {
+    assertTrue(realCliColumns("jimeng-agent/status").containsAll(List.of("status", "downloaded")));
+    assertTrue(realCliColumns("jimeng-agent/video").contains("submitted"));
+
+    validateRealCliArgv(
+        List.of(
+            "jimeng-agent",
+            "status",
+            "--workspace",
+            "workspace-1",
+            "--search-key",
+            "0123456789abcdef",
+            "--download",
+            "1",
+            "--type",
+            "video",
+            "--limit",
+            "1",
+            "--max-pages",
+            "5"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            validateRealCliArgv(
+                List.of(
+                    "jimeng-agent",
+                    "status",
+                    "--workspace",
+                    "workspace-1",
+                    "--search_key",
+                    "0123456789abcdef")));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            validateRealCliArgv(
+                List.of(
+                    "jimeng-agent",
+                    "status",
+                    "--workspace",
+                    "workspace-1",
+                    "--search-key",
+                    "0123456789abcdef",
+                    "--max_pages",
+                    "5")));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            validateRealCliArgv(
+                List.of(
+                    "jimeng-agent",
+                    "video",
+                    "--workspace",
+                    "workspace-1",
+                    "--ratio",
+                    "16:9",
+                    "--model_version",
+                    "seedance2.0fast",
+                    "--submit",
+                    "1")));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            validateRealCliArgv(
+                List.of(
+                    "jimeng-agent",
+                    "video",
+                    "--workspace",
+                    "workspace-1",
+                    "--ratio",
+                    "16:9",
+                    "--submit",
+                    "1")));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            validateRealCliArgv(
+                List.of(
+                    "jimeng-agent",
+                    "status",
+                    "--workspace",
+                    "workspace-1",
+                    "--search-key",
+                    "0123456789abcdef",
+                    "--download",
+                    "2")));
   }
 
   /** 失败信封前缀区分可证明未创建与不确定；公开原因固定文案加错误码，不带远端正文。 */
@@ -2317,6 +2426,169 @@ class OpenCliCanvasFunctionAdaptersTest {
         List.of(),
         executionId == null ? "SEEDANCE_STATUS_WAITING" : "SEEDANCE_STATUS_POLLING",
         state);
+  }
+
+  private static JsonNode loadRealCliCommands() {
+    try (InputStream input =
+        OpenCliCanvasFunctionAdaptersTest.class.getResourceAsStream("commands.json")) {
+      if (input == null) {
+        throw new IllegalStateException("missing real OpenCLI commands.json test resource");
+      }
+      return MAPPER.readTree(input);
+    } catch (IOException exception) {
+      throw new UncheckedIOException(exception);
+    }
+  }
+
+  /** 以 Hub 同等规则校验 caller argv：声明、连字符、必填、类型与枚举均来自真实 commands.json。 */
+  private static void validateRealCliArgv(List<String> argv) {
+    if (argv == null || argv.size() < 2) {
+      throw new IllegalArgumentException("argv must start with <site> <command>");
+    }
+    String site = argv.get(0);
+    String name = argv.get(1);
+    if (site == null || site.isBlank() || name == null || name.isBlank()) {
+      throw new IllegalArgumentException("argv site and command must not be blank");
+    }
+    JsonNode command = REAL_CLI_COMMANDS.get(site + "/" + name);
+    if (command == null || !command.isObject()) {
+      throw new IllegalArgumentException("Unknown OpenCLI command: " + site + "/" + name);
+    }
+    List<JsonNode> positionals = new ArrayList<>();
+    Map<String, JsonNode> named = new LinkedHashMap<>();
+    for (JsonNode arg : command.path("args")) {
+      String argName = arg.path("name").textValue();
+      if (arg.path("positional").booleanValue()) {
+        positionals.add(arg);
+      } else {
+        named.put(argName, arg);
+      }
+    }
+    Map<String, Boolean> seen = new LinkedHashMap<>();
+    int positionalCursor = 0;
+    int cursor = 2;
+    while (cursor < argv.size()) {
+      String token = argv.get(cursor);
+      if (token == null || token.isBlank()) {
+        throw new IllegalArgumentException("Empty token at position " + cursor);
+      }
+      int equals = token.indexOf('=');
+      String optionToken = equals > 0 ? token.substring(0, equals) : token;
+      if (REAL_CLI_RESERVED_OPTIONS.contains(optionToken)) {
+        throw new IllegalArgumentException("Hub-owned option must not be supplied: " + optionToken);
+      }
+      if (!token.startsWith("-")) {
+        if (positionalCursor >= positionals.size()) {
+          throw new IllegalArgumentException("Unexpected positional argument: " + token);
+        }
+        JsonNode arg = positionals.get(positionalCursor++);
+        validateRealCliValue(arg, token);
+        seen.put(arg.path("name").textValue(), true);
+        cursor += 1;
+        continue;
+      }
+      if (optionToken.length() == 2 && optionToken.startsWith("-")) {
+        throw new IllegalArgumentException("Hub-owned short option must not be supplied: " + token);
+      }
+      if (!optionToken.startsWith("--")) {
+        throw new IllegalArgumentException("Unknown OpenCLI option: " + optionToken);
+      }
+      String optionName = optionToken.substring(2);
+      JsonNode arg = named.get(optionName);
+      if (arg == null) {
+        throw new IllegalArgumentException("Unknown OpenCLI option: " + optionToken);
+      }
+      String type = arg.path("type").textValue();
+      boolean booleanFlag =
+          !arg.path("valueRequired").booleanValue()
+              && !arg.path("required").booleanValue()
+              && ("boolean".equalsIgnoreCase(type) || "bool".equalsIgnoreCase(type));
+      if (booleanFlag) {
+        if (equals > 0) {
+          throw new IllegalArgumentException(
+              "Boolean flag must not carry an inline value: " + optionToken);
+        }
+        seen.put(optionName, true);
+        cursor += 1;
+        continue;
+      }
+      String value;
+      if (equals > 0) {
+        value = token.substring(equals + 1);
+        cursor += 1;
+      } else {
+        if (cursor + 1 >= argv.size()) {
+          throw new IllegalArgumentException("OpenCLI option requires a value: " + optionToken);
+        }
+        value = argv.get(cursor + 1);
+        if (value == null) {
+          throw new IllegalArgumentException(
+              "OpenCLI option value must not be null: " + optionToken);
+        }
+        cursor += 2;
+      }
+      validateRealCliValue(arg, value);
+      seen.put(optionName, true);
+    }
+    for (JsonNode arg : command.path("args")) {
+      String argName = arg.path("name").textValue();
+      if (arg.path("required").booleanValue() && !seen.containsKey(argName)) {
+        throw new IllegalArgumentException("Missing required OpenCLI argument: " + argName);
+      }
+    }
+  }
+
+  private static void validateRealCliValue(JsonNode arg, String value) {
+    String name = arg.path("name").textValue();
+    String type = arg.path("type").textValue();
+    if ("int".equalsIgnoreCase(type) || "integer".equalsIgnoreCase(type)) {
+      try {
+        Long.parseLong(value.trim());
+      } catch (NumberFormatException error) {
+        throw new IllegalArgumentException(
+            "OpenCLI option --" + name + " expects int but got: " + value);
+      }
+    } else if ("float".equalsIgnoreCase(type)
+        || "double".equalsIgnoreCase(type)
+        || "number".equalsIgnoreCase(type)) {
+      try {
+        Double.parseDouble(value.trim());
+      } catch (NumberFormatException error) {
+        throw new IllegalArgumentException(
+            "OpenCLI option --" + name + " expects number but got: " + value);
+      }
+    } else if ("boolean".equalsIgnoreCase(type) || "bool".equalsIgnoreCase(type)) {
+      if (!"true".equalsIgnoreCase(value) && !"false".equalsIgnoreCase(value)) {
+        throw new IllegalArgumentException(
+            "OpenCLI option --" + name + " expects boolean but got: " + value);
+      }
+    }
+    JsonNode choices = arg.path("choices");
+    if (choices.isArray() && !choices.isEmpty()) {
+      List<String> allowed = new ArrayList<>();
+      for (JsonNode choice : choices) {
+        allowed.add(
+            choice.isNumber()
+                ? choice.decimalValue().stripTrailingZeros().toPlainString()
+                : choice.asString());
+      }
+      if (!allowed.contains(value)) {
+        throw new IllegalArgumentException(
+            "OpenCLI option --" + name + " value not in choices: " + value);
+      }
+    }
+  }
+
+  private static List<String> realCliColumns(String key) {
+    JsonNode command = REAL_CLI_COMMANDS.get(key);
+    if (command == null || !command.path("columns").isArray()) {
+      throw new IllegalArgumentException("Unknown OpenCLI command columns: " + key);
+    }
+    List<String> columns = new ArrayList<>();
+    for (JsonNode column : command.path("columns")) {
+      columns.add(column.asString());
+    }
+    return List.copyOf(columns);
   }
 
   private static void assertNoHubManagedArguments(List<String> argv) {

@@ -1,0 +1,372 @@
+{
+  "jimeng-agent/status": {
+    "site": "jimeng-agent",
+    "name": "status",
+    "access": "write",
+    "browser": true,
+    "siteSession": "ephemeral",
+    "args": [
+      {
+        "name": "workspace",
+        "type": "string",
+        "required": true,
+        "valueRequired": true,
+        "positional": false,
+        "choices": [],
+        "default": null,
+        "help": "Jimeng workspace id used in the visible generate URL",
+        "repeatable": false
+      },
+      {
+        "name": "search-key",
+        "type": "string",
+        "required": true,
+        "valueRequired": true,
+        "positional": false,
+        "choices": [],
+        "default": null,
+        "help": "Search key / asset id / prompt snippet used to filter history cards",
+        "repeatable": false
+      },
+      {
+        "name": "download",
+        "type": "int",
+        "required": false,
+        "valueRequired": false,
+        "positional": false,
+        "choices": [
+          0,
+          1
+        ],
+        "default": 0,
+        "help": "0 = return status only (default); 1 = download the newest ready video match",
+        "repeatable": false
+      },
+      {
+        "name": "type",
+        "type": "string",
+        "required": false,
+        "valueRequired": true,
+        "positional": false,
+        "choices": [
+          "auto",
+          "video",
+          "image"
+        ],
+        "default": "auto",
+        "help": "History type filter preference (default auto, prefers video)",
+        "repeatable": false
+      },
+      {
+        "name": "limit",
+        "type": "int",
+        "required": false,
+        "valueRequired": false,
+        "positional": false,
+        "choices": [],
+        "default": 1,
+        "help": "Max matching rows to return (default 1)",
+        "repeatable": false
+      },
+      {
+        "name": "max-pages",
+        "type": "int",
+        "required": false,
+        "valueRequired": false,
+        "positional": false,
+        "choices": [],
+        "default": 5,
+        "help": "Max virtual-list scroll pages while searching (default 5)",
+        "repeatable": false
+      },
+      {
+        "name": "op",
+        "type": "string",
+        "required": false,
+        "valueRequired": true,
+        "positional": false,
+        "choices": [],
+        "default": null,
+        "help": "Download directory when --download 1 (default: ~/Downloads/jimeng-agent)",
+        "repeatable": false
+      }
+    ],
+    "columns": [
+      "status",
+      "workspace",
+      "search-key",
+      "data-id",
+      "task-type",
+      "cancelled",
+      "downloaded",
+      "path",
+      "collected",
+      "collected-from",
+      "download-bytes",
+      "download-note",
+      "download-variant",
+      "download-error",
+      "download-warning",
+      "download-skipped",
+      "match-count",
+      "rank",
+      "source",
+      "media-url",
+      "reply",
+      "text"
+    ]
+  },
+  "jimeng-agent/video": {
+    "site": "jimeng-agent",
+    "name": "video",
+    "access": "write",
+    "browser": true,
+    "siteSession": "persistent",
+    "args": [
+      {
+        "name": "workspace",
+        "type": "string",
+        "required": true,
+        "valueRequired": true,
+        "positional": false,
+        "choices": [],
+        "default": null,
+        "help": "Jimeng workspace id used in the visible generate URL",
+        "repeatable": false
+      },
+      {
+        "name": "image",
+        "type": "string",
+        "required": false,
+        "valueRequired": true,
+        "positional": false,
+        "choices": [],
+        "default": null,
+        "help": "Image reference path (repeatable; comma-separated values also accepted)",
+        "repeatable": true
+      },
+      {
+        "name": "video",
+        "type": "string",
+        "required": false,
+        "valueRequired": true,
+        "positional": false,
+        "choices": [],
+        "default": null,
+        "help": "Video reference path (repeatable; maximum 3)",
+        "repeatable": true
+      },
+      {
+        "name": "audio",
+        "type": "string",
+        "required": false,
+        "valueRequired": true,
+        "positional": false,
+        "choices": [],
+        "default": null,
+        "help": "Audio reference path (repeatable; maximum 3)",
+        "repeatable": true
+      },
+      {
+        "name": "prompt",
+        "type": "string",
+        "required": false,
+        "valueRequired": true,
+        "positional": false,
+        "choices": [],
+        "default": null,
+        "help": "Prompt text. Use @图片1 / @视频1 / @音频1 for rich references.",
+        "repeatable": false
+      },
+      {
+        "name": "duration",
+        "type": "int",
+        "required": false,
+        "valueRequired": false,
+        "positional": false,
+        "choices": [],
+        "default": 5,
+        "help": "Requested video duration in seconds (4-15; default 5)",
+        "repeatable": false
+      },
+      {
+        "name": "ratio",
+        "type": "string",
+        "required": true,
+        "valueRequired": true,
+        "positional": false,
+        "choices": [
+          "1:1",
+          "3:4",
+          "16:9",
+          "4:3",
+          "9:16",
+          "21:9"
+        ],
+        "default": null,
+        "help": "Requested output ratio",
+        "repeatable": false
+      },
+      {
+        "name": "model-version",
+        "type": "string",
+        "required": true,
+        "valueRequired": true,
+        "positional": false,
+        "choices": [
+          "seedance2.0",
+          "seedance2.0fast",
+          "seedance2.0_vip",
+          "seedance2.0fast_vip",
+          "seedance2.0mini"
+        ],
+        "default": null,
+        "help": "Seedance model directive included in the Agent prompt",
+        "repeatable": false
+      },
+      {
+        "name": "retry",
+        "type": "int",
+        "required": false,
+        "valueRequired": false,
+        "positional": false,
+        "choices": [],
+        "default": 0,
+        "help": "Preparation retry count (default 0; prefers in-page recovery before a fresh workspace)",
+        "repeatable": false
+      },
+      {
+        "name": "submit",
+        "type": "int",
+        "required": false,
+        "valueRequired": false,
+        "positional": false,
+        "choices": [
+          0,
+          1
+        ],
+        "default": 0,
+        "help": "0 = prepare only after green checkpoint (default); 1 = formally submit generation after checkpoint passes",
+        "repeatable": false
+      },
+      {
+        "name": "asset-id",
+        "type": "string",
+        "required": false,
+        "valueRequired": true,
+        "positional": false,
+        "choices": [],
+        "default": null,
+        "help": "Optional 16-character hexadecimal asset id (defaults to a generated id)",
+        "repeatable": false
+      },
+      {
+        "name": "max-credits",
+        "type": "string",
+        "required": false,
+        "valueRequired": true,
+        "positional": false,
+        "choices": [],
+        "default": null,
+        "help": "Maximum credits for automatic confirmation of a one-video card after submit (default: do not click)",
+        "repeatable": false
+      }
+    ],
+    "columns": [
+      "status",
+      "workspace",
+      "workspace-url",
+      "uploaded",
+      "mentions",
+      "asset-id",
+      "retry-used",
+      "submitted",
+      "checkpoint-ok",
+      "confirmation",
+      "thread-id",
+      "conversation-id",
+      "submit-request-count",
+      "generation",
+      "generation-detail",
+      "credits",
+      "card-clicked",
+      "max-credits"
+    ]
+  },
+  "chatgpt-agent/ask": {
+    "site": "chatgpt-agent",
+    "name": "ask",
+    "access": "write",
+    "browser": true,
+    "siteSession": null,
+    "args": [
+      {
+        "name": "prompt",
+        "type": "string",
+        "required": true,
+        "valueRequired": false,
+        "positional": true,
+        "choices": [],
+        "default": null,
+        "help": "Prompt to send",
+        "repeatable": false
+      },
+      {
+        "name": "session",
+        "type": "string",
+        "required": false,
+        "valueRequired": true,
+        "positional": false,
+        "choices": [],
+        "default": null,
+        "help": "Continue an existing conversation id or /c/<id> URL; omit to start a new chat",
+        "repeatable": false
+      },
+      {
+        "name": "timeout",
+        "type": "int",
+        "required": false,
+        "valueRequired": false,
+        "positional": false,
+        "choices": [],
+        "default": 1200,
+        "help": "Max seconds to wait for the agent turn (default 1200)",
+        "repeatable": false
+      },
+      {
+        "name": "file",
+        "type": "string",
+        "required": false,
+        "valueRequired": true,
+        "positional": false,
+        "choices": [],
+        "default": null,
+        "help": "Local file to attach (repeatable up to 20 files: --file \"/absolute/path/to/file1\" --file \"/absolute/path/to/file2\"); comma-separated also ok",
+        "repeatable": true
+      },
+      {
+        "name": "op",
+        "type": "string",
+        "required": false,
+        "valueRequired": true,
+        "positional": false,
+        "choices": [],
+        "default": null,
+        "help": "Output directory for images and files (default: ~/Pictures/chatgpt-agent)",
+        "repeatable": false
+      }
+    ],
+    "columns": [
+      "conversationId",
+      "conversationUrl",
+      "text",
+      "files",
+      "images",
+      "sources",
+      "downloads",
+      "uploads",
+      "source",
+      "reason"
+    ]
+  }
+}
