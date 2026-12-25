@@ -223,6 +223,7 @@ class ChatSpacePostgresIntegrationTest {
         TransactionTemplate.class, () -> new TransactionTemplate(transactionManager));
     context.registerBean(NotificationBus.class, () -> mock(NotificationBus.class));
     context.registerBean(SessionBlobRefManager.class, () -> mock(SessionBlobRefManager.class));
+    context.registerBean(StorageBlobManager.class, () -> mock(StorageBlobManager.class));
     cwdQueries = mock(EnvironmentHostQueries.class);
     context.registerBean(EnvironmentHostQueries.class, () -> cwdQueries);
     context.registerBean(SessionDirectoryProbe.class, () -> mock(SessionDirectoryProbe.class));

@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 import fun.fengwk.kkstudio.harness.spi.ToolResultHistoryMaterializer;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.model.ProviderImageModelViewService;
 import fun.fengwk.kkstudio.platform.harness.model.ProviderResourceMaterializer;
 import fun.fengwk.kkstudio.platform.harness.tool.gateway.GlobalStorageToolResultHistoryMaterializer;
@@ -29,6 +30,7 @@ class HarnessResourceConfigurationTest {
         .withBean(
             ProviderImageModelViewService.class, () -> mock(ProviderImageModelViewService.class))
         .withBean(StorageUploadService.class, () -> mock(StorageUploadService.class))
+        .withBean(HarnessPlacementQuery.class, () -> mock(HarnessPlacementQuery.class))
         .withBean(SessionBlobRefManager.class, () -> mock(SessionBlobRefManager.class))
         .withBean(
             SystemSettingsSnapshot.class,
