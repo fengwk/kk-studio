@@ -100,6 +100,7 @@ Usage: .\install.ps1 install -Env <UUID> -Version <version> -Studio <origin>
        .\install.ps1 update -Env <UUID> -Version <version>
        .\install.ps1 status -Env <UUID>
        .\install.ps1 uninstall -Env <UUID> [-DeleteCardData]
+       .\install.ps1 recover -Env <UUID>
        .\install.ps1 help
 
 One Studio card is one installation. The canonical -EnvironmentId UUID scopes the task and
@@ -127,7 +128,7 @@ card is reported, not waited on. If binding fails during reinstall, the installe
 only the service it stopped. Failures after successful binding do not restart the original service.
 Updates keep one bounded, private program/configuration snapshot and durable phase record in .work
 until 60 seconds of live READY on the exact target version, process and connection generation. A
-separate per-user logon task recovers interrupted transactions before the disabled daemon task starts;
+separate per-user logon task runs recover for interrupted updates before the disabled daemon task starts;
 it refuses a busy operation lock and lets Task Scheduler retry. A completed rollback records whether
 old-code READY was proven online in the single bounded last-operation.json diagnostic record.
 

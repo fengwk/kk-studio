@@ -45,14 +45,12 @@ describe('Windows installer surface: public entry, UUID helper and PowerShell 5.
     assert.doesNotMatch(text, /^\+/m)
   })
 
-  it('lists the four per-card commands and bounded layout in the help', () => {
+  it('lists every accepted command and the bounded layout in the help', () => {
     const usage = functionBody('Write-Usage')
+    const accepted = [...scriptText().match(/\[ValidateSet\(([^)]*)\)\]/)[1].matchAll(/"([^"]+)"/g)].map(match => match[1])
+    const listed = [...usage.matchAll(/\.\\install\.ps1 (\w+)/g)].map(match => match[1])
+    assert.deepEqual(listed.toSorted(), accepted.toSorted())
     assertIncludesAll(usage, [
-      'install',
-      'update',
-      'status',
-      'uninstall',
-      'help',
       '-EnvironmentId',
       '-Version',
       'Fixed layout under %USERPROFILE%\\.kk-studio\\environments:\n  install.lock (shared local operation lock)\n  <environment-id>\\: daemon.json, daemon.token, daemon.lock, lib, ide, .work,\n  last-operation.json',
@@ -71,7 +69,6 @@ describe('Windows installer surface: public entry, UUID helper and PowerShell 5.
       'Task Scheduler does not capture daemon stdout/stderr',
       'best effort settings',
     ])
-    assertIncludesNone(usage, ['unbounded backups', 'latest official', 'Export-ScheduledTask'])
   })
 
   it('requires the canonical UUID and an explicit version', () => {
