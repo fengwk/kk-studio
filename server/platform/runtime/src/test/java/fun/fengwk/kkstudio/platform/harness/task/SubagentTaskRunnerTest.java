@@ -1159,9 +1159,6 @@ class SubagentTaskRunnerTest {
             invocationId,
             parentThreadId,
             rootSessionId,
-            parentThreadId,
-            rootSessionId,
-            UUID.randomUUID(),
             NOW,
             TurnMediaCapabilities.NONE,
             Optional.empty());

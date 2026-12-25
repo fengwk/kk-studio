@@ -42,15 +42,30 @@ import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.ToolInputAcceptance;
 import fun.fengwk.kkstudio.harness.api.ToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
+import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingInteraction;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
+import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
+import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.api.tool.ToolInputReceipt;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
@@ -789,6 +804,331 @@ class HarnessRuntimeToolInputTest {
                         command(
                             baseline.threadId(), TestIds.id(99), submissionId, "alice", answers))));
     assertConflict(HarnessConflictReason.INPUT_SUBMISSION_NOT_APPLICABLE, unknownToolConflict);
+  }
+
+  /**
+   * 已物化结果必须在当前 Thread 的 head 路径上，且结果之前最近的 TURN_START 由该 Thread 发起；其他分支即使共享同一 Session 或包含同一 Entry
+   * 也不能读取。
+   */
+  @Test
+  void materializedResultIsNotVisibleFromOtherBranches() {
+    ToolBaseline baseline = seedAskUserBaseline(store);
+    parkForInput(store, baseline, T3);
+    UUID submissionId = TestIds.id(71);
+    List<List<String>> answers = List.of(List.of("safe"), List.of("c", "b"));
+    ToolInputSubmissionCommand originalCommand =
+        command(baseline.threadId(), baseline.toolId(), submissionId, "alice", answers);
+    ToolInputAcceptance initial =
+        runtime.submitTurnToolInput(TurnControlCommands.submission(runtime, originalCommand));
+
+    UUID resultEntryId = TestIds.id(72);
+    materializeToolResult(baseline, resultEntryId);
+
+    ThreadState owner =
+        store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow());
+    Entry resultEntry = store.transaction(tx -> tx.entries().find(resultEntryId).orElseThrow());
+    UUID beforeResultId = resultEntry.parentEntryId();
+    UUID branchAfterId = UUID.randomUUID();
+    UUID branchBeforeId = UUID.randomUUID();
+    insertForkThread(owner, resultEntryId, branchAfterId);
+    insertForkThread(owner, beforeResultId, branchBeforeId);
+
+    for (UUID foreignBranchId : List.of(branchAfterId, branchBeforeId)) {
+      DomainException error =
+          assertThrows(
+              DomainException.class,
+              () ->
+                  runtime.submitTurnToolInput(
+                      new TurnToolInputSubmissionCommand(
+                          foreignBranchId,
+                          UUID.randomUUID(),
+                          UUID.randomUUID(),
+                          baseline.toolId(),
+                          submissionId,
+                          "alice",
+                          false,
+                          answers)));
+      assertConflict(HarnessConflictReason.INPUT_SUBMISSION_NOT_APPLICABLE, error);
+    }
+
+    // 同一 Thread 自己仍能精确重放同一物化结果，证明上方拒绝来自归属校验而非记录缺失。
+    ToolInputAcceptance ownerReplay =
+        runtime.submitTurnToolInput(TurnControlCommands.submission(runtime, originalCommand));
+    assertTrue(ownerReplay.materialized());
+    assertEquals(initial.receipt(), ownerReplay.receipt());
+  }
+
+  /** 共享父历史的子 Thread 结果只在自己的分支可达：兄弟分支与父 Thread 都看不到，子 Thread 自己的结果可被找到并核对回执。 */
+  @Test
+  void materializedChildResultsAreIsolatedFromParentAndSiblingForks() {
+    ToolBaseline baseline = seedAskUserBaseline(store);
+    parkForInput(store, baseline, T3);
+    ToolInputSubmissionCommand originalCommand =
+        command(
+            baseline.threadId(),
+            baseline.toolId(),
+            TestIds.id(73),
+            "alice",
+            List.of(List.of("safe"), List.of("c", "b")));
+    runtime.submitTurnToolInput(TurnControlCommands.submission(runtime, originalCommand));
+    materializeToolResult(baseline, TestIds.id(74));
+
+    ThreadState parent =
+        store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow());
+    EntryPath parentPath = store.transaction(tx -> tx.entries().loadPath(parent.headEntryId()));
+    AssistantMessageMetadata assistantMetadata =
+        parentPath.entries().stream()
+            .map(Entry::payload)
+            .filter(MessagePayload.class::isInstance)
+            .map(MessagePayload.class::cast)
+            .filter(payload -> payload.assistantMetadata() != null)
+            .findFirst()
+            .orElseThrow()
+            .assistantMetadata();
+    UUID openTurnStartId = parentPath.openTurnStart().orElseThrow().id();
+    var settings =
+        ((TurnStartPayload) parentPath.openTurnStart().orElseThrow().payload()).settings();
+    UUID turnEndId = UUID.randomUUID();
+    UUID parentTurnEndId = closeParentTurn(parent, openTurnStartId, turnEndId);
+    ThreadState closedParent =
+        store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow());
+
+    UUID childA = UUID.randomUUID();
+    UUID childB = UUID.randomUUID();
+    UUID toolA = UUID.randomUUID();
+    UUID toolB = UUID.randomUUID();
+    UUID submissionA = UUID.randomUUID();
+    UUID submissionB = UUID.randomUUID();
+    insertChildMaterializedTool(
+        closedParent, parentTurnEndId, childA, toolA, submissionA, settings, assistantMetadata);
+    insertChildMaterializedTool(
+        closedParent, parentTurnEndId, childB, toolB, submissionB, settings, assistantMetadata);
+
+    // 每个子 Thread 自己的 head 路径能找到自己的物化结果：传入不同 submissionId 时在回执比对阶段报 MISMATCH，而非 NOT_APPLICABLE。
+    for (List<UUID> own :
+        List.of(List.of(childA, toolA, submissionA), List.of(childB, toolB, submissionB))) {
+      UUID childId = own.get(0);
+      UUID toolId = own.get(1);
+      TurnToolInputSubmissionCommand wrongSubmission =
+          ownTurnSubmission(childId, toolId, UUID.randomUUID());
+      DomainException mismatch =
+          assertThrows(DomainException.class, () -> runtime.submitTurnToolInput(wrongSubmission));
+      assertConflict(HarnessConflictReason.INPUT_SUBMISSION_MISMATCH, mismatch);
+    }
+
+    // 兄弟 fork 互不可见对方分支上的结果。
+    DomainException crossSibling =
+        assertThrows(
+            DomainException.class,
+            () ->
+                runtime.submitTurnToolInput(
+                    new TurnToolInputSubmissionCommand(
+                        childA,
+                        UUID.randomUUID(),
+                        UUID.randomUUID(),
+                        toolB,
+                        submissionB,
+                        "alice",
+                        false,
+                        List.of())));
+    assertConflict(HarnessConflictReason.INPUT_SUBMISSION_NOT_APPLICABLE, crossSibling);
+
+    // 父 Thread 当前 head 只到共享父回合结束，看不到子 Thread 结果。
+    DomainException fromParent =
+        assertThrows(
+            DomainException.class,
+            () ->
+                runtime.submitTurnToolInput(
+                    new TurnToolInputSubmissionCommand(
+                        baseline.threadId(),
+                        UUID.randomUUID(),
+                        UUID.randomUUID(),
+                        toolA,
+                        submissionA,
+                        "alice",
+                        false,
+                        List.of())));
+    assertConflict(HarnessConflictReason.INPUT_SUBMISSION_NOT_APPLICABLE, fromParent);
+  }
+
+  private void materializeToolResult(ToolBaseline baseline, UUID resultEntryId) {
+    ToolInvocation acceptedTool =
+        store.transaction(tx -> tx.tools().find(baseline.toolId()).orElseThrow());
+    MessagePayload payload =
+        new HistoryPayloadMapper().toolResultPayload(acceptedTool, ImageInputTier.P1080);
+    store.transaction(
+        tx -> {
+          ThreadState thread = tx.threads().lock(baseline.threadId()).orElseThrow();
+          EntryPath path = tx.entries().loadPath(thread.headEntryId());
+          Instant now = clock.instant();
+          tx.entries()
+              .insert(
+                  new Entry(
+                      resultEntryId, path.root().sessionId(), thread.headEntryId(), payload, now));
+          tx.threads().update(thread.advanceHead(resultEntryId, now));
+          tx.tools().lockByAssistantEntry(acceptedTool.assistantEntryId());
+          tx.tools().deleteByIds(List.of(baseline.toolId()));
+          return null;
+        });
+  }
+
+  private void insertForkThread(ThreadState source, UUID headEntryId, UUID forkThreadId) {
+    store.transaction(
+        tx -> {
+          tx.threads()
+              .insert(
+                  new ThreadState(
+                      forkThreadId,
+                      source.sessionId(),
+                      source.rootThreadId(),
+                      headEntryId,
+                      "a".repeat(64),
+                      "fork-" + forkThreadId,
+                      source.id(),
+                      null,
+                      ThreadKind.SUBAGENT,
+                      ThreadConstraints.NONE,
+                      ThreadExecutionControl.RUNNABLE,
+                      0L,
+                      1L,
+                      0L,
+                      clock.instant(),
+                      clock.instant()));
+          return null;
+        });
+  }
+
+  private UUID closeParentTurn(ThreadState parent, UUID openTurnStartId, UUID turnEndId) {
+    store.transaction(
+        tx -> {
+          ThreadState locked = tx.threads().lock(parent.id()).orElseThrow();
+          EntryPath path = tx.entries().loadPath(locked.headEntryId());
+          tx.entries()
+              .insert(
+                  new Entry(
+                      turnEndId,
+                      path.root().sessionId(),
+                      locked.headEntryId(),
+                      new TurnEndPayload(
+                          openTurnStartId, TurnEndOutcome.COMPLETED, false, null, null),
+                      clock.instant()));
+          tx.threads().update(locked.advanceHead(turnEndId, clock.instant()));
+          return null;
+        });
+    return turnEndId;
+  }
+
+  private void insertChildMaterializedTool(
+      ThreadState parent,
+      UUID parentHeadId,
+      UUID childThreadId,
+      UUID toolInvocationId,
+      UUID submissionId,
+      BranchSettings settings,
+      AssistantMessageMetadata assistantMetadata) {
+    UUID turnStartId = UUID.randomUUID();
+    UUID userEntryId = UUID.randomUUID();
+    UUID assistantEntryId = UUID.randomUUID();
+    UUID resultEntryId = UUID.randomUUID();
+    TurnIdentity identity =
+        TurnControlCommands.identity(turnStartId, childThreadId, parentHeadId, settings);
+    MessagePayload resultPayload =
+        new MessagePayload(
+            new AgentMessage(
+                AgentMessageRole.TOOL,
+                List.of(
+                    new ToolResultMessageContent(
+                        "call-child",
+                        "bash",
+                        "bash",
+                        List.of(new TextMessageContent("ok")),
+                        false,
+                        "{}"))),
+            null,
+            new ToolResultMetadata(
+                toolInvocationId,
+                assistantEntryId,
+                0,
+                ToolResultStatus.SUCCEEDED,
+                null,
+                new ToolInputReceipt(submissionId, "alice", T5),
+                "bash"));
+    store.transaction(
+        tx -> {
+          tx.entries()
+              .insert(
+                  new Entry(
+                      turnStartId,
+                      parent.sessionId(),
+                      parentHeadId,
+                      TurnStartPayload.execution(
+                          TurnStartReason.INPUT, settings, childThreadId, null, identity),
+                      clock.instant()));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      userEntryId,
+                      parent.sessionId(),
+                      turnStartId,
+                      new MessagePayload(AgentMessage.user("child input"), null, null),
+                      clock.instant()));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      assistantEntryId,
+                      parent.sessionId(),
+                      userEntryId,
+                      new MessagePayload(
+                          new AgentMessage(
+                              AgentMessageRole.ASSISTANT,
+                              List.of(
+                                  new ToolCallMessageContent("call-child", "bash", "bash", "{}"))),
+                          assistantMetadata,
+                          null),
+                      clock.instant()));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      resultEntryId,
+                      parent.sessionId(),
+                      assistantEntryId,
+                      resultPayload,
+                      clock.instant()));
+          tx.threads()
+              .insert(
+                  new ThreadState(
+                      childThreadId,
+                      parent.sessionId(),
+                      parent.rootThreadId(),
+                      resultEntryId,
+                      "a".repeat(64),
+                      "child-" + childThreadId,
+                      parent.id(),
+                      null,
+                      ThreadKind.SUBAGENT,
+                      ThreadConstraints.NONE,
+                      ThreadExecutionControl.RUNNABLE,
+                      0L,
+                      1L,
+                      0L,
+                      clock.instant(),
+                      clock.instant()));
+          return null;
+        });
+  }
+
+  private TurnToolInputSubmissionCommand ownTurnSubmission(
+      UUID childId, UUID toolId, UUID submissionId) {
+    TurnIdentity identity = TurnControlCommands.identity(runtime, childId);
+    return new TurnToolInputSubmissionCommand(
+        childId,
+        identity.actorId(),
+        identity.turnId(),
+        toolId,
+        submissionId,
+        "alice",
+        false,
+        List.of());
   }
 
   /**

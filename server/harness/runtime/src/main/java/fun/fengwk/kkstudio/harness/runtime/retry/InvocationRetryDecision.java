@@ -13,12 +13,9 @@ import java.util.Objects;
  * 先于任何请求发出持久化并计入 attempt），因此 {@code allowsRetry} / {@code delayBeforeRetry}
  * 的语义与线上正常重试完全一致；一旦预算耗尽，调用方必须以明确的失败终止，不得无限重试。
  */
-public record InvocationRetryDecision(boolean retry, Duration delay, int chargeableAttempt) {
+public record InvocationRetryDecision(boolean retry, Duration delay) {
 
   public InvocationRetryDecision {
-    if (chargeableAttempt <= 0) {
-      throw new IllegalArgumentException("chargeableAttempt must be positive");
-    }
     if (retry) {
       delay = Objects.requireNonNull(delay, "delay");
     } else if (delay != null) {
@@ -34,9 +31,8 @@ public record InvocationRetryDecision(boolean retry, Duration delay, int chargea
       throw new IllegalArgumentException("chargeableAttempt must be positive");
     }
     if (!retryable || !policy.allowsRetry(chargeableAttempt)) {
-      return new InvocationRetryDecision(false, null, chargeableAttempt);
+      return new InvocationRetryDecision(false, null);
     }
-    return new InvocationRetryDecision(
-        true, policy.delayBeforeRetry(chargeableAttempt), chargeableAttempt);
+    return new InvocationRetryDecision(true, policy.delayBeforeRetry(chargeableAttempt));
   }
 }

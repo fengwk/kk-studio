@@ -46,7 +46,7 @@ public interface ThreadStore {
   /**
    * 批量删除 Thread 及其全部 Command / Driver 私有行 / ToolInvocation / Work / Join / Stop 回执；要求所有 Thread 已按
    * UUID 升序锁定。Driver 私有行由 {@link DriverThreadDeletion} 生命周期清理，调用方必须传入组合根的 Driver 生命周期；不持有 Driver
-   * 私有行的调用方显式传入 {@link DriverThreadDeletion#NONE}。
+   * 私有行的调用方传入不含任何 Driver 的 {@link DriverThreadDeletion} 实现。
    */
   int delete(List<UUID> threadIds, DriverThreadDeletion driverDeletion);
 }

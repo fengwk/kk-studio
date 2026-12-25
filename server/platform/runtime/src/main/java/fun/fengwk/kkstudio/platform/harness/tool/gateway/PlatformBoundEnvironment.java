@@ -66,11 +66,6 @@ final class PlatformBoundEnvironment implements BoundEnvironment {
     this.imageInputTier = imageInputTier;
   }
 
-  @Override
-  public EnvironmentId environmentId() {
-    return environmentId;
-  }
-
   /**
    * 发送并阻塞等待单一绝对 deadline。{@code request.timeout} 是远端执行预算，{@code terminalDeliveryGrace}
    * 是终态传输恢复窗；两者只合成一次从发送前起算的等待上界，partial 与重连都不延长它。{@code timeout} 为 0 表示显式无界，不会因恢复窗变成有界等待。

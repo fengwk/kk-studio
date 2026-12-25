@@ -980,8 +980,6 @@ class ToolExecutionGatewayRunTest {
 
     ToolGateway.ReattachExecution reattach =
         new ToolGateway.ReattachExecution(
-            UUID.randomUUID(),
-            ToolGatewayTestSupport.THREAD_ID,
             request,
             ToolGatewayTestSupport.ENV_A,
             remoteExecutionId,
@@ -1043,8 +1041,6 @@ class ToolExecutionGatewayRunTest {
     UUID remoteExecutionId = UUID.randomUUID();
     ToolGateway.ReattachExecution reattach =
         new ToolGateway.ReattachExecution(
-            UUID.randomUUID(),
-            ToolGatewayTestSupport.THREAD_ID,
             ToolGatewayTestSupport.environmentRequest("call-1", ToolGatewayTestSupport.ENV_A),
             ToolGatewayTestSupport.ENV_A,
             remoteExecutionId,
@@ -1087,8 +1083,6 @@ class ToolExecutionGatewayRunTest {
         ToolGatewayTestSupport.gateway(ToolGatewayTestSupport.defaultCatalog(), transport, store);
     ToolGateway.ReattachExecution reattach =
         new ToolGateway.ReattachExecution(
-            UUID.randomUUID(),
-            ToolGatewayTestSupport.THREAD_ID,
             ToolGatewayTestSupport.environmentRequest("call-1", ToolGatewayTestSupport.ENV_A),
             ToolGatewayTestSupport.ENV_A,
             UUID.randomUUID(),
@@ -1126,8 +1120,6 @@ class ToolExecutionGatewayRunTest {
         ToolGatewayTestSupport.environmentRequest("call-1", ToolGatewayTestSupport.ENV_A);
     ToolGateway.ReattachExecution reattach =
         new ToolGateway.ReattachExecution(
-            UUID.randomUUID(),
-            ToolGatewayTestSupport.THREAD_ID,
             request,
             ToolGatewayTestSupport.ENV_A,
             UUID.randomUUID(),
@@ -1147,8 +1139,6 @@ class ToolExecutionGatewayRunTest {
         ToolGatewayTestSupport.environmentRequest("call-1", ToolGatewayTestSupport.ENV_A);
     ToolGateway.ReattachExecution reattach =
         new ToolGateway.ReattachExecution(
-            UUID.randomUUID(),
-            ToolGatewayTestSupport.THREAD_ID,
             request,
             ToolGatewayTestSupport.ENV_A,
             UUID.randomUUID(),
@@ -1179,8 +1169,6 @@ class ToolExecutionGatewayRunTest {
         ToolGatewayTestSupport.environmentRequest("call-1", ToolGatewayTestSupport.ENV_A);
     ToolGateway.ReattachExecution reattach =
         new ToolGateway.ReattachExecution(
-            UUID.randomUUID(),
-            ToolGatewayTestSupport.THREAD_ID,
             request,
             ToolGatewayTestSupport.ENV_A,
             UUID.randomUUID(),
@@ -1210,8 +1198,6 @@ class ToolExecutionGatewayRunTest {
         ToolGatewayTestSupport.environmentRequest("call-1", ToolGatewayTestSupport.ENV_A);
     ToolGateway.ReattachExecution reattach =
         new ToolGateway.ReattachExecution(
-            UUID.randomUUID(),
-            ToolGatewayTestSupport.THREAD_ID,
             request,
             ToolGatewayTestSupport.ENV_A,
             UUID.randomUUID(),

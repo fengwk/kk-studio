@@ -8,7 +8,6 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
-import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionRecovery;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.time.Clock;
@@ -82,7 +81,7 @@ public final class ExecutionExitConfirmer {
    *
    * <p>目录无法枚举时抛出，调用方必须拒绝继续启动；数据库瞬态失败只保留该记录并交给同一个重放器继续重试，不阻塞其它健康记录。
    */
-  public LocalExecutionRecovery recoverPreviousRun() {
+  public void recoverPreviousRun() {
     if (!recovered.compareAndSet(false, true)) {
       throw new IllegalStateException("execution exit recovery may only run once");
     }
@@ -110,15 +109,15 @@ public final class ExecutionExitConfirmer {
     for (ReplayCandidate candidate : evidence.values()) {
       replay(candidate, now);
     }
-    List<UUID> ownerExited = new ArrayList<>();
-    List<UUID> cleaned = new ArrayList<>();
-    List<UUID> retained = new ArrayList<>();
+    int ownerExited = 0;
+    int cleaned = 0;
+    int retained = 0;
     for (ExecutionExitJournalRecord record : prepared) {
       frozenPrepared.put(record.executionId(), record);
       switch (reconcilePrepared(record, PHASE_RECOVER, now)) {
-        case OWNER_EXITED -> ownerExited.add(record.executionId());
-        case CLEANED -> cleaned.add(record.executionId());
-        case RETAINED -> retained.add(record.executionId());
+        case OWNER_EXITED -> ownerExited++;
+        case CLEANED -> cleaned++;
+        case RETAINED -> retained++;
       }
     }
     log.info(
@@ -126,11 +125,10 @@ public final class ExecutionExitConfirmer {
             + " cleaned={}; retained={}; unreadableFiles={}",
         evidence.size(),
         prepared.size(),
-        ownerExited.size(),
-        cleaned.size(),
-        retained.size(),
+        ownerExited,
+        cleaned,
+        retained,
         snapshot.failures().size());
-    return new LocalExecutionRecovery(ownerExited, cleaned, retained);
   }
 
   /** 用真实退出证据确认；journal 写入失败或事实缺失/冲突时抛出，数据库确认失败保留 journal 后原样抛出。 */

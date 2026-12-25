@@ -237,10 +237,7 @@ class FileToolTest {
         new ToolExecutionContext(
             UUID.randomUUID(),
             UUID.randomUUID(),
-            UUID.randomUUID(),
-            UUID.randomUUID(),
             ROOT_SESSION_ID,
-            UUID.randomUUID(),
             Instant.now(),
             TurnMediaCapabilities.NONE,
             Optional.ofNullable(environment));

@@ -68,20 +68,15 @@ class ToolGatewayTest {
         new ToolGateway.Execution(
             UUID.fromString("00000000-0000-0000-0000-000000000009"),
             scope(threadId),
-            1,
             PortTestData.toolRequest(),
             ToolApproval.notRequired(),
             observer);
     assertEquals(UUID.fromString("00000000-0000-0000-0000-000000000009"), execution.invocationId());
     assertEquals(threadId, execution.scope().threadId());
     assertEquals(
-        UUID.fromString("00000000-0000-0000-0000-0000000000c1"), execution.scope().sessionId());
-    assertEquals(
-        UUID.fromString("00000000-0000-0000-0000-0000000000c2"), execution.scope().rootThreadId());
-    assertEquals(
         UUID.fromString("00000000-0000-0000-0000-0000000000c3"), execution.scope().rootSessionId());
     assertEquals(TurnMediaCapabilities.NONE, execution.scope().mediaCapabilities());
-    assertEquals(1, execution.attempt());
+
     assertEquals(PortTestData.toolRequest(), execution.request());
     assertEquals(ToolApproval.notRequired(), execution.approval());
     assertSame(observer, execution.remoteExecutions());
@@ -92,7 +87,6 @@ class ToolGatewayTest {
             new ToolGateway.Execution(
                 UUID.fromString("00000000-0000-0000-0000-000000000001"),
                 scope(UUID.fromString("00000000-0000-0000-0000-000000000001")),
-                1,
                 null,
                 ToolApproval.notRequired(),
                 observer));
@@ -102,7 +96,6 @@ class ToolGatewayTest {
             new ToolGateway.Execution(
                 UUID.fromString("00000000-0000-0000-0000-000000000001"),
                 scope(UUID.fromString("00000000-0000-0000-0000-000000000001")),
-                1,
                 PortTestData.toolRequest(),
                 null,
                 observer));
@@ -112,7 +105,6 @@ class ToolGatewayTest {
             new ToolGateway.Execution(
                 UUID.fromString("00000000-0000-0000-0000-000000000001"),
                 scope(UUID.fromString("00000000-0000-0000-0000-000000000001")),
-                1,
                 PortTestData.toolRequest(),
                 ToolApproval.notRequired(),
                 null));
@@ -135,7 +127,6 @@ class ToolGatewayTest {
         new ToolGateway.Execution(
             UUID.fromString("00000000-0000-0000-0000-000000000009"),
             scope(UUID.fromString("00000000-0000-0000-0000-000000000007")),
-            1,
             PortTestData.toolRequest(),
             reviewedApproval,
             observer);
@@ -221,7 +212,6 @@ class ToolGatewayTest {
             new ToolGateway.Execution(
                 UUID.fromString("00000000-0000-0000-0000-000000000005"),
                 scope(UUID.fromString("00000000-0000-0000-0000-000000000003")),
-                1,
                 PortTestData.toolRequest(),
                 ToolApproval.notRequired(),
                 recordingObserver()));
@@ -235,8 +225,6 @@ class ToolGatewayTest {
     EnvironmentId envId = new EnvironmentId(UUID.randomUUID());
     ToolGateway.ReattachExecution reattachExecution =
         new ToolGateway.ReattachExecution(
-            invocationId,
-            threadId,
             PortTestData.toolRequest(),
             envId,
             UUID.fromString("00000000-0000-0000-0000-000000000008"),
@@ -250,8 +238,6 @@ class ToolGatewayTest {
 
   @Test
   void reattachExecutionValidation() {
-    UUID invocationId = UUID.randomUUID();
-    UUID threadId = UUID.randomUUID();
     ToolInvocationRequest request = PortTestData.toolRequest();
     EnvironmentId envId = new EnvironmentId(UUID.randomUUID());
     UUID remoteExecutionId = UUID.randomUUID();
@@ -260,16 +246,7 @@ class ToolGatewayTest {
 
     ToolGateway.ReattachExecution valid =
         new ToolGateway.ReattachExecution(
-            invocationId,
-            threadId,
-            request,
-            envId,
-            remoteExecutionId,
-            "fs.read",
-            timeout,
-            observer);
-    assertSame(invocationId, valid.invocationId());
-    assertSame(threadId, valid.threadId());
+            request, envId, remoteExecutionId, "fs.read", timeout, observer);
     assertSame(request, valid.request());
     assertSame(envId, valid.environmentId());
     assertSame(remoteExecutionId, valid.remoteExecutionId());
@@ -280,94 +257,38 @@ class ToolGatewayTest {
         NullPointerException.class,
         () ->
             new ToolGateway.ReattachExecution(
-                null, threadId, request, envId, remoteExecutionId, "fs.read", timeout, observer));
+                null, envId, remoteExecutionId, "fs.read", timeout, observer));
     assertThrows(
         NullPointerException.class,
         () ->
             new ToolGateway.ReattachExecution(
-                invocationId,
-                null,
-                request,
-                envId,
-                remoteExecutionId,
-                "fs.read",
-                timeout,
-                observer));
+                request, null, remoteExecutionId, "fs.read", timeout, observer));
+    assertThrows(
+        NullPointerException.class,
+        () ->
+            new ToolGateway.ReattachExecution(request, envId, null, "fs.read", timeout, observer));
     assertThrows(
         NullPointerException.class,
         () ->
             new ToolGateway.ReattachExecution(
-                invocationId,
-                threadId,
-                null,
-                envId,
-                remoteExecutionId,
-                "fs.read",
-                timeout,
-                observer));
+                request, envId, remoteExecutionId, "fs.read", null, observer));
     assertThrows(
         NullPointerException.class,
         () ->
             new ToolGateway.ReattachExecution(
-                invocationId,
-                threadId,
-                request,
-                null,
-                remoteExecutionId,
-                "fs.read",
-                timeout,
-                observer));
-    assertThrows(
-        NullPointerException.class,
-        () ->
-            new ToolGateway.ReattachExecution(
-                invocationId, threadId, request, envId, null, "fs.read", timeout, observer));
-    assertThrows(
-        NullPointerException.class,
-        () ->
-            new ToolGateway.ReattachExecution(
-                invocationId,
-                threadId,
-                request,
-                envId,
-                remoteExecutionId,
-                "fs.read",
-                null,
-                observer));
-    assertThrows(
-        NullPointerException.class,
-        () ->
-            new ToolGateway.ReattachExecution(
-                invocationId,
-                threadId,
-                request,
-                envId,
-                remoteExecutionId,
-                "fs.read",
-                timeout,
-                null));
+                request, envId, remoteExecutionId, "fs.read", timeout, null));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new ToolGateway.ReattachExecution(
-                invocationId,
-                threadId,
-                request,
-                envId,
-                remoteExecutionId,
-                "fs.read",
-                Duration.ofNanos(500),
-                observer));
+                request, envId, remoteExecutionId, "fs.read", Duration.ofNanos(500), observer));
   }
 
   /** 测试用的冻结上下文事实：Harness 在 admission 前随执行描述传入。 */
   private static ToolGateway.ExecutionScope scope(UUID threadId) {
     return new ToolGateway.ExecutionScope(
         threadId,
-        UUID.fromString("00000000-0000-0000-0000-0000000000c1"),
-        UUID.fromString("00000000-0000-0000-0000-0000000000c2"),
         UUID.fromString("00000000-0000-0000-0000-0000000000c3"),
-        UUID.fromString("00000000-0000-0000-0000-0000000000c4"),
         TurnMediaCapabilities.NONE,
         null,
         UUID.fromString("00000000-0000-0000-0000-0000000000c5"),

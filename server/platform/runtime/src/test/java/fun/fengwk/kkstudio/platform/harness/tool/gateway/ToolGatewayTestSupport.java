@@ -90,10 +90,7 @@ final class ToolGatewayTestSupport {
   static ToolGateway.ExecutionScope scope() {
     return new ToolGateway.ExecutionScope(
         THREAD_ID,
-        SESSION_ID,
-        ROOT_THREAD_ID,
         ROOT_SESSION_ID,
-        ASSISTANT_ENTRY_ID,
         TurnMediaCapabilities.NONE,
         TURN_ID,
         TURN_START_ENTRY_ID,
@@ -198,7 +195,7 @@ final class ToolGatewayTestSupport {
   static ToolGateway.Execution execution(
       ToolInvocationRequest request, ToolGateway.RemoteExecutionObserver remoteExecutions) {
     return new ToolGateway.Execution(
-        INVOCATION_ID, scope(), 1, request, ToolApproval.notRequired(), remoteExecutions);
+        INVOCATION_ID, scope(), request, ToolApproval.notRequired(), remoteExecutions);
   }
 
   static ToolExecutionGateway gateway(

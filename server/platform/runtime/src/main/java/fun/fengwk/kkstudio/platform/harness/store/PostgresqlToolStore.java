@@ -6,7 +6,6 @@ import fun.fengwk.kkstudio.harness.api.interaction.EnvironmentToolWait;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWait;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
-import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.spi.store.PendingToolInvocationRow;
 import fun.fengwk.kkstudio.harness.spi.store.ToolStore;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction.LockKey;
@@ -140,16 +139,6 @@ final class PostgresqlToolStore implements ToolStore {
   @Override
   public List<EnvironmentToolWait> listEnvironmentWaits(Collection<UUID> invocationIds) {
     return environmentWaits.listWaits(invocationIds);
-  }
-
-  @Override
-  public List<EnvironmentId> listReadyToolEnvironments() {
-    return environmentWaits.listReadyEnvironments();
-  }
-
-  @Override
-  public Optional<Instant> findNextEnvironmentWorkChange() {
-    return environmentWaits.findNextWorkChange();
   }
 
   @Override

@@ -14,21 +14,6 @@ import java.util.UUID;
  */
 public interface DriverThreadDeletion {
 
-  /** 无 Driver 私有状态的空实现；测试或纯核 Store 可直接使用。 */
-  DriverThreadDeletion NONE =
-      new DriverThreadDeletion() {
-        @Override
-        public List<WorkTarget> lockForDeletion(HarnessStore.Transaction tx, List<UUID> threadIds) {
-          return List.of();
-        }
-
-        @Override
-        public void deleteLocked(
-            HarnessStore.Transaction tx,
-            List<UUID> threadIds,
-            List<WorkTarget> lockedWorkTargets) {}
-      };
-
   /**
    * 按 Driver 自己的锁阶梯锁定待删除 Thread 的私有行，返回这些行持有的 Work target。
    *

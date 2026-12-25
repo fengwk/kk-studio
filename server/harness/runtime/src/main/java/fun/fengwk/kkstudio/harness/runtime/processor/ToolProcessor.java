@@ -44,7 +44,7 @@ import java.util.concurrent.ScheduledExecutorService;
  * Allow（不调用 evaluator / gateway），Allow 在短事务内持久 markApprovalNotRequired（Thread version +1）后进入执行；Ask
  * 转 WAITING_APPROVAL（version+1 + complete，不 request THREAD）；Deny 转 FAILED（version+1 + THREAD wake +
  * complete）；preflight 抛异常保持 READY / approval null / version 不变，按 {@code preflightFailureDelay}
- * reschedule。READY prepare 内读取执行上下文事实（会话 / 执行根 / 分支视图 / 冻结媒体能力）抛出异常时事务完整回滚，工具保持 READY 并按 {@code
+ * reschedule。READY prepare 内读取执行上下文事实（执行根会话 / 分支视图 / 冻结媒体能力）抛出异常时事务完整回滚，工具保持 READY 并按 {@code
  * admitFailureDelay} 有界重排。READY + completed approval 直接进入执行。WAITING_APPROVAL 只 complete TOOL
  * Work；RUNNING 过期租约恢复为 UNKNOWN（attempt 保留）+ version+1 + THREAD wake + complete，绝不重放 Tool；terminal
  * 行只确保 THREAD Work 后 complete，不重复 bump version。
@@ -405,7 +405,6 @@ public final class ToolProcessor implements AutoCloseable {
               new ToolGateway.Execution(
                   invocationId,
                   dispatched.scope(),
-                  Math.addExact(dispatched.attempt(), 1),
                   dispatched.request(),
                   dispatched.approval(),
                   execution.remoteExecutions()));
@@ -497,8 +496,6 @@ public final class ToolProcessor implements AutoCloseable {
       run =
           gateway.reattach(
               new ToolGateway.ReattachExecution(
-                  invocationId,
-                  reattach.threadId(),
                   reattach.request(),
                   reattach.remoteFact().environmentId(),
                   reattach.remoteFact().executionId(),

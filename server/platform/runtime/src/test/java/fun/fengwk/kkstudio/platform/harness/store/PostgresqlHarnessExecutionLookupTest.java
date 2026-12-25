@@ -189,9 +189,6 @@ class PostgresqlHarnessExecutionLookupTest {
         new ToolGateway.ExecutionScope(
             seed.threadId(),
             seed.sessionId(),
-            seed.rootThreadId(),
-            seed.sessionId(),
-            seed.assistantEntryId(),
             TurnMediaCapabilities.NONE,
             seed.turnId(),
             seed.turnStartId(),
@@ -234,12 +231,7 @@ class PostgresqlHarnessExecutionLookupTest {
         ((ToolGateway.Admitted)
                 gateway.admit(
                     new ToolGateway.Execution(
-                        seed.invocationId(),
-                        scope,
-                        1,
-                        request,
-                        ToolApproval.notRequired(),
-                        observer)))
+                        seed.invocationId(), scope, request, ToolApproval.notRequired(), observer)))
             .run();
 
     try {

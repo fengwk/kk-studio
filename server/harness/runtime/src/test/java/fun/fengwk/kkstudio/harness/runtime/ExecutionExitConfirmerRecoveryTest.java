@@ -26,8 +26,6 @@ import fun.fengwk.kkstudio.harness.runtime.execution.MemoryExecutionExitJournal;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
-import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionRecovery;
-import fun.fengwk.kkstudio.harness.spi.store.DriverThreadDeletion;
 import fun.fengwk.kkstudio.harness.spi.store.ExecutionExitStore;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.store.ThreadStore;
@@ -62,11 +60,8 @@ class ExecutionExitConfirmerRecoveryTest {
     journal.write(prepared(prepared));
     ExecutionExitConfirmer confirmer = confirmer(store, journal, fixedClock());
 
-    LocalExecutionRecovery report = confirmer.recoverPreviousRun();
+    confirmer.recoverPreviousRun();
 
-    assertEquals(List.of(prepared.executionId()), report.ownerExited());
-    assertTrue(report.cleaned().isEmpty());
-    assertTrue(report.retained().isEmpty());
     assertEquals(ExecutionExitState.STUDIO_EXITED, stored(store, proofed.executionId()).state());
     assertEquals(ExecutionExitState.OWNER_EXITED, stored(store, prepared.executionId()).state());
     assertTrue(journal.loadAll().records().isEmpty());
@@ -86,9 +81,8 @@ class ExecutionExitConfirmerRecoveryTest {
     journal.write(prepared(fact));
     ExecutionExitConfirmer confirmer = confirmer(store, journal, fixedClock());
 
-    LocalExecutionRecovery report = confirmer.recoverPreviousRun();
+    confirmer.recoverPreviousRun();
 
-    assertEquals(List.of(fact.executionId()), report.cleaned());
     ExecutionExitFact after = stored(store, fact.executionId());
     assertEquals(ExecutionExitState.STUDIO_EXITED, after.state());
     assertEquals(T0.plusMillis(3), after.confirmedAt());
@@ -113,12 +107,11 @@ class ExecutionExitConfirmerRecoveryTest {
     journal.write(ExecutionExitJournalRecord.prepared(identity));
     ExecutionExitConfirmer confirmer = confirmer(store, journal, fixedClock());
 
-    LocalExecutionRecovery report = confirmer.recoverPreviousRun();
+    confirmer.recoverPreviousRun();
 
     assertFalse(
         factReadBeforeThreadLock.get(),
         "the authoritative fact must not be read before the Thread lock");
-    assertEquals(List.of(identity.executionId()), report.cleaned());
     assertTrue(journal.loadAll().records().isEmpty());
     assertTrue(memory.transaction(tx -> tx.exits().find(identity.executionId())).isEmpty());
   }
@@ -141,14 +134,13 @@ class ExecutionExitConfirmerRecoveryTest {
         tx -> {
           tx.threads().lockTree(baseline.threadId());
           tx.threads().lock(baseline.threadId());
-          tx.threads().delete(List.of(baseline.threadId()), DriverThreadDeletion.NONE);
+          tx.threads().delete(List.of(baseline.threadId()), new DriverRegistry());
           return null;
         });
     ExecutionExitConfirmer confirmer = confirmer(store, journal, fixedClock());
 
-    LocalExecutionRecovery report = confirmer.recoverPreviousRun();
+    confirmer.recoverPreviousRun();
 
-    assertEquals(List.of(identity.executionId()), report.cleaned());
     assertTrue(journal.loadAll().records().isEmpty());
   }
 
@@ -169,10 +161,8 @@ class ExecutionExitConfirmerRecoveryTest {
     journal.write(ExecutionExitJournalRecord.prepared(recorded));
     ExecutionExitConfirmer confirmer = confirmer(store, journal, fixedClock());
 
-    LocalExecutionRecovery report = confirmer.recoverPreviousRun();
+    confirmer.recoverPreviousRun();
 
-    assertEquals(List.of(conflicting.executionId()), report.retained());
-    assertTrue(report.ownerExited().isEmpty());
     assertEquals(ExecutionExitState.UNCONFIRMED, stored(store, conflicting.executionId()).state());
     assertEquals(1, journal.loadAll().records().size());
   }
@@ -224,8 +214,7 @@ class ExecutionExitConfirmerRecoveryTest {
             clock,
             () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
 
-    LocalExecutionRecovery report = confirmer.recoverPreviousRun();
-    assertEquals(List.of(fact.executionId()), report.retained());
+    confirmer.recoverPreviousRun();
     assertEquals(ExecutionExitState.UNCONFIRMED, stored(memory, fact.executionId()).state());
     assertEquals(1, journal.loadAll().records().size());
 
@@ -251,9 +240,8 @@ class ExecutionExitConfirmerRecoveryTest {
       Files.writeString(corrupt, "{\"bogus\":true}");
       ExecutionExitConfirmer confirmer = confirmer(store, journal, fixedClock());
 
-      LocalExecutionRecovery report = confirmer.recoverPreviousRun();
+      confirmer.recoverPreviousRun();
 
-      assertEquals(List.of(prepared.executionId()), report.ownerExited());
       ExecutionExitJournalSnapshot snapshot = journal.loadAll();
       assertTrue(snapshot.records().isEmpty());
       assertEquals(1, snapshot.failures().size());
@@ -290,7 +278,7 @@ class ExecutionExitConfirmerRecoveryTest {
     journal.failDelete = true;
     ExecutionExitConfirmer confirmer = confirmer(store, journal, clock);
 
-    assertEquals(List.of(fact.executionId()), confirmer.recoverPreviousRun().retained());
+    confirmer.recoverPreviousRun();
     assertEquals(
         ExecutionExitJournalStage.PREPARED, journal.loadAll().records().getFirst().stage());
     journal.failDelete = false;
@@ -314,7 +302,7 @@ class ExecutionExitConfirmerRecoveryTest {
     journal.failWrite = true;
     ExecutionExitConfirmer confirmer = confirmer(store, journal, clock);
 
-    assertEquals(List.of(fact.executionId()), confirmer.recoverPreviousRun().retained());
+    confirmer.recoverPreviousRun();
     assertEquals(ExecutionExitState.UNCONFIRMED, stored(store, fact.executionId()).state());
     assertEquals(
         ExecutionExitJournalStage.PREPARED, journal.loadAll().records().getFirst().stage());

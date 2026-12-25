@@ -9,7 +9,6 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionDrain;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionHandle;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionLifecycle;
-import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionRecovery;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionRegistration;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
@@ -64,16 +63,15 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
   }
 
   @Override
-  public LocalExecutionRecovery start() {
+  public void start() {
     if (closed.get()) {
       throw new IllegalStateException("local execution lifecycle is closed");
     }
     if (!started.compareAndSet(false, true)) {
       throw new IllegalStateException("local execution lifecycle is already started");
     }
-    LocalExecutionRecovery recovery = confirmer.recoverPreviousRun();
+    confirmer.recoverPreviousRun();
     accepting.set(true);
-    return recovery;
   }
 
   @Override
@@ -277,11 +275,6 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
 
     private Handle(ExecutionIdentity identity) {
       this.identity = identity;
-    }
-
-    @Override
-    public ExecutionExitFact fact() {
-      return fact;
     }
 
     @Override

@@ -11,7 +11,6 @@ import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.IntegerSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
-import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityDescriptor;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityId;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
@@ -132,47 +131,24 @@ class HarnessContractTest {
   void toolExecutionContextValidatesNonNull() {
     UUID invocationId = UUID.randomUUID();
     UUID threadId = UUID.randomUUID();
-    UUID sessionId = UUID.randomUUID();
-    UUID rootThreadId = UUID.randomUUID();
     UUID rootSessionId = UUID.randomUUID();
-    UUID assistantEntryId = UUID.randomUUID();
     Instant now = Instant.now();
     TurnMediaCapabilities capabilities = TurnMediaCapabilities.NONE;
     BoundEnvironment env = new DummyBoundEnvironment();
 
     ToolExecutionContext ctxWithEnv =
         new ToolExecutionContext(
-            invocationId,
-            threadId,
-            sessionId,
-            rootThreadId,
-            rootSessionId,
-            assistantEntryId,
-            now,
-            capabilities,
-            Optional.of(env));
+            invocationId, threadId, rootSessionId, now, capabilities, Optional.of(env));
     assertEquals(invocationId, ctxWithEnv.invocationId());
     assertEquals(threadId, ctxWithEnv.threadId());
-    assertEquals(sessionId, ctxWithEnv.sessionId());
-    assertEquals(rootThreadId, ctxWithEnv.rootThreadId());
     assertEquals(rootSessionId, ctxWithEnv.rootSessionId());
-    assertEquals(assistantEntryId, ctxWithEnv.assistantEntryId());
     assertEquals(now, ctxWithEnv.executedAt());
     assertEquals(capabilities, ctxWithEnv.mediaCapabilities());
-    assertTrue(ctxWithEnv.environment().isPresent());
-    assertEquals(env, ctxWithEnv.environment().get());
+    assertEquals(env, ctxWithEnv.environment().orElseThrow());
 
     ToolExecutionContext ctxWithoutEnv =
         new ToolExecutionContext(
-            invocationId,
-            threadId,
-            sessionId,
-            rootThreadId,
-            rootSessionId,
-            assistantEntryId,
-            now,
-            capabilities,
-            Optional.empty());
+            invocationId, threadId, rootSessionId, now, capabilities, Optional.empty());
     assertFalse(ctxWithoutEnv.environment().isPresent());
 
     // 完整非空校验
@@ -180,129 +156,34 @@ class HarnessContractTest {
         NullPointerException.class,
         () ->
             new ToolExecutionContext(
-                null,
-                threadId,
-                sessionId,
-                rootThreadId,
-                rootSessionId,
-                assistantEntryId,
-                now,
-                capabilities,
-                Optional.empty()));
+                null, threadId, rootSessionId, now, capabilities, Optional.empty()));
     assertThrows(
         NullPointerException.class,
         () ->
             new ToolExecutionContext(
-                invocationId,
-                null,
-                sessionId,
-                rootThreadId,
-                rootSessionId,
-                assistantEntryId,
-                now,
-                capabilities,
-                Optional.empty()));
+                invocationId, null, rootSessionId, now, capabilities, Optional.empty()));
     assertThrows(
         NullPointerException.class,
         () ->
             new ToolExecutionContext(
-                invocationId,
-                threadId,
-                null,
-                rootThreadId,
-                rootSessionId,
-                assistantEntryId,
-                now,
-                capabilities,
-                Optional.empty()));
+                invocationId, threadId, null, now, capabilities, Optional.empty()));
+    assertThrows(
+        NullPointerException.class,
+        () ->
+            new ToolExecutionContext(
+                invocationId, threadId, rootSessionId, null, capabilities, Optional.empty()));
+    assertThrows(
+        NullPointerException.class,
+        () ->
+            new ToolExecutionContext(
+                invocationId, threadId, rootSessionId, now, null, Optional.empty()));
     assertThrows(
         NullPointerException.class,
         () ->
             new ToolExecutionContext(
                 invocationId,
                 threadId,
-                sessionId,
-                null,
                 rootSessionId,
-                assistantEntryId,
-                now,
-                capabilities,
-                Optional.empty()));
-    assertThrows(
-        NullPointerException.class,
-        () ->
-            new ToolExecutionContext(
-                invocationId,
-                threadId,
-                sessionId,
-                rootThreadId,
-                null,
-                assistantEntryId,
-                now,
-                capabilities,
-                Optional.empty()));
-    assertThrows(
-        NullPointerException.class,
-        () ->
-            new ToolExecutionContext(
-                invocationId,
-                threadId,
-                sessionId,
-                rootThreadId,
-                rootSessionId,
-                null,
-                now,
-                capabilities,
-                Optional.empty()));
-    assertThrows(
-        NullPointerException.class,
-        () ->
-            new ToolExecutionContext(
-                invocationId,
-                threadId,
-                sessionId,
-                rootThreadId,
-                rootSessionId,
-                assistantEntryId,
-                null,
-                capabilities,
-                Optional.empty()));
-    assertThrows(
-        NullPointerException.class,
-        () ->
-            new ToolExecutionContext(
-                invocationId,
-                threadId,
-                sessionId,
-                rootThreadId,
-                rootSessionId,
-                assistantEntryId,
-                now,
-                null,
-                Optional.empty()));
-    assertThrows(
-        NullPointerException.class,
-        () ->
-            new ToolExecutionContext(
-                invocationId,
-                threadId,
-                sessionId,
-                rootThreadId,
-                rootSessionId,
-                assistantEntryId,
-                now,
-                null,
-                Optional.empty()));
-    assertThrows(
-        NullPointerException.class,
-        () ->
-            new ToolExecutionContext(
-                invocationId,
-                threadId,
-                sessionId,
-                rootThreadId,
-                rootSessionId,
-                assistantEntryId,
                 now,
                 capabilities,
                 (Optional<BoundEnvironment>) null));
@@ -312,7 +193,6 @@ class HarnessContractTest {
   @Test
   void boundEnvironmentContract() {
     DummyBoundEnvironment env = new DummyBoundEnvironment();
-    assertEquals("11111111-1111-1111-1111-111111111111", env.environmentId().toString());
 
     EnvironmentCapabilityDescriptor cap =
         new EnvironmentCapabilityDescriptor(
@@ -441,11 +321,6 @@ class HarnessContractTest {
   }
 
   private static final class DummyBoundEnvironment implements BoundEnvironment {
-    @Override
-    public EnvironmentId environmentId() {
-      return EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
-    }
-
     @Override
     public ToolResult execute(
         EnvironmentCapabilityDescriptor capability,

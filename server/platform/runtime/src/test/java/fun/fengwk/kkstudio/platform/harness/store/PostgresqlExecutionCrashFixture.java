@@ -19,7 +19,6 @@ import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionLifecycle;
 import fun.fengwk.kkstudio.harness.runtime.execution.FileExecutionExitJournal;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionHandle;
-import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionRecovery;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionRegistration;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
@@ -36,12 +35,10 @@ import java.nio.file.attribute.PosixFilePermission;
 import java.sql.DriverManager;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.List;
 import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.Collectors;
 
 /**
  * 真实 PostgreSQL + 真实文件锁的跨 JVM 崩溃恢复夹具，只由 {@link PostgresqlExecutionCrashRecoveryTest} 以独立 JVM 启动。
@@ -102,14 +99,16 @@ public final class PostgresqlExecutionCrashFixture {
                   () ->
                       new DriverRegistry(
                           new FakeAgentDriver("fake"), new FakeAgentDriver("builtin"))));
-      requireEmptyRecovery(
-          lifecycle.start(), "the crash writer requires an untouched journal directory");
+      lifecycle.start();
+      if (!journal.loadAll().records().isEmpty()) {
+        throw new IllegalStateException("the crash writer requires an untouched journal directory");
+      }
       LocalExecutionHandle handle = lifecycle.begin(identity, registration(store, identity));
       if (!handle.registered()) {
         throw new IllegalStateException(
             "execution registration did not commit: " + identity.executionId());
       }
-      ExecutionExitFact registered = handle.fact();
+      ExecutionExitFact registered = find(store, identity.executionId());
       if (registered.state() != ExecutionExitState.UNCONFIRMED) {
         throw new IllegalStateException(
             "registered execution is not unconfirmed: " + registered.state());
@@ -141,15 +140,12 @@ public final class PostgresqlExecutionCrashFixture {
               () ->
                   new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
       ExecutionLifecycle lifecycle = new ExecutionLifecycle(store, journal, confirmer);
-      LocalExecutionRecovery recovery = lifecycle.start();
+      lifecycle.start();
       // 同一进程内的重复重放必须幂等：已落账的退出证据不得被改写，也不能让 journal 复发。
       confirmer.replayPending();
       ExecutionExitFact local = find(store, executionId);
       ExecutionExitFact remote = find(store, remoteExecutionId);
       ExecutionExitJournalSnapshot snapshot = journal.loadAll();
-      result.setProperty("ownerExited", joinUuids(recovery.ownerExited()));
-      result.setProperty("cleaned", joinUuids(recovery.cleaned()));
-      result.setProperty("retained", joinUuids(recovery.retained()));
       result.setProperty("journalRecords", Integer.toString(snapshot.records().size()));
       result.setProperty("journalFailures", Integer.toString(snapshot.failures().size()));
       result.setProperty("localState", local.state().name());
@@ -187,14 +183,6 @@ public final class PostgresqlExecutionCrashFixture {
     return store
         .transaction(tx -> tx.exits().find(executionId))
         .orElseThrow(() -> new IllegalStateException("execution fact is missing: " + executionId));
-  }
-
-  private static void requireEmptyRecovery(LocalExecutionRecovery recovery, String expectation) {
-    if (!recovery.ownerExited().isEmpty()
-        || !recovery.cleaned().isEmpty()
-        || !recovery.retained().isEmpty()) {
-      throw new IllegalStateException(expectation + ": " + recovery);
-    }
   }
 
   /** writer 崩溃后磁盘上必须只有它自己的 PREPARED：REMOTE 只有数据库事实，任何 REMOTE journal 记录都是错误。 */
@@ -271,10 +259,6 @@ public final class PostgresqlExecutionCrashFixture {
       throw new IllegalArgumentException("missing fixture config entry: " + key);
     }
     return value;
-  }
-
-  private static String joinUuids(List<UUID> ids) {
-    return ids.stream().map(UUID::toString).collect(Collectors.joining(","));
   }
 
   private static String instant(Instant value) {

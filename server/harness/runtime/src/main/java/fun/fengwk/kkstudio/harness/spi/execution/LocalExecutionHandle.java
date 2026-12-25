@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.spi.execution;
 
-import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 
 /**
@@ -11,14 +10,11 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 public interface LocalExecutionHandle {
 
   /**
-   * 数据库登记的精确事实；未登记、登记结果不明或已对账确认数据库不存在该事实时为 {@code null}。
+   * 是否已确认数据库登记提交成功；只有 {@code true} 才允许进入 body。
    *
-   * <p>{@link #registered()} 为 {@code false} 时不得进入 body：调用方必须先释放已取得资源，再以 {@link
-   * ExecutionExitState#NOT_STARTED} 结束句柄；已登记但确定未进入 body 的代次也用同一方式结束。
+   * <p>为 {@code false} 时不得进入 body：调用方必须先释放已取得资源，再以 {@link ExecutionExitState#NOT_STARTED}
+   * 结束句柄；已登记但确定未进入 body 的代次也用同一方式结束。
    */
-  ExecutionExitFact fact();
-
-  /** 是否已确认数据库登记提交成功；只有 {@code true} 才允许进入 body。 */
   boolean registered();
 
   /**

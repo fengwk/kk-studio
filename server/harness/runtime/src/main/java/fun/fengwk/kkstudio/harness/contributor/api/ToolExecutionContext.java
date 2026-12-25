@@ -14,20 +14,15 @@ import java.util.UUID;
  * Tool、Plugin 与平台业务不必、也不得为了这些事实再查询 Harness 存储：
  *
  * <ul>
- *   <li>{@code threadId} / {@code sessionId}：调用所属 Thread 与其自身会话；
- *   <li>{@code rootThreadId} / {@code rootSessionId}：该 Thread 不可变执行根及其所在会话；子代理运行在独立会话中时二者与上一组不同；
- *   <li>{@code assistantEntryId}：该调用所属 assistant 分支的入口 Entry。它由 Harness 从已冻结的 Tool 调用读出，因此 Tool
- *       可以按真实调用位置判断自己是否仍属于当前业务执行，不必、也不能自行推断；
+ *   <li>{@code threadId}：调用所属 Thread；
+ *   <li>{@code rootSessionId}：该 Thread 不可变执行根所在会话；
  *   <li>{@code mediaCapabilities}：发起 Turn 在 TURN_START 中冻结的消费者媒体能力，是媒体可送达判定的唯一来源。
  * </ul>
  */
 public record ToolExecutionContext(
     UUID invocationId,
     UUID threadId,
-    UUID sessionId,
-    UUID rootThreadId,
     UUID rootSessionId,
-    UUID assistantEntryId,
     Instant executedAt,
     TurnMediaCapabilities mediaCapabilities,
     Optional<BoundEnvironment> environment) {
@@ -35,10 +30,7 @@ public record ToolExecutionContext(
   public ToolExecutionContext {
     Objects.requireNonNull(invocationId, "invocationId");
     Objects.requireNonNull(threadId, "threadId");
-    Objects.requireNonNull(sessionId, "sessionId");
-    Objects.requireNonNull(rootThreadId, "rootThreadId");
     Objects.requireNonNull(rootSessionId, "rootSessionId");
-    Objects.requireNonNull(assistantEntryId, "assistantEntryId");
     Objects.requireNonNull(executedAt, "executedAt");
     Objects.requireNonNull(mediaCapabilities, "mediaCapabilities");
     Objects.requireNonNull(environment, "environment");

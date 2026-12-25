@@ -1147,9 +1147,9 @@ public abstract class HarnessStoreWorkContract {
     assertEquals(List.of(all.get(2)), secondPage);
   }
 
-  /** 单调用投影保留冻结环境，未 due 和 server-side 不可领取；不读取环境在线状态。 */
+  /** 单调用投影保留冻结环境，未到期和 server-side 不可领取；不读取环境在线状态。 */
   @Test
-  void toolEnvironmentSnapshotAndTimeHorizonUseWorkFacts() {
+  void toolEnvironmentSnapshotUsesWorkFacts() {
     SeededTools seeded = seedTools(store, 3);
     UUID waiting = seeded.toolIds().get(0);
     UUID future = seeded.toolIds().get(1);
@@ -1174,13 +1174,6 @@ public abstract class HarnessStoreWorkContract {
         store.transaction(tx -> tx.work().find(futureTarget)).orElseThrow().availableAt(),
         futureRow.workFreshnessAt());
     assertTrue(rows.contains(new EnvironmentToolWait(server, null, true, false, null)));
-    assertEquals(
-        List.of(WAITING_ENVIRONMENT),
-        store.transaction(tx -> tx.tools().listReadyToolEnvironments()));
-    Instant horizon =
-        store.transaction(tx -> tx.tools().findNextEnvironmentWorkChange()).orElseThrow();
-    assertTrue(horizon.isAfter(authorityNow()));
-    assertTrue(horizon.isBefore(authorityNow().plus(Duration.ofMinutes(6))));
     seedReadyEnvironmentLease(WAITING_ENVIRONMENT);
     assertTrue(
         store
@@ -1214,7 +1207,6 @@ public abstract class HarnessStoreWorkContract {
     assertFalse(running.invocationReady());
     assertFalse(running.workAvailable());
     assertNull(running.workFreshnessAt());
-    assertTrue(store.transaction(tx -> tx.tools().listReadyToolEnvironments()).isEmpty());
     inTransaction(
         store,
         tx -> {

@@ -50,11 +50,9 @@ final class StopNodeConverger {
   record ThreadStopContext(
       ThreadState thread,
       UUID stopRequestId,
-      EntryPath path,
       List<ThreadCommand> queued,
       LockedDriverState driverState,
-      List<ToolInvocation> toolSiblings,
-      ThreadContext context) {}
+      List<ToolInvocation> toolSiblings) {}
 
   /** terminal Driver generation 物化后的事实：推进后的 Thread 与可结算的终止边界。 */
   record Materialized(ThreadState thread, UUID terminalEntryId, UUID finalAnswerEntryId) {}

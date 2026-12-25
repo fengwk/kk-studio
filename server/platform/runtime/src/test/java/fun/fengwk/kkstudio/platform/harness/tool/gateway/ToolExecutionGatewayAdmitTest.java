@@ -78,11 +78,7 @@ class ToolExecutionGatewayAdmitTest {
     assertEquals(DESCRIPTOR.defaultTimeout(), executed.timeout());
     assertEquals(ToolGatewayTestSupport.INVOCATION_ID, executed.context().invocationId());
     assertEquals(ToolGatewayTestSupport.THREAD_ID, executed.context().threadId());
-    assertEquals(ToolGatewayTestSupport.SESSION_ID, executed.context().sessionId());
-    assertEquals(ToolGatewayTestSupport.ROOT_THREAD_ID, executed.context().rootThreadId());
     assertEquals(ToolGatewayTestSupport.ROOT_SESSION_ID, executed.context().rootSessionId());
-    // 网关必须原样传递该调用冻结的 assistant 入口，产品据此判断调用归属。
-    assertEquals(ToolGatewayTestSupport.ASSISTANT_ENTRY_ID, executed.context().assistantEntryId());
     assertEquals(TurnMediaCapabilities.NONE, executed.context().mediaCapabilities());
     assertTrue(transport.invocations.isEmpty());
   }
@@ -377,7 +373,6 @@ class ToolExecutionGatewayAdmitTest {
                 new ToolGateway.Execution(
                     ToolGatewayTestSupport.INVOCATION_ID,
                     ToolGatewayTestSupport.scope(),
-                    1,
                     request,
                     approved(null),
                     new ToolGatewayTestSupport.RecordingRemoteExecutions())));
@@ -418,7 +413,6 @@ class ToolExecutionGatewayAdmitTest {
                     new ToolGateway.Execution(
                         ToolGatewayTestSupport.INVOCATION_ID,
                         ToolGatewayTestSupport.scope(),
-                        1,
                         request,
                         approved(new ToolEditReview(expectedFile, "-old\n+new", null)),
                         new ToolGatewayTestSupport.RecordingRemoteExecutions())))
@@ -454,7 +448,6 @@ class ToolExecutionGatewayAdmitTest {
                     new ToolGateway.Execution(
                         ToolGatewayTestSupport.INVOCATION_ID,
                         ToolGatewayTestSupport.scope(),
-                        1,
                         request,
                         approved(new ToolEditReview(expectedFile, "+1|new", null)),
                         new ToolGatewayTestSupport.RecordingRemoteExecutions())))
@@ -485,7 +478,6 @@ class ToolExecutionGatewayAdmitTest {
                     new ToolGateway.Execution(
                         ToolGatewayTestSupport.INVOCATION_ID,
                         ToolGatewayTestSupport.scope(),
-                        1,
                         request,
                         approved(new ToolEditReview(expectedFile, "-1|old\\n+1|new", null)),
                         new ToolGatewayTestSupport.RecordingRemoteExecutions())))
@@ -533,7 +525,6 @@ class ToolExecutionGatewayAdmitTest {
                     new ToolGateway.Execution(
                         ToolGatewayTestSupport.INVOCATION_ID,
                         ToolGatewayTestSupport.scope(),
-                        1,
                         request,
                         approved(null),
                         new ToolGatewayTestSupport.RecordingRemoteExecutions())))

@@ -279,7 +279,7 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
 
     toolGateway.setReattachHandler(
         reattach -> {
-          assertEquals(toolId, reattach.invocationId());
+          assertEquals(oldRemoteExecutionId, reattach.remoteExecutionId());
           assertEquals(ENV_ID, reattach.environmentId());
           assertEquals(oldRemoteExecutionId, reattach.remoteExecutionId());
           assertEquals("fs.read", reattach.capability());

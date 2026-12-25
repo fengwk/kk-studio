@@ -258,10 +258,7 @@ public final class ToolExecutionGateway implements ToolGateway {
           new ToolExecutionContext(
               execution.invocationId(),
               scope.threadId(),
-              scope.sessionId(),
-              scope.rootThreadId(),
               scope.rootSessionId(),
-              scope.assistantEntryId(),
               clock.instant(),
               scope.mediaCapabilities(),
               Optional.ofNullable(boundEnvironment));

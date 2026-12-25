@@ -16,9 +16,4 @@ public record LocalExecutionDrain(List<UUID> unfinishedExecutionIds, boolean ret
     unfinishedExecutionIds =
         List.copyOf(Objects.requireNonNull(unfinishedExecutionIds, "unfinishedExecutionIds"));
   }
-
-  /** 全部物理执行都已结束且退出证明已落账，可以释放日志目录锁。 */
-  public boolean settled() {
-    return unfinishedExecutionIds.isEmpty() && !retainsJournalLock;
-  }
 }

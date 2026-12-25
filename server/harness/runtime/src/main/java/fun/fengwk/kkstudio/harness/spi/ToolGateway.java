@@ -69,18 +69,14 @@ public interface ToolGateway {
   }
 
   /**
-   * 一次 Tool execution 所属的冻结 Harness 上下文事实：Thread、会话、执行根、该调用 assistant 分支的入口 Entry 与消费者媒体能力。
+   * 一次 Tool execution 所属的冻结 Harness 上下文事实：Thread、执行根会话、Turn、TurnStart 与消费者媒体能力。
    *
    * <p>全部事实来自 Processor 对 own Thread、执行根与该调用 assistant path 的同一事务读取。执行网关、Plugin 与产品不得为了这些事实 再查询
-   * Harness 存储：{@code assistantEntryId} 是该调用在 Thread 历史中的真实位置，{@code mediaCapabilities}
-   * 来自发起该调用的模型请求。
+   * Harness 存储；{@code mediaCapabilities} 来自发起该调用的模型请求。
    */
   record ExecutionScope(
       UUID threadId,
-      UUID sessionId,
-      UUID rootThreadId,
       UUID rootSessionId,
-      UUID assistantEntryId,
       TurnMediaCapabilities mediaCapabilities,
       UUID turnId,
       UUID turnStartEntryId,
@@ -88,10 +84,7 @@ public interface ToolGateway {
 
     public ExecutionScope {
       Objects.requireNonNull(threadId, "threadId");
-      Objects.requireNonNull(sessionId, "sessionId");
-      Objects.requireNonNull(rootThreadId, "rootThreadId");
       Objects.requireNonNull(rootSessionId, "rootSessionId");
-      Objects.requireNonNull(assistantEntryId, "assistantEntryId");
       mediaCapabilities = Objects.requireNonNull(mediaCapabilities, "mediaCapabilities");
       Objects.requireNonNull(turnStartEntryId, "turnStartEntryId");
       imageInputTier = Objects.requireNonNull(imageInputTier, "imageInputTier");
@@ -99,14 +92,12 @@ public interface ToolGateway {
   }
 
   /**
-   * 一次 Tool execution 的不可变描述：key 为 {@code (invocationId, threadId, attempt)}，request 已冻结。 {@code
-   * scope} 携带该调用所属的 Thread/会话/执行根、该调用的 assistant 入口、assistant 分支视图与冻结媒体能力，平台据此装配 {@code
+   * 一次 Tool execution 的不可变描述：request 已冻结。{@code scope} 携带该调用所属的 Thread、执行根会话与冻结媒体能力，平台据此装配 {@code
    * ToolExecutionContext}，不查询 Harness 存储。{@code remoteExecutions} 只登记这一本地代次上的实际远端调用。
    */
   record Execution(
       UUID invocationId,
       ExecutionScope scope,
-      int attempt,
       ToolInvocationRequest request,
       ToolApproval approval,
       RemoteExecutionObserver remoteExecutions) {
@@ -114,9 +105,6 @@ public interface ToolGateway {
     public Execution {
       Objects.requireNonNull(invocationId, "invocationId");
       scope = Objects.requireNonNull(scope, "scope");
-      if (attempt < 1) {
-        throw new IllegalArgumentException("attempt must be positive");
-      }
       request = Objects.requireNonNull(request, "request");
       approval = Objects.requireNonNull(approval, "approval");
       remoteExecutions = Objects.requireNonNull(remoteExecutions, "remoteExecutions");
@@ -131,11 +119,8 @@ public interface ToolGateway {
   /**
    * 一次重新挂接远端执行的不可变描述。
    *
-   * <p>挂接不复用本地 admission 资源，也不需要 {@link ExecutionScope} 的上下文事实：分支视图、执行根与媒体能力都不会被挂接使用，因此这里只携带 所属
-   * Thread id。
+   * <p>挂接不复用本地 admission 资源，也不需要 {@link ExecutionScope} 的上下文事实：分支视图、执行根与媒体能力都不会被挂接使用。
    *
-   * @param invocationId Tool invocation id
-   * @param threadId 该调用所属 Thread id
    * @param request 冻结的 Tool 调用请求
    * @param environmentId 远端 Environment 路由身份
    * @param remoteExecutionId 原 owner 发送给远端 Capability 的执行 id
@@ -144,8 +129,6 @@ public interface ToolGateway {
    * @param remoteExecutions 远端执行观察器（用于确认退出等）
    */
   record ReattachExecution(
-      UUID invocationId,
-      UUID threadId,
       ToolInvocationRequest request,
       EnvironmentId environmentId,
       UUID remoteExecutionId,
@@ -154,8 +137,6 @@ public interface ToolGateway {
       RemoteExecutionObserver remoteExecutions) {
 
     public ReattachExecution {
-      Objects.requireNonNull(invocationId, "invocationId");
-      threadId = Objects.requireNonNull(threadId, "threadId");
       request = Objects.requireNonNull(request, "request");
       environmentId = Objects.requireNonNull(environmentId, "environmentId");
       remoteExecutionId = Objects.requireNonNull(remoteExecutionId, "remoteExecutionId");

@@ -2,14 +2,11 @@ package fun.fengwk.kkstudio.platform.harness.store;
 
 import fun.fengwk.kkstudio.harness.api.interaction.EnvironmentToolWait;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWait;
-import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 
-import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -59,19 +56,6 @@ final class PostgresqlEnvironmentToolWaits {
       where (representative_created_at, representative_invocation_id) > (?, ?)
       order by representative_created_at, representative_invocation_id
       limit ?
-      """;
-
-  /** 环境 Work 可领取性仅因时间推移最早可能改变的权威时刻。 */
-  private static final String NEXT_ENVIRONMENT_WORK_CHANGE =
-      """
-      select least(
-                 min(case when w.available_at > statement_timestamp() then w.available_at end),
-                 min(case when w.lease_until > statement_timestamp() then w.lease_until end)
-             ) as next_change_at
-      from harness_tool_invocation i
-      join durable_work w on w.target_kind = 'TOOL' and w.target_id = i.id
-      where i.status = 'READY'
-        and w.required_environment_id is not null
       """;
 
   private final PostgresqlHarnessTransaction tx;
@@ -128,23 +112,5 @@ final class PostgresqlEnvironmentToolWaits {
             .formatted(PostgresqlHarnessTransaction.placeholders(ids.size())),
         PostgresqlHarnessRows.ENVIRONMENT_TOOL_WAIT,
         ids.toArray());
-  }
-
-  List<EnvironmentId> listReadyEnvironments() {
-    tx.checkOpen();
-    return tx.queryList(
-        """
-        select distinct w.required_environment_id
-        from harness_tool_invocation i
-        join durable_work w on w.target_kind = 'TOOL' and w.target_id = i.id
-        where i.status = 'READY' and w.required_environment_id is not null
-        """,
-        (rs, rowNumber) -> EnvironmentId.of(rs.getObject("required_environment_id", UUID.class)));
-  }
-
-  Optional<Instant> findNextWorkChange() {
-    tx.checkOpen();
-    Timestamp nextChangeAt = tx.queryForObject(NEXT_ENVIRONMENT_WORK_CHANGE, Timestamp.class);
-    return Optional.ofNullable(nextChangeAt).map(Timestamp::toInstant);
   }
 }

@@ -42,7 +42,7 @@ public final class ThreadContextClassifier {
       if (head.payload() instanceof TurnEndPayload end && end.continueModel()) {
         TurnStartPayload start = referencedTurnStart(state, end);
         if (thread.id().equals(start.ownerThreadId())) {
-          return new ThreadContext.ContinuationDue(head);
+          return new ThreadContext.ContinuationDue();
         }
         return new ThreadContext.IdleOrHistorical();
       }
@@ -124,7 +124,7 @@ public final class ThreadContextClassifier {
       }
     }
     if (!allTerminal) {
-      return new ThreadContext.ToolActive(assistant, calls, siblings);
+      return new ThreadContext.ToolActive(assistant, siblings);
     }
     return new ThreadContext.ToolTerminalPending(assistant, calls, siblings);
   }

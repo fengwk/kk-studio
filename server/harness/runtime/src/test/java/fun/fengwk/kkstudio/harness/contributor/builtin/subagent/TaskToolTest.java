@@ -293,11 +293,8 @@ class TaskToolTest {
         new ToolExecutionContext(
             INVOCATION_ID,
             PARENT_THREAD_ID,
-            CHILD_SESSION_ID,
-            ROOT_THREAD_ID,
             PARENT_SESSION_ID,
-            UUID.randomUUID(),
-            Instant.now(),
+            Instant.EPOCH,
             TurnMediaCapabilities.NONE,
             Optional.empty());
     return new ToolExecutionRequest(

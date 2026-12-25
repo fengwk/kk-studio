@@ -31,8 +31,8 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
-import fun.fengwk.kkstudio.harness.spi.store.DriverThreadDeletion;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.ArrayList;
@@ -546,8 +546,7 @@ class PostgresqlStopReceiptTest {
           tx.threads().lock(tree.grandChildThreadId()).orElseThrow();
           tx.threads()
               .delete(
-                  List.of(tree.childThreadId(), tree.grandChildThreadId()),
-                  DriverThreadDeletion.NONE);
+                  List.of(tree.childThreadId(), tree.grandChildThreadId()), new DriverRegistry());
         });
     assertEquals(
         List.of(rootReceipt),
@@ -560,7 +559,7 @@ class PostgresqlStopReceiptTest {
         tx -> {
           tx.threads().lockTree(tree.rootThreadId());
           tx.threads().lock(tree.rootThreadId()).orElseThrow();
-          tx.threads().delete(List.of(tree.rootThreadId()), DriverThreadDeletion.NONE);
+          tx.threads().delete(List.of(tree.rootThreadId()), new DriverRegistry());
         });
     Integer remaining =
         jdbcTemplate.queryForObject(

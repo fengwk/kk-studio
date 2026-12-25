@@ -26,7 +26,6 @@ class InvocationRetryDecisionTest {
 
     assertTrue(decision.retry());
     assertEquals(Duration.ofMillis(400), decision.delay());
-    assertEquals(1, decision.chargeableAttempt());
   }
 
   @Test
@@ -47,12 +46,11 @@ class InvocationRetryDecisionTest {
 
   @Test
   void rejectsInconsistentDecisions() {
-    assertThrows(IllegalArgumentException.class, () -> new InvocationRetryDecision(false, null, 0));
     assertThrows(
         IllegalArgumentException.class, () -> InvocationRetryDecision.decide(RETRY_ONCE, true, 0));
-    assertThrows(NullPointerException.class, () -> new InvocationRetryDecision(true, null, 1));
+    assertThrows(NullPointerException.class, () -> new InvocationRetryDecision(true, null));
     assertThrows(
         IllegalArgumentException.class,
-        () -> new InvocationRetryDecision(false, Duration.ofSeconds(1), 1));
+        () -> new InvocationRetryDecision(false, Duration.ofSeconds(1)));
   }
 }

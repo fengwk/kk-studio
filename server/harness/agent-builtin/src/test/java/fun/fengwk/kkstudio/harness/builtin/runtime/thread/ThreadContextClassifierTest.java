@@ -135,9 +135,6 @@ class ThreadContextClassifierTest {
         assertInstanceOf(
             ThreadContext.ContinuationDue.class,
             classify(thread(TURN_END_ID), path, NO_DRIVER_STATE, List.of()));
-    // 携带 head TURN_END 身份，调用方无需重新发现。
-    assertEquals(TURN_END_ID, context.turnEnd().id());
-    assertEquals(TURN_START_ID, ((TurnEndPayload) context.turnEnd().payload()).turnStartEntryId());
   }
 
   /**
@@ -570,7 +567,6 @@ class ThreadContextClassifierTest {
                 assistantPath(List.of("call-1")),
                 state,
                 List.of(tool(id(0), "call-1", ToolInvocationStatus.READY))));
-    assertEquals(List.of("call-1"), callIds(context.calls()));
   }
 
   @Test
@@ -684,7 +680,6 @@ class ThreadContextClassifierTest {
                     tool(id(0), "call-1", ToolInvocationStatus.SUCCEEDED),
                     tool(id(1), "call-2", ToolInvocationStatus.RUNNING))));
     assertEquals(ASSISTANT_ID, context.assistant().id());
-    assertEquals(List.of("call-1", "call-2"), callIds(context.calls()));
     assertEquals(List.of(id(0), id(1)), siblingIds(context.siblings()));
   }
 
@@ -701,7 +696,6 @@ class ThreadContextClassifierTest {
                     tool(id(0), "call-1", ToolInvocationStatus.SUCCEEDED),
                     tool(id(1), "call-2", ToolInvocationStatus.RUNNING))));
     assertEquals(ASSISTANT_ID, context.assistant().id());
-    assertEquals(List.of("call-1", "call-2"), callIds(context.calls()));
     assertEquals(List.of(id(0), id(1)), siblingIds(context.siblings()));
   }
 
@@ -748,18 +742,6 @@ class ThreadContextClassifierTest {
   }
 
   @Test
-  void continuationDueRejectsNonContinuationTurnEnd() {
-    Entry nonContinuation =
-        entry(
-            TURN_END_ID,
-            ASSISTANT_ID,
-            new TurnEndPayload(TURN_START_ID, TurnEndOutcome.COMPLETED, false, null, null));
-    assertThrows(
-        IllegalArgumentException.class, () -> new ThreadContext.ContinuationDue(nonContinuation));
-    assertThrows(IllegalArgumentException.class, () -> new ThreadContext.ContinuationDue(null));
-  }
-
-  @Test
   void toolContextListsAreImmutableCopies() {
     List<ToolInvocation> mutableSiblings = new ArrayList<>();
     mutableSiblings.add(tool(id(0), "call-1", ToolInvocationStatus.READY));
@@ -783,9 +765,6 @@ class ThreadContextClassifierTest {
     assertThrows(
         UnsupportedOperationException.class,
         () -> context.siblings().add(tool(id(2), "call-3", ToolInvocationStatus.READY)));
-    assertThrows(
-        UnsupportedOperationException.class,
-        () -> context.calls().add(new ToolCallMessageContent("call-9", "bash", "bash", "{}")));
   }
 
   // -----------------------------------------------------------------------------------------------

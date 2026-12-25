@@ -30,6 +30,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionLifecycle;
 import fun.fengwk.kkstudio.harness.runtime.execution.MemoryExecutionExitJournal;
 import fun.fengwk.kkstudio.harness.runtime.execution.TestExecutionLifecycle;
+import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionDrain;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.store.WorkHeartbeat;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
@@ -790,7 +791,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
 
       release.countDown();
       var drain = lifecycle.awaitDrain(Duration.ofSeconds(5));
-      assertTrue(drain.settled(), drain.toString());
+      assertEquals(new LocalExecutionDrain(List.of(), false), drain);
       assertEquals(
           ExecutionExitState.STUDIO_EXITED,
           fixture.store.transaction(

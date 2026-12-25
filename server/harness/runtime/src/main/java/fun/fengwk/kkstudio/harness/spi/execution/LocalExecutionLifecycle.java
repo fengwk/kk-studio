@@ -17,7 +17,7 @@ public interface LocalExecutionLifecycle extends AutoCloseable {
    *
    * <p>必须在允许任何新执行登记之前调用且只调用一次；日志目录无法枚举时抛出并拒绝继续启动。
    */
-  LocalExecutionRecovery start();
+  void start();
 
   /**
    * 取得物理句柄：先原子写入并 fsync PREPARED，再执行数据库登记。

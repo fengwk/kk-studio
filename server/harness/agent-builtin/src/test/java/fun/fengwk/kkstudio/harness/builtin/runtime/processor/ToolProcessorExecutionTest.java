@@ -14,7 +14,6 @@ import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
-import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryPolicy;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
@@ -22,7 +21,6 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.FakeRun;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.Fixture;
 import fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions;
-import fun.fengwk.kkstudio.harness.runtime.ToolOutcomeQuery;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionLifecycle;
 import fun.fengwk.kkstudio.harness.runtime.execution.MemoryExecutionExitJournal;
 import fun.fengwk.kkstudio.harness.runtime.execution.TestExecutionExitConfirmer;
@@ -34,6 +32,7 @@ import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.ToolOutcomeMaterializationException;
 import fun.fengwk.kkstudio.harness.spi.ToolResultHistoryMaterializer;
 import fun.fengwk.kkstudio.harness.spi.ToolSuccess;
+import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionDrain;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessResult;
@@ -575,7 +574,7 @@ class ToolProcessorExecutionTest {
       assertTrue(run.awaitExited());
       ToolProcessorTestSupport.awaitTrue(() -> run.closes.get() == 1, WAIT);
       var drain = lifecycle.awaitDrain(Duration.ofSeconds(5));
-      assertTrue(drain.settled(), drain.toString());
+      assertEquals(new LocalExecutionDrain(List.of(), false), drain);
       assertEquals(
           ExecutionExitState.STUDIO_EXITED,
           fixture.store.transaction(
@@ -638,7 +637,7 @@ class ToolProcessorExecutionTest {
       assertEquals(ExecutionExitState.UNCONFIRMED, unconfirmed.getFirst().state());
       assertEquals(1, journal.loadAll().records().size(), "PREPARED must survive unproven close");
       assertTrue(journal.holdRequests() >= 1, "journal lock must be retained");
-      assertFalse(lifecycle.awaitDrain(Duration.ZERO).settled());
+      assertEquals(new LocalExecutionDrain(List.of(), true), lifecycle.awaitDrain(Duration.ZERO));
       exitLogs.assertSingleSafeFailure(
           "cannot release tool run resources",
           "TOOL_RUN_CLOSE",
@@ -1179,27 +1178,18 @@ class ToolProcessorExecutionTest {
     }
   }
 
-  /** READY 工具认领后经网关正常执行为 SUCCEEDED，且 ToolOutcomeQuery.find 可读到该终态。 */
+  /** READY 工具认领后经网关正常执行为 SUCCEEDED，且调用行持久化该终态。 */
   @Test
-  void readyToolRunsSuccessfullyAndOutcomeCanBeQueried() throws Exception {
+  void readyToolRunsSuccessfully() throws Exception {
     Fixture fixture = approvedFixture();
 
-    // 经测试网关执行为 SUCCEEDED
     fixture.gateway.queueRun(progress -> ToolProcessorTestSupport.succeeded("call-1"));
     assertEquals(ProcessResult.STARTED, fixture.processor.process(claim(fixture)));
     awaitStatus(fixture, ToolInvocationStatus.SUCCEEDED);
     awaitIdle(fixture);
 
-    // ToolOutcomeQuery.find 读到该终态
-    var outcome =
-        fixture.store.transaction(
-            tx ->
-                ToolOutcomeQuery.find(
-                    tx,
-                    tx.threads().find(fixture.baseline.threadId()).orElseThrow(),
-                    BuiltinTestTransactions.builtinRegistry(),
-                    fixture.toolInvocationId));
-    assertTrue(outcome.isPresent());
-    assertEquals(ToolResultStatus.SUCCEEDED, outcome.get().status());
+    ToolInvocation outcome =
+        fixture.store.transaction(tx -> tx.tools().find(fixture.toolInvocationId).orElseThrow());
+    assertEquals(ToolInvocationStatus.SUCCEEDED, outcome.status());
   }
 }
