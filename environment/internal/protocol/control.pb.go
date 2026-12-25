@@ -1270,9 +1270,9 @@ func (x *RegisterAck) GetRouteGeneration() string {
 	return ""
 }
 
-// P2P signaling for one end-to-end connection (docs/connection-refactor.md §3.3), carried on
-// control between a Daemon and Studio. Non-trickle ICE: each SDP contains every gathered
-// candidate. The offerer's static key must hold a connection grant on the answering Daemon.
+// P2P signaling for one end-to-end connection, carried on control between a Daemon and Studio.
+// Non-trickle ICE: each SDP contains every gathered candidate. The offerer's static key must
+// hold a connection grant on the answering Daemon.
 type P2PSignal struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Canonical UUID chosen by the offerer; the answer or failure echoes it.
@@ -1591,8 +1591,8 @@ func (x *EndToEndOpen) GetParams() []byte {
 	return nil
 }
 
-// Base authorization (docs/connection-refactor.md §5), Studio -> Daemon on control. Updates
-// apply in send order; the Daemon applies each one, then answers GRANT_ACK with its sequence.
+// Base authorization, Studio -> Daemon on control. Updates apply in send order; the Daemon
+// applies each one, then answers GRANT_ACK with its sequence.
 // A grant is identified by its key: listing a key again renews it and replaces its scope.
 type GrantUpdate struct {
 	state protoimpl.MessageState `protogen:"open.v1"`

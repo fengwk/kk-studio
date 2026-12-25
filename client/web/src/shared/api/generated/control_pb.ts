@@ -433,9 +433,9 @@ export const RegisterAckSchema: GenMessage<RegisterAck> = /*@__PURE__*/
   messageDesc(file_control, 16);
 
 /**
- * P2P signaling for one end-to-end connection (docs/connection-refactor.md §3.3), carried on
- * control between a Daemon and Studio. Non-trickle ICE: each SDP contains every gathered
- * candidate. The offerer's static key must hold a connection grant on the answering Daemon.
+ * P2P signaling for one end-to-end connection, carried on control between a Daemon and Studio.
+ * Non-trickle ICE: each SDP contains every gathered candidate. The offerer's static key must
+ * hold a connection grant on the answering Daemon.
  *
  * @generated from message kkstudio.environment.control.P2pSignal
  */
@@ -594,8 +594,8 @@ export const EndToEndOpenSchema: GenMessage<EndToEndOpen> = /*@__PURE__*/
   messageDesc(file_control, 20);
 
 /**
- * Base authorization (docs/connection-refactor.md §5), Studio -> Daemon on control. Updates
- * apply in send order; the Daemon applies each one, then answers GRANT_ACK with its sequence.
+ * Base authorization, Studio -> Daemon on control. Updates apply in send order; the Daemon
+ * applies each one, then answers GRANT_ACK with its sequence.
  * A grant is identified by its key: listing a key again renews it and replaces its scope.
  *
  * @generated from message kkstudio.environment.control.GrantUpdate
