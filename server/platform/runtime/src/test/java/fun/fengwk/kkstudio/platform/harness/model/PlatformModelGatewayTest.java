@@ -99,6 +99,23 @@ class PlatformModelGatewayTest {
     assertInstanceOf(ModelGateway.Admitted.class, gateway.admit(EXECUTION)).close();
   }
 
+
+  @Test
+  void sanitizesProviderFailureMessageBeforeConvertingToInvocationError() {
+    PlatformModelGateway gateway =
+        gateway(
+            new Resolution(
+                scripted(
+                    (request, handler) ->
+                        handler.onError(
+                            new ProviderException(ProviderErrorKind.INVALID_REQUEST, "bad\u0000value")))),
+            new ConcurrencyAdmission(1));
+
+    ModelGateway.Failed failed = assertInstanceOf(ModelGateway.Failed.class, run(gateway));
+    assertEquals("bad\uFFFDvalue", failed.error().message());
+    assertFalse(failed.error().message().contains("\u0000"));
+  }
+
   /** Provider 收到的是解析得到的 effective request，而不是 Runtime 原始请求。 */
   @Test
   void streamsTheEffectiveRequestFromResolution() {

@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.model;
 
+import fun.fengwk.kkstudio.common.text.NullCharacters;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
 import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import fun.fengwk.kkstudio.harness.model.provider.ModelInvocationError;
@@ -228,6 +229,6 @@ public final class PlatformModelGateway implements ModelGateway {
     } catch (RuntimeException ignored) {
       detail = null;
     }
-    return detail == null || detail.isBlank() ? fallback : detail;
+    return detail == null || detail.isBlank() ? fallback : NullCharacters.replace(detail);
   }
 }
