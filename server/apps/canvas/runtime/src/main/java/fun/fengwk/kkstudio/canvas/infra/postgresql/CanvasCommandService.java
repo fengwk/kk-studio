@@ -279,13 +279,7 @@ public class CanvasCommandService {
   }
 
   private static NodeRecord toRecord(UUID canvasId, CanvasMutation.InsertNode insert) {
-    return new NodeRecord(
-        insert.nodeId(),
-        canvasId,
-        insert.name(),
-        insert.transform(),
-        insert.groupId(),
-        insert.function());
+    return new NodeRecord(insert.nodeId(), canvasId, insert.name(), insert.transform(), null, null);
   }
 
   private static NodeRecord toRecord(UUID canvasId, CanvasMutation.UpdateNode update) {
