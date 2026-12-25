@@ -12,6 +12,7 @@ import org.apache.hc.core5.http.HttpHost;
 import org.apache.hc.core5.http.io.entity.InputStreamEntity;
 import org.apache.hc.core5.http.protocol.BasicHttpContext;
 import org.apache.hc.core5.io.CloseMode;
+import org.apache.hc.core5.util.TimeValue;
 import org.apache.hc.core5.util.Timeout;
 
 import fun.fengwk.kkstudio.harness.model.provider.OutboundProxyConflictException;
@@ -51,6 +52,7 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class PolicyHttpRequestSender implements HttpRequestSender, AutoCloseable {
 
   private static final String PINNED_ROUTE = PolicyHttpRequestSender.class.getName() + ".route";
+  private static final TimeValue IDLE_CONNECTION_TIMEOUT = TimeValue.ofSeconds(30);
 
   private final ProxySelector proxySelector;
   private final OutboundDestinationResolver destinationResolver;
@@ -66,7 +68,15 @@ public final class PolicyHttpRequestSender implements HttpRequestSender, AutoClo
     requestWatchdog.setRemoveOnCancelPolicy(true);
     this.client =
         HttpClients.custom()
-            .setConnectionManager(PoolingHttpClientConnectionManagerBuilder.create().build())
+            // Callers own the concurrency limits. A pool limit would queue requests behind streams
+            // that stay open for minutes.
+            .setConnectionManager(
+                PoolingHttpClientConnectionManagerBuilder.create()
+                    .setMaxConnPerRoute(Integer.MAX_VALUE)
+                    .setMaxConnTotal(Integer.MAX_VALUE)
+                    .build())
+            .evictExpiredConnections()
+            .evictIdleConnections(IDLE_CONNECTION_TIMEOUT)
             .setRoutePlanner((target, context) -> (HttpRoute) context.getAttribute(PINNED_ROUTE))
             .disableRedirectHandling()
             .disableAutomaticRetries()

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
@@ -25,7 +26,13 @@ import java.net.URI;
 import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -164,6 +171,56 @@ class PolicyHttpRequestSenderTest {
                 assertEquals(2, requestCount.get());
               });
     } finally {
+      server.stop(0);
+    }
+  }
+
+  /** Long streams must not queue behind each other; callers own the concurrency limit. */
+  @Test
+  void concurrentRequestsToOneDestinationAllReachTheServer() throws Exception {
+    int concurrency = 32;
+    CountDownLatch arrived = new CountDownLatch(concurrency);
+    CountDownLatch release = new CountDownLatch(1);
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    try (ExecutorService serverThreads = Executors.newVirtualThreadPerTaskExecutor();
+        ExecutorService clientThreads = Executors.newVirtualThreadPerTaskExecutor();
+        PolicyHttpRequestSender sender = sender("127.0.0.1")) {
+      server.setExecutor(serverThreads);
+      server.createContext(
+          "/",
+          exchange -> {
+            try (exchange) {
+              arrived.countDown();
+              release.await();
+              exchange.sendResponseHeaders(204, -1);
+            } catch (InterruptedException interrupted) {
+              Thread.currentThread().interrupt();
+            }
+          });
+      server.start();
+      HttpRequest request =
+          HttpRequest.newBuilder(
+                  URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/"))
+              .build();
+      List<Future<Integer>> responses = new ArrayList<>();
+      for (int index = 0; index < concurrency; index++) {
+        responses.add(
+            clientThreads.submit(
+                () -> {
+                  try (var response = sender.send(request, Duration.ofSeconds(20))) {
+                    return response.statusCode();
+                  }
+                }));
+      }
+      boolean allArrived = arrived.await(5, TimeUnit.SECONDS);
+      long waiting = arrived.getCount();
+      release.countDown();
+      assertTrue(allArrived, waiting + " requests never reached the server");
+      for (Future<Integer> response : responses) {
+        assertEquals(204, response.get(10, TimeUnit.SECONDS));
+      }
+    } finally {
+      release.countDown();
       server.stop(0);
     }
   }

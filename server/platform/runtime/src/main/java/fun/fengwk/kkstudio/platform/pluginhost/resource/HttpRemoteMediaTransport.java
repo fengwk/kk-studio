@@ -13,6 +13,7 @@ import org.apache.hc.core5.http.Header;
 import org.apache.hc.core5.http.HttpEntity;
 import org.apache.hc.core5.http.io.entity.InputStreamEntity;
 import org.apache.hc.core5.io.CloseMode;
+import org.apache.hc.core5.util.TimeValue;
 import org.apache.hc.core5.util.Timeout;
 
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceUnavailableException;
@@ -51,6 +52,8 @@ import java.util.concurrent.TimeoutException;
  */
 final class HttpRemoteMediaTransport implements RemoteMediaTransport {
 
+  private static final TimeValue IDLE_CONNECTION_TIMEOUT = TimeValue.ofSeconds(30);
+
   private final CloseableHttpClient transferClient;
   private final OutboundDestinationResolver destinationResolver;
 
@@ -75,7 +78,10 @@ final class HttpRemoteMediaTransport implements RemoteMediaTransport {
     Objects.requireNonNull(connectTimeout, "connectTimeout");
     this.destinationResolver = Objects.requireNonNull(destinationResolver, "destinationResolver");
     PoolingHttpClientConnectionManagerBuilder connections =
+        // 并发由工具与任务的准入控制；连接池再设上限，只会让同一主机的下载互相排队直到超时。
         PoolingHttpClientConnectionManagerBuilder.create()
+            .setMaxConnPerRoute(Integer.MAX_VALUE)
+            .setMaxConnTotal(Integer.MAX_VALUE)
             .setDefaultConnectionConfig(
                 ConnectionConfig.custom().setConnectTimeout(Timeout.of(connectTimeout)).build());
     if (tlsStrategy != null) {
@@ -84,6 +90,8 @@ final class HttpRemoteMediaTransport implements RemoteMediaTransport {
     this.transferClient =
         HttpClients.custom()
             .setConnectionManager(connections.build())
+            .evictExpiredConnections()
+            .evictIdleConnections(IDLE_CONNECTION_TIMEOUT)
             .setRoutePlanner(new PinnedMediaRoutePlanner(destinationResolver, proxySelector))
             .disableRedirectHandling()
             .disableAutomaticRetries()
