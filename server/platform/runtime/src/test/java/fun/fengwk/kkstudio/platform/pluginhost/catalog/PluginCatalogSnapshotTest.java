@@ -347,7 +347,7 @@ class PluginCatalogSnapshotTest {
 
   private static HarnessContributor contributor(ContributorId id, String name) {
     return TestHarnessContributors.of(
-        new ContributorDescriptor(id, name, "1.0", Set.of()), registrar -> {});
+        new ContributorDescriptor(id, name, Set.of()), registrar -> {});
   }
 
   private static PluginContext contexts(Plugin plugin, PluginConfig config) {

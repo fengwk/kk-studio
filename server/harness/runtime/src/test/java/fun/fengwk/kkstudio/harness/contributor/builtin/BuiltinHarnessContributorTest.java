@@ -64,7 +64,6 @@ class BuiltinHarnessContributorTest {
 
     assertEquals(new ContributorId("builtin"), descriptor.id());
     assertEquals("Built-in", descriptor.name());
-    assertEquals("1", descriptor.version());
     assertTrue(descriptor.requires().isEmpty());
   }
 

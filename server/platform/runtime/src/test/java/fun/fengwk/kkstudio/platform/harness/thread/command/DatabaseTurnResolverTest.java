@@ -1309,7 +1309,7 @@ class DatabaseTurnResolverTest {
                   throw new UnsupportedOperationException();
                 }),
             TestHarnessContributors.of(
-                new ContributorDescriptor(new ContributorId("test"), "Test", "1", Set.of()),
+                new ContributorDescriptor(new ContributorId("test"), "Test", Set.of()),
                 registrar ->
                     registrar.registerTool("secret", internal, ToolVisibility.INTERNAL, 0))));
   }

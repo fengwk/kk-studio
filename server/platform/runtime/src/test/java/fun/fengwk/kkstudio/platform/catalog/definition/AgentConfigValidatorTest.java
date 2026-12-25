@@ -157,12 +157,12 @@ class AgentConfigValidatorTest {
     ToolDescriptor descriptor = hostDescriptor("dup");
     HarnessContributor first =
         TestHarnessContributors.of(
-            new ContributorDescriptor(new ContributorId("first"), "First", "1", Set.of()),
+            new ContributorDescriptor(new ContributorId("first"), "First", Set.of()),
             registrar ->
                 registrar.registerTool("dup", tool(descriptor), ToolVisibility.SELECTABLE, 0));
     HarnessContributor second =
         TestHarnessContributors.of(
-            new ContributorDescriptor(new ContributorId("second"), "Second", "1", Set.of()),
+            new ContributorDescriptor(new ContributorId("second"), "Second", Set.of()),
             registrar ->
                 registrar.registerTool("dup", tool(descriptor), ToolVisibility.SELECTABLE, 0));
     IllegalArgumentException error =
@@ -228,7 +228,7 @@ class AgentConfigValidatorTest {
       if (!tools.isEmpty()) {
         contributors.add(
             TestHarnessContributors.of(
-                new ContributorDescriptor(new ContributorId("test"), "Test", "1", Set.of()),
+                new ContributorDescriptor(new ContributorId("test"), "Test", Set.of()),
                 registrar -> {
                   for (int i = 0; i < tools.size(); i++) {
                     Tool tool = tools.get(i);

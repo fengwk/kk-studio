@@ -40,10 +40,9 @@ public final class BuiltinHarnessContributor implements HarnessContributor {
 
   public static final ContributorId ID = new ContributorId(BuiltinTools.CONTRIBUTOR_ID);
   public static final String NAME = "Built-in";
-  public static final String VERSION = "1";
 
   private static final ContributorDescriptor DESCRIPTOR =
-      new ContributorDescriptor(ID, NAME, VERSION, Set.of());
+      new ContributorDescriptor(ID, NAME, Set.of());
 
   private static final List<String> FILE_TOOL_NAMES =
       List.of("read", "write", "edit", "grep", "find");

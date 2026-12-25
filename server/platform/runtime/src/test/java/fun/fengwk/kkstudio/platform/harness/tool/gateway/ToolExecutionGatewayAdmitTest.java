@@ -507,7 +507,7 @@ class ToolExecutionGatewayAdmitTest {
             List.of(
                 TestHarnessContributors.of(
                     new ContributorDescriptor(
-                        new ContributorId("host-contrib"), "HostContrib", "1", Set.of()),
+                        new ContributorId("host-contrib"), "HostContrib", Set.of()),
                     registrar ->
                         registrar.registerTool("edit", hostEdit, ToolVisibility.SELECTABLE, 0))));
     ToolContribution contribution = catalog.findTool("edit").orElseThrow();

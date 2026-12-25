@@ -77,24 +77,18 @@ class HarnessContractTest {
   @Test
   void contributorDescriptorValidatesRequires() {
     ContributorDescriptor desc =
-        new ContributorDescriptor(
-            CID, "Acme Contributor", "1.0.0", Set.of(new ContributorId("core")));
+        new ContributorDescriptor(CID, "Acme Contributor", Set.of(new ContributorId("core")));
     assertEquals(CID, desc.id());
     assertEquals("Acme Contributor", desc.name());
-    assertEquals("1.0.0", desc.version());
     assertEquals(Set.of(new ContributorId("core")), desc.requires());
 
     assertThrows(
-        NullPointerException.class, () -> new ContributorDescriptor(null, "Name", "1.0", Set.of()));
+        NullPointerException.class, () -> new ContributorDescriptor(null, "Name", Set.of()));
     assertThrows(
-        IllegalArgumentException.class, () -> new ContributorDescriptor(CID, "", "1.0", Set.of()));
+        IllegalArgumentException.class, () -> new ContributorDescriptor(CID, "", Set.of()));
+    assertThrows(NullPointerException.class, () -> new ContributorDescriptor(CID, "Name", null));
     assertThrows(
-        IllegalArgumentException.class, () -> new ContributorDescriptor(CID, "Name", "", Set.of()));
-    assertThrows(
-        NullPointerException.class, () -> new ContributorDescriptor(CID, "Name", "1.0", null));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new ContributorDescriptor(CID, "Name", "1.0", Set.of(CID)));
+        IllegalArgumentException.class, () -> new ContributorDescriptor(CID, "Name", Set.of(CID)));
   }
 
   /**

@@ -75,7 +75,7 @@ class PluginCatalogWiringTest {
             HarnessContributor.class,
             () ->
                 TestHarnessContributors.of(
-                    new ContributorDescriptor(new ContributorId(id), id, "1", Set.of()),
+                    new ContributorDescriptor(new ContributorId(id), id, Set.of()),
                     registrar -> contributed.add(id)));
       }
       context.refresh();
@@ -112,7 +112,7 @@ class PluginCatalogWiringTest {
             HarnessContributor.class,
             () ->
                 TestHarnessContributors.of(
-                    new ContributorDescriptor(new ContributorId("duplicate"), name, "1", Set.of()),
+                    new ContributorDescriptor(new ContributorId("duplicate"), name, Set.of()),
                     registrar -> {}));
       }
       assertThrows(RuntimeException.class, context::refresh);

@@ -41,12 +41,9 @@ class HarnessCatalogTest {
   @Test
   void ordersContributorsByRequiresDagThenLexicographical() {
     ContributorDescriptor cDesc =
-        new ContributorDescriptor(
-            new ContributorId("c"), "C", "1.0", Set.of(new ContributorId("a")));
-    ContributorDescriptor bDesc =
-        new ContributorDescriptor(new ContributorId("b"), "B", "1.0", Set.of());
-    ContributorDescriptor aDesc =
-        new ContributorDescriptor(new ContributorId("a"), "A", "1.0", Set.of());
+        new ContributorDescriptor(new ContributorId("c"), "C", Set.of(new ContributorId("a")));
+    ContributorDescriptor bDesc = new ContributorDescriptor(new ContributorId("b"), "B", Set.of());
+    ContributorDescriptor aDesc = new ContributorDescriptor(new ContributorId("a"), "A", Set.of());
 
     List<ContributorId> order = new ArrayList<>();
     HarnessContributor contribC = TestHarnessContributors.of(cDesc, reg -> order.add(cDesc.id()));
@@ -63,14 +60,11 @@ class HarnessCatalogTest {
   /** 验证多层传递依赖拓扑排序确定性（c -> b -> a）。 */
   @Test
   void ordersTransitiveRequiresClosure() {
-    ContributorDescriptor aDesc =
-        new ContributorDescriptor(new ContributorId("a"), "A", "1.0", Set.of());
+    ContributorDescriptor aDesc = new ContributorDescriptor(new ContributorId("a"), "A", Set.of());
     ContributorDescriptor bDesc =
-        new ContributorDescriptor(
-            new ContributorId("b"), "B", "1.0", Set.of(new ContributorId("a")));
+        new ContributorDescriptor(new ContributorId("b"), "B", Set.of(new ContributorId("a")));
     ContributorDescriptor cDesc =
-        new ContributorDescriptor(
-            new ContributorId("c"), "C", "1.0", Set.of(new ContributorId("b")));
+        new ContributorDescriptor(new ContributorId("c"), "C", Set.of(new ContributorId("b")));
 
     List<ContributorId> order = new ArrayList<>();
     HarnessCatalog catalog =
@@ -88,11 +82,9 @@ class HarnessCatalogTest {
   @Test
   void rejectsRequiresCycle() {
     ContributorDescriptor aDesc =
-        new ContributorDescriptor(
-            new ContributorId("a"), "A", "1.0", Set.of(new ContributorId("b")));
+        new ContributorDescriptor(new ContributorId("a"), "A", Set.of(new ContributorId("b")));
     ContributorDescriptor bDesc =
-        new ContributorDescriptor(
-            new ContributorId("b"), "B", "1.0", Set.of(new ContributorId("a")));
+        new ContributorDescriptor(new ContributorId("b"), "B", Set.of(new ContributorId("a")));
 
     assertThrows(
         IllegalArgumentException.class,
@@ -108,7 +100,7 @@ class HarnessCatalogTest {
   void rejectsMissingRequirement() {
     ContributorDescriptor aDesc =
         new ContributorDescriptor(
-            new ContributorId("a"), "A", "1.0", Set.of(new ContributorId("missing")));
+            new ContributorId("a"), "A", Set.of(new ContributorId("missing")));
 
     assertThrows(
         IllegalArgumentException.class,
@@ -119,9 +111,9 @@ class HarnessCatalogTest {
   @Test
   void rejectsDuplicateContributorId() {
     ContributorDescriptor first =
-        new ContributorDescriptor(new ContributorId("core"), "Core 1", "1.0", Set.of());
+        new ContributorDescriptor(new ContributorId("core"), "Core 1", Set.of());
     ContributorDescriptor second =
-        new ContributorDescriptor(new ContributorId("core"), "Core 2", "1.0", Set.of());
+        new ContributorDescriptor(new ContributorId("core"), "Core 2", Set.of());
 
     assertThrows(
         IllegalArgumentException.class,
@@ -140,7 +132,7 @@ class HarnessCatalogTest {
     Tool envTool = dummyTool("env_tool", ToolRequirements.environment());
 
     ContributorDescriptor desc =
-        new ContributorDescriptor(new ContributorId("core"), "Core", "1.0", Set.of());
+        new ContributorDescriptor(new ContributorId("core"), "Core", Set.of());
 
     HarnessContributor contributor =
         TestHarnessContributors.of(
@@ -184,11 +176,9 @@ class HarnessCatalogTest {
   /** 验证 tools 排序：requires 偏序优先，然后 priority 降序，然后 ContributionId 字典序。 */
   @Test
   void sortsContributionsByPriorityAndContributionId() {
-    ContributorDescriptor aDesc =
-        new ContributorDescriptor(new ContributorId("a"), "A", "1.0", Set.of());
+    ContributorDescriptor aDesc = new ContributorDescriptor(new ContributorId("a"), "A", Set.of());
     ContributorDescriptor bDesc =
-        new ContributorDescriptor(
-            new ContributorId("b"), "B", "1.0", Set.of(new ContributorId("a")));
+        new ContributorDescriptor(new ContributorId("b"), "B", Set.of(new ContributorId("a")));
 
     HarnessContributor ca =
         TestHarnessContributors.of(
@@ -220,7 +210,7 @@ class HarnessCatalogTest {
   @Test
   void registersToolWithDefaultPriority() {
     ContributorDescriptor desc =
-        new ContributorDescriptor(new ContributorId("core"), "Core", "1.0", Set.of());
+        new ContributorDescriptor(new ContributorId("core"), "Core", Set.of());
     Tool tool = dummyTool("default_tool", ToolRequirements.none());
     HarnessContributor contrib =
         TestHarnessContributors.of(
@@ -234,7 +224,7 @@ class HarnessCatalogTest {
   @Test
   void rejectsDuplicateLocalNameInSameContributor() {
     ContributorDescriptor desc =
-        new ContributorDescriptor(new ContributorId("core"), "Core", "1.0", Set.of());
+        new ContributorDescriptor(new ContributorId("core"), "Core", Set.of());
     HarnessContributor contrib =
         TestHarnessContributors.of(
             desc,
@@ -258,9 +248,9 @@ class HarnessCatalogTest {
   @Test
   void rejectsDuplicateToolNameAcrossContributors() {
     ContributorDescriptor desc1 =
-        new ContributorDescriptor(new ContributorId("c1"), "C1", "1.0", Set.of());
+        new ContributorDescriptor(new ContributorId("c1"), "C1", Set.of());
     ContributorDescriptor desc2 =
-        new ContributorDescriptor(new ContributorId("c2"), "C2", "1.0", Set.of());
+        new ContributorDescriptor(new ContributorId("c2"), "C2", Set.of());
 
     HarnessContributor c1 =
         TestHarnessContributors.of(
@@ -290,7 +280,7 @@ class HarnessCatalogTest {
   void rejectsRegistrationOutsideContributeScope() {
     AtomicReference<HarnessRegistrar> captured = new AtomicReference<>();
     ContributorDescriptor desc =
-        new ContributorDescriptor(new ContributorId("core"), "Core", "1.0", Set.of());
+        new ContributorDescriptor(new ContributorId("core"), "Core", Set.of());
     HarnessContributor contrib = TestHarnessContributors.of(desc, captured::set);
 
     HarnessCatalog.from(List.of(contrib));

@@ -623,7 +623,7 @@ class ToolExecutionGatewayRemoteDeadlineTest {
     return HarnessCatalog.from(
         List.of(
             TestHarnessContributors.of(
-                new ContributorDescriptor(new ContributorId("remote"), "Remote", "1", Set.of()),
+                new ContributorDescriptor(new ContributorId("remote"), "Remote", Set.of()),
                 registrar ->
                     registrar.registerTool("remote-tool", tool, ToolVisibility.SELECTABLE, 0))));
   }

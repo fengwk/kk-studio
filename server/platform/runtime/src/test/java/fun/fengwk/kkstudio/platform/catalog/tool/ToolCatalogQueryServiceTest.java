@@ -129,7 +129,7 @@ class ToolCatalogQueryServiceTest {
 
   private static HarnessContributor hostContributor(String id) {
     return TestHarnessContributors.of(
-        new ContributorDescriptor(new ContributorId(id), "Project", "1", Set.of()),
+        new ContributorDescriptor(new ContributorId(id), "Project", Set.of()),
         registrar ->
             registrar.registerTool(
                 "app.tool", selectable("app_tool", "app tool"), ToolVisibility.SELECTABLE, 0));

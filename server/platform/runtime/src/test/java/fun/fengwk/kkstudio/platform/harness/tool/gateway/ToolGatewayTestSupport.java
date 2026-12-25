@@ -132,7 +132,7 @@ final class ToolGatewayTestSupport {
     if (tools.length > 0) {
       list.add(
           TestHarnessContributors.of(
-              new ContributorDescriptor(new ContributorId("test"), "Test", "1", Set.of()),
+              new ContributorDescriptor(new ContributorId("test"), "Test", Set.of()),
               registrar -> {
                 for (int i = 0; i < tools.length; i++) {
                   Tool tool = tools[i];
