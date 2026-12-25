@@ -12,7 +12,7 @@ import java.util.Optional;
 /**
  * 外部只读文本与 JSON 树中 U+0000 的统一替换边界：U+0000 替换为 U+FFFD。
  *
- * <p>无 NUL 时文本与树都保持原实例，不重排字段也不重写 JSON 原文；有 NUL 时返回替换后的新树。
+ * <p>无 NUL 时文本与树都保持原实例，不重排字段也不重写 JSON 原文；有 NUL 时返回整棵重建后的新树。
  */
 public final class NullCharacters {
 
@@ -35,51 +35,52 @@ public final class NullCharacters {
   /**
    * 把 JSON 树中所有字符串值与对象键里的 U+0000 替换为 U+FFFD。
    *
-   * <p>无 NUL 时返回原节点实例；有 NUL 时递归复制只受影响的节点。
+   * <p>无 NUL 时返回原节点实例；有 NUL 时保留原字段顺序重建整棵树。
    */
   public static JsonNode replace(JsonNode node) {
     Objects.requireNonNull(node, "node");
+    return containsNull(node) ? rebuild(node) : node;
+  }
+
+  private static boolean containsNull(JsonNode node) {
     if (node.isString()) {
-      String text = node.stringValue();
-      String replaced = replace(text);
-      return replaced.equals(text) ? node : NODES.textNode(replaced);
+      return node.stringValue().indexOf('\0') >= 0;
     }
     if (node.isArray()) {
-      boolean changed = false;
-      ArrayNode copy = null;
-      for (int index = 0; index < node.size(); index++) {
-        JsonNode child = node.get(index);
-        JsonNode replaced = replace(child);
-        if (replaced != child && !changed) {
-          changed = true;
-          copy = NODES.arrayNode(node.size());
-          for (int prior = 0; prior < index; prior++) {
-            copy.add(node.get(prior));
-          }
-        }
-        if (changed) {
-          copy.add(replaced);
+      for (JsonNode child : node) {
+        if (containsNull(child)) {
+          return true;
         }
       }
-      return changed ? copy : node;
+      return false;
     }
     if (node.isObject()) {
-      boolean changed = false;
-      ObjectNode copy = null;
       for (Map.Entry<String, JsonNode> entry : node.properties()) {
-        String key = entry.getKey();
-        String replacedKey = replace(key);
-        JsonNode replacedValue = replace(entry.getValue());
-        if ((!replacedKey.equals(key) || replacedValue != entry.getValue())
-            && copy == null) {
-          changed = true;
-          copy = NODES.objectNode();
-        }
-        if (copy != null) {
-          copy.set(replacedKey, replacedValue);
+        if (entry.getKey().indexOf('\0') >= 0 || containsNull(entry.getValue())) {
+          return true;
         }
       }
-      return changed ? copy : node;
+    }
+    return false;
+  }
+
+  private static JsonNode rebuild(JsonNode node) {
+    if (node.isString()) {
+      return NODES.textNode(replace(node.stringValue()));
+    }
+    if (node.isArray()) {
+      ArrayNode copy = NODES.arrayNode();
+      for (JsonNode child : node) {
+        copy.add(rebuild(child));
+      }
+      return copy;
+    }
+    if (node.isObject()) {
+      ObjectNode copy = NODES.objectNode();
+      for (Map.Entry<String, JsonNode> entry : node.properties()) {
+        copy.set(replace(entry.getKey()), rebuild(entry.getValue()));
+      }
+      return copy;
     }
     return node;
   }

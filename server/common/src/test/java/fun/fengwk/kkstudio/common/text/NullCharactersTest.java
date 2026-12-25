@@ -8,6 +8,8 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 
+import fun.fengwk.kkstudio.common.json.JsonValues;
+
 import java.util.Optional;
 
 /** U+0000 替换与位置定位：无 NUL 保持原值，JSON 树值、键、嵌套数组都按 U+FFFD 替换。 */
@@ -49,6 +51,33 @@ class NullCharactersTest {
     assertEquals(
         "c\uFFFDd",
         replaced.path("items").path(1).path("deep").stringValue());
+  }
+
+
+  @Test
+  void preservesFieldsBeforeAfterAndAroundNulInObjectsAndKeys() {
+    var nodes = JsonNodeFactory.instance;
+    JsonNode input =
+        nodes
+            .objectNode()
+            .set("before", nodes.stringNode("ok"))
+            .set("nul", nodes.stringNode("a\u0000b"))
+            .set("after", nodes.stringNode("end"))
+            .set(
+                "nested",
+                nodes
+                    .objectNode()
+                    .set("left", nodes.stringNode("1"))
+                    .set("middle", nodes.stringNode("b\u0000c"))
+                    .set("right", nodes.stringNode("2")))
+            .set("key\u0000name", nodes.stringNode("v"))
+            .set("tail", nodes.stringNode("z"));
+    String replaced = JsonValues.write(NullCharacters.replace(input));
+    assertEquals(
+        "{\"before\":\"ok\",\"nul\":\"a\uFFFDb\",\"after\":\"end\","
+            + "\"nested\":{\"left\":\"1\",\"middle\":\"b\uFFFDc\",\"right\":\"2\"},"
+            + "\"key�name\":\"v\",\"tail\":\"z\"}",
+        replaced);
   }
 
   @Test

@@ -131,6 +131,26 @@ class ToolResultFinalizerTest {
         "{\"status\":\"ok\"}", ((JsonResultContent) success.result().contents().get(1)).json());
   }
 
+
+  @Test
+  void keepsFieldsBeforeNulInDetailsJson() {
+    RecordingStager store = new RecordingStager();
+    ToolResultFinalizer finalizer = finalizer(store);
+    ToolResult result =
+        new ToolResult(
+            "call-1",
+            List.of(new TextResultContent("ok")),
+            false,
+            "{\"first\":\"keep\",\"second\":\"a\\u0000b\",\"third\":\"tail\"}");
+
+    ToolResultFinalizer.Outcome.Success success =
+        assertInstanceOf(
+            ToolResultFinalizer.Outcome.Success.class, finalizer.finalizeResult(TOOL_NAME, result));
+    assertEquals(
+        "{\"first\":\"keep\",\"second\":\"a�b\",\"third\":\"tail\"}",
+        success.result().detailsJson());
+  }
+
   @Test
   void replacesNulInResultTextsJsonResourcesAndDetails() {
     RecordingStager store = new RecordingStager();
