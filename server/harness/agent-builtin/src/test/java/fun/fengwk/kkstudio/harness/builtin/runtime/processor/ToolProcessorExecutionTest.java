@@ -34,6 +34,7 @@ import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.ToolOutcomeMaterializationException;
 import fun.fengwk.kkstudio.harness.spi.ToolResultHistoryMaterializer;
 import fun.fengwk.kkstudio.harness.spi.ToolSuccess;
+import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionDrain;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessResult;
@@ -575,7 +576,7 @@ class ToolProcessorExecutionTest {
       assertTrue(run.awaitExited());
       ToolProcessorTestSupport.awaitTrue(() -> run.closes.get() == 1, WAIT);
       var drain = lifecycle.awaitDrain(Duration.ofSeconds(5));
-      assertTrue(drain.settled(), drain.toString());
+      assertEquals(new LocalExecutionDrain(List.of(), false), drain);
       assertEquals(
           ExecutionExitState.STUDIO_EXITED,
           fixture.store.transaction(
@@ -638,7 +639,7 @@ class ToolProcessorExecutionTest {
       assertEquals(ExecutionExitState.UNCONFIRMED, unconfirmed.getFirst().state());
       assertEquals(1, journal.loadAll().records().size(), "PREPARED must survive unproven close");
       assertTrue(journal.holdRequests() >= 1, "journal lock must be retained");
-      assertFalse(lifecycle.awaitDrain(Duration.ZERO).settled());
+      assertEquals(new LocalExecutionDrain(List.of(), true), lifecycle.awaitDrain(Duration.ZERO));
       exitLogs.assertSingleSafeFailure(
           "cannot release tool run resources",
           "TOOL_RUN_CLOSE",

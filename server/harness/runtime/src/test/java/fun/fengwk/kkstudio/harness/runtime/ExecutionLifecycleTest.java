@@ -99,7 +99,7 @@ class ExecutionLifecycleTest {
     handle.provenExit(ExecutionExitState.STUDIO_EXITED);
     assertTrue(journal.loadAll().records().isEmpty());
     assertEquals(ExecutionExitState.STUDIO_EXITED, stored(identity).state());
-    assertTrue(lifecycle.awaitDrain(Duration.ZERO).settled());
+    assertEquals(new LocalExecutionDrain(List.of(), false), lifecycle.awaitDrain(Duration.ZERO));
   }
 
   @Test
@@ -165,7 +165,7 @@ class ExecutionLifecycleTest {
 
     first.provenExit(ExecutionExitState.STUDIO_EXITED);
     assertTrue(journal.loadAll().records().isEmpty());
-    assertTrue(lifecycle.awaitDrain(Duration.ZERO).settled());
+    assertEquals(new LocalExecutionDrain(List.of(), false), lifecycle.awaitDrain(Duration.ZERO));
   }
 
   @Test
@@ -194,9 +194,7 @@ class ExecutionLifecycleTest {
     LocalExecutionDrain drain = lifecycle.awaitDrain(Duration.ofMillis(50));
     long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
 
-    assertFalse(drain.settled());
-    assertEquals(List.of(identity.executionId()), drain.unfinishedExecutionIds());
-    assertFalse(drain.retainsJournalLock());
+    assertEquals(new LocalExecutionDrain(List.of(identity.executionId()), false), drain);
     // 物理等待只能由单调时钟与有界超时决定，不得被固定的业务 Clock 卡住。
     assertTrue(elapsedMillis >= 40, "wait returned before its deadline: " + elapsedMillis);
     assertTrue(elapsedMillis < 10_000, "wait ignored its bounded timeout: " + elapsedMillis);
@@ -207,7 +205,7 @@ class ExecutionLifecycleTest {
     assertTrue(interrupted.await(5, TimeUnit.SECONDS));
     body.join(5_000);
     handle.provenExit(ExecutionExitState.STUDIO_EXITED);
-    assertTrue(lifecycle.awaitDrain(Duration.ZERO).settled());
+    assertEquals(new LocalExecutionDrain(List.of(), false), lifecycle.awaitDrain(Duration.ZERO));
     assertEquals(ExecutionExitState.STUDIO_EXITED, stored(identity).state());
   }
 
@@ -480,7 +478,7 @@ class ExecutionLifecycleTest {
     assertTrue(recovered.registered());
     recovered.provenExit(ExecutionExitState.STUDIO_EXITED);
     assertEquals(ExecutionExitState.STUDIO_EXITED, stored(identity).state());
-    assertTrue(isolated.awaitDrain(Duration.ZERO).settled());
+    assertEquals(new LocalExecutionDrain(List.of(), false), isolated.awaitDrain(Duration.ZERO));
   }
 
   @Test
@@ -579,9 +577,7 @@ class ExecutionLifecycleTest {
 
     LocalExecutionDrain drain = result.get();
     assertNotNull(drain);
-    assertFalse(drain.settled());
-    assertEquals(List.of(identity.executionId()), drain.unfinishedExecutionIds());
-    assertFalse(drain.retainsJournalLock());
+    assertEquals(new LocalExecutionDrain(List.of(identity.executionId()), false), drain);
     assertEquals(
         List.of(identity.executionId()),
         lifecycle.awaitDrain(Duration.ZERO).unfinishedExecutionIds());
