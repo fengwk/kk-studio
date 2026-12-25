@@ -107,7 +107,7 @@ public class HarnessThreadService {
   /** Validate a public Thread resource before registering its event subscription. */
   public void requireExistingThread(UUID threadId) {
     runtime
-        .findThreadVersion(threadId)
+        .findThreadState(threadId)
         .orElseThrow(() -> new IllegalArgumentException("unknown thread: " + threadId));
   }
 

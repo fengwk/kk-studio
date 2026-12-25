@@ -22,7 +22,7 @@ final class ApplicationEventResourceState {
   final ReentrantLock lock = new ReentrantLock();
   final Set<ApplicationEventLocalSubscription> subscribers = new HashSet<>();
   final List<Signal> early = new ArrayList<>();
-  AutoCloseable threadSnapshotInvalidationHandle;
+  Runnable threadSnapshotInvalidationRelease;
   Runnable threadEnvironmentInvalidationRelease;
   final Map<ApplicationEventLocalSubscription, ThreadSnapshotPublisher.Handle>
       threadSnapshotHandles = new HashMap<>();

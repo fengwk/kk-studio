@@ -642,8 +642,6 @@
   "fun.fengwk.kkstudio.platform.harness.model.ProviderResourceMaterializerTest": 3.746,
   "fun.fengwk.kkstudio.platform.harness.model.ReadImageTierProviderInputTest": 1.681,
   "fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotificationsTest": 0.014,
-  "fun.fengwk.kkstudio.platform.harness.notification.HarnessInvalidationSourceTest": 0.015,
-  "fun.fengwk.kkstudio.platform.harness.notification.HarnessThreadVersionChangesTest": 0.024,
   "fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresqlSchemaSeedTest": 13.88,
   "fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresqlStorageSchemaTest": 5.027,
   "fun.fengwk.kkstudio.platform.harness.prompt.ChangeGateTest": 0.158,

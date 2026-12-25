@@ -8,10 +8,9 @@
  * / Busy / Rejected，均发生在任何请求发出之前），再在调用线程上阻塞执行至终态，取消即中断运行线程；Runtime 在请求发出前持久化 RUNNING，并以所有权围栏拦截
  * 陈旧的终态提交。端口接收的 {@link fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest} 是一次调用的 transient
  * 执行请求：只冻结 ToolCall 与 binding 供 preflight、审批预览与实际执行共用，随调用传递、绝不持久化。{@link
- * fun.fengwk.kkstudio.harness.spi.RealtimeEventSink} 是唯一的 realtime 输出端口，{@link
- * fun.fengwk.kkstudio.harness.spi.HarnessThreadChangeSource} 是内部观察者订阅 Thread version change 的纯 wake
- * 源（只表示「需要回读」，不携带 version）。{@link fun.fengwk.kkstudio.harness.spi.AcceptancePreflight} 是调用方提供的命令
- * 物化端口：Runtime 只在接受事务内以参数形式调用它（Attachment → durable RESOURCE），不持有实现。{@link
+ * fun.fengwk.kkstudio.harness.spi.RealtimeEventSink} 是唯一的 realtime 输出端口，内部失效提示只是要求回读的 wake
+ * 信号（不携带持久游标）。{@link fun.fengwk.kkstudio.harness.spi.AcceptancePreflight} 是调用方提供的命令 物化端口：Runtime
+ * 只在接受事务内以参数形式调用它（Attachment → durable RESOURCE），不持有实现。{@link
  * fun.fengwk.kkstudio.harness.spi.ToolResultSizeLimits} 是 Tool 结果的编码尺寸契约：内核持久化与平台网关对 canonical JSON
  * 字节预算共用同一组上限，不引入配置框架依赖。
  *

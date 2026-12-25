@@ -506,7 +506,7 @@ class PostgresqlCommandSubmitterTest {
         runtime.submitTurn(
             start(root.threadId(), root.rootEntryId(), ACTOR, KEY, "first"),
             AcceptancePreflight.IDENTITY);
-    long version = runtime.findThreadVersion(root.threadId()).orElseThrow();
+    long version = runtime.findThreadState(root.threadId()).orElseThrow().version();
     var stop =
         new TurnStopCommand(root.threadId(), ACTOR, opening.turnId(), new UUID(8, 1), version);
     assertFalse(runtime.stopTurn(stop).replayed());

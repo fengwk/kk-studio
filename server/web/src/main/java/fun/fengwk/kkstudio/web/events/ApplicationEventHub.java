@@ -4,13 +4,11 @@ import lombok.extern.slf4j.Slf4j;
 
 import fun.fengwk.kkstudio.canvas.notification.CanvasVersionEventSource;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO;
-import fun.fengwk.kkstudio.harness.api.HarnessChangeSubscription;
-import fun.fengwk.kkstudio.harness.api.HarnessChangeSubscriptions;
-import fun.fengwk.kkstudio.harness.api.HarnessInvalidationChanges;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.platform.events.SourceSubscribed;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadTreeNodeDTO;
+import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotifications;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
@@ -183,7 +181,7 @@ final class ApplicationEventHub implements AutoCloseable {
     void close();
   }
 
-  private final HarnessChangeSubscriptions harnessChanges;
+  private final HarnessChangeNotifications harnessChanges;
   private final RealtimeEventSource realtimeSource;
   private final RealtimeSubscriptionService realtimeSubscriptions;
   private final Consumer<UUID> releaseRealtimeLease;
@@ -211,7 +209,7 @@ final class ApplicationEventHub implements AutoCloseable {
    *     Signal.Resync}， 保证可恢复且内存有界
    */
   ApplicationEventHub(
-      HarnessChangeSubscriptions harnessChanges,
+      HarnessChangeNotifications harnessChanges,
       RealtimeEventSource realtimeSource,
       RealtimeSubscriptionService realtimeSubscriptions,
       CanvasVersionEventSource canvasVersionSource,
@@ -425,11 +423,10 @@ final class ApplicationEventHub implements AutoCloseable {
   private void establishUpstream(ApplicationEventResourceState state) {
     switch (state.key.kind()) {
       case THREAD -> {
-        HarnessChangeSubscription snapshots =
+        state.threadSnapshotInvalidationRelease =
             harnessChanges
                 .threadSnapshots()
                 .subscribe(state.key.id(), ignored -> requestThreadSnapshots(state));
-        state.threadSnapshotInvalidationHandle = snapshots;
         state.threadEnvironmentInvalidationRelease =
             environmentChangeSource.subscribe(null, ignored -> requestThreadSnapshots(state));
         state.realtimeHandle =
@@ -447,11 +444,10 @@ final class ApplicationEventHub implements AutoCloseable {
         state.cursor = version.cursor();
       }
       case THREAD_TREE -> {
-        HarnessChangeSubscription subscription =
+        state.invalidationRelease =
             harnessChanges
                 .executionTree()
                 .subscribe(state.key.id(), event -> onExecutionTreeChange(state, event));
-        state.invalidationRelease = subscription::close;
       }
       case CHAT_SPACE -> state.invalidationRelease =
           chatSpaceNotifications.subscribeSpace(
@@ -463,7 +459,7 @@ final class ApplicationEventHub implements AutoCloseable {
           chatSpaceNotifications.subscribeLists(
               event -> fanout(state, chatSpaceSignal(event, true)));
       case ACTOR_THREADS -> {
-        HarnessChangeSubscription subscription =
+        state.invalidationRelease =
             harnessChanges
                 .executionTree()
                 .subscribe(
@@ -471,17 +467,15 @@ final class ApplicationEventHub implements AutoCloseable {
                     event ->
                         fanout(
                             state,
-                            event instanceof HarnessInvalidationChanges.Event.Changed changed
+                            event instanceof NotificationInvalidationSource.Event.Changed changed
                                 ? new Signal.ActorThreadsChanged(changed.key())
                                 : new Signal.Resync()));
-        state.invalidationRelease = subscription::close;
       }
       case INTERACTIONS -> {
-        HarnessChangeSubscription subscription =
+        state.invalidationRelease =
             harnessChanges
                 .interactions()
                 .subscribe(null, event -> fanout(state, interactionSignal(event)));
-        state.invalidationRelease = subscription::close;
       }
       case ENVIRONMENTS -> state.invalidationRelease =
           environmentChangeSource.subscribe(null, event -> fanoutInvalidation(state, event));
@@ -521,7 +515,7 @@ final class ApplicationEventHub implements AutoCloseable {
 
   /** 执行树按资源自带根 id 定点失效，事件本身不携带额外坐标。 */
   private void onExecutionTreeChange(
-      ApplicationEventResourceState state, HarnessInvalidationChanges.Event event) {
+      ApplicationEventResourceState state, NotificationInvalidationSource.Event event) {
     state.lock.lock();
     try {
       if (state.retired) {
@@ -530,7 +524,7 @@ final class ApplicationEventHub implements AutoCloseable {
     } finally {
       state.lock.unlock();
     }
-    if (event instanceof HarnessInvalidationChanges.Event.Resync) {
+    if (event instanceof NotificationInvalidationSource.Event.Resync) {
       fanout(state, new Signal.Resync());
     } else {
       fanout(state, new Signal.ThreadTreeChanged());
@@ -538,8 +532,8 @@ final class ApplicationEventHub implements AutoCloseable {
   }
 
   /** 待处理交互是全局资源：changed 携带真实执行根，resync 要求整体回读。 */
-  private static Signal interactionSignal(HarnessInvalidationChanges.Event event) {
-    if (event instanceof HarnessInvalidationChanges.Event.Changed changed) {
+  private static Signal interactionSignal(NotificationInvalidationSource.Event event) {
+    if (event instanceof NotificationInvalidationSource.Event.Changed changed) {
       return new Signal.InteractionsChanged(changed.key());
     }
     return new Signal.Resync();
@@ -674,7 +668,7 @@ final class ApplicationEventHub implements AutoCloseable {
   }
 
   private static void closeUpstreams(ApplicationEventResourceState state) {
-    closeQuietly(state.threadSnapshotInvalidationHandle);
+    closeQuietly(state.threadSnapshotInvalidationRelease);
     closeQuietly(state.threadEnvironmentInvalidationRelease);
     for (ThreadSnapshotPublisher.Handle handle : state.threadSnapshotHandles.values()) {
       closeQuietly(handle);

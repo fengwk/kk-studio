@@ -95,8 +95,30 @@ class NotificationInvalidationHubTest {
   }
 
   @Test
-  void changedEventRequiresAKey() {
+  void malformedPayloadResyncReachesKeyedAndGlobalSubscribersWithoutBreakingLaterDelivery() {
+    NotificationInvalidationHub hub = new NotificationInvalidationHub();
+    List<Event> keyed = new ArrayList<>();
+    List<Event> global = new ArrayList<>();
+    hub.subscribe(KEY_A, keyed::add);
+    hub.subscribe(null, global::add);
+    hub.subscribe(
+        KEY_A,
+        event -> {
+          throw new IllegalStateException("boom");
+        });
+
+    hub.onNotification("not-a-key");
+    hub.onNotification(KEY_A.toString());
+
+    assertEquals(List.of(new Event.Resync(), new Event.Changed(KEY_A)), keyed);
+    assertEquals(List.of(new Event.Resync(), new Event.Changed(KEY_A)), global);
+  }
+
+  @Test
+  void changedEventAndNullConsumerRequireNonNull() {
     assertThrows(NullPointerException.class, () -> new Event.Changed(null));
+    NotificationInvalidationHub hub = new NotificationInvalidationHub();
+    assertThrows(NullPointerException.class, () -> hub.subscribe(KEY_A, null));
   }
 
   @Test

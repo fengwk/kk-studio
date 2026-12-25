@@ -45,7 +45,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
-import fun.fengwk.kkstudio.harness.runtime.testing.TestThreadChangeSource;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.platform.agenttask.AgentTaskService;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
@@ -54,6 +53,8 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.harness.access.PluginPromptTaskOriginBinding;
 import fun.fengwk.kkstudio.platform.harness.task.AgentBranchSettingsMaterializer;
+import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationHub;
+import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptContent;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
@@ -69,8 +70,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -78,6 +81,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /**
  * Prompt 任务窄端口的宿主实现回归：root join 接受、媒体接收、固定回执观察、取消/超时/中断与 stop 冲突边界。
@@ -113,7 +117,7 @@ class PluginPromptTaskServiceTest {
   private AgentRuntimeReader agentSnapshots;
   private PluginPromptTaskOriginResolver origins;
   private PluginAgentDependencies pluginAgentDependencies;
-  private TestThreadChangeSource changeSource;
+  private TestInvalidationSource changeSource;
   private StorageUploadService uploadService;
   private SessionBlobRefManager refManager;
   private PluginPromptResourceBridge resources;
@@ -165,7 +169,7 @@ class PluginPromptTaskServiceTest {
     when(materializer.materialize(ACTOR_ID, AGENT_ID, "worker")).thenReturn(SETTINGS);
     when(agentSnapshots.resolve(AGENT_ID, ACTOR_ID, 1L, null))
         .thenReturn(new AgentRuntime(agent, ACTOR_ID, null, null, List.of(), null));
-    changeSource = new TestThreadChangeSource();
+    changeSource = new TestInvalidationSource();
     uploadService = mock(StorageUploadService.class);
     refManager = mock(SessionBlobRefManager.class);
     resources = new PluginPromptResourceBridge(uploadService, refManager);
@@ -577,21 +581,64 @@ class PluginPromptTaskServiceTest {
   }
 
   @Test
-  void awaitReReadsOnlyTheFixedReceiptOnVersionSignal() throws Exception {
+  void awaitReReadsOnlyTheFixedReceiptOnSnapshotNotification() throws Exception {
     UUID taskId = newTaskId();
+    CountDownLatch firstRead = new CountDownLatch(1);
+    AtomicInteger reads = new AtomicInteger();
     when(runtime.projectJoinReceipt(PluginPromptTaskService.invocationId(taskId)))
-        .thenReturn(Optional.empty())
-        .thenReturn(Optional.of(receipt(ThreadJoinOutcome.COMPLETED, "later answer", null, null)));
+        .thenAnswer(
+            ignored -> {
+              if (reads.incrementAndGet() == 1) {
+                firstRead.countDown();
+                return Optional.empty();
+              }
+              return Optional.of(receipt(ThreadJoinOutcome.COMPLETED, "later answer", null, null));
+            });
 
     CompletableFuture<String> awaited =
-        CompletableFuture.supplyAsync(() -> awaitTask(taskId, Duration.ofSeconds(5), () -> true));
-    waitForSubscription(taskId);
-    changeSource.signal(taskId);
+        CompletableFuture.supplyAsync(() -> awaitTask(taskId, Duration.ofSeconds(30), () -> true));
+    try {
+      changeSource.awaitSubscription(taskId);
+      assertTrue(firstRead.await(5, TimeUnit.SECONDS));
+      changeSource.notifyChanged(taskId);
 
-    assertEquals("later answer", awaited.join());
-    verify(runtime, times(2)).projectJoinReceipt(PluginPromptTaskService.invocationId(taskId));
-    verify(runtime, never()).getThreadSnapshot(any());
-    assertEquals(0, changeSource.activeSubscriptions(taskId));
+      assertEquals("later answer", awaited.get(2, TimeUnit.SECONDS));
+      verify(runtime, times(2)).projectJoinReceipt(PluginPromptTaskService.invocationId(taskId));
+      verify(runtime, never()).getThreadSnapshot(any());
+      assertEquals(0, changeSource.activeSubscriptions(taskId));
+    } finally {
+      awaited.cancel(true);
+    }
+  }
+
+  @Test
+  void awaitReReadsOnlyTheFixedReceiptOnResyncSignal() throws Exception {
+    UUID taskId = newTaskId();
+    CountDownLatch firstRead = new CountDownLatch(1);
+    AtomicInteger reads = new AtomicInteger();
+    when(runtime.projectJoinReceipt(PluginPromptTaskService.invocationId(taskId)))
+        .thenAnswer(
+            ignored -> {
+              if (reads.incrementAndGet() == 1) {
+                firstRead.countDown();
+                return Optional.empty();
+              }
+              return Optional.of(receipt(ThreadJoinOutcome.COMPLETED, "resync answer", null, null));
+            });
+
+    CompletableFuture<String> awaited =
+        CompletableFuture.supplyAsync(() -> awaitTask(taskId, Duration.ofSeconds(30), () -> true));
+    try {
+      changeSource.awaitSubscription(taskId);
+      assertTrue(firstRead.await(5, TimeUnit.SECONDS));
+      changeSource.hub.broadcastResync();
+
+      assertEquals("resync answer", awaited.get(2, TimeUnit.SECONDS));
+      verify(runtime, times(2)).projectJoinReceipt(PluginPromptTaskService.invocationId(taskId));
+      assertEquals(0, changeSource.activeSubscriptions(taskId));
+    } finally {
+      awaited.cancel(true);
+    }
   }
 
   /** 唤醒信号可能丢失：deadline 前的最终权威读必须发现已匹配的结果，而不是误报 timeout。 */
@@ -629,6 +676,7 @@ class PluginPromptTaskServiceTest {
     assertTrue(error.getMessage().contains("ERROR"), error.getMessage());
     assertFalse(error.getMessage().contains("provider boom"), error.getMessage());
     assertFalse(error.getMessage().contains("evil.example"), error.getMessage());
+    assertEquals(0, changeSource.activeSubscriptions(failed), "failure must release");
 
     UUID cancelled = newTaskId();
     when(runtime.projectJoinReceipt(PluginPromptTaskService.invocationId(cancelled)))
@@ -636,6 +684,7 @@ class PluginPromptTaskServiceTest {
             Optional.of(receipt(ThreadJoinOutcome.CANCELLED, null, null, "Cancelled by user.")));
     assertThrows(
         IllegalStateException.class, () -> awaitTask(cancelled, Duration.ofSeconds(1), () -> true));
+    assertEquals(0, changeSource.activeSubscriptions(cancelled), "cancel outcome must release");
 
     // 完成但报告为空白：明确失败而不是返回空串。
     UUID blank = newTaskId();
@@ -688,7 +737,7 @@ class PluginPromptTaskServiceTest {
     assertInstanceOf(IllegalStateException.class, failure.getCause());
     assertEquals("prompt task caller is no longer active", failure.getCause().getMessage());
     verify(runtime, never()).stopRoot(any());
-    assertEquals(1, reads.get(), "no durable read without a version signal");
+    assertEquals(1, reads.get(), "no durable read without an invalidation signal");
     assertEquals(0, changeSource.activeSubscriptions(taskId));
   }
 
@@ -729,7 +778,7 @@ class PluginPromptTaskServiceTest {
                     done.countDown();
                   }
                 });
-    waitForSubscription(taskId);
+    changeSource.awaitSubscription(taskId);
     awaiter.interrupt();
 
     assertTrue(done.await(5, TimeUnit.SECONDS));
@@ -796,12 +845,43 @@ class PluginPromptTaskServiceTest {
     verifyNoMoreInteractions(runtime);
   }
 
-  private void waitForSubscription(UUID taskId) throws InterruptedException {
-    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-    while (!changeSource.isSubscribed(taskId) && System.nanoTime() < deadline) {
-      Thread.sleep(1);
+  /** 真实 NotificationInvalidationHub 投递通知，并记录存活订阅以断言释放。 */
+  private static final class TestInvalidationSource implements NotificationInvalidationSource {
+    private final NotificationInvalidationHub hub = new NotificationInvalidationHub();
+    private final Map<UUID, Set<Consumer<Event>>> active = new ConcurrentHashMap<>();
+    private final Map<UUID, CompletableFuture<Void>> subscribed = new ConcurrentHashMap<>();
+
+    @Override
+    public Runnable subscribe(UUID key, Consumer<Event> consumer) {
+      Runnable release = hub.subscribe(key, consumer);
+      active.computeIfAbsent(key, ignored -> ConcurrentHashMap.newKeySet()).add(consumer);
+      subscribed.computeIfAbsent(key, ignored -> new CompletableFuture<>()).complete(null);
+      AtomicBoolean released = new AtomicBoolean();
+      return () -> {
+        if (released.compareAndSet(false, true)) {
+          Set<Consumer<Event>> listeners = active.get(key);
+          if (listeners != null) {
+            listeners.remove(consumer);
+          }
+          release.run();
+        }
+      };
     }
-    assertTrue(changeSource.isSubscribed(taskId), "await must subscribe before observing");
+
+    void notifyChanged(UUID key) {
+      hub.onNotification(key.toString());
+    }
+
+    int activeSubscriptions(UUID key) {
+      Set<Consumer<Event>> listeners = active.get(key);
+      return listeners == null ? 0 : listeners.size();
+    }
+
+    void awaitSubscription(UUID key) throws Exception {
+      subscribed
+          .computeIfAbsent(key, ignored -> new CompletableFuture<>())
+          .get(5, TimeUnit.SECONDS);
+    }
   }
 
   private static ThreadJoinReceipt receipt(

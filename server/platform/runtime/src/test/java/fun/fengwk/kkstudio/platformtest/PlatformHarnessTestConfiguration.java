@@ -15,7 +15,6 @@ import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
-import fun.fengwk.kkstudio.harness.spi.HarnessThreadChangeSource;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.catalog.tool.TestRuntimeToolCatalogSource;
@@ -23,13 +22,15 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
 import fun.fengwk.kkstudio.platform.harness.builtin.query.RequestSummaryService;
 import fun.fengwk.kkstudio.platform.harness.builtin.realtime.HarnessStreamCatchupService;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
+import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationHub;
+import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
 
 /**
  * Platform 测试宿主的能力目录与 Harness 装配基座。
  *
  * <p>生产 {@link EnvironmentSessionListener} 由 web 组合根（dispatcher wake）提供；platform 不再是组合根后， 测试上下文用
- * no-op 桥接满足 {@code EnvironmentDaemonGateway} 的构造依赖。internal Thread change source 同样由 web 组合根以平台
- * {@code HarnessChangeNotifications} bean 提供；本测试上下文提供不产生信号的占位 bean 满足构造依赖——platform 测试从不真正等待任务完成。
+ * no-op 桥接满足 {@code EnvironmentDaemonGateway} 的构造依赖。Thread 快照失效源同样由 web 组合根提供；本测试上下文提供不产生信号的
+ * 占位源满足构造依赖——platform 测试从不真正等待任务完成。
  *
  * <p>Harness 目录由测试宿主冻结已注册贡献，生产目录仍只由 web 组合根提供。
  */
@@ -55,8 +56,8 @@ public class PlatformHarnessTestConfiguration {
   }
 
   @Bean
-  public HarnessThreadChangeSource harnessThreadChangeSource() {
-    return (threadId, onChange) -> () -> {};
+  public NotificationInvalidationSource threadSnapshotInvalidationSource() {
+    return new NotificationInvalidationHub();
   }
 
   @Bean
