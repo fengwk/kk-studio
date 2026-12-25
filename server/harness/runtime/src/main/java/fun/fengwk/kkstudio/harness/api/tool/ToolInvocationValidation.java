@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.api.tool;
 
-import fun.fengwk.kkstudio.common.result.BinaryResultContent;
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.ResultContent;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
@@ -183,12 +182,9 @@ final class ToolInvocationValidation {
     }
   }
 
-  /** SUCCEEDED 结果必须已稳定：不得含 inline binary，Resource 只能是当前 Session 持有的 resource 引用。 */
+  /** SUCCEEDED 结果必须已稳定：Resource 只能是当前 Session 持有的 resource 引用。 */
   private static void requireStableSuccessResult(ToolResult result) {
     for (ResultContent content : result.contents()) {
-      if (content instanceof BinaryResultContent) {
-        throw new IllegalArgumentException("SUCCEEDED result must not carry inline binary content");
-      }
       if (content instanceof ResourceResultContent resource
           && resource.resource().sessionBlobId() == null) {
         throw new IllegalArgumentException(

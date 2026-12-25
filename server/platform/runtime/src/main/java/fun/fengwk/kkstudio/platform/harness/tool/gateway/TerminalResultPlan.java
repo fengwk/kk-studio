@@ -1,8 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 
-import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
-import fun.fengwk.kkstudio.common.result.BinaryResultContent;
 import fun.fengwk.kkstudio.common.result.JsonResultContent;
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.ResultContent;
@@ -33,19 +31,17 @@ final class TerminalResultPlan {
 
   /** 规划完整终态化结果：分类 → 文本投影 → 计划项 → canonical JSON 尺寸核验。 */
   static Plan plan(String toolName, ToolResult result, int maxOutputBytes) {
-    Contents contents = classifyContents(toolName, result.contents(), maxOutputBytes);
-    TextProjection text = projectText(toolName, contents.textPieces(), maxOutputBytes);
-    Projection projection = assembleItems(result.contents(), contents, text);
+    List<TextPiece> textPieces = classifyContents(toolName, result.contents(), maxOutputBytes);
+    TextProjection text = projectText(toolName, textPieces, maxOutputBytes);
+    Projection projection = assembleItems(result.contents(), textPieces, text);
     requireTerminalSize(result, projection.projected());
     return new Plan(projection.items());
   }
 
-  /** 逐项分类并校验内容形状；顺序与错误上下文都由原始 content 下标决定。 */
-  private static Contents classifyContents(
+  /** 逐项校验内容形状并收集文本片段；顺序与错误上下文都由原始 content 下标决定。 */
+  private static List<TextPiece> classifyContents(
       String toolName, List<ResultContent> source, int maxOutputBytes) {
     List<TextPiece> textPieces = new ArrayList<>();
-    List<BinaryPiece> binaryPieces = new ArrayList<>();
-    List<ResourcePiece> resourcePieces = new ArrayList<>();
 
     for (int index = 0; index < source.size(); index++) {
       ResultContent content = source.get(index);
@@ -55,22 +51,6 @@ final class TerminalResultPlan {
       } else if (content instanceof JsonResultContent json) {
         TerminalTextMetrics.validateStrictUnicode(json.json(), "content at index " + index);
         textPieces.add(new TextPiece(index, json.json(), true));
-      } else if (content instanceof BinaryResultContent binary) {
-        requireCanonicalMediaType(binary.mediaType());
-        if (binary.size() > maxOutputBytes) {
-          throw new OutputTooLargeException(
-              ToolOutputLimit.exceededMessage(binary.size(), maxOutputBytes));
-        }
-        byte[] bytes = binary.content();
-        TextArtifact textArtifact =
-            binary.textMetadata() == null
-                ? null
-                : validateTextArtifact(
-                    bytes, binary.textMetadata(), "binary content at index " + index);
-        String name = resourceName(toolName, index + 1, null);
-        ResourceRef planned =
-            plannedReference(binary.mediaType(), name, (long) binary.size(), Sha256.hex(bytes));
-        binaryPieces.add(new BinaryPiece(index, planned, bytes, textArtifact));
       } else if (content instanceof ResourceResultContent res) {
         ResourceRef ref = res.resource();
         requireCanonicalMediaType(ref.mediaType());
@@ -84,7 +64,6 @@ final class TerminalResultPlan {
             throw new IllegalArgumentException(
                 "session resource at index " + index + " must not declare text metadata");
           }
-          resourcePieces.add(new ResourcePiece(index, res));
           continue;
         }
         if (ref.blobUploadId() == null) {
@@ -100,13 +79,12 @@ final class TerminalResultPlan {
           throw new IllegalArgumentException(
               "canonical upload resource at index " + index + " must not declare text metadata");
         }
-        resourcePieces.add(new ResourcePiece(index, res));
       } else {
         throw new IllegalArgumentException(
             "unsupported tool content: " + content.getClass().getSimpleName());
       }
     }
-    return new Contents(textPieces, binaryPieces, resourcePieces);
+    return textPieces;
   }
 
   /**
@@ -159,7 +137,7 @@ final class TerminalResultPlan {
 
   /** 按原始 content 顺序组装计划项与投影内容；两者必须逐项锁步。 */
   private static Projection assembleItems(
-      List<ResultContent> source, Contents contents, TextProjection text) {
+      List<ResultContent> source, List<TextPiece> textPieces, TextProjection text) {
     List<PlanItem> items = new ArrayList<>();
     List<ResultContent> projected = new ArrayList<>();
 
@@ -174,47 +152,12 @@ final class TerminalResultPlan {
       }
 
       int currentIndex = index;
-      boolean isTextPiece =
-          contents.textPieces().stream().anyMatch(piece -> piece.index() == currentIndex);
-      if (isTextPiece) {
+      boolean isTextPiece = textPieces.stream().anyMatch(piece -> piece.index() == currentIndex);
+      if (!isTextPiece || !text.externalize()) {
         // 外化时除首段位置以外的文本块都被移除，只保留承载完整投影的第一个位置。
-        if (!text.externalize()) {
-          ResultContent original = source.get(index);
-          items.add(new PlanItem.PassThrough(original));
-          projected.add(original);
-        }
-        continue;
-      }
-
-      BinaryPiece binaryPiece =
-          contents.binaryPieces().stream()
-              .filter(piece -> piece.index() == currentIndex)
-              .findFirst()
-              .orElse(null);
-      if (binaryPiece != null) {
-        TextArtifact artifact = binaryPiece.textArtifact();
-        items.add(
-            new PlanItem.StoreToResource(
-                binaryPiece.planned(),
-                artifact == null ? null : artifact.preview(),
-                artifact == null ? null : artifact.metadata(),
-                binaryPiece.content()));
-        projected.add(
-            new ResourceResultContent(
-                binaryPiece.planned(),
-                artifact == null ? null : artifact.preview(),
-                artifact == null ? null : artifact.metadata()));
-        continue;
-      }
-
-      ResourcePiece resourcePiece =
-          contents.resourcePieces().stream()
-              .filter(piece -> piece.index() == currentIndex)
-              .findFirst()
-              .orElse(null);
-      if (resourcePiece != null) {
-        items.add(new PlanItem.PassThrough(resourcePiece.content()));
-        projected.add(resourcePiece.content());
+        ResultContent original = source.get(index);
+        items.add(new PlanItem.PassThrough(original));
+        projected.add(original);
       }
     }
     return new Projection(items, projected);
@@ -233,32 +176,11 @@ final class TerminalResultPlan {
     }
   }
 
-  private static TextArtifact validateTextArtifact(
-      byte[] bytes, TextArtifactMetadata declared, String context) {
-    if (declared.totalBytes() != bytes.length) {
-      throw new IllegalArgumentException(
-          context + " size does not match declared text artifact metadata");
-    }
-    String text = TerminalTextMetrics.decodeStrictUtf8(bytes, context);
-    long totalLines = TerminalTextMetrics.countPhysicalLines(text);
-    if (declared.totalLines() != totalLines) {
-      throw new IllegalArgumentException(
-          context + " line count does not match declared text artifact metadata");
-    }
-    return new TextArtifact(
-        TerminalTextMetrics.extractRawPreview(text),
-        new TextArtifactMetadata(bytes.length, totalLines));
-  }
-
   private static void requireCanonicalMediaType(String mediaType) {
     if (mediaType == null || !CANONICAL_MEDIA_TYPE.matcher(mediaType).matches()) {
       throw new IllegalArgumentException(
           "mediaType must be canonical lowercase type/subtype without parameters");
     }
-  }
-
-  private static String resourceName(String toolName, int callIndex, String extension) {
-    return toolName + "-result-" + callIndex + (extension == null ? "" : "." + extension);
   }
 
   private static ResourceRef plannedReference(
@@ -280,12 +202,6 @@ final class TerminalResultPlan {
   /** 已完成的只读计划；执行阶段按序落实每个 {@link PlanItem}。 */
   record Plan(List<PlanItem> items) {}
 
-  /** 内容分类结果：三类 piece 各自保留下标，组装阶段据此还原原始顺序。 */
-  private record Contents(
-      List<TextPiece> textPieces,
-      List<BinaryPiece> binaryPieces,
-      List<ResourcePiece> resourcePieces) {}
-
   /** 文本投影决策：{@code externalize} 为 false 时全部文本原样内联，其余字段为 null；为 true 时字段描述唯一的 managed Resource。 */
   private record TextProjection(
       boolean externalize,
@@ -299,13 +215,6 @@ final class TerminalResultPlan {
   private record Projection(List<PlanItem> items, List<ResultContent> projected) {}
 
   private record TextPiece(int index, String text, boolean isJson) {}
-
-  private record BinaryPiece(
-      int index, ResourceRef planned, byte[] content, TextArtifact textArtifact) {}
-
-  private record ResourcePiece(int index, ResourceResultContent content) {}
-
-  private record TextArtifact(String preview, TextArtifactMetadata metadata) {}
 
   /** 全文超出输出硬上限：plan 阶段据此投影为 {@code OUTPUT_TOO_LARGE}，绝不触达资源存储。 */
   static final class OutputTooLargeException extends RuntimeException {

@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 
 import lombok.extern.slf4j.Slf4j;
 
-import fun.fengwk.kkstudio.common.result.BinaryResultContent;
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.ResultContent;
 import fun.fengwk.kkstudio.common.text.NullCharacters;
@@ -174,8 +173,8 @@ final class ToolErrorClassifier {
       return invalidPartial("partial toolCallId does not match the request call");
     }
     for (ResultContent content : partial.contents()) {
-      if (content instanceof BinaryResultContent || content instanceof ResourceResultContent) {
-        return invalidPartial("partial must not carry binary or resource content");
+      if (content instanceof ResourceResultContent) {
+        return invalidPartial("partial must not carry resource content");
       }
     }
     if (ToolResultJsonCodec.exceedsEncodedUtf8Bytes(

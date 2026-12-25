@@ -1,8 +1,6 @@
 package fun.fengwk.kkstudio.common.result;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -75,44 +73,6 @@ class ResultContentTest {
         () -> new ResourceResultContent(ref, "x".repeat(ResourceRef.MAX_PREVIEW_UTF8_BYTES + 1)));
     assertThrows(
         IllegalArgumentException.class, () -> new ResourceResultContent(ref, "valid\uD800"));
-  }
-
-  /** 验证内联二进制内容的防御性复制与尺寸统计。 */
-  @Test
-  void binaryResultContentDefensiveCopiesAndValidatesMediaType() {
-    byte[] original = new byte[] {1, 2, 3};
-    BinaryResultContent binary = new BinaryResultContent("application/octet-stream", original);
-    assertEquals(3, binary.size());
-    assertArrayEquals(new byte[] {1, 2, 3}, binary.content());
-    assertNull(binary.textMetadata());
-
-    // 防御性复制：修改外部原始数组不影响内部。
-    original[0] = 99;
-    assertArrayEquals(new byte[] {1, 2, 3}, binary.content());
-
-    // 防御性复制：修改 getter 返回的数组不影响内部。
-    byte[] fromGetter = binary.content();
-    fromGetter[0] = 88;
-    assertArrayEquals(new byte[] {1, 2, 3}, binary.content());
-    assertNotSame(fromGetter, binary.content());
-
-    // 拒绝空白 mediaType 与 null 字节数组。
-    assertThrows(IllegalArgumentException.class, () -> new BinaryResultContent("", new byte[] {1}));
-    assertThrows(
-        IllegalArgumentException.class, () -> new BinaryResultContent("  ", new byte[] {1}));
-    assertThrows(
-        IllegalArgumentException.class, () -> new BinaryResultContent(null, new byte[] {1}));
-    assertThrows(NullPointerException.class, () -> new BinaryResultContent("text/plain", null));
-
-    TextArtifactMetadata metadata = new TextArtifactMetadata(3, 1);
-    BinaryResultContent textBinary =
-        new BinaryResultContent("text/plain", new byte[] {1, 2, 3}, metadata);
-    assertSame(metadata, textBinary.textMetadata());
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new BinaryResultContent(
-                "text/plain", new byte[] {1, 2, 3}, new TextArtifactMetadata(2, 1)));
   }
 
   /** 验证 TextArtifactMetadata 校验非负字节数与行数。 */

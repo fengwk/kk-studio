@@ -5,7 +5,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
-import fun.fengwk.kkstudio.common.result.BinaryResultContent;
 import fun.fengwk.kkstudio.common.result.JsonResultContent;
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.ResultContent;
@@ -25,7 +24,6 @@ import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -115,12 +113,6 @@ public class PluginExecutionStorage {
         projected.add(Map.of("type", "text", "text", text.text()));
       } else if (content instanceof JsonResultContent json) {
         projected.add(Map.of("type", "text", "text", json.json()));
-      } else if (content instanceof BinaryResultContent binary) {
-        Map<String, Object> item = new LinkedHashMap<>();
-        item.put("type", "binary");
-        item.put("data", Base64.getEncoder().encodeToString(binary.content()));
-        item.put("mimeType", binary.mediaType());
-        projected.add(Map.copyOf(item));
       } else if (content instanceof ResourceResultContent resource) {
         ResourceRef ref = resource.resource();
         if (ref.blobUploadId() != null) {

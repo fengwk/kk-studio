@@ -5,7 +5,6 @@ import fun.fengwk.kkstudio.common.hash.Sha256;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.charset.CharacterCodingException;
-import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CharsetEncoder;
 import java.nio.charset.CoderResult;
 import java.nio.charset.CodingErrorAction;
@@ -113,19 +112,6 @@ final class TerminalTextMetrics {
       utf8Length(text);
     } catch (IllegalArgumentException invalid) {
       throw new IllegalArgumentException(name + " must be valid Unicode", invalid);
-    }
-  }
-
-  static String decodeStrictUtf8(byte[] bytes, String context) {
-    CharsetDecoder decoder =
-        StandardCharsets.UTF_8
-            .newDecoder()
-            .onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT);
-    try {
-      return decoder.decode(ByteBuffer.wrap(bytes)).toString();
-    } catch (CharacterCodingException invalid) {
-      throw new IllegalArgumentException(context + " must be valid UTF-8");
     }
   }
 

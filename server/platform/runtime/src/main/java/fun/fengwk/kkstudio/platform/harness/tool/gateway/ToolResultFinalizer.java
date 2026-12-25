@@ -29,8 +29,7 @@ import java.util.function.IntSupplier;
  *   <li>任一阈值超出时，将完整 projection 存为一个 managed Resource，删除所有原 Text/Json 内容， 并在第一个原文本位置插入携带小 raw
  *       preview（&le; 2 KiB 且 &le; 20 行）和 {@link TextArtifactMetadata} 的 {@link
  *       ResourceResultContent}，其余非文本 Resource 顺序保持不变；
- *   <li>所有 {@link BinaryResultContent} 外部化为 managed Resource；已有 Resource 只接受已上传的 {@code
- *       blob-upload} 或已授权的 Session 引用并原样透传，其余 scheme 一律拒绝；文本工件的 preview 只从受信 bytes 重新计算；
+ *   <li>已有 Resource 只接受已上传的 {@code blob-upload} 或已授权的 Session 引用并原样透传，其余 scheme 一律拒绝；
  *   <li>All-or-nothing plan：第一个 put 之前完成所有确定性校验、全文有界测量、硬上限（{@code tool.maxOutputMib}，超限报 {@code
  *       OUTPUT_TOO_LARGE}）、元数据规划与投影 canonical JSON 尺寸（&le; 1 MiB）验证；
  *   <li>存储失败或契约违反收敛为 {@code UNKNOWN / RESOURCE_STORE_FAILED}。

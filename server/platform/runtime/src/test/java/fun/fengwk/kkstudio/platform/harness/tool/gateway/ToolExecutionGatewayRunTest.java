@@ -18,7 +18,6 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
-import fun.fengwk.kkstudio.common.result.BinaryResultContent;
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
@@ -75,7 +74,6 @@ class ToolExecutionGatewayRunTest {
           new EnvironmentCapabilityId("remote.test"),
           new InputSchema("arguments", Map.of(), Set.of(), false),
           Duration.ofSeconds(1));
-  private static final byte[] BINARY_BYTES = new byte[] {1, 2, 3, 4, 5};
 
   private final ToolGatewayTestSupport.FakeResourceStager store =
       new ToolGatewayTestSupport.FakeResourceStager();
@@ -109,26 +107,6 @@ class ToolExecutionGatewayRunTest {
 
   private static ToolResult result(String callId, TextResultContent... contents) {
     return new ToolResult(callId, List.of(contents), false, "{}");
-  }
-
-  @Test
-  void binaryContentIsExternalizedBeforeSuccess() {
-    ToolResult result =
-        new ToolResult(
-            "call-1", List.of(new BinaryResultContent("image/png", BINARY_BYTES)), false, "{}");
-
-    ToolGateway.Succeeded succeeded =
-        assertInstanceOf(ToolGateway.Succeeded.class, runHostResult(result));
-
-    assertEquals(1, store.puts.size());
-    ToolGatewayTestSupport.FakeResourceStager.PutRecord put = store.puts.get(0);
-    assertEquals("image/png", put.mediaType());
-    assertArrayEquals(BINARY_BYTES, put.content());
-    ResourceResultContent externalized =
-        assertInstanceOf(
-            ResourceResultContent.class, succeeded.success().result().contents().get(0));
-    assertEquals(ToolGatewayTestSupport.sha256(BINARY_BYTES), externalized.resource().sha256());
-    assertFalse(succeeded.success().result().error());
   }
 
   @Test
@@ -186,8 +164,9 @@ class ToolExecutionGatewayRunTest {
   void storeFailureAfterExecutionIsUnknown() {
     store.putFailure = new IllegalStateException("object store down");
     ToolResult result =
-        new ToolResult(
-            "call-1", List.of(new BinaryResultContent("image/png", BINARY_BYTES)), false, "{}");
+        result(
+            "call-1",
+            new TextResultContent("x".repeat(ToolResultFinalizer.INLINE_MAX_UTF8_BYTES + 1)));
 
     assertInstanceOf(ToolGateway.Unknown.class, runHostResult(result));
   }
@@ -202,11 +181,10 @@ class ToolExecutionGatewayRunTest {
         assertInstanceOf(
             ToolGateway.Failed.class,
             runHostResult(
-                new ToolResult(
+                result(
                     "other-call",
-                    List.of(new BinaryResultContent("image/png", BINARY_BYTES)),
-                    false,
-                    "{}")));
+                    new TextResultContent(
+                        "x".repeat(ToolResultFinalizer.INLINE_MAX_UTF8_BYTES + 1)))));
     assertEquals("INVALID_RESULT", mismatched.error().kind());
     assertTrue(store.puts.isEmpty());
   }
@@ -240,14 +218,24 @@ class ToolExecutionGatewayRunTest {
     assertEquals("p2", ((TextResultContent) progress.get(1).contents().get(0)).text());
   }
 
-  /** 非法 partial（错误 callId / binary / 超限 / null）：不转发，工具线程被中断并以 INVALID_PARTIAL 失败收敛，且没有任何资源写入。 */
+  /** 非法 partial（错误 callId / resource / 超限 / null）：不转发，工具线程被中断并以 INVALID_PARTIAL 失败收敛，且没有任何资源写入。 */
   @Test
   void invalidPartialInterruptsTheToolAndFailsWithInvalidPartial() {
     List<ToolResult> invalid =
         Arrays.asList(
             result("wrong-call", new TextResultContent("p")),
             new ToolResult(
-                "call-1", List.of(new BinaryResultContent("image/png", BINARY_BYTES)), false, "{}"),
+                "call-1",
+                List.of(
+                    new ResourceResultContent(
+                        new ResourceRef(
+                            ResourceRef.blobUploadUri(UUID.randomUUID()),
+                            "image/png",
+                            null,
+                            5L,
+                            "a".repeat(64)))),
+                false,
+                "{}"),
             result(
                 "call-1",
                 new TextResultContent(
@@ -734,8 +722,9 @@ class ToolExecutionGatewayRunTest {
     transport.action = ToolGatewayTestSupport.FakeTransport.InvokeAction.SYNC_COMPLETE;
     transport.callbackCallId = "unrelated-call";
     transport.syncResult =
-        new ToolResult(
-            "call-1", List.of(new BinaryResultContent("image/png", BINARY_BYTES)), false, "{}");
+        result(
+            "call-1",
+            new TextResultContent("x".repeat(ToolResultFinalizer.INLINE_MAX_UTF8_BYTES + 1)));
 
     ToolGateway.Failed failed =
         assertInstanceOf(ToolGateway.Failed.class, runEnvironment(transport));
