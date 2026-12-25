@@ -8,10 +8,11 @@ import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Subscription;
 import java.util.ArrayDeque;
 
 /**
- * 本地订阅在激活前按入队顺序缓冲信号。激活时取出缓冲，锁外调用 sink；实时投递也在锁外调用 sink。
+ * 本地订阅在激活前按入队顺序缓冲信号。激活时取出缓冲并按顺序调用 sink；实时投递也在锁外调用 sink。
  *
- * <p>调用方负责串行化激活与 sink 的入队操作，避免实时信号插入缓冲批次，并在同一锁下检查订阅是否仍有效。 {@link ClientEventSubscriptions} 与连接共用
- * closeLock；{@link #markClosed()} 只丢弃尚未取出的缓冲， 不会取消已经离开订阅锁的投递。
+ * <p>调用方负责串行化激活与 sink 的入队操作，避免实时信号插入缓冲批次，并在同一锁下检查订阅是否仍有效。激活后的 Thread
+ * 首个快照请求由独立方法在连接锁之外发起；订阅在此期间被取消或关闭时不发起请求。 {@link ClientEventSubscriptions} 与连接共用 closeLock；{@link
+ * #markClosed()} 只丢弃尚未取出的缓冲， 不会取消已经离开订阅锁的投递。
  */
 final class ApplicationEventLocalSubscription implements Subscription {
 
@@ -68,6 +69,15 @@ final class ApplicationEventLocalSubscription implements Subscription {
     }
     while (!buffered.isEmpty()) {
       sink.accept(buffered.poll());
+    }
+  }
+
+  @Override
+  public void requestInitialSnapshot() {
+    synchronized (lock) {
+      if (closed || !active) {
+        return;
+      }
     }
     onActivate.run();
   }

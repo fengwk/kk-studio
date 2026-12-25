@@ -57,6 +57,7 @@ final class ClientEventSubscriptions {
   private final Map<ResourceKey, Long> overflowedSnapshotVersions = new HashMap<>();
 
   private final List<ActiveSubscription> pendingReleases = new ArrayList<>();
+  private final List<Runnable> pendingAfterUnlock = new ArrayList<>();
 
   ClientEventSubscriptions(
       ReentrantLock closeLock,
@@ -221,6 +222,7 @@ final class ClientEventSubscriptions {
         return true;
       }
     }
+    ActiveSubscription installed = null;
     lockClose();
     try {
       if (!connection.isClosed()
@@ -275,13 +277,21 @@ final class ClientEventSubscriptions {
           // Keep the buffered batch ahead of live deliveries through deliverSignal.
           handle.activate();
         }
-        return true;
+        installed = subscription;
       }
     } finally {
       unlockClose();
     }
-    handle.close();
-    return false;
+    if (installed == null) {
+      handle.close();
+      return false;
+    }
+    if (connection.isClosed()) {
+      handle.close();
+      return true;
+    }
+    handle.requestInitialSnapshot();
+    return true;
   }
 
   private void processChatSpaceTreeHint(ResourceKey resource, ActiveSubscription subscription) {
@@ -417,35 +427,50 @@ final class ClientEventSubscriptions {
     closeLock.lock();
   }
 
-  /** 释放 closeLock；最外层释放后，在锁外逐个释放持锁期间延迟的订阅。 */
+  /** 在当前线程仍持有外层 closeLock 时，把必须在锁外执行的动作推迟到最外层 {@link #unlockClose()}。 */
+  void runAfterUnlock(Runnable action) {
+    pendingAfterUnlock.add(action);
+  }
+
+  /** 释放 closeLock；最外层释放后，先执行延迟动作，再在锁外逐个释放持锁期间延迟的订阅。 */
   void unlockClose() {
     List<ActiveSubscription> released = List.of();
-    if (closeLock.getHoldCount() == 1 && !pendingReleases.isEmpty()) {
-      released = List.copyOf(pendingReleases);
-      pendingReleases.clear();
+    List<Runnable> actions = List.of();
+    if (closeLock.getHoldCount() == 1) {
+      if (!pendingReleases.isEmpty()) {
+        released = List.copyOf(pendingReleases);
+        pendingReleases.clear();
+      }
+      if (!pendingAfterUnlock.isEmpty()) {
+        actions = List.copyOf(pendingAfterUnlock);
+        pendingAfterUnlock.clear();
+      }
     }
     closeLock.unlock();
+    for (Runnable action : actions) {
+      action.run();
+    }
     releaseSubscriptions(released);
   }
 
-  /** Explicit refresh does not create a subscription. */
+  /**
+   * Explicit refresh does not create a subscription; Hub calls happen outside the connection lock.
+   */
   void refresh(ResourceKey resource) {
     StudioPrincipal actor = connection.isClosed() ? null : connection.recheckAuthentication();
     if (actor == null) {
       return;
     }
     boolean thread = resource.kind() == ResourceKind.THREAD;
+    boolean threadTree = resource.kind() == ResourceKind.THREAD_TREE;
     final ActiveSubscription subscription;
+    RuntimeException authorizationFailure = null;
     lockClose();
     try {
       if (connection.isClosed()) {
         return;
       }
-      boolean chatSpace =
-          resource.kind() == ResourceKind.CHAT_SPACE
-              || resource.kind() == ResourceKind.CHAT_SPACE_TREE
-              || resource.kind() == ResourceKind.CHAT_SPACES;
-      if (!thread && resource.kind() != ResourceKind.THREAD_TREE && !chatSpace) {
+      if (!thread && !threadTree) {
         enqueueResourceError(
             EventFrameCodec.INVALID_REFRESH_RESOURCE,
             "refresh is not supported for this resource",
@@ -460,28 +485,33 @@ final class ClientEventSubscriptions {
             resource);
         return;
       }
-    } finally {
-      unlockClose();
-    }
-    final boolean readable;
-    try {
-      readable = canRead(resource, actor);
-    } catch (RuntimeException error) {
-      connection.authorizationFailed(error);
-      return;
-    }
-    lockClose();
-    try {
-      if (connection.isClosed() || subscriptions.get(resource) != subscription) {
+      final boolean readable;
+      try {
+        readable = canRead(resource, actor);
+      } catch (RuntimeException error) {
+        authorizationFailure = error;
         return;
       }
       if (!readable) {
         deny(resource, subscription);
-      } else if (!(thread
-          ? hub.requestThreadSnapshot(subscription.handle())
-          : resource.kind() == ResourceKind.THREAD_TREE
-              ? hub.requestThreadTreeSnapshot(subscription.handle())
-              : hub.requestChatSpaceRefresh(resource))) {
+        return;
+      }
+    } finally {
+      unlockClose();
+      if (authorizationFailure != null) {
+        connection.authorizationFailed(authorizationFailure);
+      }
+    }
+    boolean requested =
+        thread
+            ? hub.requestThreadSnapshot(subscription.handle())
+            : hub.requestThreadTreeSnapshot(subscription.handle());
+    if (requested) {
+      return;
+    }
+    lockClose();
+    try {
+      if (!connection.isClosed() && subscriptions.get(resource) == subscription) {
         enqueueResourceError(
             thread ? EventFrameCodec.THREAD_SNAPSHOT_FAILED : EventFrameCodec.TREE_SNAPSHOT_FAILED,
             thread

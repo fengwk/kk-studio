@@ -336,8 +336,18 @@ final class ClientEventConnection {
     } finally {
       closeLock.unlock();
     }
-    browserUseRegistry.publishConnectionEnded(identity, endedEnvironments);
-    subscriptions.releaseSubscriptions(released);
+    final List<ClientEventSubscriptions.ActiveSubscription> toRelease = released;
+    final List<EnvironmentId> ended = endedEnvironments;
+    Runnable finish =
+        () -> {
+          browserUseRegistry.publishConnectionEnded(identity, ended);
+          subscriptions.releaseSubscriptions(toRelease);
+        };
+    if (closeLock.isHeldByCurrentThread()) {
+      subscriptions.runAfterUnlock(finish);
+      return;
+    }
+    finish.run();
   }
 
   /** 应用 shutdown：停止该流的事件投递，再由宿主关闭承载。 */

@@ -37,8 +37,8 @@ import java.util.UUID;
  *
  * <p>客户端 subscribe 可为 Thread 提供 {@code afterEntryId}、ChatSpace tree 提供 canonical 十进制 {@code
  * afterTreeVersion}、thread-tree 提供 lowercase SHA-256 hex {@code afterTreeCursor}。refresh 只允许已订阅的
- * thread、thread-tree、chat-space tree、chat-space 或 chat-spaces 资源。所有帧字段集精确。服务端 event cursor 对
- * Canvas/ChatSpace tree 是 canonical 非负十进制，对 thread-tree 是 lowercase SHA-256 hex；其它游标按资源类型约束。
+ * thread 或 thread-tree 资源。所有帧字段集精确。服务端 event cursor 对 Canvas/ChatSpace tree 是 canonical 非负十进制，对
+ * thread-tree 是 lowercase SHA-256 hex；其它游标按资源类型约束。
  *
  * <p>Thread-tree snapshot event 使用顶层 opaque cursor 且 data 为 {@code {nodes:[...]}}；delta event 使用顶层
  * cursor 且 data 为 {@code {fromCursor,nodes,removedThreadIds}}。cursor 是完整 actor-visible DTO 列表的规范化
