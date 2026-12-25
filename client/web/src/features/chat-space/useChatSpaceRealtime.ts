@@ -21,24 +21,22 @@ export function useChatSpaceRealtime(spaceId: string, onAccessLost?: () => void)
   const snapshotRecoveryRef = useRef<SnapshotRecovery | undefined>(undefined)
   const accessLostRef = useRef(false)
   const [recoveryStatus, setRecoveryStatus] = useState<RecoveryStatus>('idle')
+  const abortSnapshotRecovery = useCallback(() => {
+    snapshotRecoveryRef.current?.controller.abort()
+    snapshotRecoveryRef.current = undefined
+  }, [])
   const reportAccessLost = () => {
     if (accessLostRef.current) return
     accessLostRef.current = true
     abortSnapshotRecovery()
     onAccessLost?.()
   }
-  const abortSnapshotRecovery = useCallback(() => {
-    snapshotRecoveryRef.current?.controller.abort()
-    snapshotRecoveryRef.current = undefined
-  }, [])
   useEffect(() => {
     cursorRef.current = { spaceId }
     restartingRef.current = false
     accessLostRef.current = false
     setRecoveryStatus('idle')
-    return () => {
-      abortSnapshotRecovery()
-    }
+    return abortSnapshotRecovery
   }, [abortSnapshotRecovery, spaceId])
 
   const invalidateMetadata = () => query.invalidateQueries({
@@ -94,7 +92,6 @@ export function useChatSpaceRealtime(spaceId: string, onAccessLost?: () => void)
   }, [spaceId, saveSnapshot, restartTree])
   const retrySnapshotRecovery = useCallback(() => {
     abortSnapshotRecovery()
-    restartingRef.current = false
     setRecoveryStatus('retrying')
     restartBaseline()
   }, [abortSnapshotRecovery, restartBaseline])
