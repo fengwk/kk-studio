@@ -324,7 +324,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
    * Ensure both owner and shared-space views apply the same heartbeat and lease freshness rules.
    */
   @Test
-  void environmentSummaryAndSharedSpaceUseTheSameFreshnessProjection() throws Exception {
+  void ownerAndSharedSpaceUseTheSameFreshnessProjection() throws Exception {
     String aliceSpace = createSpace(alice, "Environment status space");
     UUID readyEnvironment = environment(aliceId, "fresh-env");
     UUID expiredEnvironment = environment(aliceId, "expired-env");
@@ -347,7 +347,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
 
     JsonNode owned =
         json(
-            mvc.perform(get("/api/platform/environment-summaries").cookie(alice))
+            mvc.perform(get("/api/platform/environments").cookie(alice))
                 .andExpect(status().isOk())
                 .andReturn());
     JsonNode space =
@@ -517,7 +517,12 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
   private static void assertSameStatus(JsonNode expected, JsonNode actual) {
     assertEquals(expected.get("status"), actual.get("status"));
     assertEquals(expected.get("ready"), actual.get("ready"));
-    assertEquals(expected.get("statusExpiresAt"), actual.get("statusExpiresAt"));
+    assertEquals(expiry(expected), expiry(actual));
+  }
+
+  private static Object expiry(JsonNode node) {
+    JsonNode value = node.get("statusExpiresAt");
+    return value == null || value.isNull() ? null : value.asLong();
   }
 
   @Test

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from './fixture'
 import { APPLICATION_EVENTS_WEBSOCKET_URL, createApplicationEventsMuxPeer } from './application-events-mux'
-import type { ChatSpaceEnvironmentDTO, EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
+import type { ChatSpaceEnvironmentDTO } from '@/shared/api/generated/contracts'
 import { ideSessionStorageKey } from '@/features/environment/ide/ide-session-state'
 import { startIdeTestServer, type IdeTestServer } from './ide-origin-server'
 import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtures'
@@ -131,15 +131,6 @@ async function setupInventoryHarness(page: Page, options: {
         testChatSpaceEnvironment({ id: ENV_2, name: 'remote-node', ownerId: 'u-harness' }),
       ]
       await route.fulfill({ json: environments })
-      return
-    }
-    if (url.pathname === '/api/platform/environment-summaries') {
-      await route.fulfill({
-        json: [
-          { id: ENV_1, name: 'local-node', ready: true, status: 'READY', capabilities: [] },
-          { id: ENV_2, name: 'remote-node', ready: true, status: 'READY', capabilities: [] },
-        ] satisfies EnvironmentSummaryDTO[],
-      })
       return
     }
 

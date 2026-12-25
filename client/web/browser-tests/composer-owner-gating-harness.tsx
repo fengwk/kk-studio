@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ThreadComposer } from '@/features/thread/runtime/thread-panel/ThreadComposer'
 import { threadEnvironmentCapabilityState } from '@/features/thread/runtime/thread-environment-capabilities'
-import type { EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
+import type { ChatSpaceEnvironmentDTO } from '@/shared/api/generated/contracts'
 import type { ComposerPart } from '@/features/thread/composer/composer-parts'
 import { setLocale, useI18n } from '@/shared/i18n'
 import '@/features/thread/chat-space/thread-chat-space.css'
@@ -10,10 +10,7 @@ import '@/styles.css'
 
 setLocale('en-US')
 
-const ownerEnvironment: EnvironmentSummaryDTO = {
-  id: 'owner-environment',
-  name: 'Owner environment',
-  status: 'READY',
+const ownerEnvironment: Pick<ChatSpaceEnvironmentDTO, 'ready' | 'capabilities'> = {
   ready: true,
   capabilities: [{ name: 'file', enabled: false }, { name: 'local-agent', enabled: false }],
 }

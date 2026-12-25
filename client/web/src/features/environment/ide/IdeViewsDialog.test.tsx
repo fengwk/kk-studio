@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/shared/api/client'
-import type { EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
+import type { ChatSpaceEnvironmentDTO } from '@/shared/api/generated/contracts'
 import { setLocale } from '@/shared/i18n'
 import { chooseSelectOption } from '@/test-support/chooseSelectOption'
 import { IdeViewsDialog } from './IdeViewsDialog'
@@ -23,9 +23,11 @@ vi.mock('./ide-views-inventory', async (importOriginal) => {
 const listViewsMock = vi.mocked(listEnvironmentIdeViews)
 const useIdeWorkspaceMock = vi.mocked(useIdeWorkspace)
 
-const env = (id: string, name: string, overrides: Partial<EnvironmentSummaryDTO> = {}): EnvironmentSummaryDTO => ({
+const env = (id: string, name: string, overrides: Partial<ChatSpaceEnvironmentDTO> = {}): ChatSpaceEnvironmentDTO => ({
   id,
   name,
+  ownerId: 'u-test',
+  sharedInSpace: false,
   status: 'READY',
   ready: true,
   capabilities: [],

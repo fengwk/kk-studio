@@ -22,7 +22,6 @@ import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
 import fun.fengwk.kkstudio.web.events.ClientWebSocketHandler;
 
 import java.io.IOException;
-import java.util.Set;
 import java.util.regex.Pattern;
 
 @Component
@@ -31,7 +30,6 @@ import java.util.regex.Pattern;
 public class StudioAccountFilter extends OncePerRequestFilter {
   private static final Pattern HOST_SCRIPTS =
       Pattern.compile("/api/platform/environments/[0-9a-fA-F-]{36}/(?:install|uninstall)-script");
-  private static final Set<String> DIRECTORIES = Set.of("/api/platform/environment-summaries");
   private final StudioAccountService accounts;
   private final HandlerExceptionResolver problems;
 
@@ -92,8 +90,7 @@ public class StudioAccountFilter extends OncePerRequestFilter {
                   && !under(path, "/api/platform/storage/uploads")
                   && !isPersonalCatalog(path)
                   && !(read
-                      && (DIRECTORIES.contains(path)
-                          || path.equals("/api/platform/settings/image-input")
+                      && (path.equals("/api/platform/settings/image-input")
                           || path.equals("/api/platform/tools")
                           || path.equals("/api/platform/model-catalog"))));
       if (admin && principal.role() != StudioRole.ADMIN) {

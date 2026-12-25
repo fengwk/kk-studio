@@ -1317,16 +1317,6 @@ export const ENVIRONMENT_STATUS_VALUES: readonly EnvironmentStatus[] = [
   'OFFLINE',
 ]
 
-/** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSummaryDTO */
-export interface EnvironmentSummaryDTO {
-  id: string
-  name: string
-  status: EnvironmentStatus
-  ready: boolean
-  statusExpiresAt?: number | null
-  capabilities: EnvironmentCapabilityDTO[]
-}
-
 /** Java：fun.fengwk.kkstudio.harness.tool.EnvironmentSupport */
 export type EnvironmentSupport =
   | 'NONE'
@@ -3406,9 +3396,6 @@ export interface ApiRoutes {
   'GET /api/platform/agents/{id}': {
     path: { id: string }
     response: AgentDTO
-  }
-  'GET /api/platform/environment-summaries': {
-    response: EnvironmentSummaryDTO[]
   }
   'GET /api/platform/environments': {
     response: EnvironmentDTO[]
