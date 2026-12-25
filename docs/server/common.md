@@ -13,6 +13,7 @@
 | `hash` | 统一内容指纹口径 | SHA-256 摘要必须是 64 个小写十六进制字符 |
 | `time` | 统一全仓时间精度 | 强制毫秒精度时钟与时间戳截断，与数据库 `timestamptz(3)` 一致 |
 | `uri` | 防止 URL 编码歧义 | 按 RFC 3986 unreserved 规则编码（空格编为 `%20`），同时安全用于路径段与查询参数 |
+| `text` | 外部只读文本与 JSON 树的 NUL 替换边界 | `NullCharacters.replace` 把 U+0000 替换为 U+FFFD，无 NUL 时返回原实例并保留 JSON 原文；`firstNullPath` 返回首个含 NUL 的字段路径 |
 
 ## 领域错误模型（`error`）
 

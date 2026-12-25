@@ -48,6 +48,7 @@ flowchart TD
 
 - **历史回放**：响应保留推理签名和厂商原生数据块。只有 Provider、协议和实际发给上游的模型标识都与原调用一致时，才原样回放。切换模型后改用通用的消息内容，避免把不适用的签名和格式发给另一个模型。
 - **响应结束原因与用量**：所有厂商停机原因归一为 `COMPLETE`、`LENGTH`、`FILTERED`、`CONTINUE` 四值；完整 `ModelUsage` 是调用成功的硬前提，缺失即失败（`INVALID_RESPONSE`）。
+- **只读输出与不透明数据**：四种协议共用流桥在交付前把正文、思考、工具调用 ID/名称、诊断 ID/名称/消息以及 `requestId`、`serviceTier` 中的 U+0000 替换为 U+FFFD；工具调用 `argumentsJson`、诊断 `partialArguments` 与厂商不透明数据（含 `nativeFields`）保持原值用于回放。响应落库前若仍含实际 U+0000（包括不透明数据或参数 JSON），校验按 `INVALID_RESPONSE` 拒绝，不写库也不替换不透明数据。Provider 失败转换为调用错误时，错误消息中的 U+0000 替换为 U+FFFD。
 
 ## Provider 错误分类与脱敏边界
 
