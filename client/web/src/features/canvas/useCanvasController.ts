@@ -33,6 +33,7 @@ import {
   getCanvas,
   listCanvasFunctions,
 } from '@/features/canvas/canvas-api'
+import { dropDataOnRejection } from '@/shared/api/query-rejection'
 import { queryKeys } from '@/shared/lib/query-keys'
 import type { CanvasFunctionVersionDTO } from '@/shared/api/generated/contracts'
 
@@ -74,7 +75,7 @@ export function useCanvasController(canvasId: string, viewSlot: number, userId: 
 
   const snapshotQuery = useQuery({
     queryKey: queryKeys.studio.canvas(canvasId),
-    queryFn: ({ signal }) => getCanvas(canvasId, { signal }),
+    queryFn: dropDataOnRejection(signal => getCanvas(canvasId, { signal })),
   })
   const modelsQuery = useQuery({
     queryKey: queryKeys.studio.canvasFunctions,
@@ -217,7 +218,7 @@ export function useCanvasController(canvasId: string, viewSlot: number, userId: 
 
   const { setViewport, setSelection, completeInitialFit, initialFitPending } = useCanvasEditorViewState(viewKey, setState)
   const dismissConflictMessage = useCallback(() => {
-    setState((current) => ({ ...current, conflictKind: null, conflictMessage: null, snapshotRefreshFailed: false }))
+    setState((current) => ({ ...current, conflictKind: null, conflictMessage: null }))
   }, [])
 
   const textEditor = useCanvasTextEditor({

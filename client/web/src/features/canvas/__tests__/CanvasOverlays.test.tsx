@@ -25,7 +25,6 @@ function createFakeController(overrides?: Partial<CanvasController>): CanvasCont
       draftPersistPending: false,
       conflictKind: null,
       conflictMessage: null,
-      snapshotRefreshFailed: false,
       textEditor: null,
     },
     snapshot: null,
@@ -169,23 +168,49 @@ describe('CanvasOverlays localized text', () => {
     expect(screen.getByText('节点在远端已被修改，请对比后决定。')).toBeInTheDocument()
   })
 
-  // 旧横幅在有冲突草稿时只显示草稿提示，无法同时说明快照读取失败。
-  it('shows the snapshot warning alongside the draft conflict without offering queue recovery', () => {
+  it('shows a failed reread alongside the draft conflict and rereads the canvas on retry', async () => {
+    const user = userEvent.setup()
     setLocale('zh-CN')
+    const refetch = vi.fn()
+    const retryRecovery = vi.fn()
     const base = createFakeController()
     renderOverlays(createFakeController({
+      retryRecovery,
+      snapshotQuery: { isRefetchError: true, isFetching: false, refetch } as never,
       state: {
         ...base.state,
         conflictKind: 'terminal',
         conflictMessage: '画布已在其他位置更新，请检查冲突后重试。',
-        snapshotRefreshFailed: true,
         drafts: { stale: { generation: 1, updatedAt: 1, conflict: { kind: 'STALE_NODE' } } },
       },
     }))
 
     expect(screen.getByText('节点在远端已被修改，请对比后决定。')).toBeVisible()
-    expect(screen.getByText('未能加载最新画布，请重新加载页面。')).toBeVisible()
-    expect(screen.queryByRole('button', { name: /^重试$/ })).not.toBeInTheDocument()
+    expect(screen.getByText('未能加载最新画布，当前显示上次读取的内容。')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '重试' }))
+    expect(refetch).toHaveBeenCalledTimes(1)
+    expect(retryRecovery).not.toHaveBeenCalled()
+  })
+
+  it('offers queue recovery while a conflicted draft is still open', async () => {
+    const user = userEvent.setup()
+    setLocale('zh-CN')
+    const retryRecovery = vi.fn().mockResolvedValue(undefined)
+    const base = createFakeController()
+    renderOverlays(createFakeController({
+      retryRecovery,
+      state: {
+        ...base.state,
+        conflictKind: 'recoverable',
+        conflictMessage: '存在未确认操作阻塞队列，请检查网络后点击重试。',
+        drafts: { stale: { generation: 1, updatedAt: 1, conflict: { kind: 'STALE_NODE' } } },
+      },
+    }))
+
+    expect(screen.getByText('节点在远端已被修改，请对比后决定。')).toBeVisible()
+    expect(screen.getByText('存在未确认操作阻塞队列，请检查网络后点击重试。')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '重试' }))
+    expect(retryRecovery).toHaveBeenCalledTimes(1)
   })
 
   it('keeps every overlay hint in English for the English locale', async () => {

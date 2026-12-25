@@ -1,5 +1,6 @@
 import { useCanvasRuntime } from '@/features/canvas/CanvasRuntimeContext'
 import { CanvasStage } from '@/features/canvas/CanvasStage'
+import { isNotFoundError } from '@/shared/api/client'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
 import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
@@ -9,15 +10,15 @@ export function CanvasEditor() {
   const { state, snapshot, snapshotQuery } = useCanvasRuntime()
   const { t } = useI18n()
 
-  if (snapshotQuery.isError) {
-    const notFound = (snapshotQuery.error as { status?: number }).status === 404
+  if (!snapshot && snapshotQuery.isError) {
+    const notFound = isNotFoundError(snapshotQuery.error)
     return (
       <section className="canvas-editor-state">
         <StateBlock
           tone="danger"
           title={notFound ? t('canvas.editor.notFound') : t('canvas.editor.loadFailed')}
         />
-        <p>{(snapshotQuery.error as Error).message}</p>
+        <p>{snapshotQuery.error.message}</p>
         <div className="canvas-editor-state-actions">
           {!notFound ? (
             <Button onClick={() => void snapshotQuery.refetch()}>{t('canvas.editor.retry')}</Button>
@@ -26,7 +27,7 @@ export function CanvasEditor() {
       </section>
     )
   }
-  if (snapshotQuery.isLoading || !snapshot) {
+  if (!snapshot) {
     return (
       <section className="canvas-editor-state">
         <LoadingIndicator label={t('canvas.editor.loading')} />

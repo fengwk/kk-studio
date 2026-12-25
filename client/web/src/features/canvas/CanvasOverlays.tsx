@@ -43,6 +43,7 @@ export function CanvasOverlays() {
   const {
     state,
     snapshot,
+    snapshotQuery,
     dismissDraft,
     retryDraft,
     retryDraftPersist,
@@ -60,7 +61,6 @@ export function CanvasOverlays() {
 
   const canRetryRecovery = Boolean(state.conflictMessage) && state.conflictKind === 'recoverable'
   const conflictMessage = conflictedEntries.length === 0 || canRetryRecovery ? state.conflictMessage : null
-  const refreshMessage = state.snapshotRefreshFailed ? t('canvas.conflict.snapshotRefreshFailed') : null
 
   return (
     <>
@@ -107,9 +107,24 @@ export function CanvasOverlays() {
             </div>
           )
         })}
-        {(state.conflictMessage && conflictedEntries.length === 0) || state.snapshotRefreshFailed ? (
+        {snapshotQuery.isRefetchError ? (
           <div className="canvas-conflict-banner" role="alert">
-            <span className="canvas-conflict-message">{[conflictMessage, refreshMessage].filter(Boolean).join(' ')}</span>
+            <span className="canvas-conflict-message">{t('canvas.editor.refreshFailed')}</span>
+            <div className="canvas-conflict-actions">
+              <Button
+                variant="secondary"
+                size="compact"
+                loading={snapshotQuery.isFetching}
+                onClick={() => void snapshotQuery.refetch()}
+              >
+                {t('shared.retry')}
+              </Button>
+            </div>
+          </div>
+        ) : null}
+        {conflictMessage ? (
+          <div className="canvas-conflict-banner" role="alert">
+            <span className="canvas-conflict-message">{conflictMessage}</span>
             <div className="canvas-conflict-actions">
               {canRetryRecovery ? (
                 <Button

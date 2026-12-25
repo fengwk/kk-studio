@@ -56,20 +56,24 @@ export function useCanvasCommandQueue({
   const { t } = useI18n()
   const pendingCommandCountRef = useRef(0)
 
+  /** 重新读取权威快照；失败由快照查询自身的状态呈现。 */
+  const refreshCanvasSnapshot = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.studio.canvas(canvasId) })
+  }, [canvasId, queryClient])
+
   const reportRecoveryResult = useCallback((result: CanvasCommandRecoveryResult) => {
     const conflictMessage = result.conflicted > 0
       ? t('canvas.conflict.replayConflict')
       : result.failed > 0 ? t('canvas.conflict.replayFailed') : null
-    if (result.snapshotRefreshFailure) {
-      console.error('[canvas] Snapshot refresh after conflict failed:', result.snapshotRefreshFailure.cause)
+    if (result.snapshotStale) {
+      refreshCanvasSnapshot()
     }
     setState((current) => ({
       ...current,
       conflictKind: result.failed > 0 ? 'recoverable' : result.conflicted > 0 ? 'terminal' : null,
       conflictMessage,
-      snapshotRefreshFailed: Boolean(result.snapshotRefreshFailure),
     }))
-  }, [setState, t])
+  }, [refreshCanvasSnapshot, setState, t])
 
   useEffect(() => {
     if (!snapshot) {
@@ -129,10 +133,6 @@ export function useCanvasCommandQueue({
   }, [ackDurableDraftsForScope, canvasEpochRef, canvasId, queryClient, queueCanvasIdRef, queueRef, reportRecoveryResult, setState, snapshot, t, userId, viewSlot])
 
   // 应用事件 WebSocket 订阅：更高 revision 直接刷新权威 Snapshot
-  const refreshCanvasSnapshot = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.studio.canvas(canvasId) })
-  }, [canvasId, queryClient])
-
   useCanvasVersionEvents({
     canvasId,
     enabled: Boolean(snapshot),
@@ -151,7 +151,6 @@ export function useCanvasCommandQueue({
       commandPending: true,
       conflictKind: null,
       conflictMessage: null,
-      snapshotRefreshFailed: false,
     }))
     try {
       return await queue.enqueue(commands, ack && ack.length > 0 ? { ack } : undefined)
@@ -160,8 +159,8 @@ export function useCanvasCommandQueue({
         throw error
       }
       if (error instanceof CanvasCommandConflictError) {
-        if (error.snapshotRefreshFailure) {
-          console.error('[canvas] Snapshot refresh after conflict failed:', error.snapshotRefreshFailure.cause)
+        if (error.snapshotStale) {
+          refreshCanvasSnapshot()
         }
         setState((current) => {
           const nextDrafts = markConflicts(current.drafts, error.conflicts)
@@ -172,7 +171,6 @@ export function useCanvasCommandQueue({
             drafts: nextDrafts,
             conflictKind: 'terminal',
             conflictMessage: t('canvas.conflict.serverUpdated'),
-            snapshotRefreshFailed: Boolean(error.snapshotRefreshFailure),
             toast: t('canvas.toast.serverUpdated'),
           }
         })
@@ -197,7 +195,7 @@ export function useCanvasCommandQueue({
         setState((current) => ({ ...current, commandPending: false }))
       }
     }
-  }, [draftsRef, queueRef, setState, t, targetDraftsRef])
+  }, [draftsRef, queueRef, refreshCanvasSnapshot, setState, t, targetDraftsRef])
 
   const retryRecovery = useCallback(async () => {
     const queue = queueRef.current

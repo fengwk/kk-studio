@@ -2110,7 +2110,10 @@ describe('useCanvasController real snapshot runtime', () => {
     expect(result.current.state.drafts[draftId]).toBeUndefined()
   })
 
-  it('keeps a rejected text draft in conflict when the snapshot refresh fails', async () => {
+  it.each([
+    ['and shows the canvas once a second read succeeds', 1, false],
+    ['and reports the failed read when the second one fails too', 2, true],
+  ])('keeps a rejected text draft in conflict when the snapshot refresh fails %s', async (_, failedReads, readFailed) => {
     const { result } = renderHook(() => useCanvasController(CANVAS_ID, 0, USER_ID), { wrapper: Wrapper })
     await waitFor(() => expect(result.current.snapshot?.document.id).toBe(CANVAS_ID))
     const remoteNode = snapshot(1).nodes[0] as CanvasResourceNodeDTO
@@ -2119,13 +2122,18 @@ describe('useCanvasController real snapshot runtime', () => {
     vi.mocked(postCanvasCommands).mockRejectedValueOnce(new ApiError('Conflict', 409, 'conflict', {
       conflicts: [{ type: 'STALE_NODE', nodeId: NODE_NOTE, group: 'RESOURCES', current: remoteNode }],
     }))
-    vi.mocked(getCanvas).mockRejectedValueOnce(new ApiError('offline', undefined, 'network_error'))
+    for (let read = 0; read < failedReads; read += 1) {
+      vi.mocked(getCanvas).mockRejectedValueOnce(new ApiError('offline', undefined, 'network_error'))
+    }
 
     await act(async () => { result.current.saveTextEditor() })
 
-    // 旧实现让 GET 错误覆盖已确认的 409，既不标记终态，也不标记草稿冲突。
     await waitFor(() => expect(result.current.state.conflictKind).toBe('terminal'))
-    expect(result.current.state.snapshotRefreshFailed).toBe(true)
+    // 首次加载、队列在冲突后的读取、快照查询的重新读取。
+    await waitFor(() => expect(getCanvas).toHaveBeenCalledTimes(3))
+    await waitFor(() => expect(result.current.snapshotQuery.isFetching).toBe(false))
+    expect(result.current.snapshotQuery.isRefetchError).toBe(readFailed)
+    expect(result.current.snapshot?.document.id).toBe(CANVAS_ID)
     expect(result.current.state.drafts[NODE_NOTE]).toMatchObject({
       text: { name: 'Conflict Note', markdown: 'local text' },
       conflict: { kind: 'STALE_NODE' },

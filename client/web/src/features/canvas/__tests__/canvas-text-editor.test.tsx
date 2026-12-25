@@ -80,7 +80,6 @@ function renderTextEditor(options: {
     commandPending: false,
     conflictKind: null,
     conflictMessage: null,
-    snapshotRefreshFailed: false,
     textEditor: options.textEditor ?? null,
   }
   const runtime = {

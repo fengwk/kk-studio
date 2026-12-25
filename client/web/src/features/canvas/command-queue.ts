@@ -27,7 +27,8 @@ export class CanvasCommandConflictError extends Error {
 
   constructor(
     readonly cause: ApiError,
-    readonly snapshotRefreshFailure?: { cause: unknown },
+    /** 冲突后没能读到最新快照，本地仍是冲突前的内容，需要重新读取。 */
+    readonly snapshotStale = false,
   ) {
     super('Canvas command was rejected because the canvas changed on the server.')
     this.name = 'CanvasCommandConflictError'
@@ -74,7 +75,8 @@ export interface CanvasCommandRecoveryResult {
   replayed: number
   conflicted: number
   failed: number
-  snapshotRefreshFailure?: CanvasCommandConflictError['snapshotRefreshFailure']
+  /** 最后一次冲突后没能读到最新快照，需要重新读取。 */
+  snapshotStale: boolean
   /** 重放成功且需要按 generation 精准清除的草稿范围 */
   ackedDrafts: CanvasDraftAck[]
 }
@@ -269,12 +271,13 @@ export class CanvasCommandQueue {
       if (isConflictError(error)) {
         // 语义冲突是终态：清除该操作，绝不盲重放；草稿与远端内容都保留，交由 UI 明确解决。
         await this.settle(operation, { clearAcks: false })
+        let snapshotStale = false
         try {
           this.replaceSnapshot(await this.refetch(this.canvasId, { signal }))
-        } catch (cause) {
-          throw new CanvasCommandConflictError(error, { cause })
+        } catch {
+          snapshotStale = true
         }
-        throw new CanvasCommandConflictError(error)
+        throw new CanvasCommandConflictError(error, snapshotStale)
       }
       if (isTerminalClientError(error)) {
         await this.settle(operation, { clearAcks: false })
@@ -297,7 +300,9 @@ export class CanvasCommandQueue {
   }
 
   private async runRecovery(): Promise<CanvasCommandRecoveryResult> {
-    const result: CanvasCommandRecoveryResult = { replayed: 0, conflicted: 0, failed: 0, ackedDrafts: [] }
+    const result: CanvasCommandRecoveryResult = {
+      replayed: 0, conflicted: 0, failed: 0, snapshotStale: false, ackedDrafts: [],
+    }
     let pending: CanvasPendingOperation[]
     try {
       this.listFailed = false
@@ -338,7 +343,7 @@ export class CanvasCommandQueue {
         if (error instanceof CanvasCommandConflictError) {
           // 409 语义冲突终态：send 内部已 settle(operation)
           result.conflicted += 1
-          result.snapshotRefreshFailure = error.snapshotRefreshFailure
+          result.snapshotStale = error.snapshotStale
           continue
         }
         if (isTerminalClientError(error)) {

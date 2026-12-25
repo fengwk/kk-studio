@@ -433,7 +433,8 @@ describe('CanvasCommandQueue', () => {
     // revision 缺口触发 GET；即使回读的 HTTP 状态像终态 POST 拒绝，也必须停在原操作。
     await expect(queue.enqueue(commands, { ack }))
       .rejects.toMatchObject({ name: 'CanvasQueueBlockedError', cause: refetchError })
-    await expect(queue.recover()).resolves.toEqual({ replayed: 0, conflicted: 0, failed: 1, ackedDrafts: [] })
+    await expect(queue.recover()).resolves
+      .toEqual({ replayed: 0, conflicted: 0, failed: 1, snapshotStale: false, ackedDrafts: [] })
     expect(queue.isBlocked()).toBe(true)
     expect(store.remove).not.toHaveBeenCalled()
     expect(saved.size).toBe(1)
@@ -899,9 +900,9 @@ describe('CanvasCommandQueue', () => {
     })
     await expect(queue.enqueue([deleteCommand()])).rejects.toBeInstanceOf(CanvasQueueBlockedError)
 
-    // 旧实现把 GET 错误当作重放结果未知，错误地把队列再次标为受阻。
+    // 409 已经是确定结果：随后的快照读取失败不会让队列重新受阻。
     await expect(queue.recover()).resolves.toMatchObject({
-      conflicted: 1, failed: 0, snapshotRefreshFailure: { cause: offline },
+      conflicted: 1, failed: 0, snapshotStale: true,
     })
     expect(queue.isBlocked()).toBe(false)
     expect(store.saved.size).toBe(0)

@@ -17,7 +17,6 @@ export function createInitialCanvasState(viewKey: string): CanvasLocalState {
     draftPersistPending: false,
     conflictKind: null,
     conflictMessage: null,
-    snapshotRefreshFailed: false,
     textEditor: null,
   }
 }

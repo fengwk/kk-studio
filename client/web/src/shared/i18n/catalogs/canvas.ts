@@ -129,10 +129,6 @@ export const canvasCatalog = {
     'en-US': 'The canvas changed elsewhere. Review the conflict before retrying.',
     'zh-CN': '画布已在其他位置更新，请检查冲突后重试。',
   },
-  'canvas.conflict.snapshotRefreshFailed': {
-    'en-US': 'Could not load the latest canvas. Reload the page to refresh it.',
-    'zh-CN': '未能加载最新画布，请重新加载页面。',
-  },
   'canvas.conflict.queueBlocked': {
     'en-US': 'Unconfirmed operations are blocking the queue. Check the connection and retry.',
     'zh-CN': '存在未确认操作阻塞队列，请检查网络后点击重试。',
@@ -184,6 +180,10 @@ export const canvasCatalog = {
   'canvas.editor.loadFailed': {
     'en-US': 'Failed to load canvas',
     'zh-CN': '画布加载失败',
+  },
+  'canvas.editor.refreshFailed': {
+    'en-US': 'Could not load the latest canvas. Showing the last loaded content.',
+    'zh-CN': '未能加载最新画布，当前显示上次读取的内容。',
   },
   'canvas.editor.loading': {
     'en-US': 'Loading canvas…',
