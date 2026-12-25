@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.builtin.driver;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
@@ -36,7 +37,6 @@ import fun.fengwk.kkstudio.harness.spi.driver.DriverWork;
 import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
 import fun.fengwk.kkstudio.harness.spi.driver.NoDriverState;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
-import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 
 import java.util.ArrayList;

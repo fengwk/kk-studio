@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.ide.browser;
 
+import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 
@@ -53,8 +54,9 @@ public record IdeBrowserUse(
       canonical.add(view);
     }
     canonical.sort(
-        Comparator.comparing((IdeBrowserUseView view) -> view.environmentId().toString())
-            .thenComparing(view -> view.viewId().toString()));
+        Comparator.comparing(
+                (IdeBrowserUseView view) -> view.environmentId().value(), UuidOrder.COMPARATOR)
+            .thenComparing(IdeBrowserUseView::viewId, UuidOrder.COMPARATOR));
     views = List.copyOf(canonical);
   }
 

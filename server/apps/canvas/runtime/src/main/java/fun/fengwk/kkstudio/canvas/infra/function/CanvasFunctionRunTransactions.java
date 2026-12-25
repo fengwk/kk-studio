@@ -34,6 +34,7 @@ import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionRunRe
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasResourceRepository;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock.Availability;
@@ -674,7 +675,7 @@ public class CanvasFunctionRunTransactions {
     candidates.stream()
         .map(RunTarget::canvasId)
         .distinct()
-        .sorted(Comparator.comparing(UUID::toString))
+        .sorted(UuidOrder.COMPARATOR)
         .forEach(
             canvasId ->
                 canvasStore
@@ -684,7 +685,9 @@ public class CanvasFunctionRunTransactions {
     List<RunTarget> lockedTargets =
         candidates.stream()
             .filter(target -> documents.containsKey(target.canvasId()))
-            .sorted(Comparator.comparing(RunTarget::canvasId).thenComparing(RunTarget::nodeId))
+            .sorted(
+                Comparator.comparing(RunTarget::canvasId, UuidOrder.COMPARATOR)
+                    .thenComparing(RunTarget::nodeId, UuidOrder.COMPARATOR))
             .filter(target -> canvasStore.lockNode(target.canvasId(), target.nodeId()).isPresent())
             .toList();
 
@@ -748,7 +751,7 @@ public class CanvasFunctionRunTransactions {
     releaseRuns(failedOutputs);
 
     changedCanvases.stream()
-        .sorted(Comparator.comparing(UUID::toString))
+        .sorted(UuidOrder.COMPARATOR)
         .forEach(canvasId -> persistence.bumpVersion(documents.get(canvasId)));
     return List.copyOf(stopped);
   }

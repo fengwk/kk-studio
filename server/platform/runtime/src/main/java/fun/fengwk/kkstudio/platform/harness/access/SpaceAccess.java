@@ -7,6 +7,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.platform.account.AssetAccessState;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
@@ -168,7 +169,7 @@ public class SpaceAccess implements TempScopeAccessChecker {
                             new Asset(AssetKind.AGENT, edge.parentAgentId()),
                             new Asset(AssetKind.AGENT, edge.subagentId()))))
         .distinct()
-        .sorted(Comparator.comparing(Asset::kind).thenComparing(asset -> asset.id().toString()))
+        .sorted(Comparator.comparing(Asset::kind).thenComparing(Asset::id, UuidOrder.COMPARATOR))
         .forEach(
             asset ->
                 ordered.put(asset, find(asset).orElseThrow(SpaceAccess::notFound).ownerUserId()));
@@ -181,7 +182,7 @@ public class SpaceAccess implements TempScopeAccessChecker {
         Stream.of(space, sourceSpace)
             .filter(id -> id != null)
             .distinct()
-            .sorted(Comparator.comparing(UUID::toString))
+            .sorted(UuidOrder.COMPARATOR)
             .toList();
     for (UUID id : spaces) {
       var membership =
@@ -214,8 +215,8 @@ public class SpaceAccess implements TempScopeAccessChecker {
         delegations.stream()
             .distinct()
             .sorted(
-                Comparator.comparing((Delegation edge) -> edge.parentAgentId().toString())
-                    .thenComparing(edge -> edge.subagentId().toString()))
+                Comparator.comparing(Delegation::parentAgentId, UuidOrder.COMPARATOR)
+                    .thenComparing(Delegation::subagentId, UuidOrder.COMPARATOR))
             .toList()) {
       if (!edge.ownerId().equals(ordered.get(new Asset(AssetKind.AGENT, edge.parentAgentId())))
           || !edge.ownerId().equals(ordered.get(new Asset(AssetKind.AGENT, edge.subagentId())))

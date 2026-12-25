@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
+import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.mux.MuxException;
 import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.mux.MuxStream;
@@ -288,7 +289,7 @@ public final class NodeMuxConnections implements AutoCloseable {
       } else if (!origin.equals(pair.origin)
           || pair.inbound
           || pair.session != null
-          || local.toString().compareTo(peer.toString()) < 0) {
+          || UuidOrder.compare(local, peer) < 0) {
         // A published carrier always wins. If both upgrades are in flight, smaller UUID dials.
         return null;
       }
