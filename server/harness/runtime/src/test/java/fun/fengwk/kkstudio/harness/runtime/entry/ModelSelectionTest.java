@@ -17,7 +17,7 @@ class ModelSelectionTest {
     assertEquals("claude-sonnet", selection.modelName());
     assertEquals("default", selection.variant());
 
-    ModelSelection group = ModelSelection.group("fallback-group");
+    ModelSelection group = new ModelSelection("fallback-group", null);
     assertEquals("fallback-group", group.modelName());
     assertNull(group.variant());
   }

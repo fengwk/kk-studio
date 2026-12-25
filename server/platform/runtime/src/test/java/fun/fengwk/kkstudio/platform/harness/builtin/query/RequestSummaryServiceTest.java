@@ -227,8 +227,8 @@ class RequestSummaryServiceTest {
                     GenerationStopReason.COMPLETE,
                     new ModelUsage(1, 2, 3, 4, Map.of(), null, null),
                     null,
-                    ModelSelection.group(
-                        new FrozenModelIdentity(compactionOwner, modelId).encode()),
+                    new ModelSelection(
+                        new FrozenModelIdentity(compactionOwner, modelId).encode(), null),
                     null,
                     null)),
             root.createdAt());

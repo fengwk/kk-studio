@@ -26,7 +26,8 @@ import java.util.UUID;
  * {@link TurnIdentity.AgentRef#driverId()} 路由。Runtime 不动态加载 Driver，不传递 ServiceLocator，也不读取 Driver
  * 私有状态类型。
  *
- * <p>所有方法都在调用方已有事务内执行：不得开启新事务、不得执行外部 I/O、不得执行工具或绕过历史校验。
+ * <p>除 {@link #cancelWork} 在 Stop 事务提交后 best-effort 调用外，所有方法都在调用方已有事务内执行：不得开启新事务、不得执行外部
+ * I/O、不得执行工具或绕过历史校验。
  */
 public interface AgentDriver {
 

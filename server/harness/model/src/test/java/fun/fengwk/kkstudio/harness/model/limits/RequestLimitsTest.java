@@ -30,8 +30,7 @@ class RequestLimitsTest {
   @Test
   void rejectsNonPositiveValues() {
     assertThrows(
-        IllegalArgumentException.class,
-        () -> new RequestLimits(0L, null, null, null, null, null, null, null));
+        IllegalArgumentException.class, () -> new RequestLimits(0L, null, null, null, null, null));
     assertThrows(
         IllegalArgumentException.class,
         () -> new ImageRequestLimits(-1L, null, null, null, null, null, null));
