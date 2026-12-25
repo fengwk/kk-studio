@@ -34,7 +34,7 @@ public final class ExecutionSelectionJsonCodec {
     ObjectNode node = NODES.objectNode();
     node.put("driver", selection.driver());
     try {
-      node.set("settings", MAPPER.readTree(selection.settingsJson()));
+      node.set("settings", JsonCodecSupport.readTree(MAPPER, selection.settingsJson()));
     } catch (JacksonException error) {
       throw new IllegalStateException("cannot decode normalized settingsJson", error);
     }
@@ -44,7 +44,7 @@ public final class ExecutionSelectionJsonCodec {
   public static ExecutionSelection decode(JsonNode value, String context) {
     ObjectNode node = JsonCodecSupport.object(value, context);
     JsonCodecSupport.requireFields(node, FIELDS, context);
-    String driver = CodecFieldSupport.text(node, "driver", context);
+    String driver = JsonCodecSupport.requiredText(node, "driver", context);
     JsonNode settingsNode = node.get("settings");
     if (settingsNode == null || !settingsNode.isObject()) {
       throw new IllegalArgumentException(context + ".settings must be a JSON object");

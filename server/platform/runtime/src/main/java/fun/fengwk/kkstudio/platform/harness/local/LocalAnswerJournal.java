@@ -5,6 +5,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Snapshot;
 import fun.fengwk.kkstudio.harness.local.LocalTurnWorker.Answer;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
@@ -52,7 +53,7 @@ final class LocalAnswerJournal {
     var attempt = journal.withObjectProperty(ATTEMPTS).putObject(id.toString());
     attempt.put("questionId", question);
     attempt.put("digest", digest);
-    attempt.set("answerJson", HarnessJson.STRICT_DECIMAL.readTree(body));
+    attempt.set("answerJson", JsonCodecSupport.readTree(HarnessJson.STRICT_DECIMAL, body));
     attempt.put("status", Status.PENDING.name());
     journal.put(CURRENT, id.toString());
     return receipt(id);
@@ -147,7 +148,9 @@ final class LocalAnswerJournal {
       return null;
     }
     try {
-      return switch (HarnessJson.STRICT_DECIMAL.readTree(reply.receipt()).path("kind").asString()) {
+      return switch (JsonCodecSupport.readTree(HarnessJson.STRICT_DECIMAL, reply.receipt())
+          .path("kind")
+          .asString()) {
         case "answered" -> "ANSWERED";
         case "declined" -> "DECLINED";
         case "rejected" -> "NATIVE_REJECTED";

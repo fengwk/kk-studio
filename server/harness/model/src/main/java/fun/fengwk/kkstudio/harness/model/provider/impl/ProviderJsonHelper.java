@@ -56,9 +56,9 @@ public final class ProviderJsonHelper {
     if (json == null || json.isBlank()) {
       throw new ProviderException(ProviderErrorKind.INVALID_REQUEST, errorMessage);
     }
-    try (JsonParser parser = OBJECT_MAPPER.createParser(json)) {
-      JsonNode node = OBJECT_MAPPER.readTree(parser);
-      if (node == null || parser.nextToken() != null) {
+    try {
+      JsonNode node = JsonCodecSupport.readTree(OBJECT_MAPPER, json);
+      if (node == null || node.isMissingNode()) {
         throw new ProviderException(ProviderErrorKind.INVALID_REQUEST, errorMessage);
       }
       return requireObject ? JsonCodecSupport.object(node, errorMessage) : node;
@@ -78,7 +78,7 @@ public final class ProviderJsonHelper {
       return null;
     }
     try {
-      return JsonCodecSupport.object(OBJECT_MAPPER.readTree(text), "json");
+      return JsonCodecSupport.object(JsonCodecSupport.readTree(OBJECT_MAPPER, text), "json");
     } catch (Exception ignored) {
       // 宽容解析：调用方只在能得到对象时使用结果，其余情况按“无对象”继续。
       return null;
@@ -90,19 +90,24 @@ public final class ProviderJsonHelper {
     if (arguments == null || arguments.isBlank()) {
       throw toolArgumentsError(toolName, "missing argument text");
     }
-    try (JsonParser parser = OBJECT_MAPPER.createParser(arguments)) {
-      parser.nextToken();
-      TokenStreamLocation rootLocation = parser.currentTokenLocation();
-      // readTree uses the same strict mapper as tryParseJsonObject, including trailing token
-      // checks.
-      JsonNode node = OBJECT_MAPPER.readTree(parser);
+    try {
+      JsonNode node = JsonCodecSupport.readTree(OBJECT_MAPPER, arguments);
       if (node == null || !node.isObject()) {
-        throw toolArgumentsError(toolName, "expected a JSON object" + formatPosition(rootLocation));
+        throw toolArgumentsError(toolName, "expected a JSON object" + rootPosition(arguments));
       }
     } catch (JacksonException error) {
       throw toolArgumentsError(
           toolName,
           "invalid JSON" + formatPosition(error.getLocation()) + "; " + toolArgumentsReason(error));
+    }
+  }
+
+  private static String rootPosition(String arguments) {
+    try (JsonParser parser = OBJECT_MAPPER.createParser(arguments)) {
+      parser.nextToken();
+      return formatPosition(parser.currentTokenLocation());
+    } catch (JacksonException error) {
+      return "";
     }
   }
 
@@ -159,7 +164,7 @@ public final class ProviderJsonHelper {
    */
   public static JsonNode parseSseJson(String data, String errorMessage) {
     try {
-      return OBJECT_MAPPER.readTree(data);
+      return JsonCodecSupport.readTree(OBJECT_MAPPER, data);
     } catch (Exception e) {
       throw new ProviderException(ProviderErrorKind.INVALID_RESPONSE, errorMessage);
     }

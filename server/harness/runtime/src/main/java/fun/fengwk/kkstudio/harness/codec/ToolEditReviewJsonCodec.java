@@ -45,9 +45,9 @@ public final class ToolEditReviewJsonCodec {
     JsonCodecSupport.requireFields(node, REQUIRED_FIELDS, OPTIONAL_FIELDS, CONTEXT);
     return new ToolEditReview(
         new ExpectedFile(
-            InvocationJsonSupport.text(node, "path", CONTEXT),
+            JsonCodecSupport.requiredText(node, "path", CONTEXT),
             InvocationJsonSupport.nullableText(node, "sha256", CONTEXT)),
-        InvocationJsonSupport.text(node, "diff", CONTEXT),
+        JsonCodecSupport.requiredText(node, "diff", CONTEXT),
         node.has("lossyDecode") ? decodeLossyDecode(node.get("lossyDecode")) : null);
   }
 
@@ -56,7 +56,7 @@ public final class ToolEditReviewJsonCodec {
     ObjectNode node = InvocationJsonSupport.object(value, context);
     JsonCodecSupport.requireFields(node, LOSSY_DECODE_FIELDS, context);
     return new ToolEditReview.LossyDecode(
-        InvocationJsonSupport.text(node, "encoding", context),
-        InvocationJsonSupport.positiveInt(node, "invalidSequences", context));
+        JsonCodecSupport.requiredText(node, "encoding", context),
+        JsonCodecSupport.requiredPositiveInt(node, "invalidSequences", context));
   }
 }

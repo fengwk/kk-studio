@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.harness.local;
 
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
@@ -77,7 +78,7 @@ final class LocalTurnWork {
     this.queued = queued;
     this.drivers = drivers;
     this.fact = tx.exits().find(turn.id()).orElse(null);
-    this.data = (ObjectNode) HarnessJson.STRICT_DECIMAL.readTree(turn.journal());
+    this.data = (ObjectNode) JsonCodecSupport.readTree(HarnessJson.STRICT_DECIMAL, turn.journal());
   }
 
   StartPreparation startPreparation(LocalTurnPlan plan) {

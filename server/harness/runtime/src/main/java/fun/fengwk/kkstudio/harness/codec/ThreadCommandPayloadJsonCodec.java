@@ -15,6 +15,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
@@ -97,7 +98,7 @@ public final class ThreadCommandPayloadJsonCodec {
     Objects.requireNonNull(json, "json");
     JsonNode root;
     try {
-      root = MAPPER.readTree(json);
+      root = JsonCodecSupport.readTree(MAPPER, json);
     } catch (JacksonException error) {
       throw new IllegalArgumentException(
           "malformed " + type.name() + " command payload JSON", error);

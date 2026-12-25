@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.codec;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -29,9 +30,11 @@ public final class ToolBindingJsonCodec {
     node.set("definition", DEFINITION_CODEC.encodeNode(binding.definition()));
     node.set("contributor", encodeContributor(binding.contributor()));
     node.put("environmentSupport", binding.environmentSupport().name());
-    InvocationJsonSupport.putNullable(node, "environmentId", binding.environmentId());
-    InvocationJsonSupport.putNullable(node, "environmentName", binding.environmentName());
-    InvocationJsonSupport.putNullable(node, "workdir", binding.workdir());
+    node.put(
+        "environmentId",
+        binding.environmentId() == null ? null : binding.environmentId().toString());
+    node.put("environmentName", binding.environmentName());
+    node.put("workdir", binding.workdir());
     return node;
   }
 
@@ -81,7 +84,7 @@ public final class ToolBindingJsonCodec {
     ObjectNode node = InvocationJsonSupport.object(value, context);
     InvocationJsonSupport.requireFields(node, context, "contributorId", "localName");
     return new ContributorBinding(
-        InvocationJsonSupport.text(node, "contributorId", context),
-        InvocationJsonSupport.text(node, "localName", context));
+        JsonCodecSupport.requiredText(node, "contributorId", context),
+        JsonCodecSupport.requiredText(node, "localName", context));
   }
 }

@@ -7,6 +7,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
@@ -370,7 +371,7 @@ public final class OpenAiResponsesRequestEncoder {
   private static ObjectNode encodeStrictParameters(ProviderToolDefinition tool) {
     JsonNode schemaNode;
     try {
-      schemaNode = OBJECT_MAPPER.readTree(tool.inputSchemaJson());
+      schemaNode = JsonCodecSupport.readTree(OBJECT_MAPPER, tool.inputSchemaJson());
     } catch (JacksonException exception) {
       throw new ProviderException(
           ProviderErrorKind.INVALID_REQUEST, "tool inputSchemaJson is not valid JSON");

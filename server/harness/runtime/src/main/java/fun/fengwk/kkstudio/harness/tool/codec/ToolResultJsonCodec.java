@@ -196,7 +196,7 @@ public final class ToolResultJsonCodec {
 
   public static ToolResult decode(String resultJson) {
     try {
-      JsonNode parsed = OBJECT_MAPPER.readTree(resultJson);
+      JsonNode parsed = JsonCodecSupport.readTree(OBJECT_MAPPER, resultJson);
       // Jackson 3 对空/纯空白输入返回 MissingNode；两种形态都在解码入口统一拒绝。
       if (parsed == null || parsed.isMissingNode() || !(parsed instanceof ObjectNode node)) {
         throw new IllegalArgumentException("tool result must be an object");
@@ -208,7 +208,7 @@ public final class ToolResultJsonCodec {
         contents.add(decodeContent(content));
       }
       return new ToolResult(
-          text(node, "toolCallId"),
+          JsonCodecSupport.requiredNonBlankText(node, "toolCallId", "tool result"),
           contents,
           JsonCodecSupport.bool(node, "error"),
           OBJECT_MAPPER.writeValueAsString(requireObject(node.get("details"), "details")));
@@ -230,9 +230,9 @@ public final class ToolResultJsonCodec {
       node.put("type", "resource");
       node.put("uri", resource.uri());
       node.put("mediaType", resource.mediaType());
-      putNullableText(node, "name", resource.name());
-      putNullableLong(node, "size", resource.size());
-      putNullableText(node, "sha256", resource.sha256());
+      node.put("name", resource.name());
+      node.put("size", resource.size());
+      node.put("sha256", resource.sha256());
       if (value.preview() != null) {
         node.put("preview", value.preview());
       }
@@ -247,11 +247,11 @@ public final class ToolResultJsonCodec {
 
   private static ResultContent decodeContent(JsonNode value) {
     ObjectNode node = requireObject(value, "content");
-    String type = text(node, "type");
+    String type = JsonCodecSupport.requiredNonBlankText(node, "type", "content");
     return switch (type) {
       case "text" -> {
         JsonCodecSupport.requireFields(node, TEXT_CONTENT_FIELDS, "content");
-        yield new TextResultContent(textAllowEmpty(node, "text"));
+        yield new TextResultContent(JsonCodecSupport.text(node, "text"));
       }
       case "json" -> {
         JsonCodecSupport.requireFields(node, JSON_CONTENT_FIELDS, "content");
@@ -276,12 +276,12 @@ public final class ToolResultJsonCodec {
         }
         yield new ResourceResultContent(
             new ResourceRef(
-                text(node, "uri"),
-                text(node, "mediaType"),
-                textOrNull(node, "name"),
+                JsonCodecSupport.requiredNonBlankText(node, "uri", "content"),
+                JsonCodecSupport.requiredNonBlankText(node, "mediaType", "content"),
+                JsonCodecSupport.decodeNullableText(node, "name"),
                 size.isNull() ? null : size.longValue(),
-                textOrNull(node, "sha256")),
-            node.has("preview") ? textOrNull(node, "preview") : null,
+                JsonCodecSupport.decodeNullableText(node, "sha256")),
+            node.has("preview") ? JsonCodecSupport.decodeNullableText(node, "preview") : null,
             node.has("textMetadata") ? textMetadata(node.get("textMetadata")) : null);
       }
       default -> throw new IllegalArgumentException("unknown tool content type: " + type);
@@ -298,7 +298,7 @@ public final class ToolResultJsonCodec {
 
   private static JsonNode readObjectOrValue(String json, String name) {
     try {
-      return OBJECT_MAPPER.readTree(json);
+      return JsonCodecSupport.readTree(OBJECT_MAPPER, json);
     } catch (JacksonException exception) {
       throw new IllegalArgumentException(name + " is invalid JSON", exception);
     }
@@ -323,33 +323,6 @@ public final class ToolResultJsonCodec {
     return array;
   }
 
-  private static String text(ObjectNode node, String name) {
-    JsonNode value = node.get(name);
-    if (value == null || !value.isString() || value.stringValue().isBlank()) {
-      throw new IllegalArgumentException(name + " must be non-blank text");
-    }
-    return value.stringValue();
-  }
-
-  private static String textAllowEmpty(ObjectNode node, String name) {
-    JsonNode value = node.get(name);
-    if (value == null || !value.isString()) {
-      throw new IllegalArgumentException(name + " must be text");
-    }
-    return value.stringValue();
-  }
-
-  private static String textOrNull(ObjectNode node, String name) {
-    JsonNode value = node.get(name);
-    if (value.isNull()) {
-      return null;
-    }
-    if (!value.isString()) {
-      throw new IllegalArgumentException(name + " must be text or null");
-    }
-    return value.stringValue();
-  }
-
   private static ObjectNode textMetadataNode(TextArtifactMetadata metadata) {
     ObjectNode node = OBJECT_MAPPER.createObjectNode();
     node.put("totalBytes", metadata.totalBytes());
@@ -363,21 +336,5 @@ public final class ToolResultJsonCodec {
     return new TextArtifactMetadata(
         JsonCodecSupport.nonNegativeLong(node, "totalBytes"),
         JsonCodecSupport.nonNegativeLong(node, "totalLines"));
-  }
-
-  private static void putNullableText(ObjectNode node, String name, String value) {
-    if (value == null) {
-      node.putNull(name);
-    } else {
-      node.put(name, value);
-    }
-  }
-
-  private static void putNullableLong(ObjectNode node, String name, Long value) {
-    if (value == null) {
-      node.putNull(name);
-    } else {
-      node.put(name, value.longValue());
-    }
   }
 }

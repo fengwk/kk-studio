@@ -94,7 +94,7 @@ public final class CanvasFunctionRunStateCodec {
 
   /** 持久化只保存计划快照与检查点，行身份由关系列恢复。 */
   public static String storedState(String json) {
-    ObjectNode root = JsonCodecSupport.object(MAPPER.readTree(json), "state");
+    ObjectNode root = JsonCodecSupport.object(JsonCodecSupport.readTree(MAPPER, json), "state");
     ObjectNode plan = JsonCodecSupport.object(required(root, "plan"), "state.plan");
     for (String field : List.of("canvasId", "spaceId", "nodeId", "requestId")) {
       plan.remove(field);
@@ -105,14 +105,15 @@ public final class CanvasFunctionRunStateCodec {
   public static UUID spaceId(String json) {
     return uuid(
         JsonCodecSupport.object(
-            required(JsonCodecSupport.object(MAPPER.readTree(json), "state"), "plan"),
+            required(
+                JsonCodecSupport.object(JsonCodecSupport.readTree(MAPPER, json), "state"), "plan"),
             "state.plan"),
         "spaceId");
   }
 
   public static String restoredState(
       String json, UUID canvasId, UUID spaceId, UUID nodeId, UUID requestId) {
-    ObjectNode root = JsonCodecSupport.object(MAPPER.readTree(json), "state");
+    ObjectNode root = JsonCodecSupport.object(JsonCodecSupport.readTree(MAPPER, json), "state");
     ObjectNode plan = JsonCodecSupport.object(required(root, "plan"), "state.plan");
     plan.put("canvasId", canvasId.toString());
     plan.put("spaceId", spaceId.toString());
@@ -183,7 +184,7 @@ public final class CanvasFunctionRunStateCodec {
 
   public CanvasFunctionFrozenRun decode(String json) {
     try {
-      ObjectNode root = JsonCodecSupport.object(MAPPER.readTree(json), "state");
+      ObjectNode root = JsonCodecSupport.object(JsonCodecSupport.readTree(MAPPER, json), "state");
       JsonCodecSupport.requireFields(root, ROOT_FIELDS, "state");
       ObjectNode plan = JsonCodecSupport.object(required(root, "plan"), "state.plan");
       JsonCodecSupport.requireFields(plan, PLAN_FIELDS, "state.plan");
@@ -192,7 +193,7 @@ public final class CanvasFunctionRunStateCodec {
               definition(
                   JsonCodecSupport.object(required(plan, "definition"), "state.plan.definition")),
               nullableText(plan, "pluginId"),
-              nonnegativeLong(plan, "pluginConfigVersion"),
+              JsonCodecSupport.requiredNonNegativeLong(plan, "pluginConfigVersion", "state.plan"),
               nullableText(plan, "pluginConfigHash"));
       CanvasFunctionDefinition definition = binding.definition();
       // args 在 state 里是 JSON object（与 adapterState 一致），复用 CanvasJson 的严格解析与上限校验。
@@ -200,9 +201,10 @@ public final class CanvasFunctionRunStateCodec {
           args(
               JsonCodecSupport.object(required(plan, "args"), "state.plan.args").toString(),
               "state.plan.args");
-      String stage = text(root, "stage");
+      String stage = JsonCodecSupport.requiredNonBlankText(root, "stage", "state");
       validateStage(stage);
-      CanvasFunctionSubmitState submitState = submitState(text(plan, "submitState"));
+      CanvasFunctionSubmitState submitState =
+          submitState(JsonCodecSupport.requiredNonBlankText(plan, "submitState", "state.plan"));
       ObjectNode adapterStateNode =
           JsonCodecSupport.object(required(root, "adapterState"), "state.adapterState");
       if (MAPPER.writeValueAsBytes(adapterStateNode).length > MAX_ADAPTER_STATE_BYTES) {
@@ -215,7 +217,7 @@ public final class CanvasFunctionRunStateCodec {
           uuid(plan, "canvasId"),
           uuid(plan, "spaceId"),
           uuid(plan, "nodeId"),
-          text(plan, "nodeName"),
+          JsonCodecSupport.requiredNonBlankText(plan, "nodeName", "state.plan"),
           uuid(plan, "requestId"),
           binding,
           args,
@@ -231,8 +233,8 @@ public final class CanvasFunctionRunStateCodec {
 
   public String stage(String json) {
     try {
-      ObjectNode root = JsonCodecSupport.object(MAPPER.readTree(json), "state");
-      String stage = text(root, "stage");
+      ObjectNode root = JsonCodecSupport.object(JsonCodecSupport.readTree(MAPPER, json), "state");
+      String stage = JsonCodecSupport.requiredNonBlankText(root, "stage", "state");
       validateStage(stage);
       return stage;
     } catch (JacksonException exception) {
@@ -306,8 +308,8 @@ public final class CanvasFunctionRunStateCodec {
   private CanvasFunctionDefinition definition(ObjectNode node) {
     JsonCodecSupport.requireFields(node, DEFINITION_FIELDS, "state.plan.definition");
     return new CanvasFunctionDefinition(
-        text(node, "name"),
-        text(node, "description"),
+        JsonCodecSupport.requiredNonBlankText(node, "name", "state.plan.definition"),
+        JsonCodecSupport.requiredNonBlankText(node, "description", "state.plan.definition"),
         args(
             JsonCodecSupport.object(
                     required(node, "argsSchema"), "state.plan.definition.argsSchema")
@@ -329,7 +331,8 @@ public final class CanvasFunctionRunStateCodec {
       JsonCodecSupport.requireFields(item, DEFINITION_OUTPUT_FIELDS, path);
       outputs.add(
           new CanvasFunctionOutputSpec(
-              enumKind(text(item, "kind"), path + ".kind"), nullableText(item, "name")));
+              enumKind(JsonCodecSupport.requiredNonBlankText(item, "kind", path), path + ".kind"),
+              nullableText(item, "name")));
     }
     return List.copyOf(outputs);
   }
@@ -356,15 +359,19 @@ public final class CanvasFunctionRunStateCodec {
     for (String name : maxByKindNode.propertyNames()) {
       maxByKind.put(
           enumKind(name, "state.plan.definition.referencePolicy.maxByKind name"),
-          nonnegativeInt(maxByKindNode, name));
+          JsonCodecSupport.requiredNonNegativeInt(
+              maxByKindNode, name, "state.plan.definition.referencePolicy.maxByKind"));
     }
     return new CanvasFunctionReferencePolicy(
-        kinds, nonnegativeInt(node, "maxReferences"), maxByKind);
+        kinds,
+        JsonCodecSupport.requiredNonNegativeInt(
+            node, "maxReferences", "state.plan.definition.referencePolicy"),
+        maxByKind);
   }
 
   private JsonNode argsNode(JsonObject args) {
     try {
-      return MAPPER.readTree(args.write());
+      return JsonCodecSupport.readTree(MAPPER, args.write());
     } catch (JacksonException exception) {
       throw new IllegalArgumentException("args must be JSON serializable", exception);
     }
@@ -392,22 +399,22 @@ public final class CanvasFunctionRunStateCodec {
     }
     List<CanvasFunctionFrozenReference> manifest = new ArrayList<>();
     for (int index = 0; index < array.size(); index++) {
-      ObjectNode item =
-          JsonCodecSupport.object(array.get(index), "state.plan.manifest[" + index + "]");
-      JsonCodecSupport.requireFields(item, REFERENCE_FIELDS, "state.plan.manifest[" + index + "]");
+      String path = "state.plan.manifest[" + index + "]";
+      ObjectNode item = JsonCodecSupport.object(array.get(index), path);
+      JsonCodecSupport.requireFields(item, REFERENCE_FIELDS, path);
       manifest.add(
           new CanvasFunctionFrozenReference(
               uuid(item, "sourceNodeId"),
-              nonnegativeInt(item, "sourceIndex"),
+              JsonCodecSupport.requiredNonNegativeInt(item, "sourceIndex", path),
               uuid(item, "resourceId"),
               uuid(item, "blobId"),
-              enumKind(text(item, "kind"), "kind"),
-              text(item, "name"),
-              text(item, "mediaType"),
-              nonnegativeLong(item, "sizeBytes"),
-              nullablePositiveLong(item, "width"),
-              nullablePositiveLong(item, "height"),
-              nullablePositiveLong(item, "durationMs")));
+              enumKind(JsonCodecSupport.requiredNonBlankText(item, "kind", path), "kind"),
+              JsonCodecSupport.requiredNonBlankText(item, "name", path),
+              JsonCodecSupport.requiredNonBlankText(item, "mediaType", path),
+              JsonCodecSupport.requiredNonNegativeLong(item, "sizeBytes", path),
+              JsonCodecSupport.nullablePositiveLong(item, "width", path),
+              JsonCodecSupport.nullablePositiveLong(item, "height", path),
+              JsonCodecSupport.nullablePositiveLong(item, "durationMs", path)));
     }
     return List.copyOf(manifest);
   }
@@ -428,9 +435,9 @@ public final class CanvasFunctionRunStateCodec {
       CanvasFunctionFrozenOutput output =
           new CanvasFunctionFrozenOutput(
               uuid(item, "resourceId"),
-              nonnegativeInt(item, "index"),
-              enumKind(text(item, "kind"), path + ".kind"),
-              text(item, "name"));
+              JsonCodecSupport.requiredNonNegativeInt(item, "index", path),
+              enumKind(JsonCodecSupport.requiredNonBlankText(item, "kind", path), path + ".kind"),
+              JsonCodecSupport.requiredNonBlankText(item, "name", path));
       if (output.index() != index || output.kind() != definition.outputs().get(index).kind()) {
         throw invalid(path + " does not match the frozen definition output plan");
       }
@@ -459,41 +466,6 @@ public final class CanvasFunctionRunStateCodec {
       throw invalid(field + " must be a canonical UUID string");
     }
     return Uuids.parseCanonical(value.stringValue(), field);
-  }
-
-  private static long nonnegativeLong(ObjectNode node, String field) {
-    JsonNode value = required(node, field);
-    if (!value.isIntegralNumber() || !value.canConvertToLong() || value.longValue() < 0L) {
-      throw invalid(field + " must be a nonnegative integer");
-    }
-    return value.longValue();
-  }
-
-  private static Long nullablePositiveLong(ObjectNode node, String field) {
-    JsonNode value = node.get(field);
-    if (value == null || value.isNull()) {
-      return null;
-    }
-    if (!value.isIntegralNumber() || !value.canConvertToLong() || value.longValue() <= 0L) {
-      throw invalid(field + " must be null or a positive integer");
-    }
-    return value.longValue();
-  }
-
-  private static int nonnegativeInt(ObjectNode node, String field) {
-    JsonNode value = required(node, field);
-    if (!value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() < 0) {
-      throw invalid(field + " must be a nonnegative integer");
-    }
-    return value.intValue();
-  }
-
-  private static String text(ObjectNode node, String field) {
-    JsonNode value = required(node, field);
-    if (!value.isString() || value.stringValue().isBlank()) {
-      throw invalid(field + " must be non-blank text");
-    }
-    return value.stringValue();
   }
 
   private static String nullableText(ObjectNode node, String field) {

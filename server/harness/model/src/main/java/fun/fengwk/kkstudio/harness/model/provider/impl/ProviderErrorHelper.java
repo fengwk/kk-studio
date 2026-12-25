@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.model.provider.impl;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import fun.fengwk.kkstudio.harness.model.provider.OutboundProxyConflictException;
@@ -231,7 +232,7 @@ public final class ProviderErrorHelper {
     JsonNode node = null;
     if (body != null && body.length > 0) {
       try {
-        node = HarnessJson.LENIENT_DECIMAL.readTree(body);
+        node = JsonCodecSupport.readTree(HarnessJson.LENIENT_DECIMAL, body);
       } catch (JacksonException ignored) {
         node = null;
       }

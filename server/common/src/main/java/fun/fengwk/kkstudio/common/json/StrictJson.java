@@ -76,7 +76,7 @@ public final class StrictJson {
     }
     try {
       return mapper.readValue(json, type);
-    } catch (JacksonException error) {
+    } catch (JacksonException | NumberFormatException error) {
       throw new IllegalArgumentException("malformed " + context + " JSON", error);
     }
   }
@@ -93,7 +93,7 @@ public final class StrictJson {
           mapper.readValue(
               json, mapper.getTypeFactory().constructCollectionType(List.class, elementType));
       return List.copyOf(values);
-    } catch (JacksonException error) {
+    } catch (JacksonException | NumberFormatException error) {
       throw new IllegalArgumentException("malformed " + context + " JSON", error);
     }
   }

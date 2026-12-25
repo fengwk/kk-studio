@@ -13,6 +13,7 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AttachmentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AudioMessageContent;
@@ -133,7 +134,7 @@ final class AgentMessageContentJsonCodec {
         node.put("toolName", value.toolName());
         node.put("rendererKey", value.rendererKey());
         node.put("argumentsJson", value.argumentsJson());
-        putNullableText(node, "historyAction", value.historyAction());
+        node.put("historyAction", value.historyAction());
         ProviderBlockDataJsonCodec.encode(node, value.providerBlockData());
       }
       case ToolResultMessageContent value -> {
@@ -153,15 +154,15 @@ final class AgentMessageContentJsonCodec {
       case ResourceMessageContent value -> {
         node.put("type", "resource");
         node.put("blobId", value.blobId().toString());
-        putNullableText(node, "name", value.name());
-        CodecFieldSupport.putNullableLong(node, "totalBytes", value.totalBytes());
-        CodecFieldSupport.putNullableLong(node, "totalLines", value.totalLines());
-        putNullableText(node, "preview", value.preview());
-        putNullableText(node, "imageTier", wireName(value.imageTier()));
-        putNullableInt(node, "originalWidth", value.originalWidth());
-        putNullableInt(node, "originalHeight", value.originalHeight());
-        putNullableInt(node, "displayWidth", value.displayWidth());
-        putNullableInt(node, "displayHeight", value.displayHeight());
+        node.put("name", value.name());
+        node.put("totalBytes", value.totalBytes());
+        node.put("totalLines", value.totalLines());
+        node.put("preview", value.preview());
+        node.put("imageTier", wireName(value.imageTier()));
+        node.put("originalWidth", value.originalWidth());
+        node.put("originalHeight", value.originalHeight());
+        node.put("displayWidth", value.displayWidth());
+        node.put("displayHeight", value.displayHeight());
       }
       case TempFileMessageContent value -> {
         node.put("type", "temp_file");
@@ -189,33 +190,34 @@ final class AgentMessageContentJsonCodec {
         requireFields(node, orderedSet("type", "receiptId", "name", "relativePath"), "content");
         yield new TempFileMessageContent(
             Uuids.parseCanonical(
-                CodecFieldSupport.requiredText(node, "receiptId", "content"), "content.receiptId"),
-            CodecFieldSupport.requiredText(node, "name", "content"),
-            CodecFieldSupport.requiredText(node, "relativePath", "content"));
+                JsonCodecSupport.requiredNonBlankText(node, "receiptId", "content"),
+                "content.receiptId"),
+            JsonCodecSupport.requiredNonBlankText(node, "name", "content"),
+            JsonCodecSupport.requiredNonBlankText(node, "relativePath", "content"));
       }
       case "text" -> {
         requireContentFields(node, TEXT_FIELDS, TEXT_NATIVE_FIELDS);
         // TextMessageContent.text 域约束仅 non-null，decode 必须允许空字符串。
         yield new TextMessageContent(
-            requiredTextAllowEmpty(node, "text", "content"),
+            JsonCodecSupport.requiredText(node, "text", "content"),
             ProviderBlockDataJsonCodec.decode(node, "content.providerBlockData"));
       }
       case "thinking" -> {
         requireContentFields(node, THINKING_FIELDS, THINKING_NATIVE_FIELDS);
         yield new ThinkingMessageContent(
-            requiredTextAllowEmpty(node, "text", "content"),
+            JsonCodecSupport.requiredText(node, "text", "content"),
             ProviderBlockDataJsonCodec.decode(node, "content.providerBlockData"));
       }
       case "redacted_thinking" -> {
         requireContentFields(node, REDACTED_THINKING_FIELDS, REDACTED_THINKING_NATIVE_FIELDS);
         yield new RedactedThinkingMessageContent(
-            requiredTextAllowEmpty(node, "data", "content"),
+            JsonCodecSupport.requiredText(node, "data", "content"),
             ProviderBlockDataJsonCodec.decode(node, "content.providerBlockData"));
       }
       case "provider_native" -> {
         requireFields(node, NATIVE_BLOCK_FIELDS, "content");
         yield new NativeAssistantBlockContent(
-            CodecFieldSupport.requiredText(node, "blockType", "content"),
+            JsonCodecSupport.requiredNonBlankText(node, "blockType", "content"),
             ProviderBlockDataJsonCodec.decode(node, "content.providerBlockData"));
       }
       case "json" -> {
@@ -226,11 +228,11 @@ final class AgentMessageContentJsonCodec {
       case "tool_call" -> {
         requireContentFields(node, TOOL_CALL_FIELDS, TOOL_CALL_NATIVE_FIELDS);
         yield new ToolCallMessageContent(
-            CodecFieldSupport.requiredText(node, "toolCallId", "content"),
-            CodecFieldSupport.requiredText(node, "toolName", "content"),
-            CodecFieldSupport.requiredText(node, "rendererKey", "content"),
+            JsonCodecSupport.requiredNonBlankText(node, "toolCallId", "content"),
+            JsonCodecSupport.requiredNonBlankText(node, "toolName", "content"),
+            JsonCodecSupport.requiredNonBlankText(node, "rendererKey", "content"),
             requiredStrictJsonObjectString(node, "argumentsJson", "content"),
-            nullableText(node, "historyAction", "content"),
+            JsonCodecSupport.nullableText(node, "historyAction", "content"),
             ProviderBlockDataJsonCodec.decode(node, "content.providerBlockData"));
       }
       case "tool_result" -> {
@@ -242,21 +244,21 @@ final class AgentMessageContentJsonCodec {
           nestedContents.add(decodeContent(element));
         }
         yield new ToolResultMessageContent(
-            CodecFieldSupport.requiredText(node, "toolCallId", "content"),
-            CodecFieldSupport.requiredText(node, "toolName", "content"),
-            CodecFieldSupport.requiredText(node, "rendererKey", "content"),
+            JsonCodecSupport.requiredNonBlankText(node, "toolCallId", "content"),
+            JsonCodecSupport.requiredNonBlankText(node, "toolName", "content"),
+            JsonCodecSupport.requiredNonBlankText(node, "rendererKey", "content"),
             nestedContents,
-            CodecFieldSupport.requiredBoolean(node, "error", "content"),
+            JsonCodecSupport.requiredBoolean(node, "error", "content"),
             requiredStrictJsonObjectString(node, "detailsJson", "content"));
       }
       case "resource" -> {
         requireFields(node, RESOURCE_FIELDS, "content");
         yield new ResourceMessageContent(
             canonicalUuid(node, "blobId", "content"),
-            nullableText(node, "name", "content"),
+            JsonCodecSupport.nullableText(node, "name", "content"),
             nullableLong(node, "totalBytes", "content"),
             nullableLong(node, "totalLines", "content"),
-            nullableText(node, "preview", "content"),
+            JsonCodecSupport.nullableText(node, "preview", "content"),
             nullableImageTier(node, "imageTier", "content"),
             nullableInt(node, "originalWidth", "content"),
             nullableInt(node, "originalHeight", "content"),
@@ -287,13 +289,13 @@ final class AgentMessageContentJsonCodec {
   }
 
   static String requiredStrictJsonObjectString(ObjectNode node, String field, String context) {
-    String raw = CodecFieldSupport.requiredText(node, field, context);
+    String raw = JsonCodecSupport.requiredNonBlankText(node, field, context);
     validateStrictJsonObject(raw, context + "." + field);
     return raw;
   }
 
   static String requiredStrictJsonValueString(ObjectNode node, String field, String context) {
-    String raw = CodecFieldSupport.requiredText(node, field, context);
+    String raw = JsonCodecSupport.requiredNonBlankText(node, field, context);
     validateStrictJsonValue(raw, context + "." + field);
     return raw;
   }
@@ -312,58 +314,14 @@ final class AgentMessageContentJsonCodec {
     return parsed;
   }
 
-  /**
-   * 与 {@link CodecFieldSupport#requiredText} 类似，但允许空字符串（仅 non-null 约束，如 {@link
-   * TextMessageContent#text}）。
-   */
-  static String requiredTextAllowEmpty(ObjectNode node, String field, String context) {
-    JsonNode value = node.get(field);
-    if (!value.isString()) {
-      throw new IllegalArgumentException(context + "." + field + " must be text");
-    }
-    return value.stringValue();
-  }
-
-  /** 可空文本字段：JSON null 或 text。 */
-  static String nullableText(ObjectNode node, String field, String context) {
-    JsonNode value = node.get(field);
-    if (value.isNull()) {
-      return null;
-    }
-    if (!value.isString()) {
-      throw new IllegalArgumentException(context + "." + field + " must be text or null");
-    }
-    return value.stringValue();
-  }
-
   /** 必填 canonical UUID 文本字段。 */
   static UUID canonicalUuid(ObjectNode node, String field, String context) {
-    JsonNode value = node.get(field);
-    if (!value.isString()) {
-      throw new IllegalArgumentException(context + "." + field + " must be text");
-    }
-    String text = value.stringValue();
+    String text = JsonCodecSupport.requiredText(node, field, context);
     try {
       return Uuids.parseCanonical(text, context + "." + field);
     } catch (IllegalArgumentException error) {
       throw new IllegalArgumentException(
           context + "." + field + " must be a canonical UUID: " + text, error);
-    }
-  }
-
-  static void putNullableText(ObjectNode node, String field, String value) {
-    if (value == null) {
-      node.putNull(field);
-    } else {
-      node.put(field, value);
-    }
-  }
-
-  static void putNullableInt(ObjectNode node, String field, Integer value) {
-    if (value == null) {
-      node.putNull(field);
-    } else {
-      node.put(field, value);
     }
   }
 
@@ -393,7 +351,7 @@ final class AgentMessageContentJsonCodec {
 
   /** 可空图片输入档位字段：JSON null 或档位 wire 名称；未知名称显式失败。 */
   static ImageInputTier nullableImageTier(ObjectNode node, String field, String context) {
-    String wireName = nullableText(node, field, context);
+    String wireName = JsonCodecSupport.nullableText(node, field, context);
     if (wireName == null) {
       return null;
     }

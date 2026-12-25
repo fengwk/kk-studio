@@ -158,6 +158,18 @@ class ProviderJsonHelperTest {
             .contains("JSON input exceeds parser limits"));
   }
 
+  /** 工具参数中的超范围数字与普通 JSON 语法错误一样映射为 INVALID_RESPONSE。 */
+  @Test
+  void rejectsOutOfRangeNumbersInToolArgumentsLikeSyntaxErrors() {
+    ProviderException syntax = assertToolArgumentsRejected("edit", "{\"value\":");
+    for (String literal : new String[] {"1e99999999999", "-1e-99999999999"}) {
+      ProviderException error = assertToolArgumentsRejected("edit", "{\"value\":" + literal + "}");
+      assertEquals(syntax.getClass(), error.getClass());
+      assertEquals(syntax.kind(), error.kind());
+      assertTrue(error.getMessage().startsWith("edit: invalid JSON"));
+    }
+  }
+
   private static ProviderException assertToolArgumentsRejected(String toolName, String arguments) {
     ProviderException error =
         assertThrows(

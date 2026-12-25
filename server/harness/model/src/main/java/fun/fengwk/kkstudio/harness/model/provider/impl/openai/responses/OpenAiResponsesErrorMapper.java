@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses;
 
 import tools.jackson.databind.JsonNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
@@ -93,7 +94,7 @@ final class OpenAiResponsesErrorMapper {
       return null;
     }
     try {
-      JsonNode node = HarnessJson.LENIENT_DECIMAL.readTree(bodyBytes);
+      JsonNode node = JsonCodecSupport.readTree(HarnessJson.LENIENT_DECIMAL, bodyBytes);
       return extractErrorCodeOrType(node);
     } catch (Exception ignored) {
       return null;

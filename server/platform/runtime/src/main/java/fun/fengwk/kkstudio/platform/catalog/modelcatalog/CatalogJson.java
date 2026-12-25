@@ -5,6 +5,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.cfg.JsonNodeFeature;
 import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
+
 import java.math.BigDecimal;
 
 /** 模型目录适配器共享的只读 JSON 工具；错误消息只描述字段，不回显整份外部数据。 */
@@ -17,7 +19,7 @@ final class CatalogJson {
 
   static JsonNode parse(String json) {
     try {
-      JsonNode root = MAPPER.readTree(json);
+      JsonNode root = JsonCodecSupport.readTree(MAPPER, json);
       if (root == null || !root.isObject()) {
         throw new CatalogPriceException("catalog root must be a JSON object");
       }

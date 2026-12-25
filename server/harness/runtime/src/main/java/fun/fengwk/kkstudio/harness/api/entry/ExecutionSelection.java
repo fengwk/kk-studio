@@ -4,6 +4,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 
 import java.util.Objects;
@@ -37,7 +38,7 @@ public record ExecutionSelection(String driver, String settingsJson) {
     Objects.requireNonNull(raw, field);
     JsonNode node;
     try {
-      node = MAPPER.readTree(raw);
+      node = JsonCodecSupport.readTree(MAPPER, raw);
     } catch (JacksonException error) {
       throw new IllegalArgumentException(field + " must be valid JSON", error);
     }

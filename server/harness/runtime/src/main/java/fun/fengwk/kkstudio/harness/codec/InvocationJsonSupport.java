@@ -34,7 +34,7 @@ public final class InvocationJsonSupport {
   public static JsonNode parse(String json, String context) {
     Objects.requireNonNull(json, "json");
     try {
-      JsonNode value = MAPPER.readTree(json);
+      JsonNode value = JsonCodecSupport.readTree(MAPPER, json);
       // Jackson 3 对空白输入返回 MissingNode（Jackson 2 返回 null），两者都必须判为 empty document。
       if (value == null || value.isMissingNode()) {
         throw new IllegalArgumentException("malformed " + context + " JSON: empty document");
@@ -75,14 +75,6 @@ public final class InvocationJsonSupport {
     return value;
   }
 
-  public static String text(ObjectNode node, String field, String context) {
-    JsonNode value = required(node, field, context);
-    if (!value.isString()) {
-      throw new IllegalArgumentException(context + "." + field + " must be text");
-    }
-    return value.stringValue();
-  }
-
   public static String nullableText(ObjectNode node, String field, String context) {
     JsonNode value = declared(node, field, context);
     if (value.isNull()) {
@@ -92,39 +84,6 @@ public final class InvocationJsonSupport {
       throw new IllegalArgumentException(context + "." + field + " must be text or null");
     }
     return value.stringValue();
-  }
-
-  public static boolean bool(ObjectNode node, String field, String context) {
-    JsonNode value = required(node, field, context);
-    if (!value.isBoolean()) {
-      throw new IllegalArgumentException(context + "." + field + " must be boolean");
-    }
-    return value.booleanValue();
-  }
-
-  public static int positiveInt(ObjectNode node, String field, String context) {
-    JsonNode value = required(node, field, context);
-    if (!value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() <= 0) {
-      throw new IllegalArgumentException(context + "." + field + " must be a positive integer");
-    }
-    return value.intValue();
-  }
-
-  public static int nonNegativeInt(ObjectNode node, String field, String context) {
-    JsonNode value = required(node, field, context);
-    if (!value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() < 0) {
-      throw new IllegalArgumentException(context + "." + field + " must be a non-negative integer");
-    }
-    return value.intValue();
-  }
-
-  public static long nonNegativeLong(ObjectNode node, String field, String context) {
-    JsonNode value = required(node, field, context);
-    if (!value.isIntegralNumber() || !value.canConvertToLong() || value.longValue() < 0) {
-      throw new IllegalArgumentException(
-          context + "." + field + " must be a non-negative long integer");
-    }
-    return value.longValue();
   }
 
   public static <E extends Enum<E>> E nullableEnum(
@@ -143,7 +102,7 @@ public final class InvocationJsonSupport {
 
   public static <E extends Enum<E>> E requiredEnum(
       ObjectNode node, String field, Class<E> enumType, String context) {
-    String value = text(node, field, context);
+    String value = JsonCodecSupport.requiredText(node, field, context);
     try {
       return Enum.valueOf(enumType, value);
     } catch (IllegalArgumentException error) {
@@ -207,30 +166,5 @@ public final class InvocationJsonSupport {
       throw new IllegalArgumentException(context + " must declare non-null " + field);
     }
     return value;
-  }
-
-  public static void putNullable(ObjectNode node, String field, String value) {
-    if (value == null) {
-      node.putNull(field);
-    } else {
-      node.put(field, value);
-    }
-  }
-
-  public static void putNullable(ObjectNode node, String field, Instant value) {
-    putNullable(node, field, value == null ? null : value.toString());
-  }
-
-  public static void putNullable(ObjectNode node, String field, UUID value) {
-    putNullable(node, field, value == null ? null : value.toString());
-  }
-
-  /** 编码可空 Environment id：null 输出显式 null；非 null 输出 canonical UUID 文本。 */
-  public static void putNullable(ObjectNode node, String field, EnvironmentId value) {
-    putNullable(node, field, value == null ? null : value.toString());
-  }
-
-  public static void putNullable(ObjectNode node, String field, Enum<?> value) {
-    putNullable(node, field, value == null ? null : value.name());
   }
 }

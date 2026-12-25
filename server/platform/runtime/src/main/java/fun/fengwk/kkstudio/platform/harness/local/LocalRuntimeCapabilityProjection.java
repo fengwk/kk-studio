@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.harness.local;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
@@ -51,8 +52,7 @@ public class LocalRuntimeCapabilityProjection {
                   .map(
                       turn -> {
                         JsonNode capabilities =
-                            HarnessJson.STRICT_DECIMAL
-                                .readTree(turn.journal())
+                            JsonCodecSupport.readTree(HarnessJson.STRICT_DECIMAL, turn.journal())
                                 .get("sessionCapabilities");
                         return capabilities != null && capabilities.isObject()
                             ? capabilities

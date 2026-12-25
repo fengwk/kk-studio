@@ -195,7 +195,7 @@ final class EventFrameCodec {
       throw new IllegalArgumentException("malformed client frame JSON");
     }
     ObjectNode node = JsonCodecSupport.object(root, "frame");
-    String typeName = requiredText(node, "type", "frame");
+    String typeName = JsonCodecSupport.requiredText(node, "type", "frame");
     return switch (typeName) {
       case "subscribe" -> {
         JsonNode resourceNode = node.get("resource");
@@ -229,17 +229,21 @@ final class EventFrameCodec {
         ResourceKey resource = parseResource(resourceNode);
         UUID afterEntryId =
             node.has("afterEntryId")
-                ? parseUuid(requiredText(node, "afterEntryId", "frame"), "frame.afterEntryId")
+                ? parseUuid(
+                    JsonCodecSupport.requiredText(node, "afterEntryId", "frame"),
+                    "frame.afterEntryId")
                 : null;
         String afterTreeVersion =
             node.has("afterTreeVersion")
                 ? canonicalCursor(
-                    requiredText(node, "afterTreeVersion", "frame"), "frame.afterTreeVersion")
+                    JsonCodecSupport.requiredText(node, "afterTreeVersion", "frame"),
+                    "frame.afterTreeVersion")
                 : null;
         String afterTreeCursor =
             node.has("afterTreeCursor")
                 ? canonicalTreeCursor(
-                    requiredText(node, "afterTreeCursor", "frame"), "frame.afterTreeCursor")
+                    JsonCodecSupport.requiredText(node, "afterTreeCursor", "frame"),
+                    "frame.afterTreeCursor")
                 : null;
         yield new SubscriptionFrame(
             SubscriptionType.SUBSCRIBE, resource, afterEntryId, afterTreeVersion, afterTreeCursor);
@@ -271,8 +275,8 @@ final class EventFrameCodec {
     UUID signalId = relayUuid(node, "signalId");
     UUID environmentId = relayUuid(node, "environmentId");
     UUID daemonInstanceId = relayUuid(node, "daemonInstanceId");
-    String publicKey = requiredText(node, "publicKey", "frame");
-    String offer = requiredText(node, "offer", "frame");
+    String publicKey = JsonCodecSupport.requiredText(node, "publicKey", "frame");
+    String offer = JsonCodecSupport.requiredText(node, "offer", "frame");
     try {
       byte[] key = Base64.getUrlDecoder().decode(publicKey);
       if (key.length != 32
@@ -287,10 +291,10 @@ final class EventFrameCodec {
   }
 
   private static FileGrantFrame parseFileGrant(ObjectNode node) {
-    String mode = requiredText(node, "mode", "frame");
+    String mode = JsonCodecSupport.requiredText(node, "mode", "frame");
     UUID request = relayUuid(node, "requestId");
     UUID space = relayUuid(node, "chatSpaceId");
-    String key = requiredText(node, "publicKey", "frame");
+    String key = JsonCodecSupport.requiredText(node, "publicKey", "frame");
     if ("read".equals(mode)) {
       JsonCodecSupport.requireFields(
           node,
@@ -335,14 +339,14 @@ final class EventFrameCodec {
         key,
         relayUuid(node, "environmentId"),
         relayUuid(node, "operationId"),
-        requiredText(node, "cwd", "frame"),
+        JsonCodecSupport.requiredText(node, "cwd", "frame"),
         sessionId,
         createKey,
         null);
   }
 
   private static UUID relayUuid(ObjectNode node, String name) {
-    return parseUuid(requiredText(node, name, "frame"), "frame." + name);
+    return parseUuid(JsonCodecSupport.requiredText(node, name, "frame"), "frame." + name);
   }
 
   /**
@@ -633,14 +637,16 @@ final class EventFrameCodec {
     for (JsonNode item : viewsNode) {
       ObjectNode view = JsonCodecSupport.object(item, "frame.views[]");
       try {
-        String environmentId = requiredText(view, "environmentId", "frame.views[]");
-        String viewId = requiredText(view, "viewId", "frame.views[]");
-        String claimId = requiredText(view, "claimId", "frame.views[]");
+        String environmentId =
+            JsonCodecSupport.requiredText(view, "environmentId", "frame.views[]");
+        String viewId = JsonCodecSupport.requiredText(view, "viewId", "frame.views[]");
+        String claimId = JsonCodecSupport.requiredText(view, "claimId", "frame.views[]");
         if (view.has("bindingEpoch")) {
           JsonCodecSupport.requireFields(view, IDE_USE_BOUND_VIEW_FIELDS, "frame.views[]");
           long epoch =
               DecimalLongs.parsePositive(
-                  requiredText(view, "bindingEpoch", "frame.views[]"), "bindingEpoch");
+                  JsonCodecSupport.requiredText(view, "bindingEpoch", "frame.views[]"),
+                  "bindingEpoch");
           views.add(IdeBrowserUseView.parse(environmentId, viewId, claimId, epoch));
         } else {
           views.add(
@@ -656,12 +662,16 @@ final class EventFrameCodec {
         throw new IllegalArgumentException("frame.views[] is invalid", error);
       }
     }
-    String browserSessionId = requiredText(node, "browserSessionId", "frame");
+    String browserSessionId = JsonCodecSupport.requiredText(node, "browserSessionId", "frame");
     try {
       long revision =
-          DecimalLongs.parsePositive(requiredText(node, "revision", "frame"), "revision");
+          DecimalLongs.parsePositive(
+              JsonCodecSupport.requiredText(node, "revision", "frame"), "revision");
       return IdeBrowserUse.parse(
-          browserSessionId, revision, views, requiredText(node, "publicKey", "frame"));
+          browserSessionId,
+          revision,
+          views,
+          JsonCodecSupport.requiredText(node, "publicKey", "frame"));
     } catch (RuntimeException error) {
       throw new IllegalArgumentException("frame ide-use is invalid", error);
     }
@@ -669,7 +679,7 @@ final class EventFrameCodec {
 
   private static ResourceKey parseResource(JsonNode value) {
     ObjectNode node = JsonCodecSupport.object(value, "frame.resource");
-    String kindName = requiredText(node, "kind", "frame.resource");
+    String kindName = JsonCodecSupport.requiredText(node, "kind", "frame.resource");
     if (THREAD.equals(kindName)) {
       return new ResourceKey(ResourceKind.THREAD, resourceId(node));
     }
@@ -706,7 +716,8 @@ final class EventFrameCodec {
 
   private static UUID resourceId(ObjectNode node) {
     JsonCodecSupport.requireFields(node, RESOURCE_FIELDS, "frame.resource");
-    return parseUuid(requiredText(node, "id", "frame.resource"), "frame.resource.id");
+    return parseUuid(
+        JsonCodecSupport.requiredText(node, "id", "frame.resource"), "frame.resource.id");
   }
 
   private static ObjectNode resourceNode(ResourceKey resource) {
@@ -755,14 +766,6 @@ final class EventFrameCodec {
       throw new IllegalArgumentException(field + " is out of range", error);
     }
     return value;
-  }
-
-  private static String requiredText(ObjectNode node, String field, String context) {
-    JsonNode value = node.get(field);
-    if (value == null || !value.isString()) {
-      throw new IllegalArgumentException(context + "." + field + " must be a string");
-    }
-    return value.stringValue();
   }
 
   private static String write(ObjectNode node) {

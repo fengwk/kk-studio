@@ -2,12 +2,14 @@ package fun.fengwk.kkstudio.harness.local;
 
 import tools.jackson.databind.JsonNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 
 /** Admission-time probe narrowed by the actual opened session for live controls. */
 public record LocalRuntimeEvidence(String runtime, String version, JsonNode probe) {
   public static LocalRuntimeEvidence fromPreparation(String preparation) {
-    JsonNode local = HarnessJson.STRICT_DECIMAL.readTree(preparation).path("local");
+    JsonNode local =
+        JsonCodecSupport.readTree(HarnessJson.STRICT_DECIMAL, preparation).path("local");
     return new LocalRuntimeEvidence(
         local.path("settings").path("runtime").asString(),
         local.path("runtimeVersion").asString(),

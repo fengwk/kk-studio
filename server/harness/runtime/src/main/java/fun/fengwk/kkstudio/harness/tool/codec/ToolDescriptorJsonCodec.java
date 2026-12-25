@@ -4,6 +4,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.SchemaJsonCodec;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
@@ -60,11 +61,12 @@ public final class ToolDescriptorJsonCodec {
             "defaultTimeoutMillis",
             "inputSchema");
     rejectUnknownFields(obj, allowed, "descriptor");
-    String name = requiredText(obj, "name", "descriptor");
-    String description = requiredText(obj, "description", "descriptor");
-    String rendererKey = requiredText(obj, "rendererKey", "descriptor");
+    String name = JsonCodecSupport.requiredNonBlankText(obj, "name", "descriptor");
+    String description = JsonCodecSupport.requiredNonBlankText(obj, "description", "descriptor");
+    String rendererKey = JsonCodecSupport.requiredNonBlankText(obj, "rendererKey", "descriptor");
     ToolSideEffect sideEffect = readSideEffect(obj);
-    long defaultTimeoutMillis = requiredNonNegativeLong(obj, "defaultTimeoutMillis", "descriptor");
+    long defaultTimeoutMillis =
+        JsonCodecSupport.requiredNonNegativeLong(obj, "defaultTimeoutMillis", "descriptor");
     JsonNode inputSchemaNode = requiredField(obj, "inputSchema", "descriptor");
     InputSchema inputSchema = SCHEMA_CODEC.decodeNode(inputSchemaNode, "descriptor inputSchema");
     return constructDescriptor(
@@ -93,24 +95,12 @@ public final class ToolDescriptorJsonCodec {
   }
 
   private static ToolSideEffect readSideEffect(ObjectNode obj) {
-    String value = requiredText(obj, "sideEffect", "descriptor");
+    String value = JsonCodecSupport.requiredNonBlankText(obj, "sideEffect", "descriptor");
     try {
       return ToolSideEffect.valueOf(value);
     } catch (IllegalArgumentException error) {
       throw new IllegalArgumentException("descriptor unknown sideEffect: " + value, error);
     }
-  }
-
-  private static long requiredNonNegativeLong(ObjectNode obj, String field, String context) {
-    JsonNode value = obj.get(field);
-    if (value == null
-        || !value.isIntegralNumber()
-        || !value.canConvertToLong()
-        || value.longValue() < 0) {
-      throw new IllegalArgumentException(
-          context + " '" + field + "' must be a non-negative long integer");
-    }
-    return value.longValue();
   }
 
   private static void rejectUnknownFields(ObjectNode node, Set<String> allowed, String context) {
@@ -127,25 +117,6 @@ public final class ToolDescriptorJsonCodec {
       throw new IllegalArgumentException(context + " must declare '" + field + "'");
     }
     return value;
-  }
-
-  private static String requiredText(JsonNode node, String field, String context) {
-    String value = optionalText(node, field, context);
-    if (value == null || value.isBlank()) {
-      throw new IllegalArgumentException(context + " '" + field + "' must be a non-blank string");
-    }
-    return value;
-  }
-
-  private static String optionalText(JsonNode node, String field, String context) {
-    JsonNode value = node.get(field);
-    if (value == null || value.isNull()) {
-      return null;
-    }
-    if (!value.isString()) {
-      throw new IllegalArgumentException(context + " '" + field + "' must be a string");
-    }
-    return value.stringValue();
   }
 
   private static ObjectNode requiredObject(JsonNode node, String context) {

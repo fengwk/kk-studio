@@ -9,6 +9,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -248,7 +249,7 @@ public class LocalQuestionService {
 
   private static ObjectNode journal(String journalJson) {
     try {
-      return (ObjectNode) HarnessJson.STRICT_DECIMAL.readTree(journalJson);
+      return (ObjectNode) JsonCodecSupport.readTree(HarnessJson.STRICT_DECIMAL, journalJson);
     } catch (JacksonException error) {
       throw new IllegalStateException("Invalid Local turn journal", error);
     }

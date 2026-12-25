@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.harness.thread.command;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
 import fun.fengwk.kkstudio.harness.api.history.SystemContext;
@@ -207,7 +208,7 @@ public final class DatabaseAgentTurnContextResolver {
     }
     JsonNode root;
     try {
-      root = HarnessJson.STRICT_DECIMAL.readTree(preparationJson);
+      root = JsonCodecSupport.readTree(HarnessJson.STRICT_DECIMAL, preparationJson);
     } catch (RuntimeException invalid) {
       throw rejection("turn preparation is invalid");
     }

@@ -5,6 +5,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
@@ -348,7 +349,8 @@ public final class HarnessResponseCatalog {
 
   private static LocalSelection localSelection(ExecutionSelection selection) {
     try {
-      JsonNode node = HarnessJson.STRICT_DECIMAL.readTree(selection.settingsJson());
+      JsonNode node =
+          JsonCodecSupport.readTree(HarnessJson.STRICT_DECIMAL, selection.settingsJson());
       return new LocalSelection(textField(node, "model"), textField(node, "effort"));
     } catch (JacksonException invalid) {
       return new LocalSelection(null, null);

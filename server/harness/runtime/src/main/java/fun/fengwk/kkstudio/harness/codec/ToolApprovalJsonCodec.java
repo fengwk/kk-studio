@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.codec;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApproval;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApprovalDecision;
 import fun.fengwk.kkstudio.harness.api.tool.ToolEditReview;
@@ -25,12 +26,13 @@ public final class ToolApprovalJsonCodec {
     Objects.requireNonNull(approval, "approval");
     ObjectNode node = InvocationJsonSupport.NODES.objectNode();
     node.put("required", approval.required());
-    InvocationJsonSupport.putNullable(node, "decision", approval.decision());
-    InvocationJsonSupport.putNullable(node, "decisionId", approval.decisionId());
-    InvocationJsonSupport.putNullable(node, "actor", approval.actor());
-    InvocationJsonSupport.putNullable(node, "reason", approval.reason());
-    InvocationJsonSupport.putNullable(node, "requestedAt", approval.requestedAt());
-    InvocationJsonSupport.putNullable(node, "decidedAt", approval.decidedAt());
+    node.put("decision", approval.decision() == null ? null : approval.decision().name());
+    node.put("decisionId", approval.decisionId() == null ? null : approval.decisionId().toString());
+    node.put("actor", approval.actor());
+    node.put("reason", approval.reason());
+    node.put(
+        "requestedAt", approval.requestedAt() == null ? null : approval.requestedAt().toString());
+    node.put("decidedAt", approval.decidedAt() == null ? null : approval.decidedAt().toString());
     if (approval.editReview() != null) {
       node.set("editReview", EDIT_REVIEW_JSON.encodeNode(approval.editReview()));
     }
@@ -59,7 +61,7 @@ public final class ToolApprovalJsonCodec {
         "reason",
         "requestedAt",
         "decidedAt");
-    boolean required = InvocationJsonSupport.bool(node, "required", CONTEXT);
+    boolean required = JsonCodecSupport.requiredBoolean(node, "required", CONTEXT);
     ToolApprovalDecision decision =
         InvocationJsonSupport.nullableEnum(node, "decision", ToolApprovalDecision.class, CONTEXT);
     UUID decisionId = InvocationJsonSupport.nullableUuid(node, "decisionId", CONTEXT);

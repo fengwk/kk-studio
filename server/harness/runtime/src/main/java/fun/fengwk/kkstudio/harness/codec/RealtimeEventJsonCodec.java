@@ -13,6 +13,7 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEventType;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
@@ -123,7 +124,7 @@ public final class RealtimeEventJsonCodec {
     Objects.requireNonNull(json, "json");
     JsonNode root;
     try {
-      root = MAPPER.readTree(json);
+      root = JsonCodecSupport.readTree(MAPPER, json);
     } catch (JacksonException error) {
       throw new IllegalArgumentException("malformed realtime event JSON", error);
     }
@@ -134,7 +135,7 @@ public final class RealtimeEventJsonCodec {
   public RealtimeEvent decodeNode(JsonNode value) {
     Objects.requireNonNull(value, "value");
     ObjectNode node = object(value, "realtimeEvent");
-    String typeName = CodecFieldSupport.text(node, "type", "realtimeEvent");
+    String typeName = JsonCodecSupport.requiredText(node, "type", "realtimeEvent");
     RealtimeEventType type = readEnum(RealtimeEventType.class, typeName, "realtimeEvent.type");
     requireFields(
         node,
@@ -146,17 +147,17 @@ public final class RealtimeEventJsonCodec {
         "realtimeEvent");
 
     UUID threadId = requiredCanonicalUuid(node, "threadId", "realtimeEvent");
-    String subjectKindName = CodecFieldSupport.text(node, "subjectKind", "realtimeEvent");
+    String subjectKindName = JsonCodecSupport.requiredText(node, "subjectKind", "realtimeEvent");
     RealtimeEvent.SubjectKind subjectKind =
         readEnum(RealtimeEvent.SubjectKind.class, subjectKindName, "realtimeEvent.subjectKind");
     UUID subjectId = requiredCanonicalUuid(node, "subjectId", "realtimeEvent");
-    int attempt = requiredPositiveInt(node, "attempt", "realtimeEvent");
+    int attempt = JsonCodecSupport.requiredPositiveInt(node, "attempt", "realtimeEvent");
     JsonNode payloadNode = node.get("payload");
     if (type != RealtimeEventType.MODEL_CHECKPOINT
         && (payloadNode == null || !payloadNode.isObject())) {
       throw new IllegalArgumentException("realtimeEvent.payload must be a JSON object");
     }
-    String createdAtText = CodecFieldSupport.text(node, "createdAt", "realtimeEvent");
+    String createdAtText = JsonCodecSupport.requiredText(node, "createdAt", "realtimeEvent");
     Instant createdAt;
     try {
       createdAt = Instant.parse(createdAtText);
@@ -171,7 +172,7 @@ public final class RealtimeEventJsonCodec {
           throw new IllegalArgumentException(
               "MODEL_DELTA subjectKind must be MODEL_INVOCATION: " + subjectKindName);
         }
-        long sequence = requiredPositiveIntegralLong(node, "sequence", "realtimeEvent");
+        long sequence = JsonCodecSupport.requiredPositiveLong(node, "sequence", "realtimeEvent");
         ProviderStreamEvent delta = decodePayload((ObjectNode) payloadNode);
         yield new RealtimeEvent.ModelDelta(
             threadId, subjectId, attempt, sequence, delta, createdAt);
@@ -181,7 +182,7 @@ public final class RealtimeEventJsonCodec {
           throw new IllegalArgumentException(
               "MODEL_CHECKPOINT subjectKind must be MODEL_INVOCATION: " + subjectKindName);
         }
-        long sequence = requiredPositiveIntegralLong(node, "sequence", "realtimeEvent");
+        long sequence = JsonCodecSupport.requiredPositiveLong(node, "sequence", "realtimeEvent");
         yield new RealtimeEvent.ModelCheckpoint(threadId, subjectId, attempt, sequence, createdAt);
       }
       case TOOL_PARTIAL -> {
@@ -284,24 +285,20 @@ public final class RealtimeEventJsonCodec {
       case TEXT_DELTA -> {
         requireFields(node, TEXT_PAYLOAD_FIELDS, "realtimeEvent.payload");
         yield new ProviderStreamEvent.TextDelta(
-            CodecFieldSupport.text(node, "text", "realtimeEvent.payload"));
+            JsonCodecSupport.requiredText(node, "text", "realtimeEvent.payload"));
       }
       case THINKING_DELTA -> {
         requireFields(node, THINKING_PAYLOAD_FIELDS, "realtimeEvent.payload");
         yield new ProviderStreamEvent.ThinkingDelta(
-            CodecFieldSupport.text(node, "text", "realtimeEvent.payload"));
+            JsonCodecSupport.requiredText(node, "text", "realtimeEvent.payload"));
       }
       case TOOL_CALL_DELTA -> {
         requireFields(node, TOOL_CALL_PAYLOAD_FIELDS, "realtimeEvent.payload");
-        int index =
-            CodecFieldSupport.requiredNonNegativeInt(node, "index", "realtimeEvent.payload");
-        JsonNode idNode = node.get("id");
-        String id = decodeNullableText(idNode, "id", "realtimeEvent.payload");
-        JsonNode nameNode = node.get("name");
-        String name = decodeNullableText(nameNode, "name", "realtimeEvent.payload");
-        JsonNode argumentsJsonNode = node.get("argumentsJson");
+        int index = JsonCodecSupport.requiredNonNegativeInt(node, "index", "realtimeEvent.payload");
+        String id = JsonCodecSupport.nullableText(node, "id", "realtimeEvent.payload");
+        String name = JsonCodecSupport.nullableText(node, "name", "realtimeEvent.payload");
         String argumentsJson =
-            decodeNullableText(argumentsJsonNode, "argumentsJson", "realtimeEvent.payload");
+            JsonCodecSupport.nullableText(node, "argumentsJson", "realtimeEvent.payload");
         yield new ProviderStreamEvent.ToolCallDelta(index, id, name, argumentsJson);
       }
       default -> throw new IllegalArgumentException("unknown payload kind: " + kind);
@@ -309,16 +306,6 @@ public final class RealtimeEventJsonCodec {
   }
 
   // ---------- 工具方法 ----------
-
-  private static String decodeNullableText(JsonNode value, String field, String context) {
-    if (value == null || value.isNull()) {
-      return null;
-    }
-    if (!value.isString()) {
-      throw new IllegalArgumentException(context + "." + field + " must be text or null");
-    }
-    return value.stringValue();
-  }
 
   private static UUID requiredCanonicalUuid(ObjectNode node, String field, String context) {
     JsonNode value = node.get(field);
@@ -333,24 +320,5 @@ public final class RealtimeEventJsonCodec {
       throw new IllegalArgumentException(
           context + "." + field + " must be a canonical UUID string", error);
     }
-  }
-
-  private static long requiredPositiveIntegralLong(ObjectNode node, String field, String context) {
-    JsonNode value = node.get(field);
-    if (value == null
-        || !value.isIntegralNumber()
-        || !value.canConvertToLong()
-        || value.longValue() <= 0) {
-      throw new IllegalArgumentException(context + "." + field + " must be a positive long");
-    }
-    return value.longValue();
-  }
-
-  private static int requiredPositiveInt(ObjectNode node, String field, String context) {
-    JsonNode value = node.get(field);
-    if (!value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() <= 0) {
-      throw new IllegalArgumentException(context + "." + field + " must be a positive integer");
-    }
-    return value.intValue();
   }
 }

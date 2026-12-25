@@ -168,7 +168,7 @@ public final class HistoryEntryPayloadJsonCodec {
     Objects.requireNonNull(json, "json");
     JsonNode root;
     try {
-      root = MAPPER.readTree(json);
+      root = JsonCodecSupport.readTree(MAPPER, json);
     } catch (JacksonException error) {
       throw new IllegalArgumentException("malformed " + type.name() + " entry payload JSON", error);
     }
@@ -390,18 +390,17 @@ public final class HistoryEntryPayloadJsonCodec {
     if (error.metadata() != null) {
       ModelFailureMetadata metadata = error.metadata();
       ObjectNode diagnostic = NODES.objectNode();
-      putNullable(diagnostic, "provider", metadata.provider());
-      putNullable(diagnostic, "model", metadata.model());
-      putNullable(diagnostic, "retryable", metadata.retryable());
+      diagnostic.put("provider", metadata.provider());
+      diagnostic.put("model", metadata.model());
+      diagnostic.put("retryable", metadata.retryable());
       if (metadata.retryAfterMillis() == null) {
         diagnostic.putNull("retryAfterMillis");
       } else {
         diagnostic.put("retryAfterMillis", metadata.retryAfterMillis());
       }
-      putNullable(diagnostic, "requestId", metadata.requestId());
-      putNullable(diagnostic, "cfRay", metadata.cfRay());
-      putNullable(
-          diagnostic,
+      diagnostic.put("requestId", metadata.requestId());
+      diagnostic.put("cfRay", metadata.cfRay());
+      diagnostic.put(
           "transportStage",
           metadata.transportStage() == null ? null : metadata.transportStage().name());
       node.set("metadata", diagnostic);
@@ -450,8 +449,7 @@ public final class HistoryEntryPayloadJsonCodec {
     ObjectNode node = object(value, "TURN_START");
     JsonCodecSupport.requireFields(node, TURN_START_FIELDS, Set.of("identity"), "TURN_START");
     return new TurnStartPayload(
-        readEnum(
-            TurnStartReason.class, CodecFieldSupport.text(node, "reason"), "TURN_START.reason"),
+        readEnum(TurnStartReason.class, JsonCodecSupport.text(node, "reason"), "TURN_START.reason"),
         HistoryValueCodecs.decodeBranchSettings(node.get("settings"), "TURN_START.settings"),
         HistoryValueCodecs.requiredPositiveId(node, "ownerThreadId", "TURN_START"),
         HistoryTurnStartJsonCodec.decodeNullableCompactionStart(node.get("compaction")),
@@ -481,11 +479,11 @@ public final class HistoryEntryPayloadJsonCodec {
     JsonCodecSupport.requireFields(node, CUSTOM_MESSAGE_FIELDS, "CUSTOM_MESSAGE");
     return new CustomMessagePayload(
         CanonicalIdentifiers.requireCanonicalIdentifier(
-            CodecFieldSupport.text(node, "contributorId"), "contributorId"),
+            JsonCodecSupport.text(node, "contributorId"), "contributorId"),
         CanonicalIdentifiers.requireCanonicalIdentifier(
-            CodecFieldSupport.text(node, "customType"), "customType"),
+            JsonCodecSupport.text(node, "customType"), "customType"),
         CanonicalIdentifiers.requireCanonicalIdentifier(
-            CodecFieldSupport.text(node, "rendererKey"), "rendererKey"),
+            JsonCodecSupport.text(node, "rendererKey"), "rendererKey"),
         MESSAGE_CODEC.decodeNode(node.get("message")),
         JsonObjects.write(object(node.get("details"), "CUSTOM_MESSAGE.details")));
   }
@@ -498,21 +496,19 @@ public final class HistoryEntryPayloadJsonCodec {
         attemptNode, ATTEMPT_SNAPSHOT_FIELDS, "MODEL_ATTEMPT_FAILURE.attempt");
     ModelAttemptSnapshot attempt =
         new ModelAttemptSnapshot(
-            HistoryValueCodecs.requiredPositiveInt(
+            JsonCodecSupport.requiredPositiveInt(
                 attemptNode, "attempt", "MODEL_ATTEMPT_FAILURE.attempt"),
-            HistoryValueCodecs.requiredNonNegativeLong(
+            JsonCodecSupport.requiredNonNegativeLong(
                 attemptNode, "sequence", "MODEL_ATTEMPT_FAILURE.attempt"),
-            CodecFieldSupport.text(attemptNode, "text"),
-            CodecFieldSupport.text(attemptNode, "thinking"));
+            JsonCodecSupport.text(attemptNode, "text"),
+            JsonCodecSupport.text(attemptNode, "thinking"));
     ObjectNode modelNode = object(node.get("model"), "MODEL_ATTEMPT_FAILURE.model");
     JsonCodecSupport.requireFields(
         modelNode, orderedSet("modelName", "variant"), "MODEL_ATTEMPT_FAILURE.model");
     ModelSelection model =
         ModelSelection.model(
-            CodecFieldSupport.text(modelNode, "modelName"),
-            modelNode.get("variant").isNull()
-                ? null
-                : CodecFieldSupport.text(modelNode, "variant"));
+            JsonCodecSupport.text(modelNode, "modelName"),
+            modelNode.get("variant").isNull() ? null : JsonCodecSupport.text(modelNode, "variant"));
     Instant requestedAt =
         node.get("requestedAt").isNull()
             ? null
@@ -560,7 +556,7 @@ public final class HistoryEntryPayloadJsonCodec {
 
   private static Instant parseInstant(ObjectNode node, String field, String context) {
     try {
-      return Instant.parse(CodecFieldSupport.text(node, field));
+      return Instant.parse(JsonCodecSupport.text(node, field));
     } catch (RuntimeException error) {
       throw new IllegalArgumentException(context + " must be an ISO-8601 instant", error);
     }
@@ -577,12 +573,12 @@ public final class HistoryEntryPayloadJsonCodec {
           snapshotNode, ATTEMPT_SNAPSHOT_FIELDS, "ASSISTANT_ERROR.attempt");
       snapshot =
           new ModelAttemptSnapshot(
-              HistoryValueCodecs.requiredPositiveInt(
+              JsonCodecSupport.requiredPositiveInt(
                   snapshotNode, "attempt", "ASSISTANT_ERROR.attempt"),
-              HistoryValueCodecs.requiredNonNegativeLong(
+              JsonCodecSupport.requiredNonNegativeLong(
                   snapshotNode, "sequence", "ASSISTANT_ERROR.attempt"),
-              CodecFieldSupport.text(snapshotNode, "text"),
-              CodecFieldSupport.text(snapshotNode, "thinking"));
+              JsonCodecSupport.text(snapshotNode, "text"),
+              JsonCodecSupport.text(snapshotNode, "thinking"));
     }
     return new AssistantErrorPayload(decodeError(node.get("error")), snapshot);
   }
@@ -601,7 +597,7 @@ public final class HistoryEntryPayloadJsonCodec {
         assistantMetadata.isNull()
             ? null
             : HistoryValueCodecs.decodeAssistantMetadata(assistantMetadata);
-    return new CompactionPayload(CodecFieldSupport.text(node, "summaryText"), metadata);
+    return new CompactionPayload(JsonCodecSupport.text(node, "summaryText"), metadata);
   }
 
   private static TurnEndPayload decodeTurnEnd(JsonNode value) {
@@ -609,8 +605,8 @@ public final class HistoryEntryPayloadJsonCodec {
     JsonCodecSupport.requireFields(node, TURN_END_FIELDS, "TURN_END");
     return new TurnEndPayload(
         HistoryValueCodecs.requiredPositiveId(node, "turnStartEntryId", "TURN_END"),
-        readEnum(TurnEndOutcome.class, CodecFieldSupport.text(node, "outcome"), "TURN_END.outcome"),
-        CodecFieldSupport.requiredBoolean(node, "continueModel", "TURN_END"),
+        readEnum(TurnEndOutcome.class, JsonCodecSupport.text(node, "outcome"), "TURN_END.outcome"),
+        JsonCodecSupport.requiredBoolean(node, "continueModel", "TURN_END"),
         HistoryValueCodecs.nullableEnum(TurnEndReason.class, node, "reason", "TURN_END.reason"),
         HistoryValueCodecs.nullablePositiveId(node, "closeRequestId", "TURN_END"));
   }
@@ -639,8 +635,8 @@ public final class HistoryEntryPayloadJsonCodec {
         kind == NotificationKind.JOB_RESULT ? JobReceiptJsonCodec.decode(node.get("job")) : null,
         kind == NotificationKind.TASK_BUDGET
             ? new TaskBudget(
-                CodecFieldSupport.requiredNonNegativeInt(node, "used", "NOTIFICATION"),
-                HistoryValueCodecs.requiredPositiveInt(node, "budget", "NOTIFICATION"))
+                JsonCodecSupport.requiredNonNegativeInt(node, "used", "NOTIFICATION"),
+                JsonCodecSupport.requiredPositiveInt(node, "budget", "NOTIFICATION"))
             : null);
   }
 
@@ -656,7 +652,7 @@ public final class HistoryEntryPayloadJsonCodec {
     ObjectNode node = object(value, "FORK");
     JsonCodecSupport.requireFields(node, FORK_FIELDS, "FORK");
     return new ForkPayload(
-        readEnum(ForkMode.class, CodecFieldSupport.text(node, "mode"), "FORK.mode"),
+        readEnum(ForkMode.class, JsonCodecSupport.text(node, "mode"), "FORK.mode"),
         HistoryValueCodecs.requiredPositiveId(node, "sourceEntryId", "FORK"),
         HistoryValueCodecs.nullablePositiveId(node, "sourceThreadId", "FORK"));
   }
@@ -666,9 +662,9 @@ public final class HistoryEntryPayloadJsonCodec {
     JsonCodecSupport.requireFields(
         node, ERROR_FIELDS, ERROR_OPTIONAL_FIELDS, "ASSISTANT_ERROR.error");
     return new AssistantError(
-        CodecFieldSupport.text(node, "code"),
-        CodecFieldSupport.text(node, "message"),
-        HistoryValueCodecs.nullableText(node, "providerErrorCode"),
+        JsonCodecSupport.text(node, "code"),
+        JsonCodecSupport.text(node, "message"),
+        JsonCodecSupport.nullableText(node, "providerErrorCode", "ASSISTANT_ERROR.error"),
         node.has("metadata") && !node.get("metadata").isNull()
             ? decodeFailureMetadata(node.get("metadata"))
             : null);
@@ -680,32 +676,16 @@ public final class HistoryEntryPayloadJsonCodec {
     return HarnessJson.STRICT.treeToValue(node, ModelFailureMetadata.class);
   }
 
-  private static void putNullable(ObjectNode node, String field, String value) {
-    if (value == null) {
-      node.putNull(field);
-    } else {
-      node.put(field, value);
-    }
-  }
-
-  private static void putNullable(ObjectNode node, String field, Boolean value) {
-    if (value == null) {
-      node.putNull(field);
-    } else {
-      node.put(field, value);
-    }
-  }
-
   private static ToolResultMetadata decodeToolResultMetadata(JsonNode value) {
     ObjectNode node = object(value, "toolResultMetadata");
     JsonCodecSupport.requireFields(node, TOOL_RESULT_METADATA_FIELDS, "toolResultMetadata");
     return new ToolResultMetadata(
         HistoryValueCodecs.nullablePositiveId(node, "invocationId", "toolResultMetadata"),
         HistoryValueCodecs.requiredPositiveId(node, "assistantEntryId", "toolResultMetadata"),
-        CodecFieldSupport.requiredNonNegativeInt(node, "callIndex", "toolResultMetadata"),
+        JsonCodecSupport.requiredNonNegativeInt(node, "callIndex", "toolResultMetadata"),
         readEnum(
             ToolResultStatus.class,
-            CodecFieldSupport.text(node, "status"),
+            JsonCodecSupport.text(node, "status"),
             "toolResultMetadata.status"),
         HistoryValueCodecs.nullableEnum(
             ToolResultReason.class, node, "reason", "toolResultMetadata.reason"),
@@ -713,7 +693,7 @@ public final class HistoryEntryPayloadJsonCodec {
             ? null
             : StrictJson.standard()
                 .read(node.get("inputReceipt"), ToolInputReceipt.class, "inputReceipt"),
-        HistoryValueCodecs.nullableText(node, "toolName"));
+        JsonCodecSupport.nullableText(node, "toolName", "toolResultMetadata"));
   }
 
   // ---------- 通用工具方法 ----------

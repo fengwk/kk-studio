@@ -330,6 +330,19 @@ class AnthropicProtocolEventTest {
     assertEquals("[DONE]", protocolEvent(null, "[DONE]").data());
   }
 
+  /** SSE payload 中的超范围数字与畸形 JSON 一样推导为默认事件名。 */
+  @Test
+  void outOfRangePayloadNumbersFallBackLikeMalformedJson() {
+    ProviderProtocolEvent malformed = protocolEvent(null, "{\"type\":");
+    for (String literal : new String[] {"1e99999999999", "-1e-99999999999"}) {
+      ProviderProtocolEvent error = protocolEvent(null, "{\"type\":" + literal + "}");
+      assertEquals(malformed.getClass(), error.getClass());
+      assertEquals(malformed.eventType(), error.eventType());
+      assertEquals("{\"type\":" + literal + "}", error.data());
+      assertEquals("anthropic.message.event", error.eventType());
+    }
+  }
+
   private static ProviderProtocolEvent protocolEvent(String eventName, String data) {
     return AnthropicModelProvider.toProtocolEvent(new ServerSentEvent(eventName, data));
   }

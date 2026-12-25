@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.local;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
@@ -408,7 +409,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           var receipt =
               reply.receipt().isEmpty()
                   ? null
-                  : HarnessJson.STRICT_DECIMAL.readTree(reply.receipt());
+                  : JsonCodecSupport.readTree(HarnessJson.STRICT_DECIMAL, reply.receipt());
           String kind = receipt == null ? "" : receipt.path("kind").asString();
           boolean rejected =
               "rejected".equals(kind)
@@ -499,7 +500,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           var receipt =
               reply.receipt().isEmpty()
                   ? null
-                  : HarnessJson.STRICT_DECIMAL.readTree(reply.receipt());
+                  : JsonCodecSupport.readTree(HarnessJson.STRICT_DECIMAL, reply.receipt());
           String kind = receipt == null ? "" : receipt.path("kind").asString();
           String code = receipt == null ? "" : receipt.path("code").asString();
           boolean delivered = "accepted".equals(kind);

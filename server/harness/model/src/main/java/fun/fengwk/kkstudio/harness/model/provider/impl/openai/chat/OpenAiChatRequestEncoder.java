@@ -7,6 +7,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
@@ -233,7 +234,7 @@ final class OpenAiChatRequestEncoder {
   private static JsonNode parseToolParameters(ProviderToolDefinition tool) {
     JsonNode parameters;
     try {
-      parameters = OBJECT_MAPPER.readTree(tool.inputSchemaJson());
+      parameters = JsonCodecSupport.readTree(OBJECT_MAPPER, tool.inputSchemaJson());
     } catch (JacksonException exception) {
       throw new ProviderException(
           ProviderErrorKind.INVALID_REQUEST,
