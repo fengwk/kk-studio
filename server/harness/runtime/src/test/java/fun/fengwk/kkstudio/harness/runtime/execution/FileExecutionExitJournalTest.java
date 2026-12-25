@@ -1010,6 +1010,46 @@ class FileExecutionExitJournalTest {
   }
 
   @Test
+  void writesFlatCanonicalJsonBytesForPreparedAndProof(@TempDir Path directory) throws IOException {
+    UUID executionId = UUID.fromString("44444444-4444-4444-4444-444444444444");
+    try (FileExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
+      journal.write(prepared(executionId));
+      assertEquals(
+          "{\"executionId\":\"44444444-4444-4444-4444-444444444444\","
+              + "\"threadId\":\"22222222-2222-2222-2222-222222222222\","
+              + "\"turnStartEntryId\":null,"
+              + "\"invocationId\":\"33333333-3333-3333-3333-333333333333\","
+              + "\"attempt\":1,"
+              + "\"ownerLeaseToken\":\"11111111-1111-1111-1111-111111111111\","
+              + "\"kind\":\"TOOL\","
+              + "\"parentExecutionId\":null,"
+              + "\"environmentId\":null,"
+              + "\"capability\":null,"
+              + "\"stage\":\"PREPARED\","
+              + "\"targetState\":null,"
+              + "\"confirmedAt\":null}",
+          Files.readString(directory.resolve(executionId + ".json"), StandardCharsets.UTF_8));
+
+      journal.write(proof(executionId, ExecutionExitState.STUDIO_EXITED));
+      assertEquals(
+          "{\"executionId\":\"44444444-4444-4444-4444-444444444444\","
+              + "\"threadId\":\"22222222-2222-2222-2222-222222222222\","
+              + "\"turnStartEntryId\":null,"
+              + "\"invocationId\":\"33333333-3333-3333-3333-333333333333\","
+              + "\"attempt\":1,"
+              + "\"ownerLeaseToken\":\"11111111-1111-1111-1111-111111111111\","
+              + "\"kind\":\"TOOL\","
+              + "\"parentExecutionId\":null,"
+              + "\"environmentId\":null,"
+              + "\"capability\":null,"
+              + "\"stage\":\"EXIT_PROOF\","
+              + "\"targetState\":\"STUDIO_EXITED\","
+              + "\"confirmedAt\":\"2026-07-01T00:00:00.010Z\"}",
+          Files.readString(directory.resolve(executionId + ".json"), StandardCharsets.UTF_8));
+    }
+  }
+
+  @Test
   void preparedRecordIsDurableAndUpgradesToExitProof(@TempDir Path directory) throws IOException {
     UUID executionId = UUID.randomUUID();
     ExecutionExitJournalRecord prepared = prepared(executionId);
