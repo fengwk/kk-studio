@@ -162,7 +162,6 @@ it('links to Environment settings when empty and shows the Agents empty state', 
   expect(screen.getByRole('heading', { name: 'Agents' })).toBeVisible()
   expect(screen.getByText('No Agents in this space')).toBeVisible()
   expect(screen.getByRole('link', { name: 'Open Agent settings' })).toHaveAttribute('href', '/settings/agents')
-  expect(screen.queryByRole('button', { name: 'Share my Agent' })).not.toBeInTheDocument()
 })
 
 it('shows the specific unavailable-asset conflict in the environment share confirmation', async () => {

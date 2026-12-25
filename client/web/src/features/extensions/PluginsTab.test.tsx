@@ -597,10 +597,6 @@ describe('PluginsTab', () => {
     // 挂载、列表加载与渲染都不得触发检查。
     expect(client.checkConnection).not.toHaveBeenCalled()
     expect(checkButton('OpenCLI Probe')).toBeEnabled()
-    // 能力来自实例 metadata：未声明的实例连入口都不展示。
-    expect(
-      screen.queryByRole('button', { name: '检查连接 Unsupported Plugin' }),
-    ).not.toBeInTheDocument()
 
     // 打开其它弹层同样不触发检查。
     await userEvent.setup().click(

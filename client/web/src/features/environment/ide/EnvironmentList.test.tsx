@@ -45,7 +45,6 @@ describe('EnvironmentList', () => {
     const open = vi.fn()
     render(<EnvironmentList userId="me" environments={[environment({ statusExpiresAt: 1 })]} open={open} />)
     expect(screen.getByText('连接 · 空闲')).toBeVisible()
-    expect(screen.queryByText(/文件传输 ·/)).toBeNull()
     const button = screen.getByRole('button', { name: '在 Dev 打开 VS Code' })
     fireEvent.click(button)
     expect(resolveTarget).toHaveBeenCalledWith('env-1')

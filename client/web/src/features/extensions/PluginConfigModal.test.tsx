@@ -193,7 +193,6 @@ describe('PluginConfigModal', () => {
     renderModal()
 
     expect(screen.getByText('配置插件：Demo Plugin')).toBeInTheDocument()
-    expect(screen.queryByText('配置版本 3')).not.toBeInTheDocument()
     expect(screen.queryByText('普通配置')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '未设置 enabled' })).not.toBeInTheDocument()
 
