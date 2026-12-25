@@ -17,10 +17,9 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
- * terminal {@link ToolResult} 的只读规划阶段：分类内容、聚合文本投影、组装计划项并核验最终 JSON 尺寸。
+ * terminal {@link ToolResult} 的只读规划阶段：分类内容、聚合文本投影并核验最终 JSON 尺寸。
  *
- * <p>本阶段无任何副作用：所有确定性校验与尺寸测量都在首个资源写入之前完成，因此 {@link ToolResultFinalizer} 的执行阶段只需 逐个落实 {@link
- * Plan#items()}，任一失败都可以整体放弃已写入的部分。
+ * <p>本阶段无任何副作用：所有确定性校验与尺寸测量都在首个资源写入之前完成，因此 {@link ToolResultFinalizer} 的执行阶段至多写入一个资源。
  */
 final class TerminalResultPlan {
 
@@ -29,74 +28,69 @@ final class TerminalResultPlan {
 
   private TerminalResultPlan() {}
 
-  /** 规划完整终态化结果：分类 → 文本投影 → 计划项 → canonical JSON 尺寸核验。 */
+  /** 规划完整终态化结果：分类 → 文本投影 → canonical JSON 尺寸核验。 */
   static Plan plan(String toolName, ToolResult result, int maxOutputBytes) {
-    List<TextPiece> textPieces = classifyContents(toolName, result.contents(), maxOutputBytes);
-    TextProjection text = projectText(toolName, textPieces, maxOutputBytes);
-    Projection projection = assembleItems(result.contents(), textPieces, text);
-    requireTerminalSize(result, projection.projected());
-    return new Plan(projection.items());
+    List<TextPiece> textPieces = classifyContents(result.contents(), maxOutputBytes);
+    Plan plan = assemble(result.contents(), textToStore(toolName, textPieces, maxOutputBytes));
+    requireTerminalSize(result, plan.contents());
+    return plan;
   }
 
   /** 逐项校验内容形状并收集文本片段；顺序与错误上下文都由原始 content 下标决定。 */
-  private static List<TextPiece> classifyContents(
-      String toolName, List<ResultContent> source, int maxOutputBytes) {
+  private static List<TextPiece> classifyContents(List<ResultContent> source, int maxOutputBytes) {
     List<TextPiece> textPieces = new ArrayList<>();
 
     for (int index = 0; index < source.size(); index++) {
-      ResultContent content = source.get(index);
-      if (content instanceof TextResultContent text) {
-        TerminalTextMetrics.validateStrictUnicode(text.text(), "content at index " + index);
-        textPieces.add(new TextPiece(index, text.text(), false));
-      } else if (content instanceof JsonResultContent json) {
-        TerminalTextMetrics.validateStrictUnicode(json.json(), "content at index " + index);
-        textPieces.add(new TextPiece(index, json.json(), true));
-      } else if (content instanceof ResourceResultContent res) {
-        ResourceRef ref = res.resource();
-        requireCanonicalMediaType(ref.mediaType());
-        if (ref.size() == null || ref.sha256() == null) {
-          throw new IllegalArgumentException(
-              "resource at index " + index + " must declare size and sha256");
+      switch (source.get(index)) {
+        case TextResultContent text -> {
+          TerminalTextMetrics.validateStrictUnicode(text.text(), "content at index " + index);
+          textPieces.add(new TextPiece(index, text.text(), false));
         }
-        if (ref.sessionBlobId() != null) {
-          // 已授权的 Session Blob durable 引用：字节已在全局对象存储且已按 Session 引用鉴权，本阶段只做形状校验并原样透传。
-          if (res.textMetadata() != null) {
-            throw new IllegalArgumentException(
-                "session resource at index " + index + " must not declare text metadata");
-          }
-          continue;
+        case JsonResultContent json -> {
+          TerminalTextMetrics.validateStrictUnicode(json.json(), "content at index " + index);
+          textPieces.add(new TextPiece(index, json.json(), true));
         }
-        if (ref.blobUploadId() == null) {
-          throw new IllegalArgumentException(
-              "resource at index " + index + " must be a staged upload or a session resource");
-        }
-        if (ref.size() > maxOutputBytes) {
-          throw new OutputTooLargeException(
-              ToolOutputLimit.exceededMessage(ref.size(), maxOutputBytes));
-        }
-        // 已由 Daemon 或插件直传对象存储的上传引用：本阶段只做形状校验并原样透传。
-        if (res.textMetadata() != null) {
-          throw new IllegalArgumentException(
-              "canonical upload resource at index " + index + " must not declare text metadata");
-        }
-      } else {
-        throw new IllegalArgumentException(
-            "unsupported tool content: " + content.getClass().getSimpleName());
+        case ResourceResultContent resource -> requireResourceShape(
+            resource, index, maxOutputBytes);
       }
     }
     return textPieces;
   }
 
+  /** 资源的字节已在对象存储：只校验形状并原样保留。Session 引用已按 Session 鉴权，不受输出上限约束。 */
+  private static void requireResourceShape(
+      ResourceResultContent resource, int index, int maxOutputBytes) {
+    ResourceRef ref = resource.resource();
+    requireCanonicalMediaType(ref.mediaType());
+    if (ref.size() == null || ref.sha256() == null) {
+      throw new IllegalArgumentException(
+          "resource at index " + index + " must declare size and sha256");
+    }
+    if (ref.sessionBlobId() == null) {
+      if (ref.blobUploadId() == null) {
+        throw new IllegalArgumentException(
+            "resource at index " + index + " must be a staged upload or a session resource");
+      }
+      if (ref.size() > maxOutputBytes) {
+        throw new OutputTooLargeException(
+            ToolOutputLimit.exceededMessage(ref.size(), maxOutputBytes));
+      }
+    }
+    if (resource.textMetadata() != null) {
+      throw new IllegalArgumentException(
+          "resource at index " + index + " must not declare text metadata");
+    }
+  }
+
   /**
-   * 聚合全部 Text/Json 内容并决定是否外化。
+   * 聚合全部 Text/Json 内容；超过内联阈值时返回需要外化的完整文本，否则返回 {@code null}。
    *
    * <p>顺序固定：先拼接，再按全文 UTF-8 字节做硬上限判定，然后才比较内联阈值——超出硬上限必须报 {@code OUTPUT_TOO_LARGE}，不能被外化路径吞掉。
    */
-  private static TextProjection projectText(
+  private static StoredText textToStore(
       String toolName, List<TextPiece> textPieces, int maxOutputBytes) {
-    int firstTextIndex = textPieces.isEmpty() ? -1 : textPieces.get(0).index();
     if (textPieces.isEmpty()) {
-      return new TextProjection(false, firstTextIndex, null, null, null, null);
+      return null;
     }
 
     String joinedText = joinText(textPieces);
@@ -107,21 +101,20 @@ final class TerminalResultPlan {
           ToolOutputLimit.exceededMessage(totalTextBytes, maxOutputBytes));
     }
     long totalTextLines = TerminalTextMetrics.countPhysicalLines(joinedText);
-    if (totalTextBytes > ToolResultFinalizer.inlineMaxUtf8Bytes(toolName)
-        || totalTextLines > ToolResultFinalizer.inlineMaxLines(toolName)) {
-      boolean singleJson = textPieces.size() == 1 && textPieces.get(0).isJson();
-      String mediaType = singleJson ? "application/json" : "text/plain";
-      String ext = singleJson ? "json" : "txt";
-      String name = toolName + "-result." + ext;
-      String sha = TerminalTextMetrics.sha256Utf8(joinedText, "tool output");
-      ResourceRef plannedTextRef = plannedReference(mediaType, name, totalTextBytes, sha);
-      String textPreview = TerminalTextMetrics.extractRawPreview(joinedText);
-      TextArtifactMetadata textMeta = new TextArtifactMetadata(totalTextBytes, totalTextLines);
-      byte[] textBytes = joinedText.getBytes(StandardCharsets.UTF_8);
-      return new TextProjection(
-          true, firstTextIndex, plannedTextRef, textPreview, textMeta, textBytes);
+    if (totalTextBytes <= ToolResultFinalizer.inlineMaxUtf8Bytes(toolName)
+        && totalTextLines <= ToolResultFinalizer.inlineMaxLines(toolName)) {
+      return null;
     }
-    return new TextProjection(false, firstTextIndex, null, null, null, null);
+    boolean singleJson = textPieces.size() == 1 && textPieces.getFirst().isJson();
+    String mediaType = singleJson ? "application/json" : "text/plain";
+    String name = toolName + "-result." + (singleJson ? "json" : "txt");
+    String sha = TerminalTextMetrics.sha256Utf8(joinedText, "tool output");
+    return new StoredText(
+        textPieces.getFirst().index(),
+        plannedReference(mediaType, name, totalTextBytes, sha),
+        TerminalTextMetrics.extractRawPreview(joinedText),
+        new TextArtifactMetadata(totalTextBytes, totalTextLines),
+        joinedText.getBytes(StandardCharsets.UTF_8));
   }
 
   private static String joinText(List<TextPiece> textPieces) {
@@ -135,32 +128,21 @@ final class TerminalResultPlan {
     return sb.toString();
   }
 
-  /** 按原始 content 顺序组装计划项与投影内容；两者必须逐项锁步。 */
-  private static Projection assembleItems(
-      List<ResultContent> source, List<TextPiece> textPieces, TextProjection text) {
-    List<PlanItem> items = new ArrayList<>();
-    List<ResultContent> projected = new ArrayList<>();
-
+  /** 外化时在首个文本位置放入资源引用并移除其余文本，非文本内容保持原有顺序。 */
+  private static Plan assemble(List<ResultContent> source, StoredText stored) {
+    if (stored == null) {
+      return new Plan(source, null);
+    }
+    List<ResultContent> contents = new ArrayList<>();
     for (int index = 0; index < source.size(); index++) {
-      if (index == text.firstTextIndex() && text.externalize()) {
-        items.add(
-            new PlanItem.StoreToResource(
-                text.plannedRef(), text.preview(), text.metadata(), text.bytes()));
-        projected.add(
-            new ResourceResultContent(text.plannedRef(), text.preview(), text.metadata()));
-        continue;
-      }
-
-      int currentIndex = index;
-      boolean isTextPiece = textPieces.stream().anyMatch(piece -> piece.index() == currentIndex);
-      if (!isTextPiece || !text.externalize()) {
-        // 外化时除首段位置以外的文本块都被移除，只保留承载完整投影的第一个位置。
-        ResultContent original = source.get(index);
-        items.add(new PlanItem.PassThrough(original));
-        projected.add(original);
+      if (index == stored.index()) {
+        contents.add(
+            new ResourceResultContent(stored.planned(), stored.preview(), stored.metadata()));
+      } else if (source.get(index) instanceof ResourceResultContent resource) {
+        contents.add(resource);
       }
     }
-    return new Projection(items, projected);
+    return new Plan(contents, stored);
   }
 
   /** 投影结果的 canonical JSON 必须在 1 MiB 内；超限是确定性拒绝，必须在任何写入之前抛出。 */
@@ -189,30 +171,16 @@ final class TerminalResultPlan {
         ResourceRef.blobUploadUri(new UUID(0L, 0L)), mediaType, name, size, sha256);
   }
 
-  /** 计划项：原样透传已有内容，或把内容写成一个 managed Resource。 */
-  sealed interface PlanItem permits PlanItem.PassThrough, PlanItem.StoreToResource {
+  /** 已完成的只读计划；{@code storedText} 非空时，{@code contents} 中对应位置是待写入资源的占位引用。 */
+  record Plan(List<ResultContent> contents, StoredText storedText) {}
 
-    record PassThrough(ResultContent content) implements PlanItem {}
-
-    record StoreToResource(
-        ResourceRef planned, String preview, TextArtifactMetadata metadata, byte[] bytes)
-        implements PlanItem {}
-  }
-
-  /** 已完成的只读计划；执行阶段按序落实每个 {@link PlanItem}。 */
-  record Plan(List<PlanItem> items) {}
-
-  /** 文本投影决策：{@code externalize} 为 false 时全部文本原样内联，其余字段为 null；为 true 时字段描述唯一的 managed Resource。 */
-  private record TextProjection(
-      boolean externalize,
-      int firstTextIndex,
-      ResourceRef plannedRef,
+  /** 需要写成一个 managed Resource 的完整文本投影；{@code index} 之前没有文本，因此在原始与投影内容中位置相同。 */
+  record StoredText(
+      int index,
+      ResourceRef planned,
       String preview,
       TextArtifactMetadata metadata,
       byte[] bytes) {}
-
-  /** 计划项与投影内容按原始 content 顺序逐项对应。 */
-  private record Projection(List<PlanItem> items, List<ResultContent> projected) {}
 
   private record TextPiece(int index, String text, boolean isJson) {}
 

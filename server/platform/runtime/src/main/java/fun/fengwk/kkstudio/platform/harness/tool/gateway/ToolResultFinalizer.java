@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 
-import lombok.extern.slf4j.Slf4j;
-
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.ResultContent;
@@ -32,13 +30,12 @@ import java.util.function.IntSupplier;
  *   <li>已有 Resource 只接受已上传的 {@code blob-upload} 或已授权的 Session 引用并原样透传，其余 scheme 一律拒绝；
  *   <li>All-or-nothing plan：第一个 put 之前完成所有确定性校验、全文有界测量、硬上限（{@code tool.maxOutputMib}，超限报 {@code
  *       OUTPUT_TOO_LARGE}）、元数据规划与投影 canonical JSON 尺寸（&le; 1 MiB）验证；
- *   <li>存储失败或契约违反收敛为 {@code UNKNOWN / RESOURCE_STORE_FAILED}。
+ *   <li>存储失败收敛为 {@code UNKNOWN / RESOURCE_STORE_FAILED}。
  * </ul>
  *
  * <p>只读规划（分类、测量与尺寸核验）由 {@link TerminalResultPlan} 承担，文本测量与严格 Unicode 校验由 {@link
- * TerminalTextMetrics} 承担；本类只负责把计划落到资源存储，并在任一失败时按逆序放弃已写入的部分。
+ * TerminalTextMetrics} 承担；本类只负责把计划落到资源存储。
  */
-@Slf4j
 public final class ToolResultFinalizer {
 
   /** terminal textual projection 的完整内联字节上限（50 KiB）。 */
@@ -89,7 +86,7 @@ public final class ToolResultFinalizer {
   }
 
   /**
-   * 全有或全无的终态化处理：先计算完整投影计划并在首个 put 前完成所有尺寸与格式校验，然后执行必要存储并核对返回引用。
+   * 全有或全无的终态化处理：先计算完整投影计划并在写入前完成所有尺寸与格式校验，然后执行必要存储。
    *
    * @param toolName 工具名称
    * @param result 待终态化的工具结果
@@ -112,59 +109,28 @@ public final class ToolResultFinalizer {
     } catch (IllegalArgumentException invalid) {
       return Outcome.invalid(invalid.getMessage());
     }
-    return stage(plan, result, maxOutputBytes);
+    return stage(plan, result);
   }
 
-  /** 逐个落实计划项；任一失败先逆序放弃已写入的上传，再收敛为确定性结果。 */
-  private Outcome stage(TerminalResultPlan.Plan plan, ToolResult result, int maxOutputBytes) {
-    List<ResultContent> finalContents = new ArrayList<>(plan.items().size());
-    List<ResourceRef> stagedResources = new ArrayList<>();
-    for (TerminalResultPlan.PlanItem item : plan.items()) {
-      if (item instanceof TerminalResultPlan.PlanItem.PassThrough pass) {
-        finalContents.add(pass.content());
-        continue;
-      }
-      TerminalResultPlan.PlanItem.StoreToResource store =
-          (TerminalResultPlan.PlanItem.StoreToResource) item;
-      ResourceRef returned;
-      try {
-        returned =
-            resourceStager.stage(
-                store.planned().mediaType(), store.planned().name(), store.bytes());
-      } catch (ToolOutputLimitExceededException tooLarge) {
-        discard(stagedResources);
-        return Outcome.outputTooLarge(tooLarge.getMessage());
-      } catch (RuntimeException failure) {
-        discard(stagedResources);
-        return Outcome.storeFailed();
-      }
-      if (returned != null && returned.blobUploadId() != null) {
-        stagedResources.add(returned);
-      }
-      if (!sameContentFacts(store.planned(), returned, maxOutputBytes)) {
-        discard(stagedResources);
-        return Outcome.storeFailed();
-      }
-      finalContents.add(new ResourceResultContent(returned, store.preview(), store.metadata()));
+  /** 有需要外化的文本时写入一个资源，并用它的引用替换计划中的占位内容。 */
+  private Outcome stage(TerminalResultPlan.Plan plan, ToolResult result) {
+    TerminalResultPlan.StoredText stored = plan.storedText();
+    if (stored == null) {
+      return Outcome.success(result);
     }
-
+    ResourceRef staged;
+    try {
+      staged =
+          resourceStager.stage(
+              stored.planned().mediaType(), stored.planned().name(), stored.bytes());
+    } catch (RuntimeException failure) {
+      return Outcome.storeFailed();
+    }
+    List<ResultContent> contents = new ArrayList<>(plan.contents());
+    contents.set(
+        stored.index(), new ResourceResultContent(staged, stored.preview(), stored.metadata()));
     return Outcome.success(
-        new ToolResult(result.toolCallId(), finalContents, result.error(), result.detailsJson()));
-  }
-
-  private void discard(List<ResourceRef> resources) {
-    for (int index = resources.size() - 1; index >= 0; index--) {
-      ResourceRef resource = resources.get(index);
-      try {
-        resourceStager.discard(resource);
-      } catch (RuntimeException failure) {
-        // Staged uploads also have durable expiry; cleanup failure must not mask UNKNOWN.
-        log.warn(
-            "cannot discard staged tool resource upload {}: {}",
-            resource.blobUploadId(),
-            failure.getClass().getSimpleName());
-      }
-    }
+        new ToolResult(result.toolCallId(), contents, result.error(), result.detailsJson()));
   }
 
   /**
@@ -180,17 +146,6 @@ public final class ToolResultFinalizer {
   /** 返回该工具身份适用的文本投影内联物理行数上限；只有可信内置 {@code read} 身份使用加宽上限。 */
   static int inlineMaxLines(String toolName) {
     return FileTool.READ_NAME.equals(toolName) ? READ_INLINE_MAX_LINES : INLINE_MAX_LINES;
-  }
-
-  private static boolean sameContentFacts(
-      ResourceRef expected, ResourceRef actual, int maxOutputBytes) {
-    return actual != null
-        && actual.blobUploadId() != null
-        && actual.size() != null
-        && actual.size() <= maxOutputBytes
-        && Objects.equals(expected.name(), actual.name())
-        && Objects.equals(expected.size(), actual.size())
-        && expected.sha256().equals(actual.sha256());
   }
 
   /** 终态化结果：Success 投递成功；Failed 确定性失败；StoreFailed 存储失败（收敛为 UNKNOWN）。 */

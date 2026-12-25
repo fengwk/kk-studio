@@ -617,12 +617,10 @@ final class ToolGatewayTestSupport {
     }
   }
 
-  /** 记录全部 staging 内容的 {@link ToolResourceStager} 假件；可注入失败或返回不一致的引用。 */
+  /** 记录全部 staging 内容的 {@link ToolResourceStager} 假件；可注入失败。 */
   static final class FakeResourceStager implements ToolResourceStager {
     final List<PutRecord> puts = new CopyOnWriteArrayList<>();
-    final List<ResourceRef> discarded = new CopyOnWriteArrayList<>();
     volatile RuntimeException putFailure;
-    volatile boolean mismatchReturnedRef;
 
     record PutRecord(String mediaType, String name, byte[] content) {}
 
@@ -638,13 +636,8 @@ final class ToolGatewayTestSupport {
           ResourceRef.blobUploadUri(UUID.randomUUID()),
           mediaType,
           name,
-          mismatchReturnedRef ? payload.length + 1L : payload.length,
+          (long) payload.length,
           sha256(payload));
-    }
-
-    @Override
-    public void discard(ResourceRef resource) {
-      discarded.add(resource);
     }
   }
 

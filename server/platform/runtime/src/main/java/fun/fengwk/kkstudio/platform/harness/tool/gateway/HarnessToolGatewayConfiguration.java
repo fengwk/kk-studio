@@ -55,7 +55,7 @@ public class HarnessToolGatewayConfiguration {
         capabilityTransport,
         permissionEvaluator,
         toolSettingsProvider,
-        new StorageUploadToolResourceStager(storageUploadService, outputLimitBytes),
+        new StorageUploadToolResourceStager(storageUploadService),
         outputLimitBytes,
         () ->
             Duration.ofMillis(systemSettingsSnapshot.get().tool().toolGatewayOverloadRetryMillis()),

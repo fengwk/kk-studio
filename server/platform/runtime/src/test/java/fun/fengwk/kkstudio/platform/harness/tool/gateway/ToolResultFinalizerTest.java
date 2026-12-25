@@ -1,23 +1,12 @@
 package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.doNothing;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
 
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.Test;
-import org.slf4j.LoggerFactory;
 
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.common.result.JsonResultContent;
@@ -27,7 +16,6 @@ import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.contributor.builtin.environment.FileTool;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import fun.fengwk.kkstudio.harness.tool.codec.ToolResultJsonCodec;
-import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -399,10 +387,9 @@ class ToolResultFinalizerTest {
   void storeFailureReturnsResourceStoreFailed() {
     ToolResultFinalizer finalizer =
         new ToolResultFinalizer(
-            stager(
-                (mediaType, name, content) -> {
-                  throw new IllegalStateException("disk full");
-                }),
+            (mediaType, name, content) -> {
+              throw new IllegalStateException("disk full");
+            },
             () -> DEFAULT_RESOURCE_MAX_BYTES);
 
     String largeText = "x".repeat(ToolResultFinalizer.INLINE_MAX_UTF8_BYTES + 1);
@@ -757,16 +744,15 @@ class ToolResultFinalizerTest {
   private static ToolResultFinalizer finalizer(
       RecordingStager store, IntSupplier outputLimitBytes) {
     ToolResourceStager stager =
-        stager(
-            (mediaType, name, content) -> {
-              store.puts.add(new RecordingStager.PutRecord(mediaType, name, content));
-              return new ResourceRef(
-                  ResourceRef.blobUploadUri(UUID.randomUUID()),
-                  mediaType,
-                  name,
-                  (long) content.length,
-                  sha256Hex(content));
-            });
+        (mediaType, name, content) -> {
+          store.puts.add(new RecordingStager.PutRecord(mediaType, name, content));
+          return new ResourceRef(
+              ResourceRef.blobUploadUri(UUID.randomUUID()),
+              mediaType,
+              name,
+              (long) content.length,
+              sha256Hex(content));
+        };
     return new ToolResultFinalizer(stager, outputLimitBytes);
   }
 
@@ -774,16 +760,15 @@ class ToolResultFinalizerTest {
   void storageStagerConvertsExternalizedTextToBlobUploads() {
     List<String> stagedNames = new ArrayList<>();
     ToolResourceStager stager =
-        stager(
-            (mediaType, name, content) -> {
-              stagedNames.add(name);
-              return new ResourceRef(
-                  ResourceRef.blobUploadUri(UUID.randomUUID()),
-                  mediaType,
-                  name,
-                  (long) content.length,
-                  sha256Hex(content));
-            });
+        (mediaType, name, content) -> {
+          stagedNames.add(name);
+          return new ResourceRef(
+              ResourceRef.blobUploadUri(UUID.randomUUID()),
+              mediaType,
+              name,
+              (long) content.length,
+              sha256Hex(content));
+        };
     ToolResultFinalizer finalizer =
         new ToolResultFinalizer(stager, () -> DEFAULT_RESOURCE_MAX_BYTES);
 
@@ -805,150 +790,6 @@ class ToolResultFinalizerTest {
         result.contents().stream()
             .map(ResourceResultContent.class::cast)
             .allMatch(content -> content.resource().blobUploadId() != null));
-  }
-
-  @Test
-  void mismatchedStagedResourceIsDiscarded() {
-    List<ResourceRef> discarded = new ArrayList<>();
-    ResourceRef mismatched =
-        new ResourceRef(
-            ResourceRef.blobUploadUri(UUID.randomUUID()),
-            "text/plain",
-            "other-name.txt",
-            1L,
-            "a".repeat(64));
-    ToolResourceStager stager =
-        new ToolResourceStager() {
-          @Override
-          public ResourceRef stage(String mediaType, String name, byte[] content) {
-            return mismatched;
-          }
-
-          @Override
-          public void discard(ResourceRef resource) {
-            discarded.add(resource);
-          }
-        };
-    ToolResultFinalizer finalizer =
-        new ToolResultFinalizer(stager, () -> DEFAULT_RESOURCE_MAX_BYTES);
-
-    ToolResultFinalizer.Outcome outcome =
-        finalizer.finalizeResult(
-            TOOL_NAME,
-            new ToolResult(
-                "call-1",
-                List.of(
-                    new TextResultContent(
-                        "x".repeat(ToolResultFinalizer.INLINE_MAX_UTF8_BYTES + 1))),
-                false,
-                "{}"));
-
-    assertInstanceOf(ToolResultFinalizer.Outcome.StoreFailed.class, outcome);
-    assertEquals(List.of(mismatched), discarded);
-  }
-
-  /** 清理失败不得覆盖存储失败结论，日志只记录安全上下文。 */
-  @Test
-  void cleanupFailureIsLoggedWithoutMaskingStoreFailure() {
-    UUID uploadId = UUID.randomUUID();
-    ToolResourceStager stager =
-        new ToolResourceStager() {
-          @Override
-          public ResourceRef stage(String mediaType, String name, byte[] content) {
-            return new ResourceRef(
-                ResourceRef.blobUploadUri(uploadId),
-                mediaType,
-                "mismatched-name.txt",
-                (long) content.length,
-                sha256Hex(content));
-          }
-
-          @Override
-          public void discard(ResourceRef resource) {
-            throw new IllegalStateException("private detail");
-          }
-        };
-    Logger logger = (Logger) LoggerFactory.getLogger(ToolResultFinalizer.class);
-    ListAppender<ILoggingEvent> logs = new ListAppender<>();
-    logs.start();
-    logger.addAppender(logs);
-    try {
-      ToolResultFinalizer.Outcome outcome =
-          new ToolResultFinalizer(stager, () -> DEFAULT_RESOURCE_MAX_BYTES)
-              .finalizeResult(
-                  TOOL_NAME,
-                  new ToolResult(
-                      "call-1",
-                      List.of(
-                          new TextResultContent(
-                              "x".repeat(ToolResultFinalizer.INLINE_MAX_UTF8_BYTES + 1))),
-                      false,
-                      "{}"));
-      assertInstanceOf(ToolResultFinalizer.Outcome.StoreFailed.class, outcome);
-      assertEquals(1, logs.list.size());
-      ILoggingEvent event = logs.list.getFirst();
-      assertEquals(Level.WARN, event.getLevel());
-      assertTrue(event.getFormattedMessage().contains(uploadId.toString()));
-      assertTrue(event.getFormattedMessage().contains("IllegalStateException"));
-      assertFalse(event.getFormattedMessage().contains("private detail"));
-      assertNull(event.getThrowableProxy());
-    } finally {
-      logger.detachAppender(logs);
-      logs.stop();
-    }
-  }
-
-  /** 生产 staging 清理失败仍交由过期回收，日志只包含安全上下文。 */
-  @Test
-  void storageStagerLogsDiscardFailureWithoutThrowing() {
-    UUID uploadId = UUID.randomUUID();
-    StorageUploadService uploadService = mock(StorageUploadService.class);
-    doNothing()
-        .doThrow(new IllegalStateException("private detail"))
-        .when(uploadService)
-        .delete(uploadId);
-    ResourceRef resource =
-        new ResourceRef(
-            ResourceRef.blobUploadUri(uploadId), "image/png", "image", 1L, "a".repeat(64));
-    StorageUploadToolResourceStager stager =
-        new StorageUploadToolResourceStager(uploadService, () -> 100);
-    Logger logger = (Logger) LoggerFactory.getLogger(StorageUploadToolResourceStager.class);
-    ListAppender<ILoggingEvent> logs = new ListAppender<>();
-    logs.start();
-    logger.addAppender(logs);
-    try {
-      assertDoesNotThrow(() -> stager.discard(resource));
-      assertTrue(logs.list.isEmpty());
-      assertDoesNotThrow(() -> stager.discard(resource));
-      verify(uploadService, times(2)).delete(uploadId);
-      assertEquals(1, logs.list.size());
-      ILoggingEvent event = logs.list.getFirst();
-      assertEquals(Level.WARN, event.getLevel());
-      assertTrue(event.getFormattedMessage().contains(uploadId.toString()));
-      assertTrue(event.getFormattedMessage().contains("IllegalStateException"));
-      assertFalse(event.getFormattedMessage().contains("private detail"));
-      assertNull(event.getThrowableProxy());
-    } finally {
-      logger.detachAppender(logs);
-      logs.stop();
-    }
-  }
-
-  private static ToolResourceStager stager(StagingFunction stagingFunction) {
-    return new ToolResourceStager() {
-      @Override
-      public ResourceRef stage(String mediaType, String name, byte[] content) {
-        return stagingFunction.stage(mediaType, name, content);
-      }
-
-      @Override
-      public void discard(ResourceRef resource) {}
-    };
-  }
-
-  @FunctionalInterface
-  private interface StagingFunction {
-    ResourceRef stage(String mediaType, String name, byte[] content);
   }
 
   /** 记录 finalizer 交给 staging 的全部内容。 */
