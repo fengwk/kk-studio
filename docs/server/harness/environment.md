@@ -39,7 +39,7 @@ sequenceDiagram
 
 ## 13 项原子能力与协议级能力
 
-- **标识与 Schema 唯一源**：`EnvironmentId` 为规范小写 UUID；能力 ID 匹配 `[a-z0-9]+(?:[.-][a-z0-9]+)*`（≤ 128 字符）。全部 13 项原子能力的入参 Schema 与 `agent.context.output.json` 存放于 [`schemas/`](../../../server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas)，由自动化脚本同步到 Go Daemon。
+- **标识与 Schema 唯一源**：`EnvironmentId` 为规范小写 UUID；能力 ID 匹配 `[a-z0-9]+(?:[.-][a-z0-9]+)*`（≤ 128 字符）。全部 13 项原子能力的入参 Schema 与 `agent.context.output.json` 存放于 [`schemas/`](../../../server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas)，入参 Schema 由自动化脚本同步到 Go Daemon。
 
 | 类别 | 能力 ID | 默认超时 | 可见性与核心约束 |
 | --- | --- | --- | --- |
@@ -56,7 +56,7 @@ sequenceDiagram
 
 [能力传输接口](../../../server/harness/environment/src/main/java/fun/fengwk/kkstudio/harness/environment/capability/EnvironmentCapabilityTransport.java)只负责发送和转交事件。调用方保存执行状态，并根据是否已发送选择操作：
 
-- **`invoke(...)`**：发起新能力调用，携带 `invocationId`、能力名、参数 JSON、远端超时、可选执行身份（仅 `process.exec`）与图片档位（Java 字符串 `"720P"` / `"1080P"` / `"ORIGINAL"`）。
+- **`invoke(...)`**：发起新能力调用，携带 `invocationId`、能力名、参数 JSON、远端超时、可选执行身份（仅 `process.exec`）、`fs.edit` / `fs.write` 可用的文件前置条件 `expectedFile`（`fs.edit` 必须带 SHA-256）与图片档位（Java 字符串 `"720P"` / `"1080P"` / `"ORIGINAL"`）。
 - **`attach(...)`**：用原 `invocationId` 和能力标识恢复监听。要求本节点持有该环境的 `READY` 租约，且原能力仍在协商启用集合内。只发 `RECOVER`，不重发 `INVOKE`。返回 `RECOVER_NOT_FOUND` 时按 `SendUncertain` 处理，不能推断原命令未执行。
 
 | 阶段 | 异常或事件 | 精确语义与禁止行为 |
