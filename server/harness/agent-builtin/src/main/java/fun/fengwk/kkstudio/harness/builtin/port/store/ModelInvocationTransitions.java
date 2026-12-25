@@ -49,7 +49,7 @@ final class ModelInvocationTransitions {
     }
   }
 
-  /** 组进度只能单调推进；跨成员时成员内尝试数归零，换配置版本绝不允许。 */
+  /** 组进度只能单调推进；跨成员时成员内尝试数归零。 */
   private static void requireGroupProgressTransition(ModelInvocation stored, ModelInvocation next) {
     ModelGroupProgress before = stored.groupProgress();
     ModelGroupProgress after = next.groupProgress();
@@ -63,12 +63,6 @@ final class ModelInvocationTransitions {
     if (next.status() != ModelInvocationStatus.READY) {
       throw new IllegalArgumentException(
           "group progress may only change on a READY retry or before the start");
-    }
-    if (!before.groupName().equals(after.groupName())
-        || before.groupVersion() != after.groupVersion()
-        || !after.groupName().equals(group.groupName())
-        || after.groupVersion() != group.groupVersion()) {
-      throw new IllegalArgumentException("group progress must stay on the frozen group version");
     }
     if (after.memberIndex() < before.memberIndex()) {
       throw new IllegalArgumentException("group member index must not regress");

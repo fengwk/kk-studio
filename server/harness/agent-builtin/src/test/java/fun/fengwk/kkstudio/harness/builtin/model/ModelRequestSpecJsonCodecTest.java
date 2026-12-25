@@ -108,6 +108,12 @@ class ModelRequestSpecJsonCodecTest {
             ImageInputTier.ORIGINAL);
 
     String encoded = codec.encode(spec);
+    ObjectNode groupNode = (ObjectNode) codec.encodeNode(spec).get("groupExecution");
+    Set<String> groupFields = new HashSet<>();
+    groupNode.propertyNames().forEach(groupFields::add);
+    assertEquals(
+        Set.of("groupName", "groupVersion", "fallbackStatusCodes", "cooldownSeconds", "members"),
+        groupFields);
     ModelRequestSpec decoded = codec.decode(encoded);
     assertEquals(spec, decoded);
     assertEquals("second-model", decoded.forMember(1).model().modelName());

@@ -812,9 +812,7 @@ abstract class ModelProcessorTestSupport {
                       List.of(),
                       now,
                       now,
-                      group == null
-                          ? null
-                          : new ModelGroupProgress(group.groupName(), group.groupVersion(), 0, 0),
+                      group == null ? null : new ModelGroupProgress(0, 0),
                       null));
           tx.work().request(new WorkTarget(WorkTargetType.THREAD, baseline.threadId()));
           tx.work().request(new WorkTarget(BuiltinWorkType.MODEL, id));

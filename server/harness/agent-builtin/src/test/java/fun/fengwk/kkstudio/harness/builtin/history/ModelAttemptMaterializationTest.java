@@ -683,7 +683,7 @@ class ModelAttemptMaterializationTest {
                       new ModelVariant("second", "high", PromptCacheRetention.NONE, null))),
               Set.of(),
               0);
-      groupProgress = new ModelGroupProgress("group", 1, 1, 0);
+      groupProgress = new ModelGroupProgress(1, 0);
     }
     ModelRequestSpec request =
         new ModelRequestSpec(

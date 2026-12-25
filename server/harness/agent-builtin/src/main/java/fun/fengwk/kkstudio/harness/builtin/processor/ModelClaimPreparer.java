@@ -82,7 +82,7 @@ final class ModelClaimPreparer {
     ModelGroupProgress progress = model.groupProgress();
     int memberIndex = 0;
     if (group != null) {
-      if (progress == null || progress.groupVersion() != group.groupVersion()) {
+      if (progress == null) {
         throw new IllegalStateException("group invocation is missing matching durable progress");
       }
       memberIndex = firstAvailableMember(tx, group, progress.memberIndex());
@@ -101,8 +101,7 @@ final class ModelClaimPreparer {
     boolean ownerSettledSummary = tx.isOwnerSettledJoin();
     if (group != null && memberIndex != progress.memberIndex()) {
       // 跳过冷却成员：新游标在运行前落库，执行身份与审计都来自该成员。
-      progress =
-          new ModelGroupProgress(progress.groupName(), progress.groupVersion(), memberIndex, 0);
+      progress = new ModelGroupProgress(memberIndex, 0);
       builtin.updateModelInvocation(model.withGroupProgress(progress, now));
       tx.touchThread();
     }
@@ -181,9 +180,7 @@ final class ModelClaimPreparer {
     ModelGroupExecution group = model.requestSpec().groupExecution();
     ModelGroupProgress groupProgress = model.groupProgress();
     if (group != null
-        && (groupProgress == null
-            || groupProgress.groupVersion() != group.groupVersion()
-            || groupProgress.memberIndex() >= group.members().size())) {
+        && (groupProgress == null || groupProgress.memberIndex() >= group.members().size())) {
       throw new IllegalStateException("group invocation is missing matching durable progress");
     }
     ModelInvocationError error =

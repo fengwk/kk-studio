@@ -107,7 +107,7 @@ class ModelOutcomeAppenderTest {
             group,
             Map.of("system", "system"),
             ImageInputTier.P1080);
-    return invocation(request, new ModelGroupProgress("group", 1, 1, 0));
+    return invocation(request, new ModelGroupProgress(1, 0));
   }
 
   private static ModelInvocation invocation(ModelVariant variant, ModelGroupProgress progress) {
