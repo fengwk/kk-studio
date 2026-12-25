@@ -94,14 +94,13 @@ public final class WorkDispatcherLifecycle implements SmartLifecycle {
     try {
       do {
         handover.run();
-        if (workerExecutor.awaitTermination(HANDOVER_INTERVAL_MILLIS, TimeUnit.MILLISECONDS)) {
-          return;
-        }
-      } while (System.nanoTime() - startedAt < stopTimeout.toNanos());
+      } while (!workerExecutor.awaitTermination(HANDOVER_INTERVAL_MILLIS, TimeUnit.MILLISECONDS)
+          && System.nanoTime() - startedAt < stopTimeout.toNanos());
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();
+    } finally {
+      workerExecutor.shutdownNow();
     }
-    workerExecutor.shutdownNow();
   }
 
   @Override

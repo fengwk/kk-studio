@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.work;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.doThrow;
@@ -122,6 +123,36 @@ class WorkDispatcherLifecycleTest {
     assertTrue(started.await(5, TimeUnit.SECONDS));
 
     lifecycle.stop();
+
+    assertTrue(interrupted.await(5, TimeUnit.SECONDS));
+  }
+
+  /** 移交抛出异常时，仍在运行的任务照样被中断。 */
+  @Test
+  void failedHandoverStillInterruptsRunningTasks() throws Exception {
+    CountDownLatch started = new CountDownLatch(1);
+    CountDownLatch interrupted = new CountDownLatch(1);
+    IllegalStateException failure = new IllegalStateException("handover failed");
+    WorkDispatcherLifecycle lifecycle =
+        new WorkDispatcherLifecycle(
+            dispatcher,
+            workers,
+            () -> {
+              throw failure;
+            });
+    lifecycle.start();
+    workers.execute(
+        () -> {
+          started.countDown();
+          try {
+            new CountDownLatch(1).await();
+          } catch (InterruptedException expected) {
+            interrupted.countDown();
+          }
+        });
+    assertTrue(started.await(5, TimeUnit.SECONDS));
+
+    assertSame(failure, assertThrows(IllegalStateException.class, lifecycle::stop));
 
     assertTrue(interrupted.await(5, TimeUnit.SECONDS));
   }
