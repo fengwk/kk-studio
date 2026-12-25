@@ -31,7 +31,6 @@ import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.platform.catalog.dto.DecimalStringSerializer;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelPricingRuleDTOSerializer;
-import fun.fengwk.kkstudio.platform.catalog.dto.ModelRatePatchDTOSerializer;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
 
@@ -134,10 +133,6 @@ final class TsContractGenerator {
 
   /** 只写出 JSON 字符串的属性级序列化器：价格 decimal 写作普通十进制字符串。 */
   private static final Set<Class<?>> STRING_SERIALIZERS = Set.of(DecimalStringSerializer.class);
-
-  /** 写出属性与类型不变、只省略未声明字段的类级序列化器：任何属性都可能缺省。 */
-  private static final Set<Class<?>> PRESENCE_SERIALIZERS =
-      Set.of(ModelRatePatchDTOSerializer.class);
 
   /**
    * Discriminated DTO serializers keep the type discriminator required but conditionally omit other
@@ -511,8 +506,6 @@ final class TsContractGenerator {
     BeanDescription bean = introspect(type, primaryView);
     requireSupportedShape(type, bean);
     JsonSerialize classSerializer = bean.getClassInfo().getAnnotation(JsonSerialize.class);
-    boolean presenceSerialized =
-        classSerializer != null && PRESENCE_SERIALIZERS.contains(classSerializer.using());
     boolean typeConditionalPresenceSerialized =
         classSerializer != null
             && TYPE_CONDITIONAL_PRESENCE_SERIALIZERS.contains(classSerializer.using());
@@ -530,8 +523,7 @@ final class TsContractGenerator {
       JavaType javaType = declaredType(property);
       boolean nullable = !javaType.isPrimitive() && isNullable(property);
       boolean optional =
-          presenceSerialized
-              || typeConditionalPresenceSerialized && !name.equals("type")
+          typeConditionalPresenceSerialized && !name.equals("type")
               || nullable
                   && (direction == Direction.REQUEST
                       || inclusion(bean, property) != JsonInclude.Include.ALWAYS);
@@ -596,7 +588,6 @@ final class TsContractGenerator {
     JsonSerialize classSerializer = classInfo.getAnnotation(JsonSerialize.class);
     if (classSerializer != null
         && !isDefaultAnnotation(classSerializer, JSON_SERIALIZE_MEMBERS)
-        && !isAllowlisted(classSerializer, PRESENCE_SERIALIZERS)
         && !isAllowlisted(classSerializer, TYPE_CONDITIONAL_PRESENCE_SERIALIZERS)) {
       throw new IllegalStateException(javaName(type) + " declares a class-level @JsonSerialize");
     }

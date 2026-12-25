@@ -14,8 +14,7 @@ HTTP Jackson 3 mapper 生成，漂移在 CI 中失败。生成器与产物测试
 - `@JsonTypeInfo` 密封类型生成带判别字面量的子类型与联合。
 - 会改变写出形态的定制（未登记的自定义序列化器、格式化、unwrapped、any getter、契约包外的对象类型）直接失败，
   不回退成 `unknown`。登记的序列化器包括：属性级 `DecimalStringSerializer` 把价格 decimal 写作 `string`；
-  类级 `ModelRatePatchDTOSerializer` 只省略未声明的字段，因此该 DTO 的全部属性可选；类级
-  `ModelPricingRuleDTOSerializer` 按 `type` 条件写出字段，因此该 DTO 只有 `type` 必填，其余字段可选。
+  类级 `ModelPricingRuleDTOSerializer` 按 `type` 条件写出字段，因此该 DTO 只有 `type` 必填，其余字段可选。
 
 Java 侧是 `@JsonTypeInfo` 密封接口（如交互、上传）时，生成器直接生成带判别字面量的子类型与联合；
 `shared/api/contracts/*` 只保存生成物之外的客户端辅助别名、视图、工厂与事件载荷，其余代码直接从生成物导入，不手改生成物。
