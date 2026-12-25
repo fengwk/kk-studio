@@ -13,9 +13,9 @@ import java.util.UUID;
  * 事实写入，Terminal 调用行随后被物理删除，因此它是清理后按原调用 ID 反查历史、核验原 Thread/父链的唯一坐标。synthetic 结果（history
  * normalization 补写）没有原调用，必须为 null。
  *
- * <p>{@code assistantEntryId} 是产生 ToolCall 的 ASSISTANT Entry；{@code toolCallId} 与 Assistant
- * ToolCall 关联； {@code callIndex} 是该 Assistant response 内 ToolCall 的位置下标。synthetic 结果必须是 {@code
- * status=UNKNOWN} + {@code reason=HISTORY_CUT}；非 synthetic 结果不允许携带 reason。
+ * <p>{@code assistantEntryId} 是产生 ToolCall 的 ASSISTANT Entry；{@code callIndex} 是该 Assistant
+ * response 内 ToolCall 的位置下标。synthetic 结果必须携带 {@code reason=HISTORY_CUT} 且为 {@code
+ * status=UNKNOWN}；真实结果不允许携带 reason。
  *
  * <p>{@code inputReceipt} 是内部人工输入工具（{@code ask_user}）回答的 durable 提交回执：Invocation 行在结果物化后被物理删除，
  * 因此已接受回答的 submissionId / actor / acceptedAt 随结果一起迁入 Entry 元数据，绝不写入业务 {@code detailsJson}。synthetic
@@ -27,35 +27,32 @@ import java.util.UUID;
 public record ToolResultMetadata(
     UUID invocationId,
     UUID assistantEntryId,
-    String toolCallId,
     int callIndex,
     ToolResultStatus status,
-    boolean synthetic,
     ToolResultReason reason,
     ToolInputReceipt inputReceipt,
     String toolName) {
 
-  /** Tool call id 与 tool name 的字符上限。 */
-  private static final int TOOL_CALL_ID_MAX_LENGTH = 256;
+  /** Tool name 的字符上限。 */
+  private static final int TOOL_NAME_MAX_LENGTH = 256;
 
   public ToolResultMetadata {
     assistantEntryId = Objects.requireNonNull(assistantEntryId, "assistantEntryId");
-    toolCallId = CanonicalNames.requireName(toolCallId, "toolCallId", TOOL_CALL_ID_MAX_LENGTH);
     if (callIndex < 0) {
       throw new IllegalArgumentException("callIndex must not be negative");
     }
     status = Objects.requireNonNull(status, "status");
     if (toolName != null) {
-      toolName = CanonicalNames.requireName(toolName, "toolName", TOOL_CALL_ID_MAX_LENGTH);
+      toolName = CanonicalNames.requireName(toolName, "toolName", TOOL_NAME_MAX_LENGTH);
     }
-    if (synthetic) {
-      if (status != ToolResultStatus.UNKNOWN || reason != ToolResultReason.HISTORY_CUT) {
-        throw new IllegalArgumentException(
-            "synthetic tool results must be UNKNOWN with HISTORY_CUT reason");
-      }
+    if (reason != null) {
       if (invocationId != null) {
         throw new IllegalArgumentException(
             "synthetic tool results must not carry an invocation id");
+      }
+      if (status != ToolResultStatus.UNKNOWN) {
+        throw new IllegalArgumentException(
+            "synthetic tool results must be UNKNOWN with HISTORY_CUT reason");
       }
       if (inputReceipt != null) {
         throw new IllegalArgumentException(
@@ -64,14 +61,14 @@ public record ToolResultMetadata(
       if (toolName != null) {
         throw new IllegalArgumentException("synthetic tool results must not carry a tool name");
       }
-    } else {
-      if (invocationId == null) {
-        throw new IllegalArgumentException(
-            "real tool results must carry the originating invocation id");
-      }
-      if (reason != null) {
-        throw new IllegalArgumentException("non-synthetic tool results must not carry a reason");
-      }
+    } else if (invocationId == null) {
+      throw new IllegalArgumentException(
+          "real tool results must carry the originating invocation id");
     }
+  }
+
+  /** 是否为 history normalization 补写的非真实结果。 */
+  public boolean synthetic() {
+    return reason == ToolResultReason.HISTORY_CUT;
   }
 }

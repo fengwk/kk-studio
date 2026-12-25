@@ -1874,10 +1874,8 @@ class PostgresqlCompactionChildTest {
                           new ToolResultMetadata(
                               new UUID(0L, 8888L),
                               assistantId,
-                              callId,
                               0,
                               ToolResultStatus.FAILED,
-                              false,
                               null,
                               null,
                               "bash")),
@@ -2261,10 +2259,8 @@ class PostgresqlCompactionChildTest {
                           new ToolResultMetadata(
                               tx.nextId(),
                               assistant,
-                              "call-compact",
                               0,
                               ToolResultStatus.SUCCEEDED,
-                              false,
                               null,
                               null,
                               "compact")),

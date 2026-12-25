@@ -78,10 +78,8 @@ public final class HistoryPayloadMapper {
         new ToolResultMetadata(
             invocation.id(),
             invocation.assistantEntryId(),
-            invocation.call().id(),
             invocation.callIndex(),
             statusOf(invocation),
-            false,
             null,
             invocation.inputReceipt(),
             invocation.binding() == null ? null : invocation.binding().descriptor().name());
@@ -90,8 +88,8 @@ public final class HistoryPayloadMapper {
   }
 
   /**
-   * history normalization 的 synthetic ToolResult payload：status UNKNOWN、synthetic=true、reason
-   * HISTORY_CUT，稳定 "No result provided" 错误内容；不关联任何 ToolInvocation。
+   * history normalization 的 synthetic ToolResult payload：status UNKNOWN、reason HISTORY_CUT，稳定 "No
+   * result provided" 错误内容；不关联任何 ToolInvocation。
    */
   public MessagePayload syntheticHistoryCutToolResult(
       UUID assistantEntryId, int callIndex, ToolCallMessageContent call) {
@@ -108,10 +106,8 @@ public final class HistoryPayloadMapper {
         new ToolResultMetadata(
             null,
             assistantEntryId,
-            call.toolCallId(),
             callIndex,
             ToolResultStatus.UNKNOWN,
-            true,
             ToolResultReason.HISTORY_CUT,
             null,
             null);

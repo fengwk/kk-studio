@@ -85,10 +85,8 @@ final class LocalActionEntryPath {
                     new ToolResultMetadata(
                         result.invocationId(),
                         assistant,
-                        result.content().toolCallId(),
                         index++,
                         result.status(),
-                        false,
                         null,
                         null,
                         result.content().toolName())));

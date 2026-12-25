@@ -1106,10 +1106,8 @@ public final class ThreadProcessorTestSupport {
         new ToolResultMetadata(
             toolInvocationId,
             assistantEntryId,
-            callId,
             callIndex,
             ToolResultStatus.SUCCEEDED,
-            false,
             null,
             null,
             null);

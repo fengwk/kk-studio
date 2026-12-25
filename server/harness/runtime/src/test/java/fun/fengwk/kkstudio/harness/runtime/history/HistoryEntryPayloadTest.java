@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.runtime.history;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -40,6 +41,7 @@ import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
+import fun.fengwk.kkstudio.harness.api.tool.ToolInputReceipt;
 import fun.fengwk.kkstudio.harness.model.ModelCost;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
@@ -63,8 +65,7 @@ class HistoryEntryPayloadTest {
   private static final UUID OWNER_THREAD_ID = new UUID(0L, 1L);
 
   private static final ToolResultMetadata TOOL_METADATA =
-      new ToolResultMetadata(
-          id(22L), id(2L), "call-1", 0, ToolResultStatus.SUCCEEDED, false, null, null, null);
+      new ToolResultMetadata(id(22L), id(2L), 0, ToolResultStatus.SUCCEEDED, null, null, null);
 
   @Test
   void messagePayloadEnforcesRoleMetadataMatrix() {
@@ -104,22 +105,6 @@ class HistoryEntryPayloadTest {
         () ->
             new MessagePayload(
                 toolMessage("call-1"), metadata(GenerationStopReason.COMPLETE), TOOL_METADATA));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new MessagePayload(
-                toolMessage("call-1"),
-                null,
-                new ToolResultMetadata(
-                    id(22L),
-                    id(2L),
-                    "call-9",
-                    0,
-                    ToolResultStatus.SUCCEEDED,
-                    false,
-                    null,
-                    null,
-                    null)));
     assertThrows(NullPointerException.class, () -> new MessagePayload(null, null, null));
   }
 
@@ -349,114 +334,84 @@ class HistoryEntryPayloadTest {
   void toolResultMetadataValidatesSyntheticRuleAndCanonicalValues() {
     ToolResultMetadata synthetic =
         new ToolResultMetadata(
-            null,
-            id(2L),
-            "call-1",
-            1,
-            ToolResultStatus.UNKNOWN,
-            true,
-            ToolResultReason.HISTORY_CUT,
-            null,
-            null);
+            null, id(2L), 1, ToolResultStatus.UNKNOWN, ToolResultReason.HISTORY_CUT, null, null);
     assertNull(synthetic.invocationId());
     assertEquals(ToolResultReason.HISTORY_CUT, synthetic.reason());
     assertTrue(synthetic.synthetic());
 
-    // 真实结果必须携带产生它的 invocation id：缺失即为非法历史。
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new ToolResultMetadata(
-                null, id(2L), "call-1", 0, ToolResultStatus.SUCCEEDED, false, null, null, null));
-    // synthetic 结果没有原调用，不允许伪造 invocation id。
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new ToolResultMetadata(
-                id(22L),
-                id(2L),
-                "call-1",
-                0,
-                ToolResultStatus.UNKNOWN,
-                true,
-                ToolResultReason.HISTORY_CUT,
-                null,
-                null));
-    assertThrows(
-        NullPointerException.class,
-        () ->
-            new ToolResultMetadata(
-                id(22L), null, "call-1", 0, ToolResultStatus.SUCCEEDED, false, null, null, null));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new ToolResultMetadata(
-                id(22L), id(2L), " ", 0, ToolResultStatus.SUCCEEDED, false, null, null, null));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new ToolResultMetadata(
-                id(22L), id(2L), " call", 0, ToolResultStatus.SUCCEEDED, false, null, null, null));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new ToolResultMetadata(
-                id(22L),
-                id(2L),
-                "c".repeat(257),
-                0,
-                ToolResultStatus.SUCCEEDED,
-                false,
-                null,
-                null,
-                null));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new ToolResultMetadata(
-                id(22L),
-                id(2L),
-                "call-1",
-                -1,
-                ToolResultStatus.SUCCEEDED,
-                false,
-                null,
-                null,
-                null));
+    // 真实结果必须携带产生它的 invocation id。
+    IllegalArgumentException missingInvocation =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                new ToolResultMetadata(
+                    null, id(2L), 0, ToolResultStatus.SUCCEEDED, null, null, null));
+    assertEquals(
+        "real tool results must carry the originating invocation id",
+        missingInvocation.getMessage());
+    // reason 非空时没有原调用，不允许伪造 invocation id。
+    IllegalArgumentException syntheticWithInvocation =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                new ToolResultMetadata(
+                    id(22L),
+                    id(2L),
+                    0,
+                    ToolResultStatus.UNKNOWN,
+                    ToolResultReason.HISTORY_CUT,
+                    null,
+                    null));
+    assertEquals(
+        "synthetic tool results must not carry an invocation id",
+        syntheticWithInvocation.getMessage());
     assertThrows(
         NullPointerException.class,
-        () -> new ToolResultMetadata(id(22L), id(2L), "call-1", 0, null, false, null, null, null));
-    assertThrows(
-        IllegalArgumentException.class,
         () ->
-            new ToolResultMetadata(
-                null,
-                id(2L),
-                "call-1",
-                0,
-                ToolResultStatus.SUCCEEDED,
-                true,
-                ToolResultReason.HISTORY_CUT,
-                null,
-                null));
+            new ToolResultMetadata(id(22L), null, 0, ToolResultStatus.SUCCEEDED, null, null, null));
+
+    IllegalArgumentException negativeIndex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                new ToolResultMetadata(
+                    id(22L), id(2L), -1, ToolResultStatus.SUCCEEDED, null, null, null));
+    assertEquals("callIndex must not be negative", negativeIndex.getMessage());
     assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new ToolResultMetadata(
-                null, id(2L), "call-1", 0, ToolResultStatus.UNKNOWN, true, null, null, null));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new ToolResultMetadata(
-                id(22L),
-                id(2L),
-                "call-1",
-                0,
-                ToolResultStatus.UNKNOWN,
-                false,
-                ToolResultReason.HISTORY_CUT,
-                null,
-                null));
+        NullPointerException.class,
+        () -> new ToolResultMetadata(id(22L), id(2L), 0, null, null, null, null));
+
+    IllegalArgumentException syntheticWrongStatus =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                new ToolResultMetadata(
+                    null,
+                    id(2L),
+                    0,
+                    ToolResultStatus.SUCCEEDED,
+                    ToolResultReason.HISTORY_CUT,
+                    null,
+                    null));
+    assertEquals(
+        "synthetic tool results must be UNKNOWN with HISTORY_CUT reason",
+        syntheticWrongStatus.getMessage());
+    ToolInputReceipt receipt = new ToolInputReceipt(id(21L), "alice", Instant.EPOCH);
+    IllegalArgumentException syntheticWithReceipt =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                new ToolResultMetadata(
+                    null,
+                    id(2L),
+                    0,
+                    ToolResultStatus.UNKNOWN,
+                    ToolResultReason.HISTORY_CUT,
+                    receipt,
+                    null));
+    assertEquals(
+        "synthetic tool results must not carry an input receipt",
+        syntheticWithReceipt.getMessage());
 
     ToolBinding sampleBinding =
         new ToolBinding(
@@ -476,38 +431,47 @@ class HistoryEntryPayloadTest {
             null);
 
     // synthetic 结果不允许携带工具名称
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new ToolResultMetadata(
-                null,
-                id(2L),
-                "call-1",
-                0,
-                ToolResultStatus.UNKNOWN,
-                true,
-                ToolResultReason.HISTORY_CUT,
-                null,
-                sampleBinding.descriptor().name()));
+    IllegalArgumentException syntheticWithName =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                new ToolResultMetadata(
+                    null,
+                    id(2L),
+                    0,
+                    ToolResultStatus.UNKNOWN,
+                    ToolResultReason.HISTORY_CUT,
+                    null,
+                    sampleBinding.descriptor().name()));
+    assertEquals(
+        "synthetic tool results must not carry a tool name", syntheticWithName.getMessage());
 
-    // 真实结果仅携带工具名称引用
+    // 真实结果仅携带工具名称引用，名称仍按 canonical 规则校验。
     ToolResultMetadata withName =
         new ToolResultMetadata(
             id(22L),
             id(2L),
-            "call-1",
             0,
             ToolResultStatus.SUCCEEDED,
-            false,
             null,
             null,
             sampleBinding.descriptor().name());
     assertEquals(sampleBinding.descriptor().name(), withName.toolName());
+    assertFalse(withName.synthetic());
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new ToolResultMetadata(
+                id(22L), id(2L), 0, ToolResultStatus.SUCCEEDED, null, null, " "));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new ToolResultMetadata(
+                id(22L), id(2L), 0, ToolResultStatus.SUCCEEDED, null, null, " tool"));
 
     // 未知工具槽位可以没有名称引用
     ToolResultMetadata withoutName =
-        new ToolResultMetadata(
-            id(22L), id(2L), "call-1", 0, ToolResultStatus.SUCCEEDED, false, null, null, null);
+        new ToolResultMetadata(id(22L), id(2L), 0, ToolResultStatus.SUCCEEDED, null, null, null);
     assertNull(withoutName.toolName());
   }
 

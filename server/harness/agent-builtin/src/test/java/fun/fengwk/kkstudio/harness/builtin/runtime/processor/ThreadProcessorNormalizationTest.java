@@ -145,14 +145,14 @@ class ThreadProcessorNormalizationTest extends ThreadProcessorTestBase {
     for (int callIndex = 0; callIndex < 3; callIndex++) {
       MessagePayload synthetic = (MessagePayload) path.entries().get(4 + callIndex).payload();
       ToolResultMetadata metadata = synthetic.toolResultMetadata();
+      ToolResultMessageContent content =
+          (ToolResultMessageContent) synthetic.message().contents().get(0);
       assertEquals(callIndex, metadata.callIndex());
-      assertEquals("call-" + callIndex, metadata.toolCallId());
+      assertEquals("call-" + callIndex, content.toolCallId());
       assertEquals(ToolResultStatus.UNKNOWN, metadata.status());
       assertTrue(metadata.synthetic());
       assertEquals(ToolResultReason.HISTORY_CUT, metadata.reason());
       assertEquals(baseline.assistantEntryId(), metadata.assistantEntryId());
-      ToolResultMessageContent content =
-          (ToolResultMessageContent) synthetic.message().contents().get(0);
       assertEquals("No result provided", ((TextMessageContent) content.contents().get(0)).text());
       assertTrue(content.error());
     }

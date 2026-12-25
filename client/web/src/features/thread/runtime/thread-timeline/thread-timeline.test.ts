@@ -2027,10 +2027,8 @@ describe('thread timeline', () => {
           }]),
           toolResultMetadata: {
             assistantEntryId: 'A',
-            toolCallId: 'x',
             callIndex: 0,
             status: 'SUCCEEDED',
-            synthetic: false,
             reason: null,
           },
         }),
@@ -2071,11 +2069,11 @@ describe('thread timeline', () => {
         ])),
         entry('A-result-0', 'MESSAGE', {
           ...messagePayload('TOOL', [toolResult('x', 'first output')]),
-          toolResultMetadata: toolResultMetadata('A', 'x', 0),
+          toolResultMetadata: toolResultMetadata('A', 0),
         }),
         entry('A-result-1', 'MESSAGE', {
           ...messagePayload('TOOL', [toolResult('x', 'second output')]),
-          toolResultMetadata: toolResultMetadata('A', 'x', 1),
+          toolResultMetadata: toolResultMetadata('A', 1),
         }),
         entry('B', 'MESSAGE', messagePayload('ASSISTANT', [
           toolCallContent('x', 0),
@@ -2083,7 +2081,7 @@ describe('thread timeline', () => {
         ])),
         entry('B-result', 'MESSAGE', {
           ...messagePayload('TOOL', [toolResult('x', 'current first')]),
-          toolResultMetadata: toolResultMetadata('B', 'x', 0),
+          toolResultMetadata: toolResultMetadata('B', 0),
         }),
       ],
       [],
@@ -2139,7 +2137,7 @@ describe('thread timeline', () => {
             error: false,
             contents: [{ type: 'text', text: 'durable final' }],
           }]),
-          toolResultMetadata: toolResultMetadata('40', 'call-1', 0),
+          toolResultMetadata: toolResultMetadata('40', 0),
         }),
       ],
       [],
@@ -2404,10 +2402,8 @@ describe('thread timeline', () => {
           }]),
           toolResultMetadata: {
             assistantEntryId: 'asst-3',
-            toolCallId: 'call-edit-3',
             callIndex: 0,
             status: 'SUCCEEDED',
-            synthetic: false,
             reason: null,
           },
         }),
@@ -2511,15 +2507,12 @@ function messagePayload(role: string, contents: Array<Record<string, unknown>>) 
 
 function toolResultMetadata(
   assistantEntryId: string,
-  toolCallId: string,
   callIndex: number,
 ): Record<string, unknown> {
   return {
     assistantEntryId,
-    toolCallId,
     callIndex,
     status: 'SUCCEEDED',
-    synthetic: false,
     reason: null,
   }
 }

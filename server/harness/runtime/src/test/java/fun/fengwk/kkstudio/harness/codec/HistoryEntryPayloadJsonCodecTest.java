@@ -67,6 +67,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -171,15 +172,7 @@ class HistoryEntryPayloadJsonCodecTest {
             toolMessage("call-1"),
             null,
             new ToolResultMetadata(
-                new UUID(0L, 41L),
-                id(2L),
-                "call-1",
-                0,
-                ToolResultStatus.SUCCEEDED,
-                false,
-                null,
-                null,
-                null));
+                new UUID(0L, 41L), id(2L), 0, ToolResultStatus.SUCCEEDED, null, null, null));
     EntryPayload custom =
         new CustomMessagePayload(
             CustomMessagePayload.CORE_CONTRIBUTOR_ID,
@@ -223,6 +216,44 @@ class HistoryEntryPayloadJsonCodecTest {
     }
   }
 
+  /** ToolResult metadata 只编码当前 durable 事实，不输出已删除的派生字段。 */
+  @Test
+  void encodesToolResultMetadataWithExactFieldSetAndValues() {
+    UUID invocationId = new UUID(0L, 41L);
+    UUID assistantEntryId = new UUID(0L, 7L);
+    MessagePayload payload =
+        new MessagePayload(
+            toolMessage("call-1"),
+            null,
+            new ToolResultMetadata(
+                invocationId, assistantEntryId, 2, ToolResultStatus.SUCCEEDED, null, null, "read"));
+
+    ObjectNode encoded = CODEC.encodeNode(payload);
+    ObjectNode metadata = (ObjectNode) encoded.get("toolResultMetadata");
+    LinkedHashSet<String> fields = new LinkedHashSet<>();
+    metadata.propertyNames().forEach(fields::add);
+
+    assertEquals(
+        Set.of(
+            "assistantEntryId",
+            "callIndex",
+            "status",
+            "reason",
+            "inputReceipt",
+            "invocationId",
+            "toolName"),
+        fields);
+    assertEquals(assistantEntryId.toString(), metadata.get("assistantEntryId").stringValue());
+    assertEquals(2, metadata.get("callIndex").intValue());
+    assertEquals("SUCCEEDED", metadata.get("status").stringValue());
+    assertTrue(metadata.get("reason").isNull());
+    assertTrue(metadata.get("inputReceipt").isNull());
+    assertEquals(invocationId.toString(), metadata.get("invocationId").stringValue());
+    assertEquals("read", metadata.get("toolName").stringValue());
+    assertFalse(metadata.has("toolCallId"));
+    assertFalse(metadata.has("synthetic"));
+  }
+
   @Test
   void roundTripsSyntheticToolResultAndNullableSettings() {
     EntryPayload tool =
@@ -232,10 +263,8 @@ class HistoryEntryPayloadJsonCodecTest {
             new ToolResultMetadata(
                 null,
                 id(2L),
-                "call-1",
                 1,
                 ToolResultStatus.UNKNOWN,
-                true,
                 ToolResultReason.HISTORY_CUT,
                 null,
                 null));
@@ -351,10 +380,8 @@ class HistoryEntryPayloadJsonCodecTest {
         new ToolResultMetadata(
             new UUID(0L, 31L),
             new UUID(0L, 7L),
-            "call-1",
             0,
             ToolResultStatus.SUCCEEDED,
-            false,
             null,
             new ToolInputReceipt(new UUID(0L, 21L), "alice", Instant.parse("2026-09-27T00:00:00Z")),
             null);
@@ -397,10 +424,8 @@ class HistoryEntryPayloadJsonCodecTest {
             new ToolResultMetadata(
                 new UUID(0L, 41L),
                 new UUID(0L, 7L),
-                "call-1",
                 0,
                 ToolResultStatus.SUCCEEDED,
-                false,
                 null,
                 null,
                 null));
@@ -432,10 +457,8 @@ class HistoryEntryPayloadJsonCodecTest {
         new ToolResultMetadata(
             new UUID(0L, 41L),
             new UUID(0L, 7L),
-            "call-1",
             0,
             ToolResultStatus.SUCCEEDED,
-            false,
             null,
             null,
             binding.descriptor().name());
@@ -1053,149 +1076,151 @@ class HistoryEntryPayloadJsonCodecTest {
 
   @Test
   void rejectsToolResultMetadataViolations() {
-    String toolMessageJson =
+    String toolMessagePrefix =
         "{\"message\":{\"role\":\"TOOL\",\"contents\":[{\"type\":\"tool_result\",\"toolCallId\":\"call-1\","
-            + "\"toolName\":\"read\",\"contents\":[{\"type\":\"text\",\"text\":\"ok\"}],\"error\":false,"
-            + "\"detailsJson\":\"{}\"}]},\"assistantMetadata\":null,";
-    String validSuffix =
-        ",\"inputReceipt\":null,\"invocationId\":\"" + UUID_7 + "\",\"binding\":null}}";
+            + "\"toolName\":\"read\",\"rendererKey\":\"read\",\"contents\":[{\"type\":\"text\",\"text\":\"ok\"}],"
+            + "\"error\":false,\"detailsJson\":\"{}\"}]},\"assistantMetadata\":null,";
+    String realMetadata =
+        "{\"assistantEntryId\":\""
+            + UUID_2
+            + "\",\"callIndex\":0,\"status\":\"SUCCEEDED\",\"reason\":null,"
+            + "\"inputReceipt\":null,\"invocationId\":\""
+            + UUID_7
+            + "\",\"toolName\":null}";
+    String syntheticMetadata =
+        "{\"assistantEntryId\":\""
+            + UUID_2
+            + "\",\"callIndex\":1,\"status\":\"UNKNOWN\",\"reason\":\"HISTORY_CUT\","
+            + "\"inputReceipt\":null,\"invocationId\":null,\"toolName\":null}";
+    String validReal = toolMessagePrefix + "\"toolResultMetadata\":" + realMetadata + "}";
+    String validSynthetic = toolMessagePrefix + "\"toolResultMetadata\":" + syntheticMetadata + "}";
 
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                EntryType.MESSAGE,
-                toolMessageJson
-                    + "\"toolResultMetadata\":{\"assistantEntryId\":\""
-                    + UUID_0
-                    + "\",\"toolCallId\":\"call-1\",\"callIndex\":0,\"status\":\"SUCCEEDED\",\"synthetic\":false,\"reason\":null"
-                    + validSuffix));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                EntryType.MESSAGE,
-                toolMessageJson
-                    + "\"toolResultMetadata\":{\"assistantEntryId\":\""
-                    + UUID_2
-                    + "\",\"toolCallId\":\"call-1\",\"callIndex\":-1,\"status\":\"SUCCEEDED\",\"synthetic\":false,\"reason\":null"
-                    + validSuffix));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                EntryType.MESSAGE,
-                toolMessageJson
-                    + "\"toolResultMetadata\":{\"assistantEntryId\":\""
-                    + UUID_2
-                    + "\",\"toolCallId\":\"call-1\",\"callIndex\":0,\"status\":\"FOO\",\"synthetic\":false,\"reason\":null"
-                    + validSuffix));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                EntryType.MESSAGE,
-                toolMessageJson
-                    + "\"toolResultMetadata\":{\"assistantEntryId\":\""
-                    + UUID_2
-                    + "\",\"toolCallId\":\"call-1\",\"callIndex\":0,\"status\":\"SUCCEEDED\",\"synthetic\":true,\"reason\":\"HISTORY_CUT\""
-                    + validSuffix));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                EntryType.MESSAGE,
-                toolMessageJson
-                    + "\"toolResultMetadata\":{\"assistantEntryId\":\""
-                    + UUID_2
-                    + "\",\"toolCallId\":\"call-9\",\"callIndex\":0,\"status\":\"SUCCEEDED\",\"synthetic\":false,\"reason\":null"
-                    + validSuffix));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                EntryType.MESSAGE,
-                toolMessageJson
-                    + "\"toolResultMetadata\":{\"assistantEntryId\":\"00000000-0000-0000-0000-000000000007\",\"toolCallId\":\"call-1\",\"callIndex\":0,\"status\":\"SUCCEEDED\",\"synthetic\":false,\"reason\":null"
-                    + validSuffix));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                EntryType.MESSAGE,
-                toolMessageJson
-                    + "\"toolResultMetadata\":{\"assistantEntryId\":\""
-                    + UUID_2
-                    + "\",\"toolCallId\":\"call-1\",\"callIndex\":0,\"status\":\"SUCCEEDED\",\"synthetic\":false,\"reason\":5"
-                    + validSuffix));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                EntryType.MESSAGE,
-                toolMessageJson
-                    + "\"toolResultMetadata\":{\"assistantEntryId\":\""
-                    + UUID_2
-                    + "\",\"toolCallId\":\"call-1\",\"callIndex\":99999999999999,\"status\":\"SUCCEEDED\",\"synthetic\":false,\"reason\":null"
-                    + validSuffix));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                EntryType.MESSAGE,
-                toolMessageJson
-                    + "\"toolResultMetadata\":{\"assistantEntryId\":\""
-                    + UUID_2
-                    + "\",\"toolCallId\":\"call-1\",\"callIndex\":\"x\",\"status\":\"SUCCEEDED\",\"synthetic\":false,\"reason\":null"
-                    + validSuffix));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> CODEC.decode(EntryType.MESSAGE, toolMessageJson + "\"toolResultMetadata\":[]}"));
+    MessagePayload decodedReal = (MessagePayload) CODEC.decode(EntryType.MESSAGE, validReal);
+    assertEquals(ToolResultStatus.SUCCEEDED, decodedReal.toolResultMetadata().status());
+    assertFalse(decodedReal.toolResultMetadata().synthetic());
+    MessagePayload decodedSynthetic =
+        (MessagePayload) CODEC.decode(EntryType.MESSAGE, validSynthetic);
+    assertEquals(ToolResultStatus.UNKNOWN, decodedSynthetic.toolResultMetadata().status());
+    assertTrue(decodedSynthetic.toolResultMetadata().synthetic());
 
-    // 缺少 binding 字段
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                EntryType.MESSAGE,
-                toolMessageJson
-                    + "\"toolResultMetadata\":{\"assistantEntryId\":\""
-                    + UUID_2
-                    + "\",\"toolCallId\":\"call-1\",\"callIndex\":0,\"status\":\"SUCCEEDED\",\"synthetic\":false,\"reason\":null,\"inputReceipt\":null,\"invocationId\":\""
+    String expectedFields =
+        "[assistantEntryId, callIndex, status, reason, inputReceipt, invocationId, toolName]";
+    assertToolResultRejected(
+        toolMessagePrefix
+            + "\"toolResultMetadata\":"
+            + realMetadata.replace(UUID_2, "not-a-uuid")
+            + "}",
+        "toolResultMetadata.assistantEntryId must be a canonical UUID: not-a-uuid");
+    assertToolResultRejected(
+        toolMessagePrefix
+            + "\"toolResultMetadata\":"
+            + realMetadata.replace("\"callIndex\":0", "\"callIndex\":-1")
+            + "}",
+        "toolResultMetadata.callIndex must be a non-negative integer");
+    assertToolResultRejected(
+        toolMessagePrefix
+            + "\"toolResultMetadata\":"
+            + realMetadata.replace("\"callIndex\":0", "\"callIndex\":\"0\"")
+            + "}",
+        "toolResultMetadata.callIndex must be a non-negative integer");
+    assertToolResultRejected(
+        toolMessagePrefix
+            + "\"toolResultMetadata\":"
+            + realMetadata.replace("\"status\":\"SUCCEEDED\"", "\"status\":\"FOO\"")
+            + "}",
+        "toolResultMetadata.status must be one of 4 ToolResultStatus values: FOO");
+    assertToolResultRejected(
+        toolMessagePrefix
+            + "\"toolResultMetadata\":"
+            + realMetadata.replace("\"reason\":null", "\"reason\":5")
+            + "}",
+        "reason must be text");
+    assertToolResultRejected(
+        toolMessagePrefix
+            + "\"toolResultMetadata\":"
+            + realMetadata.replace("\"invocationId\":\"" + UUID_7 + "\"", "\"invocationId\":123")
+            + "}",
+        "toolResultMetadata.invocationId must be text or null");
+    assertToolResultRejected(
+        toolMessagePrefix
+            + "\"toolResultMetadata\":"
+            + realMetadata.replace(UUID_7, "not-a-uuid")
+            + "}",
+        "toolResultMetadata.invocationId must be a canonical UUID: not-a-uuid");
+    assertToolResultRejected(
+        toolMessagePrefix
+            + "\"toolResultMetadata\":"
+            + realMetadata.replace(
+                "\"assistantEntryId\":\"" + UUID_2 + "\",",
+                "\"assistantEntryId\":\"" + UUID_2 + "\",\"toolCallId\":\"call-1\",")
+            + "}",
+        "toolResultMetadata unexpected fields: [assistantEntryId, toolCallId, callIndex, status, "
+            + "reason, inputReceipt, invocationId, toolName] (expected "
+            + expectedFields
+            + ")");
+    assertToolResultRejected(
+        toolMessagePrefix
+            + "\"toolResultMetadata\":"
+            + syntheticMetadata.replace(
+                "\"status\":\"UNKNOWN\",", "\"status\":\"UNKNOWN\",\"synthetic\":false,")
+            + "}",
+        "toolResultMetadata unexpected fields: [assistantEntryId, callIndex, status, synthetic, "
+            + "reason, inputReceipt, invocationId, toolName] (expected "
+            + expectedFields
+            + ")");
+    assertToolResultRejected(
+        toolMessagePrefix
+            + "\"toolResultMetadata\":"
+            + realMetadata.replace(",\"toolName\":null", "")
+            + "}",
+        "toolResultMetadata unexpected fields: [assistantEntryId, callIndex, status, reason, "
+            + "inputReceipt, invocationId] (expected "
+            + expectedFields
+            + ")");
+    assertToolResultRejected(
+        toolMessagePrefix
+            + "\"toolResultMetadata\":"
+            + realMetadata.replace("\"invocationId\":\"" + UUID_7 + "\"", "\"invocationId\":null")
+            + "}",
+        "real tool results must carry the originating invocation id");
+    assertToolResultRejected(
+        toolMessagePrefix
+            + "\"toolResultMetadata\":"
+            + syntheticMetadata.replace(
+                "\"invocationId\":null", "\"invocationId\":\"" + UUID_7 + "\"")
+            + "}",
+        "synthetic tool results must not carry an invocation id");
+    assertToolResultRejected(
+        toolMessagePrefix
+            + "\"toolResultMetadata\":"
+            + syntheticMetadata.replace("\"status\":\"UNKNOWN\"", "\"status\":\"SUCCEEDED\"")
+            + "}",
+        "synthetic tool results must be UNKNOWN with HISTORY_CUT reason");
+    assertToolResultRejected(
+        toolMessagePrefix
+            + "\"toolResultMetadata\":"
+            + syntheticMetadata.replace(
+                "\"inputReceipt\":null",
+                "\"inputReceipt\":{\"submissionId\":\""
                     + UUID_7
-                    + "\"}}"));
+                    + "\",\"actor\":\"alice\",\"acceptedAt\":\"2026-09-27T00:00:00Z\"}")
+            + "}",
+        "synthetic tool results must not carry an input receipt");
+    assertToolResultRejected(
+        toolMessagePrefix
+            + "\"toolResultMetadata\":"
+            + syntheticMetadata.replace("\"toolName\":null", "\"toolName\":\"read\"")
+            + "}",
+        "synthetic tool results must not carry a tool name");
+    assertToolResultRejected(
+        toolMessagePrefix + "\"toolResultMetadata\":[]}",
+        "toolResultMetadata must be a JSON object");
+  }
 
-    // binding 类型错误
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                EntryType.MESSAGE,
-                toolMessageJson
-                    + "\"toolResultMetadata\":{\"assistantEntryId\":\""
-                    + UUID_2
-                    + "\",\"toolCallId\":\"call-1\",\"callIndex\":0,\"status\":\"SUCCEEDED\",\"synthetic\":false,\"reason\":null,\"inputReceipt\":null,\"invocationId\":\""
-                    + UUID_7
-                    + "\",\"binding\":123}}"));
-
-    // synthetic 结果携带非空 binding 被拒绝
-    String validBindingJson =
-        "{\"definition\":{\"descriptor\":{\"name\":\"read\",\"description\":\"read\","
-            + "\"rendererKey\":\"read\",\"sideEffect\":\"READ_ONLY\",\"defaultTimeoutMillis\":30000,"
-            + "\"inputSchema\":{\"type\":\"object\",\"description\":\"arguments\",\"properties\":{},\"required\":[],\"additionalProperties\":false}},"
-            + "\"visibility\":\"SELECTABLE\"},\"contributor\":{\"contributorId\":\"core\",\"localName\":\"read\"},"
-            + "\"environmentSupport\":\"NONE\",\"environmentId\":null,\"environmentName\":null}";
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                EntryType.MESSAGE,
-                toolMessageJson
-                    + "\"toolResultMetadata\":{\"assistantEntryId\":\""
-                    + UUID_2
-                    + "\",\"toolCallId\":\"call-1\",\"callIndex\":0,\"status\":\"UNKNOWN\",\"synthetic\":true,\"reason\":\"HISTORY_CUT\",\"inputReceipt\":null,\"invocationId\":null,\"binding\":"
-                    + validBindingJson
-                    + "}}"));
+  private static void assertToolResultRejected(String json, String expectedMessage) {
+    IllegalArgumentException error =
+        assertThrows(IllegalArgumentException.class, () -> CODEC.decode(EntryType.MESSAGE, json));
+    assertEquals(expectedMessage, error.getMessage());
   }
 
   @Test

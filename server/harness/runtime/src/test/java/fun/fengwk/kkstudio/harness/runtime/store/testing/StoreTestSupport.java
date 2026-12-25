@@ -348,15 +348,7 @@ public final class StoreTestSupport {
             toolCallId, "bash", rendererKey, List.of(new TextMessageContent("ok")), false, "{}");
     ToolResultMetadata metadata =
         new ToolResultMetadata(
-            toolInvocationId,
-            assistantEntryId,
-            toolCallId,
-            callIndex,
-            status,
-            false,
-            null,
-            null,
-            null);
+            toolInvocationId, assistantEntryId, callIndex, status, null, null, null);
     return new MessagePayload(
         new AgentMessage(AgentMessageRole.TOOL, List.of(content)), null, metadata);
   }
@@ -371,10 +363,8 @@ public final class StoreTestSupport {
         new ToolResultMetadata(
             null,
             assistantEntryId,
-            toolCallId,
             callIndex,
             ToolResultStatus.UNKNOWN,
-            true,
             ToolResultReason.HISTORY_CUT,
             null,
             null);

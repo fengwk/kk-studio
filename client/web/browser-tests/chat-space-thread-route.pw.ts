@@ -125,7 +125,7 @@ function mockThreadSnapshot(
     { entryId: LOCAL_TOOL_ENTRY_ID, sessionId, parentEntryId: LOCAL_ASSISTANT_ENTRY_ID, entryType: 'MESSAGE',
       payload: { message: { role: 'TOOL', contents: [{ type: 'tool_result', toolCallId: 'native-bash', toolName: 'Bash', rendererKey: 'native', error: false,
         contents: [{ type: 'text', text: '3 tests passed' }], detailsJson: '{"kind":"native.tool","action":{"kind":"run_command","command":"npm test"}}' }] },
-        toolResultMetadata: { assistantEntryId: LOCAL_ASSISTANT_ENTRY_ID, toolCallId: 'native-bash', callIndex: 0, status: 'SUCCEEDED', toolName: 'Bash' } },
+        toolResultMetadata: { assistantEntryId: LOCAL_ASSISTANT_ENTRY_ID, callIndex: 0, status: 'SUCCEEDED', toolName: 'Bash' } },
       createdAt: 2, usageCost: null },
     { entryId: LOCAL_TURN_END_ENTRY_ID, sessionId, parentEntryId: LOCAL_TOOL_ENTRY_ID, entryType: 'TURN_END',
       payload: { reason: 'COMPLETED' }, createdAt: 3, usageCost: null },

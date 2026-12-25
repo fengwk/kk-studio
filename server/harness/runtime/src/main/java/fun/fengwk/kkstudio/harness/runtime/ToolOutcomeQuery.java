@@ -165,8 +165,7 @@ public final class ToolOutcomeQuery {
     ToolCallMessageContent call = calls.get(metadata.callIndex());
     ToolResultMessageContent result = singleToolResult(resultPayload);
     boolean success = metadata.status() == ToolResultStatus.SUCCEEDED;
-    if (!call.toolCallId().equals(metadata.toolCallId())
-        || !call.toolCallId().equals(result.toolCallId())
+    if (!call.toolCallId().equals(result.toolCallId())
         || !call.toolName().equals(result.toolName())
         || !call.rendererKey().equals(result.rendererKey())
         || (!success && !result.error())) {
@@ -225,7 +224,7 @@ public final class ToolOutcomeQuery {
         metadata.invocationId(),
         threadId,
         metadata.assistantEntryId(),
-        metadata.toolCallId(),
+        result.toolCallId(),
         metadata.callIndex(),
         metadata.status(),
         result.error(),

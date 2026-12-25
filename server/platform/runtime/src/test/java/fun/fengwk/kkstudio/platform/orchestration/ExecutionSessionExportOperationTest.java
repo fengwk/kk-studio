@@ -107,10 +107,8 @@ class ExecutionSessionExportOperationTest {
                 new ToolResultMetadata(
                     UUID.randomUUID(),
                     assistant.id(),
-                    "native-call",
                     0,
                     ToolResultStatus.SUCCEEDED,
-                    false,
                     null,
                     null,
                     "Bash")),

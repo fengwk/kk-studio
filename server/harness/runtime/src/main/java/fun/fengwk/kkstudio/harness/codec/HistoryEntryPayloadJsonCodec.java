@@ -120,10 +120,8 @@ public final class HistoryEntryPayloadJsonCodec {
   private static final Set<String> TOOL_RESULT_METADATA_FIELDS =
       orderedSet(
           "assistantEntryId",
-          "toolCallId",
           "callIndex",
           "status",
-          "synthetic",
           "reason",
           "inputReceipt",
           "invocationId",
@@ -414,10 +412,8 @@ public final class HistoryEntryPayloadJsonCodec {
   private static ObjectNode encodeToolResultMetadata(ToolResultMetadata metadata) {
     ObjectNode node = NODES.objectNode();
     node.put("assistantEntryId", metadata.assistantEntryId().toString());
-    node.put("toolCallId", metadata.toolCallId());
     node.put("callIndex", metadata.callIndex());
     node.put("status", metadata.status().name());
-    node.put("synthetic", metadata.synthetic());
     if (metadata.reason() == null) {
       node.putNull("reason");
     } else {
@@ -707,13 +703,11 @@ public final class HistoryEntryPayloadJsonCodec {
     return new ToolResultMetadata(
         HistoryValueCodecs.nullablePositiveId(node, "invocationId", "toolResultMetadata"),
         HistoryValueCodecs.requiredPositiveId(node, "assistantEntryId", "toolResultMetadata"),
-        HistoryValueCodecs.text(node, "toolCallId"),
         HistoryValueCodecs.requiredNonNegativeInt(node, "callIndex", "toolResultMetadata"),
         readEnum(
             ToolResultStatus.class,
             HistoryValueCodecs.text(node, "status"),
             "toolResultMetadata.status"),
-        HistoryValueCodecs.requiredBoolean(node, "synthetic", "toolResultMetadata"),
         HistoryValueCodecs.nullableEnum(
             ToolResultReason.class, node, "reason", "toolResultMetadata.reason"),
         node.get("inputReceipt") == null || node.get("inputReceipt").isNull()

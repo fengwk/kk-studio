@@ -477,10 +477,8 @@ class PostgresqlEntryCurrentQueryTest {
         new ToolResultMetadata(
             UUID.randomUUID(),
             assistantEntryId,
-            callId,
             0,
             ToolResultStatus.SUCCEEDED,
-            false,
             null,
             null,
             "bash"));

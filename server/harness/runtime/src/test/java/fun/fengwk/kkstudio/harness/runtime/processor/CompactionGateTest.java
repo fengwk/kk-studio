@@ -330,15 +330,7 @@ class CompactionGateTest {
                       "{}"))),
           null,
           new ToolResultMetadata(
-              id(900L + nextId),
-              assistantEntryId,
-              "call-compact",
-              0,
-              status,
-              false,
-              null,
-              null,
-              BuiltinTools.COMPACT));
+              id(900L + nextId), assistantEntryId, 0, status, null, null, BuiltinTools.COMPACT));
     }
   }
 }

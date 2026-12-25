@@ -933,16 +933,19 @@ class EntryPathTest {
                     user,
                     assistantMessage(id(4L), id(3L), "call-1:read", "call-2:grep"),
                     toolResult(id(5L), id(4L), 1, id(4L), "call-2", "grep"))));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new EntryPath(
-                List.of(
-                    root,
-                    start,
-                    user,
-                    assistantMessage(id(4L), id(3L), "call-1:read"),
-                    toolResult(id(5L), id(4L), 0, id(4L), "call-9", "read"))));
+    IllegalArgumentException mismatch =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                new EntryPath(
+                    List.of(
+                        root,
+                        start,
+                        user,
+                        assistantMessage(id(4L), id(3L), "call-1:read"),
+                        toolResult(id(5L), id(4L), 0, id(4L), "call-9", "read"))));
+    assertEquals(
+        "tool result toolCallId must match the assistant tool call", mismatch.getMessage());
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -1366,10 +1369,8 @@ class EntryPathTest {
             new ToolResultMetadata(
                 id(900L + callIndex),
                 assistantEntryId,
-                callId,
                 callIndex,
                 ToolResultStatus.FAILED,
-                false,
                 null,
                 null,
                 toolName)),
@@ -1504,10 +1505,8 @@ class EntryPathTest {
             new ToolResultMetadata(
                 id(9001L),
                 assistantEntryId,
-                toolCallId,
                 callIndex,
                 ToolResultStatus.SUCCEEDED,
-                false,
                 null,
                 null,
                 null)),

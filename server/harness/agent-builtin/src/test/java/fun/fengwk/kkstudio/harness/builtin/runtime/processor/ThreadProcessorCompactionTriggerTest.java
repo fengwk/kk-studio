@@ -257,10 +257,8 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
                           new ToolResultMetadata(
                               tx.nextId(),
                               assistant,
-                              "call-1",
                               0,
                               ToolResultStatus.SUCCEEDED,
-                              false,
                               null,
                               null,
                               "compact")),

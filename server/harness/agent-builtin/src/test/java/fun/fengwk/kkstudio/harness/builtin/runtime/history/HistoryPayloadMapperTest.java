@@ -327,7 +327,7 @@ class HistoryPayloadMapperTest {
     assertEquals(invocation.binding().descriptor().name(), metadata.toolName());
     assertEquals(id(7L), metadata.assistantEntryId());
     assertEquals(3, metadata.callIndex());
-    assertEquals("call-1", metadata.toolCallId());
+    assertEquals("call-1", result.toolCallId());
     assertFalse(metadata.synthetic());
     assertNull(metadata.reason());
   }
@@ -510,15 +510,15 @@ class HistoryPayloadMapperTest {
         MAPPER.syntheticHistoryCutToolResult(
             id(7L), 2, new ToolCallMessageContent("call-9", "bash", "shell-command", "{}"));
     ToolResultMetadata metadata = payload.toolResultMetadata();
+    ToolResultMessageContent result =
+        (ToolResultMessageContent) payload.message().contents().get(0);
+    assertEquals("call-9", result.toolCallId());
     assertEquals(id(7L), metadata.assistantEntryId());
-    assertEquals("call-9", metadata.toolCallId());
     assertEquals(2, metadata.callIndex());
     assertEquals(ToolResultStatus.UNKNOWN, metadata.status());
     assertTrue(metadata.synthetic());
     assertEquals(ToolResultReason.HISTORY_CUT, metadata.reason());
     assertNull(metadata.toolName());
-    ToolResultMessageContent result =
-        (ToolResultMessageContent) payload.message().contents().get(0);
     assertTrue(result.error());
     assertEquals("No result provided", ((TextMessageContent) result.contents().get(0)).text());
     assertEquals("{}", result.detailsJson());

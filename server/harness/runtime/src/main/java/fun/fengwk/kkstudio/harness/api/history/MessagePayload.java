@@ -4,7 +4,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
-import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 
 import java.util.HashSet;
 import java.util.Objects;
@@ -42,11 +41,6 @@ public record MessagePayload(
         if (toolResultMetadata == null || assistantMetadata != null) {
           throw new IllegalArgumentException(
               "tool messages require toolResultMetadata and must not carry assistant metadata");
-        }
-        ToolResultMessageContent result = (ToolResultMessageContent) message.contents().get(0);
-        if (!result.toolCallId().equals(toolResultMetadata.toolCallId())) {
-          throw new IllegalArgumentException(
-              "tool result toolCallId must match toolResultMetadata.toolCallId");
         }
       }
     }

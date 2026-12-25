@@ -705,10 +705,8 @@ public abstract class HarnessRuntimeThreadTreeContract {
             new ToolResultMetadata(
                 TestIds.id(100 + callIndex),
                 assistantId,
-                toolCallId,
                 callIndex,
                 ToolResultStatus.SUCCEEDED,
-                false,
                 null,
                 null,
                 null)),
