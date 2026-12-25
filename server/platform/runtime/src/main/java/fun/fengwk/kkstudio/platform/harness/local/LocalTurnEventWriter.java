@@ -24,8 +24,7 @@ import java.util.UUID;
 
 /** Applies Local runtime events to the turn projection and publishes output deltas. */
 final class LocalTurnEventWriter {
-  // 发布失败的日志来源沿用 Journal，保持现有日志分类。
-  private static final Logger log = LoggerFactory.getLogger(PostgresqlLocalTurnJournal.class);
+  private static final Logger log = LoggerFactory.getLogger(LocalTurnEventWriter.class);
 
   private final RealtimeEventSink realtime;
 
@@ -62,13 +61,25 @@ final class LocalTurnEventWriter {
                       "RUNTIME_EXITED",
                       "The native process exited without an ended frame."));
         } else if (event.kind() == EventKind.RECORD || event.kind() == EventKind.TERMINAL) {
+          LocalStepFrame frame = null;
           try {
-            var frame = LocalStepProtocol.decode(event.json());
+            frame = LocalStepProtocol.decode(event.json());
+            var projected = checkpoint;
             if (frame instanceof LocalStepFrame.Ended) {
-              var pending = pendingInputs(work, actions);
-              checkpoint = projector.includePendingInputs(checkpoint, pending);
+              projected = projector.includePendingInputs(checkpoint, pendingInputs(work, actions));
             }
-            projection = projector.apply(checkpoint, frame);
+            projection = projector.apply(projected, frame);
+          } catch (RuntimeException invalid) {
+            log.error("Failed to apply Local runtime frame {}", frameType(event.json()), invalid);
+            projection =
+                projector.terminate(
+                    projector.includePendingInputs(checkpoint, pendingInputs(work, actions)),
+                    new LocalStepFrame.Outcome(
+                        "failed", "LOCAL_PROTOCOL_ERROR", "Invalid local runtime protocol."));
+            work.data.put("abortNative", true);
+            frame = null;
+          }
+          if (frame != null) {
             if (frame instanceof LocalStepFrame.Session session) {
               nativeId = session.nativeSessionId();
               work.data.set(
@@ -91,13 +102,6 @@ final class LocalTurnEventWriter {
             changed |=
                 !(frame instanceof LocalStepFrame.Text)
                     && !(frame instanceof LocalStepFrame.Thinking);
-          } catch (LocalStepProtocol.ProtocolException invalid) {
-            projection =
-                projector.terminate(
-                    projector.includePendingInputs(checkpoint, pendingInputs(work, actions)),
-                    new LocalStepFrame.Outcome(
-                        "failed", "LOCAL_PROTOCOL_ERROR", "Invalid local runtime protocol."));
-            work.data.put("abortNative", true);
           }
         }
         if (projection != null) {
@@ -122,6 +126,15 @@ final class LocalTurnEventWriter {
     work.save();
     if (exited) {
       work.exit(ExecutionExitState.REMOTE_ACKNOWLEDGED);
+    }
+  }
+
+  private static String frameType(String json) {
+    try {
+      var type = HarnessJson.STRICT_DECIMAL.readTree(json).path("type");
+      return type.isString() ? type.asString() : "unknown";
+    } catch (RuntimeException invalid) {
+      return "unknown";
     }
   }
 

@@ -5,9 +5,14 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import tools.jackson.databind.JsonNode;
@@ -1077,6 +1082,43 @@ class LocalAppendPostgresqlTest {
             .map(content -> ((TextMessageContent) content).text())
             .toList();
     assertEquals(List.of("a\uFFFDb"), assistantTexts);
+  }
+
+  @Test
+  void projectorFailureEndsTurnWithProtocolErrorAndAbortsNative() {
+    var logger = (Logger) LoggerFactory.getLogger(LocalTurnEventWriter.class);
+    var logs = new ListAppender<ILoggingEvent>();
+    logs.start();
+    logger.addAppender(logs);
+    try {
+      frames(
+          "\"type\":\"step\",\"step\":1,\"continues\":true,\"cost\":{\"amount\":\"1e99999999999999999\",\"currency\":\"USD\"}");
+      var stored = store.readSnapshot(tx -> privateStore(tx).find(run).orElseThrow());
+      var journal = HarnessJson.STRICT_DECIMAL.readTree(stored.journal());
+      assertTrue(journal.path("abortNative").asBoolean());
+      assertTrue(
+          LocalStepCheckpoint.fromJournal(
+                  journal, stored.terminalStatus() != null, stored.nativeSessionId())
+              .ended());
+      assertEquals(1, logs.list.size());
+      var event = logs.list.getFirst();
+      assertEquals(Level.ERROR, event.getLevel());
+      assertTrue(event.getFormattedMessage().contains("step"));
+      assertFalse(event.getFormattedMessage().contains("99999999999999999"));
+      assertNotNull(event.getThrowableProxy());
+    } finally {
+      logger.detachAppender(logs);
+      logs.stop();
+    }
+  }
+
+  @Test
+  void historyEncodingFailurePropagatesOutOfProjectionApply() {
+    assertThrows(
+        ArithmeticException.class,
+        () ->
+            frames(
+                "\"type\":\"step\",\"step\":1,\"continues\":true,\"cost\":{\"amount\":\"1e2147483648\",\"currency\":\"USD\"}"));
   }
 
   @Test
