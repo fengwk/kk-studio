@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ApiError, apiErrorDetail, isConflictError } from '@/shared/api/client'
+import { ApiError, isConflictError } from '@/shared/api/client'
 import { presentConflict, type ConflictPresentation } from '@/shared/conflict/conflict-presenter'
 import { queryKeys } from '@/shared/lib/query-keys'
 import type { EnvironmentDTO, EnvironmentUpdateCommandStatus } from '@/shared/api/generated/contracts'
@@ -84,10 +84,6 @@ export function useEnvironmentCardActions({ t }: EnvironmentCardActionsOptions) 
     onError: (err: unknown) => {
       if (err instanceof ApiError && err.reason === 'ENVIRONMENT_ONLINE') {
         setDeleteError(t('ai.environment.deleteOnlineError'))
-        return
-      }
-      if (err instanceof ApiError && err.code === 'in_use') {
-        setDeleteError(apiErrorDetail(err) ?? err.message)
         return
       }
       if (isConflictError(err)) {

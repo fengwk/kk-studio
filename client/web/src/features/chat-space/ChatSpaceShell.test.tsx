@@ -518,13 +518,13 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     expect(names).toEqual(['General', 'Plans'])
   })
 
-  it('shows the in-use server detail when deleting a referenced folder', async () => {
+  it('explains in the dialog that a folder with content cannot be deleted', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), 'http://localhost')
       if (url.pathname === `/api/chat-spaces/${spaceId}/tree`) return json(tree)
       if (url.pathname === `/api/chat-spaces/${spaceId}/groups/${groupId}` && init?.method === 'DELETE') {
         return new Response(JSON.stringify({
-          title: 'Conflict', status: 409, code: 'in_use',
+          title: 'Conflict', status: 409, code: 'conflict', reason: 'GROUP_NOT_EMPTY',
           detail: 'The group still contains directory entries or schedule targets',
         }), { status: 409, headers: { 'Content-Type': 'application/problem+json' } })
       }
@@ -536,9 +536,8 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
     const confirmation = await screen.findByRole('alertdialog', { name: 'Delete General?' })
     fireEvent.click(within(confirmation).getByRole('button', { name: 'Confirm' }))
-    expect(await screen.findByText('This resource is still in use.')).toBeInTheDocument()
-    expect(screen.getByText('The group still contains directory entries or schedule targets')).toBeInTheDocument()
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(await within(confirmation).findByRole('alert')).toHaveTextContent('The folder is not empty.')
+    expect(within(directory).getByRole('treeitem', { name: 'General' })).toBeInTheDocument()
   })
 
   it('creates a group through the ChatSpace group endpoint using the current tree version', async () => {

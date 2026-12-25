@@ -2,7 +2,7 @@ import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Folder, MessageCircle, Palette, PanelLeftOpen } from 'lucide-react'
 import { useNavigate } from 'react-router'
-import { ApiError, apiErrorDetail, isNotFoundError } from '@/shared/api/client'
+import { ApiError, isNotFoundError } from '@/shared/api/client'
 import type { ChatSpaceDTO, ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import { IconButton } from '@/shared/ui/controls/IconButton'
@@ -36,7 +36,6 @@ import './chat-space-shell.css'
 const chatSpaceErrors = {
   duplicate: 'chatSpace.nameExists',
   GROUP_NOT_EMPTY: 'chatSpace.folderNotEmpty',
-  in_use: 'chatSpace.inUse',
 } as const
 
 export type ChatSpaceShellProps = {
@@ -128,8 +127,7 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
   const [selectedId, setSelectedId] = useState('')
   const [reveal, setReveal] = useState<{ id: string; token: number } | null>(null)
   const [focusTreeToken, setFocusTreeToken] = useState<number | null>(null)
-  const [notice, setNotice] = useState<{ title: string; detail?: string | null }>()
-  const report = useCallback((title: string) => setNotice({ title }), [])
+  const [notice, report] = useState<string>()
   const [treeCreation, setTreeCreation] = useState<{ kind: 'folder' | 'canvas'; folderId: string | null }>()
   const [createdFolderId, setCreatedFolderId] = useState<string>()
   const [sessionCreation, setSessionCreation] = useState<{ groupId?: string }>()
@@ -238,9 +236,7 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
     if (error instanceof ApiError) {
       const reason = error.reason ?? error.code
       if (reason && Object.hasOwn(chatSpaceErrors, reason)) {
-        const title = t(chatSpaceErrors[reason as keyof typeof chatSpaceErrors])
-        const detail = reason === 'in_use' ? apiErrorDetail(error) : null
-        return detail ? `${title} ${detail}` : title
+        return t(chatSpaceErrors[reason as keyof typeof chatSpaceErrors])
       }
     }
     return t('shared.requestFailed')
@@ -416,9 +412,7 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
     {members && refreshSpaces && <SpaceMembersDialog space={space} userId={userId} refreshSpaces={refreshSpaces}
       onLeft={() => onAccessLost?.()} close={() => setMembers(false)} />}
     {panes.confirmation}
-    {notice && <Dialog title={notice.title} onClose={() => setNotice(undefined)}>
-      {notice.detail && <p className="modal-body">{notice.detail}</p>}
-    </Dialog>}
+    {notice && <Dialog title={notice} onClose={() => report(undefined)}>{null}</Dialog>}
     {sessionCreation && <SessionCreationDialog spaceId={space.id} userId={userId} groupId={sessionCreation.groupId}
       onCancel={() => setSessionCreation(undefined)} onCreate={async (body: ChatSpaceSessionCreateDTO, key) => {
         const created = await createChatSpaceSession(space.id, body, key)
@@ -451,11 +445,7 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
         setDeletion({ ...deletion, busy: true })
         void write(() => deleteTreeRow(space.id, deletion.request, deletion.row.itemId)).then(() => setDeletion(undefined))
           .catch((error: Error) => {
-            const cause = error.cause
-            if (cause instanceof ApiError && cause.code === 'in_use') {
-              setDeletion(undefined)
-              setNotice({ title: t('chatSpace.inUse'), detail: apiErrorDetail(cause) })
-            } else if (isVersionConflict(cause)) {
+            if (isVersionConflict(error.cause)) {
               setDeletion(undefined)
               report(error.message)
             } else setDeletion({ ...deletion, error: error.message })

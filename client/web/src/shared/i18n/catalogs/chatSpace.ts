@@ -100,7 +100,6 @@ export const chatSpaceCatalog = {
   'chatSpace.retryRun': { 'en-US': 'Retry run', 'zh-CN': '重试运行' },
   'chatSpace.nameExists': { 'en-US': 'This name already exists.', 'zh-CN': '名称已存在。' },
   'chatSpace.folderNotEmpty': { 'en-US': 'The folder is not empty.', 'zh-CN': '目录不为空。' },
-  'chatSpace.inUse': { 'en-US': 'This resource is still in use.', 'zh-CN': '该资源仍被使用。' },
   'chatSpace.schedules': { 'en-US': 'Schedules', 'zh-CN': '计划任务' },
   'chatSpace.scheduleCreate': { 'en-US': 'Create schedule', 'zh-CN': '创建计划任务' },
   'chatSpace.scheduleEmpty': { 'en-US': 'No schedules yet', 'zh-CN': '暂无计划任务' },
