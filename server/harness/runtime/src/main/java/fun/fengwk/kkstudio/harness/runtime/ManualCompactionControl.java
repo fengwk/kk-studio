@@ -25,7 +25,7 @@ import fun.fengwk.kkstudio.harness.runtime.thread.ExecutionActivity;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadTreeLocks;
 import fun.fengwk.kkstudio.harness.spi.compaction.CompactionConfigProvider;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
-import fun.fengwk.kkstudio.harness.spi.driver.DriverCapabilities.ManualCompaction;
+import fun.fengwk.kkstudio.harness.spi.driver.ManualCompaction;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
@@ -128,8 +128,8 @@ final class ManualCompactionControl {
     }
     requireAgent(thread, path, idle.agent().agentId());
     AgentDriver driver = driverRegistry.of(idle.agent().driverId());
-    ManualCompaction mode = driver.capabilities().manualCompaction();
-    if (unavailableMode(thread, mode)) {
+    ManualCompaction mode = driver.manualCompaction();
+    if (stopped && mode == ManualCompaction.IDLE_NATIVE) {
       return new Disabled(DisabledReason.EXECUTION_UNSUPPORTED);
     }
     BranchSettings settings = compactionSettings(idle.agent(), path.baseSettings());
@@ -262,11 +262,6 @@ final class ManualCompactionControl {
     }
     return new CompactThreadResult(
         updated, start.identity().turnId(), entry.id(), compaction.childThreadId());
-  }
-
-  private static boolean unavailableMode(ThreadState thread, ManualCompaction mode) {
-    return mode == ManualCompaction.UNSUPPORTED
-        || (thread.executionControl().isStopped() && mode == ManualCompaction.IDLE_NATIVE);
   }
 
   private static void requireHead(ThreadState thread, UUID expectedHead) {

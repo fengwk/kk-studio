@@ -87,8 +87,7 @@ import fun.fengwk.kkstudio.harness.runtime.thread.ThreadLifecycleCoordinator;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.TurnResolveTransientException;
 import fun.fengwk.kkstudio.harness.spi.driver.CompactionResolution;
-import fun.fengwk.kkstudio.harness.spi.driver.DriverCapabilities;
-import fun.fengwk.kkstudio.harness.spi.driver.DriverCapabilities.ManualCompaction;
+import fun.fengwk.kkstudio.harness.spi.driver.ManualCompaction;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
@@ -1201,7 +1200,7 @@ class HarnessRuntimeManualCompactionTest {
     var driver =
         spy(
             new FakeAgentDriver(resolver::resolve)
-                .withCapabilities(new DriverCapabilities(ManualCompaction.IDLE_NATIVE)));
+                .withManualCompaction(ManualCompaction.IDLE_NATIVE));
     return fixture(store, store, resolver, driver);
   }
 

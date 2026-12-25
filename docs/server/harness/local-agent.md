@@ -1,6 +1,6 @@
 # Local Agent Driver
 
-Local Agent 把回合交给执行环境（Environment）上的原生程序，如 Claude Code 或 Codex。程序自己调用模型和工具，Daemon 托管进程。[Local 驱动](../../../server/harness/agent-local/pom.xml) 将原生事件写入 Server 的对话记录，支持 Fork 和原生空闲压缩（`id = "local"`，`IDLE_NATIVE`）。
+Local Agent 把回合交给执行环境（Environment）上的原生程序，如 Claude Code 或 Codex。程序自己调用模型和工具，Daemon 托管进程。[Local 驱动](../../../server/harness/agent-local/pom.xml) 将原生事件写入 Server 的对话记录，支持 Fork，并声明空闲压缩由原生程序完成（`id = "local"`，`IDLE_NATIVE`）。
 
 例如，原生程序改完 README 后连接中断，Server 可能还没收到结果。恢复连接时先查原执行的日志，从上次保存的位置继续读，不能因为没看到回复就再发一次启动请求。
 

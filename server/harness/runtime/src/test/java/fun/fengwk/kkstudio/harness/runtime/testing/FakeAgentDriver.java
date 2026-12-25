@@ -16,13 +16,12 @@ import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverActivity;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverApplied;
-import fun.fengwk.kkstudio.harness.spi.driver.DriverCapabilities;
-import fun.fengwk.kkstudio.harness.spi.driver.DriverCapabilities.ManualCompaction;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverExecution;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverStopResult;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverStorage;
 import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
+import fun.fengwk.kkstudio.harness.spi.driver.ManualCompaction;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
@@ -59,7 +58,7 @@ public final class FakeAgentDriver implements AgentDriver {
 
   private final Supplier<TurnResolution> turnResolution;
   private String id = "fake";
-  private DriverCapabilities capabilities = new DriverCapabilities(ManualCompaction.IDLE_SUMMARY);
+  private ManualCompaction manualCompaction = ManualCompaction.IDLE_SUMMARY;
   private LockedDriverState state = NONE_STATE;
   private DriverApplied applied;
   private DriverStopResult stopResult = new DriverStopResult(null, List.of());
@@ -107,8 +106,8 @@ public final class FakeAgentDriver implements AgentDriver {
     return this;
   }
 
-  public FakeAgentDriver withCapabilities(DriverCapabilities capabilities) {
-    this.capabilities = Objects.requireNonNull(capabilities, "capabilities");
+  public FakeAgentDriver withManualCompaction(ManualCompaction manualCompaction) {
+    this.manualCompaction = Objects.requireNonNull(manualCompaction, "manualCompaction");
     return this;
   }
 
@@ -129,8 +128,8 @@ public final class FakeAgentDriver implements AgentDriver {
   }
 
   @Override
-  public DriverCapabilities capabilities() {
-    return capabilities;
+  public ManualCompaction manualCompaction() {
+    return manualCompaction;
   }
 
   @Override

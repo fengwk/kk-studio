@@ -2,7 +2,7 @@
 
 Builtin Agent 由 Server 调用模型。模型提出 `edit` 时，[Builtin 驱动](../../../server/harness/agent-builtin/pom.xml) 校验回复并准备工具批，Runtime 负责审批和执行。工具结果写入历史后，再发起下一次模型调用。向模型服务发送 HTTP 请求和解析流式响应由 [Harness Model](model.md) 负责。
 
-驱动标识为 `builtin`，支持 Fork 和空闲摘要压缩（`IDLE_SUMMARY`）。下图描述一次模型调用；它可以包含多次尝试。
+驱动标识为 `builtin`，支持 Fork，并声明空闲压缩由摘要分支完成（`IDLE_SUMMARY`）。下图描述一次模型调用；它可以包含多次尝试。
 
 ```mermaid
 ---
