@@ -1046,5 +1046,7 @@
   "fun.fengwk.kkstudio.work.DurableWorkStoreIntegrationTest": 22.73,
   "fun.fengwk.kkstudio.work.WorkDispatcherLifecycleTest": 1.488,
   "fun.fengwk.kkstudio.work.WorkNotificationsTest": 0.06,
-  "fun.fengwk.kkstudio.work.WorkValuesTest": 0.098
+  "fun.fengwk.kkstudio.work.WorkValuesTest": 0.098,
+  "fun.fengwk.kkstudio.harness.runtime.SubagentTasksTest": 0.013,
+  "fun.fengwk.kkstudio.platform.harness.store.PostgresqlTaskCreationConcurrencyTest": 0.355
 }
