@@ -49,10 +49,18 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
         and cluster_node_id = :nodeInstanceId
       """;
 
+  /** 跳过正被会话删除锁住的行，避免两边按相反顺序锁多行；跳过的行随会话删除或租约到期消失。 */
   static final String DELETE_ALL_SQL =
       """
-      delete from realtime_subscription
-      where cluster_node_id = :nodeInstanceId
+      with candidates as (
+          select thread_id
+          from realtime_subscription
+          where cluster_node_id = :nodeInstanceId
+          for update skip locked
+      )
+      delete from realtime_subscription s
+      using candidates c
+      where s.thread_id = c.thread_id and s.cluster_node_id = :nodeInstanceId
       """;
 
   static final String HAS_REMOTE_SUBSCRIPTION_SQL =
