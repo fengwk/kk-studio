@@ -20,7 +20,7 @@ import {
   useAgentThreadController,
 } from '@/features/thread/runtime/controllers/useAgentThreadController'
 import { chatSpaceAgentsQuery, chatSpaceEnvironmentsQuery } from '@/features/chat-space/queries'
-import { ownAgentsQuery } from '@/shared/api/agent-queries'
+import { ownAgentsQuery } from '@/shared/api/catalog-queries'
 import { ApiError } from '@/shared/api/client'
 import { agentSelectOptions } from '@/shared/lib/agent-groups'
 import { harnessService } from '@/shared/api/harness-service'

@@ -13,9 +13,9 @@ import { formatBackendDate } from '@/shared/lib/date-format'
 import { Button } from '@/shared/ui/controls/Button'
 import { FieldError } from '@/shared/ui/controls/FieldError'
 import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
-import { chatSpaceKeys } from './queries'
+import { chatSpaceKeys, chatSpaceMembersQuery } from './queries'
 import { isAbsoluteSessionCwd } from './session-creation'
-import { listChatSpaceMembers, listChatSpaceSchedules } from './chat-space-api'
+import { listChatSpaceSchedules } from './chat-space-api'
 import { isCreateRejected, isManualRunRejected } from './chat-space-action-retry'
 import { ScheduleEditor } from './ScheduleEditor'
 import { formatTrigger, repeatTrigger } from './schedule-trigger'
@@ -76,7 +76,7 @@ export function SchedulesPanel({ spaceId, userId, tree, collapsed, drawerOpen, o
       narrow?.removeEventListener?.('change', schedule)
     }
   }, [collapsed, dataUpdatedAt, drawerOpen, earliest, errorUpdatedAt, fetchStatus, refetch, spaceId])
-  const members = useQuery({ queryKey: [...chatSpaceKeys.space(spaceId), 'members'], queryFn: ({ signal }) => listChatSpaceMembers(spaceId, signal) })
+  const members = useQuery(chatSpaceMembersQuery(spaceId))
   const placement = useSpacePlacementOptions(spaceId, userId, Boolean(draft))
   const isSpaceOwner = members.data?.some((member: ChatSpaceMemberDTO) => member.userId === userId && member.role === 'OWNER') ?? false
   const resourcesLoading = placement.pending || members.isPending

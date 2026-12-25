@@ -51,6 +51,7 @@ export function applyChatSpaceTreeRename(
   return current
 }
 
+/** Read-only view of the tree that the space's event stream maintains; an independent read could roll it back. */
 export function chatSpaceTreeQuery(spaceId: string) {
   return queryOptions({
     queryKey: chatSpaceKeys.tree(spaceId),

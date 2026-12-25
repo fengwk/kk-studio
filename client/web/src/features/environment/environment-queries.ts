@@ -1,6 +1,14 @@
+import { queryOptions } from '@tanstack/react-query'
 import type { EnvironmentDTO } from '@/shared/api/generated/contracts'
 import { environmentService } from '@/features/environment/environment-service'
+import { dropDataOnRejection } from '@/shared/api/query-rejection'
 import { queryKeys } from '@/shared/lib/query-keys'
+
+/** 当前用户自己的环境卡片。 */
+export const ownEnvironmentsQuery = queryOptions({
+  queryKey: queryKeys.environments.list,
+  queryFn: dropDataOnRejection(signal => environmentService.listEnvironments(signal)),
+})
 
 /**
  * 运行进度只存在于 owner 内存，服务端不持久化也不为每条进度广播事件；

@@ -1,8 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { normalizeThreadName } from '@/features/thread/thread-name'
 import { HostDirectoryField } from '@/features/chat-space/HostDirectoryField'
-import { chatSpaceEnvironmentsQuery, chatSpaceKeys } from '@/features/chat-space/queries'
+import { chatSpaceEnvironmentsQuery } from '@/features/chat-space/queries'
+import { chatSpaceTreeQuery } from '@/features/chat-space/chat-space-tree-query'
 import { ApiError, apiErrorDetail, request } from '@/shared/api/client'
 import type { ChatSpaceDTO, ChatSpaceForksRequest, ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
@@ -54,7 +55,6 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
   const { t } = useI18n()
   const inputId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
-  const cache = useQueryClient()
   const [name, setName] = useState(title)
   const [groupSelection, setGroupSelection] = useState<string>()
   const [environmentId, setEnvironmentId] = useState(placement.environmentId)
@@ -62,10 +62,7 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
   const [continueWithoutDraft, setContinueWithoutDraft] = useState(false)
   const [frozen, setFrozen] = useState<{ body: ChatSpaceForksRequest; key: string }>()
   const normalizedTitle = normalizeThreadName(name)
-  const tree = useQuery({
-    queryKey: chatSpaceKeys.tree(space.id),
-    queryFn: ({ signal }) => request('GET /api/chat-spaces/{spaceId}/tree', { path: { spaceId: space.id } }, { signal }),
-  })
+  const tree = useQuery(chatSpaceTreeQuery(space.id))
   const sourceGroupId = useMemo(
     () => tree.data?.items.find(item => item.harnessSessionId === sourceSessionId)?.groupId ?? '',
     [sourceSessionId, tree.data?.items],
@@ -84,7 +81,6 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
       'POST /api/chat-spaces/{spaceId}/forks', { path: { spaceId: space.id }, body }, { idempotencyKey: key },
     ),
     retry: false,
-    onSuccess: () => { void cache.invalidateQueries({ queryKey: chatSpaceKeys.tree(space.id) }) },
     onError: failure => {
       if (failure instanceof ApiError && failure.status != null && failure.status >= 400 && failure.status < 500) {
         setFrozen(undefined)

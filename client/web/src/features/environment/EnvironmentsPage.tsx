@@ -15,8 +15,7 @@ import { EnvironmentInstallModal } from '@/features/environment/EnvironmentInsta
 import { EnvironmentConfigModal } from '@/features/environment/EnvironmentConfigModal'
 import { EnvironmentConfigStatusBadge } from '@/features/environment/EnvironmentConfigStatusBadge'
 import { EnvironmentManagementModal } from '@/features/environment/EnvironmentManagementModal'
-import { environmentRuntimeQueryOptions } from '@/features/environment/environment-runtime-query'
-import { environmentService } from '@/features/environment/environment-service'
+import { environmentRuntimeQueryOptions, ownEnvironmentsQuery } from '@/features/environment/environment-queries'
 import { PageHeading } from '@/shared/ui/layout/PageHeading'
 import '@/shared/ui/cards/resource-page.css'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
@@ -109,10 +108,7 @@ export function EnvironmentsPage() {
     void queryClient.invalidateQueries({ queryKey: queryKeys.environments.all })
   }, [queryClient])
 
-  const environmentsQuery = useQuery({
-    queryKey: queryKeys.environments.list,
-    queryFn: () => environmentService.listEnvironments(),
-  })
+  const environmentsQuery = useQuery(ownEnvironmentsQuery)
 
   // 环境事实（注册表与连接租约，含心跳续租、断线与注销）由服务端在提交后推送 changed：
   // 只提示回读权威列表，因此不再用固定轮询掩盖状态变化；订阅建立（首订与重连重订阅）

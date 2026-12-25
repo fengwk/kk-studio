@@ -11,8 +11,8 @@ import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
-import { chatSpaceKeys } from './queries'
-import { leaveChatSpace, listChatSpaceMembers, listChatSpaceUserDirectory, putChatSpaceMember, removeChatSpaceMember, renameChatSpace, setChatSpaceArchived } from './chat-space-api'
+import { chatSpaceKeys, chatSpaceMembersQuery } from './queries'
+import { leaveChatSpace, listChatSpaceUserDirectory, putChatSpaceMember, removeChatSpaceMember, renameChatSpace, setChatSpaceArchived } from './chat-space-api'
 import { SpaceNameDialog } from './SpaceNameDialog'
 import { isVersionConflict } from './chat-space-action-retry'
 import { useSpaceWrite } from './useSpaceWrite'
@@ -25,9 +25,7 @@ export function SpaceMembersDialog({ space, userId, refreshSpaces, onLeft, close
   close: () => void
 }) {
   const { t } = useI18n()
-  const membersKey = [...chatSpaceKeys.space(space.id), 'members'] as const
-  const members = useQuery({ queryKey: membersKey,
-    queryFn: ({ signal }) => listChatSpaceMembers(space.id, signal) })
+  const members = useQuery(chatSpaceMembersQuery(space.id))
   const self = members.isSuccess ? members.data.find(member => member.userId === userId) : undefined
   const owner = self?.role === 'OWNER'
   const lastOwner = owner && members.data?.filter(member => member.role === 'OWNER').length === 1
@@ -102,7 +100,7 @@ export function SpaceMembersDialog({ space, userId, refreshSpaces, onLeft, close
         {owner && <>
           <Button variant="secondary" disabled={!enabled} onClick={() => setRenaming(true)}>{t('chatSpace.renameSpace')}</Button>
           {space.archivedAt != null ? <Button variant="secondary" disabled={!enabled}
-            onClick={() => void change.run(() => setArchived(false), undefined, membersKey)}>{t('chatSpace.restoreSpace')}</Button>
+            onClick={() => void change.run(() => setArchived(false), undefined, chatSpaceKeys.members(space.id))}>{t('chatSpace.restoreSpace')}</Button>
             : !space.defaultForUserId && <Button variant="secondary" disabled={!enabled}
               onClick={() => { change.reset(); setConfirm({ kind: 'archive' }) }}>{t('chatSpace.archiveSpace')}</Button>}
         </>}
@@ -125,7 +123,7 @@ export function SpaceMembersDialog({ space, userId, refreshSpaces, onLeft, close
       icon: confirm.kind === 'archive' ? 'archive' : undefined,
       tone: 'danger', onConfirm: () => {
         if (!enabled) return
-        if (confirm.kind === 'archive') void change.run(() => setArchived(true), closeConfirm, membersKey)
+        if (confirm.kind === 'archive') void change.run(() => setArchived(true), closeConfirm, chatSpaceKeys.members(space.id))
         else if (confirm.kind === 'remove') void change.run(() => removeChatSpaceMember(space.id, confirm.member.userId), closeConfirm)
         else void change.run(async () => { await leaveChatSpace(space.id); onLeft() })
       },

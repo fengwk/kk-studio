@@ -71,8 +71,8 @@ export const agentService = {
   listAgents: (signal?: AbortSignal): Promise<AgentDTO[]> =>
     request('GET /api/platform/agents', {}, { signal }),
 
-  listTools: (): Promise<ToolCatalogEntryDTO[]> =>
-    request('GET /api/platform/tools', {}),
+  listTools: (signal?: AbortSignal): Promise<ToolCatalogEntryDTO[]> =>
+    request('GET /api/platform/tools', {}, { signal }),
 
   createAgent: (data: AgentCreateDTO): Promise<AgentDTO> =>
     request('POST /api/platform/agents', { body: data }),

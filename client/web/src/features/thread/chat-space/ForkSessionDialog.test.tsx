@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AccountContext } from '@/features/account/account-context'
 import type { ChatSpaceDTO, ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtures'
+import { chatSpaceKeys } from '@/features/chat-space/queries'
 import { setLocale } from '@/shared/i18n'
 import { ForkSessionDialog } from './ForkSessionDialog'
 
@@ -35,6 +36,12 @@ const spaceTree: ChatSpaceTreeDTO = {
     },
   ],
 }
+/** The event stream is one version ahead of the HTTP tree: another member just created a folder. */
+const streamedTree: ChatSpaceTreeDTO = {
+  ...spaceTree,
+  treeVersion: '2',
+  groups: [...spaceTree.groups, { id: '00000000-0000-4000-8000-000000000012', parentId: null, name: 'Fresh', position: 1 }],
+}
 const offlineEnvironment = testChatSpaceEnvironment({
   id: 'inherited', name: 'Inherited environment', ownerId: userId, status: 'OFFLINE', ready: false,
 })
@@ -47,7 +54,8 @@ afterEach(() => {
 })
 
 function renderDialog(cwd = '/work/source', environmentId = offlineEnvironment.id) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  queryClient.setQueryData(chatSpaceKeys.tree(sourceSpace.id), streamedTree)
   const submittedBodies: unknown[] = []
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://localhost')
@@ -87,7 +95,7 @@ function renderDialog(cwd = '/work/source', environmentId = offlineEnvironment.i
       </AccountContext.Provider>
     </QueryClientProvider>,
   )
-  return { onCreated, submittedBodies }
+  return { onCreated, queryClient, submittedBodies }
 }
 
 describe('ForkSessionDialog', () => {
@@ -111,6 +119,17 @@ describe('ForkSessionDialog', () => {
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Working directory' }), { target: { value: '/work/fork/' } })
     await waitFor(() => expect(createButton).toBeEnabled())
+  })
+
+  it('keeps the space tree delivered by the event stream', async () => {
+    const user = userEvent.setup()
+    setLocale('en-US')
+    const { queryClient } = renderDialog('/work/source', readyEnvironment.id)
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create' })).toBeEnabled())
+    await user.click(screen.getByRole('button', { name: 'Folder' }))
+    expect(screen.getByRole('option', { name: 'Fresh' })).toBeInTheDocument()
+    expect(queryClient.getQueryData(chatSpaceKeys.tree(sourceSpace.id))).toEqual(streamedTree)
   })
 
   it('defaults to the source session folder in the current space and allows switching folders', async () => {

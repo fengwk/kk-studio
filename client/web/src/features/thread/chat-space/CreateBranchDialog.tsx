@@ -1,8 +1,7 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import type { SelectOption } from '@/shared/lib/select-option'
 import { useEffect, useId, useRef, useState } from 'react'
 import { normalizeThreadName } from '@/features/thread/thread-name'
-import { chatSpaceKeys } from '@/features/chat-space/queries'
 import { ApiError, apiErrorDetail, isConflictReason, request } from '@/shared/api/client'
 import type { ChatSpaceBranchCreateDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
@@ -42,7 +41,6 @@ export function CreateBranchDialog({
   onClose(): void
 }) {
   const { t } = useI18n()
-  const cache = useQueryClient()
   const inputId = useId()
   const nameRef = useRef<HTMLInputElement>(null)
   const [name, setName] = useState(initialTitle)
@@ -62,10 +60,7 @@ export function CreateBranchDialog({
       { idempotencyKey: key },
     ),
     retry: false,
-    onSuccess: ({ threadId }) => {
-      void cache.invalidateQueries({ queryKey: chatSpaceKeys.tree(spaceId) })
-      onCreated(threadId)
-    },
+    onSuccess: ({ threadId }) => onCreated(threadId),
   })
 
   const isFourHundredError = create.error instanceof ApiError

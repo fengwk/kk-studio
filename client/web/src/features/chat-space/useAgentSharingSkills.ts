@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { ownAgentsQuery } from '@/shared/api/agent-queries'
+import { ownAgentsQuery } from '@/shared/api/catalog-queries'
 import type { AgentDTO } from '@/shared/api/generated/contracts'
 
 /**

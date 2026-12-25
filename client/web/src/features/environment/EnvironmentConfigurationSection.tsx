@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Mono } from '@/shared/ui/data/Mono'
 import { useI18n } from '@/shared/i18n'
-import { environmentRuntimeQueryOptions } from '@/features/environment/environment-runtime-query'
+import { environmentRuntimeQueryOptions } from '@/features/environment/environment-queries'
 import {
   environmentProxyText,
   presentEnvironmentConfig,

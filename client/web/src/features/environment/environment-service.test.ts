@@ -59,8 +59,9 @@ describe('environmentService', () => {
   /** 测试意图：验证 Environment 列表查询命中平台环境资源。 */
   it('lists environments from the platform resource', async () => {
     apiRequest.mockResolvedValue([])
-    await service.listEnvironments()
-    expect(apiRequest).toHaveBeenCalledWith('GET /api/platform/environments', {})
+    const { signal } = new AbortController()
+    await service.listEnvironments(signal)
+    expect(apiRequest).toHaveBeenCalledWith('GET /api/platform/environments', {}, { signal })
   })
 
   /** 测试意图：验证单个 Environment 详情以路径参数定位。 */

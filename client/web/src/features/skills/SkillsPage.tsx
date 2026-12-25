@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Package, Pencil, RefreshCw, Trash2 } from 'lucide-react'
 import { ResourceEmptyState } from '@/shared/ui/cards/ResourceEmptyState'
+import { skillRepositoriesQuery } from '@/shared/api/catalog-queries'
 import {
   confirmSkillRemovals,
   requiredSkillRemovals,
@@ -28,10 +29,7 @@ function repositoryName(address: string): string {
 export function SkillsPage() {
   const { t } = useI18n()
   const client = useQueryClient()
-  const repositories = useQuery({
-    queryKey: queryKeys.skillRepositories.list,
-    queryFn: ({ signal }) => skillLibraryService.list(signal),
-  })
+  const repositories = useQuery(skillRepositoriesQuery)
   const [search, setSearch] = useState('')
   const [editor, setEditor] = useState<{ repository?: SkillRepositoryDTO; autoPreview?: boolean } | null>(null)
   const [removal, setRemoval] = useState<{ repository: SkillRepositoryDTO; items: SkillRemovalDTO[]; changed: boolean } | null>(null)

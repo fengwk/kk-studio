@@ -15,8 +15,8 @@ import { ChatSpaceShell, type ChatSpaceShellProps } from '@/features/chat-space/
 import type { PaneRendererProps, PaneRenderers, PaneTarget } from '@/features/chat-space/pane-target'
 import { SpaceNameDialog } from '@/features/chat-space/SpaceNameDialog'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
-import { chatSpaceKeys } from '@/features/chat-space/queries'
-import { createChatSpace, listChatSpaces } from '@/features/chat-space/chat-space-api'
+import { chatSpaceKeys, chatSpacesQuery } from '@/features/chat-space/queries'
+import { createChatSpace } from '@/features/chat-space/chat-space-api'
 import type { ChatSpaceDTO } from '@/shared/api/generated/contracts'
 import { useResourceSync } from '@/platform/app-events/useResourceSync'
 import { useI18n } from '@/shared/i18n'
@@ -72,9 +72,7 @@ function ChatSpaceAccess({ userId, expired }: { userId: string; expired: boolean
   const notice = (location.state as { spaceNotice?: 'chatSpace.accessLost' | 'chatSpace.spaceArchived' } | null)?.spaceNotice
   const [creating, setCreating] = useState(false)
   const query = useQueryClient()
-  const { refetch } = useQuery({
-    queryKey: chatSpaceKeys.spaces(userId), queryFn: ({ signal }) => listChatSpaces(signal), enabled: false,
-  })
+  const { refetch } = useQuery({ ...chatSpacesQuery(userId), enabled: false })
   const [membership, setMembership] = useState<{ spaces?: ChatSpaceDTO[]; status: 'checking' | 'ready' | 'failed' }>({ status: 'checking' })
   const [showArchived, setShowArchived] = useState(false)
   const sequence = useRef(0)

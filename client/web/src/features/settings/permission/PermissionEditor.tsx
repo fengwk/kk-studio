@@ -11,9 +11,8 @@ import {
   updateRule,
 } from '@/features/settings/permission-utils'
 import type { PermissionGroupDraft } from '@/features/settings/system-settings-draft'
-import { agentService } from '@/shared/api/agent-service'
+import { toolsQuery } from '@/shared/api/catalog-queries'
 import { requireTranslationKey, useI18n } from '@/shared/i18n'
-import { queryKeys } from '@/shared/lib/query-keys'
 import { Button } from '@/shared/ui/controls/Button'
 import { IconButton } from '@/shared/ui/controls/IconButton'
 import { Select } from '@/shared/ui/controls/Select'
@@ -40,11 +39,8 @@ export function PermissionEditor({
   options: SystemSettingsSchemaOptionDTO[]
 }) {
   const { t } = useI18n()
-  const toolsQuery = useQuery({
-    queryKey: queryKeys.tools.list,
-    queryFn: () => agentService.listTools(),
-  })
-  const permissionToolCandidates = buildPermissionToolCandidates(toolsQuery.data ?? [])
+  const tools = useQuery(toolsQuery)
+  const permissionToolCandidates = buildPermissionToolCandidates(tools.data ?? [])
   const catalogNames = permissionToolCandidates.map((tool) => tool.value)
 
   return (

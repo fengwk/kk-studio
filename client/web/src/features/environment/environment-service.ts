@@ -10,8 +10,8 @@ import type {
 } from '@/shared/api/generated/contracts'
 
 export const environmentService = {
-  listEnvironments: (): Promise<EnvironmentDTO[]> =>
-    request('GET /api/platform/environments', {}),
+  listEnvironments: (signal?: AbortSignal): Promise<EnvironmentDTO[]> =>
+    request('GET /api/platform/environments', {}, { signal }),
 
   listEnvironmentEvents: (id: string): Promise<EnvironmentEventDTO[]> =>
     request('GET /api/platform/environments/{environmentId}/events', {

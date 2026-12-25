@@ -1,7 +1,7 @@
 import type { AgentDTO } from '@/shared/api/generated/contracts'
 import { useQuery, type QueryStatus } from '@tanstack/react-query'
 import { agentSelectOptions } from '@/shared/lib/agent-groups'
-import { ownAgentsQuery } from '@/shared/api/agent-queries'
+import { ownAgentsQuery } from '@/shared/api/catalog-queries'
 import { useI18n } from '@/shared/i18n'
 import type { SelectOption } from '@/shared/lib/select-option'
 import { chatSpaceAgentsQuery, chatSpaceEnvironmentsQuery } from './queries'

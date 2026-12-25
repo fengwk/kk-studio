@@ -22,7 +22,7 @@ describe('agentService', () => {
     await agentService.listProviders(signal)
     await agentService.listModels(signal)
     await agentService.listAgents(signal)
-    await agentService.listTools()
+    await agentService.listTools(signal)
 
     expect(request).toHaveBeenNthCalledWith(1, 'GET /api/platform/providers', {}, { signal })
     expect(request).toHaveBeenNthCalledWith(
@@ -32,7 +32,7 @@ describe('agentService', () => {
       { signal },
     )
     expect(request).toHaveBeenNthCalledWith(3, 'GET /api/platform/agents', {}, { signal })
-    expect(request).toHaveBeenNthCalledWith(4, 'GET /api/platform/tools', {})
+    expect(request).toHaveBeenNthCalledWith(4, 'GET /api/platform/tools', {}, { signal })
   })
 
   /**
