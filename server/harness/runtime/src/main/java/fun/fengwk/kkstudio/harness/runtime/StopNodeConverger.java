@@ -383,9 +383,7 @@ final class StopNodeConverger {
       LockedDriverState driverState) {
     Entry semanticHead = path.headIgnoringTrailingControlEntries();
     if (StopTurnWrites.isForeignOpenTurn(path, thread.id())
-        || (driverState.requestHeadEntryId() != null
-            && !driverState.resultAt(thread.headEntryId())
-            && !driverState.cancelsToolBatch())
+        || (driverState.requestHeadEntryId() != null && !driverState.resultAt(thread.headEntryId()))
         || !(semanticHead.payload() instanceof MessagePayload message)
         || message.message().role() != AgentMessageRole.ASSISTANT) {
       return List.of();

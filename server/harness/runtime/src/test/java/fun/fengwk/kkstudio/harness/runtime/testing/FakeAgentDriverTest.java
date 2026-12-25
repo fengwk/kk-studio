@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.harness.runtime.testing;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -61,20 +60,9 @@ class FakeAgentDriverTest {
     assertSame(stop, driver.stop(null, null, state, null, id(6), TurnEndReason.USER_STOP));
     assertEquals(DriverActivity.ACTIVE, state.activity());
     assertEquals(new WorkTarget(TestWorkTypes.MODEL, id(4)), state.workTarget());
-    assertFalse(state.cancelsToolBatch());
     assertTrue(driver.liveExecution(null, null).isEmpty());
 
     driver.withLiveExecution(true);
     assertTrue(driver.liveExecution(null, null).isPresent());
-
-    FakeAgentDriver.FakeLockedDriverState cancellingState =
-        new FakeAgentDriver.FakeLockedDriverState(
-            DriverActivity.RESPONSE_PENDING,
-            id(5),
-            null,
-            null,
-            new WorkTarget(TestWorkTypes.MODEL, id(4)),
-            true);
-    assertTrue(cancellingState.cancelsToolBatch());
   }
 }

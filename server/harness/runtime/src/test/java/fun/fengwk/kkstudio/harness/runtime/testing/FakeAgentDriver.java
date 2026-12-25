@@ -53,7 +53,6 @@ public final class FakeAgentDriver implements AgentDriver {
           null,
           null,
           null,
-          false,
           TurnMediaCapabilities.NONE,
           ImageInputTier.P1080);
 
@@ -226,7 +225,6 @@ public final class FakeAgentDriver implements AgentDriver {
       UUID resultEntryId,
       GenerationProjection projection,
       WorkTarget workTarget,
-      boolean cancelsToolBatch,
       TurnMediaCapabilities mediaCapabilities,
       ImageInputTier imageInputTier)
       implements LockedDriverState {
@@ -242,26 +240,15 @@ public final class FakeAgentDriver implements AgentDriver {
         UUID requestHeadEntryId,
         UUID resultEntryId,
         GenerationProjection projection,
-        WorkTarget workTarget,
-        boolean cancelsToolBatch) {
+        WorkTarget workTarget) {
       this(
           activity,
           requestHeadEntryId,
           resultEntryId,
           projection,
           workTarget,
-          cancelsToolBatch,
           TurnMediaCapabilities.NONE,
           ImageInputTier.P1080);
-    }
-
-    public FakeLockedDriverState(
-        DriverActivity activity,
-        UUID requestHeadEntryId,
-        UUID resultEntryId,
-        GenerationProjection projection,
-        WorkTarget workTarget) {
-      this(activity, requestHeadEntryId, resultEntryId, projection, workTarget, false);
     }
 
     @Override
