@@ -57,7 +57,7 @@ final class ThreadContextLock {
               .toList();
     }
     ThreadContext context = CLASSIFIER.classify(thread, state, driverState, siblings);
-    return new LockedThreadContext(state, context, driverState);
+    return new LockedThreadContext(state, context);
   }
 
   /** 公共 Tool 分类：只加载并锁定 Thread 与 Tool siblings，不读取 Driver，也不加载完整历史。 */
@@ -76,7 +76,7 @@ final class ThreadContextLock {
                 .toList()
             : List.of();
     ThreadContext context = CLASSIFIER.classify(thread, state, NoDriverState.INSTANCE, siblings);
-    return new LockedThreadContext(state, context, NoDriverState.INSTANCE);
+    return new LockedThreadContext(state, context);
   }
 
   private static boolean assistantHead(EntryCurrentState state) {

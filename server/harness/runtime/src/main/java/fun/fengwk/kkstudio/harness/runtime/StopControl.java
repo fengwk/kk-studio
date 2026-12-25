@@ -28,8 +28,6 @@ import fun.fengwk.kkstudio.harness.runtime.driver.DriverCommits;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.driver.TurnDrivers;
 import fun.fengwk.kkstudio.harness.runtime.thread.ExecutionActivity;
-import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContext;
-import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContextClassifier;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadLifecycleCoordinator;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadTreeLocks;
 import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
@@ -74,7 +72,6 @@ final class StopControl {
       Comparator.comparingInt((WorkTarget target) -> target.type().rank())
           .thenComparing(target -> target.type().value())
           .thenComparing(WorkTarget::id, UuidOrder.COMPARATOR);
-  private static final ThreadContextClassifier CLASSIFIER = new ThreadContextClassifier();
 
   private final HarnessStore store;
   private final DriverRegistry driverRegistry;
@@ -603,20 +600,16 @@ final class StopControl {
     List<ThreadStopContext> contexts = new ArrayList<>();
     for (StopTreeCollector.Candidate candidate : toStop) {
       EntryPath path = pathsByThread.get(candidate.thread().id());
-      EntryCurrentState state = statesByThread.get(candidate.thread().id());
       LockedDriverState driverState = driverStatesByThread.get(candidate.thread().id());
       List<ToolInvocation> siblings =
           StopNodeConverger.loadAssistantSiblings(tx, candidate.thread(), path, driverState);
-      ThreadContext context = CLASSIFIER.classify(candidate.thread(), state, driverState, siblings);
       contexts.add(
           new ThreadStopContext(
               candidate.thread(),
               candidate.stopRequestId(),
-              path,
               queuedByThread.get(candidate.thread().id()),
               driverState,
-              siblings,
-              context));
+              siblings));
     }
 
     contexts.stream()
