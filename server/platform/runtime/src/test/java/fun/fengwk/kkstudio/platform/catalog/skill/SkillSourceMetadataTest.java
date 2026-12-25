@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.catalog.skill;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -49,6 +50,18 @@ class SkillSourceMetadataTest {
     IllegalArgumentException error =
         assertThrows(IllegalArgumentException.class, () -> parse(content));
     assertFalse(error.getMessage().contains("secret-text"));
+  }
+
+  @Test
+  void rejectsNulInNameAndReplacesNulInDescription() {
+    IllegalArgumentException nameError =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> parse("---\nname: \"a\\0b\"\ndescription: d\n---\n"));
+    assertTrue(nameError.getMessage().contains("control characters"));
+
+    SkillSourceMetadata metadata = parse("---\nname: one\ndescription: \"a\\0b\"\n---\n");
+    assertEquals("a\uFFFDb", metadata.description());
   }
 
   @Test

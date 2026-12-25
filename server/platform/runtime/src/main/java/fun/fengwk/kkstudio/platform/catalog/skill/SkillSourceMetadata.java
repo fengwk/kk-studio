@@ -12,6 +12,8 @@ import org.yaml.snakeyaml.nodes.Tag;
 import org.yaml.snakeyaml.representer.Representer;
 import org.yaml.snakeyaml.resolver.Resolver;
 
+import fun.fengwk.kkstudio.common.text.NullCharacters;
+
 import java.io.StringReader;
 import java.nio.charset.CharacterCodingException;
 import java.util.HashSet;
@@ -44,7 +46,7 @@ record SkillSourceMetadata(String name, String description) {
       throw new IllegalArgumentException("front matter is not one valid YAML object");
     }
     String name = requireText(root, "name");
-    String description = requireText(root, "description");
+    String description = NullCharacters.replace(requireText(root, "description"));
     AgentSkillNames.require(name);
     return new SkillSourceMetadata(name, description);
   }

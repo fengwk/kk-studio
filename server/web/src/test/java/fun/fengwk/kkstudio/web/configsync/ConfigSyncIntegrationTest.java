@@ -166,6 +166,30 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
   }
 
   @Test
+  void rejectsNulInYamlImportBeforeDatabaseWrite() throws Exception {
+    String name = "sync_nul_" + unique();
+    String yaml =
+        "format: kk-studio-user-config-v1\nproviders:\n  - name: "
+            + name
+            + "\n    providerType: openai\n    description: \"bad\\0description\"\n";
+
+    MvcResult result =
+        mockMvc
+            .perform(
+                post("/api/me/config-sync/import")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(Map.of("yaml", yaml))))
+            .andExpect(status().isBadRequest())
+            .andReturn();
+    assertEquals(
+        "providers[0].description must not contain NUL", data(result).path("detail").asText());
+    assertNull(findProvider(null, name));
+    assertEquals(
+        0,
+        jdbc.queryForObject("select count(*) from provider where name = ?", Integer.class, name));
+  }
+
+  @Test
   void conflictingImportRequiresExplicitKeepExistingAndNeverOverwrites() throws Exception {
     UserSession user = createUser("config-sync-conflict-user");
     String name = "sync_conflict_" + unique();

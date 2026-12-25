@@ -85,6 +85,26 @@ class ConfigSyncYamlTest {
   }
 
   @Test
+  void rejectsNulInYamlValuesAndKeysWithFieldPath() {
+    DomainException value =
+        assertThrows(
+            DomainException.class,
+            () ->
+                yaml.parse(
+                    "format: kk-studio-user-config-v1\nproviders:\n  - name: \"bad\\0value\"\n"));
+    assertTrue(value.getMessage().contains("providers[0].name must not contain NUL"));
+
+    DomainException nestedKey =
+        assertThrows(
+            DomainException.class, () -> yaml.parse("providers:\n  - \"bad\\0key\": value\n"));
+    assertTrue(nestedKey.getMessage().contains("providers[0].bad\u0000key must not contain NUL"));
+
+    DomainException topLevelKey =
+        assertThrows(DomainException.class, () -> yaml.parse("\"bad\\0key\": value\n"));
+    assertTrue(topLevelKey.getMessage().contains("bad\u0000key must not contain NUL"));
+  }
+
+  @Test
   void duplicateKeysAreRejected() {
     assertThrows(DomainException.class, () -> yaml.parse("providers: []\nproviders: []\n"));
   }
