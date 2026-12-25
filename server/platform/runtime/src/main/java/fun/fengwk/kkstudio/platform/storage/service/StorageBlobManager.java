@@ -31,7 +31,7 @@ import java.util.UUID;
  *
  * <p>{@link #retain} 与 {@link #release} 必须运行在事务中（Spring {@code MANDATORY} 传播）： retain 仅对 ACTIVE 行生效
  * （DELETING 为终态，不可再 retain），release 将引用减一，减到 0 时在同一事务内切换到 DELETING， 并在事务提交后只唤醒本地后台维护线程；后台按
- * 预览→原始→行的顺序回收 S3 对象并条件删除行。原图零引用后的首轮回收在短事务内删除派生视图关系并逐个释放派生图引用，归零的派生图在后续轮次回收。 计数 FK（{@code
+ * 预览→原始→行的顺序回收 S3 对象并条件删除行。原图零引用后的首轮回收在短事务内删除派生视图关系并逐个释放派生图引用，归零的派生图在后续轮次回收。计数 FK（{@code
  * storage_upload.blob_id -> storage_blob.id}）为 RESTRICT，不会围绕本管理器发生级联删除。
  *
  * <p>所有状态切换由条件 UPDATE 在数据库行锁上串行化，应用层不持有长事务。DELETING 是终态（retain 只在 ACTIVE 行生效），因此后台清扫先在最短短事务内复核状态/引用
@@ -118,10 +118,6 @@ public class StorageBlobManager {
   @Transactional(propagation = Propagation.MANDATORY)
   public boolean release(UUID blobId) {
     Objects.requireNonNull(blobId, "blobId must not be null");
-    return releaseLocked(blobId);
-  }
-
-  private boolean releaseLocked(UUID blobId) {
     if (!blobRepository.releaseOnce(blobId)) {
       // 已 DELETING 或不存在：幂等视为已释放。
       return false;
@@ -228,7 +224,7 @@ public class StorageBlobManager {
               if (!viewBlobIds.isEmpty()) {
                 lockBlobs(viewBlobIds);
                 for (UUID viewBlobId : viewBlobIds) {
-                  if (!releaseLocked(viewBlobId)) {
+                  if (!release(viewBlobId)) {
                     throw new IllegalStateException(
                         "image model view reference could not be released: " + viewBlobId);
                   }

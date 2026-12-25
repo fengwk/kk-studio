@@ -889,7 +889,6 @@ class PluginPersistencePostgresIntegrationTest {
                         earlierStarted.countDown();
                         await(tryLock);
                         long version = configurations.lock(OWNER_1, PLUGIN).orElseThrow().version();
-                        awaitAfterViewCreated();
                         return attempts.claim(OWNER_1, PLUGIN, HASH_1, HASH_2, version);
                       }));
       var later =
@@ -928,17 +927,6 @@ class PluginPersistencePostgresIntegrationTest {
   private void awaitDatabaseClockAfter(String timestamp) {
     while (!jdbc.sql("select clock_timestamp() > ?::timestamptz + interval '2 milliseconds'")
         .param(timestamp)
-        .query(Boolean.class)
-        .single()) {
-      Thread.onSpinWait();
-    }
-  }
-
-  private void awaitAfterViewCreated() {
-    while (!jdbc.sql(
-            "select clock_timestamp() >= created_at + interval '1 millisecond'"
-                + " from plugin_auth_attempt where owner_user_id = ? and plugin_id = ?")
-        .params(OWNER_1, PLUGIN)
         .query(Boolean.class)
         .single()) {
       Thread.onSpinWait();

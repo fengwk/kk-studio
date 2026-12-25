@@ -68,7 +68,7 @@ class ToolHistoryActionsNulTest {
 
     assertDoesNotThrow(() -> ModelResponseValidator.validate(frozen));
     // durable 参数逐字保留，只有派生展示文本去掉 NUL。
-    assertEquals(arguments.length(), frozen.toolCalls().getFirst().argumentsJson().length());
+    assertEquals(arguments, frozen.toolCalls().getFirst().argumentsJson());
     assertEquals(
         "search for a\uFFFDb in /work in environment env",
         frozen.toolCalls().getFirst().historyAction());
