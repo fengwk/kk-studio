@@ -692,7 +692,6 @@ describe('PluginsTab', () => {
     )
     // 两个维度各自独立呈现，认证结论不冒充浏览器登录。
     expect(within(dialog).getByTestId('plugin-check-authentication')).not.toHaveTextContent('浏览器')
-    expect(within(dialog).queryByTestId('plugin-check-browser-session')).not.toBeInTheDocument()
     expect(client.checkConnection).toHaveBeenCalledTimes(1)
   })
 

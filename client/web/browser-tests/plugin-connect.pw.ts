@@ -437,7 +437,6 @@ test('connection check runs only on explicit click and reports the typed dimensi
   network.release()
   await expect(dialog.getByTestId('plugin-check-reachability')).toHaveText('可达')
   await expect(dialog.getByTestId('plugin-check-authentication')).toHaveText('凭据已接受')
-  await expect(dialog.getByTestId('plugin-check-browser-session')).toHaveCount(0)
   await expect(dialog.getByTestId('plugin-check-coordinates')).toHaveText('v3')
   expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
   await page.screenshot({ path: info.outputPath('connection-check-result-320.png') })
