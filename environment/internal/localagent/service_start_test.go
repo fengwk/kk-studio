@@ -95,16 +95,19 @@ func startTestService(t *testing.T, host LocalRuntimeHost, limit int) *Service {
 	return s
 }
 
-type unlaunchableSupervisor struct{ fakeSupervisor }
+type unlaunchableSupervisor struct {
+	fakeSupervisor
+	err error
+}
 
-func (*unlaunchableSupervisor) Start(context.Context, native.ProcessSpec) (native.ManagedProcess, error) {
-	return nil, errors.New("node is not executable")
+func (s *unlaunchableSupervisor) Start(context.Context, native.ProcessSpec) (native.ManagedProcess, error) {
+	return nil, s.err
 }
 
 // A bridge that cannot be launched ends the run with an ordinary terminal frame and a confirmed exit.
 func TestBridgeLaunchFailureEndsTheRun(t *testing.T) {
 	cwd := t.TempDir()
-	host, err := New(new(unlaunchableSupervisor), filepath.Join(cwd, "node"), filepath.Join(cwd, "bridge.mjs"), cwd, func() string { return "" })
+	host, err := New(&unlaunchableSupervisor{err: errors.New("node is not executable")}, filepath.Join(cwd, "node"), filepath.Join(cwd, "bridge.mjs"), cwd, func() string { return "" })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -500,6 +503,30 @@ func TestCrashedRunReleasesConcurrencySlot(t *testing.T) {
 	got := restarted.Control(t.Context(), route, startRequest(uuid.New(), t.TempDir(), route, time.Now(), false), true)
 	if got.ErrorCode != "" || got.State != accepted {
 		t.Fatalf("a run lost in the crash still blocks new turns: %v", got)
+	}
+}
+
+// A run whose process exit cannot be confirmed keeps that fact in the journal without
+// occupying a concurrent session slot.
+func TestUnconfirmedExitReleasesConcurrencySlot(t *testing.T) {
+	cwd := t.TempDir()
+	host, err := New(&unlaunchableSupervisor{err: native.ErrScopeNotConverged}, filepath.Join(cwd, "node"), filepath.Join(cwd, "bridge.mjs"), cwd, func() string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := startTestService(t, host, 1)
+	route := Route{uuid.New(), uuid.New()}
+	first := startRequest(uuid.New(), cwd, route, time.Now(), false)
+	if got := s.Control(t.Context(), route, first, true); got.State != accepted {
+		t.Fatalf("start: %v", got)
+	}
+	s.work.Wait()
+	attach := &p.LocalTurnControl{RunId: first.RunId, RequestId: "attach", Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: first.GetStart().GetAuthorization()}}}
+	if got := s.Control(t.Context(), route, attach, false); got.State != logicalEnd || got.Exit == nil || got.Exit.Confirmed {
+		t.Fatalf("unconfirmed exit: %v", got)
+	}
+	if got := s.Control(t.Context(), route, startRequest(uuid.New(), cwd, route, time.Now(), false), true); got.State != accepted || got.ErrorCode != "" {
+		t.Fatalf("an unconfirmed exit still blocks new turns: %v", got)
 	}
 }
 
