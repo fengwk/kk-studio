@@ -32,13 +32,11 @@ import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.ObjectSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
-import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.ToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.ToolInputAcceptance;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
@@ -50,13 +48,13 @@ import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
-import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskStart;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -71,7 +69,6 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
-import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
@@ -1422,37 +1419,28 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
   }
 
   private UUID acceptChild(UUID parentThreadId, String prompt) {
-    UUID threadId = UUID.randomUUID();
-    NewThreadCommand command = promptCommand(prompt);
-    runtime.spawn(
-        new SpawnRequest(
-            threadId,
+    SubagentTaskRequest request =
+        new SubagentTaskRequest(
             UUID.randomUUID(),
-            SETTINGS,
-            command,
             parentThreadId,
-            headEntryId(parentThreadId),
+            prompt,
+            "agent",
+            MAX_TURNS,
             null,
-            ThreadConstraints.NONE,
-            ThreadKind.SUBAGENT,
-            JoinDelivery.NOTIFY_PARENT,
-            new SpawnRequest.Budget(
-                MAX_TURNS, MAX_DEPTH, MAX_CONCURRENT_CHILDREN, MAX_CONCURRENT_THREADS),
-            UUID.randomUUID(),
-            ThreadCommandPayloadJsonCodec.requestHash(
-                new UserMessageCommandPayload(AgentMessage.user(prompt))),
             "Agent execution",
-            null),
-        AcceptancePreflight.IDENTITY);
-    return threadId;
-  }
-
-  private static NewThreadCommand promptCommand(String prompt) {
-    return new NewThreadCommand(
-        new UserMessageCommandPayload(AgentMessage.user(prompt)),
-        UUID.randomUUID(),
-        ThreadCommandPayloadJsonCodec.requestHash(
-            new UserMessageCommandPayload(AgentMessage.user(prompt))));
+            null);
+    return runtime
+        .startSubagentTask(
+            new SubagentTaskStart(
+                request,
+                headEntryId(parentThreadId),
+                SETTINGS.agentId(),
+                MAX_TURNS,
+                MAX_DEPTH,
+                MAX_CONCURRENT_CHILDREN,
+                MAX_CONCURRENT_THREADS,
+                thread -> new UserMessageCommandPayload(AgentMessage.user(prompt))))
+        .threadId();
   }
 
   /** 为执行根 Session 建立真实 Workspace 归属和成员关系。 */
@@ -1564,12 +1552,12 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                   sessionId,
                   null,
                   rootEntryId,
-                  HASH,
+                  (kind == ThreadKind.USER ? HASH : null),
                   "standalone",
                   threadId,
                   yoloEnabled ? PRINCIPAL.userId() : null,
                   kind,
-                  ThreadConstraints.NONE,
+                  (kind == ThreadKind.COMPACTION ? 100 : null),
                   ThreadExecutionControl.RUNNABLE,
                   0L,
                   1L,

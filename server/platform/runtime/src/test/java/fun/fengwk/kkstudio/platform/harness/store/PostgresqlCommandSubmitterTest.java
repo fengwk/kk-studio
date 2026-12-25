@@ -16,24 +16,21 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
-import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
-import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskStart;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
@@ -600,27 +597,21 @@ class PostgresqlCommandSubmitterTest {
   }
 
   private UUID spawnWaitingChild(UUID parent) {
-    UUID child = UUID.randomUUID();
     var current = runtime.findThreadState(parent).orElseThrow();
-    runtime.spawn(
-        new SpawnRequest(
-            child,
-            UUID.randomUUID(),
-            branchSettings(),
-            new NewThreadCommand(
-                new UserMessageCommandPayload(message("child")), UUID.randomUUID(), "a".repeat(64)),
-            parent,
+    SubagentTaskRequest request =
+        new SubagentTaskRequest(
+            UUID.randomUUID(), parent, "child", "agent", null, null, "Agent execution", null);
+    UUID child = request.childThreadId();
+    runtime.startSubagentTask(
+        new SubagentTaskStart(
+            request,
             current.headEntryId(),
+            branchSettings().agentId(),
             null,
-            ThreadConstraints.NONE,
-            ThreadKind.SUBAGENT,
-            JoinDelivery.NOTIFY_PARENT,
-            SpawnRequest.Budget.unlimited(),
-            UUID.randomUUID(),
-            "b".repeat(64),
-            "Agent execution",
-            null),
-        AcceptancePreflight.IDENTITY);
+            Integer.MAX_VALUE,
+            Integer.MAX_VALUE,
+            Integer.MAX_VALUE,
+            thread -> new UserMessageCommandPayload(message("child"))));
     // 持有子 Work 的租约但不运行它；随后唤醒的父 Work 可以确定性地立即执行。
     var held =
         store

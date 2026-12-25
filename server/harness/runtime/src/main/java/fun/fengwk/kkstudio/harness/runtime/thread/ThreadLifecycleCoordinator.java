@@ -240,7 +240,7 @@ public final class ThreadLifecycleCoordinator {
 
   /**
    * 对一批刚冻结的 Owner-turn Join 请求父 THREAD Work：结果只冻结 receipt，不构造 JOB_RESULT 通知、不分配父序列。STOPPED
-   * 父不恢复执行，仅当前维护压缩的匹配票据可以请求结算 Work。
+   * 父不恢复执行，仅当前维护压缩的匹配Join可以请求结算 Work。
    */
   private static void wakeSettleParents(
       HarnessStore.Transaction tx, List<ThreadJoin> settleMatches) {

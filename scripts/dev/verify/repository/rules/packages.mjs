@@ -5,7 +5,6 @@ import { relativeFromRoot, walkFiles } from './support/repository.mjs'
 
 const platformDomainRoots = [
   'account',
-  'agenttask',
   'catalog',
   'cluster',
   'configsync',
@@ -61,7 +60,6 @@ export const platformLayerByRoot = {
   settings: 2,
   storage: 2,
   temp: 2,
-  agenttask: 3,
   harness: 3,
   interaction: 3,
   orchestration: 3,

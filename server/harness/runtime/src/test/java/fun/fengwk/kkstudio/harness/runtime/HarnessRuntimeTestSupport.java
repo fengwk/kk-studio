@@ -10,9 +10,6 @@ import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
-import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -23,25 +20,18 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
-import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
-import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
-import fun.fengwk.kkstudio.harness.api.job.JobKind;
-import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
-import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.session.Session;
-import fun.fengwk.kkstudio.harness.api.session.SystemReminder;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -651,7 +641,7 @@ public final class HarnessRuntimeTestSupport {
                       threadId,
                       null,
                       ThreadKind.USER,
-                      ThreadConstraints.NONE,
+                      null,
                       ThreadExecutionControl.RUNNABLE,
                       0L,
                       1,
@@ -880,7 +870,7 @@ public final class HarnessRuntimeTestSupport {
         id,
         yoloEnabled ? id : null,
         ThreadKind.USER,
-        ThreadConstraints.NONE,
+        null,
         ThreadExecutionControl.RUNNABLE,
         0L,
         1,
@@ -891,48 +881,6 @@ public final class HarnessRuntimeTestSupport {
 
   static ThreadCommand withConsumedTurnStart(ThreadCommand command, UUID turnStartEntryId) {
     return command.markApplied(turnStartEntryId);
-  }
-
-  /** 使用给定的稳定 client id 与文本构造一条 USER_MESSAGE command。 */
-  static NewThreadCommand userMessageCommand(UUID idempotencyKey, String text) {
-    UserMessageCommandPayload payload = userMessagePayload(text);
-    return new NewThreadCommand(
-        payload, idempotencyKey, ThreadCommandPayloadJsonCodec.requestHash(payload));
-  }
-
-  /** 使用给定的稳定 client id 与文本构造一条 USER role 的 CUSTOM_MESSAGE command。 */
-  static NewThreadCommand userCustomMessageCommand(UUID idempotencyKey, String text) {
-    return new NewThreadCommand(
-        new CustomMessageCommandPayload(
-            new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text)))),
-        idempotencyKey,
-        ThreadCommandPayloadJsonCodec.requestHash(
-            new CustomMessageCommandPayload(
-                new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text))))));
-  }
-
-  /** 使用给定的稳定 client id 与文本构造一条运行时注入的 USER system-reminder CUSTOM_MESSAGE command。 */
-  static NewThreadCommand systemReminderCommand(UUID idempotencyKey, String text) {
-    return new NewThreadCommand(
-        new CustomMessageCommandPayload(AgentMessage.user(SystemReminder.wrap(text))),
-        idempotencyKey,
-        ThreadCommandPayloadJsonCodec.requestHash(
-            new CustomMessageCommandPayload(AgentMessage.user(SystemReminder.wrap(text)))));
-  }
-
-  /** 非唤醒的取消回执通知命令：只记录事实，不单独触发模型输入需求。 */
-  static NewThreadCommand notificationCommand(UUID idempotencyKey) {
-    NotificationCommandPayload payload =
-        new NotificationCommandPayload(
-            new NotificationPayload(
-                idempotencyKey,
-                NotificationKind.JOB_RESULT,
-                UUID.fromString("00000000-0000-0000-0000-000000999999"),
-                new JobReceipt(
-                    "job", JobKind.SUBAGENT, JobStatus.CANCELLED, "agent", null, null, null, null),
-                null));
-    return new NewThreadCommand(
-        payload, idempotencyKey, ThreadCommandPayloadJsonCodec.requestHash(payload));
   }
 
   static UserMessageCommandPayload userMessagePayload(String text) {

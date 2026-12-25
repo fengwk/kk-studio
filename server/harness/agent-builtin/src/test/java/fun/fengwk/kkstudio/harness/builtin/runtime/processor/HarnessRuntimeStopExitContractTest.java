@@ -628,7 +628,6 @@ class HarnessRuntimeStopExitContractTest {
               .insert(
                   new ThreadJoin(
                       joinId,
-                      CREATION_REQUEST_HASH,
                       child.parentThreadId(),
                       fixture.baseline.threadId(),
                       1L,

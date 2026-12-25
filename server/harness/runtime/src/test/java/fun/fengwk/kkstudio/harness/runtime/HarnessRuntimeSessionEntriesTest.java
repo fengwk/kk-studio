@@ -15,7 +15,6 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
@@ -104,12 +103,12 @@ class HarnessRuntimeSessionEntriesTest {
                       baseline.sessionId(),
                       baseline.threadId(),
                       baseline.rootEntryId(),
-                      HarnessRuntimeTestSupport.CREATION_REQUEST_HASH,
+                      null,
                       "subagent",
                       baseline.threadId(),
                       null,
                       ThreadKind.SUBAGENT,
-                      ThreadConstraints.NONE,
+                      null,
                       ThreadExecutionControl.RUNNABLE,
                       0L,
                       1,

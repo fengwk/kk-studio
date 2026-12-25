@@ -477,7 +477,6 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
               .insert(
                   new ThreadJoin(
                       joinId,
-                      ThreadProcessorTestSupport.CREATION_REQUEST_HASH,
                       parentId,
                       child.id(),
                       1L,

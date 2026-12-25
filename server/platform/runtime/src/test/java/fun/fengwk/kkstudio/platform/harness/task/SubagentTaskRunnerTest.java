@@ -2,17 +2,15 @@ package fun.fengwk.kkstudio.platform.harness.task;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -22,247 +20,58 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.SimpleTransactionStatus;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
-import tools.jackson.databind.json.JsonMapper;
+import org.mockito.InOrder;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.SpawnQuotaExceededException;
-import fun.fengwk.kkstudio.harness.api.SpawnRequest;
-import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.history.Entry;
-import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
-import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
+import fun.fengwk.kkstudio.harness.api.join.RunningToolCall;
+import fun.fengwk.kkstudio.harness.api.join.SubagentQuotaExceededException;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskReceipt;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRejectedException;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
-import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
-import fun.fengwk.kkstudio.harness.api.session.Session;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskStart;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
-import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
-import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
-import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
-import fun.fengwk.kkstudio.harness.tool.ToolCall;
-import fun.fengwk.kkstudio.harness.tool.ToolExecutionContext;
-import fun.fengwk.kkstudio.harness.tool.ToolExecutionRequest;
-import fun.fengwk.kkstudio.harness.tool.ToolOutcome;
-import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 import fun.fengwk.kkstudio.harness.tool.builtin.subagent.SubagentConfig;
-import fun.fengwk.kkstudio.harness.tool.builtin.subagent.SubagentTaskAcceptance;
-import fun.fengwk.kkstudio.harness.tool.builtin.subagent.SubagentTaskRejectedException;
-import fun.fengwk.kkstudio.harness.tool.builtin.subagent.TaskTool;
-import fun.fengwk.kkstudio.platform.agenttask.AgentTaskService;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
-import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
-import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 
-import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 
-/**
- * 平台侧 task 委派接受的回归基线：权限校验、稳定身份、幂等回放、忙碌子线程追加与错误收敛。
- *
- * <p>测试意图：Runtime 用窄接口 mock 表达；join 身份、命令形状与错误类型是本类的真实职责，而额度/深度/匹配/交付属于 Runtime，不在本测试断言范围。
- */
+/** 平台侧 task Runner 的职责：窄查询校验调用与子 Thread Agent、解析目标角色、调用 Runtime 原子准入并直接传播拒绝。 */
 class SubagentTaskRunnerTest {
 
   private static final String AGENT = "alpha";
   private static final UUID OWNER_ID = UUID.randomUUID();
   private static final UUID TARGET_AGENT_ID = UUID.randomUUID();
   private static final Instant NOW = Instant.parse("2026-06-01T00:00:00Z");
-  private static final UUID MODEL_ID =
-      UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8));
-  private final UUID parentThreadId = UUID.randomUUID();
-  private final UUID invocationId = UUID.randomUUID();
-  private final UUID parentHeadEntryId = UUID.randomUUID();
-  private final UUID rootSessionId = UUID.randomUUID();
-  private final BranchSettings target = new BranchSettings(TARGET_AGENT_ID, null);
 
   private final HarnessRuntime runtime = mock(HarnessRuntime.class);
   private final SubagentTurnAdmission admission = mock(SubagentTurnAdmission.class);
-  private final AgentRuntimeReader agents = mock(AgentRuntimeReader.class);
-  private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
+  private final UUID parentThreadId = UUID.randomUUID();
+  private final UUID rootThreadId = UUID.randomUUID();
+  private final UUID invocationId = UUID.randomUUID();
+  private final UUID parentHeadEntryId = UUID.randomUUID();
+  private final UUID rootSessionId = UUID.randomUUID();
   private final UUID parentActorId = UUID.randomUUID();
   private final UUID parentSpaceId = UUID.randomUUID();
   private final UUID parentAgentId = UUID.randomUUID();
   private final TurnIdentity.Placement parentPlacement =
       new TurnIdentity.Placement(UUID.randomUUID(), new UUID(0L, 998L), "/parent/workspace");
+  private TurnIdentity parentIdentity;
 
   @BeforeEach
-  void stubLatestChildJob() {
-    when(runtime.findLatestChildJoin(any()))
-        .thenAnswer(
-            call ->
-                Optional.of(
-                    join(
-                        invocationId,
-                        parentThreadId,
-                        call.getArgument(0),
-                        "0".repeat(64),
-                        AGENT,
-                        10)));
-  }
-
-  private SubagentTaskRunner runner(SubagentConfig config) {
-    when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
-    doAnswer(
-            invocation -> {
-              ((BiConsumer<AgentRuntime, String>) invocation.getArgument(3))
-                  .accept(
-                      ((SubagentTurnAdmission.Prepared) invocation.getArgument(2))
-                          .selection()
-                          .snapshot(),
-                      "{}");
-              return null;
-            })
-        .when(admission)
-        .commit(any(), any(), any(), any());
-    return new SubagentTaskRunner(
-        () -> runtime, new AgentTaskService(provider(runtime)), admission, () -> config);
-  }
-
-  private static SubagentTaskAcceptance acceptAsync(
-      SubagentTaskRunner runner, SubagentTaskRequest request) {
-    return runner.accept(request);
-  }
-
   @SuppressWarnings("unchecked")
-  private static ObjectProvider<HarnessRuntime> provider(HarnessRuntime runtime) {
-    ObjectProvider<HarnessRuntime> provider = mock(ObjectProvider.class);
-    when(provider.getIfAvailable()).thenReturn(runtime);
-    return provider;
-  }
-
-  private static SubagentConfig config() {
-    return new SubagentConfig(3, 4, 0, 10);
-  }
-
-  /** 父快照：存在冻结的 Model 调用，允许 AGENT 委派。 */
-  private void stubParent(List<String> allowedSubagents) {
-    stubParent(allowedSubagents, null);
-  }
-
-  private void stubParent(List<String> allowedSubagents, UUID environment) {
-    stubParent(allowedSubagents, environment, List.of());
-  }
-
-  private void stubParent(
-      List<String> allowedSubagents, UUID environment, List<UUID> delegationPath) {
-    ThreadSnapshot parent = mock(ThreadSnapshot.class);
-    ToolInvocation tool = mock(ToolInvocation.class);
-    Entry turnStartEntry = mock(Entry.class);
-    TurnStartPayload turnStart = mock(TurnStartPayload.class);
-    when(parent.thread())
-        .thenReturn(
-            new ThreadState(
-                parentThreadId,
-                rootSessionId,
-                null,
-                parentHeadEntryId,
-                "0".repeat(64),
-                "main",
-                parentThreadId,
-                parentActorId,
-                ThreadKind.USER,
-                ThreadConstraints.NONE,
-                ThreadExecutionControl.RUNNABLE,
-                0L,
-                5L,
-                3L,
-                NOW,
-                NOW));
-    when(parent.toolSiblings()).thenReturn(List.of(tool));
-    when(tool.id()).thenReturn(invocationId);
-    EntryCurrentState parentState = mock(EntryCurrentState.class);
-    when(parent.entryState()).thenReturn(parentState);
-    when(turnStartEntry.payload()).thenReturn(turnStart);
-    AgentRuntime parentRuntime = parentRuntime(parentAgentId, allowedSubagents, environment);
-    when(admission.currentAgent(parentAgentId, OWNER_ID)).thenReturn(parentRuntime);
-    when(turnStart.identity())
-        .thenReturn(
-            new TurnIdentity(
-                UUID.randomUUID(),
-                parentActorId,
-                parentSpaceId,
-                new TurnIdentity.AgentRef(parentAgentId, OWNER_ID, "builtin"),
-                parentPlacement,
-                delegationPath,
-                UUID.randomUUID(),
-                0));
-    when(parentState.openTurnStart()).thenReturn(Optional.of(turnStartEntry));
-    when(runtime.getThreadSnapshot(parentThreadId)).thenReturn(parent);
-    AgentRuntime childSnapshot = childRuntime();
-    when(admission.prepare(any(), any(), any(), any(), any()))
-        .thenReturn(
-            new SubagentTurnAdmission.Prepared(
-                new SubagentTurnAdmission.Selection(null, childSnapshot, null), null));
-  }
-
-  @Test
-  void missingParentAgentBecomesTypedTaskFailure() {
-    stubParent(List.of(AGENT));
-    DomainException missing = DomainException.notFound("agent", "gone");
-    doThrow(missing).when(admission).currentAgent(any(), any());
-
-    SubagentTaskRejectedException rejected =
-        assertThrows(
-            SubagentTaskRejectedException.class,
-            () -> acceptAsync(runner(config()), request(null, null)));
-
-    assertEquals("parent Agent is no longer available", rejected.getMessage());
-    assertSame(missing, rejected.getCause());
-    verify(runtime, never()).spawn(any(), any());
-  }
-
-  @Test
-  void filteredSubagentExplainsEnvironmentAndListsAvailableNames() {
-    stubParent(List.of("cloud", "local-a"), UUID.randomUUID());
-    var failure =
-        assertThrows(
-            SubagentTaskRejectedException.class,
-            () -> runner(config()).accept(request(null, null)));
-    assertEquals(
-        "subagent_type \""
-            + AGENT
-            + "\" belongs to another environment and cannot run in this session; available: cloud / local-a",
-        failure.getMessage());
-    verify(admission, never()).prepare(any(), any(), any(), any(), any());
-  }
-
-  private static ThreadState accepted() {
-    return mock(ThreadState.class);
-  }
-
-  @Test
-  void preparesDelegationOutsideAdmissionTransaction() {
-    var authorization = mock(HarnessTurnAuthorization.class);
-    var turnPreparation = mock(TurnPreparation.class);
-    when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
-    AgentRuntime child = childRuntime();
-    when(agents.resolve(TARGET_AGENT_ID, null)).thenReturn(child);
-    var candidate = mock(TurnPreparation.Selection.class);
-    var prepared = mock(TurnPreparation.Prepared.class);
-    var target = new TurnPreparation.Target(UUID.randomUUID(), UUID.randomUUID());
-    var parent =
+  void setUp() {
+    parentIdentity =
         new TurnIdentity(
             UUID.randomUUID(),
             parentActorId,
@@ -270,955 +79,334 @@ class SubagentTaskRunnerTest {
             new TurnIdentity.AgentRef(parentAgentId, OWNER_ID, "builtin"),
             parentPlacement,
             List.of(),
-            parentHeadEntryId,
-            0);
-    when(turnPreparation.select(
-            TurnPreparation.Purpose.MESSAGE,
-            parent.actorId(),
-            target,
-            parent.spaceId(),
-            parent.placement(),
-            child))
-        .thenReturn(candidate);
-    when(turnPreparation.prepare(candidate))
-        .thenAnswer(
-            call -> {
-              assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
-              return prepared;
-            });
-    when(turnPreparation.freeze(prepared, candidate)).thenReturn("{}");
-    var admission =
-        new SubagentTurnAdmission(
-            authorization, agents, turnPreparation, mock(JdbcClient.class), transactions);
+            UUID.randomUUID(),
+            5L);
+    when(runtime.findSubagentTask(any())).thenReturn(Optional.empty());
+    when(runtime.findRunningToolCall(invocationId))
+        .thenReturn(
+            Optional.of(new RunningToolCall(rootThreadId, parentHeadEntryId, parentIdentity)));
+    when(runtime.findThreadSessionId(rootThreadId)).thenReturn(Optional.of(rootSessionId));
+    lenient().when(admission.currentAgent(TARGET_AGENT_ID, OWNER_ID)).thenReturn(childRuntime());
 
-    assertEquals(
-        child,
-        admission
-            .prepare(parentThreadId, parent, TARGET_AGENT_ID, AGENT, target)
-            .selection()
-            .snapshot());
-    var ordered = inOrder(transactions, turnPreparation);
-    ordered.verify(transactions).commit(any());
-    ordered.verify(turnPreparation).prepare(candidate);
-    AgentRuntime frozen = childRuntime();
-    when(turnPreparation.freeze(prepared, candidate)).thenReturn("{}");
-    when(agents.resolve(TARGET_AGENT_ID, null)).thenReturn(frozen);
-    var acceptedAgent = new AtomicReference<AgentRuntime>();
-    admission.commit(
-        parentThreadId,
-        parent,
-        admission.prepare(parentThreadId, parent, TARGET_AGENT_ID, AGENT, target),
-        (agent, preparation) -> acceptedAgent.set(agent));
-    assertEquals(frozen, acceptedAgent.get());
-    var selected = admission.prepare(parentThreadId, parent, TARGET_AGENT_ID, AGENT, target);
-    AgentRuntime moved = childRuntime(LocalAgentDriver.ID, UUID.randomUUID());
-    when(agents.resolve(TARGET_AGENT_ID, null)).thenReturn(moved);
-    var mismatch =
-        assertThrows(
-            DomainException.class,
-            () -> admission.commit(parentThreadId, parent, selected, (agent, preparation) -> {}));
-    assertEquals("LOCAL_ENVIRONMENT_MISMATCH", mismatch.reason());
+    doAnswer(
+            invocation -> {
+              BiFunction<AgentRuntime, String, Object> accept = invocation.getArgument(3);
+              return accept.apply(childRuntime(), "{}");
+            })
+        .when(admission)
+        .commit(any(), any(), any(), any());
+    lenient()
+        .when(runtime.startSubagentTask(any()))
+        .thenAnswer(
+            invocation -> {
+              SubagentTaskStart start = invocation.getArgument(0);
+              return new SubagentTaskReceipt(
+                  start.request().childThreadId(),
+                  start.request().invocationId(),
+                  start.request().title() == null ? "continued" : start.request().title(),
+                  false);
+            });
   }
 
-  private SubagentTaskRequest request(Integer maxTurns, UUID resumeThreadId) {
+  private SubagentTaskRunner runner(SubagentConfig config) {
+    return new SubagentTaskRunner(() -> runtime, admission, () -> config);
+  }
+
+  private static SubagentConfig config() {
+    return new SubagentConfig(3, 4, 0, 10);
+  }
+
+  private SubagentTaskRequest taskRequest(
+      Integer maxTurns, UUID resumeThreadId, String type, String title) {
     return new SubagentTaskRequest(
         invocationId,
         parentThreadId,
         "do the work",
-        AGENT,
+        type,
         maxTurns,
         resumeThreadId,
-        "Review task",
+        title,
         "call-1");
   }
 
-  private void stubLocalChild() {
-    AgentRuntime snapshot = childRuntime(LocalAgentDriver.ID, parentPlacement.environmentId());
+  private void stubTarget(List<String> allowed, UUID environment) {
+    when(admission.currentAgent(parentAgentId, OWNER_ID))
+        .thenReturn(parentRuntime(parentAgentId, allowed, environment));
     when(admission.prepare(any(), any(), any(), any(), any()))
-        .thenReturn(
-            new SubagentTurnAdmission.Prepared(
-                new SubagentTurnAdmission.Selection(null, snapshot, null), null));
+        .thenAnswer(
+            invocation ->
+                new SubagentTurnAdmission.Prepared(
+                    new SubagentTurnAdmission.Selection(
+                        null, childRuntime(), invocation.getArgument(4)),
+                    null));
   }
 
   @Test
-  void localSubagentRejectsExplicitBudget() {
-    stubParent(List.of(AGENT));
-    stubLocalChild();
-    var failure =
+  void findSubagentTaskReplayReturnsImmediatelyWithoutFurtherReads() {
+    SubagentTaskRequest request = taskRequest(null, null, AGENT, "Review task");
+    SubagentTaskReceipt existing =
+        new SubagentTaskReceipt(request.childThreadId(), invocationId, "Review task", false);
+    when(runtime.findSubagentTask(request)).thenReturn(Optional.of(existing));
+
+    assertEquals(existing, runner(config()).accept(request));
+    verify(runtime, never()).findRunningToolCall(any());
+    verify(admission, never()).prepare(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void endedToolCallRejectsBeforeTargetResolution() {
+    stubTarget(List.of(AGENT), null);
+    when(runtime.findRunningToolCall(invocationId)).thenReturn(Optional.empty());
+    assertThrows(
+        SubagentTaskRejectedException.class,
+        () -> runner(config()).accept(taskRequest(null, null, AGENT, "Review task")));
+
+    verify(admission, never()).prepare(any(), any(), any(), any(), any());
+    verify(runtime, never()).startSubagentTask(any());
+  }
+
+  @Test
+  void missingParentAgentBecomesTypedTaskFailure() {
+    stubTarget(List.of(AGENT), null);
+    DomainException missing = DomainException.notFound("agent", "gone");
+    doThrow(missing).when(admission).currentAgent(parentAgentId, OWNER_ID);
+    SubagentTaskRejectedException rejected =
         assertThrows(
-            SubagentTaskRejectedException.class, () -> runner(config()).accept(request(10, null)));
-    assertTrue(failure.getMessage().contains("cannot inject reminders"));
-    verify(runtime, never()).spawn(any(), any());
+            SubagentTaskRejectedException.class,
+            () -> runner(config()).accept(taskRequest(null, null, AGENT, "Review task")));
+    assertEquals("parent Agent is no longer available", rejected.getMessage());
+    assertSame(missing, rejected.getCause());
   }
 
   @Test
-  void localSubagentDoesNotInheritDefaultBudget() {
-    stubParent(List.of(AGENT));
-    stubLocalChild();
-    var accepted = accepted();
-    when(runtime.spawn(any(), any())).thenReturn(accepted);
-    runner(config()).accept(request(null, null));
-    ArgumentCaptor<SpawnRequest> spawn = ArgumentCaptor.forClass(SpawnRequest.class);
-    verify(runtime).spawn(spawn.capture(), any());
-    assertNull(spawn.getValue().budget().maxTurns());
+  void resumeValidatesBeforeAppendAndReturnsAppendWithoutPrepare() {
+    UUID childId = UUID.randomUUID();
+    SubagentTaskRequest request = taskRequest(null, childId, null, null);
+    stubTarget(List.of(AGENT), null);
+    when(runtime.findSubagentBranchAgentId(childId, parentThreadId))
+        .thenReturn(Optional.of(TARGET_AGENT_ID));
+    SubagentTaskReceipt appended =
+        new SubagentTaskReceipt(childId, UUID.randomUUID(), "existing", true);
+    when(runtime.appendSubagentTask(any())).thenReturn(Optional.of(appended));
+
+    assertEquals(appended, runner(config()).accept(request));
+
+    InOrder order = inOrder(admission, runtime);
+    order.verify(admission).validate(any(), any(), any(), any(), any());
+    order.verify(runtime).appendSubagentTask(any());
+    verify(admission, never()).prepare(any(), any(), any(), any(), any());
+    verify(runtime, never()).startSubagentTask(any());
+
+    verify(runtime).appendSubagentTask(request);
   }
 
   @Test
-  void acceptsTaskWithoutWaitingForJoinCompletion() {
-    stubParent(List.of(AGENT));
-    UUID sessionId = UUID.randomUUID();
-    UUID childThreadId =
-        SubagentTaskRunner.derive(invocationId, "kk-studio/harness/subagent/thread/");
-    ThreadState accepted = accepted();
-    when(runtime.spawn(any(), any())).thenReturn(accepted);
-    when(runtime.findJoin(invocationId)).thenReturn(Optional.empty());
-
-    SubagentTaskAcceptance result = runner(config()).accept(request(null, null));
-
-    ArgumentCaptor<TurnIdentity> parentIdentity = ArgumentCaptor.forClass(TurnIdentity.class);
-    ArgumentCaptor<TurnPreparation.Target> target =
-        ArgumentCaptor.forClass(TurnPreparation.Target.class);
-    verify(admission)
-        .prepare(
-            eq(parentThreadId),
-            parentIdentity.capture(),
-            eq(TARGET_AGENT_ID),
-            eq(AGENT),
-            target.capture());
-    assertEquals(parentActorId, parentIdentity.getValue().actorId());
-    assertEquals(parentPlacement, parentIdentity.getValue().placement());
-    assertEquals(rootSessionId, target.getValue().sessionId());
-    assertEquals(childThreadId, target.getValue().threadId());
-    assertEquals(childThreadId, result.childThreadId());
-    verify(runtime, never()).projectJoinReceipt(invocationId);
-    ArgumentCaptor<SpawnRequest> spawn = ArgumentCaptor.forClass(SpawnRequest.class);
-    verify(runtime).spawn(spawn.capture(), any());
-    assertEquals(JoinDelivery.NOTIFY_PARENT, spawn.getValue().delivery());
-    assertEquals(parentHeadEntryId, spawn.getValue().expectedParentHeadEntryId());
+  void invalidResumeThreadUsesDedicatedMessage() {
+    UUID childId = UUID.randomUUID();
+    when(runtime.findSubagentBranchAgentId(childId, parentThreadId)).thenReturn(Optional.empty());
+    SubagentTaskRejectedException rejected =
+        assertThrows(
+            SubagentTaskRejectedException.class,
+            () -> runner(config()).accept(taskRequest(null, childId, null, null)));
+    assertEquals(SubagentTaskRunner.INVALID_RESUME_THREAD_MESSAGE, rejected.getMessage());
+    verify(runtime, never()).appendSubagentTask(any());
   }
 
   @Test
-  void newDelegationAcceptsAtomicallyWithStableIdentityAndAdmissionLimits() {
-    stubParent(List.of(AGENT));
-    UUID sessionId = SubagentTaskRunner.derive(invocationId, "kk-studio/harness/subagent/session/");
-    UUID childThreadId =
-        SubagentTaskRunner.derive(invocationId, "kk-studio/harness/subagent/thread/");
-    ThreadState accepted = accepted();
-    when(runtime.spawn(any(), any())).thenReturn(accepted);
-
-    SubagentTaskAcceptance acceptance = acceptAsync(runner(config()), request(null, null));
-
-    assertEquals(childThreadId, acceptance.childThreadId());
-    assertEquals(invocationId, acceptance.jobId());
-    ArgumentCaptor<SpawnRequest> spawn = ArgumentCaptor.forClass(SpawnRequest.class);
-    ArgumentCaptor<AcceptancePreflight> preflight =
-        ArgumentCaptor.forClass(AcceptancePreflight.class);
-    verify(runtime).spawn(spawn.capture(), preflight.capture());
-
-    SpawnRequest accepted1 = spawn.getValue();
-    assertEquals(childThreadId, accepted1.threadId());
+  void resumeRoleMismatchAndRoleChangeKeepExistingMessages() {
+    UUID childId = UUID.randomUUID();
+    stubTarget(List.of(AGENT), null);
+    UUID otherAgent = UUID.randomUUID();
+    when(runtime.findSubagentBranchAgentId(childId, parentThreadId))
+        .thenReturn(Optional.of(otherAgent));
+    SubagentTaskRejectedException notAllowed =
+        assertThrows(
+            SubagentTaskRejectedException.class,
+            () -> runner(config()).accept(taskRequest(null, childId, null, null)));
     assertEquals(
-        SubagentTaskRunner.derive(invocationId, "kk-studio/harness/subagent/session/"),
-        accepted1.sessionId());
-    // 执行父关系由 Runtime 建立：请求携带父 Thread，ROOT settings 只由本次物化结果决定。
-    assertEquals(parentThreadId, accepted1.parentThreadId());
-    assertEquals(target, accepted1.settings());
-    // 模型 task 的同步 tool_result 由父 TOOL Work 交付。
-    assertEquals(ThreadKind.SUBAGENT, accepted1.kind());
-    assertEquals(JoinDelivery.NOTIFY_PARENT, accepted1.delivery());
-    assertEquals(invocationId, accepted1.ticketId());
-    // 源输入是携带用户提示的 USER_MESSAGE 占位命令。
-    assertTrue(accepted1.command().payload() instanceof UserMessageCommandPayload);
+        "subagent thread agent is not allowed; available: " + AGENT, notAllowed.getMessage());
 
-    // 未显式给出 max_turns 时用 policy 默认；额度按 config 快照冻结，0 表示不设树级上限。
-    assertEquals(parentHeadEntryId, accepted1.expectedParentHeadEntryId());
-    assertEquals(10, accepted1.budget().maxTurns().intValue());
-    assertEquals(request(null, null).requestHash(), accepted1.requestHash());
-    when(admission.newThreadHead(childThreadId)).thenReturn(UUID.randomUUID());
-    ThreadCommandPayload prepared =
-        preflight.getValue().prepare(mock(Session.class), accepted1.command().payload());
-    UserMessageCommandPayload payload = assertInstanceOf(UserMessageCommandPayload.class, prepared);
-    TurnIdentity childIdentity = payload.identity();
-    assertEquals(parentActorId, childIdentity.actorId());
-    assertEquals(parentPlacement, childIdentity.placement());
-    assertEquals(parentSpaceId, childIdentity.spaceId());
-    assertEquals(List.of(parentAgentId), childIdentity.delegationPath());
+    when(runtime.findSubagentBranchAgentId(childId, parentThreadId))
+        .thenReturn(Optional.of(TARGET_AGENT_ID));
+    SubagentTaskRejectedException changeRole =
+        assertThrows(
+            SubagentTaskRejectedException.class,
+            () -> runner(config()).accept(taskRequest(null, childId, "other-role", null)));
     assertEquals(
-        SubagentTaskRunner.derive(invocationId, "kk-studio/harness/subagent/turn/"),
-        childIdentity.turnId());
-    assertEquals(3, accepted1.budget().maxDepth());
-    assertEquals(4, accepted1.budget().maxConcurrentChildren());
-    assertEquals(Integer.MAX_VALUE, accepted1.budget().maxConcurrentThreads());
+        "subagent_type \"other-role\" is not allowed; available: " + AGENT,
+        changeRole.getMessage());
   }
 
   @Test
-  void nestedDelegationIdentityAppendsParentToFrozenPath() {
-    UUID rootAgentId = UUID.randomUUID();
-    stubParent(List.of(AGENT), null, List.of(rootAgentId));
-    UUID sessionId = UUID.randomUUID();
-    UUID childThreadId =
-        SubagentTaskRunner.derive(invocationId, "kk-studio/harness/subagent/thread/");
-    ThreadState accepted = accepted();
-    when(runtime.spawn(any(), any())).thenReturn(accepted);
+  void roleChangeToAllowedOtherSubagentIsRejected() {
+    UUID childId = UUID.randomUUID();
+    UUID otherId = UUID.randomUUID();
+    AgentRuntime.SubagentRuntime other =
+        new AgentRuntime.SubagentRuntime(otherId, "beta", "beta", null);
+    Agent agent =
+        Agent.builder().id(parentAgentId).ownerUserId(OWNER_ID).name("p").driver("builtin").build();
+    List<AgentRuntime.SubagentRuntime> subs =
+        List.of(new AgentRuntime.SubagentRuntime(TARGET_AGENT_ID, AGENT, AGENT, null), other);
+    when(admission.currentAgent(parentAgentId, OWNER_ID))
+        .thenReturn(new AgentRuntime(agent, OWNER_ID, null, null, subs, null));
+    when(runtime.findSubagentBranchAgentId(childId, parentThreadId))
+        .thenReturn(Optional.of(TARGET_AGENT_ID));
 
-    acceptAsync(runner(config()), request(null, null));
+    SubagentTaskRejectedException rejected =
+        assertThrows(
+            SubagentTaskRejectedException.class,
+            () -> runner(config()).accept(taskRequest(null, childId, "beta", null)));
+    assertEquals("cannot change the role of an existing subagent thread", rejected.getMessage());
+  }
 
-    ArgumentCaptor<SpawnRequest> spawn = ArgumentCaptor.forClass(SpawnRequest.class);
-    ArgumentCaptor<AcceptancePreflight> preflight =
-        ArgumentCaptor.forClass(AcceptancePreflight.class);
-    verify(runtime).spawn(spawn.capture(), preflight.capture());
-    when(admission.newThreadHead(childThreadId)).thenReturn(UUID.randomUUID());
-    ThreadCommandPayload prepared =
-        preflight.getValue().prepare(mock(Session.class), spawn.getValue().command().payload());
-    UserMessageCommandPayload payload = assertInstanceOf(UserMessageCommandPayload.class, prepared);
-    assertEquals(List.of(rootAgentId, parentAgentId), payload.identity().delegationPath());
-    assertEquals(parentSpaceId, payload.identity().spaceId());
+  @Test
+  void targetEnvironmentAndAllowListMessagesArePreserved() {
+    UUID envId = UUID.randomUUID();
+    AgentRuntime.SubagentRuntime remote =
+        new AgentRuntime.SubagentRuntime(UUID.randomUUID(), "remote", "remote", envId);
+    Agent parent =
+        Agent.builder().id(parentAgentId).ownerUserId(OWNER_ID).name("p").driver("builtin").build();
+    when(admission.currentAgent(parentAgentId, OWNER_ID))
+        .thenReturn(
+            new AgentRuntime(
+                parent,
+                OWNER_ID,
+                null,
+                null,
+                List.of(
+                    new AgentRuntime.SubagentRuntime(TARGET_AGENT_ID, AGENT, AGENT, null), remote),
+                null));
+    when(runtime.findSubagentBranchAgentId(any(), any())).thenReturn(Optional.empty());
+
+    SubagentTaskRejectedException otherEnvironment =
+        assertThrows(
+            SubagentTaskRejectedException.class,
+            () -> runner(config()).accept(taskRequest(null, null, "remote", "t")));
+    assertTrue(
+        otherEnvironment.getMessage().contains("belongs to another environment"),
+        otherEnvironment.getMessage());
+
+    SubagentTaskRejectedException unknown =
+        assertThrows(
+            SubagentTaskRejectedException.class,
+            () -> runner(config()).accept(taskRequest(null, null, "missing", "t")));
+    assertEquals(
+        "subagent_type \"missing\" is not allowed; available: " + AGENT, unknown.getMessage());
+  }
+
+  @Test
+  void resumeAppendMissPreparesAndStartsNewTaskOnChildWithPassedThreadHead() {
+    UUID childId = UUID.randomUUID();
+    SubagentTaskRequest request = taskRequest(6, childId, null, "continued");
+    stubTarget(List.of(AGENT), null);
+    when(runtime.findSubagentBranchAgentId(childId, parentThreadId))
+        .thenReturn(Optional.of(TARGET_AGENT_ID));
+    when(runtime.appendSubagentTask(any())).thenReturn(Optional.empty());
+
+    SubagentTaskReceipt accepted = runner(config()).accept(request);
+    assertEquals(childId, accepted.threadId());
+
+    ArgumentCaptor<SubagentTaskStart> captor = ArgumentCaptor.forClass(SubagentTaskStart.class);
+    verify(runtime).startSubagentTask(captor.capture());
+    SubagentTaskStart start = captor.getValue();
+    assertEquals(request, start.request());
+    assertEquals(parentHeadEntryId, start.parentHeadEntryId());
+    assertEquals(TARGET_AGENT_ID, start.agentId());
+    assertEquals(6, start.maxTurns());
+    assertEquals(3, start.maxDepth());
+    assertEquals(4, start.maxConcurrentChildren());
+    assertEquals(Integer.MAX_VALUE, start.maxConcurrentThreads());
+
+    ThreadState locked = threadState(childId, UUID.randomUUID(), UUID.randomUUID());
+    UserMessageCommandPayload payload = start.input().apply(locked);
+    assertEquals(locked.headEntryId(), payload.identity().acceptedHeadEntryId());
     assertEquals(parentActorId, payload.identity().actorId());
-    assertEquals(parentPlacement, payload.identity().placement());
+    assertEquals(5L, payload.identity().authorizationEpoch());
+    assertEquals(List.of(parentAgentId), payload.identity().delegationPath());
+    assertEquals("{}", payload.preparationJson());
+    assertEquals(TARGET_AGENT_ID, payload.settings().agentId());
   }
 
   @Test
-  void explicitMaxTurnsIsFrozenAndCommandKeysAreDeterministic() {
-    stubParent(List.of(AGENT));
-    ThreadState accepted = accepted();
-    when(runtime.spawn(any(), any())).thenReturn(accepted);
+  void localSubagentBudgetRulesArePreserved() {
+    when(admission.currentAgent(TARGET_AGENT_ID, OWNER_ID)).thenReturn(childRuntime("local"));
+    when(admission.prepare(any(), any(), any(), any(), any()))
+        .thenAnswer(
+            invocation ->
+                new SubagentTurnAdmission.Prepared(
+                    new SubagentTurnAdmission.Selection(
+                        null, childRuntime("local"), invocation.getArgument(4)),
+                    null));
+    when(admission.currentAgent(parentAgentId, OWNER_ID))
+        .thenReturn(parentRuntime(parentAgentId, List.of(AGENT), null));
 
-    acceptAsync(runner(config()), request(7, null));
-
-    ArgumentCaptor<SpawnRequest> command = ArgumentCaptor.forClass(SpawnRequest.class);
-    verify(runtime).spawn(command.capture(), any());
-    assertEquals(7, command.getValue().budget().maxTurns().intValue());
-    // 命令幂等键由 invocation + 槽位稳定派生，重放才能精确命中同一批命令。
-    UUID expectedKey =
-        SubagentTaskRunner.derive(invocationId, "kk-studio/harness/subagent/command/0/");
-    assertEquals(expectedKey, command.getValue().command().idempotencyKey());
-  }
-
-  @Test
-  void acceptedInvocationReplaysWithoutTouchingRuntimeAcceptance() {
-    // 已接受的回放不依赖父调用是否仍在执行：父快照已不可用时也必须返回既有子身份。
-    UUID childThreadId =
-        SubagentTaskRunner.derive(invocationId, "kk-studio/harness/subagent/thread/");
-    UUID childSessionId = UUID.randomUUID();
-    ThreadSnapshot child = mock(ThreadSnapshot.class);
-    when(child.thread())
-        .thenReturn(
-            new ThreadState(
-                childThreadId,
-                childSessionId,
-                parentThreadId,
-                UUID.randomUUID(),
-                "0".repeat(64),
-                "child",
-                parentThreadId,
-                null,
-                ThreadKind.SUBAGENT,
-                ThreadConstraints.NONE,
-                ThreadExecutionControl.RUNNABLE,
-                0L,
-                2L,
-                1L,
-                NOW,
-                NOW));
-    when(runtime.getThreadSnapshot(childThreadId)).thenReturn(child);
-    when(runtime.findJoin(invocationId))
-        .thenReturn(
-            Optional.of(
-                join(
-                    invocationId,
-                    parentThreadId,
-                    childThreadId,
-                    request(null, null).requestHash(),
-                    AGENT,
-                    10)));
-
-    SubagentTaskAcceptance acceptance = acceptAsync(runner(config()), request(null, null));
-
-    assertEquals(invocationId, acceptance.jobId());
-    assertEquals(childThreadId, acceptance.childThreadId());
-    verify(runtime, never()).spawn(any(), any());
-    verify(runtime, never()).getThreadSnapshot(parentThreadId);
-  }
-
-  @Test
-  void replayedInvocationWithAnyDifferentFrozenFactIsRejected() {
-    UUID childThreadId =
-        SubagentTaskRunner.derive(invocationId, "kk-studio/harness/subagent/thread/");
-    when(runtime.findJoin(invocationId))
-        .thenReturn(
-            Optional.of(
-                join(
-                    invocationId,
-                    parentThreadId,
-                    childThreadId,
-                    request(7, null).requestHash(),
-                    AGENT,
-                    7)));
-
-    List<SubagentTaskRequest> otherDelegations =
-        List.of(
-            // 另一个父 Thread 想复用同一 invocation。
-            new SubagentTaskRequest(
-                invocationId,
-                UUID.randomUUID(),
-                "do the work",
-                AGENT,
-                7,
-                null,
-                "Review task",
-                "call-1"),
-            // 不同 prompt / agent / max_turns 都不是同一次委派。
-            new SubagentTaskRequest(
-                invocationId, parentThreadId, "different", AGENT, 7, null, "Review task", "call-1"),
-            new SubagentTaskRequest(
-                invocationId,
-                parentThreadId,
-                "do the work",
-                "beta",
-                7,
-                null,
-                "Review task",
-                "call-1"),
-            new SubagentTaskRequest(
-                invocationId,
-                parentThreadId,
-                "do the work",
-                AGENT,
-                9,
-                null,
-                "Review task",
-                "call-1"),
-            new SubagentTaskRequest(
-                invocationId,
-                parentThreadId,
-                "do the work",
-                AGENT,
-                null,
-                null,
-                "Review task",
-                "call-1"),
-            // 目标是继续另一条子 Thread。
-            new SubagentTaskRequest(
-                invocationId,
-                parentThreadId,
-                "do the work",
-                AGENT,
-                7,
-                UUID.randomUUID(),
-                "Review task",
-                "call-1"));
-
-    for (SubagentTaskRequest other : otherDelegations) {
-      SubagentTaskRejectedException rejected =
-          assertThrows(
-              SubagentTaskRejectedException.class, () -> acceptAsync(runner(config()), other));
-      assertTrue(rejected.getMessage().contains("different delegation"), rejected.getMessage());
-    }
-    verify(runtime, never()).spawn(any(), any());
-  }
-
-  @Test
-  void defaultMaxTurnsChangeDoesNotRewriteAnAcceptedReceipt() {
-    // policy 默认 maxTurns 在两次调用之间变化时，同 invocation 仍必须回放既有接受结果而不是改写回执。
-    UUID childThreadId =
-        SubagentTaskRunner.derive(invocationId, "kk-studio/harness/subagent/thread/");
-    when(runtime.findJoin(invocationId))
-        .thenReturn(
-            Optional.of(
-                join(
-                    invocationId,
-                    parentThreadId,
-                    childThreadId,
-                    request(null, null).requestHash(),
-                    AGENT,
-                    10)));
-    ThreadSnapshot child = mock(ThreadSnapshot.class);
-    when(child.thread())
-        .thenReturn(
-            new ThreadState(
-                childThreadId,
-                UUID.randomUUID(),
-                parentThreadId,
-                UUID.randomUUID(),
-                "0".repeat(64),
-                "child",
-                parentThreadId,
-                null,
-                ThreadKind.SUBAGENT,
-                ThreadConstraints.NONE,
-                ThreadExecutionControl.RUNNABLE,
-                0L,
-                2L,
-                1L,
-                NOW,
-                NOW));
-    when(runtime.getThreadSnapshot(childThreadId)).thenReturn(child);
-
-    // 默认值从 10 变成 99：请求 hash 不含运行期默认值，回放仍然成立。
-    assertEquals(
-        childThreadId,
-        acceptAsync(runner(new SubagentConfig(3, 4, 0, 99)), request(null, null)).childThreadId());
-    verify(runtime, never()).spawn(any(), any());
-  }
-
-  @Test
-  void resumeRejectsSameNamedDifferentAgentIdentity() {
-    stubParent(List.of(AGENT));
-    UUID childThreadId = UUID.randomUUID();
-    ThreadSnapshot child = child(childThreadId, parentThreadId, 9L);
-    EntryCurrentState childState = mock(EntryCurrentState.class);
-    when(childState.baseSettings())
-        .thenReturn(new BranchSettings(TARGET_AGENT_ID, BuiltinExecution.of(MODEL_ID, "v1")));
-    stubChildIdentity(childState, childThreadId, UUID.randomUUID());
-    when(child.entryState()).thenReturn(childState);
-    when(runtime.getThreadSnapshot(childThreadId)).thenReturn(child);
-
-    SubagentTaskRejectedException rejected =
+    SubagentTaskRejectedException localExplicit =
         assertThrows(
             SubagentTaskRejectedException.class,
-            () -> acceptAsync(runner(config()), request(null, childThreadId)));
+            () -> runner(config()).accept(taskRequest(5, null, AGENT, "Review")));
+    assertTrue(localExplicit.getMessage().contains("max_turns does not apply to Local subagents"));
+    verify(runtime, never()).startSubagentTask(any());
 
-    assertTrue(rejected.getMessage().contains("agent"), rejected.getMessage());
-    verify(runtime, never()).spawn(any(), any());
+    runner(config()).accept(taskRequest(null, null, AGENT, "Review"));
+    ArgumentCaptor<SubagentTaskStart> captor = ArgumentCaptor.forClass(SubagentTaskStart.class);
+    verify(runtime).startSubagentTask(captor.capture());
+    assertNull(captor.getValue().maxTurns());
   }
 
   @Test
-  void busyChildAcceptsAdditionalPromptWithoutPriorDeliveryAndWithFixedPrefix() {
-    // 名称变化不影响稳定 Agent ID；resume 仍只追加 prompt。
-    stubParent(List.of(AGENT));
-    UUID childThreadId = UUID.randomUUID();
-    ThreadSnapshot child = child(childThreadId, parentThreadId, 9L);
-    when(child.entryState().baseSettings())
-        .thenReturn(
-            new BranchSettings(
-                UUID.nameUUIDFromBytes("old-agent-name".getBytes(StandardCharsets.UTF_8)),
-                BuiltinExecution.of(MODEL_ID, "v1")));
-    ThreadState accepted = accepted();
-    when(runtime.getThreadSnapshot(childThreadId)).thenReturn(child);
-    when(runtime.spawn(any(), any())).thenReturn(accepted);
+  void runtimeRejectionsPropagateUnchangedWithoutRetryOrSecondReplay() {
+    stubTarget(List.of(AGENT), null);
+    SubagentQuotaExceededException quota =
+        new SubagentQuotaExceededException("subagent concurrency quota exceeded");
+    doThrow(quota).when(runtime).startSubagentTask(any());
 
-    SubagentTaskAcceptance acceptance = acceptAsync(runner(config()), request(null, childThreadId));
-
-    assertEquals(childThreadId, acceptance.childThreadId());
-    ArgumentCaptor<SpawnRequest> command = ArgumentCaptor.forClass(SpawnRequest.class);
-    verify(runtime).spawn(command.capture(), any());
-    assertEquals(childThreadId, command.getValue().threadId());
-    assertNull(command.getValue().sessionId());
-    assertEquals(9L, command.getValue().continuation().expectedNextCommandSequence());
-    // 续接只追加 prompt，不会重设 child agent 或任务设置。
-    assertTrue(command.getValue().command().payload() instanceof UserMessageCommandPayload);
-  }
-
-  @Test
-  void busyResumeReplayWithChangedAgentIsRejectedInsteadOfRewritingChild() {
-    // 同一 invocation 的 busy 续接重放必须命中同一份委派：agent 变更属于另一次委派，拒绝而不修改子线程。
-    UUID childThreadId = UUID.randomUUID();
-    SubagentTaskRequest original = request(null, childThreadId);
-    when(runtime.findJoin(invocationId))
-        .thenReturn(
-            Optional.of(
-                join(
-                    invocationId,
-                    parentThreadId,
-                    childThreadId,
-                    original.requestHash(),
-                    AGENT,
-                    10)));
-    SubagentTaskRequest changedAgent =
-        new SubagentTaskRequest(
-            invocationId,
-            parentThreadId,
-            "do the work",
-            "beta",
-            null,
-            childThreadId,
-            "Review task",
-            "call-1");
-
-    SubagentTaskRejectedException rejected =
-        assertThrows(
-            SubagentTaskRejectedException.class, () -> acceptAsync(runner(config()), changedAgent));
-
-    assertTrue(rejected.getMessage().contains("different delegation"), rejected.getMessage());
-    verify(runtime, never()).spawn(any(), any());
-  }
-
-  @Test
-  void resumeCursorConflictRetriesWithFreshSnapshot() {
-    stubParent(List.of(AGENT));
-    UUID childThreadId = UUID.randomUUID();
-    UUID firstHead = UUID.randomUUID();
-    UUID secondHead = UUID.randomUUID();
-    ThreadSnapshot staleChild = child(childThreadId, parentThreadId, firstHead, 9L);
-    ThreadSnapshot freshChild = child(childThreadId, parentThreadId, secondHead, 12L);
-    ThreadState accepted = accepted();
-    when(runtime.getThreadSnapshot(childThreadId)).thenReturn(staleChild).thenReturn(freshChild);
-    when(runtime.spawn(any(), any()))
-        .thenThrow(DomainException.conflict("STALE_COMMAND_CURSOR", "stale"))
-        .thenReturn(accepted);
-
-    SubagentTaskAcceptance acceptance = acceptAsync(runner(config()), request(null, childThreadId));
-
-    assertEquals(childThreadId, acceptance.childThreadId());
-    ArgumentCaptor<SpawnRequest> command = ArgumentCaptor.forClass(SpawnRequest.class);
-    verify(runtime, times(2)).spawn(command.capture(), any());
-    // 第二次必须使用重新读取的 cursor，而不是第一次的陈旧 cursor。
-    assertEquals(secondHead, command.getAllValues().get(1).continuation().expectedHeadEntryId());
-  }
-
-  @Test
-  void domainCursorConflictRetriesAndOtherDomainErrorsPropagate() {
-    // 只能按 conflict + STALE_COMMAND_CURSOR 重试；同 reason 的其他 code 不能转成 tool 拒绝。
-    stubParent(List.of(AGENT));
-    UUID childThreadId = UUID.randomUUID();
-    ThreadSnapshot child = child(childThreadId, parentThreadId, 9L);
-    when(runtime.getThreadSnapshot(childThreadId)).thenReturn(child);
-    when(runtime.spawn(any(), any()))
-        .thenThrow(DomainException.conflict("STALE_COMMAND_CURSOR", "stale"))
-        .thenReturn(accepted());
-    assertEquals(
-        childThreadId, acceptAsync(runner(config()), request(null, childThreadId)).childThreadId());
-    verify(runtime, times(2)).spawn(any(), any());
-
-    DomainException wrongCode =
-        DomainException.validationReason("STALE_COMMAND_CURSOR", "not conflict");
-    doThrow(wrongCode).when(runtime).spawn(any(), any());
     assertSame(
-        wrongCode,
+        quota,
+        assertThrows(
+            SubagentQuotaExceededException.class,
+            () -> runner(config()).accept(taskRequest(null, null, AGENT, "Review"))));
+    verify(runtime, times(1)).startSubagentTask(any());
+    verify(runtime, times(1)).findSubagentTask(any());
+
+    DomainException domain = DomainException.conflict("TURN_HEAD_CHANGED", "head moved");
+    doThrow(domain).when(runtime).startSubagentTask(any());
+    assertSame(
+        domain,
         assertThrows(
             DomainException.class,
-            () -> acceptAsync(runner(config()), request(null, childThreadId))));
-    DomainException wrongReason = DomainException.conflict("OTHER_MODULE_CONFLICT", "other");
-    doThrow(wrongReason).when(runtime).spawn(any(), any());
-    assertSame(
-        wrongReason,
-        assertThrows(
-            DomainException.class,
-            () -> acceptAsync(runner(config()), request(null, childThreadId))));
-    verify(runtime, times(4)).spawn(any(), any());
+            () -> runner(config()).accept(taskRequest(null, null, AGENT, "Review"))));
   }
 
   @Test
-  void unexpectedFailureDoesNotResubmit() {
-    // 非游标错误只能复核票据，不得重复提交可能已产生副作用的请求。
-    stubParent(List.of(AGENT));
-    IllegalStateException failure = new IllegalStateException("store unavailable");
-    when(runtime.spawn(any(), any())).thenThrow(failure);
-
-    SubagentTaskRejectedException rejected =
-        assertThrows(
-            SubagentTaskRejectedException.class,
-            () -> acceptAsync(runner(config()), request(null, null)));
-
-    assertEquals(failure, rejected.getCause());
-    verify(runtime, times(1)).spawn(any(), any());
-  }
-
-  @Test
-  void replayFailureAfterSubmitFailureKeepsTheSubmitFailure() {
-    // 提交失败后的票据复核自身也失败时，抛出复核错误并保留提交失败，诊断不丢失首个原因。
-    stubParent(List.of(AGENT));
-    IllegalStateException submitFailure = new IllegalStateException("store unavailable");
-    IllegalStateException replayFailure = new IllegalStateException("join read failed");
-    when(runtime.spawn(any(), any())).thenThrow(submitFailure);
-    when(runtime.findJoin(invocationId))
-        .thenReturn(Optional.empty())
-        .thenReturn(Optional.empty())
-        .thenThrow(replayFailure);
-
-    IllegalStateException thrown =
-        assertThrows(
-            IllegalStateException.class, () -> acceptAsync(runner(config()), request(null, null)));
-
-    assertEquals(replayFailure, thrown);
-    assertEquals(List.of(submitFailure), List.of(thrown.getSuppressed()));
-    verify(runtime, times(1)).spawn(any(), any());
-  }
-
-  @Test
-  void nonCursorConflictDoesNotResubmit() {
-    // 明确业务冲突没有匹配票据时立即拒绝。
-    stubParent(List.of(AGENT));
-    when(runtime.spawn(any(), any()))
-        .thenThrow(DomainException.conflict("IDEMPOTENCY_KEY_REUSED", "different request"));
-
-    assertThrows(
-        SubagentTaskRejectedException.class,
-        () -> acceptAsync(runner(config()), request(null, null)));
-
-    verify(runtime, times(1)).spawn(any(), any());
-  }
-
-  @Test
-  void concurrentDuplicateLosingTheRaceReplaysTheWinnersJoin() {
-    stubParent(List.of(AGENT));
-    UUID childThreadId =
-        SubagentTaskRunner.derive(invocationId, "kk-studio/harness/subagent/thread/");
-    when(runtime.spawn(any(), any()))
-        .thenThrow(DomainException.conflict("IDEMPOTENCY_KEY_REUSED", "winner"));
-    // 竞争者先提交成功：本进程第一次提交冲突，随后的重读才看到胜者的 join。
-    when(runtime.findJoin(invocationId))
-        .thenReturn(Optional.empty())
-        .thenReturn(Optional.empty())
-        .thenReturn(
-            Optional.of(
-                join(
-                    invocationId,
-                    parentThreadId,
-                    childThreadId,
-                    request(null, null).requestHash(),
-                    AGENT,
-                    10)));
-    ThreadSnapshot child = mock(ThreadSnapshot.class);
-    when(child.thread())
-        .thenReturn(
-            new ThreadState(
-                childThreadId,
-                UUID.randomUUID(),
-                parentThreadId,
-                UUID.randomUUID(),
-                "0".repeat(64),
-                "child",
-                parentThreadId,
-                null,
-                ThreadKind.SUBAGENT,
-                ThreadConstraints.NONE,
-                ThreadExecutionControl.RUNNABLE,
-                0L,
-                2L,
-                1L,
-                NOW,
-                NOW));
-    when(runtime.getThreadSnapshot(childThreadId)).thenReturn(child);
-
-    SubagentTaskAcceptance acceptance = acceptAsync(runner(config()), request(null, null));
-
-    // 只提交一次；第二次循环按 join 回放，不重复入队 prompt。
-    assertEquals(invocationId, acceptance.jobId());
-    verify(runtime, times(1)).spawn(any(), any());
-  }
-
-  @Test
-  void rejectsDetachedOrForeignInvocationWithoutTouchingAcceptance() {
-    // 父调用已结束（无 Model）或 invocation 不在冻结的 tool siblings 中：不得凭 invocationId 越权。
-    ThreadSnapshot detached = mock(ThreadSnapshot.class);
-    when(runtime.getThreadSnapshot(parentThreadId)).thenReturn(detached);
-    SubagentTaskRejectedException detachedError =
-        assertThrows(
-            SubagentTaskRejectedException.class,
-            () -> acceptAsync(runner(config()), request(null, null)));
-    assertTrue(
-        detachedError.getMessage().contains("no longer attached"), detachedError.getMessage());
-
-    stubParent(List.of(AGENT));
-    ThreadSnapshot parent = runtime.getThreadSnapshot(parentThreadId);
-    when(parent.toolSiblings()).thenReturn(List.of());
-    SubagentTaskRejectedException missingSibling =
-        assertThrows(
-            SubagentTaskRejectedException.class,
-            () -> acceptAsync(runner(config()), request(null, null)));
-    assertTrue(
-        missingSibling.getMessage().contains("no longer attached"), missingSibling.getMessage());
-    verify(runtime, never()).spawn(any(), any());
-  }
-
-  @Test
-  void rejectsUnauthorizedSubagentTypeWithAvailableNames() {
-    // 多个可选 subagent 时错误必须列出全部名字，便于父 Agent 自我纠正。
-    stubParent(List.of("beta", "gamma"));
-
-    SubagentTaskRejectedException rejected =
-        assertThrows(
-            SubagentTaskRejectedException.class,
-            () -> acceptAsync(runner(config()), request(null, null)));
-
-    assertTrue(rejected.getMessage().contains("is not allowed"), rejected.getMessage());
-    assertTrue(rejected.getMessage().contains("beta / gamma"), rejected.getMessage());
-    verify(runtime, never()).spawn(any(), any());
-  }
-
-  @Test
-  void missingSnapshotsBecomeTypedTaskFailures() {
-    // resume 目标已消失：追加命令前重读失败必须收敛为 typed 失败。
-    stubParent(List.of(AGENT));
-    UUID missingChild = UUID.randomUUID();
-    doThrow(DomainException.notFound("thread", "child gone"))
-        .when(runtime)
-        .getThreadSnapshot(missingChild);
-    SubagentTaskRejectedException goneChild =
-        assertThrows(
-            SubagentTaskRejectedException.class,
-            () -> acceptAsync(runner(config()), request(null, missingChild)));
-    assertTrue(goneChild.getMessage().contains("was not found"), goneChild.getMessage());
-
-    // 父快照已消失（父线程被删）：同样不得凭 invocationId 继续。
-    stubParent(List.of(AGENT));
-    doThrow(DomainException.notFound("thread", "parent gone"))
-        .when(runtime)
-        .getThreadSnapshot(parentThreadId);
-    SubagentTaskRejectedException goneParent =
-        assertThrows(
-            SubagentTaskRejectedException.class,
-            () -> acceptAsync(runner(config()), request(null, null)));
-    assertTrue(goneParent.getMessage().contains("no longer attached"), goneParent.getMessage());
-
-    verify(runtime, never()).spawn(any(), any());
-  }
-
-  @Test
-  void domainMissingSnapshotsBecomeTaskFailuresButOtherCodesPropagate() {
-    // 父、续接子线程按 not-found 分类；其他 DomainException 原样抛出。
-    stubParent(List.of(AGENT));
-    UUID missingChild = UUID.randomUUID();
-    DomainException missing = DomainException.notFound("thread", "gone");
-    doThrow(missing).when(runtime).getThreadSnapshot(missingChild);
-    SubagentTaskRejectedException rejected =
-        assertThrows(
-            SubagentTaskRejectedException.class,
-            () -> acceptAsync(runner(config()), request(null, missingChild)));
-    assertSame(missing, rejected.getCause());
-    assertTrue(rejected.getMessage().contains("was not found"));
-
-    DomainException validation = DomainException.validation("thread", "invalid");
-    doThrow(validation).when(runtime).getThreadSnapshot(missingChild);
-    assertSame(
-        validation,
-        assertThrows(
-            DomainException.class,
-            () -> acceptAsync(runner(config()), request(null, missingChild))));
-    doThrow(validation).when(runtime).getThreadSnapshot(parentThreadId);
-    assertSame(
-        validation,
-        assertThrows(
-            DomainException.class, () -> acceptAsync(runner(config()), request(null, null))));
-    DomainException unrelatedMissing = DomainException.notFound("session", "gone");
-    doThrow(unrelatedMissing).when(runtime).getThreadSnapshot(parentThreadId);
-    assertSame(
-        unrelatedMissing,
-        assertThrows(
-            DomainException.class, () -> acceptAsync(runner(config()), request(null, null))));
-    doThrow(missing).when(runtime).getThreadSnapshot(parentThreadId);
-    rejected =
-        assertThrows(
-            SubagentTaskRejectedException.class,
-            () -> acceptAsync(runner(config()), request(null, null)));
-    assertSame(missing, rejected.getCause());
-    assertTrue(rejected.getMessage().contains("no longer attached"));
-  }
-
-  @Test
-  void domainSubmitMissingAndNonCursorConflictBecomeTaskFailures() {
-    // 已知 Harness 业务拒绝保留工具层语义，但不会重试非游标冲突。
-    stubParent(List.of(AGENT));
-    DomainException missing = DomainException.notFound("thread", "gone");
-    doThrow(missing).when(runtime).spawn(any(), any());
-    SubagentTaskRejectedException rejected =
-        assertThrows(
-            SubagentTaskRejectedException.class,
-            () -> acceptAsync(runner(config()), request(null, null)));
-    assertSame(missing, rejected.getCause());
-    assertTrue(rejected.getMessage().contains("parent thread no longer exists"));
-
-    DomainException conflict = DomainException.conflict("IDEMPOTENCY_KEY_REUSED", "different");
-    doThrow(conflict).when(runtime).spawn(any(), any());
-    rejected =
-        assertThrows(
-            SubagentTaskRejectedException.class,
-            () -> acceptAsync(runner(config()), request(null, null)));
-    assertSame(conflict, rejected.getCause());
-    DomainException unrelatedMissing = DomainException.notFound("session", "gone");
-    doThrow(unrelatedMissing).when(runtime).spawn(any(), any());
-    assertSame(
-        unrelatedMissing,
-        assertThrows(
-            DomainException.class, () -> acceptAsync(runner(config()), request(null, null))));
-    verify(runtime, times(3)).spawn(any(), any());
-  }
-
-  @Test
-  void admissionPreparationDomainErrorsPropagateUnchanged() {
-    // Admission 的准备阶段错误不能被包装成 task 拒绝。
-    stubParent(List.of(AGENT));
-    DomainException failure = DomainException.notFound("model", "model missing");
-    doThrow(failure).when(admission).prepare(any(), any(), any(), any(), any());
-    assertSame(
-        failure,
-        assertThrows(
-            DomainException.class, () -> acceptAsync(runner(config()), request(null, null))));
-    verify(runtime, never()).spawn(any(), any());
-  }
-
-  @Test
-  void exceptionWithoutMessageStillYieldsTypedFailureWithClassName() {
-    // 无 message 的 Runtime 拒绝也必须给出可读原因（退回异常类名），不能吞成空消息。
-    stubParent(List.of(AGENT));
-    doThrow(new IllegalArgumentException()).when(runtime).spawn(any(), any());
-
-    SubagentTaskRejectedException rejected =
-        assertThrows(
-            SubagentTaskRejectedException.class,
-            () -> acceptAsync(runner(config()), request(null, null)));
-
-    assertTrue(rejected.getMessage().contains("IllegalArgumentException"), rejected.getMessage());
-  }
-
-  @Test
-  void rejectsResumingAThreadOfAnotherParent() {
-    // 跨父 resume 在提交前直接以确切文案拒绝，不进入重试且不触发任何持久写入。
-    stubParent(List.of(AGENT));
-    UUID childThreadId = UUID.randomUUID();
-    ThreadSnapshot foreignChild = child(childThreadId, UUID.randomUUID(), 3L);
-    when(runtime.getThreadSnapshot(childThreadId)).thenReturn(foreignChild);
-
-    SubagentTaskRejectedException rejected =
-        assertThrows(
-            SubagentTaskRejectedException.class,
-            () -> acceptAsync(runner(config()), request(null, childThreadId)));
-
-    assertEquals(
-        "This subagent thread is no longer valid. Dispatch a new task without thread_id.",
-        rejected.getMessage());
-    verify(runtime, never()).spawn(any(), any());
-  }
-
-  @Test
-  void runtimeUnavailabilityAndRuntimeRejectionBecomeTypedTaskFailures() {
-    // 未装配 Runtime 时给出明确错误而不是 NullPointerException。
+  void runtimeUnavailableFailsWithTypedMessage() {
     SubagentTaskRunner offline =
-        new SubagentTaskRunner(
-            () -> null,
-            new AgentTaskService(provider(null)),
-            admission,
-            SubagentTaskRunnerTest::config);
-    SubagentTaskRejectedException unavailable =
-        assertThrows(
-            SubagentTaskRejectedException.class, () -> acceptAsync(offline, request(null, null)));
-    assertTrue(unavailable.getMessage().contains("not available"), unavailable.getMessage());
-
-    // Runtime 的额度/深度等业务拒绝（IllegalArgumentException）必须收敛为 typed task 失败，让 tool 报错而不是抛 NPE。
-    stubParent(List.of(AGENT));
-    doThrow(new IllegalArgumentException("parent join quota exceeded"))
-        .when(runtime)
-        .spawn(any(), any());
-    SubagentTaskRejectedException quota =
+        new SubagentTaskRunner(() -> null, admission, SubagentTaskRunnerTest::config);
+    SubagentTaskRejectedException error =
         assertThrows(
             SubagentTaskRejectedException.class,
-            () -> acceptAsync(runner(config()), request(null, null)));
-    assertTrue(quota.getMessage().contains("quota exceeded"), quota.getMessage());
-
-    // 父线程在提交前消失同样收敛为 typed 失败。
-    doThrow(DomainException.notFound("thread", "parent gone")).when(runtime).spawn(any(), any());
-    assertThrows(
-        SubagentTaskRejectedException.class,
-        () -> acceptAsync(runner(config()), request(null, null)));
+            () -> offline.accept(taskRequest(null, null, AGENT, "Review")));
+    assertEquals("HarnessRuntime is not available", error.getMessage());
+    assertFalse(error.getMessage().isBlank());
   }
 
-  @Test
-  void stableDerivationAndRequestHashDistinguishDelegations() {
-    UUID other = UUID.randomUUID();
-    assertEquals(
-        SubagentTaskRunner.derive(invocationId, "kk-studio/harness/subagent/thread/"),
-        SubagentTaskRunner.derive(invocationId, "kk-studio/harness/subagent/thread/"));
-    assertNotEquals(
-        SubagentTaskRunner.derive(invocationId, "kk-studio/harness/subagent/thread/"),
-        SubagentTaskRunner.derive(other, "kk-studio/harness/subagent/thread/"));
-    assertEquals(64, request(null, null).requestHash().length());
-    // 省略 max_turns 与显式值必须是不同身份；同一请求必须稳定。
-    assertEquals(request(null, null).requestHash(), request(null, null).requestHash());
-    assertNotEquals(request(null, null).requestHash(), request(10, null).requestHash());
-  }
-
-  @Test
-  void quotaRejectionReachesTaskToolAsNotStartedGuidance() {
-    stubParent(List.of(AGENT));
-    when(runtime.findJoin(invocationId)).thenReturn(Optional.empty());
-    when(runtime.spawn(any(), any()))
-        .thenThrow(new SpawnQuotaExceededException("subagent concurrency quota exceeded"));
-    TaskTool tool = new TaskTool(runner(config()), JsonMapper.builder().build());
-    ToolExecutionContext context =
-        new ToolExecutionContext(
-            invocationId,
-            parentThreadId,
-            rootSessionId,
-            NOW,
-            TurnMediaCapabilities.NONE,
-            Optional.empty());
-
-    ToolOutcome outcome =
-        tool.execute(
-            new ToolExecutionRequest(
-                tool.descriptor(),
-                new ToolCall(
-                    "call-1",
-                    "task",
-                    "{\"title\":\"Review task\",\"subagent_type\":\"alpha\",\"prompt\":\"do\"}"),
-                Duration.ZERO,
-                context),
-            ignored -> {});
-
-    assertTrue(
-        outcome.result().contents().toString().contains("concurrency limit is reached"),
-        outcome.result().contents().toString());
-  }
-
-  private static ThreadJoin join(
-      UUID joinId,
-      UUID parentThreadId,
-      UUID childThreadId,
-      String requestHash,
-      String agent,
-      Integer maxTurns) {
-    return new ThreadJoin(
-        joinId,
-        requestHash,
-        parentThreadId,
-        childThreadId,
-        1L,
-        maxTurns,
+  private static ThreadState threadState(UUID id, UUID parentId, UUID headId) {
+    return new ThreadState(
+        id,
+        UUID.randomUUID(),
+        parentId,
+        headId,
+        null,
+        "child",
+        parentId,
+        null,
+        ThreadKind.SUBAGENT,
+        null,
+        ThreadExecutionControl.RUNNABLE,
         0L,
-        null,
-        null,
-        null,
+        1L,
+        0L,
         NOW,
-        NOW,
-        JoinDelivery.NOTIFY_PARENT,
-        "Review task",
-        "call-1");
-  }
-
-  private static ThreadSnapshot child(UUID childThreadId, UUID parentThreadId, long nextSequence) {
-    return child(childThreadId, parentThreadId, UUID.randomUUID(), nextSequence);
-  }
-
-  private static ThreadSnapshot child(
-      UUID childThreadId, UUID parentThreadId, UUID headEntryId, long nextSequence) {
-    // 子线程可处于 ACTIVE（忙碌）：resume 只追加命令，不等待旧 join 交付。
-    ThreadSnapshot child = mock(ThreadSnapshot.class);
-    when(child.thread())
-        .thenReturn(
-            new ThreadState(
-                childThreadId,
-                UUID.randomUUID(),
-                parentThreadId,
-                headEntryId,
-                "0".repeat(64),
-                "child",
-                parentThreadId,
-                null,
-                ThreadKind.SUBAGENT,
-                ThreadConstraints.NONE,
-                ThreadExecutionControl.RUNNABLE,
-                0L,
-                nextSequence,
-                7L,
-                NOW,
-                NOW));
-    EntryCurrentState childState = mock(EntryCurrentState.class);
-    when(childState.baseSettings())
-        .thenReturn(new BranchSettings(TARGET_AGENT_ID, BuiltinExecution.of(MODEL_ID, "v1")));
-    stubChildIdentity(childState, childThreadId, TARGET_AGENT_ID);
-    when(child.entryState()).thenReturn(childState);
-    return child;
+        NOW);
   }
 
   private static AgentRuntime parentRuntime(
@@ -1235,7 +423,6 @@ class SubagentTaskRunnerTest {
           new AgentRuntime.SubagentRuntime(
               AGENT.equals(name) ? TARGET_AGENT_ID : UUID.randomUUID(), name, name, null));
     }
-    subagents = List.copyOf(subagents);
     Agent agent =
         Agent.builder()
             .id(agentId)
@@ -1244,37 +431,23 @@ class SubagentTaskRunnerTest {
             .driver("builtin")
             .version(1L)
             .build();
-    return new AgentRuntime(agent, OWNER_ID, null, null, subagents, null);
+    return new AgentRuntime(agent, OWNER_ID, null, null, List.copyOf(subagents), null);
   }
 
   private static AgentRuntime childRuntime() {
-    return childRuntime("builtin", null);
+    return childRuntime("builtin");
   }
 
-  private static AgentRuntime childRuntime(String driver, UUID environmentId) {
+  private static AgentRuntime childRuntime(String driver) {
     Agent agent =
         Agent.builder()
             .id(TARGET_AGENT_ID)
             .ownerUserId(OWNER_ID)
             .name(AGENT)
             .driver(driver)
-            .environmentId(environmentId)
             .defaultModelId(null)
             .version(1L)
             .build();
     return new AgentRuntime(agent, OWNER_ID, null, null, List.of(), null);
-  }
-
-  private static void stubChildIdentity(EntryCurrentState state, UUID thread, UUID agentId) {
-    Entry entry = mock(Entry.class);
-    TurnStartPayload start = mock(TurnStartPayload.class);
-    TurnIdentity identity = mock(TurnIdentity.class);
-    TurnIdentity.AgentRef agent = mock(TurnIdentity.AgentRef.class);
-    when(agent.agentId()).thenReturn(agentId);
-    when(identity.agent()).thenReturn(agent);
-    when(start.identity()).thenReturn(identity);
-    when(start.ownerThreadId()).thenReturn(thread);
-    when(entry.payload()).thenReturn(start);
-    when(state.openTurnStartEntry()).thenReturn(entry);
   }
 }

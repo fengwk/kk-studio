@@ -34,7 +34,6 @@ import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -397,7 +396,7 @@ public final class StoreTestSupport {
         stored.rootThreadId(),
         stored.yoloEnabledBy(),
         stored.kind(),
-        stored.constraints(),
+        stored.maxOutputTokens(),
         control,
         stored.inputThroughSequence(),
         stored.nextCommandSequence() + count,
@@ -469,7 +468,7 @@ public final class StoreTestSupport {
         id,
         yoloEnabled ? id : null,
         ThreadKind.USER,
-        ThreadConstraints.NONE,
+        null,
         ThreadExecutionControl.RUNNABLE,
         0L,
         nextCommandSequence,

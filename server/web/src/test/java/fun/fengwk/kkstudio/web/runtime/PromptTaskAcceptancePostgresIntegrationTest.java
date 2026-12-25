@@ -39,8 +39,6 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceCanvases;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
-import fun.fengwk.kkstudio.harness.api.SpawnRequest;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -48,15 +46,11 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
-import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
-import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.SystemReminder;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
@@ -72,13 +66,11 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessResult;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
-import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
-import fun.fengwk.kkstudio.platform.agenttask.AgentTaskService;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
@@ -89,7 +81,6 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.prompt.PluginPromptTaskService;
-import fun.fengwk.kkstudio.platform.harness.task.AgentBranchSettingsMaterializer;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
@@ -172,16 +163,14 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
   @Autowired private CanvasFunctionRunTransactions canvasRuns;
   @Autowired private PluginPromptResources promptResources;
   @Autowired private PluginConfigurationRepository pluginConfigurations;
-  @Autowired private HarnessRuntime runtime;
+  @MockitoSpyBean private HarnessRuntime runtime;
   @Autowired private HarnessStore harnessStore;
   @Autowired private ThreadProcessor threadProcessor;
-  @Autowired private AgentBranchSettingsMaterializer settingsMaterializer;
   @Autowired private InMemoryS3StorageService s3Storage;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private ModelProcessor modelProcessor;
   @Autowired private ToolProcessor toolProcessor;
-  @MockitoSpyBean private AgentTaskService agentTaskService;
 
   private UUID actorUserId;
   private UUID spaceOwnerId;
@@ -282,6 +271,13 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
                 new PluginPromptContent.Text(PROMPT_TEXT), new PluginPromptContent.Media(staged)));
 
     UUID sessionId = readSessionId(taskId);
+    assertEquals(taskId, sessionId, "plugin task Session id equals its taskId");
+    assertEquals(
+        taskId,
+        jdbc.queryForObject(
+            "select idempotency_key from harness_thread_command where thread_id = ?",
+            UUID.class,
+            taskId));
     assertEquals(1, count("harness_thread", "id", taskId));
     assertEquals(1, count("harness_session", "id", sessionId));
     // 接受事务内物化：Session 恰好取得一条 durable 引用，且上传归属已被请求释放（上传行本身由后台维护收敛）。
@@ -292,20 +288,17 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
             "select blob_id from session_blob_ref where session_id = ?", UUID.class, sessionId));
     assertEquals(0, unreleasedUploads(staged.uploadId()));
     assertEquals(1L, blobRefCount(staged.blobId()));
-    assertEquals(
-        1,
-        count(
-            "harness_thread_join", "invocation_id", PluginPromptTaskService.invocationId(taskId)));
+    assertEquals(1, count("harness_thread_join", "invocation_id", taskId));
     assertEquals(
         JoinDelivery.RECEIPT_ONLY.name(),
         jdbc.queryForObject(
             "select delivery from harness_thread_join where invocation_id = ?",
             String.class,
-            PluginPromptTaskService.invocationId(taskId)));
+            taskId));
 
     // durable 命令的 model-visible 形态与插件给定的顺序一致：前导 system reminder、插件文本、权威文件名 RESOURCE。
     assertEquals(
-        settingsMaterializer.materialize(actorUserId, configuredAgentId, AGENT),
+        new BranchSettings(configuredAgentId, null),
         rootSettings(sessionId),
         "the task must accept the source prompt with the agent catalog settings");
     List<AgentMessageContent> contents = durablePromptContents(taskId);
@@ -432,10 +425,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
             Integer.class,
             actorUserId));
     promptTasks.stop(origin);
-    assertEquals(
-        1,
-        count(
-            "harness_thread_join", "invocation_id", PluginPromptTaskService.invocationId(taskId)));
+    assertEquals(1, count("harness_thread_join", "invocation_id", taskId));
   }
 
   // Observe the Thread-row wait before bumping version to verify stop uses the locked version.
@@ -476,10 +466,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
         ThreadExecutionControl.STOPPED,
         runtime.getThreadSnapshot(taskId).thread().executionControl());
     assertEquals(0, threadWorkCount(taskId));
-    assertEquals(
-        1,
-        count(
-            "harness_thread_join", "invocation_id", PluginPromptTaskService.invocationId(taskId)));
+    assertEquals(1, count("harness_thread_join", "invocation_id", taskId));
   }
 
   // Both accepted work items depend on the actor's membership in the frozen Canvas space.
@@ -670,7 +657,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
             configuredAgentId,
             SYSTEM_TEXT,
             List.of(new PluginPromptContent.Text(PROMPT_TEXT)));
-    UUID invocationId = PluginPromptTaskService.invocationId(taskId);
+    UUID invocationId = taskId;
     CountDownLatch firstEmptyRead = new CountDownLatch(1);
     AtomicBoolean counted = new AtomicBoolean();
     doAnswer(
@@ -684,8 +671,8 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
               }
               return receipt;
             })
-        .when(agentTaskService)
-        .result(any(UUID.class));
+        .when(runtime)
+        .projectJoinReceipt(any(UUID.class));
 
     ExecutorService awaitExecutor = Executors.newSingleThreadExecutor();
     ExecutorService drain = Executors.newSingleThreadExecutor();
@@ -821,17 +808,15 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
                 new PluginPromptContent.Text(PROMPT_TEXT), new PluginPromptContent.Media(staged)));
     UUID sessionId = readSessionId(taskId);
 
-    // 原始输入含 durable-safe 文本与媒体占位，因此可从暂存句柄重建同一原始请求并精确比对指纹。
-    NewThreadCommand durable = durablePromptCommand(staged, taskId);
     ThreadState before = runtime.findThreadState(taskId).orElseThrow();
-    ThreadState replayed =
-        runtime.spawn(
-            taskSpawnRequest(
-                sessionId,
-                taskId,
-                settingsMaterializer.materialize(actorUserId, configuredAgentId, AGENT),
-                durable),
-            failIfPromptPreflightRuns());
+    runtime.startPluginTask(
+        taskId,
+        configuredAgentId,
+        "Run plugin prompt",
+        thread -> {
+          throw new IllegalStateException("replayed plugin task must not rebuild its input");
+        });
+    ThreadState replayed = runtime.findThreadState(taskId).orElseThrow();
 
     assertEquals(
         before, replayed, "the same prompt command must replay without touching the Thread row");
@@ -853,74 +838,6 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
       png = input.readAllBytes();
     }
     return promptResources.stage(MEDIA_NAME, MEDIA_TYPE, new ByteArrayInputStream(png), png.length);
-  }
-
-  /** 按持久形态重建已接受命令：唯一 USER CUSTOM_MESSAGE，内容为前导 reminder、插件文本与媒体占位，身份来自持久命令行。 */
-  private NewThreadCommand durablePromptCommand(
-      PluginPromptResources.StagedResource staged, UUID taskId) {
-    assertEquals(
-        1,
-        count("harness_thread_command", "thread_id", taskId),
-        "the accepted prompt is one command");
-    UUID idempotencyKey =
-        jdbc.queryForObject(
-            "select idempotency_key from harness_thread_command where thread_id = ?",
-            UUID.class,
-            taskId);
-    String durableRequestHash =
-        jdbc.queryForObject(
-            "select request_hash from harness_thread_command where thread_id = ?",
-            String.class,
-            taskId);
-    AgentMessage message =
-        new AgentMessage(
-            AgentMessageRole.USER,
-            List.of(
-                new TextMessageContent(SystemReminder.wrap(SYSTEM_TEXT) + "\n\n"),
-                new TextMessageContent(PROMPT_TEXT),
-                new TextMessageContent(
-                    "<staged-media uploadId="
-                        + staged.uploadId()
-                        + " blobId="
-                        + staged.blobId()
-                        + ">")));
-    NewThreadCommand rebuilt =
-        new NewThreadCommand(
-            new UserMessageCommandPayload(message),
-            idempotencyKey,
-            ThreadCommandPayloadJsonCodec.requestHash(new UserMessageCommandPayload(message)));
-    assertEquals(
-        durableRequestHash,
-        rebuilt.requestHash(),
-        "the durable prompt command must be exactly rebuildable from the staged media placeholder");
-    return rebuilt;
-  }
-
-  private static AcceptancePreflight failIfPromptPreflightRuns() {
-    return (session, input) -> {
-      throw new IllegalStateException("a replayed prompt must not run its acceptance preflight");
-    };
-  }
-
-  /** 与 {@link PluginPromptTaskService} 相同的插件 root 回执任务形态。 */
-  private static SpawnRequest taskSpawnRequest(
-      UUID sessionId, UUID taskId, BranchSettings settings, NewThreadCommand command) {
-    return new SpawnRequest(
-        taskId,
-        sessionId,
-        settings,
-        command,
-        null,
-        null,
-        null,
-        ThreadConstraints.NONE,
-        ThreadKind.PLUGIN_TASK,
-        JoinDelivery.RECEIPT_ONLY,
-        new SpawnRequest.Budget(null, 1, 1, Integer.MAX_VALUE),
-        PluginPromptTaskService.invocationId(taskId),
-        command.requestHash(),
-        "Run plugin prompt",
-        null);
   }
 
   private UUID readSessionId(UUID taskId) {

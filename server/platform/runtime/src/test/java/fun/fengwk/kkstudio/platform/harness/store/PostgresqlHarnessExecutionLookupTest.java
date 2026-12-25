@@ -32,7 +32,6 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -1043,12 +1042,12 @@ class PostgresqlHarnessExecutionLookupTest {
                         sessionId,
                         rootThreadId,
                         assistantId,
-                        StoreTestSupport.CREATION_REQUEST_HASH,
+                        null,
                         "child",
                         rootThreadId,
                         null,
                         ThreadKind.SUBAGENT,
-                        ThreadConstraints.NONE,
+                        null,
                         ThreadExecutionControl.RUNNABLE,
                         0,
                         1,

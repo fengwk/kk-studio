@@ -12,9 +12,7 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryBackoffStrategy;
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryPolicy;
-import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
@@ -500,58 +498,6 @@ class ModelProcessorStreamTest extends ModelProcessorTestSupport {
         ModelInvocationStatus.SUCCEEDED,
         model(taskChild.store, taskChild.invocationId).status(),
         "ordinary children never get summary-only validation from execution constraints");
-  }
-
-  /** 普通子代理即使继承 allowAutoCompaction=false，也不是摘要任务：LENGTH/FILTERED 仍按普通 Runtime 语义提交。 */
-  @Test
-  void inheritedNoAutoCompactionDoesNotTurnOrdinaryChildIntoSummaryAgent() {
-    ThreadConstraints inherited = new ThreadConstraints(4096, false);
-    Fixture truncated =
-        new Fixture(
-            NO_RETRY,
-            requestSpec(),
-            newScheduler(),
-            inherited,
-            false,
-            ModelStreamConfig.DEFAULT,
-            null,
-            providerName -> ModelHttpErrorPolicy.DEFAULT);
-    truncated.gateway.queueControlled();
-    assertEquals(
-        ProcessResult.STARTED,
-        truncated.processor.process(claim(truncated.store, truncated.invocationId)));
-    truncated
-        .gateway
-        .controlled(truncated.invocationId)
-        .succeed(new ProviderCompletion(response("ordinary partial", GenerationStopReason.LENGTH)));
-    assertEquals(
-        ModelInvocationStatus.SUCCEEDED,
-        model(truncated.store, truncated.invocationId).status(),
-        "inherited constraints must not redefine the Thread as a summary Agent");
-
-    Fixture filtered =
-        new Fixture(
-            NO_RETRY,
-            requestSpec(),
-            newScheduler(),
-            inherited,
-            false,
-            ModelStreamConfig.DEFAULT,
-            null,
-            providerName -> ModelHttpErrorPolicy.DEFAULT);
-    filtered.gateway.queueControlled();
-    assertEquals(
-        ProcessResult.STARTED,
-        filtered.processor.process(claim(filtered.store, filtered.invocationId)));
-    filtered
-        .gateway
-        .controlled(filtered.invocationId)
-        .succeed(
-            new ProviderCompletion(response("ordinary filtered", GenerationStopReason.FILTERED)));
-    assertEquals(
-        ModelInvocationStatus.SUCCEEDED,
-        model(filtered.store, filtered.invocationId).status(),
-        "ordinary FILTERED keeps ordinary semantics");
   }
 
   /** Ordinary COMPLETE and LENGTH results persist their ordered response blocks. */

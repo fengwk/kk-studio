@@ -1,0 +1,333 @@
+package fun.fengwk.kkstudio.harness.runtime;
+
+import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T0;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.join.SubagentQuotaExceededException;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskReceipt;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRejectedException;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskStart;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.session.Session;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
+
+import java.time.Clock;
+import java.time.ZoneOffset;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/** 子代理准入路径的重放、追加、归属、额度、head、停止与事务回滚边界。 */
+class SubagentTasksTest {
+
+  private InMemoryHarnessStore store;
+  private HarnessRuntime runtime;
+  private HarnessRuntimeTestSupport.Baseline parent;
+
+  @BeforeEach
+  void setUp() {
+    store = new InMemoryHarnessStore();
+    runtime = HarnessRuntimeTestSupport.runtime(store, Clock.fixed(T0, ZoneOffset.UTC));
+    parent = HarnessRuntimeTestSupport.seedBaseline(store);
+  }
+
+  private static SubagentTaskRequest newRequest(UUID invocation, UUID parentId, String prompt) {
+    return new SubagentTaskRequest(
+        invocation, parentId, prompt, "agent", null, null, "delegated task", "call-1");
+  }
+
+  private static SubagentTaskRequest resumeRequest(
+      UUID invocation, UUID parentId, String prompt, Integer maxTurns, UUID childId) {
+    return new SubagentTaskRequest(
+        invocation, parentId, prompt, null, maxTurns, childId, null, "call-resume");
+  }
+
+  private SubagentTaskStart start(
+      SubagentTaskRequest request, UUID parentHead, int maxDepth, int maxChildren, int maxThreads) {
+    return new SubagentTaskStart(
+        request,
+        parentHead,
+        HarnessRuntimeTestSupport.settings().agentId(),
+        request.maxTurns(),
+        maxDepth,
+        maxChildren,
+        maxThreads,
+        thread ->
+            new UserMessageCommandPayload(
+                AgentMessage.user(request.prompt()),
+                TurnControlCommands.identity(
+                    request.invocationId(),
+                    thread.id(),
+                    thread.headEntryId(),
+                    HarnessRuntimeTestSupport.settings()),
+                null,
+                null,
+                null));
+  }
+
+  private SubagentTaskStart start(SubagentTaskRequest request) {
+    return start(
+        request,
+        runtime.findThreadState(request.parentThreadId()).orElseThrow().headEntryId(),
+        5,
+        5,
+        5);
+  }
+
+  @Test
+  void joinReplayReturnsOriginalReceiptWithoutInputOrParentActivity() {
+    UUID invocation = TestIds.id(100);
+    SubagentTaskRequest request = newRequest(invocation, parent.threadId(), "first");
+    SubagentTaskReceipt first = runtime.startSubagentTask(start(request));
+    assertFalse(first.appended());
+    assertEquals(invocation, first.jobId());
+    assertEquals("delegated task", first.title());
+
+    runtime.stopRoot(parent.threadId());
+    AtomicInteger calls = new AtomicInteger();
+    SubagentTaskStart replayStart =
+        new SubagentTaskStart(
+            request,
+            parent.rootEntryId(),
+            HarnessRuntimeTestSupport.settings().agentId(),
+            null,
+            5,
+            5,
+            5,
+            thread -> {
+              calls.incrementAndGet();
+              return new UserMessageCommandPayload(AgentMessage.user("other"));
+            });
+
+    assertEquals(first, runtime.findSubagentTask(request).orElseThrow());
+    assertEquals(first, runtime.startSubagentTask(replayStart));
+    assertEquals(0, calls.get());
+    assertEquals(2L, runtime.findThreadState(first.threadId()).orElseThrow().nextCommandSequence());
+  }
+
+  @Test
+  void appendAndCommandReplayShareOriginalJobWithoutNewJoin() {
+    SubagentTaskReceipt initial =
+        runtime.startSubagentTask(start(newRequest(TestIds.id(200), parent.threadId(), "initial")));
+    SubagentTaskRequest appendReq =
+        resumeRequest(TestIds.id(201), parent.threadId(), "more", null, initial.threadId());
+
+    SubagentTaskReceipt appended = runtime.appendSubagentTask(appendReq).orElseThrow();
+    assertTrue(appended.appended());
+    assertEquals(initial.jobId(), appended.jobId());
+    assertEquals(initial.threadId(), appended.threadId());
+    assertEquals(
+        3L, runtime.findThreadState(initial.threadId()).orElseThrow().nextCommandSequence());
+
+    assertEquals(appended, runtime.findSubagentTask(appendReq).orElseThrow());
+    assertEquals(appended, runtime.startSubagentTask(start(appendReq)));
+    assertEquals(appended, runtime.appendSubagentTask(appendReq).orElseThrow());
+    assertEquals(
+        3L, runtime.findThreadState(initial.threadId()).orElseThrow().nextCommandSequence());
+    assertEquals(
+        1, store.<Integer>transaction(tx -> tx.joins().loadByChild(initial.threadId()).size()));
+  }
+
+  @Test
+  void idleChildAppendReturnsEmptyWhileStartCreatesNewTaskOnSameThread() {
+    UUID childId = seedIdleSubagent(parent.threadId());
+    SubagentTaskRequest appendReq =
+        resumeRequest(TestIds.id(301), parent.threadId(), "next", null, childId);
+    assertTrue(runtime.appendSubagentTask(appendReq).isEmpty());
+
+    SubagentTaskStart create =
+        new SubagentTaskStart(
+            new SubagentTaskRequest(
+                TestIds.id(301),
+                parent.threadId(),
+                "next",
+                null,
+                null,
+                childId,
+                "continued title",
+                null),
+            parent.rootEntryId(),
+            HarnessRuntimeTestSupport.settings().agentId(),
+            7,
+            5,
+            5,
+            5,
+            thread -> new UserMessageCommandPayload(AgentMessage.user("next")));
+    SubagentTaskReceipt created = runtime.startSubagentTask(create);
+    assertFalse(created.appended());
+    assertEquals(childId, created.threadId());
+    assertEquals(TestIds.id(301), created.jobId());
+    assertEquals("continued title", created.title());
+    assertEquals(2L, runtime.findThreadState(childId).orElseThrow().nextCommandSequence());
+  }
+
+  @Test
+  void rejectsForeignParentAndMaxTurnsOnAppendWithoutWriting() {
+    SubagentTaskReceipt initial =
+        runtime.startSubagentTask(start(newRequest(TestIds.id(400), parent.threadId(), "initial")));
+    SubagentTaskRequest wrongParent =
+        resumeRequest(TestIds.id(401), TestIds.id(999), "more", null, initial.threadId());
+    assertThrows(
+        SubagentTaskRejectedException.class, () -> runtime.appendSubagentTask(wrongParent));
+
+    SubagentTaskRequest explicitMaxTurns =
+        resumeRequest(TestIds.id(402), parent.threadId(), "more", 4, initial.threadId());
+    SubagentTaskRejectedException error =
+        assertThrows(
+            SubagentTaskRejectedException.class,
+            () -> runtime.startSubagentTask(start(explicitMaxTurns)));
+    assertEquals("max_turns does not apply when appending to a running task", error.getMessage());
+    assertEquals(
+        2L, runtime.findThreadState(initial.threadId()).orElseThrow().nextCommandSequence());
+    assertTrue(runtime.findJoin(TestIds.id(402)).isEmpty());
+  }
+
+  @Test
+  void parentHeadMismatchAndStoppedParentRejectWithoutAnyChildRows() {
+    UUID inv1 = TestIds.id(500);
+    SubagentTaskStart wrongHead =
+        start(newRequest(inv1, parent.threadId(), "task"), TestIds.id(999), 5, 5, 5);
+    assertThrows(SubagentTaskRejectedException.class, () -> runtime.startSubagentTask(wrongHead));
+    UUID derived1 =
+        new SubagentTaskRequest(
+                inv1, parent.threadId(), "task", "agent", null, null, "delegated task", null)
+            .childThreadId();
+    assertTrue(runtime.findThreadState(derived1).isEmpty());
+    assertTrue(runtime.findJoin(inv1).isEmpty());
+
+    runtime.stopRoot(parent.threadId());
+    UUID inv2 = TestIds.id(501);
+    SubagentTaskRequest stoppedReq = newRequest(inv2, parent.threadId(), "task");
+    assertThrows(
+        SubagentTaskRejectedException.class, () -> runtime.startSubagentTask(start(stoppedReq)));
+    assertTrue(runtime.findThreadState(stoppedReq.childThreadId()).isEmpty());
+    assertTrue(runtime.findJoin(inv2).isEmpty());
+  }
+
+  @Test
+  void parentSingleConcurrencyGlobalConcurrencyAndDepthLimitsAreIndependent() {
+    runtime.startSubagentTask(
+        start(
+            newRequest(TestIds.id(600), parent.threadId(), "one"), parent.rootEntryId(), 5, 1, 5));
+    SubagentTaskRejectedException childQuota =
+        assertThrows(
+            SubagentQuotaExceededException.class,
+            () ->
+                runtime.startSubagentTask(
+                    start(
+                        newRequest(TestIds.id(601), parent.threadId(), "two"),
+                        parent.rootEntryId(),
+                        5,
+                        1,
+                        5)));
+    assertEquals("parent join quota exceeded", childQuota.getMessage());
+
+    var otherRoot = HarnessRuntimeTestSupport.seedBaseline(store);
+    SubagentTaskRejectedException globalQuota =
+        assertThrows(
+            SubagentQuotaExceededException.class,
+            () ->
+                runtime.startSubagentTask(
+                    start(
+                        newRequest(TestIds.id(602), otherRoot.threadId(), "global"),
+                        otherRoot.rootEntryId(),
+                        5,
+                        5,
+                        1)));
+    assertEquals("subagent concurrency quota exceeded", globalQuota.getMessage());
+
+    SubagentTaskRejectedException depth =
+        assertThrows(
+            SubagentTaskRejectedException.class,
+            () ->
+                runtime.startSubagentTask(
+                    start(
+                        newRequest(TestIds.id(603), parent.threadId(), "deep"),
+                        parent.rootEntryId(),
+                        1,
+                        5,
+                        5)));
+    assertEquals("join depth quota exceeded", depth.getMessage());
+  }
+
+  @Test
+  void inputFailureRollsBackNewSessionThreadCommandAndJoin() {
+    SubagentTaskRequest request = newRequest(TestIds.id(700), parent.threadId(), "rollback");
+    int threadsBefore =
+        store.<Integer>transaction(tx -> tx.threads().listByRoot(parent.threadId()).size());
+    AtomicInteger calls = new AtomicInteger();
+    SubagentTaskStart failing =
+        new SubagentTaskStart(
+            request,
+            parent.rootEntryId(),
+            HarnessRuntimeTestSupport.settings().agentId(),
+            null,
+            5,
+            5,
+            5,
+            thread -> {
+              calls.incrementAndGet();
+              assertEquals(1L, thread.nextCommandSequence());
+              throw new IllegalStateException("preflight boom");
+            });
+    assertThrows(IllegalStateException.class, () -> runtime.startSubagentTask(failing));
+    assertEquals(1, calls.get());
+    assertTrue(runtime.findThreadState(request.childThreadId()).isEmpty());
+    assertTrue(runtime.findJoin(request.invocationId()).isEmpty());
+    assertEquals(
+        threadsBefore,
+        store.<Integer>transaction(tx -> tx.threads().listByRoot(parent.threadId()).size()));
+  }
+
+  private UUID seedIdleSubagent(UUID parentId) {
+    return store.transaction(
+        tx -> {
+          UUID sessionId = tx.nextId();
+          UUID rootEntryId = tx.nextId();
+          UUID threadId = tx.nextId();
+          tx.sessions().insert(new Session(sessionId, "child-session", T0));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      rootEntryId,
+                      sessionId,
+                      null,
+                      new RootPayload(HarnessRuntimeTestSupport.settings()),
+                      T0));
+          tx.threads()
+              .insert(
+                  new ThreadState(
+                      threadId,
+                      sessionId,
+                      parentId,
+                      rootEntryId,
+                      null,
+                      "idle-child",
+                      parent.threadId(),
+                      null,
+                      ThreadKind.SUBAGENT,
+                      null,
+                      ThreadExecutionControl.RUNNABLE,
+                      0L,
+                      1L,
+                      0L,
+                      T0,
+                      T0));
+          return threadId;
+        });
+  }
+}

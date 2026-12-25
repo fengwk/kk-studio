@@ -86,7 +86,6 @@ class PostgresqlHarnessSchemaTest {
             "yolo_enabled_by_user_id",
             "kind",
             "max_output_tokens",
-            "allow_auto_compaction",
             "execution_control",
             "input_through_sequence",
             "next_command_sequence",
@@ -354,13 +353,7 @@ class PostgresqlHarnessSchemaTest {
         rootEntryId,
         sessionId);
     jdbc.update(
-        "insert into harness_thread (id, session_id, head_entry_id, request_hash, name,"
-            + " root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, allow_auto_compaction, execution_control,"
-            + " input_through_sequence, next_command_sequence, version, created_at, updated_at)"
-            + " values (?, ?, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',"
-            + " 'thread-exit', ?, null, 'SUBAGENT',"
-            + " null, true, 'RUNNABLE', 0, 1, 0,"
-            + " statement_timestamp(), statement_timestamp())",
+        "insert into harness_thread (id, session_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at) values (?, ?, ?, null, 'thread-exit', ?, null, 'SUBAGENT', null, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
         threadId,
         sessionId,
         rootEntryId,
@@ -427,9 +420,9 @@ class PostgresqlHarnessSchemaTest {
           thread);
     }
     String insert =
-        "insert into harness_thread_join(invocation_id,request_hash,parent_thread_id,child_thread_id,"
+        "insert into harness_thread_join(invocation_id,parent_thread_id,child_thread_id,"
             + "source_command_sequence,title,delivery,terminal_entry_id,final_answer_entry_id,"
-            + "delivery_command_sequence) select gen_random_uuid(),repeat('a',64),cast(? as uuid),id,1,"
+            + "delivery_command_sequence) select gen_random_uuid(),cast(? as uuid),id,1,"
             + "'job','NOTIFY_PARENT',case when ? then head_entry_id end,"
             + "case when ? then head_entry_id end,? from harness_thread where id=?";
     assertJoinRejected(
@@ -460,7 +453,6 @@ class PostgresqlHarnessSchemaTest {
     assertEquals(
         List.of(
             "invocation_id",
-            "request_hash",
             "parent_thread_id",
             "child_thread_id",
             "source_command_sequence",
@@ -726,8 +718,8 @@ class PostgresqlHarnessSchemaTest {
         sessionId,
         rootEntryId);
     jdbc.update(
-        "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, allow_auto_compaction, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
-            + " values (?, ?, null, ?, repeat('a', 64), 'command', ?, null, 'USER', null, true, 'RUNNABLE', 0, 6, 0, statement_timestamp(), statement_timestamp())",
+        "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
+            + " values (?, ?, null, ?, repeat('a', 64), 'command', ?, null, 'USER', null, 'RUNNABLE', 0, 6, 0, statement_timestamp(), statement_timestamp())",
         threadId,
         sessionId,
         turnStartEntryId,
@@ -814,14 +806,7 @@ class PostgresqlHarnessSchemaTest {
         sessionId,
         rootEntryId);
     jdbc.update(
-        "insert into harness_thread (id, session_id, head_entry_id, request_hash, name,"
-            + " root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, allow_auto_compaction, execution_control,"
-            + " input_through_sequence, next_command_sequence, version, created_at, updated_at)"
-            + " values (?, ?, ?,"
-            + " '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',"
-            + " 'thread-demo', ?, null, 'SUBAGENT',"
-            + " null, true, 'RUNNABLE', 0, 1, 0,"
-            + " statement_timestamp(), statement_timestamp())",
+        "insert into harness_thread (id, session_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at) values (?, ?, ?, null, 'thread-demo', ?, null, 'SUBAGENT', null, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
         threadId,
         sessionId,
         turnStartEntryId,
@@ -998,8 +983,8 @@ class PostgresqlHarnessSchemaTest {
         rootEntryId,
         sessionId);
     jdbc.update(
-        "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, allow_auto_compaction, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
-            + " values (?, ?, null, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'thread-demo', ?, null, 'USER', null, true, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
+        "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
+            + " values (?, ?, null, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'thread-demo', ?, null, 'USER', null, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
         threadId,
         sessionId,
         rootEntryId,
@@ -1011,8 +996,7 @@ class PostgresqlHarnessSchemaTest {
             DataIntegrityViolationException.class,
             () ->
                 jdbc.update(
-                    "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, allow_auto_compaction, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
-                        + " values (?, ?, null, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'thread-invalid-kind', ?, null, 'UNKNOWN', null, true, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
+                    "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at) values (?, ?, null, ?, null, 'thread-invalid-kind', ?, null, 'UNKNOWN', null, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
                     UUID.fromString("00000000-0000-0000-0000-000000000024"),
                     sessionId,
                     rootEntryId,
@@ -1022,8 +1006,7 @@ class PostgresqlHarnessSchemaTest {
         DataIntegrityViolationException.class,
         () ->
             jdbc.update(
-                "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, allow_auto_compaction, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
-                    + " values (?, ?, null, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'thread-null-kind', ?, null, null, null, true, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
+                "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at) values (?, ?, null, ?, null, 'thread-null-kind', ?, null, null, null, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
                 UUID.fromString("00000000-0000-0000-0000-000000000026"),
                 sessionId,
                 rootEntryId,
@@ -1034,8 +1017,8 @@ class PostgresqlHarnessSchemaTest {
         DataIntegrityViolationException.class,
         () ->
             jdbc.update(
-                "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, allow_auto_compaction, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
-                    + " values (?, ?, null, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', null, ?, null, 'USER', null, true, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
+                "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
+                    + " values (?, ?, null, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', null, ?, null, 'USER', null, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
                 UUID.fromString("00000000-0000-0000-0000-000000000024"),
                 sessionId,
                 rootEntryId,
@@ -1046,8 +1029,8 @@ class PostgresqlHarnessSchemaTest {
         DataIntegrityViolationException.class,
         () ->
             jdbc.update(
-                "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, allow_auto_compaction, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
-                    + " values (?, ?, null, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', '   ', ?, null, 'USER', null, true, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
+                "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
+                    + " values (?, ?, null, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', '   ', ?, null, 'USER', null, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
                 UUID.fromString("00000000-0000-0000-0000-000000000024"),
                 sessionId,
                 rootEntryId,
@@ -1057,8 +1040,8 @@ class PostgresqlHarnessSchemaTest {
     assertDoesNotThrow(
         () ->
             jdbc.update(
-                "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, allow_auto_compaction, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
-                    + " values (?, ?, null, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', '  padded  ', ?, null, 'USER', null, true, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
+                "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
+                    + " values (?, ?, null, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', '  padded  ', ?, null, 'USER', null, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
                 UUID.fromString("00000000-0000-0000-0000-000000000024"),
                 sessionId,
                 rootEntryId,
@@ -1091,8 +1074,8 @@ class PostgresqlHarnessSchemaTest {
             DataIntegrityViolationException.class,
             () ->
                 jdbc.update(
-                    "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, allow_auto_compaction, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
-                        + " values (?, ?, null, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'thread-demo', ?, null, 'USER', null, true, 'RUNNING', 0, 1, 0, statement_timestamp(), statement_timestamp())",
+                    "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
+                        + " values (?, ?, null, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'thread-demo', ?, null, 'USER', null, 'RUNNING', 0, 1, 0, statement_timestamp(), statement_timestamp())",
                     parentThreadId,
                     sessionId,
                     rootEntryId,
@@ -1106,8 +1089,8 @@ class PostgresqlHarnessSchemaTest {
             DataIntegrityViolationException.class,
             () ->
                 jdbc.update(
-                    "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, allow_auto_compaction, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
-                        + " values (?, ?, null, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'thread-demo', ?, null, 'USER', null, true, 'RUNNABLE', 2, 2, 0, statement_timestamp(), statement_timestamp())",
+                    "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
+                        + " values (?, ?, null, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'thread-demo', ?, null, 'USER', null, 'RUNNABLE', 2, 2, 0, statement_timestamp(), statement_timestamp())",
                     parentThreadId,
                     sessionId,
                     rootEntryId,
@@ -1119,8 +1102,8 @@ class PostgresqlHarnessSchemaTest {
     assertDoesNotThrow(
         () ->
             jdbc.update(
-                "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, allow_auto_compaction, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
-                    + " values (?, ?, null, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'parent-thread', ?, null, 'USER', null, true, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
+                "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
+                    + " values (?, ?, null, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'parent-thread', ?, null, 'USER', null, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
                 parentThreadId,
                 sessionId,
                 rootEntryId,
@@ -1132,8 +1115,7 @@ class PostgresqlHarnessSchemaTest {
             DataIntegrityViolationException.class,
             () ->
                 jdbc.update(
-                    "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, allow_auto_compaction, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
-                        + " values (?, ?, ?, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'self-thread', ?, null, 'SUBAGENT', null, true, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
+                    "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at) values (?, ?, ?, ?, null, 'self-thread', ?, null, 'SUBAGENT', null, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
                     childThreadId,
                     sessionId,
                     childThreadId,
@@ -1149,8 +1131,7 @@ class PostgresqlHarnessSchemaTest {
             DataIntegrityViolationException.class,
             () ->
                 jdbc.update(
-                    "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, allow_auto_compaction, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
-                        + " values (?, ?, ?, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'child-thread', ?, null, 'SUBAGENT', null, true, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
+                    "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at) values (?, ?, ?, ?, null, 'child-thread', ?, null, 'SUBAGENT', null, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
                     childThreadId,
                     sessionId,
                     nonExistentParentId,
@@ -1163,8 +1144,7 @@ class PostgresqlHarnessSchemaTest {
     assertDoesNotThrow(
         () ->
             jdbc.update(
-                "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, allow_auto_compaction, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
-                    + " values (?, ?, ?, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'child-thread', ?, null, 'SUBAGENT', null, true, 'STOPPED', 0, 1, 0, statement_timestamp(), statement_timestamp())",
+                "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at) values (?, ?, ?, ?, null, 'child-thread', ?, null, 'SUBAGENT', null, 'STOPPED', 0, 1, 0, statement_timestamp(), statement_timestamp())",
                 childThreadId,
                 sessionId,
                 parentThreadId,
@@ -1211,15 +1191,14 @@ class PostgresqlHarnessSchemaTest {
         turnStartEntryId);
 
     jdbc.update(
-        "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, allow_auto_compaction, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
-            + " values (?, ?, null, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'parent', ?, null, 'USER', null, true, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
+        "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
+            + " values (?, ?, null, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'parent', ?, null, 'USER', null, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
         parentThreadId,
         sessionId,
         rootEntryId,
         parentThreadId);
     jdbc.update(
-        "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, allow_auto_compaction, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
-            + " values (?, ?, ?, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'child', ?, null, 'SUBAGENT', null, true, 'RUNNABLE', 0, 2, 1, statement_timestamp(), statement_timestamp())",
+        "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at) values (?, ?, ?, ?, null, 'child', ?, null, 'SUBAGENT', null, 'RUNNABLE', 0, 2, 1, statement_timestamp(), statement_timestamp())",
         childThreadId,
         sessionId,
         parentThreadId,
@@ -1238,8 +1217,7 @@ class PostgresqlHarnessSchemaTest {
             DataIntegrityViolationException.class,
             () ->
                 jdbc.update(
-                    "insert into harness_thread_join (title, invocation_id, request_hash, parent_thread_id, child_thread_id, source_command_sequence, max_turns, reminder_turn, terminal_entry_id, final_answer_entry_id, delivery_command_sequence, created_at, updated_at, delivery)"
-                        + " values ('Agent task', ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', ?, ?, 1, 10, 0, ?, null, null, statement_timestamp(), statement_timestamp(), 'SETTLE_OWNER_TURN')",
+                    "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, max_turns, reminder_turn, terminal_entry_id, final_answer_entry_id, delivery_command_sequence, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, 10, 0, ?, null, null, statement_timestamp(), statement_timestamp(), 'SETTLE_OWNER_TURN')",
                     UUID.randomUUID(),
                     parentThreadId,
                     childThreadId,
@@ -1253,8 +1231,7 @@ class PostgresqlHarnessSchemaTest {
             DataIntegrityViolationException.class,
             () ->
                 jdbc.update(
-                    "insert into harness_thread_join (title, invocation_id, request_hash, parent_thread_id, child_thread_id, source_command_sequence, max_turns, reminder_turn, terminal_entry_id, final_answer_entry_id, delivery_command_sequence, created_at, updated_at, delivery)"
-                        + " values ('Agent task', ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', ?, ?, 1, 10, 0, ?, ?, null, statement_timestamp(), statement_timestamp(), 'SETTLE_OWNER_TURN')",
+                    "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, max_turns, reminder_turn, terminal_entry_id, final_answer_entry_id, delivery_command_sequence, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, 10, 0, ?, ?, null, statement_timestamp(), statement_timestamp(), 'SETTLE_OWNER_TURN')",
                     UUID.randomUUID(),
                     parentThreadId,
                     childThreadId,
@@ -1296,15 +1273,14 @@ class PostgresqlHarnessSchemaTest {
         turnStartEntryId);
 
     jdbc.update(
-        "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, allow_auto_compaction, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
-            + " values (?, ?, null, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'parent', ?, null, 'USER', null, true, 'RUNNABLE', 0, 2, 0, statement_timestamp(), statement_timestamp())",
+        "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
+            + " values (?, ?, null, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'parent', ?, null, 'USER', null, 'RUNNABLE', 0, 2, 0, statement_timestamp(), statement_timestamp())",
         parentThreadId,
         sessionId,
         rootEntryId,
         parentThreadId);
     jdbc.update(
-        "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, allow_auto_compaction, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
-            + " values (?, ?, ?, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'child', ?, null, 'SUBAGENT', null, true, 'RUNNABLE', 0, 2, 1, statement_timestamp(), statement_timestamp())",
+        "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at) values (?, ?, ?, ?, null, 'child', ?, null, 'SUBAGENT', null, 'RUNNABLE', 0, 2, 1, statement_timestamp(), statement_timestamp())",
         childThreadId,
         sessionId,
         parentThreadId,
@@ -1328,8 +1304,7 @@ class PostgresqlHarnessSchemaTest {
             DataIntegrityViolationException.class,
             () ->
                 jdbc.update(
-                    "insert into harness_thread_join (title, invocation_id, request_hash, parent_thread_id, child_thread_id, source_command_sequence, max_turns, reminder_turn, terminal_entry_id, final_answer_entry_id, delivery_command_sequence, created_at, updated_at, delivery)"
-                        + " values ('Agent task', ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', ?, ?, 1, 10, 0, ?, null, 99, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
+                    "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, max_turns, reminder_turn, terminal_entry_id, final_answer_entry_id, delivery_command_sequence, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, 10, 0, ?, null, 99, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
                     UUID.randomUUID(),
                     parentThreadId,
                     childThreadId,
@@ -1341,8 +1316,7 @@ class PostgresqlHarnessSchemaTest {
     assertDoesNotThrow(
         () ->
             jdbc.update(
-                "insert into harness_thread_join (title, invocation_id, request_hash, parent_thread_id, child_thread_id, source_command_sequence, max_turns, reminder_turn, terminal_entry_id, final_answer_entry_id, delivery_command_sequence, created_at, updated_at, delivery)"
-                    + " values ('Agent task', ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', ?, ?, 1, 10, 0, ?, null, 1, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
+                "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, max_turns, reminder_turn, terminal_entry_id, final_answer_entry_id, delivery_command_sequence, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, 10, 0, ?, null, 1, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
                 UUID.randomUUID(),
                 parentThreadId,
                 childThreadId,
@@ -1367,15 +1341,14 @@ class PostgresqlHarnessSchemaTest {
         rootEntryId,
         sessionId);
     jdbc.update(
-        "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, allow_auto_compaction, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
-            + " values (?, ?, null, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'parent', ?, null, 'USER', null, true, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
+        "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
+            + " values (?, ?, null, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'parent', ?, null, 'USER', null, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
         parentThreadId,
         sessionId,
         rootEntryId,
         parentThreadId);
     jdbc.update(
-        "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, allow_auto_compaction, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
-            + " values (?, ?, ?, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'child', ?, null, 'SUBAGENT', null, true, 'RUNNABLE', 0, 2, 1, statement_timestamp(), statement_timestamp())",
+        "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at) values (?, ?, ?, ?, null, 'child', ?, null, 'SUBAGENT', null, 'RUNNABLE', 0, 2, 1, statement_timestamp(), statement_timestamp())",
         childThreadId,
         sessionId,
         parentThreadId,
@@ -1388,8 +1361,7 @@ class PostgresqlHarnessSchemaTest {
             DataIntegrityViolationException.class,
             () ->
                 jdbc.update(
-                    "insert into harness_thread_join (title, invocation_id, request_hash, parent_thread_id, child_thread_id, source_command_sequence, max_turns, reminder_turn, terminal_entry_id, final_answer_entry_id, delivery_command_sequence, created_at, updated_at, delivery)"
-                        + " values ('Agent task', ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', ?, ?, 1, 10, 0, null, null, null, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
+                    "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, max_turns, reminder_turn, terminal_entry_id, final_answer_entry_id, delivery_command_sequence, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, 10, 0, null, null, null, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
                     UUID.randomUUID(),
                     parentThreadId,
                     childThreadId),
@@ -1407,8 +1379,7 @@ class PostgresqlHarnessSchemaTest {
     assertDoesNotThrow(
         () ->
             jdbc.update(
-                "insert into harness_thread_join (title, invocation_id, request_hash, parent_thread_id, child_thread_id, source_command_sequence, max_turns, reminder_turn, terminal_entry_id, final_answer_entry_id, delivery_command_sequence, created_at, updated_at, delivery)"
-                    + " values ('Agent task', ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', ?, ?, 1, 10, 0, null, null, null, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
+                "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, max_turns, reminder_turn, terminal_entry_id, final_answer_entry_id, delivery_command_sequence, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, 10, 0, null, null, null, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
                 UUID.randomUUID(),
                 parentThreadId,
                 childThreadId));
@@ -1439,21 +1410,19 @@ class PostgresqlHarnessSchemaTest {
         sessionId,
         rootEntryId);
     jdbc.update(
-        "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, allow_auto_compaction, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
-            + " values (?, ?, null, ?, ?, 'parent', ?, null, 'USER', null, true, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
+        "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
+            + " values (?, ?, null, ?, ?, 'parent', ?, null, 'USER', null, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
         parentThreadId,
         sessionId,
         rootEntryId,
         hash,
         parentThreadId);
     jdbc.update(
-        "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, allow_auto_compaction, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
-            + " values (?, ?, ?, ?, ?, 'child', ?, null, 'SUBAGENT', null, true, 'RUNNABLE', 0, 2, 1, statement_timestamp(), statement_timestamp())",
+        "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at) values (?, ?, ?, ?, null, 'child', ?, null, 'SUBAGENT', null, 'RUNNABLE', 0, 2, 1, statement_timestamp(), statement_timestamp())",
         childThreadId,
         sessionId,
         parentThreadId,
         rootEntryId,
-        hash,
         parentThreadId);
     jdbc.update(
         "insert into harness_thread_command (thread_id, sequence, kind, payload, idempotency_key, request_hash, created_at)"
@@ -1465,10 +1434,8 @@ class PostgresqlHarnessSchemaTest {
     UUID pendingInvocation = UUID.randomUUID();
     // 合法 pending join：带父的 NOTIFY_PARENT。
     jdbc.update(
-        "insert into harness_thread_join (title, invocation_id, request_hash, parent_thread_id, child_thread_id, source_command_sequence, max_turns, reminder_turn, created_at, updated_at, delivery)"
-            + " values ('Agent task', ?, ?, ?, ?, 1, 10, 0, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
+        "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, max_turns, reminder_turn, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, 10, 0, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
         pendingInvocation,
-        hash,
         parentThreadId,
         childThreadId);
     assertEquals(
@@ -1480,10 +1447,8 @@ class PostgresqlHarnessSchemaTest {
 
     UUID synchronousInvocation = UUID.randomUUID();
     jdbc.update(
-        "insert into harness_thread_join (title, invocation_id, request_hash, parent_thread_id, child_thread_id, source_command_sequence, max_turns, reminder_turn, created_at, updated_at, delivery)"
-            + " values ('Agent task', ?, ?, ?, ?, 1, 10, 0, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
+        "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, max_turns, reminder_turn, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, 10, 0, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
         synchronousInvocation,
-        hash,
         parentThreadId,
         childThreadId);
     assertEquals(
@@ -1499,13 +1464,62 @@ class PostgresqlHarnessSchemaTest {
             DataIntegrityViolationException.class,
             () ->
                 jdbc.update(
-                    "insert into harness_thread_join (title, invocation_id, request_hash, parent_thread_id, child_thread_id, source_command_sequence, delivery, max_turns, reminder_turn, created_at, updated_at)"
-                        + " values ('Agent task', ?, ?, ?, ?, 1, 'other', 10, 0, statement_timestamp(), statement_timestamp())",
+                    "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, delivery, max_turns, reminder_turn, created_at, updated_at) values ('Agent task', ?, ?, ?, 1, 'other', 10, 0, statement_timestamp(), statement_timestamp())",
                     UUID.randomUUID(),
-                    hash,
                     parentThreadId,
                     childThreadId),
             "unknown delivery must be rejected");
     assertTrue(exDelivery.getMessage().contains("ck_harness_thread_join_delivery_kind"));
+  }
+
+  @Test
+  void threadRequestHashExistsExactlyForUserThreads() {
+    UUID sessionId = UUID.randomUUID();
+    UUID rootEntryId = UUID.randomUUID();
+    UUID rootThreadId = UUID.randomUUID();
+    UUID childThreadId = UUID.randomUUID();
+    jdbc.update(
+        "insert into harness_session (id, title, created_at) values (?, 'hash-kind', statement_timestamp())",
+        sessionId);
+    jdbc.update(
+        "insert into harness_entry (id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count, created_at) values (?, ?, null, 'ROOT', '{\"title\":\"root\"}'::jsonb, 0, 0, statement_timestamp())",
+        rootEntryId,
+        sessionId);
+    jdbc.update(
+        "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at) values (?, ?, null, ?, repeat('a',64), 'root', ?, null, 'USER', null, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
+        rootThreadId,
+        sessionId,
+        rootEntryId,
+        rootThreadId);
+
+    assertDoesNotThrow(
+        () ->
+            jdbc.update(
+                "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at) values (?, ?, ?, ?, null, 'child', ?, null, 'SUBAGENT', null, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
+                childThreadId,
+                sessionId,
+                rootThreadId,
+                rootEntryId,
+                rootThreadId));
+
+    DataIntegrityViolationException userNull =
+        assertThrows(
+            DataIntegrityViolationException.class,
+            () ->
+                jdbc.update(
+                    "update harness_thread set request_hash = null where id = ?", rootThreadId));
+    assertTrue(
+        userNull.getMessage().contains("ck_harness_thread_request_hash"), userNull.getMessage());
+
+    DataIntegrityViolationException subagentNonNull =
+        assertThrows(
+            DataIntegrityViolationException.class,
+            () ->
+                jdbc.update(
+                    "update harness_thread set request_hash = repeat('b',64) where id = ?",
+                    childThreadId));
+    assertTrue(
+        subagentNonNull.getMessage().contains("ck_harness_thread_request_hash"),
+        subagentNonNull.getMessage());
   }
 }

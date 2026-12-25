@@ -36,7 +36,6 @@ import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
@@ -442,12 +441,12 @@ class HarnessRuntimeTreeLockTest {
                   sessionId,
                   parentThreadId,
                   headEntryId,
-                  CREATION_REQUEST_HASH,
+                  null,
                   "child-branch",
                   rootThreadId,
                   null,
                   ThreadKind.SUBAGENT,
-                  ThreadConstraints.NONE,
+                  null,
                   ThreadExecutionControl.RUNNABLE,
                   0L,
                   1L,
@@ -738,7 +737,7 @@ class HarnessRuntimeTreeLockTest {
                       threadId,
                       null,
                       ThreadKind.USER,
-                      ThreadConstraints.NONE,
+                      null,
                       ThreadExecutionControl.RUNNABLE,
                       0L,
                       1L,

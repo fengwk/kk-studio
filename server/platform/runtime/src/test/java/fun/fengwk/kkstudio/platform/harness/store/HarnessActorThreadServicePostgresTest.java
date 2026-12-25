@@ -44,7 +44,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
@@ -537,7 +536,6 @@ class HarnessActorThreadServicePostgresTest {
               .insert(
                   new ThreadJoin(
                       tx.nextId(),
-                      HASH,
                       parent.id(),
                       child,
                       1,
@@ -561,12 +559,12 @@ class HarnessActorThreadServicePostgresTest {
         session,
         parent,
         head,
-        HASH,
+        ((parent == null ? ThreadKind.USER : ThreadKind.SUBAGENT) == ThreadKind.USER ? HASH : null),
         "Thread " + id,
         parent == null ? id : parent,
         null,
         parent == null ? ThreadKind.USER : ThreadKind.SUBAGENT,
-        ThreadConstraints.NONE,
+        null,
         ThreadExecutionControl.RUNNABLE,
         0,
         1,

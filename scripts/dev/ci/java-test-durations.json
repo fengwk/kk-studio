@@ -345,7 +345,6 @@
   "fun.fengwk.kkstudio.harness.api.session.NamesTest": 0.01,
   "fun.fengwk.kkstudio.harness.runtime.RemoteExitReconcilerTest": 0.067,
   "fun.fengwk.kkstudio.harness.runtime.SessionDeletionTest": 0.197,
-  "fun.fengwk.kkstudio.harness.runtime.SpawnRequestTest": 0.021,
   "fun.fengwk.kkstudio.harness.runtime.StopReceiptsTest": 0.052,
   "fun.fengwk.kkstudio.harness.runtime.StopRecordsTest": 0.111,
   "fun.fengwk.kkstudio.harness.runtime.StopTreeCollectorTest": 0.038,
@@ -410,10 +409,8 @@
   "fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryEntryCurrentReadTest": 0.022,
   "fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessLocksTest": 0.003,
   "fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriverTest": 0.005,
-  "fun.fengwk.kkstudio.harness.runtime.thread.ThreadConstraintsTest": 0.005,
   "fun.fengwk.kkstudio.harness.runtime.thread.ThreadExecutionControlTest": 0.01,
   "fun.fengwk.kkstudio.harness.runtime.thread.ThreadStateTest": 0.04,
-  "fun.fengwk.kkstudio.harness.runtime.thread.command.NewThreadCommandTest": 0.024,
   "fun.fengwk.kkstudio.harness.runtime.thread.command.ThreadCommandPayloadTest": 0.025,
   "fun.fengwk.kkstudio.harness.runtime.thread.command.ThreadCommandTest": 0.036,
   "fun.fengwk.kkstudio.harness.spi.store.ClaimAdmissionGuardTest": 0.014,
@@ -479,7 +476,6 @@
   "fun.fengwk.kkstudio.platform.account.StudioBrowserSessionTest": 0.018,
   "fun.fengwk.kkstudio.platform.account.StudioOriginPolicyTest": 1.138,
   "fun.fengwk.kkstudio.platform.account.StudioSessionDigestTest": 0.094,
-  "fun.fengwk.kkstudio.platform.agenttask.AgentTaskServiceTest": 1.431,
   "fun.fengwk.kkstudio.platform.catalog.CatalogParentLockIntegrationTest": 22.525,
   "fun.fengwk.kkstudio.platform.catalog.CatalogReferenceQueriesIntegrationTest": 0.909,
   "fun.fengwk.kkstudio.platform.catalog.definition.AgentConfigValidatorTest": 0.124,
@@ -714,7 +710,6 @@
   "fun.fengwk.kkstudio.platform.harness.store.PostgresqlToolLeaseRecoveryContinuationTest": 2.6,
   "fun.fengwk.kkstudio.platform.harness.store.PostgresqlWorkNotificationTest": 2.181,
   "fun.fengwk.kkstudio.platform.harness.store.PostgresqlWorkTest": 11.03,
-  "fun.fengwk.kkstudio.platform.harness.task.AgentBranchSettingsMaterializerTest": 0.127,
   "fun.fengwk.kkstudio.platform.harness.task.AgentPromptComposerTest": 0.01,
   "fun.fengwk.kkstudio.platform.harness.task.BuiltinHostPreparationTest": 0.209,
   "fun.fengwk.kkstudio.platform.harness.task.CurrentEnvironmentContextTest": 0.007,
@@ -1051,5 +1046,7 @@
   "fun.fengwk.kkstudio.work.DurableWorkStoreIntegrationTest": 22.73,
   "fun.fengwk.kkstudio.work.WorkDispatcherLifecycleTest": 1.488,
   "fun.fengwk.kkstudio.work.WorkNotificationsTest": 0.06,
-  "fun.fengwk.kkstudio.work.WorkValuesTest": 0.098
+  "fun.fengwk.kkstudio.work.WorkValuesTest": 0.098,
+  "fun.fengwk.kkstudio.harness.runtime.SubagentTasksTest": 0.013,
+  "fun.fengwk.kkstudio.platform.harness.store.PostgresqlTaskCreationConcurrencyTest": 0.355
 }

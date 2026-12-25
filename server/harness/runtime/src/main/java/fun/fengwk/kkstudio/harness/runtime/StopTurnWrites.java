@@ -388,7 +388,7 @@ final class StopTurnWrites {
             thread.rootThreadId(),
             thread.yoloEnabledBy(),
             thread.kind(),
-            thread.constraints(),
+            thread.maxOutputTokens(),
             ThreadExecutionControl.STOPPED,
             inputThroughSequence,
             thread.nextCommandSequence(),

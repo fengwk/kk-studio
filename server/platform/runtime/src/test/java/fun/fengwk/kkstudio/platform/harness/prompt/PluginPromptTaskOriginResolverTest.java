@@ -6,7 +6,6 @@ import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.jdbc.core.simple.JdbcClient;
 
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.harness.access.PluginPromptTaskOriginAccess;
@@ -22,10 +21,7 @@ class PluginPromptTaskOriginResolverTest {
     ObjectProvider<PluginPromptTaskOriginAccess> canvasOrigins = mock(ObjectProvider.class);
     PluginPromptTaskOriginResolver resolver =
         new PluginPromptTaskOriginResolver(
-            mock(JdbcClient.class),
-            mock(StudioUserLock.class),
-            mock(SpaceRelations.class),
-            canvasOrigins);
+            mock(StudioUserLock.class), mock(SpaceRelations.class), canvasOrigins);
     PluginPromptTaskOrigin origin =
         new PluginPromptTaskOrigin(UUID.randomUUID(), UUID.randomUUID());
 

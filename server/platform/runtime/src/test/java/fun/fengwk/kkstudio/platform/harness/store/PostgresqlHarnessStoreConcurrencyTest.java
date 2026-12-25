@@ -285,7 +285,7 @@ class PostgresqlHarnessStoreConcurrencyTest {
 
   /** 同 Session 两个 NEW_THREAD 初始创建：KEY SHARE 锁彼此兼容，新 Thread 各自插入、互不串行化。 */
   @Test
-  void concurrentNewThreadCreationsKeyShareTheSameSessionWithoutSerialization() throws Exception {
+  void concurrentNewThreadsKeyShareTheSameSessionWithoutSerialization() throws Exception {
     Baseline baseline = seedThreadBaseline(store);
     CountDownLatch bothAcquired = new CountDownLatch(2);
     CountDownLatch releaseBoth = new CountDownLatch(1);

@@ -2,8 +2,10 @@ package fun.fengwk.kkstudio.platform.harness.store;
 
 import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.common.time.MillisecondTime;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.interaction.EnvironmentToolWait;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWait;
+import fun.fengwk.kkstudio.harness.api.join.RunningToolCall;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.spi.store.PendingToolInvocationRow;
@@ -47,6 +49,30 @@ final class PostgresqlToolStore implements ToolStore {
     return tx.queryOne(
         "select * from harness_tool_invocation where id = ?",
         PostgresqlHarnessRows.TOOL_INVOCATION,
+        id);
+  }
+
+  @Override
+  public Optional<RunningToolCall> findRunningToolCall(UUID id) {
+    tx.checkOpen();
+    return tx.queryOne(
+        """
+        select t.root_thread_id, t.head_entry_id, (e.payload -> 'identity')::text as identity_json
+        from harness_tool_invocation ti
+        join harness_thread t on t.id = ti.thread_id
+        join harness_entry e on e.id = ti.turn_start_entry_id
+        where ti.id = ? and ti.status = 'RUNNING' and t.execution_control <> 'STOPPED'
+        """,
+        (row, rowNumber) ->
+            new RunningToolCall(
+                PostgresqlHarnessRows.uuid(row, "root_thread_id"),
+                PostgresqlHarnessRows.uuid(row, "head_entry_id"),
+                Objects.requireNonNull(
+                    PostgresqlHarnessRows.JSON.read(
+                        row.getString("identity_json"),
+                        TurnIdentity.class,
+                        "running tool turn identity"),
+                    "running tool turn identity")),
         id);
   }
 

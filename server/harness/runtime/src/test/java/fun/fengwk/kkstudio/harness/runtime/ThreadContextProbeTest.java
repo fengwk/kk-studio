@@ -11,7 +11,6 @@ import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.session.Session;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -51,7 +50,7 @@ class ThreadContextProbeTest {
             THREAD_ID,
             null,
             ThreadKind.USER,
-            ThreadConstraints.NONE,
+            null,
             ThreadExecutionControl.RUNNABLE,
             0L,
             1,

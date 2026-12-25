@@ -21,8 +21,6 @@ import java.util.UUID;
 /** ThreadJoin 不可变记录、状态机跃迁与 validateTransition 约束测试。 */
 class ThreadJoinTest {
 
-  private static final String VALID_HASH =
-      "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
   private static final Instant T0 = Instant.parse("2026-01-01T00:00:00Z");
   private static final Instant T1 = Instant.parse("2026-01-01T00:00:01Z");
   private static final Instant T2 = Instant.parse("2026-01-01T00:00:02Z");
@@ -31,7 +29,6 @@ class ThreadJoinTest {
   private ThreadJoin initialJoin(UUID invocationId, UUID parentThreadId, UUID childThreadId) {
     return new ThreadJoin(
         invocationId,
-        VALID_HASH,
         parentThreadId,
         childThreadId,
         1L,
@@ -56,7 +53,6 @@ class ThreadJoinTest {
     ThreadJoin join = initialJoin(invocationId, parentId, childId);
 
     assertEquals(invocationId, join.invocationId());
-    assertEquals(VALID_HASH, join.requestHash());
     assertEquals(parentId, join.parentThreadId());
     assertEquals(childId, join.childThreadId());
     assertEquals(1L, join.sourceCommandSequence());
@@ -78,7 +74,6 @@ class ThreadJoinTest {
     ThreadJoin rootJoin =
         new ThreadJoin(
             invocationId,
-            VALID_HASH,
             null,
             childId,
             1L,
@@ -113,7 +108,6 @@ class ThreadJoinTest {
     ThreadJoin delivered =
         new ThreadJoin(
             invocationId,
-            VALID_HASH,
             parentId,
             childId,
             1L,
@@ -142,7 +136,6 @@ class ThreadJoinTest {
         () ->
             new ThreadJoin(
                 id(1),
-                VALID_HASH,
                 id(2),
                 id(3),
                 1L,
@@ -161,7 +154,6 @@ class ThreadJoinTest {
         () ->
             new ThreadJoin(
                 id(1),
-                VALID_HASH,
                 id(2),
                 id(3),
                 1L,
@@ -185,7 +177,6 @@ class ThreadJoinTest {
         () ->
             new ThreadJoin(
                 null,
-                VALID_HASH,
                 id(2),
                 id(3),
                 1L,
@@ -205,7 +196,6 @@ class ThreadJoinTest {
         () ->
             new ThreadJoin(
                 id(1),
-                VALID_HASH,
                 id(2),
                 null,
                 1L,
@@ -225,7 +215,6 @@ class ThreadJoinTest {
         () ->
             new ThreadJoin(
                 id(1),
-                VALID_HASH,
                 id(2),
                 id(3),
                 1L,
@@ -245,7 +234,6 @@ class ThreadJoinTest {
         () ->
             new ThreadJoin(
                 id(1),
-                VALID_HASH,
                 id(2),
                 id(3),
                 1L,
@@ -256,90 +244,6 @@ class ThreadJoinTest {
                 null,
                 T0,
                 null,
-                JoinDelivery.NOTIFY_PARENT,
-                "Agent task",
-                null));
-  }
-
-  @Test
-  void rejectsInvalidRequestHash() {
-    // 测试意图：requestHash 缺失是 null 契约失败，其它形态（大写、非法字符、长度不符）是非法参数。
-    assertThrows(
-        NullPointerException.class,
-        () ->
-            new ThreadJoin(
-                id(1),
-                null,
-                id(2),
-                id(3),
-                1L,
-                10,
-                0L,
-                null,
-                null,
-                null,
-                T0,
-                T0,
-                JoinDelivery.NOTIFY_PARENT,
-                "Agent task",
-                null));
-
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new ThreadJoin(
-                id(1),
-                "0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef",
-                id(2),
-                id(3),
-                1L,
-                10,
-                0L,
-                null,
-                null,
-                null,
-                T0,
-                T0,
-                JoinDelivery.NOTIFY_PARENT,
-                "Agent task",
-                null));
-
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new ThreadJoin(
-                id(1),
-                "invalid-hash",
-                id(2),
-                id(3),
-                1L,
-                10,
-                0L,
-                null,
-                null,
-                null,
-                T0,
-                T0,
-                JoinDelivery.NOTIFY_PARENT,
-                "Agent task",
-                null));
-
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new ThreadJoin(
-                id(1),
-                VALID_HASH + "0",
-                id(2),
-                id(3),
-                1L,
-                10,
-                0L,
-                null,
-                null,
-                null,
-                T0,
-                T0,
                 JoinDelivery.NOTIFY_PARENT,
                 "Agent task",
                 null));
@@ -355,7 +259,6 @@ class ThreadJoinTest {
             () ->
                 new ThreadJoin(
                     id(1),
-                    VALID_HASH,
                     sameThreadId,
                     sameThreadId,
                     1L,
@@ -381,7 +284,6 @@ class ThreadJoinTest {
         () ->
             new ThreadJoin(
                 id(1),
-                VALID_HASH,
                 id(2),
                 id(3),
                 0L,
@@ -402,7 +304,6 @@ class ThreadJoinTest {
         () ->
             new ThreadJoin(
                 id(1),
-                VALID_HASH,
                 id(2),
                 id(3),
                 -1L,
@@ -423,7 +324,6 @@ class ThreadJoinTest {
         () ->
             new ThreadJoin(
                 id(1),
-                VALID_HASH,
                 id(2),
                 id(3),
                 1L,
@@ -447,7 +347,6 @@ class ThreadJoinTest {
         () ->
             new ThreadJoin(
                 id(1),
-                VALID_HASH,
                 id(2),
                 id(3),
                 1L,
@@ -467,7 +366,6 @@ class ThreadJoinTest {
         () ->
             new ThreadJoin(
                 id(1),
-                VALID_HASH,
                 id(2),
                 id(3),
                 1L,
@@ -492,7 +390,6 @@ class ThreadJoinTest {
         () ->
             new ThreadJoin(
                 id(1),
-                VALID_HASH,
                 id(2),
                 id(3),
                 1L,
@@ -517,7 +414,6 @@ class ThreadJoinTest {
         () ->
             new ThreadJoin(
                 id(1),
-                VALID_HASH,
                 null,
                 id(3),
                 1L,
@@ -538,7 +434,6 @@ class ThreadJoinTest {
         () ->
             new ThreadJoin(
                 id(1),
-                VALID_HASH,
                 id(2),
                 id(3),
                 1L,
@@ -559,7 +454,6 @@ class ThreadJoinTest {
         () ->
             new ThreadJoin(
                 id(1),
-                VALID_HASH,
                 id(2),
                 id(3),
                 1L,
@@ -580,7 +474,6 @@ class ThreadJoinTest {
         () ->
             new ThreadJoin(
                 id(1),
-                VALID_HASH,
                 id(2),
                 id(3),
                 1L,
@@ -610,7 +503,6 @@ class ThreadJoinTest {
     assertNull(matched.deliveryCommandSequence());
     assertEquals(T1, matched.updatedAt());
     assertEquals(join.invocationId(), matched.invocationId());
-    assertEquals(join.requestHash(), matched.requestHash());
     assertEquals(join.parentThreadId(), matched.parentThreadId());
     assertEquals(join.childThreadId(), matched.childThreadId());
     assertEquals(join.sourceCommandSequence(), matched.sourceCommandSequence());
@@ -702,7 +594,6 @@ class ThreadJoinTest {
     ThreadJoin deliveredAdvanceTime =
         new ThreadJoin(
             delivered.invocationId(),
-            delivered.requestHash(),
             delivered.parentThreadId(),
             delivered.childThreadId(),
             delivered.sourceCommandSequence(),
@@ -722,7 +613,6 @@ class ThreadJoinTest {
     ThreadJoin initialAdvanceTime =
         new ThreadJoin(
             initial.invocationId(),
-            initial.requestHash(),
             initial.parentThreadId(),
             initial.childThreadId(),
             initial.sourceCommandSequence(),
@@ -742,7 +632,6 @@ class ThreadJoinTest {
     ThreadJoin rootInitial =
         new ThreadJoin(
             id(100),
-            VALID_HASH,
             null,
             id(101),
             1L,
@@ -773,14 +662,13 @@ class ThreadJoinTest {
   @Test
   void validateTransitionRejectsIdentityMutation() {
     // 测试意图：验证 validateTransition 严格拒绝不可变 identity
-    // 与创建时配置（invocationId、requestHash、parent/child、commandSequence、agent、maxTurns、createdAt）的任何变更。
+    // 与创建时配置（invocationId、parent/child、commandSequence、maxTurns、createdAt）的任何变更。
     ThreadJoin old = initialJoin(id(1), id(2), id(3));
 
     // invocationId 篡改
     ThreadJoin mutateInvocation =
         new ThreadJoin(
             id(999),
-            old.requestHash(),
             old.parentThreadId(),
             old.childThreadId(),
             old.sourceCommandSequence(),
@@ -797,32 +685,10 @@ class ThreadJoinTest {
     assertThrows(
         IllegalArgumentException.class, () -> ThreadJoin.validateTransition(old, mutateInvocation));
 
-    // requestHash 篡改
-    ThreadJoin mutateHash =
-        new ThreadJoin(
-            old.invocationId(),
-            "f".repeat(64),
-            old.parentThreadId(),
-            old.childThreadId(),
-            old.sourceCommandSequence(),
-            old.maxTurns(),
-            old.reminderTurn(),
-            null,
-            null,
-            null,
-            old.createdAt(),
-            T1,
-            JoinDelivery.NOTIFY_PARENT,
-            "Agent task",
-            null);
-    assertThrows(
-        IllegalArgumentException.class, () -> ThreadJoin.validateTransition(old, mutateHash));
-
     // parentThreadId 篡改（非空 -> null）
     ThreadJoin mutateParentToNull =
         new ThreadJoin(
             old.invocationId(),
-            old.requestHash(),
             null,
             old.childThreadId(),
             old.sourceCommandSequence(),
@@ -844,7 +710,6 @@ class ThreadJoinTest {
     ThreadJoin rootOld =
         new ThreadJoin(
             id(10),
-            VALID_HASH,
             null,
             id(11),
             1L,
@@ -861,7 +726,6 @@ class ThreadJoinTest {
     ThreadJoin mutateParentFromNull =
         new ThreadJoin(
             rootOld.invocationId(),
-            rootOld.requestHash(),
             id(99),
             rootOld.childThreadId(),
             rootOld.sourceCommandSequence(),
@@ -883,7 +747,6 @@ class ThreadJoinTest {
     ThreadJoin mutateParentDiff =
         new ThreadJoin(
             old.invocationId(),
-            old.requestHash(),
             id(999),
             old.childThreadId(),
             old.sourceCommandSequence(),
@@ -904,7 +767,6 @@ class ThreadJoinTest {
     ThreadJoin mutateChild =
         new ThreadJoin(
             old.invocationId(),
-            old.requestHash(),
             old.parentThreadId(),
             id(999),
             old.sourceCommandSequence(),
@@ -925,7 +787,6 @@ class ThreadJoinTest {
     ThreadJoin mutateSeq =
         new ThreadJoin(
             old.invocationId(),
-            old.requestHash(),
             old.parentThreadId(),
             old.childThreadId(),
             2L,
@@ -946,7 +807,6 @@ class ThreadJoinTest {
     ThreadJoin mutateTitle =
         new ThreadJoin(
             old.invocationId(),
-            old.requestHash(),
             old.parentThreadId(),
             old.childThreadId(),
             old.sourceCommandSequence(),
@@ -967,7 +827,6 @@ class ThreadJoinTest {
     ThreadJoin mutateMaxTurnsToNull =
         new ThreadJoin(
             old.invocationId(),
-            old.requestHash(),
             old.parentThreadId(),
             old.childThreadId(),
             old.sourceCommandSequence(),
@@ -989,7 +848,6 @@ class ThreadJoinTest {
     ThreadJoin mutateMaxTurnsFromNull =
         new ThreadJoin(
             rootOld.invocationId(),
-            rootOld.requestHash(),
             rootOld.parentThreadId(),
             rootOld.childThreadId(),
             rootOld.sourceCommandSequence(),
@@ -1011,7 +869,6 @@ class ThreadJoinTest {
     ThreadJoin mutateMaxTurnsDiff =
         new ThreadJoin(
             old.invocationId(),
-            old.requestHash(),
             old.parentThreadId(),
             old.childThreadId(),
             old.sourceCommandSequence(),
@@ -1033,7 +890,6 @@ class ThreadJoinTest {
     ThreadJoin mutateCreatedAt =
         new ThreadJoin(
             old.invocationId(),
-            old.requestHash(),
             old.parentThreadId(),
             old.childThreadId(),
             old.sourceCommandSequence(),
@@ -1058,7 +914,6 @@ class ThreadJoinTest {
     ThreadJoin oldAdvancedTime =
         new ThreadJoin(
             old.invocationId(),
-            old.requestHash(),
             old.parentThreadId(),
             old.childThreadId(),
             old.sourceCommandSequence(),
@@ -1077,7 +932,6 @@ class ThreadJoinTest {
     ThreadJoin timeRegression =
         new ThreadJoin(
             old.invocationId(),
-            old.requestHash(),
             old.parentThreadId(),
             old.childThreadId(),
             old.sourceCommandSequence(),
@@ -1097,7 +951,6 @@ class ThreadJoinTest {
     ThreadJoin reminderRegression =
         new ThreadJoin(
             old.invocationId(),
-            old.requestHash(),
             old.parentThreadId(),
             old.childThreadId(),
             old.sourceCommandSequence(),
@@ -1129,7 +982,6 @@ class ThreadJoinTest {
     ThreadJoin mutateFinalAnswer =
         new ThreadJoin(
             matched.invocationId(),
-            matched.requestHash(),
             matched.parentThreadId(),
             matched.childThreadId(),
             matched.sourceCommandSequence(),
@@ -1154,7 +1006,6 @@ class ThreadJoinTest {
     ThreadJoin mutateHead =
         new ThreadJoin(
             matched.invocationId(),
-            matched.requestHash(),
             matched.parentThreadId(),
             matched.childThreadId(),
             matched.sourceCommandSequence(),
@@ -1179,7 +1030,6 @@ class ThreadJoinTest {
     ThreadJoin advanceReminderAfterMatched =
         new ThreadJoin(
             matched.invocationId(),
-            matched.requestHash(),
             matched.parentThreadId(),
             matched.childThreadId(),
             matched.sourceCommandSequence(),
@@ -1205,7 +1055,6 @@ class ThreadJoinTest {
     ThreadJoin mutateDeliverySeq =
         new ThreadJoin(
             delivered.invocationId(),
-            delivered.requestHash(),
             delivered.parentThreadId(),
             delivered.childThreadId(),
             delivered.sourceCommandSequence(),
@@ -1230,7 +1079,6 @@ class ThreadJoinTest {
     ThreadJoin clearDeliverySeq =
         new ThreadJoin(
             delivered.invocationId(),
-            delivered.requestHash(),
             delivered.parentThreadId(),
             delivered.childThreadId(),
             delivered.sourceCommandSequence(),
@@ -1281,21 +1129,7 @@ class ThreadJoinTest {
 
   private static ThreadJoin join(UUID parent, JoinDelivery delivery) {
     return new ThreadJoin(
-        id(1),
-        VALID_HASH,
-        parent,
-        id(3),
-        1L,
-        10,
-        0L,
-        null,
-        null,
-        null,
-        T0,
-        T0,
-        delivery,
-        "Agent task",
-        null);
+        id(1), parent, id(3), 1L, 10, 0L, null, null, null, T0, T0, delivery, "Agent task", null);
   }
 
   @Test
@@ -1306,7 +1140,6 @@ class ThreadJoinTest {
         () ->
             new ThreadJoin(
                 id(1),
-                VALID_HASH,
                 id(2),
                 id(3),
                 1L,
@@ -1325,7 +1158,6 @@ class ThreadJoinTest {
     ThreadJoin changedDelivery =
         new ThreadJoin(
             old.invocationId(),
-            old.requestHash(),
             old.parentThreadId(),
             old.childThreadId(),
             old.sourceCommandSequence(),

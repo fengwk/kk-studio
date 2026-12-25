@@ -61,7 +61,6 @@ import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -982,12 +981,12 @@ class HarnessRuntimeToolInputTest {
                       source.sessionId(),
                       source.rootThreadId(),
                       headEntryId,
-                      "a".repeat(64),
+                      null,
                       "fork-" + forkThreadId,
                       source.id(),
                       null,
                       ThreadKind.SUBAGENT,
-                      ThreadConstraints.NONE,
+                      null,
                       ThreadExecutionControl.RUNNABLE,
                       0L,
                       1L,
@@ -1101,12 +1100,12 @@ class HarnessRuntimeToolInputTest {
                       parent.sessionId(),
                       parent.rootThreadId(),
                       resultEntryId,
-                      "a".repeat(64),
+                      null,
                       "child-" + childThreadId,
                       parent.id(),
                       null,
                       ThreadKind.SUBAGENT,
-                      ThreadConstraints.NONE,
+                      null,
                       ThreadExecutionControl.RUNNABLE,
                       0L,
                       1L,

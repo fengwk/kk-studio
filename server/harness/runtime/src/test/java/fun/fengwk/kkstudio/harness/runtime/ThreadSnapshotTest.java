@@ -725,7 +725,7 @@ class ThreadSnapshotTest {
                       thread.rootThreadId(),
                       thread.yoloEnabledBy(),
                       thread.kind(),
-                      thread.constraints(),
+                      thread.maxOutputTokens(),
                       status,
                       thread.inputThroughSequence(),
                       thread.nextCommandSequence(),

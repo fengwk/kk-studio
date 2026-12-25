@@ -28,7 +28,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AttachmentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -115,19 +114,12 @@ class HarnessRuntimeAcceptThreadTest {
             new TurnIdentity.Placement(TestIds.id(6), TestIds.id(5), "/"),
             TestIds.id(7));
     AcceptancePreflight materialize =
-        (session, input) -> {
-          UserMessageCommandPayload user = (UserMessageCommandPayload) input;
-          return new UserMessageCommandPayload(
-              new AgentMessage(
-                  AgentMessageRole.USER,
-                  List.of(
-                      ResourceMessageContent.media(TestIds.id(88), "photo.png"),
-                      new TextMessageContent("please summarize"))),
-              user.identity(),
-              user.appendToTurnId(),
-              user.settings(),
-              user.preparationJson());
-        };
+        (sessionId, message) ->
+            new AgentMessage(
+                AgentMessageRole.USER,
+                List.of(
+                    ResourceMessageContent.media(TestIds.id(88), "photo.png"),
+                    new TextMessageContent("please summarize")));
 
     TurnReceipt first = runtime.submitTurn(turn, materialize);
     List<ThreadCommand> stored =
@@ -272,12 +264,12 @@ class HarnessRuntimeAcceptThreadTest {
                       baseline.sessionId(),
                       baseline.threadId(),
                       baseline.rootEntryId(),
-                      "a".repeat(64),
+                      null,
                       "child",
                       baseline.threadId(),
                       null,
                       ThreadKind.SUBAGENT,
-                      ThreadConstraints.NONE,
+                      null,
                       ThreadExecutionControl.RUNNABLE,
                       0L,
                       1L,
@@ -417,25 +409,6 @@ class HarnessRuntimeAcceptThreadTest {
                         base2.spaceId()),
                     AcceptancePreflight.IDENTITY));
     assertEquals("model override does not match Agent driver", mismatch.getMessage());
-  }
-
-  @Test
-  void preflightReturningNonUserMessageRollsBack() {
-    HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    assertThrows(
-        IllegalStateException.class,
-        () ->
-            runtime.submitTurn(
-                turnStart(
-                    baseline.threadId(),
-                    baseline.rootEntryId(),
-                    TestIds.id(5),
-                    TestIds.id(1),
-                    "hello"),
-                (session, input) -> new CustomMessageCommandPayload(AgentMessage.user("wrong"))));
-    boolean noCommands =
-        store.transaction(tx -> loadCommandsByThread(tx, baseline.threadId()).isEmpty());
-    assertTrue(noCommands);
   }
 
   @Test

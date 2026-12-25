@@ -29,7 +29,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -485,7 +484,7 @@ public final class ToolProcessorTestSupport {
                       threadId,
                       yoloEnabled ? threadId : null,
                       ThreadKind.USER,
-                      ThreadConstraints.NONE,
+                      null,
                       ThreadExecutionControl.RUNNABLE,
                       0L,
                       1L,
@@ -576,12 +575,14 @@ public final class ToolProcessorTestSupport {
                       sessionId,
                       root ? null : parent.threadId(),
                       userEntryId,
-                      ThreadProcessorTestSupport.CREATION_REQUEST_HASH,
+                      ((root ? ThreadKind.USER : ThreadKind.SUBAGENT) == ThreadKind.USER
+                          ? ThreadProcessorTestSupport.CREATION_REQUEST_HASH
+                          : null),
                       root ? "main" : "child",
                       rootThreadId,
                       root && yoloEnabled ? threadId : null,
                       root ? ThreadKind.USER : ThreadKind.SUBAGENT,
-                      ThreadConstraints.NONE,
+                      null,
                       ThreadExecutionControl.RUNNABLE,
                       0L,
                       1L,

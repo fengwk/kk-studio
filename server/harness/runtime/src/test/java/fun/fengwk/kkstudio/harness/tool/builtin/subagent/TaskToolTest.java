@@ -9,11 +9,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.IntegerSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
-import fun.fengwk.kkstudio.harness.api.SpawnQuotaExceededException;
+import fun.fengwk.kkstudio.harness.api.join.SubagentQuotaExceededException;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskReceipt;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRejectedException;
 import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
@@ -150,8 +153,8 @@ class TaskToolTest {
     TaskTool tool =
         taskTool(
             request ->
-                new SubagentTaskAcceptance(
-                    accepted.childThreadId(), accepted.jobId(), accepted.title(), true));
+                new SubagentTaskReceipt(
+                    accepted.threadId(), accepted.jobId(), accepted.title(), true));
     ToolOutcome outcome =
         tool.execute(
             createRequest(
@@ -165,23 +168,21 @@ class TaskToolTest {
     assertFalse(message.contains("original Job"));
   }
 
-  /** 额度满由类型判定（可被调用链包装），不依赖异常文本。 */
+  /** 额度满由 SubagentQuotaExceededException 类型直接判定，不依赖异常文本。 */
   @Test
   void concurrencyLimitReturnsExplicitNotStartedError() {
     TaskTool tool =
         taskTool(
             request -> {
-              throw new IllegalStateException(
-                  "admission failed", new SpawnQuotaExceededException("any wording"));
+              throw new SubagentQuotaExceededException("any wording");
             });
 
     ToolResult result = execute(tool);
 
     assertTrue(result.error());
-    assertTrue(
-        text(result)
-            .contains(
-                "Task not started: the subagent concurrency limit is reached; start it again after another task finishes."));
+    assertEquals(
+        "Task not started: the subagent concurrency limit is reached; start it again after another task finishes.",
+        text(result));
   }
 
   @Test
@@ -214,12 +215,29 @@ class TaskToolTest {
     ToolResult result = execute(tool);
 
     assertTrue(result.error());
-    assertTrue(text(result).contains("The tool was not executed."));
-    assertFalse(text(result).contains("Whether the tool took effect cannot be confirmed."));
+    assertEquals(
+        "parent Agent is no longer available. The tool was not executed. Start a task with title, subagent_type and prompt; send input to an existing subagent with thread_id and prompt, omitting subagent_type.",
+        text(result));
   }
 
   @Test
-  void reportsRunnerFailureWithCause() {
+  void domainExceptionReportsNotExecuted() {
+    TaskTool tool =
+        taskTool(
+            request -> {
+              throw DomainException.validation("prompt", "domain rejected input");
+            });
+
+    ToolResult result = execute(tool);
+
+    assertTrue(result.error());
+    assertEquals(
+        "domain rejected input. The tool was not executed. Start a task with title, subagent_type and prompt; send input to an existing subagent with thread_id and prompt, omitting subagent_type.",
+        text(result));
+  }
+
+  @Test
+  void otherExceptionReportsUncertainExecutionFact() {
     TaskTool tool =
         taskTool(
             request -> {
@@ -229,7 +247,9 @@ class TaskToolTest {
     ToolResult result = execute(tool);
 
     assertTrue(result.error());
-    assertTrue(text(result).contains("subagent failed unexpectedly"));
+    assertEquals(
+        "subagent failed unexpectedly. Whether the tool took effect cannot be confirmed. Start a task with title, subagent_type and prompt; send input to an existing subagent with thread_id and prompt, omitting subagent_type.",
+        text(result));
   }
 
   @Test
@@ -253,8 +273,8 @@ class TaskToolTest {
     return new TaskTool(runner, JsonMapper.builder().build());
   }
 
-  private static SubagentTaskAcceptance acceptance() {
-    return new SubagentTaskAcceptance(CHILD_THREAD_ID, INVOCATION_ID, "Review task", false);
+  private static SubagentTaskReceipt acceptance() {
+    return new SubagentTaskReceipt(CHILD_THREAD_ID, INVOCATION_ID, "Review task", false);
   }
 
   private static ToolResult execute(TaskTool tool) {

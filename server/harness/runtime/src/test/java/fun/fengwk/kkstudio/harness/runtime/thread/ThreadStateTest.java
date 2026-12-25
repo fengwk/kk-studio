@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -35,7 +34,7 @@ class ThreadStateTest {
     assertEquals(SESSION_ID, rootState.sessionId());
     assertNull(rootState.parentThreadId());
     assertEquals(id(42), rootState.headEntryId());
-    assertEquals(CREATION_REQUEST_HASH, rootState.creationRequestHash());
+    assertNull(rootState.creationRequestHash());
     assertEquals("main", rootState.name());
     assertTrue(rootState.yoloEnabled());
     assertEquals(ThreadExecutionControl.RUNNABLE, rootState.executionControl());
@@ -64,6 +63,95 @@ class ThreadStateTest {
   }
 
   @Test
+  void compactionCarriesPositiveOutputCapAndOtherKindsForbidIt() {
+    ThreadState compaction = withKindAndCap(ThreadKind.COMPACTION, 4096);
+    assertEquals(4096, compaction.maxOutputTokens());
+    assertFalse(compaction.allowsAutoCompaction());
+    assertTrue(withKindAndCap(ThreadKind.USER, null).allowsAutoCompaction());
+    assertTrue(withKindAndCap(ThreadKind.SUBAGENT, null).allowsAutoCompaction());
+    assertTrue(withKindAndCap(ThreadKind.PLUGIN_TASK, null).allowsAutoCompaction());
+
+    assertThrows(IllegalArgumentException.class, () -> withKindAndCap(ThreadKind.COMPACTION, null));
+    assertThrows(
+        IllegalArgumentException.class, () -> withHash(ThreadKind.SUBAGENT, CREATION_REQUEST_HASH));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> withHash(ThreadKind.COMPACTION, CREATION_REQUEST_HASH));
+    assertEquals(
+        CREATION_REQUEST_HASH,
+        withHash(ThreadKind.USER, CREATION_REQUEST_HASH).creationRequestHash());
+    assertThrows(IllegalArgumentException.class, () -> withKindAndCap(ThreadKind.COMPACTION, 0));
+    assertThrows(IllegalArgumentException.class, () -> withKindAndCap(ThreadKind.COMPACTION, -1));
+    assertThrows(IllegalArgumentException.class, () -> withKindAndCap(ThreadKind.USER, 128));
+    assertThrows(IllegalArgumentException.class, () -> withKindAndCap(ThreadKind.SUBAGENT, 128));
+
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            ThreadState.validateTransition(
+                compaction,
+                new ThreadState(
+                    compaction.id(),
+                    compaction.sessionId(),
+                    compaction.parentThreadId(),
+                    compaction.headEntryId(),
+                    compaction.creationRequestHash(),
+                    compaction.name(),
+                    compaction.rootThreadId(),
+                    compaction.yoloEnabledBy(),
+                    compaction.kind(),
+                    8192,
+                    compaction.executionControl(),
+                    compaction.inputThroughSequence(),
+                    compaction.nextCommandSequence(),
+                    compaction.version() + 1,
+                    compaction.createdAt(),
+                    compaction.updatedAt().plusSeconds(1))));
+  }
+
+  private static ThreadState withHash(ThreadKind kind, String hash) {
+    return new ThreadState(
+        id(7),
+        SESSION_ID,
+        kind == ThreadKind.USER ? null : id(9),
+        id(42),
+        hash,
+        "main",
+        kind == ThreadKind.USER ? id(7) : id(9),
+        null,
+        kind,
+        kind == ThreadKind.COMPACTION ? 100 : null,
+        ThreadExecutionControl.RUNNABLE,
+        0L,
+        1L,
+        0L,
+        CREATED,
+        CREATED);
+  }
+
+  private static ThreadState withKindAndCap(ThreadKind kind, Integer maxOutputTokens) {
+    UUID id = id(7);
+    UUID parent = kind == ThreadKind.USER ? null : id(9);
+    return new ThreadState(
+        id,
+        SESSION_ID,
+        parent,
+        id(42),
+        (kind == ThreadKind.USER ? CREATION_REQUEST_HASH : null),
+        "main",
+        parent == null ? id : parent,
+        null,
+        kind,
+        maxOutputTokens,
+        ThreadExecutionControl.RUNNABLE,
+        0L,
+        1L,
+        0L,
+        CREATED,
+        CREATED);
+  }
+
+  @Test
   void rejectsInvalidIdentityAndSequence() {
     // 测试意图：验证不可变 identity 字段校验，包括 null 拒绝、parent 指向自身拒绝以及 sequence/version 下界约束。
     assertThrows(
@@ -84,7 +172,7 @@ class ThreadStateTest {
                 id(7),
                 null,
                 ThreadKind.USER,
-                ThreadConstraints.NONE,
+                null,
                 ThreadExecutionControl.RUNNABLE,
                 0L,
                 1L,
@@ -101,12 +189,12 @@ class ThreadStateTest {
                 SESSION_ID,
                 id(7),
                 id(42),
-                CREATION_REQUEST_HASH,
+                null,
                 "main",
                 id(7),
                 null,
                 ThreadKind.SUBAGENT,
-                ThreadConstraints.NONE,
+                null,
                 ThreadExecutionControl.RUNNABLE,
                 0L,
                 1L,
@@ -127,16 +215,16 @@ class ThreadStateTest {
                 id(7),
                 null,
                 ThreadKind.USER,
-                ThreadConstraints.NONE,
+                null,
                 null,
                 0L,
                 1L,
                 0L,
                 CREATED,
                 CREATED));
-    // creationRequestHash 缺失是 null 契约失败，格式错误是非法参数。
+    // USER 的 creationRequestHash 缺失或格式非法都拒绝；非 USER 携带 hash 同样拒绝。
     assertThrows(
-        NullPointerException.class,
+        IllegalArgumentException.class,
         () ->
             new ThreadState(
                 id(7),
@@ -148,7 +236,7 @@ class ThreadStateTest {
                 id(7),
                 null,
                 ThreadKind.USER,
-                ThreadConstraints.NONE,
+                null,
                 ThreadExecutionControl.RUNNABLE,
                 0L,
                 1L,
@@ -168,7 +256,7 @@ class ThreadStateTest {
                 id(7),
                 null,
                 ThreadKind.USER,
-                ThreadConstraints.NONE,
+                null,
                 ThreadExecutionControl.RUNNABLE,
                 0L,
                 1L,
@@ -194,12 +282,12 @@ class ThreadStateTest {
             SESSION_ID,
             id(7),
             id(42),
-            CREATION_REQUEST_HASH,
+            null,
             "child-branch",
             id(7),
             null,
             ThreadKind.SUBAGENT,
-            ThreadConstraints.NONE,
+            null,
             ThreadExecutionControl.RUNNABLE,
             0L,
             1L,
@@ -211,7 +299,7 @@ class ThreadStateTest {
     assertEquals(SESSION_ID, initialViaConstructor.sessionId());
     assertEquals(id(7), initialViaConstructor.parentThreadId());
     assertEquals(id(42), initialViaConstructor.headEntryId());
-    assertEquals(CREATION_REQUEST_HASH, initialViaConstructor.creationRequestHash());
+    assertNull(initialViaConstructor.creationRequestHash());
     assertEquals("child-branch", initialViaConstructor.name());
     assertEquals(id(7), initialViaConstructor.rootThreadId());
     assertEquals(ThreadExecutionControl.RUNNABLE, initialViaConstructor.executionControl());
@@ -231,7 +319,7 @@ class ThreadStateTest {
             id(102),
             null,
             ThreadKind.USER,
-            ThreadConstraints.NONE,
+            null,
             ThreadExecutionControl.RUNNABLE,
             0L,
             1L,
@@ -382,12 +470,12 @@ class ThreadStateTest {
                     id(999_999L),
                     id(100),
                     id(42),
-                    CREATION_REQUEST_HASH,
+                    null,
                     "main",
                     id(100),
                     null,
                     ThreadKind.SUBAGENT,
-                    ThreadConstraints.NONE,
+                    null,
                     ThreadExecutionControl.RUNNABLE,
                     0L,
                     3L,
@@ -439,29 +527,13 @@ class ThreadStateTest {
                     3L,
                     6L,
                     CREATED.plusSeconds(1))));
-    // 拒绝 creationRequestHash 改变
+    // USER 的创建指纹创建后不可变
+    ThreadState userHashStored = withHash(ThreadKind.USER, CREATION_REQUEST_HASH);
     assertThrows(
         IllegalArgumentException.class,
         () ->
             ThreadState.validateTransition(
-                stored,
-                new ThreadState(
-                    id(7),
-                    SESSION_ID,
-                    id(100),
-                    id(42),
-                    "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-                    "main",
-                    id(100),
-                    null,
-                    ThreadKind.SUBAGENT,
-                    ThreadConstraints.NONE,
-                    ThreadExecutionControl.RUNNABLE,
-                    0L,
-                    3L,
-                    6L,
-                    CREATED,
-                    CREATED.plusSeconds(1))));
+                userHashStored, withHash(ThreadKind.USER, "b".repeat(64))));
     // 拒绝 createdAt 改变
     assertThrows(
         IllegalArgumentException.class,
@@ -473,12 +545,12 @@ class ThreadStateTest {
                     SESSION_ID,
                     id(100),
                     id(42),
-                    CREATION_REQUEST_HASH,
+                    null,
                     "main",
                     id(100),
                     null,
                     ThreadKind.SUBAGENT,
-                    ThreadConstraints.NONE,
+                    null,
                     ThreadExecutionControl.RUNNABLE,
                     0L,
                     3L,
@@ -620,7 +692,7 @@ class ThreadStateTest {
                 id(9),
                 null,
                 ThreadKind.USER,
-                ThreadConstraints.NONE,
+                null,
                 ThreadExecutionControl.RUNNABLE,
                 0L,
                 1L,
@@ -636,12 +708,12 @@ class ThreadStateTest {
                 SESSION_ID,
                 id(9),
                 id(42),
-                CREATION_REQUEST_HASH,
+                null,
                 "main",
                 id(7),
                 id(99),
                 ThreadKind.SUBAGENT,
-                ThreadConstraints.NONE,
+                null,
                 ThreadExecutionControl.RUNNABLE,
                 0L,
                 1L,
@@ -657,12 +729,12 @@ class ThreadStateTest {
                 SESSION_ID,
                 id(9),
                 id(42),
-                CREATION_REQUEST_HASH,
+                null,
                 "main",
                 id(7),
                 null,
                 ThreadKind.SUBAGENT,
-                ThreadConstraints.NONE,
+                null,
                 ThreadExecutionControl.RUNNABLE,
                 0L,
                 1L,
@@ -687,12 +759,12 @@ class ThreadStateTest {
                     SESSION_ID,
                     id(7),
                     id(43),
-                    CREATION_REQUEST_HASH,
+                    null,
                     "main",
                     id(100),
                     null,
                     ThreadKind.SUBAGENT,
-                    ThreadConstraints.NONE,
+                    null,
                     ThreadExecutionControl.RUNNABLE,
                     0L,
                     1L,
@@ -707,12 +779,12 @@ class ThreadStateTest {
             SESSION_ID,
             id(7),
             id(43),
-            CREATION_REQUEST_HASH,
+            null,
             "main",
             id(7),
             null,
             ThreadKind.SUBAGENT,
-            ThreadConstraints.NONE,
+            null,
             ThreadExecutionControl.RUNNABLE,
             0L,
             1L,
@@ -750,12 +822,12 @@ class ThreadStateTest {
                 SESSION_ID,
                 id(8),
                 id(42),
-                CREATION_REQUEST_HASH,
+                null,
                 "main",
                 id(8),
                 id(99),
                 ThreadKind.SUBAGENT,
-                ThreadConstraints.NONE,
+                null,
                 ThreadExecutionControl.RUNNABLE,
                 0L,
                 1L,
@@ -770,12 +842,12 @@ class ThreadStateTest {
                 SESSION_ID,
                 null,
                 id(42),
-                CREATION_REQUEST_HASH,
+                null,
                 "main",
                 id(7),
                 null,
                 ThreadKind.SUBAGENT,
-                ThreadConstraints.NONE,
+                null,
                 ThreadExecutionControl.RUNNABLE,
                 -1L,
                 1L,
@@ -852,7 +924,7 @@ class ThreadStateTest {
             stored.rootThreadId(),
             stored.yoloEnabledBy(),
             stored.kind(),
-            stored.constraints(),
+            stored.maxOutputTokens(),
             stored.executionControl(),
             1L,
             stored.nextCommandSequence(),
@@ -870,7 +942,7 @@ class ThreadStateTest {
             stored.rootThreadId(),
             stored.yoloEnabledBy(),
             stored.kind(),
-            stored.constraints(),
+            stored.maxOutputTokens(),
             stored.executionControl(),
             2L,
             stored.nextCommandSequence(),
@@ -915,12 +987,12 @@ class ThreadStateTest {
         SESSION_ID,
         parentThreadId,
         headEntryId,
-        CREATION_REQUEST_HASH,
+        null,
         "main",
         parentThreadId == null ? id : parentThreadId,
         parentThreadId == null && yoloEnabled ? id : null,
         ThreadKind.SUBAGENT,
-        ThreadConstraints.NONE,
+        null,
         executionControl,
         0L,
         nextCommandSequence,
@@ -929,7 +1001,7 @@ class ThreadStateTest {
         updatedAt);
   }
 
-  /** 创建来源与冻结约束是持久身份的一部分：缺失、USER 带父、以及创建后改写都必须拒绝。 */
+  /** 创建来源是持久身份的一部分：缺失、USER 带父、以及创建后改写都必须拒绝。 */
   @Test
   void rejectsMissingOrChangedSpawnFacts() {
     ThreadState stored =
@@ -943,31 +1015,11 @@ class ThreadStateTest {
                 SESSION_ID,
                 id(100),
                 id(42),
-                CREATION_REQUEST_HASH,
+                null,
                 "main",
                 id(100),
                 null,
                 null,
-                ThreadConstraints.NONE,
-                ThreadExecutionControl.RUNNABLE,
-                0L,
-                3L,
-                5L,
-                CREATED,
-                CREATED));
-    assertThrows(
-        NullPointerException.class,
-        () ->
-            new ThreadState(
-                id(7),
-                SESSION_ID,
-                id(100),
-                id(42),
-                CREATION_REQUEST_HASH,
-                "main",
-                id(100),
-                null,
-                ThreadKind.SUBAGENT,
                 null,
                 ThreadExecutionControl.RUNNABLE,
                 0L,
@@ -989,7 +1041,7 @@ class ThreadStateTest {
                 id(100),
                 null,
                 ThreadKind.USER,
-                ThreadConstraints.NONE,
+                null,
                 ThreadExecutionControl.RUNNABLE,
                 0L,
                 3L,
@@ -1007,34 +1059,12 @@ class ThreadStateTest {
                     SESSION_ID,
                     id(100),
                     id(42),
-                    CREATION_REQUEST_HASH,
+                    null,
                     "main",
                     id(100),
                     null,
                     ThreadKind.PLUGIN_TASK,
-                    ThreadConstraints.NONE,
-                    ThreadExecutionControl.RUNNABLE,
-                    0L,
-                    3L,
-                    6L,
-                    CREATED,
-                    CREATED.plusSeconds(1))));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            ThreadState.validateTransition(
-                stored,
-                new ThreadState(
-                    id(7),
-                    SESSION_ID,
-                    id(100),
-                    id(42),
-                    CREATION_REQUEST_HASH,
-                    "main",
-                    id(100),
                     null,
-                    ThreadKind.SUBAGENT,
-                    new ThreadConstraints(128, false),
                     ThreadExecutionControl.RUNNABLE,
                     0L,
                     3L,

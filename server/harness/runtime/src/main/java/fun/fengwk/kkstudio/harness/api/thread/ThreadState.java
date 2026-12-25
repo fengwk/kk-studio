@@ -11,7 +11,7 @@ import java.util.UUID;
  * 持久化 Thread 当前状态。
  *
  * <p>持久化 Thread 自身拥有的字段：所属 Session、不可变父 Thread、creation request hash 身份键、head Entry cursor、Thread
- * 显示名称、执行根与根的 YOLO 开关、创建来源 {@link ThreadKind} 与冻结的 {@link ThreadConstraints}、执行控制（{@link
+ * 显示名称、执行根与根的 YOLO 开关、创建来源 {@link ThreadKind} 与仅压缩子 Thread 冻结的 {@code maxOutputTokens}、执行控制（{@link
  * ThreadExecutionControl}）、已被普通 INPUT 接纳的输入水位 {@code inputThroughSequence}（初值 0）、下一条 Command
  * sequence 以及对外可见的 snapshot version。{@code sessionId}、{@code parentThreadId}、{@code
  * creationRequestHash} 与 {@code createdAt} 创建后不可变； environment、open turn、execution epoch 与
@@ -38,7 +38,7 @@ public record ThreadState(
     UUID rootThreadId,
     UUID yoloEnabledBy,
     ThreadKind kind,
-    ThreadConstraints constraints,
+    Integer maxOutputTokens,
     ThreadExecutionControl executionControl,
     long inputThroughSequence,
     long nextCommandSequence,
@@ -53,7 +53,13 @@ public record ThreadState(
       throw new IllegalArgumentException("parentThreadId must not equal id");
     }
     Objects.requireNonNull(headEntryId, "headEntryId");
-    creationRequestHash = Sha256.requireHex(creationRequestHash, "creationRequestHash");
+    Objects.requireNonNull(kind, "kind");
+    if ((kind == ThreadKind.USER) != (creationRequestHash != null)) {
+      throw new IllegalArgumentException("only USER threads carry creationRequestHash");
+    }
+    if (creationRequestHash != null) {
+      creationRequestHash = Sha256.requireHex(creationRequestHash, "creationRequestHash");
+    }
     name = Names.normalize(name);
     Objects.requireNonNull(rootThreadId, "rootThreadId");
     if ((parentThreadId == null) != rootThreadId.equals(id)) {
@@ -62,8 +68,12 @@ public record ThreadState(
     if (yoloEnabledBy != null && parentThreadId != null) {
       throw new IllegalArgumentException("only an execution root carries the yolo switch");
     }
-    Objects.requireNonNull(kind, "kind");
-    Objects.requireNonNull(constraints, "constraints");
+    if ((kind == ThreadKind.COMPACTION) != (maxOutputTokens != null)) {
+      throw new IllegalArgumentException("only COMPACTION threads carry maxOutputTokens");
+    }
+    if (maxOutputTokens != null && maxOutputTokens <= 0) {
+      throw new IllegalArgumentException("maxOutputTokens must be positive");
+    }
     if (kind == ThreadKind.USER && parentThreadId != null) {
       throw new IllegalArgumentException("a user-created thread cannot have a parent");
     }
@@ -85,6 +95,11 @@ public record ThreadState(
     updatedAt = Objects.requireNonNull(updatedAt, "updatedAt");
   }
 
+  /** 只有压缩子 Thread 禁止自动压缩。 */
+  public boolean allowsAutoCompaction() {
+    return kind != ThreadKind.COMPACTION;
+  }
+
   /** Returns whether this thread has YOLO enabled. */
   public boolean yoloEnabled() {
     return yoloEnabledBy != null;
@@ -92,8 +107,8 @@ public record ThreadState(
 
   /**
    * 校验 {@code next} 是存储行 {@code stored} 的合法迁移：identity（id / sessionId / parentThreadId /
-   * rootThreadId / kind / constraints / creationRequestHash / createdAt）不可变，{@code headEntryId} /
-   * {@code inputThroughSequence} / {@code nextCommandSequence} / {@code version} / {@code
+   * rootThreadId / kind / maxOutputTokens / creationRequestHash / createdAt）不可变，{@code headEntryId}
+   * / {@code inputThroughSequence} / {@code nextCommandSequence} / {@code version} / {@code
    * updatedAt} 不允许回退，任何 Thread 行变更都会把 {@code version} 严格 +1。exact replay 一律被接受。
    */
   public static void validateTransition(ThreadState stored, ThreadState next) {
@@ -111,7 +126,7 @@ public record ThreadState(
     if (!Objects.equals(stored.parentThreadId(), next.parentThreadId())) {
       throw new IllegalArgumentException("thread parentThreadId must not change");
     }
-    if (!stored.creationRequestHash().equals(next.creationRequestHash())) {
+    if (!Objects.equals(stored.creationRequestHash(), next.creationRequestHash())) {
       throw new IllegalArgumentException("thread creationRequestHash must not change");
     }
     if (!stored.name().equals(next.name())) {
@@ -123,8 +138,8 @@ public record ThreadState(
     if (stored.kind() != next.kind()) {
       throw new IllegalArgumentException("thread kind must not change");
     }
-    if (!stored.constraints().equals(next.constraints())) {
-      throw new IllegalArgumentException("thread constraints must not change");
+    if (!Objects.equals(stored.maxOutputTokens(), next.maxOutputTokens())) {
+      throw new IllegalArgumentException("thread maxOutputTokens must not change");
     }
     if (!stored.createdAt().equals(next.createdAt())) {
       throw new IllegalArgumentException("thread createdAt must not change");
@@ -240,7 +255,7 @@ public record ThreadState(
             id,
             yoloEnabledBy,
             kind,
-            constraints,
+            maxOutputTokens,
             executionControl,
             inputThroughSequence,
             nextCommandSequence,
@@ -289,7 +304,7 @@ public record ThreadState(
             rootThreadId,
             yoloEnabledBy,
             kind,
-            constraints,
+            maxOutputTokens,
             executionControl,
             inputThroughSequence,
             nextCommandSequence,

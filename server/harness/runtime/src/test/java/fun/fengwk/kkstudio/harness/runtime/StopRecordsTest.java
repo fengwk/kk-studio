@@ -17,7 +17,6 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -51,7 +50,7 @@ class StopRecordsTest {
           id(1L),
           null,
           ThreadKind.USER,
-          ThreadConstraints.NONE,
+          null,
           ThreadExecutionControl.RUNNABLE,
           0,
           1,

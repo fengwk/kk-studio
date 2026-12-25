@@ -19,8 +19,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.harness.api.SpawnRequest;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
@@ -31,8 +29,10 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskReceipt;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRejectedException;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
-import fun.fengwk.kkstudio.harness.api.join.TaskAppendReceipt;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskStart;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
@@ -43,7 +43,6 @@ import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
-import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
@@ -54,7 +53,6 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Child;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Ticket;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadLifecycleCoordinator;
-import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -137,7 +135,7 @@ class PostgresqlSubagentContinuationTest {
             new Child(UUID.randomUUID(), UUID.randomUUID(), parentThreadId, prompt("first task")),
             branchSettings(parent.identity()),
             joinRequest(invocation, parentThreadId),
-            subagentInputPreflight(parent.identity()));
+            null);
     assertNotEquals(parentSessionId, child.sessionId());
     assertEquals(parentThreadId, child.parentThreadId());
     processNext(child.id());
@@ -177,7 +175,7 @@ class PostgresqlSubagentContinuationTest {
   }
 
   @Test
-  void appliedChildAppendReplaysExactRequestAndRejectsChangedRequest() {
+  void appliedChildAppendReplaysOriginalReceiptWithoutPayloadComparison() {
     Delegation delegation = runningChild();
     UUID childId = delegation.child().id();
     SubagentTaskRequest request =
@@ -210,19 +208,19 @@ class PostgresqlSubagentContinuationTest {
     var replay = runtime.appendSubagentTask(request).orElseThrow();
     assertEquals(accepted, replay);
     assertEquals(delegation.firstJoin(), replay.jobId());
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            runtime.appendSubagentTask(
-                new SubagentTaskRequest(
-                    request.invocationId(),
-                    delegation.parentThreadId(),
-                    "changed task",
-                    null,
-                    null,
-                    childId,
-                    null,
-                    "append-call")));
+    int countBefore = commands(childId).size();
+    SubagentTaskRequest sameInvocationDifferentPrompt =
+        new SubagentTaskRequest(
+            request.invocationId(),
+            delegation.parentThreadId(),
+            "changed task",
+            null,
+            null,
+            childId,
+            null,
+            "append-call");
+    assertEquals(accepted, runtime.appendSubagentTask(sameInvocationDifferentPrompt).orElseThrow());
+    assertEquals(countBefore, commands(childId).size());
   }
 
   @Test
@@ -255,8 +253,8 @@ class PostgresqlSubagentContinuationTest {
                 barrier.await(10, TimeUnit.SECONDS);
                 try {
                   return runtime.appendSubagentTask(append);
-                } catch (IllegalArgumentException rejected) {
-                  return Optional.<TaskAppendReceipt>empty();
+                } catch (SubagentTaskRejectedException rejected) {
+                  return Optional.<SubagentTaskReceipt>empty();
                 }
               });
       stopFuture.get(10, TimeUnit.SECONDS);
@@ -313,21 +311,37 @@ class PostgresqlSubagentContinuationTest {
     // 新分支企图为旧 child 添加 Join：direct-parent mismatch 必须在任何新 command/join 写入前拒绝。
     UUID stolenJoin = UUID.randomUUID();
     List<ThreadCommand> beforeCommands = commands(childId);
-    IllegalArgumentException rejected =
+    SubagentTaskRequest takeover =
+        new SubagentTaskRequest(
+            stolenJoin,
+            forkId,
+            "take over old child",
+            "test-agent",
+            null,
+            childId,
+            "takeover",
+            null);
+    SubagentTaskRejectedException rejected =
         assertThrows(
-            IllegalArgumentException.class,
+            SubagentTaskRejectedException.class,
             () ->
-                runtime.spawn(
-                    SpawnTestSupport.request(
-                        childId,
+                runtime.startSubagentTask(
+                    new SubagentTaskStart(
+                        takeover,
+                        snapshot(forkId).thread().headEntryId(),
+                        branchSettings(delegation.identity()).agentId(),
                         null,
-                        branchSettings(delegation.identity()),
-                        prompt("take over old child"),
-                        new SpawnRequest.Continuation(
-                            running.thread().headEntryId(), running.thread().nextCommandSequence()),
-                        joinRequest(stolenJoin, forkId)),
-                    subagentInputPreflight(delegation.identity())));
-    assertEquals("join parent differs from immutable child parent", rejected.getMessage());
+                        3,
+                        3,
+                        3,
+                        thread ->
+                            new UserMessageCommandPayload(
+                                AgentMessage.user("take over old child"),
+                                delegation.identity(),
+                                null,
+                                null,
+                                null))));
+    assertEquals("subagent thread does not belong to this parent", rejected.getMessage());
     assertTrue(runtime.findJoin(stolenJoin).isEmpty());
     assertEquals(beforeCommands, commands(childId));
     assertEquals(running, snapshot(childId));
@@ -378,17 +392,8 @@ class PostgresqlSubagentContinuationTest {
     assertFalse(hasThreadWork(delegation.parentThreadId()));
   }
 
-  private static NewThreadCommand prompt(String text) {
-    UserMessageCommandPayload payload = new UserMessageCommandPayload(AgentMessage.user(text));
-    return new NewThreadCommand(
-        payload, UUID.randomUUID(), ThreadCommandPayloadJsonCodec.requestHash(payload));
-  }
-
-  private static AcceptancePreflight subagentInputPreflight(TurnIdentity identity) {
-    return (session, input) -> {
-      UserMessageCommandPayload message = (UserMessageCommandPayload) input;
-      return new UserMessageCommandPayload(message.message(), identity, null, null, null);
-    };
+  private static UserMessageCommandPayload prompt(String text) {
+    return new UserMessageCommandPayload(AgentMessage.user(text));
   }
 
   private Ticket joinRequest(UUID invocation, UUID parentId) {

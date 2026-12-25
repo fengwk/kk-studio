@@ -37,9 +37,9 @@ import java.util.Optional;
  * 唯一请求重建边界：从不可变 {@link EntryPath} 与冻结 {@link ModelRequestSpec} 纯投影内存 {@link ProviderRequest}。
  *
  * <p>不访问 catalog 或 Environment registry，也不持有事务。压缩执行不在本 materializer 内发生：COMPACTION 分支由 {@link
- * CompactionChildSpawn} 经统一 spawn 创建，首条输入是普通 CUSTOM_MESSAGE，父 COMPACTION turn 不创建
- * ModelInvocation。本类只把 durable 事实投影成请求：压缩后的主 Thread 以 摘要 wrapper 替代切点前历史，分支第一次请求在切点前最后一条 assistant
- * 之前尝试复用已有缓存前缀。历史消息投影见 {@link ModelHistoryProjection}。
+ * CompactionChildSpawn} 直接创建，首条输入是普通 CUSTOM_MESSAGE，父 COMPACTION turn 不创建 ModelInvocation。本类只把
+ * durable 事实投影成请求：压缩后的主 Thread 以 摘要 wrapper 替代切点前历史，分支第一次请求在切点前最后一条 assistant 之前尝试复用已有缓存前缀。历史消息投影见
+ * {@link ModelHistoryProjection}。
  *
  * <p>历史工具调用与结果按 durable Entry 投影，不根据当前工具绑定或 Environment 重新分类；没有存储结果的调用由历史正规化补齐 synthetic 结果。
  */
@@ -56,7 +56,7 @@ public final class ModelRequestMaterializer {
   }
 
   /**
-   * 纯投影一次 Model 请求：压缩执行的 spawning 与结算不在本类发生；分支首条输入由 {@code CompactionChildSpawn} 用共享 {@link
+   * 纯投影一次 Model 请求：压缩执行的创建与结算不在本类发生；分支首条输入由 {@code CompactionChildSpawn} 用共享 {@link
    * CompactionPrompts} 构造，父 COMPACTION turn 不产生 ModelInvocation。
    */
   public ProviderRequest materialize(EntryPath path, ModelRequestSpec spec) {

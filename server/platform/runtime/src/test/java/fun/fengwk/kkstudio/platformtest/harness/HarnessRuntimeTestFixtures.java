@@ -29,7 +29,6 @@ import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
@@ -162,12 +161,14 @@ public final class HarnessRuntimeTestFixtures {
         id(1),
         parentThreadId,
         headEntryId,
-        CREATION_REQUEST_HASH,
+        ((parentThreadId == null ? ThreadKind.USER : ThreadKind.SUBAGENT) == ThreadKind.USER
+            ? CREATION_REQUEST_HASH
+            : null),
         "thread",
         parentThreadId == null ? id : parentThreadId,
         parentThreadId == null ? id(1) : null,
         parentThreadId == null ? ThreadKind.USER : ThreadKind.SUBAGENT,
-        ThreadConstraints.NONE,
+        null,
         executionControl,
         0L,
         4,
@@ -188,7 +189,7 @@ public final class HarnessRuntimeTestFixtures {
         id,
         id(1),
         ThreadKind.USER,
-        ThreadConstraints.NONE,
+        null,
         ThreadExecutionControl.RUNNABLE,
         0L,
         4,

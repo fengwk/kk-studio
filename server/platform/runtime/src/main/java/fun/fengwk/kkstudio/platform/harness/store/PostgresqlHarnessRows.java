@@ -17,7 +17,6 @@ import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWait;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.Session;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -85,9 +84,7 @@ final class PostgresqlHarnessRows {
               uuid(resultSet, "root_thread_id"),
               nullableUuid(resultSet, "yolo_enabled_by_user_id"),
               ThreadKind.valueOf(resultSet.getString("kind")),
-              new ThreadConstraints(
-                  resultSet.getObject("max_output_tokens", Integer.class),
-                  resultSet.getBoolean("allow_auto_compaction")),
+              resultSet.getObject("max_output_tokens", Integer.class),
               ThreadExecutionControl.valueOf(resultSet.getString("execution_control")),
               resultSet.getLong("input_through_sequence"),
               resultSet.getLong("next_command_sequence"),
@@ -117,7 +114,6 @@ final class PostgresqlHarnessRows {
       (resultSet, rowNumber) ->
           new ThreadJoin(
               uuid(resultSet, "invocation_id"),
-              resultSet.getString("request_hash").trim(),
               nullableUuid(resultSet, "parent_thread_id"),
               uuid(resultSet, "child_thread_id"),
               resultSet.getLong("source_command_sequence"),

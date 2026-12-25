@@ -47,7 +47,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -118,7 +117,6 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
               .insert(
                   new ThreadJoin(
                       invocationId,
-                      CREATION_REQUEST_HASH,
                       parentId,
                       childId,
                       1L,
@@ -271,7 +269,6 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
               .insert(
                   new ThreadJoin(
                       invocationId,
-                      CREATION_REQUEST_HASH,
                       parentId,
                       childId,
                       1L,
@@ -336,7 +333,6 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
               .insert(
                   new ThreadJoin(
                       invocationId,
-                      CREATION_REQUEST_HASH,
                       parentId,
                       childId,
                       1L,
@@ -453,7 +449,6 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
               .insert(
                   new ThreadJoin(
                       invocationId,
-                      CREATION_REQUEST_HASH,
                       parentId,
                       childId,
                       2L,
@@ -547,7 +542,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
                           pid,
                           null,
                           ThreadKind.USER,
-                          ThreadConstraints.NONE,
+                          null,
                           ThreadExecutionControl.RUNNABLE,
                           0L,
                           1L,
@@ -572,7 +567,6 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
               .insert(
                   new ThreadJoin(
                       invocationId,
-                      CREATION_REQUEST_HASH,
                       parentId,
                       childId,
                       1L,
@@ -761,7 +755,6 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     ThreadJoin join =
         new ThreadJoin(
             UUID.randomUUID(),
-            CREATION_REQUEST_HASH,
             null,
             childId,
             1L,
@@ -811,7 +804,6 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
               .insert(
                   new ThreadJoin(
                       invocationId,
-                      CREATION_REQUEST_HASH,
                       parentId,
                       childId,
                       1L,
@@ -957,12 +949,12 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
                       sessionId,
                       parentId,
                       rootEntryId,
-                      CREATION_REQUEST_HASH,
+                      null,
                       "thread-" + threadId,
                       parentId == null ? threadId : parentId,
                       null,
                       ThreadKind.SUBAGENT,
-                      ThreadConstraints.NONE,
+                      null,
                       status,
                       0L,
                       1L,
@@ -1054,7 +1046,6 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
               .insert(
                   new ThreadJoin(
                       invocationId,
-                      CREATION_REQUEST_HASH,
                       parentId,
                       childId,
                       sourceSequence,

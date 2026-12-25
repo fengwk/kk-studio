@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -45,13 +44,8 @@ class PostgresqlThreadYoloMappingTest {
         () ->
             jdbc.update(
                 """
-                insert into harness_thread (
-                    id, session_id, parent_thread_id, head_entry_id, request_hash, name,
-                    root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, allow_auto_compaction, execution_control,
-                    input_through_sequence, next_command_sequence, version, created_at, updated_at
-                ) values (?, ?, ?, ?, repeat('2', 64), 'child', ?, ?, 'SUBAGENT',
-                    null, true, 'RUNNABLE', 0, 1, 0, current_timestamp, current_timestamp)
-                """,
+insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at) values (?, ?, ?, ?, null, 'child', ?, ?, 'SUBAGENT', null, 'RUNNABLE', 0, 1, 0, current_timestamp, current_timestamp)
+""",
                 new UUID(1, 2),
                 root.sessionId(),
                 root.threadId(),
@@ -81,7 +75,7 @@ class PostgresqlThreadYoloMappingTest {
                           id,
                           USER_ID,
                           ThreadKind.USER,
-                          ThreadConstraints.NONE,
+                          null,
                           ThreadExecutionControl.RUNNABLE,
                           0,
                           1,

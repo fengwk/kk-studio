@@ -493,19 +493,20 @@ block-beta
 | `session_id` | `uuid` | `NOT NULL`，FK `harness_session` | 所属 Session（创建后不可变） |
 | `parent_thread_id` | `uuid` | 可空，FK `harness_thread` | 不可变父 Thread UUID（无父/根 Thread 为 null，禁止指向自身） |
 | `head_entry_id` | `uuid` | `NOT NULL`，复合 FK `harness_entry` | 当前 head Entry（必须存在且属于 thread.session_id 的 Session） |
-| `request_hash` | `char(64)` | `NOT NULL` | NEW_SESSION/NEW_THREAD 初始创建请求指纹：服务端 64 位小写 SHA-256 身份键（创建后不可变，不对产品 DTO 暴露） |
+| `request_hash` | `char(64)` | 可空，仅 USER 非空 | USER Thread 初始创建请求的 64 位小写 SHA-256 身份键（创建后不可变，不对产品 DTO 暴露）；非 USER 为 null |
 | `name` | `varchar(256)` | `NOT NULL` | Thread 显示名称：应用保证非空、单行且至多 256 个 Unicode 码点，并由应用生成默认名或手动重命名（check 只防御空白串） |
 | `root_thread_id` | `uuid` | `NOT NULL`，FK `harness_thread` | 不可变执行根 UUID（根 Thread 指向自身），供树锁与整树读取 |
 | `yolo_enabled_by_user_id` | `uuid` | 可空，FK `studio_user` | 启用执行根 YOLO 的用户 UUID；null 表示关闭，子 Thread 恒为 null，有效值取自执行根 |
 | `kind` | `varchar(24)` | `NOT NULL` | 不可变 Thread 用途：USER / SUBAGENT / COMPACTION / PLUGIN_TASK |
-| `max_output_tokens` | `integer` | 可空 | 不可变输出 token 上限（可空，非空时大于 0）；子 Thread 为请求约束与父约束合并后的有效值 |
-| `allow_auto_compaction` | `boolean` | `NOT NULL` | 不可变自动压缩开关；子 Thread 为请求约束与父约束合并后的有效值 |
+| `max_output_tokens` | `integer` | 仅 COMPACTION 非空，其余 kind 为 NULL | 不可变输出 token 上限；仅 COMPACTION Thread 非空且大于 0，其余 kind 必须为 null |
 | `execution_control` | `varchar(16)` | `NOT NULL` | 持久执行控制状态（RUNNABLE/STOPPED） |
 | `input_through_sequence` | `bigint` | `NOT NULL`，默认 `0` | 已被普通 INPUT 接纳或确定性拒绝的输入序号水位（>= 0，初值 0，< next_command_sequence） |
 | `next_command_sequence` | `bigint` | `NOT NULL` | 下一条 Command 的 sequence（从 1 递增） |
 | `version` | `bigint` | `NOT NULL` | 并发控制版本：任何对外字段变化必须 +1 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | Thread 创建时间（毫秒精度） |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | Thread 最后更新时间（毫秒精度） |
+
+`request_hash` 仅 `USER` Thread 非空且等于 64 位小写十六进制创建指纹；`COMPACTION` Thread 的 `max_output_tokens` 非空且大于 0，其余 kind 为 `NULL`，自动压缩仅对非 `COMPACTION` Thread 允许。
 
 #### `harness_thread_command`
 
@@ -548,9 +549,8 @@ block-beta
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `invocation_id` | `uuid` | PK | 无外键：Tool 或 Ticket 多态调用身份；Join 的全局唯一 UUID（主键，与发起调用的 Tool/Ticket invocation 对齐） |
-| `request_hash` | `char(64)` | `NOT NULL` | 创建请求指纹（64 位小写 SHA-256） |
-| `parent_thread_id` | `uuid` | 可空，FK `harness_thread`，复合 FK `harness_thread_command` | 父 Thread UUID（可空，空表示 root one-shot completion ticket，不投递父消息） |
+| `invocation_id` | `uuid` | PK | 无外键：子代理工具调用、插件 Prompt 任务或压缩分支的发起身份 UUID；Join 的全局唯一 UUID（主键） |
+| `parent_thread_id` | `uuid` | 可空，FK `harness_thread`，复合 FK `harness_thread_command` | 父 Thread UUID（可空，空表示 RECEIPT_ONLY 无父回执 Join，不投递父消息） |
 | `child_thread_id` | `uuid` | `NOT NULL`，FK `harness_thread` | 目标子 Thread UUID |
 | `source_command_sequence` | `bigint` | `NOT NULL`，复合 FK `harness_thread_command` | 子 Thread 接受源 prompt 的 command sequence |
 | `title` | `varchar(200)` | `NOT NULL`，`CHECK (btrim(title) <> '')` | 任务标题：规范化空白后非空，至多 200 字符 |
@@ -563,6 +563,8 @@ block-beta
 | `delivery_command_sequence` | `bigint` | 可空，复合 FK `harness_thread_command` | 向父 Thread 投递结果 NOTIFICATION 的 command sequence（非空必须已 matched 且 parent_thread_id 非空） |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度） |
+
+`harness_thread_join` 不保存请求指纹：子代理重放按 `invocation_id` 或子 Thread 命令幂等键判定，插件 Prompt 任务重放按等于 `taskId` 的 `invocation_id` 判定。
 
 #### `harness_thread_stop_receipt`
 

@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.builtin.runtime;
 
-import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.CREATION_REQUEST_HASH;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.T0;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.T1;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.T2;
@@ -50,7 +49,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
@@ -187,12 +185,12 @@ public abstract class HarnessRuntimeThreadTreeContract {
                       subagent.sessionId(),
                       subagent.parentThreadId(),
                       subagent.headEntryId(),
-                      subagent.creationRequestHash(),
+                      null,
                       subagent.name(),
                       subagent.rootThreadId(),
                       subagent.yoloEnabledBy(),
                       ThreadKind.COMPACTION,
-                      subagent.constraints(),
+                      100,
                       subagent.executionControl(),
                       subagent.inputThroughSequence(),
                       subagent.nextCommandSequence(),
@@ -793,12 +791,12 @@ public abstract class HarnessRuntimeThreadTreeContract {
         sessionId,
         parentId,
         headId,
-        CREATION_REQUEST_HASH,
+        null,
         name,
         parentId == null ? id : rootThreadId,
         null,
         ThreadKind.SUBAGENT,
-        ThreadConstraints.NONE,
+        null,
         executionControl,
         0L,
         1,

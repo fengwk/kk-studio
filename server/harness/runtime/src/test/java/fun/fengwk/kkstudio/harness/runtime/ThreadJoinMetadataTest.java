@@ -44,7 +44,6 @@ class ThreadJoinMetadataTest {
   private static ThreadJoin join(String title, String toolCallId) {
     return new ThreadJoin(
         new UUID(0, 1),
-        "0".repeat(64),
         null,
         new UUID(0, 2),
         1,

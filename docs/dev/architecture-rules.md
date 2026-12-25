@@ -40,7 +40,7 @@ block-beta
 | 边界主题 | 硬性规则与维护要点 |
 | --- | --- |
 | **生产代码包循环数为 0** | [`check.mjs`](../../scripts/dev/verify/repository/check.mjs) 按 import（含静态导入，忽略外部包）对 `server` 下所有模块的 `src/main/java` 建包图并用强连通分量判定，报错列出循环中的包与具体类引用，不设豁免名单 |
-| **Platform 内部 L3 → L2 → L1** | [`check.mjs`](../../scripts/dev/verify/repository/check.mjs) 校验 [`server/platform/runtime`](../../server/platform/runtime/pom.xml) 的 18 个一级包严格按 `L3 (harness/interaction/agenttask/orchestration) → L2 (account/catalog/configsync/environment/pluginhost/settings/storage/temp) → L1 (cluster/events/i18n/notification/persistence/secret)` 单向依赖，同层无环由包循环检查覆盖 |
+| **Platform 内部 L3 → L2 → L1** | [`check.mjs`](../../scripts/dev/verify/repository/check.mjs) 校验 [`server/platform/runtime`](../../server/platform/runtime/pom.xml) 的 17 个一级包严格按 `L3 (harness/interaction/orchestration) → L2 (account/catalog/configsync/environment/pluginhost/settings/storage/temp) → L1 (cluster/events/i18n/notification/persistence/secret)` 单向依赖，同层无环由包循环检查覆盖 |
 | **Environment Go 四层依赖** | [`check.mjs`](../../scripts/dev/verify/repository/check.mjs) 检查 [`environment/`](../../environment/README.md) 下非测试 Go 文件对本模块 `internal` 包的导入。L2 及以上可依赖同层或更低层；未登记的 `internal` 一级包不通过检查。L1 不导入内部包，唯一例外是 Mux 互操作测试命令对 Mux 库的导入。 |
 | **Platform 不依赖应用模块** | Platform 不依赖任何 `server/apps/*`；空间是平台协作范围，Platform 定义空间关系 SPI 并执行空间授权，ChatSpace 实现该 SPI 并提供空间数据存储，最终在 Web 装配 |
 | **模型组冷却同事务提交** | Builtin 模型事务与 Catalog 组冷却仓储共享同一数据库物理事务提交冷却与调用记录；`catalog` 包严禁反向导入 `platform.harness` |

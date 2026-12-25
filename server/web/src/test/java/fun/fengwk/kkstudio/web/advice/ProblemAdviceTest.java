@@ -82,12 +82,12 @@ class ProblemAdviceTest {
     assertCategory(504, "upstream_failed");
     assertCategory(503, "unavailable");
     assertCategory(418, "internal");
-    DomainException conflict = DomainException.conflict("STALE_COMMAND_CURSOR", "stale cursor");
+    DomainException conflict = DomainException.conflict("TURN_HEAD_CHANGED", "stale cursor");
     var wrapped =
         advice.responseStatus(
             new ResponseStatusException(HttpStatus.CONFLICT, conflict.getMessage(), conflict),
             new MockHttpServletRequest());
-    assertEquals("STALE_COMMAND_CURSOR", wrapped.getBody().get("reason"));
+    assertEquals("TURN_HEAD_CHANGED", wrapped.getBody().get("reason"));
   }
 
   /** 缺失和非法参数给出参数名但不回显不可信输入。 */

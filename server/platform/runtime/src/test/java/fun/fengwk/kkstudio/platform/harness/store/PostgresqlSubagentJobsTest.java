@@ -232,12 +232,12 @@ class PostgresqlSubagentJobsTest {
                       root.sessionId(),
                       parent,
                       end,
-                      "a".repeat(64),
+                      null,
                       "job-" + child,
                       parent == null ? child : root.threadId(),
                       null,
                       ThreadKind.SUBAGENT,
-                      ThreadConstraints.NONE,
+                      null,
                       stopped ? ThreadExecutionControl.STOPPED : ThreadExecutionControl.RUNNABLE,
                       0,
                       2,
@@ -251,7 +251,6 @@ class PostgresqlSubagentJobsTest {
           var join =
               new ThreadJoin(
                   tx.nextId(),
-                  "a".repeat(64),
                   parent,
                   child,
                   1,

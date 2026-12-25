@@ -17,7 +17,6 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -451,12 +450,12 @@ class SessionDeletionTest {
                       sessionId,
                       parentThreadId,
                       rootEntryId,
-                      CREATION_REQUEST_HASH,
+                      null,
                       "task-child",
                       parentThreadId,
                       null,
                       ThreadKind.SUBAGENT,
-                      ThreadConstraints.NONE,
+                      null,
                       ThreadExecutionControl.RUNNABLE,
                       0L,
                       1L,
@@ -485,7 +484,7 @@ class SessionDeletionTest {
                       threadId,
                       null,
                       ThreadKind.USER,
-                      ThreadConstraints.NONE,
+                      null,
                       ThreadExecutionControl.RUNNABLE,
                       0L,
                       1L,
@@ -509,7 +508,6 @@ class SessionDeletionTest {
               .insert(
                   new ThreadJoin(
                       JOIN_ID,
-                      CREATION_REQUEST_HASH,
                       parentThreadId,
                       childThreadId,
                       1L,
@@ -543,12 +541,12 @@ class SessionDeletionTest {
                 sessionId,
                 parentThreadId,
                 rootEntryId,
-                CREATION_REQUEST_HASH,
+                null,
                 "concurrent-child",
                 parentThreadId,
                 null,
                 ThreadKind.SUBAGENT,
-                ThreadConstraints.NONE,
+                null,
                 ThreadExecutionControl.RUNNABLE,
                 0L,
                 1L,

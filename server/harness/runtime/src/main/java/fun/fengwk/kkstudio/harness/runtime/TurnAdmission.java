@@ -6,7 +6,6 @@ import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
@@ -14,6 +13,7 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
@@ -44,7 +44,7 @@ final class TurnAdmission {
       TurnCommand command,
       AcceptancePreflight preflight,
       DriverRegistry drivers) {
-    var locked = ThreadTreeLocking.lockTreeAndAncestors(tx, command.threadId(), false, null);
+    var locked = ThreadTreeLocking.lockTreeAndAncestors(tx, command.threadId());
     ThreadState root = locked.get(command.threadId());
     if (root == null) {
       throw DomainException.notFound("thread", "thread does not exist");
@@ -150,11 +150,7 @@ final class TurnAdmission {
       UUID appendTo,
       boolean clearYolo,
       Instant now) {
-    var session = tx.sessions().find(root.sessionId()).orElseThrow();
-    ThreadCommandPayload prepared = preflight.prepare(session, input);
-    if (!(prepared instanceof UserMessageCommandPayload preparedMessage)) {
-      throw new IllegalStateException("command preflight must return a user message payload");
-    }
+    AgentMessage preparedMessage = preflight.prepare(root.sessionId(), input.message());
     String preparationJson =
         command instanceof TurnCommand.Start start ? start.preparationJson() : null;
     BranchSettings settings =
@@ -163,7 +159,7 @@ final class TurnAdmission {
             : null;
     var durable =
         new UserMessageCommandPayload(
-            preparedMessage.message(), identity, appendTo, settings, preparationJson);
+            preparedMessage, identity, appendTo, settings, preparationJson);
     ThreadCommand accepted =
         ThreadInputs.accept(
             tx,

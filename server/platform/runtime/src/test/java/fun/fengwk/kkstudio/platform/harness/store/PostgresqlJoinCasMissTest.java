@@ -12,12 +12,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
-import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
@@ -135,19 +133,15 @@ class PostgresqlJoinCasMissTest {
 
   private SeededJoin seedUnmatchedJoin() {
     Baseline baseline = seedThreadBaseline(seedStore);
-    UUID childThreadId = UUID.randomUUID();
     UUID invocationId = UUID.randomUUID();
+    UUID childThreadId = SpawnTestSupport.childThreadIdOf(invocationId);
     SpawnTestSupport.acceptAndJoin(
         runtime,
         new SpawnTestSupport.Child(
             UUID.randomUUID(),
             childThreadId,
             baseline.threadId(),
-            new NewThreadCommand(
-                new UserMessageCommandPayload(AgentMessage.user("prompt")),
-                UUID.randomUUID(),
-                ThreadCommandPayloadJsonCodec.requestHash(
-                    new UserMessageCommandPayload(AgentMessage.user("prompt"))))),
+            new UserMessageCommandPayload(AgentMessage.user("prompt"))),
         SpawnTestSupport.Ticket.task(
             invocationId,
             baseline.threadId(),

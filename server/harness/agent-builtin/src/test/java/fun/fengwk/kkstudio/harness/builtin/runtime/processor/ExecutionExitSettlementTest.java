@@ -13,11 +13,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import fun.fengwk.kkstudio.common.error.DomainErrorCode;
-import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
-import fun.fengwk.kkstudio.harness.api.SpawnRequest;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -30,13 +25,14 @@ import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRejectedException;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskStart;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -45,7 +41,6 @@ import fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.FakeRun;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.Fixture;
 import fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions;
-import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionLifecycle;
@@ -59,7 +54,6 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadInputDemand;
-import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
@@ -387,7 +381,7 @@ class ExecutionExitSettlementTest {
                         parent.rootThreadId(),
                         parent.yoloEnabledBy(),
                         parent.kind(),
-                        parent.constraints(),
+                        parent.maxOutputTokens(),
                         ThreadExecutionControl.STOPPED,
                         parent.inputThroughSequence(),
                         parent.nextCommandSequence(),
@@ -397,34 +391,21 @@ class ExecutionExitSettlementTest {
             return null;
           });
       ThreadState current = runtime.findThreadState(parentId).orElseThrow();
-      SpawnRequest resume =
-          new SpawnRequest(
-              parentId,
+      UUID requestParent = current.parentThreadId() != null ? current.parentThreadId() : parentId;
+      SubagentTaskRequest resume =
+          new SubagentTaskRequest(
+              TestIds.id(94), requestParent, "resume", null, null, parentId, "resume", null);
+      SubagentTaskStart start =
+          new SubagentTaskStart(
+              resume,
+              runtime.findThreadState(requestParent).orElseThrow().headEntryId(),
+              StoreTestSupport.branchSettings().agentId(),
               null,
-              StoreTestSupport.branchSettings(),
-              new NewThreadCommand(
-                  new UserMessageCommandPayload(AgentMessage.user("resume")),
-                  TestIds.id(91),
-                  ThreadCommandPayloadJsonCodec.requestHash(
-                      new UserMessageCommandPayload(AgentMessage.user("resume")))),
-              current.parentThreadId(),
-              null,
-              new SpawnRequest.Continuation(current.headEntryId(), current.nextCommandSequence()),
-              ThreadConstraints.NONE,
-              ThreadKind.SUBAGENT,
-              current.parentThreadId() == null
-                  ? JoinDelivery.RECEIPT_ONLY
-                  : JoinDelivery.SETTLE_OWNER_TURN,
-              SpawnRequest.Budget.unlimited(),
-              TestIds.id(94),
-              "a".repeat(64),
-              "resume",
-              null);
-      DomainException rejected =
-          assertThrows(
-              DomainException.class, () -> runtime.spawn(resume, AcceptancePreflight.IDENTITY));
-      assertEquals(DomainErrorCode.CONFLICT, rejected.code());
-      assertEquals(HarnessConflictReason.EXIT_UNCONFIRMED.name(), rejected.reason());
+              5,
+              5,
+              5,
+              thread -> new UserMessageCommandPayload(AgentMessage.user("resume")));
+      assertThrows(SubagentTaskRejectedException.class, () -> runtime.startSubagentTask(start));
       assertEquals(
           ThreadExecutionControl.STOPPED,
           runtime.findThreadState(parentId).orElseThrow().executionControl());
@@ -570,7 +551,6 @@ class ExecutionExitSettlementTest {
               .insert(
                   new ThreadJoin(
                       joinId,
-                      CREATION_REQUEST_HASH,
                       child.parentThreadId(),
                       child.id(),
                       1L,

@@ -11,8 +11,8 @@ test('HTTP helper reads resources, empty 204 and problem details without a respo
     title: 'The command conflicts.',
     status: 409,
     code: 'conflict',
-    reason: 'STALE_COMMAND_CURSOR',
-    detail: 'command cursor is stale',
+    reason: 'TURN_HEAD_CHANGED',
+    detail: 'thread head no longer matches',
     errors: { conflicts: [{ type: 'STALE_NODE' }] },
   }
   const server = createServer((request, response) => {
@@ -42,7 +42,7 @@ test('HTTP helper reads resources, empty 204 and problem details without a respo
       return true
     })
     await expectHttpError(() => httpJson(base, 'GET', '/conflict'), {
-      status: 409, code: 'conflict', reason: 'STALE_COMMAND_CURSOR',
+      status: 409, code: 'conflict', reason: 'TURN_HEAD_CHANGED',
     })
     await assert.rejects(
       () => expectHttpError(() => httpJson(base, 'GET', '/conflict'), {
@@ -63,14 +63,14 @@ test('HTTP helper reads resources, empty 204 and problem details without a respo
     )
     await assert.rejects(
       () => expectHttpError(() => httpJson(base, 'GET', '/conflict'), {
-        status: 409, code: 'version_conflict', reason: 'STALE_COMMAND_CURSOR',
+        status: 409, code: 'version_conflict', reason: 'TURN_HEAD_CHANGED',
       }),
       /expected code version_conflict/,
     )
     // status 必须显式给出；只有环境决定的故障注入才用 captureHttpError 自行收紧。
     await assert.rejects(
       () => expectHttpError(() => httpJson(base, 'GET', '/conflict'), {
-        code: 'conflict', reason: 'STALE_COMMAND_CURSOR',
+        code: 'conflict', reason: 'TURN_HEAD_CHANGED',
       }),
       /requires the exact expected HTTP status/,
     )

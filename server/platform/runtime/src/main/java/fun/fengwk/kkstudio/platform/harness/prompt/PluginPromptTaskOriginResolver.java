@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.prompt;
 
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
@@ -19,21 +18,16 @@ import java.util.UUID;
 @Component
 public final class PluginPromptTaskOriginResolver {
 
-  private final JdbcClient jdbc;
-
   private final StudioUserLock users;
   private final SpaceRelations spaces;
-
   private final ObjectProvider<PluginPromptTaskOriginAccess> canvasOrigins;
 
   public PluginPromptTaskOriginResolver(
-      JdbcClient jdbc,
       StudioUserLock users,
       SpaceRelations spaces,
       ObjectProvider<PluginPromptTaskOriginAccess> canvasOrigins) {
-    this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
-    this.users = users;
-    this.spaces = spaces;
+    this.users = Objects.requireNonNull(users, "users");
+    this.spaces = Objects.requireNonNull(spaces, "spaces");
     this.canvasOrigins = Objects.requireNonNull(canvasOrigins, "canvasOrigins");
   }
 
@@ -74,34 +68,5 @@ public final class PluginPromptTaskOriginResolver {
 
   private static IllegalStateException unavailableOrigin() {
     return new IllegalStateException("plugin prompt task origin is unavailable");
-  }
-
-  /** True only when the deterministic prompt-task root still exists. */
-  public boolean taskExists(UUID taskId) {
-    return jdbc.sql(
-            "select exists (select 1 from harness_thread where id = :taskId"
-                + " and root_thread_id = id and parent_thread_id is null and kind = 'PLUGIN_TASK')")
-        .param("taskId", Objects.requireNonNull(taskId, "taskId"))
-        .query(Boolean.class)
-        .single();
-  }
-
-  public record AdmissionAnchor(UUID headEntryId, long authorizationEpoch) {}
-
-  /** Root head created by spawn before the acceptance preflight runs in the same transaction. */
-  public AdmissionAnchor admissionAnchor(UUID threadId, UUID sessionId) {
-    Objects.requireNonNull(threadId, "threadId");
-    Objects.requireNonNull(sessionId, "sessionId");
-    return jdbc.sql(
-            "select head_entry_id, coalesce(pg_sequence_last_value('studio_authorization_epoch'), 0) as epoch"
-                + " from harness_thread"
-                + " where id = :threadId and session_id = :sessionId")
-        .param("threadId", threadId)
-        .param("sessionId", sessionId)
-        .query(
-            (row, index) ->
-                new AdmissionAnchor(
-                    row.getObject("head_entry_id", UUID.class), row.getLong("epoch")))
-        .single();
   }
 }

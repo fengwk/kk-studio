@@ -1,7 +1,7 @@
 package fun.fengwk.kkstudio.harness.api.join;
 
 /**
- * 票据（Join）结算后的交付方式；创建时确定、不可变。
+ * Join结算后的交付方式；创建时确定、不可变。
  *
  * <p>交付方式决定冻结结果的消费者及是否需要向父 Thread 投递通知；各方式共享同一份冻结 Join 结果。
  */

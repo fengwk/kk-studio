@@ -9,7 +9,6 @@ import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.RenameSessionCommand;
-import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.ThreadTreeNode;
 import fun.fengwk.kkstudio.harness.api.ToolInputAcceptance;
@@ -18,6 +17,7 @@ import fun.fengwk.kkstudio.harness.api.TurnReceipt;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -29,14 +29,17 @@ import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWaitPage;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingInteractionPage;
 import fun.fengwk.kkstudio.harness.api.job.JobOperations;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
+import fun.fengwk.kkstudio.harness.api.join.RunningToolCall;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskReceipt;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
-import fun.fengwk.kkstudio.harness.api.join.TaskAppendReceipt;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskStart;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
 import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadHistory;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadStatus;
@@ -55,12 +58,14 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 /**
@@ -232,33 +237,72 @@ public final class HarnessRuntime implements JobOperations {
     return store.readSnapshot(tx -> ActiveExecutionQuery.find(tx, executionId, driverRegistry));
   }
 
-  /** Replay an accepted task append without requiring its execution to remain active. */
-  public Optional<TaskAppendReceipt> findSubagentTaskAppend(SubagentTaskRequest request) {
-    return store.transaction(tx -> TaskAppends.accept(tx, request, driverRegistry, true));
-  }
-
-  /** Append under the execution tree lock, or return empty when a new Job is required. */
-  public Optional<TaskAppendReceipt> appendSubagentTask(SubagentTaskRequest request) {
-    return store.transaction(tx -> TaskAppends.accept(tx, request, driverRegistry, false));
-  }
-
-  /** Latest child Job metadata; liveness decisions must still be made under the tree lock. */
-  public Optional<ThreadJoin> findLatestChildJoin(UUID threadId) {
-    return store.readSnapshot(
-        tx -> tx.joins().loadByChild(threadId).stream().reduce((left, right) -> right));
-  }
-
-  /**
-   * 在一个事务内创建（或续用）Agent Thread、写入一条输入并登记任务票据：{@link AgentSpawner} 的事务入口，加入调用方已有的外层事务。锁序与准入由 {@link
-   * AgentSpawner} 与 {@link SpawnTickets} 承担；{@code preflight} 只对全新输入调用。
-   */
-  public ThreadState spawn(SpawnRequest request, AcceptancePreflight preflight) {
+  /** 只读重放已接受的子代理委派：按 invocationId 的 Join 或续用 Thread 上的命令回放，不要求父执行仍活动。 */
+  public Optional<SubagentTaskReceipt> findSubagentTask(SubagentTaskRequest request) {
     Objects.requireNonNull(request, "request");
-    Objects.requireNonNull(preflight, "preflight");
+    return store.readSnapshot(tx -> SubagentTasks.replay(tx, request));
+  }
+
+  /** 树锁内先重放；续用子 Thread 上有本父运行中的任务时追加并返回回执，否则返回空。 */
+  public Optional<SubagentTaskReceipt> appendSubagentTask(SubagentTaskRequest request) {
+    Objects.requireNonNull(request, "request");
+    if (request.resumeThreadId() == null) {
+      return Optional.empty();
+    }
     return store.transaction(
         tx -> {
-          AgentSpawner.lockForSpawn(tx, request);
-          return AgentSpawner.spawn(tx, request, preflight, driverRegistry);
+          Map<UUID, ThreadState> locked =
+              ThreadTreeLocking.lockTreeAndAncestors(tx, request.resumeThreadId());
+          return SubagentTasks.append(tx, request, locked, driverRegistry);
+        });
+  }
+
+  /** 子代理委派唯一准入路径：先取全局 Join 准入锁再取树锁，锁内依次重放、追加、开始新任务。 */
+  public SubagentTaskReceipt startSubagentTask(SubagentTaskStart start) {
+    Objects.requireNonNull(start, "start");
+    return store.transaction(
+        tx -> {
+          tx.joins().lockAdmission();
+          UUID anchor =
+              start.request().resumeThreadId() != null
+                  ? start.request().resumeThreadId()
+                  : start.request().parentThreadId();
+          Map<UUID, ThreadState> locked = ThreadTreeLocking.lockTreeAndAncestors(tx, anchor);
+          return SubagentTasks.start(tx, start, locked, driverRegistry);
+        });
+  }
+
+  /** 窄查询仍在 RUNNING 且所属 Thread 未停止的工具调用所属 Thread 与冻结身份。 */
+  public Optional<RunningToolCall> findRunningToolCall(UUID invocationId) {
+    Objects.requireNonNull(invocationId, "invocationId");
+    return store.readSnapshot(tx -> tx.tools().findRunningToolCall(invocationId));
+  }
+
+  /** 窄查询本父的 SUBAGENT 当前分支设置里的 Agent ID；不满足归属或 kind 时返回空。 */
+  public Optional<UUID> findSubagentBranchAgentId(UUID threadId, UUID parentThreadId) {
+    Objects.requireNonNull(threadId, "threadId");
+    Objects.requireNonNull(parentThreadId, "parentThreadId");
+    return store.readSnapshot(
+        tx ->
+            tx.threads()
+                .find(threadId)
+                .filter(
+                    thread ->
+                        thread.kind() == ThreadKind.SUBAGENT
+                            && Objects.equals(thread.parentThreadId(), parentThreadId))
+                .map(thread -> tx.entries().loadBranchSettings(thread.headEntryId()).agentId()));
+  }
+
+  /** 创建或重放插件 Prompt 任务：以 {@code taskId} 标识 Session、执行根、命令和回执 Join；重放不调用 {@code input}。 */
+  public void startPluginTask(
+      UUID taskId,
+      UUID agentId,
+      String title,
+      Function<ThreadState, UserMessageCommandPayload> input) {
+    store.transaction(
+        tx -> {
+          NewExecutionRoots.startPluginTask(tx, taskId, agentId, title, input);
+          return null;
         });
   }
 
@@ -477,7 +521,7 @@ public final class HarnessRuntime implements JobOperations {
     return store.transaction(
         tx -> {
           if (turnId != null) {
-            ThreadTreeLocking.lockTreeAndAncestors(tx, command.threadId(), false, null);
+            ThreadTreeLocking.lockTreeAndAncestors(tx, command.threadId());
           }
           ThreadState thread =
               tx.threads()

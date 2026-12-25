@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
@@ -17,7 +16,6 @@ import fun.fengwk.kkstudio.harness.api.job.ShellJob;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
-import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
@@ -50,18 +48,13 @@ class OwnJobsPostgresIntegrationTest {
     var parent = PostgresqlThreadProcessorTestSupport.seedAdmittedRoot(store, runtime, "parent");
     var foreign = PostgresqlThreadProcessorTestSupport.seedAdmittedRoot(store, runtime, "other");
     UUID invocation = UUID.randomUUID();
-    UUID childId = UUID.randomUUID();
     SpawnTestSupport.acceptAndJoin(
         runtime,
         new Child(
             UUID.randomUUID(),
-            childId,
+            SpawnTestSupport.childThreadIdOf(invocation),
             parent.threadId(),
-            new NewThreadCommand(
-                new UserMessageCommandPayload(AgentMessage.user("child")),
-                UUID.randomUUID(),
-                ThreadCommandPayloadJsonCodec.requestHash(
-                    new UserMessageCommandPayload(AgentMessage.user("child"))))),
+            new UserMessageCommandPayload(AgentMessage.user("child"))),
         Ticket.task(
             invocation,
             parent.threadId(),

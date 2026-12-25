@@ -39,7 +39,6 @@ import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
@@ -189,12 +188,12 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
                       sessionId,
                       threadA,
                       bTerminalPending ? bUser : bEnd,
-                      REQUEST_HASH,
+                      null,
                       "child-B",
                       threadA,
                       null,
                       ThreadKind.SUBAGENT,
-                      ThreadConstraints.NONE,
+                      null,
                       ThreadExecutionControl.RUNNABLE,
                       1L,
                       2L,
@@ -208,12 +207,12 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
                       sessionId,
                       threadB,
                       cUser,
-                      REQUEST_HASH,
+                      null,
                       "child-C",
                       threadA,
                       null,
                       ThreadKind.SUBAGENT,
-                      ThreadConstraints.NONE,
+                      null,
                       ThreadExecutionControl.RUNNABLE,
                       1L,
                       2L,
@@ -241,7 +240,6 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
               .insert(
                   new ThreadJoin(
                       joinAB,
-                      REQUEST_HASH,
                       threadA,
                       threadB,
                       1L,
@@ -260,7 +258,6 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
               .insert(
                   new ThreadJoin(
                       joinBC,
-                      REQUEST_HASH,
                       threadB,
                       threadC,
                       1L,

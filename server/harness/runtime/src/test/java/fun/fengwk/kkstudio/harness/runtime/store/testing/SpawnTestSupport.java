@@ -1,34 +1,28 @@
 package fun.fengwk.kkstudio.harness.runtime.store.testing;
 
-import fun.fengwk.kkstudio.harness.api.SpawnRequest;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskReceipt;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskStart;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
-/**
- * spawn 相关测试的共用构造器：把「源命令 + 票据」的紧凑写法翻译成 {@link SpawnRequest}，让测试聚焦票据语义而不是请求样板。
- *
- * <p>{@link Ticket} 只携带票据准入所需的事实；交付方式决定其余派生：{@code NOTIFY_PARENT} 计入额度并携带父 head，{@code
- * SETTLE_OWNER_TURN} 与 {@code RECEIPT_ONLY} 都不计额度。
- */
+/** 子代理任务测试的共用构造器：通过 {@link HarnessRuntime#startSubagentTask} 建立子 Thread、源命令与 Join。 */
 public final class SpawnTestSupport {
 
   public static final String HASH = "a".repeat(64);
 
   private SpawnTestSupport() {}
 
-  /** 票据事实。 */
+  /** 任务票据准入事实。 */
   public record Ticket(
       UUID invocationId,
       UUID parentThreadId,
@@ -41,7 +35,6 @@ public final class SpawnTestSupport {
       int maxConcurrentThreads,
       JoinDelivery delivery) {
 
-    /** task 票据：有父则通知父，无父则只留回执。 */
     public static Ticket task(
         UUID invocationId,
         UUID parent,
@@ -62,46 +55,24 @@ public final class SpawnTestSupport {
           maxDepth,
           maxChildren,
           maxThreads,
-          parent == null ? JoinDelivery.RECEIPT_ONLY : JoinDelivery.NOTIFY_PARENT);
-    }
-
-    /** 压缩类票据：结算父 Thread 的开放 Turn，不计额度。 */
-    public static Ticket settle(UUID invocationId, UUID parent, String hash, String agent) {
-      return new Ticket(
-          invocationId,
-          parent,
-          null,
-          hash,
-          agent,
-          null,
-          Integer.MAX_VALUE,
-          Integer.MAX_VALUE,
-          Integer.MAX_VALUE,
-          JoinDelivery.SETTLE_OWNER_TURN);
-    }
-
-    UUID parent() {
-      return parentThreadId;
+          JoinDelivery.NOTIFY_PARENT);
     }
   }
 
-  /** 新建子 Thread 的来源。 */
-  public record Child(UUID session, UUID thread, UUID parent, NewThreadCommand command) {}
+  /** 子任务初始输入。 */
+  public record Child(UUID session, UUID thread, UUID parent, UserMessageCommandPayload payload) {}
 
   public static Child child(int session, int thread, UUID parent) {
     return new Child(
         TestIds.id(session),
         TestIds.id(thread),
         parent,
-        new NewThreadCommand(
-            new UserMessageCommandPayload(AgentMessage.user("prompt")),
-            TestIds.id(session + 1000),
-            ThreadCommandPayloadJsonCodec.requestHash(
-                new UserMessageCommandPayload(AgentMessage.user("prompt")))));
+        new UserMessageCommandPayload(AgentMessage.user("prompt")));
   }
 
-  private static BranchSettings defaultSettings() {
-    return StoreTestSupport.branchSettings();
+  public static UUID childThreadIdOf(UUID invocationId) {
+    return UUID.nameUUIDFromBytes(
+        ("kk-studio/harness/subagent/thread/" + invocationId).getBytes(StandardCharsets.UTF_8));
   }
 
   public static ThreadState acceptAndJoin(
@@ -110,69 +81,62 @@ public final class SpawnTestSupport {
       BranchSettings settings,
       Ticket ticket,
       AcceptancePreflight preflight) {
-    return runtime.spawn(
-        request(source.thread(), source.session(), settings, source.command(), null, ticket),
-        (session, input) -> {
-          ThreadCommandPayload prepared = preflight.prepare(session, input);
-          if (prepared instanceof UserMessageCommandPayload message && message.identity() == null) {
-            return new UserMessageCommandPayload(
-                message.message(),
-                TurnControlCommands.identity(
-                    source.thread(), source.thread(), source.thread(), settings),
-                null,
-                null,
-                null);
-          }
-          return prepared;
-        });
+    SubagentTaskRequest request =
+        new SubagentTaskRequest(
+            ticket.invocationId(),
+            source.parent(),
+            promptText(source.payload()),
+            ticket.agent(),
+            ticket.maxTurns(),
+            null,
+            "Agent execution",
+            null);
+    UUID parentHead =
+        ticket.parentHeadEntryId() != null
+            ? ticket.parentHeadEntryId()
+            : runtime.findThreadState(source.parent()).orElseThrow().headEntryId();
+    SubagentTaskStart start =
+        new SubagentTaskStart(
+            request,
+            parentHead,
+            settings.agentId(),
+            ticket.maxTurns(),
+            ticket.maxDepth(),
+            ticket.maxConcurrentChildren(),
+            ticket.maxConcurrentThreads(),
+            thread -> {
+              UserMessageCommandPayload message =
+                  preflight == null
+                      ? source.payload()
+                      : new UserMessageCommandPayload(
+                          preflight.prepare(thread.sessionId(), source.payload().message()));
+              var identity =
+                  message.identity() != null
+                      ? message.identity()
+                      : TurnControlCommands.identity(
+                          ticket.invocationId(), thread.id(), thread.headEntryId(), settings);
+              return new UserMessageCommandPayload(
+                  message.message(),
+                  identity,
+                  null,
+                  message.settings() != null ? message.settings() : settings,
+                  message.preparationJson());
+            });
+    SubagentTaskReceipt receipt = runtime.startSubagentTask(start);
+    return runtime.findThreadState(receipt.threadId()).orElseThrow();
   }
 
   public static ThreadState acceptAndJoin(
       HarnessRuntime runtime, Child source, Ticket ticket, AcceptancePreflight preflight) {
-    return acceptAndJoin(runtime, source, defaultSettings(), ticket, preflight);
+    return acceptAndJoin(runtime, source, StoreTestSupport.branchSettings(), ticket, preflight);
   }
 
-  /** Accepts a ticketed input on an existing Thread through spawn continuation. */
-  public static ThreadState acceptAndJoin(
-      HarnessRuntime runtime,
-      UUID threadId,
-      NewThreadCommand command,
-      SpawnRequest.Continuation continuation,
-      Ticket ticket,
-      AcceptancePreflight preflight) {
-    return runtime.spawn(
-        request(threadId, null, defaultSettings(), command, continuation, ticket), preflight);
-  }
-
-  public static SpawnRequest request(
-      UUID threadId,
-      UUID sessionId,
-      BranchSettings settings,
-      NewThreadCommand command,
-      SpawnRequest.Continuation continuation,
-      Ticket ticket) {
-    boolean subagent = ticket.delivery() == JoinDelivery.NOTIFY_PARENT;
-    return new SpawnRequest(
-        threadId,
-        sessionId,
-        settings,
-        command,
-        ticket.parentThreadId(),
-        subagent ? ticket.parentHeadEntryId() : null,
-        continuation,
-        ThreadConstraints.NONE,
-        ticket.delivery() == JoinDelivery.SETTLE_OWNER_TURN
-            ? ThreadKind.COMPACTION
-            : subagent ? ThreadKind.SUBAGENT : ThreadKind.PLUGIN_TASK,
-        ticket.delivery(),
-        new SpawnRequest.Budget(
-            ticket.maxTurns(),
-            ticket.maxDepth(),
-            ticket.maxConcurrentChildren(),
-            ticket.maxConcurrentThreads()),
-        ticket.invocationId(),
-        ticket.requestHash(),
-        "Agent execution",
-        null);
+  private static String promptText(UserMessageCommandPayload payload) {
+    for (var content : payload.message().contents()) {
+      if (content instanceof TextMessageContent text && !text.text().isBlank()) {
+        return text.text();
+      }
+    }
+    return "task input";
   }
 }

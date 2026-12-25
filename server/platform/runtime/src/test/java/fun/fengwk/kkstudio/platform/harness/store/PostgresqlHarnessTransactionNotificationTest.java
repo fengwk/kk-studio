@@ -7,7 +7,6 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.StoreTes
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.StoreTestSupport.mappedAssistant;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.StoreTestSupport.succeededRequest;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.ASK_USER_QUESTIONNAIRE;
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.CREATION_REQUEST_HASH;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T0;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T1;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T2;
@@ -40,7 +39,6 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -266,7 +264,6 @@ class PostgresqlHarnessTransactionNotificationTest {
               .insert(
                   new ThreadJoin(
                       tx.nextId(),
-                      "a".repeat(64),
                       parent.threadId(),
                       child.threadId(),
                       1L,
@@ -450,7 +447,6 @@ class PostgresqlHarnessTransactionNotificationTest {
     ThreadJoin join =
         new ThreadJoin(
             UUID.randomUUID(),
-            CREATION_REQUEST_HASH,
             parent.threadId(),
             child.threadId(),
             1,
@@ -945,12 +941,12 @@ class PostgresqlHarnessTransactionNotificationTest {
                       sessionId,
                       parentThreadId,
                       turnStartId,
-                      CREATION_REQUEST_HASH,
+                      null,
                       "main",
                       parentThreadId == null ? threadId : rootThreadId,
                       null,
                       ThreadKind.SUBAGENT,
-                      ThreadConstraints.NONE,
+                      null,
                       ThreadExecutionControl.RUNNABLE,
                       0L,
                       1L,
@@ -1029,12 +1025,12 @@ class PostgresqlHarnessTransactionNotificationTest {
         sessionId,
         parentThreadId,
         headEntryId,
-        CREATION_REQUEST_HASH,
+        null,
         "child",
         parentThreadId,
         null,
         ThreadKind.SUBAGENT,
-        ThreadConstraints.NONE,
+        null,
         ThreadExecutionControl.RUNNABLE,
         0L,
         1L,

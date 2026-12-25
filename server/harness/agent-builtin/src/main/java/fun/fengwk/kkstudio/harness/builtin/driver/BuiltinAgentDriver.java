@@ -9,7 +9,6 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
@@ -169,14 +168,12 @@ public final class BuiltinAgentDriver implements AgentDriver {
       throw new IllegalStateException(
           "builtin resolved request violated the contract", contractFailure);
     }
-    ModelRequestSpec spec = capOutputTokens(resolved.spec(), thread.constraints());
+    ModelRequestSpec spec = capOutputTokens(resolved.spec(), thread.maxOutputTokens());
     return new BuiltinAcceptedTurn(spec, systemChange(thread, candidatePath, spec));
   }
 
   /** Thread 级输出上限只收紧请求预算，不改变冻结的模型身份。 */
-  private static ModelRequestSpec capOutputTokens(
-      ModelRequestSpec spec, ThreadConstraints constraints) {
-    Integer cap = constraints.maxOutputTokens();
+  private static ModelRequestSpec capOutputTokens(ModelRequestSpec spec, Integer cap) {
     if (cap == null || cap >= spec.outputTokens()) {
       return spec;
     }

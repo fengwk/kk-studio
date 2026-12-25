@@ -21,12 +21,10 @@ import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.TextArtifactMetadata;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
-import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.spi.ToolOutcomeMaterializationException;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
@@ -215,27 +213,15 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
     UserMessageContentPreparer preparer =
         new UserMessageContentPreparer(
             refManager, blobManager, messageUploads, () -> ImageInputTier.P720, () -> 2);
-    NewThreadCommand command =
-        new NewThreadCommand(
-            new UserMessageCommandPayload(
-                new AgentMessage(
-                    AgentMessageRole.USER,
-                    List.of(new TextMessageContent("resource://files/" + staged.blobId())))),
-            UUID.randomUUID(),
-            ThreadCommandPayloadJsonCodec.requestHash(
-                new UserMessageCommandPayload(
-                    new AgentMessage(
-                        AgentMessageRole.USER,
-                        List.of(new TextMessageContent("resource://files/" + staged.blobId()))))));
+    UserMessageCommandPayload command =
+        new UserMessageCommandPayload(
+            new AgentMessage(
+                AgentMessageRole.USER,
+                List.of(new TextMessageContent("resource://files/" + staged.blobId()))));
 
     assertThrows(
         DomainException.class,
-        () ->
-            preparer.prepare(
-                users.secondUser(),
-                users.secondSession(),
-                ((UserMessageCommandPayload) command.payload()).message(),
-                null));
+        () -> preparer.prepare(users.secondUser(), users.secondSession(), command.message(), null));
     verifyNoInteractions(messageUploads);
 
     assertEquals(1, countSessionRef(SESSION_ID, staged.blobId()));

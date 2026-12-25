@@ -36,7 +36,7 @@ final class CompactionGate {
    * <p>压缩后的重试再次溢出时不压缩，保留真实失败；返回 {@code null} 表示本次失败不触发压缩。
    */
   CompactionPreparation overflowRecovery(ThreadState thread, EntryPath path) {
-    if (path.openTurnStart().isPresent() || !thread.constraints().allowAutoCompaction()) {
+    if (path.openTurnStart().isPresent() || !thread.allowsAutoCompaction()) {
       return null;
     }
     CompactionHistory.ClosedTurn latest = CompactionHistory.latestClosedTurn(path);

@@ -14,7 +14,6 @@ import fun.fengwk.kkstudio.harness.tool.builtin.subagent.SubagentConfig;
 import fun.fengwk.kkstudio.harness.tool.builtin.subagent.SubagentConfigProvider;
 import fun.fengwk.kkstudio.harness.tool.builtin.subagent.SubagentRunner;
 import fun.fengwk.kkstudio.harness.tool.builtin.subagent.TaskTool;
-import fun.fengwk.kkstudio.platform.agenttask.AgentTaskService;
 import fun.fengwk.kkstudio.platform.harness.task.SubagentTaskRunner;
 import fun.fengwk.kkstudio.platform.harness.task.SubagentTurnAdmission;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
@@ -51,11 +50,10 @@ public class BuiltinToolCatalogConfiguration {
   @ConditionalOnMissingBean
   public SubagentRunner subagentRunner(
       ObjectProvider<HarnessRuntime> runtimeProvider,
-      AgentTaskService agentTaskService,
       SubagentTurnAdmission admission,
       SubagentConfigProvider subagentConfigProvider) {
     return new SubagentTaskRunner(
-        runtimeProvider::getIfAvailable, agentTaskService, admission, subagentConfigProvider);
+        runtimeProvider::getIfAvailable, admission, subagentConfigProvider);
   }
 
   @Bean

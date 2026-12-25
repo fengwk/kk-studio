@@ -21,14 +21,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
-import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
-import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
@@ -62,6 +58,9 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRejectedException;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskStart;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryBackoffStrategy;
 import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryPolicy;
@@ -75,7 +74,6 @@ import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
@@ -93,7 +91,6 @@ import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessorConfig;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelStreamConfig;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.SingleModelGateway;
-import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
@@ -649,9 +646,8 @@ class PostgresqlCompactionChildTest {
           assertEquals(JoinDelivery.SETTLE_OWNER_TURN, join.delivery());
           // 压缩子的创建来源与约束经 PostgreSQL 持久化后原样读回。
           assertEquals(ThreadKind.COMPACTION, childThread.kind());
-          assertEquals(false, childThread.constraints().allowAutoCompaction());
-          assertEquals(
-              compaction.outputBudget().intValue(), childThread.constraints().maxOutputTokens());
+          assertFalse(childThread.allowsAutoCompaction());
+          assertEquals(compaction.outputBudget().intValue(), childThread.maxOutputTokens());
           assertEquals(parentId, join.parentThreadId());
           assertEquals(childThreadId, join.childThreadId());
           assertFalse(join.matched());
@@ -1449,34 +1445,32 @@ class PostgresqlCompactionChildTest {
               store, stoppingRuntime, "outer task");
       PostgresqlThreadProcessorTestSupport.closeAdmittedRoot(store, outer);
       UUID outerThreadId = outer.threadId();
-      UUID ownerThreadId = UUID.randomUUID();
       UUID outerJoinId = UUID.randomUUID();
-      NewThreadCommand ownerSource =
-          new NewThreadCommand(
-              new UserMessageCommandPayload(
-                  AgentMessage.user("outer task"), outer.identity(), null, null, null),
-              UUID.randomUUID(),
-              ThreadCommandPayloadJsonCodec.requestHash(
+      SubagentTaskRequest ownerRequest =
+          new SubagentTaskRequest(
+              outerJoinId,
+              outerThreadId,
+              "outer task",
+              "agent",
+              null,
+              null,
+              "Compact conversation",
+              null);
+      UUID ownerThreadId = ownerRequest.childThreadId();
+      UUID outerHead =
+          store.transaction(tx -> tx.threads().find(outerThreadId).orElseThrow().headEntryId());
+      stoppingRuntime.startSubagentTask(
+          new SubagentTaskStart(
+              ownerRequest,
+              outerHead,
+              branchSettings().agentId(),
+              null,
+              Integer.MAX_VALUE,
+              Integer.MAX_VALUE,
+              Integer.MAX_VALUE,
+              thread ->
                   new UserMessageCommandPayload(
                       AgentMessage.user("outer task"), outer.identity(), null, null, null)));
-      stoppingRuntime.spawn(
-          new SpawnRequest(
-              ownerThreadId,
-              UUID.randomUUID(),
-              branchSettings(),
-              ownerSource,
-              outerThreadId,
-              store.transaction(tx -> tx.threads().find(outerThreadId).orElseThrow().headEntryId()),
-              null,
-              ThreadConstraints.NONE,
-              ThreadKind.PLUGIN_TASK,
-              JoinDelivery.NOTIFY_PARENT,
-              SpawnRequest.Budget.unlimited(),
-              outerJoinId,
-              ownerSource.requestHash(),
-              "Compact conversation",
-              null),
-          AcceptancePreflight.IDENTITY);
 
       seedOwnerCompactionHistory(ownerThreadId);
       seedUserCommand(ownerThreadId, "queued input");
@@ -1509,43 +1503,36 @@ class PostgresqlCompactionChildTest {
       UUID childExecutionId =
           unconfirmedHeld.isEmpty() ? null : unconfirmedHeld.getFirst().executionId();
 
-      NewThreadCommand resumeCommand =
-          new NewThreadCommand(
-              new UserMessageCommandPayload(AgentMessage.user("resume")),
-              UUID.randomUUID(),
-              ThreadCommandPayloadJsonCodec.requestHash(
-                  new UserMessageCommandPayload(AgentMessage.user("resume"))));
       ThreadState ownerAtRequest = snapshot(ownerThreadId).thread();
-      JoinDelivery resumeDelivery =
-          ownerAtRequest.parentThreadId() == null
-              ? JoinDelivery.RECEIPT_ONLY
-              : JoinDelivery.SETTLE_OWNER_TURN;
-      SpawnRequest resumeRequest =
-          new SpawnRequest(
-              ownerThreadId,
-              null,
-              branchSettings(),
-              resumeCommand,
-              ownerAtRequest.parentThreadId(),
-              null,
-              new SpawnRequest.Continuation(
-                  ownerAtRequest.headEntryId(), ownerAtRequest.nextCommandSequence()),
-              ThreadConstraints.NONE,
-              ThreadKind.SUBAGENT,
-              resumeDelivery,
-              SpawnRequest.Budget.unlimited(),
+      SubagentTaskRequest resumeRequest =
+          new SubagentTaskRequest(
               UUID.randomUUID(),
-              "c".repeat(64),
+              ownerAtRequest.parentThreadId(),
+              "resume",
+              null,
+              null,
+              ownerThreadId,
               "Resume owner",
               null);
-      String resumeReason = null;
+      UUID outerHeadForResume =
+          store.transaction(tx -> tx.threads().find(outerThreadId).orElseThrow().headEntryId());
+      SubagentTaskStart resumeStart =
+          new SubagentTaskStart(
+              resumeRequest,
+              outerHeadForResume,
+              branchSettings().agentId(),
+              null,
+              Integer.MAX_VALUE,
+              Integer.MAX_VALUE,
+              Integer.MAX_VALUE,
+              thread -> new UserMessageCommandPayload(AgentMessage.user("resume")));
+      boolean resumeRejectedWhileHeld = false;
       boolean resumeAcceptedWhileHeld = false;
       try {
-        stoppingRuntime.spawn(resumeRequest, AcceptancePreflight.IDENTITY);
+        stoppingRuntime.startSubagentTask(resumeStart);
         resumeAcceptedWhileHeld = true;
-      } catch (DomainException conflict) {
-        assertEquals(DomainErrorCode.CONFLICT, conflict.code());
-        resumeReason = conflict.reason();
+      } catch (SubagentTaskRejectedException rejected) {
+        resumeRejectedWhileHeld = true;
       }
 
       ThreadState ownerBeforeExit = snapshot(ownerThreadId).thread();
@@ -1569,14 +1556,14 @@ class PostgresqlCompactionChildTest {
       Throwable resumeAfterExitFailure = null;
       ThreadExecutionControl controlAfterResume = ownerAfterExit.thread().executionControl();
       try {
-        stoppingRuntime.spawn(resumeRequest, AcceptancePreflight.IDENTITY);
+        stoppingRuntime.startSubagentTask(resumeStart);
         resumeAcceptedAfterExit = true;
         controlAfterResume = snapshot(ownerThreadId).thread().executionControl();
       } catch (Throwable failure) {
         resumeAfterExitFailure = failure;
       }
 
-      String observedResumeReason = resumeReason;
+      boolean observedResumeRejectedWhileHeld = resumeRejectedWhileHeld;
       boolean observedResumeAcceptedWhileHeld = resumeAcceptedWhileHeld;
       boolean observedResumeAcceptedAfterExit = resumeAcceptedAfterExit;
       ThreadExecutionControl observedControlAfterResume = controlAfterResume;
@@ -1604,7 +1591,7 @@ class PostgresqlCompactionChildTest {
                   "outer NOTIFY_PARENT must stay unmatched while the summary body is held"),
           () -> assertEquals(0, outerNotificationsHeld),
           () -> assertEquals(0, incompleteChildJoinsHeld),
-          () -> assertEquals(HarnessConflictReason.EXIT_UNCONFIRMED.name(), observedResumeReason),
+          () -> assertTrue(observedResumeRejectedWhileHeld, "unconverged exit must reject resume"),
           () -> assertFalse(observedResumeAcceptedWhileHeld),
           () -> assertTrue(ownerBeforeExit.executionControl().isStopped()),
           () -> assertTrue(executionExited),
@@ -1752,7 +1739,7 @@ class PostgresqlCompactionChildTest {
                   .filter(Objects::nonNull)
                   .findFirst()
                   .orElseThrow();
-          int outputBudget = child.constraints().maxOutputTokens();
+          int outputBudget = child.maxOutputTokens();
           String callId = "call-1";
           UUID startId = tx.nextId();
           UUID inputId = tx.nextId();
@@ -1762,8 +1749,7 @@ class PostgresqlCompactionChildTest {
           CustomMessagePayload instruction =
               new CustomMessagePayload(
                   AgentMessage.user(
-                      CompactionBranchPrompts.instruction(
-                          child.constraints().maxOutputTokens().longValue())));
+                      CompactionBranchPrompts.instruction(child.maxOutputTokens().longValue())));
           tx.entries()
               .insert(
                   new Entry(
