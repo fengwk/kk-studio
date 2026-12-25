@@ -3031,13 +3031,11 @@ export const THREAD_COMMAND_STATE_VALUES: readonly ThreadCommandState[] = [
 export type ThreadCommandType =
   | 'USER_MESSAGE'
   | 'CUSTOM_MESSAGE'
-  | 'SET_EXECUTION'
   | 'NOTIFICATION'
 
 export const THREAD_COMMAND_TYPE_VALUES: readonly ThreadCommandType[] = [
   'USER_MESSAGE',
   'CUSTOM_MESSAGE',
-  'SET_EXECUTION',
   'NOTIFICATION',
 ]
 
