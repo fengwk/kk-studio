@@ -244,12 +244,16 @@ export class DaemonConnections {
 
   private scheduleUpgrade(entry: Entry, delay: number) {
     if (!entry.active || !entry.target.p2p || !this.canUpgrade() || entry.upgrading || entry.retry ||
-        entry.current?.route !== 'Relay' || entry.controller.signal.aborted) return
+        entry.current?.route !== 'Relay') return
     entry.retry = setTimeout(() => {
       entry.retry = undefined
       if (entry.current?.route !== 'Relay') return
       entry.upgrading = this.upgrade(entry).finally(() => {
         entry.upgrading = undefined
+        if (entry.current?.route === 'P2P') {
+          entry.p2pDelay = 30_000
+          return
+        }
         const delay = entry.p2pDelay
         entry.p2pDelay = Math.min(delay * 2, 300_000)
         this.scheduleUpgrade(entry, delay)
@@ -260,7 +264,7 @@ export class DaemonConnections {
   private async upgrade(entry: Entry) {
     try {
       const session = await this.direct(entry.target, entry.events, entry.controller.signal)
-      if (entry.controller.signal.aborted || !entry.active || !entry.target.p2p) session.close()
+      if (!entry.active || !entry.target.p2p) session.close()
       else this.select(entry, session, 'P2P')
     } catch {
       // Relay remains available when direct connectivity is unavailable.
