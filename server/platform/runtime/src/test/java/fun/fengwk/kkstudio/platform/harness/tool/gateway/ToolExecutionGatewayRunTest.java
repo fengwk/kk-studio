@@ -22,6 +22,7 @@ import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
+import fun.fengwk.kkstudio.harness.codec.ToolBindingJsonCodec;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityBusyException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCancelledException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityDescriptor;
@@ -104,6 +105,35 @@ class ToolExecutionGatewayRunTest {
 
   private static ToolResult result(String callId, TextResultContent... contents) {
     return new ToolResult(callId, List.of(contents), false, "{}");
+  }
+
+  /** 服务重启后：durable JSON 解码出的冻结绑定与当前目录定义一致时继续执行并返回原工具结果。 */
+  @Test
+  void reloadedUnchangedFrozenBindingContinuesToExecute() throws Exception {
+    ToolGatewayTestSupport.FakeTool tool = new ToolGatewayTestSupport.FakeTool(DESCRIPTOR);
+    tool.body =
+        (request, progress) -> new ToolOutcome(result("call-1", new TextResultContent("ok")));
+    ToolExecutionGateway gateway =
+        ToolGatewayTestSupport.gateway(
+            ToolGatewayTestSupport.defaultCatalog(tool),
+            new ToolGatewayTestSupport.FakeTransport(),
+            store);
+    ToolBindingJsonCodec codec = new ToolBindingJsonCodec();
+    ToolBinding frozen = ToolGatewayTestSupport.hostRequest("call-1", DESCRIPTOR).binding();
+    ToolBinding reloaded = codec.decode(codec.encode(frozen));
+    ToolInvocationRequest request =
+        new ToolInvocationRequest(new ToolCall("call-1", DESCRIPTOR.name(), "{}"), reloaded);
+
+    assertInstanceOf(
+        ToolGateway.Allow.class, gateway.preflight(request, ToolGatewayTestSupport.scope()));
+    ToolGateway.Run run = ToolGatewayTestSupport.admitted(gateway, request);
+    try {
+      ToolGateway.Succeeded succeeded =
+          assertInstanceOf(ToolGateway.Succeeded.class, run.execute(partial -> {}));
+      assertEquals(List.of(new TextResultContent("ok")), succeeded.success().result().contents());
+    } finally {
+      run.close();
+    }
   }
 
   @Test
