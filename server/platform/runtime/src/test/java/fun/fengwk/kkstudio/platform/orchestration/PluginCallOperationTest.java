@@ -136,7 +136,7 @@ class PluginCallOperationTest {
     when(snapshot.pluginTools("my.plugin")).thenReturn(List.of(tool));
     when(tool.definition()).thenReturn(new PluginTool.Definition("section.run", "Run", schema));
     when(tool.execute(any()))
-        .thenReturn(new PluginTool.Result(List.of(new TextResultContent("done")), false, "{}"));
+        .thenReturn(new PluginTool.Result(List.of(new TextResultContent("done")), false));
     var execution = execution();
 
     var result =
@@ -171,8 +171,7 @@ class PluginCallOperationTest {
         .thenReturn(
             new PluginTool.Result(
                 List.of(new BinaryResultContent("application/octet-stream", new byte[] {0, 1, 2})),
-                false,
-                "{}"));
+                false));
 
     var result =
         operation(registry("my.plugin"))
@@ -250,7 +249,7 @@ class PluginCallOperationTest {
     when(snapshot.pluginTools("my.plugin")).thenReturn(List.of(tool));
     when(tool.definition()).thenReturn(new PluginTool.Definition("run", "Run", schema()));
     when(tool.execute(any()))
-        .thenReturn(new PluginTool.Result(List.of(new TextResultContent("ok")), false, "{}"));
+        .thenReturn(new PluginTool.Result(List.of(new TextResultContent("ok")), false));
     var operation = operation(registry("my.plugin"));
 
     var invalid = operation.execute(execution(), List.of("my.plugin.run", "--args", "{} trailing"));
@@ -286,8 +285,7 @@ class PluginCallOperationTest {
   void bindsTransferToExecutionActorAndTargetAndReturnsReceiptWithoutRetrying() throws Exception {
     prepareFileUpload();
     prepareTool(
-        "my.plugin.run",
-        new PluginTool.Result(List.of(new TextResultContent("done")), false, "{}"));
+        "my.plugin.run", new PluginTool.Result(List.of(new TextResultContent("done")), false));
     var operation = operation(registry("my.plugin"));
     var execution = execution();
     UUID executionId = UUID.randomUUID();
@@ -367,8 +365,7 @@ class PluginCallOperationTest {
   void abortReleasesReservedFilesAndPreventsInvocation() throws Exception {
     prepareFileUpload();
     prepareTool(
-        "my.plugin.run",
-        new PluginTool.Result(List.of(new TextResultContent("done")), false, "{}"));
+        "my.plugin.run", new PluginTool.Result(List.of(new TextResultContent("done")), false));
     var operation = operation(registry("my.plugin"));
     var execution = execution();
     UUID executionId = UUID.randomUUID();
@@ -409,8 +406,7 @@ class PluginCallOperationTest {
     UUID blobId = UUID.randomUUID();
     prepareFileUpload(blobId);
     prepareTool(
-        "my.plugin.run",
-        new PluginTool.Result(List.of(new TextResultContent("done")), false, "{}"));
+        "my.plugin.run", new PluginTool.Result(List.of(new TextResultContent("done")), false));
     var operation = operation(registry("my.plugin"));
     var execution = execution();
     UUID executionId = UUID.randomUUID();
@@ -543,7 +539,7 @@ class PluginCallOperationTest {
               assertTrue(pending.getResultJson().contains("unknown"));
               verify(uploadService, never()).delete(any());
               return new PluginTool.Result(
-                  List.of(resource(ResourceRef.blobUploadUri(outputUpload))), false, "{}");
+                  List.of(resource(ResourceRef.blobUploadUri(outputUpload))), false);
             });
     transferCall(call, binding, operationId, PluginTransferPhase.PLUGIN_TRANSFER_RESERVE);
     var result =

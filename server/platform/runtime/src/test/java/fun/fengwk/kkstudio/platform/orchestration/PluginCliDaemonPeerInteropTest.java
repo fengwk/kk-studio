@@ -152,8 +152,7 @@ class PluginCliDaemonPeerInteropTest {
     when(hiddenTool.definition()).thenReturn(definition("echo"));
     when(hiddenTool.execute(any()))
         .thenReturn(
-            new PluginTool.Result(
-                List.of(new TextResultContent("other-owner-result")), false, "{}"));
+            new PluginTool.Result(List.of(new TextResultContent("other-owner-result")), false));
 
     UUID sessionId = UUID.fromString("88888888-8888-4888-8888-888888888888");
     String cwd = workdir.toRealPath().toString();
@@ -238,8 +237,7 @@ class PluginCliDaemonPeerInteropTest {
                             "output.txt",
                             (long) downloadContent.length,
                             downloadDigest))),
-                false,
-                "{}"));
+                false));
     PluginRegistry pluginRegistry = registry("owned-plugin", "hidden-plugin");
     var pluginCall = new PluginCallOperation(catalog, pluginRegistry, json, storage);
     ExecutionCallHandler calls =

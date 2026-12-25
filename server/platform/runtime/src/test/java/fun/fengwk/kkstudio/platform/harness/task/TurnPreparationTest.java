@@ -442,7 +442,7 @@ class TurnPreparationTest {
 
       @Override
       public Result execute(Request request) {
-        return new Result(List.of(), false, "{}");
+        return new Result(List.of(), false);
       }
     };
   }

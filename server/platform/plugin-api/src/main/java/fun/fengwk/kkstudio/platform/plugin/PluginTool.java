@@ -41,16 +41,15 @@ public interface PluginTool {
     }
   }
 
-  /** 稳定的结构化内容及插件附加详情；预期的调用失败以 error 结果返回。 */
-  record Result(List<ResultContent> contents, boolean error, String detailsJson) {
+  /** 稳定的结构化内容；预期的调用失败以 error 结果返回，正文会原样交给模型，因此不得包含凭据。 */
+  record Result(List<ResultContent> contents, boolean error) {
 
     public Result {
       contents = List.copyOf(contents);
-      Objects.requireNonNull(detailsJson, "detailsJson");
     }
 
     public static Result failure(String message) {
-      return new Result(List.of(new TextResultContent(message)), true, "{}");
+      return new Result(List.of(new TextResultContent(message)), true);
     }
   }
 }

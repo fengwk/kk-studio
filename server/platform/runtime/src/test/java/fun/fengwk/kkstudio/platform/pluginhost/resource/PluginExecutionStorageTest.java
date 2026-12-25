@@ -109,8 +109,7 @@ class PluginExecutionStorageTest {
             List.of(
                 new TextResultContent("hello"),
                 new BinaryResultContent("image/png", new byte[] {0, 1})),
-            false,
-            "{}");
+            false);
 
     try (PluginResourceScope ignored = PluginResourceScope.enter(sessionId, Set.of())) {
       assertEquals(
@@ -208,7 +207,7 @@ class PluginExecutionStorageTest {
     try (PluginResourceScope scope = PluginResourceScope.enter(sessionId, Set.of())) {
       PluginResourceScope.recordStagedOutput(uploadId);
       List<Map<String, Object>> projected =
-          storage.project(sessionId, new PluginTool.Result(List.of(staged), false, "{}"));
+          storage.project(sessionId, new PluginTool.Result(List.of(staged), false));
       assertEquals(
           Map.of(
               "type",
@@ -273,9 +272,7 @@ class PluginExecutionStorageTest {
           storage.project(
               sessionId,
               new PluginTool.Result(
-                  List.of(staged.get(0), new TextResultContent("between"), staged.get(1)),
-                  false,
-                  "{}"));
+                  List.of(staged.get(0), new TextResultContent("between"), staged.get(1)), false));
 
       assertEquals("https://storage.test/0", projected.get(0).get("url"));
       assertEquals("between", projected.get(1).get("text"));
@@ -311,7 +308,7 @@ class PluginExecutionStorageTest {
     try (PluginResourceScope ignored = PluginResourceScope.enter(sessionId, Set.of())) {
       assertThrows(
           IllegalArgumentException.class,
-          () -> storage.project(sessionId, new PluginTool.Result(List.of(resource), false, "{}")));
+          () -> storage.project(sessionId, new PluginTool.Result(List.of(resource), false)));
     }
   }
 
@@ -338,8 +335,7 @@ class PluginExecutionStorageTest {
                         "other.bin",
                         1L,
                         "a".repeat(64)))),
-            false,
-            "{}");
+            false);
     try (var scope = PluginResourceScope.enter(session, Set.of())) {
       assertThrows(IllegalArgumentException.class, () -> storage.project(session, result));
     }
@@ -358,6 +354,6 @@ class PluginExecutionStorageTest {
 
     assertThrows(
         IllegalStateException.class,
-        () -> storage.project(UUID.randomUUID(), new PluginTool.Result(List.of(), false, "{}")));
+        () -> storage.project(UUID.randomUUID(), new PluginTool.Result(List.of(), false)));
   }
 }

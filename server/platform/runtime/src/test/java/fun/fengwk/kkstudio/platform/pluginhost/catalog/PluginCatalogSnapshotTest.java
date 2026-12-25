@@ -340,7 +340,7 @@ class PluginCatalogSnapshotTest {
 
       @Override
       public Result execute(Request request) {
-        return new Result(List.<ResultContent>of(), false, "{}");
+        return new Result(List.<ResultContent>of(), false);
       }
     };
   }

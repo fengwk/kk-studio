@@ -228,7 +228,7 @@ class PluginOwnerHttpIntegrationTest extends WebPostgresTestSupport {
             @Override
             public Result execute(Request request) {
               String payload = context.credentialAccess().resolve().payloadJson();
-              return new Result(List.of(new TextResultContent(payload)), false, "{}");
+              return new Result(List.of(new TextResultContent(payload)), false);
             }
           };
       return new PluginInstance() {
