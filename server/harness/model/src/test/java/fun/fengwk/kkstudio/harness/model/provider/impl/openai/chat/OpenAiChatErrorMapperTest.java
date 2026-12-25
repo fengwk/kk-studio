@@ -69,7 +69,6 @@ class OpenAiChatErrorMapperTest {
                 503,
                 "{\"error\":{\"type\":\"server_error\",\"code\":\"server_error\",\"retryable\":false}}"));
     assertFalse(failure.metadata().retryable());
-    assertNull(failure.providerErrorCode());
     assertEquals(503, failure.httpStatus());
     assertEquals("HTTP 503: " + OpenAiChatErrorMapper.MSG_TRANSIENT, failure.getMessage());
   }
@@ -210,7 +209,6 @@ class OpenAiChatErrorMapperTest {
     assertFalse(pe.getMessage().contains("sse-ray-private"));
     assertNull(pe.metadata().requestId());
     assertNull(pe.metadata().cfRay());
-    assertNull(pe.providerErrorCode());
     assertEquals(ModelFailureMetadata.TransportStage.STREAM, pe.metadata().transportStage());
 
     // 顶级 type
@@ -218,7 +216,6 @@ class OpenAiChatErrorMapperTest {
     ProviderException pe2 = OpenAiChatErrorMapper.mapSseErrorEnvelope(MAPPER.readTree(json2));
     assertEquals(ProviderErrorKind.BILLING, pe2.kind());
     assertEquals(OpenAiChatErrorMapper.MSG_BILLING, pe2.getMessage());
-    assertNull(pe2.providerErrorCode());
 
     // 错误节点为空回退
     ProviderException peNull = OpenAiChatErrorMapper.mapSseErrorEnvelope(null);
@@ -443,7 +440,6 @@ class OpenAiChatErrorMapperTest {
     assertNotNull(pe);
     assertEquals(ProviderErrorKind.AUTHENTICATION, pe.kind());
     assertEquals("HTTP 401: " + OpenAiChatErrorMapper.MSG_AUTH, pe.getMessage());
-    assertNull(pe.providerErrorCode());
     assertFalse(pe.getMessage().contains("https://"));
     assertFalse(pe.getMessage().contains("sensitiveTransportMsg"));
     assertFalse(pe.getMessage().contains("fake-secret-token"));

@@ -59,7 +59,6 @@ class GeminiErrorMapperTest {
         httpError(503, "{\"error\":{\"code\":503,\"status\":\"UNAVAILABLE\",\"retryable\":false}}");
     assertEquals(ProviderErrorKind.TRANSIENT, http.kind());
     assertEquals(503, http.httpStatus());
-    assertNull(http.providerErrorCode());
     assertFalse(http.metadata().retryable());
 
     ObjectNode event = MAPPER.createObjectNode();
@@ -67,12 +66,10 @@ class GeminiErrorMapperTest {
     ProviderException sse = GeminiErrorMapper.mapSseErrorEnvelope(event);
     assertEquals(ProviderErrorKind.TRANSIENT, sse.kind());
     assertEquals(503, sse.httpStatus());
-    assertNull(sse.providerErrorCode());
     assertFalse(sse.metadata().retryable());
 
     ObjectNode numericOnly = MAPPER.createObjectNode();
     numericOnly.putObject("error").put("code", 503);
-    assertNull(GeminiErrorMapper.mapSseErrorEnvelope(numericOnly).providerErrorCode());
   }
 
   @Test
@@ -83,7 +80,6 @@ class GeminiErrorMapperTest {
                 503,
                 "{\"error\":{\"status\":\"UNAVAILABLE\",\"code\":\"server_error\",\"retryable\":false}}"));
     assertFalse(failure.metadata().retryable());
-    assertNull(failure.providerErrorCode());
     assertEquals(503, failure.httpStatus());
   }
 
@@ -286,7 +282,6 @@ class GeminiErrorMapperTest {
     assertEquals(ProviderErrorKind.TRANSIENT, peEnv1.kind());
     assertEquals("HTTP 429: " + GeminiErrorMapper.MSG_TRANSIENT, peEnv1.getMessage());
     assertEquals(429, peEnv1.httpStatus());
-    assertNull(peEnv1.providerErrorCode());
     assertEquals(ModelFailureMetadata.TransportStage.STREAM, peEnv1.metadata().transportStage());
 
     ObjectNode env2 = MAPPER.createObjectNode();
@@ -314,7 +309,6 @@ class GeminiErrorMapperTest {
     assertNotNull(ex.getMessage());
     assertEquals("HTTP 400: " + GeminiErrorMapper.MSG_INVALID_REQUEST, ex.getMessage());
     assertEquals(400, ex.httpStatus());
-    assertNull(ex.providerErrorCode());
     assertNull(ex.metadata().requestId());
     assertNull(ex.metadata().cfRay());
     assertFalse(ex.getMessage().contains("fake-gemini-key-123"));
@@ -333,7 +327,6 @@ class GeminiErrorMapperTest {
     assertEquals(ProviderErrorKind.TRANSIENT, sse.kind());
     assertEquals(GeminiErrorMapper.MSG_TRANSIENT, sse.getMessage());
     assertNull(sse.httpStatus());
-    assertNull(sse.providerErrorCode());
     assertNull(sse.metadata().requestId());
     assertNull(sse.metadata().cfRay());
     assertFalse(sse.getMessage().contains("fake-gemini-key-123"));

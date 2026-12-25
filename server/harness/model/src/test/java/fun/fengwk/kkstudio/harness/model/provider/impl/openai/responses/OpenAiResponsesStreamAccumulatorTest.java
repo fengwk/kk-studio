@@ -395,7 +395,6 @@ class OpenAiResponsesStreamAccumulatorTest {
       assertEquals(ProviderErrorKind.TRANSIENT, ex.kind());
       assertEquals(OpenAiResponsesErrorMapper.MSG_TRANSIENT, ex.getMessage());
       assertFalse(ex.getMessage().contains("fake-sse-token"));
-      assertNull(ex.providerErrorCode());
       assertNull(ex.metadata().requestId());
       assertNull(ex.metadata().cfRay());
       assertEquals(ModelFailureMetadata.TransportStage.STREAM, ex.metadata().transportStage());

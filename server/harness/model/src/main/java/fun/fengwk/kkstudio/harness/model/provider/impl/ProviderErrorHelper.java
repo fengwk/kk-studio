@@ -151,14 +151,12 @@ public final class ProviderErrorHelper {
           ProviderErrorKind.TRANSIENT,
           providerPrefix + " request timed out",
           null,
-          null,
           transportMetadata(exception));
       case OUTBOUND_PROXY_CONFLICT -> classifiedFailure(
           ProviderErrorKind.OUTBOUND_PROXY_CONFLICT, null, fallbacks, transportMetadata(exception));
       case IO -> new ProviderException(
           ProviderErrorKind.TRANSIENT,
           providerPrefix + " I/O error",
-          null,
           null,
           transportMetadata(exception));
       case INVALID_RESPONSE -> classifiedFailure(
@@ -217,7 +215,7 @@ public final class ProviderErrorHelper {
     if (status != null) {
       message = "HTTP " + status + ": " + message;
     }
-    return new ProviderException(kind, message, status, null, metadata);
+    return new ProviderException(kind, message, status, metadata);
   }
 
   private static ModelFailureMetadata transportMetadata(TransportException exception) {

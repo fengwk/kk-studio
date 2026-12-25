@@ -11,30 +11,22 @@ import java.util.regex.Pattern;
  * <p>message 原样保留上游完整错误正文（含换行与首尾空白）。这使 terminal generation 错误可以落成 ASSISTANT_ERROR Entry。UI / audit
  * only；不投影到上下文。重试生命周期属于对应的 Driver 私有执行。
  */
-public record AssistantError(
-    String code, String message, String providerErrorCode, ModelFailureMetadata metadata) {
+public record AssistantError(String code, String message, ModelFailureMetadata metadata) {
 
   /** Stop 写入取消屏障时使用的稳定 error code。 */
   public static final String CANCELLED_CODE = "CANCELLED";
 
   private static final Pattern CODE_PATTERN = Pattern.compile("[A-Z][A-Z0-9_]*");
 
-  private static final Pattern PROVIDER_CODE_PATTERN = Pattern.compile("[A-Za-z0-9_.:-]+");
-
   public static final int CODE_MAX_LENGTH = 64;
 
   public AssistantError {
     code = requireErrorCode(code);
     message = requireMessage(message);
-    if (providerErrorCode != null
-        && (providerErrorCode.length() > 128
-            || !PROVIDER_CODE_PATTERN.matcher(providerErrorCode).matches())) {
-      throw new IllegalArgumentException("providerErrorCode is invalid");
-    }
   }
 
   public AssistantError(String code, String message) {
-    this(code, message, null, null);
+    this(code, message, null);
   }
 
   private static String requireErrorCode(String value) {

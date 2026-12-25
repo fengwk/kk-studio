@@ -386,14 +386,13 @@ class VisibleHistoryTest {
 
   @Test
   void projectsOnlySafeFailureFactsAndHidesNativeCoordinates() {
-    var error =
-        new AssistantError("PROVIDER_FAILURE", "upstream private error", "native.detail", null);
+    var error = new AssistantError("PROVIDER_FAILURE", "upstream private error");
     var output =
         VisibleHistory.publicPayload(
             new AssistantErrorPayload(
                 error, new ModelAttemptSnapshot(1, 2, "partial answer", "private trace")));
     assertEquals("Execution failed", output.path("error").path("message").asString());
-    assertFalse(output.toString().contains("native.detail"));
+    assertFalse(output.toString().contains("upstream private error"));
     assertFalse(output.toString().contains("private trace"));
     assertTrue(output.toString().contains("partial answer"));
     assertTrue(

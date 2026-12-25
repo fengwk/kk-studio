@@ -165,7 +165,6 @@ class AnthropicErrorHandlingTest {
     assertFalse(mapped.getMessage().contains("fake-provider-code"));
     assertFalse(mapped.getMessage().contains("fake-request-id"));
     assertFalse(mapped.getMessage().contains("fake-cf-ray"));
-    assertNull(mapped.providerErrorCode());
     assertNull(mapped.metadata().requestId());
     assertNull(mapped.metadata().cfRay());
     assertFalse(
@@ -358,7 +357,6 @@ class AnthropicErrorHandlingTest {
     assertFalse(error.getMessage().contains("rate_limit_error"));
     assertFalse(error.getMessage().contains("fake-token-leak-999"));
     assertFalse(error.getMessage().contains("node-42"));
-    assertNull(error.providerErrorCode());
     assertNull(error.metadata().requestId());
     assertNull(error.metadata().cfRay());
     assertEquals(ModelFailureMetadata.TransportStage.STREAM, error.metadata().transportStage());

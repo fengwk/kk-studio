@@ -115,24 +115,18 @@ class InvocationValueJsonTest {
             "ray-1",
             ModelFailureMetadata.TransportStage.BEFORE_HEADERS);
     ModelInvocationError detailed =
-        new ModelInvocationError(
-            ProviderErrorKind.TRANSIENT, "HTTP 503", 503, "server_error", metadata);
+        new ModelInvocationError(ProviderErrorKind.TRANSIENT, "HTTP 503", 503, metadata);
     assertEquals(detailed, roundTrip(detailed, ModelInvocationError.class));
     String errorJson =
-        "{\"kind\":\"TRANSIENT\",\"message\":\"HTTP 503\",\"httpStatus\":503,"
-            + "\"providerErrorCode\":\"server_error\",\"metadata\":null}";
+        "{\"kind\":\"TRANSIENT\",\"message\":\"HTTP 503\",\"httpStatus\":503,\"metadata\":null}";
     ModelInvocationError parsed =
         JSON.read(errorJson, ModelInvocationError.class, "modelInvocationError");
     assertEquals(503, parsed.httpStatus());
-    assertEquals("server_error", parsed.providerErrorCode());
     assertNull(parsed.metadata());
     assertRejected(errorJson.replace(",\"metadata\":null", ""), ModelInvocationError.class);
     assertRejected(errorJson.replace("\"kind\":\"TRANSIENT\",", ""), ModelInvocationError.class);
     assertRejected(errorJson.replace("\"message\":\"HTTP 503\",", ""), ModelInvocationError.class);
     assertRejected(errorJson.replace("\"httpStatus\":503,", ""), ModelInvocationError.class);
-    assertRejected(
-        errorJson.replace("\"providerErrorCode\":\"server_error\",", ""),
-        ModelInvocationError.class);
     assertRejected(
         errorJson.substring(0, errorJson.length() - 1) + ",\"extra\":true}",
         ModelInvocationError.class);
@@ -162,7 +156,7 @@ class InvocationValueJsonTest {
         "[{\"attempt\":1,\"sequence\":7,\"text\":\"partial\",\"thinking\":\"thinking\","
             + "\"model\":{\"modelName\":\"model\",\"variant\":\"v1\"},\"requestedAt\":null,"
             + "\"error\":{\"kind\":\"TRANSIENT\",\"message\":\"provider unavailable\","
-            + "\"httpStatus\":null,\"providerErrorCode\":null,\"metadata\":null},"
+            + "\"httpStatus\":null,\"metadata\":null},"
             + "\"failedAt\":\"2026-01-01T00:00:00.123Z\","
             + "\"retryAt\":\"2026-01-01T00:00:02.123Z\"}]";
 

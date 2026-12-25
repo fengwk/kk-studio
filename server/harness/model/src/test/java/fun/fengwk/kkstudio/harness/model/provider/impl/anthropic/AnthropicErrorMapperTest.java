@@ -55,7 +55,6 @@ class AnthropicErrorMapperTest {
                 503,
                 "{\"error\":{\"type\":\"api_error\",\"code\":\"server_error\",\"retryable\":false}}"));
     assertFalse(failure.metadata().retryable());
-    assertNull(failure.providerErrorCode());
     assertEquals(503, failure.httpStatus());
   }
 
@@ -156,7 +155,6 @@ class AnthropicErrorMapperTest {
     assertFalse(mapped.getMessage().contains("fake-request-id"));
     assertFalse(mapped.getMessage().contains("fake-cf-ray"));
     assertFalse(mapped.getMessage().contains("internal raw message"));
-    assertNull(mapped.providerErrorCode());
     assertNull(mapped.metadata().requestId());
     assertNull(mapped.metadata().cfRay());
   }
@@ -241,7 +239,6 @@ class AnthropicErrorMapperTest {
   }
 
   private static void assertSafeSseMetadata(ProviderException failure) {
-    assertNull(failure.providerErrorCode());
     assertNull(failure.metadata().requestId());
     assertNull(failure.metadata().cfRay());
     assertEquals(ModelFailureMetadata.TransportStage.STREAM, failure.metadata().transportStage());

@@ -69,7 +69,6 @@ class OpenAiResponsesErrorMapperTest {
                 503,
                 "{\"error\":{\"type\":\"server_error\",\"code\":\"server_error\",\"retryable\":false}}"));
     assertFalse(failure.metadata().retryable());
-    assertNull(failure.providerErrorCode());
     assertEquals(503, failure.httpStatus());
     assertEquals("HTTP 503: " + OpenAiResponsesErrorMapper.MSG_TRANSIENT, failure.getMessage());
   }
@@ -173,7 +172,6 @@ class OpenAiResponsesErrorMapperTest {
     assertFalse(ex1.getMessage().contains("sse-ray-private"));
     assertNull(ex1.metadata().requestId());
     assertNull(ex1.metadata().cfRay());
-    assertNull(ex1.providerErrorCode());
     assertEquals(ModelFailureMetadata.TransportStage.STREAM, ex1.metadata().transportStage());
 
     String json2 = "{\"type\": \"response.error\", \"error\": {\"code\": \"invalid_api_key\"}}";
@@ -182,7 +180,6 @@ class OpenAiResponsesErrorMapperTest {
     assertNotNull(ex2);
     assertEquals(ProviderErrorKind.AUTHENTICATION, ex2.kind());
     assertEquals(OpenAiResponsesErrorMapper.MSG_AUTH, ex2.getMessage());
-    assertNull(ex2.providerErrorCode());
 
     String json3 =
         "{\"type\": \"response.failed\", \"response\": {\"error\": {\"message\": \"tokens exceeded\"}}}";
@@ -211,7 +208,6 @@ class OpenAiResponsesErrorMapperTest {
         OpenAiResponsesErrorMapper.mapSseErrorEnvelope(OBJECT_MAPPER.readTree(overflow));
     assertEquals(ProviderErrorKind.CONTEXT_LIMIT, ex.kind());
     assertEquals(OpenAiResponsesErrorMapper.MSG_CONTEXT_LIMIT, ex.getMessage());
-    assertNull(ex.providerErrorCode());
 
     String rateLimit =
         "{\"type\":\"error\",\"code\":\"rate_limit_exceeded\",\"message\":\"slow down\","
@@ -271,7 +267,6 @@ class OpenAiResponsesErrorMapperTest {
     assertEquals("HTTP 500: " + OpenAiResponsesErrorMapper.MSG_TRANSIENT, pe.getMessage());
     assertFalse(pe.getMessage().contains("fake-secret123"));
     assertFalse(pe.getMessage().contains("api.openai.com"));
-    assertNull(pe.providerErrorCode());
     assertFalse(pe.getMessage().contains("detailed internal transport error"));
     assertNull(pe.getCause());
   }

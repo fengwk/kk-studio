@@ -17,22 +17,14 @@ import java.util.Objects;
 
 /**
  * 持久化到 {@code builtin_model_invocation.error} 的 terminal error snapshot。Wire JSON 必须包含错误分类、消息、HTTP
- * 状态、Provider code 和 {@code metadata} 字段；可空字段使用 JSON {@code null}，不接受省略字段。
+ * 状态和 {@code metadata} 字段；可空字段使用 JSON {@code null}，不接受省略字段。
  *
- * <p>安全诊断由 {@code metadata} 承载。HTTP 状态与原始 Provider code 不从 message 推断；重试资格只由结构化字段判定，实际重试由 HTTP
- * 状态策略或共享预算决策。
+ * <p>安全诊断由 {@code metadata} 承载。HTTP 状态不从 message 推断；重试资格只由结构化字段判定，实际重试由 HTTP 状态策略或共享预算决策。
  */
 public record ModelInvocationError(
-    ProviderErrorKind kind,
-    String message,
-    Integer httpStatus,
-    String providerErrorCode,
-    ModelFailureMetadata metadata) {
+    ProviderErrorKind kind, String message, Integer httpStatus, ModelFailureMetadata metadata) {
 
   private static final ObjectMapper STRICT_ERROR_FIELDS = strictErrorFields();
-
-  /** 上游原始 code 的最大保留长度。 */
-  public static final int MAX_PROVIDER_CODE_LENGTH = 128;
 
   public ModelInvocationError {
     kind = Objects.requireNonNull(kind, "kind");
@@ -40,17 +32,16 @@ public record ModelInvocationError(
     if (httpStatus != null && (httpStatus < 100 || httpStatus > 599)) {
       throw new IllegalArgumentException("httpStatus must be an HTTP status between 100 and 599");
     }
-    providerErrorCode = normalizeProviderCode(providerErrorCode);
   }
 
-  /** 明确 non-HTTP 语义的便利构造：不携带 HTTP 状态与原始 code。 */
+  /** 明确 non-HTTP 语义的便利构造：不携带 HTTP 状态。 */
   public ModelInvocationError(ProviderErrorKind kind, String message) {
-    this(kind, message, null, null, null);
+    this(kind, message, null, null);
   }
 
-  /** 携带 HTTP 状态、不含原始 code 的便利构造。 */
+  /** 携带 HTTP 状态的便利构造。 */
   public ModelInvocationError(ProviderErrorKind kind, String message, Integer httpStatus) {
-    this(kind, message, httpStatus, null, null);
+    this(kind, message, httpStatus, null);
   }
 
   /**
@@ -85,11 +76,7 @@ public record ModelInvocationError(
     }
     ErrorFields error = STRICT_ERROR_FIELDS.treeToValue(value, ErrorFields.class);
     return new ModelInvocationError(
-        error.kind(),
-        error.message(),
-        error.httpStatus(),
-        error.providerErrorCode(),
-        error.metadata());
+        error.kind(), error.message(), error.httpStatus(), error.metadata());
   }
 
   private static ObjectMapper strictErrorFields() {
@@ -112,24 +99,7 @@ public record ModelInvocationError(
   }
 
   private record ErrorFields(
-      ProviderErrorKind kind,
-      String message,
-      Integer httpStatus,
-      String providerErrorCode,
-      ModelFailureMetadata metadata) {}
-
-  private static String normalizeProviderCode(String value) {
-    if (value == null || value.isBlank()) {
-      return null;
-    }
-    String trimmed = value.trim();
-    if (!trimmed.matches("[A-Za-z0-9_.:-]+")) {
-      return null;
-    }
-    return trimmed.length() > MAX_PROVIDER_CODE_LENGTH
-        ? trimmed.substring(0, MAX_PROVIDER_CODE_LENGTH)
-        : trimmed;
-  }
+      ProviderErrorKind kind, String message, Integer httpStatus, ModelFailureMetadata metadata) {}
 
   private static String requireNonBlank(String value, String name) {
     if (value == null || value.isBlank()) {

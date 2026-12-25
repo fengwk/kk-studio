@@ -44,10 +44,7 @@ final class BuiltinGenerationProjection {
         model.error() == null
             ? null
             : new AssistantError(
-                model.error().kind().name(),
-                model.error().message(),
-                model.error().providerErrorCode(),
-                model.error().metadata()),
+                model.error().kind().name(), model.error().message(), model.error().metadata()),
         model.resultEntryId(),
         model.createdAt(),
         model.updatedAt(),
