@@ -102,9 +102,9 @@ class DomainExceptionTest {
   void conflictApisRequireValidReasonAndPreserveErrors() {
     // 验证 conflict 系列工厂必须提供符合大写下划线格式的 reason，并正确携带 message、cause 与只读 errors 详情。
     DomainException simple =
-        DomainException.conflict("STALE_COMMAND_CURSOR", "command cursor expired");
+        DomainException.conflict("TURN_HEAD_CHANGED", "command cursor expired");
     assertEquals(DomainErrorCode.CONFLICT, simple.code());
-    assertEquals("STALE_COMMAND_CURSOR", simple.reason());
+    assertEquals("TURN_HEAD_CHANGED", simple.reason());
     assertEquals("command cursor expired", simple.getMessage());
     assertNull(simple.resource());
     assertNull(simple.errors());
@@ -134,8 +134,7 @@ class DomainExceptionTest {
         UnsupportedOperationException.class, () -> withErrors.errors().put("new_key", "value"));
 
     DomainException nullErrors =
-        DomainException.conflict(
-            "EXIT_UNCONFIRMED", "exit unconfirmed", (Map<String, Object>) null);
+        DomainException.conflict("TURN_HEAD_CHANGED", "head changed", (Map<String, Object>) null);
     assertNull(nullErrors.errors());
   }
 

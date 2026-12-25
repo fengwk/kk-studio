@@ -6,7 +6,7 @@ import {
   listEnvironments,
 } from '../lib/harness.mjs'
 import { encodePathTail } from '../lib/fixtures.mjs'
-import { assert, HttpError, sleep } from '../lib/http.mjs'
+import { assert, sleep } from '../lib/http.mjs'
 import { MuxApplicationEventDecoder } from '../lib/mux-websocket.mjs'
 
 export const UI_LABELS = {
@@ -82,19 +82,6 @@ async function authenticatedUserId(page) {
   })
   assert(userId, 'authenticated user id is required from GET /api/auth/me')
   return userId
-}
-
-export function isExitUnconfirmedConflict(error) {
-  if (!(error instanceof HttpError) || error.status !== 409) {
-    return false
-  }
-  let problem = null
-  try {
-    problem = JSON.parse(error.body)
-  } catch {
-    problem = null
-  }
-  return problem?.code === 'conflict' && problem?.reason === 'EXIT_UNCONFIRMED'
 }
 
 export async function resolveCatalogTarget(apiCtx) {

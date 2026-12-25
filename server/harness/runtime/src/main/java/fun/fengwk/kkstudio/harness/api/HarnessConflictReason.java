@@ -4,8 +4,6 @@ package fun.fengwk.kkstudio.harness.api;
 public enum HarnessConflictReason {
   /** 受 version 守护的请求与当前 Thread version 不匹配。 */
   STALE_VERSION,
-  /** 输入准入的 head / next-command-sequence 游标已过期。 */
-  STALE_COMMAND_CURSOR,
   /** The head proposed for a new turn is no longer current. */
   TURN_HEAD_CHANGED,
   /** An execution root still has an accepted input or unsettled execution. */
@@ -36,8 +34,6 @@ public enum HarnessConflictReason {
   INVALID_TURN_END,
   /** 删除范围内仍有未结算的执行义务。 */
   EXECUTION_NOT_SETTLED,
-  /** STOPPED Thread 的退出或递归委派尚未收敛。 */
-  EXIT_UNCONFIRMED,
   /** 放弃退出确认的目标不适用。 */
   EXIT_ABANDON_NOT_APPLICABLE
 }

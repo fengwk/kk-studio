@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ConflictPresenter } from '@/shared/conflict/ConflictPresenter'
 import { setLocale } from '@/shared/i18n'
 
-const conflict = { reason: 'STALE_COMMAND_CURSOR', detail: 'expected=0 actual=1' }
+const conflict = { reason: 'TURN_HEAD_CHANGED', detail: 'expected=0 actual=1' }
 
 beforeEach(() => {
   setLocale('zh-CN')
@@ -17,7 +17,7 @@ describe('ConflictPresenter', () => {
     )
 
     expect(screen.getByRole('alertdialog', { name: '数据已发生变化' }))
-      .toHaveTextContent('STALE_COMMAND_CURSOR')
+      .toHaveTextContent('TURN_HEAD_CHANGED')
   })
 
   it('keeps the display text and button behaviors', async () => {

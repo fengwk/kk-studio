@@ -545,7 +545,7 @@ describe('useAgentThreadController', () => {
   it('sends a pure USER_MESSAGE without cursor and never auto-retries a stale response', async () => {
     const currentThread = threadFixture()
     vi.mocked(harnessService.sendThreadTurn).mockRejectedValueOnce(
-      new ApiError('stale', 409, 'conflict', undefined, 'STALE_COMMAND_CURSOR'),
+      new ApiError('stale', 409, 'conflict', undefined, 'TURN_HEAD_CHANGED'),
     )
     const base = branchDraftFromThread(currentThread)
 
@@ -2046,7 +2046,7 @@ describe('useAgentThreadController', () => {
       snapshotOf(tid === THREAD_ID_2 ? threadB : threadA))
 
     vi.mocked(harnessService.sendThreadTurn).mockRejectedValueOnce(
-      new ApiError('stale cursor', 409, 'conflict', undefined, 'STALE_COMMAND_CURSOR'),
+      new ApiError('stale cursor', 409, 'conflict', undefined, 'TURN_HEAD_CHANGED'),
     )
 
     const { result, rerender } = renderHook(

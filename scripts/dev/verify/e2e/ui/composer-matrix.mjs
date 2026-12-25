@@ -8,7 +8,6 @@ import {
   assert,
   assertDecimalVersion,
   cid,
-  HttpError,
   sleep,
 } from '../lib/http.mjs'
 import { REPO_ROOT } from '../../../lib/repo-root.mjs'
@@ -51,23 +50,6 @@ const TINY_IMAGE = readFileSync(
 const TINY_VIDEO = readFileSync(
   path.join(REPO_ROOT, 'scripts/dev/verify/e2e/ui/fixtures/tiny.mp4'),
 )
-
-/**
- * stopped Thread 的退出尚未收敛（conflict + EXIT_UNCONFIRMED）是唯一可等待后重试的冲突：
- * 单条 USER_MESSAGE 批次没有 cursor，其它 409 都是契约漂移，必须原样失败。
- */
-function isExitUnconfirmedConflict(error) {
-  if (!(error instanceof HttpError) || error.status !== 409) {
-    return false
-  }
-  let problem = null
-  try {
-    problem = JSON.parse(error.body)
-  } catch {
-    problem = null
-  }
-  return problem?.code === 'conflict' && problem?.reason === 'EXIT_UNCONFIRMED'
-}
 
 export async function runComposerMatrix(ui) {
   const {
@@ -1213,28 +1195,16 @@ async function createChatSpaceDurableHistoryFixture(
     state.threadId = String(created.threadId)
     state.sessionId = String(created.sessionId)
     for (const message of messages.slice(1)) {
-      let accepted
-      for (let attempt = 0; attempt < 5; attempt += 1) {
-        if (attempt > 0) await sleep(80)
-        try {
-          const idle = await waitForQuiescentThread(apiCtx, state.threadId, {
-            timeoutMs: 30_000,
-            intervalMs: 50,
-          })
-          accepted = await submitTurn(apiCtx, state.threadId, {
-            idempotencyKey: cid(),
-            expectedHeadEntryId: idle.headEntryId,
-            agentId: target.agent.id,
-            contents: [{ type: 'TEXT', text: message }],
-          })
-          break
-        } catch (error) {
-          if (!isExitUnconfirmedConflict(error)) throw error
-        }
-      }
-      if (!accepted) {
-        throw new Error(`THREAD batch did not stabilize after 5 attempts for message: ${message}`)
-      }
+      const idle = await waitForQuiescentThread(apiCtx, state.threadId, {
+        timeoutMs: 30_000,
+        intervalMs: 50,
+      })
+      await submitTurn(apiCtx, state.threadId, {
+        idempotencyKey: cid(),
+        expectedHeadEntryId: idle.headEntryId,
+        agentId: target.agent.id,
+        contents: [{ type: 'TEXT', text: message }],
+      })
     }
     await waitForQuiescentThread(apiCtx, state.threadId, {
       timeoutMs: 60_000,
