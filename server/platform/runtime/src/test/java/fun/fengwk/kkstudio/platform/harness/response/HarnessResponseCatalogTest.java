@@ -180,12 +180,7 @@ class HarnessResponseCatalogTest {
         .thenReturn(
             List.of(
                 new ModelRepository.GroupMemberRow(
-                    GROUP_ID,
-                    MODEL_ID,
-                    "Current Model",
-                    "default",
-                    ModelKind.MODEL,
-                    MODEL_CONFIG)));
+                    GROUP_ID, "Current Model", "default", ModelKind.MODEL, MODEL_CONFIG)));
     HarnessResponseCatalog catalog = catalog(agents, models);
 
     BranchSettings builtinDefault = new BranchSettings(defaultAgent, null);
