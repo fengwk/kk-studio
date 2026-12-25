@@ -449,14 +449,15 @@ class CanvasFunctionWorkerHeartbeatTest {
   void confirmedNotSubmittedUsesFencedFailureTransition(CanvasFunctionSubmitState submitState) {
     try (Fixture fixture = new Fixture(submitState)) {
       when(fixture.workStore.renew(any(), any())).thenReturn(true);
+      String reason = "Seedance generation was not created: JIMENG_PREPARE_FAILED";
       if (submitState == CanvasFunctionSubmitState.PENDING) {
         when(fixture.transactions.beginSubmit(any(), eq(fixture.claim.leaseToken())))
             .thenReturn(fixture.frozenSubmitting);
-        doThrow(new CanvasFunctionNotSubmittedException())
+        doThrow(new CanvasFunctionNotSubmittedException(reason))
             .when(fixture.adapter)
             .submit(any(), eq(fixture.frozenSubmitting));
       } else {
-        doThrow(new CanvasFunctionNotSubmittedException())
+        doThrow(new CanvasFunctionNotSubmittedException(reason))
             .when(fixture.adapter)
             .execute(any(), any());
       }
@@ -468,7 +469,7 @@ class CanvasFunctionWorkerHeartbeatTest {
               fixture.claim.nodeId(),
               fixture.claim.requestId(),
               fixture.claim.leaseToken(),
-              "External task was not created");
+              reason);
       verify(fixture.transactions, never()).markUnknown(any(), any(), any(), any());
       verify(fixture.transactions, never()).confirmSubmitted(any(), any());
       verify(fixture.transactions, never()).completeSuccess(any(), any(), any());

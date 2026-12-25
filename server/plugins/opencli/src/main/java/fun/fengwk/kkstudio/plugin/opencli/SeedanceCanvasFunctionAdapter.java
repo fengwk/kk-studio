@@ -287,7 +287,7 @@ public class SeedanceCanvasFunctionAdapter implements CanvasFunctionAdapter {
     if (submission.status() == ExecutionStatus.SUCCEEDED
         || submission.status() == ExecutionStatus.FAILED) {
       if (submitted != null && isConfirmedNotSubmitted(submitted)) {
-        throw new CanvasFunctionNotSubmittedException();
+        throw new CanvasFunctionNotSubmittedException("Seedance generation was not created");
       }
     }
     if (submission.status() != ExecutionStatus.SUCCEEDED || submitted == null) {
