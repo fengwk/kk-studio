@@ -22,8 +22,8 @@ import java.util.TreeMap;
 public record ModelPricing(RateSet base, List<Rule> rules, List<DateChange> changes) {
 
   public static final int MAX_RULES = 128;
-  public static final int MAX_DECIMAL_PRECISION = 64;
-  public static final int MAX_DECIMAL_SCALE = 18;
+  private static final int MAX_DECIMAL_PRECISION = 64;
+  private static final int MAX_DECIMAL_SCALE = 18;
 
   public ModelPricing {
     base = Objects.requireNonNull(base, "base");
@@ -46,9 +46,9 @@ public record ModelPricing(RateSet base, List<Rule> rules, List<DateChange> chan
             BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, Map.of(), null);
 
     public RateSet {
-      input = requiredRate(input, "input");
-      output = requiredRate(output, "output");
-      cacheRead = requiredRate(cacheRead, "cacheRead");
+      input = requireNonNegative(input, "input");
+      output = requireNonNegative(output, "output");
+      cacheRead = requireNonNegative(cacheRead, "cacheRead");
       cacheWrite = optionalRate(cacheWrite, "cacheWrite");
       cacheWriteByTtl = copyTtlRates(cacheWriteByTtl);
       reasoning = optionalRate(reasoning, "reasoning");
@@ -165,7 +165,7 @@ public record ModelPricing(RateSet base, List<Rule> rules, List<DateChange> chan
       BigDecimal reasoningFactor) {
 
     public Factors {
-      factor = requiredRate(factor, "factor");
+      factor = requireNonNegative(factor, "factor");
       inputFactor = optionalRate(inputFactor, "inputFactor");
       outputFactor = optionalRate(outputFactor, "outputFactor");
       cacheReadFactor = optionalRate(cacheReadFactor, "cacheReadFactor");
@@ -213,12 +213,13 @@ public record ModelPricing(RateSet base, List<Rule> rules, List<DateChange> chan
     }
   }
 
-  static BigDecimal requireNonNegative(BigDecimal value, String name) {
+  /** 单价与倍率必须非负；位数按不带指数的十进制写法计算，因为它们以该写法保存和展示。 */
+  public static BigDecimal requireNonNegative(BigDecimal value, String name) {
     Objects.requireNonNull(value, name);
     if (value.signum() < 0) {
       throw new IllegalArgumentException(name + " must not be negative");
     }
-    if (value.precision() > MAX_DECIMAL_PRECISION) {
+    if (value.precision() - Math.min(value.scale(), 0L) > MAX_DECIMAL_PRECISION) {
       throw new IllegalArgumentException(
           name + " precision must not exceed " + MAX_DECIMAL_PRECISION);
     }
@@ -230,10 +231,6 @@ public record ModelPricing(RateSet base, List<Rule> rules, List<DateChange> chan
 
   static BigDecimal optionalRate(BigDecimal value, String name) {
     return value == null ? null : requireNonNegative(value, name);
-  }
-
-  private static BigDecimal requiredRate(BigDecimal value, String name) {
-    return requireNonNegative(Objects.requireNonNull(value, name), name);
   }
 
   private static Map<Long, BigDecimal> copyTtlRates(Map<Long, BigDecimal> rates) {
@@ -250,7 +247,7 @@ public record ModelPricing(RateSet base, List<Rule> rules, List<DateChange> chan
       if (ttl == null || ttl <= 0) {
         throw new IllegalArgumentException("cacheWriteByTtl keys must be positive seconds");
       }
-      copy.put(ttl, requiredRate(entry.getValue(), "ttl rate"));
+      copy.put(ttl, requireNonNegative(entry.getValue(), "ttl rate"));
     }
     return Map.copyOf(copy);
   }

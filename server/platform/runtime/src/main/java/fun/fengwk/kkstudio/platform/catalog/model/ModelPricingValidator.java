@@ -60,11 +60,7 @@ final class ModelPricingValidator {
         validateRules(change.getRules(), PATH + ".changes[" + i + "].rules");
       }
     }
-    try {
-      ModelPricingMapper.toModelPricing(pricing);
-    } catch (IllegalArgumentException error) {
-      throw invalid(PATH + " is invalid: " + error.getMessage(), error);
-    }
+    ModelPricingMapper.toModelPricing(pricing);
   }
 
   private static void validateRateSet(ModelRateSetDTO rates, String path) {

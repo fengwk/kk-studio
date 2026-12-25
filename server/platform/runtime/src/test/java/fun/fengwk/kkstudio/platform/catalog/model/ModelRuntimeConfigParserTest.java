@@ -274,7 +274,11 @@ class ModelRuntimeConfigParserTest {
                     + "{\"type\":\"time_multiplier\",\"start\":\"02:00\","
                     + "\"end\":\"04:00\",\"timezone\":\"UTC\",\"weekdays\":[1],\"factor\":\"3\"}],"
                     + "\"changes\":[]");
-    assertInvalid(overlaps, "time rules must not overlap on a weekday");
+    IllegalArgumentException error =
+        assertThrows(IllegalArgumentException.class, () -> parse(overlaps));
+    assertEquals(
+        "invalid agent model: config.pricing is invalid: time rules must not overlap on a weekday",
+        error.getMessage());
   }
 
   private String configWithTime(String start, String end) {
@@ -835,64 +839,32 @@ class ModelRuntimeConfigParserTest {
         () -> parser.decode(configWithPricing("{\"base\":{\"input\":1.1}}")));
   }
 
-  /** Removed condition-tree fields are rejected instead of being interpreted as typed rules. */
+  /** 价格对象与规则对象都拒绝未声明的字段。 */
   @Test
-  void rejectsRemovedConditionTreeFields() {
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            parse(
-                configWithPricing(
-                    "{\"base\":{\"input\":\"1\"},\"overrides\":[],\"multipliers\":[]}")));
+  void rejectsUnknownPricingFields() {
+    assertInvalid(
+        configWithPricing(
+            "{\"base\":{\"input\":\"1\"},\"rules\":[],\"changes\":[],\"unexpected\":true}"),
+        "config.pricing.unexpected is invalid");
+    assertInvalid(
+        configWithPricing(
+            "{\"base\":{\"input\":\"1\"},\"rules\":[{\"type\":\"input_token_range\","
+                + "\"minInputTokens\":0,\"input\":\"2\",\"unexpected\":true}],\"changes\":[]}"),
+        "config.pricing.rules[0].unexpected is invalid");
   }
 
-  /** Removed requestBody condition payloads are rejected on the typed-rule wire. */
+  /** 价格按不带指数的十进制文本保存；位数上限按这段文本计算，很短的指数写法不能展开成超长文本。 */
   @Test
-  void rejectsNonRelatedRuleFields() {
-    String base =
-        "{\"base\":{\"input\":\"1\"},\"rules\":[{\"type\":\"input_token_range\","
-            + "\"minInputTokens\":0,\"input\":\"2\",\"when\":{\"requestBody\":%s}}],"
-            + "\"changes\":[]}";
-    for (String invalid :
-        List.of(
-            "{\"path\":\"/speed\"}",
-            "{\"equals\":\"fast\"}",
-            "{\"path\":\"/speed\",\"equals\":[]}",
-            "{\"path\":\"/speed\",\"equals\":{}}",
-            "{\"path\":\"speed\",\"equals\":\"fast\"}",
-            "{\"path\":\"/a~2b\",\"equals\":\"fast\"}",
-            "{\"path\":\"/\",\"equals\":\"fast\",\"unknown\":true}",
-            "{\"path\":\"/\" + \"a\".repeat(1025) + \"\",\"equals\":\"x\"}")) {
-      assertThrows(
-          IllegalArgumentException.class,
-          () -> parse(configWithPricing(String.format(base, invalid))),
-          invalid);
+  void limitsPricesByTheirPlainDecimalDigits() {
+    String accepted = "{\"base\":{\"input\":\"%s\"},\"rules\":[],\"changes\":[]}";
+    String encoded = parser.encode(parser.decode(configWithPricing(accepted.formatted("1e63"))));
+    assertTrue(encoded.contains("\"input\":\"1" + "0".repeat(63) + "\""), encoded);
+
+    for (String price : List.of("1e64", "1e2147483647")) {
+      assertInvalid(
+          configWithPricing(accepted.formatted(price)),
+          "config.pricing.base.input precision must not exceed 64");
     }
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            parse(
-                configWithPricing(
-                    "{\"base\":{\"input\":\"1\"},\"overrides\":[{\"id\":\"r\",\"when\":"
-                        + "{\"requestBody\":{\"path\":\"/n\",\"equals\":1e19}},"
-                        + "\"rates\":{\"input\":\"2\"}}]}")));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            parse(
-                configWithPricing(
-                    "{\"base\":{\"input\":\"1\"},\"rules\":[{"
-                        + "\"type\":\"service_tier_multiplier\",\"serviceTier\":\"priority\","
-                        + "\"factor\":\"2\",\"cacheRead\":\"0.5\"}],\"changes\":[]}")));
-    // 巨大指数必须在 precision/scale 校验阶段失败，不能先展开成百万位十进制文本。
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            parse(
-                configWithPricing(
-                    "{\"base\":{\"input\":\"1\"},\"overrides\":[{\"id\":\"r\",\"when\":"
-                        + "{\"requestBody\":{\"path\":\"/n\",\"equals\":1e1000000}},"
-                        + "\"rates\":{\"input\":\"2\"}}]}")));
   }
 
   private String configWithPricing(String pricingJson) {

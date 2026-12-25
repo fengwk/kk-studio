@@ -82,14 +82,10 @@ final class ModelPricingWireValues {
     if (value == null) {
       return;
     }
-    if (value.signum() < 0) {
-      throw invalid(path + " must not be negative");
-    }
-    if (value.precision() > ModelPricing.MAX_DECIMAL_PRECISION) {
-      throw invalid(path + " precision must not exceed " + ModelPricing.MAX_DECIMAL_PRECISION);
-    }
-    if (value.scale() > ModelPricing.MAX_DECIMAL_SCALE) {
-      throw invalid(path + " scale must not exceed " + ModelPricing.MAX_DECIMAL_SCALE);
+    try {
+      ModelPricing.requireNonNegative(value, path);
+    } catch (IllegalArgumentException error) {
+      throw invalid(error.getMessage(), error);
     }
   }
 }
