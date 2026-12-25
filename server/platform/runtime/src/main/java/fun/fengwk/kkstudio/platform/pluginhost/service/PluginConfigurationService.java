@@ -258,7 +258,7 @@ public final class PluginConfigurationService {
         || !snapshot
             .map(PluginCredentialRow::generation)
             .equals(current.map(PluginCredentialRow::generation))) {
-      throw DomainException.versionConflict("plugin credential", expectedVersion, currentVersion);
+      throw DomainException.versionConflict("plugin_credential", expectedVersion, currentVersion);
     }
   }
 
