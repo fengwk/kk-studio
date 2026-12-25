@@ -168,10 +168,8 @@ class HistoryNormalizationTest {
         new ToolResultMetadata(
             UUID.randomUUID(),
             assistantEntry.id(),
-            call.toolCallId(),
             0,
             ToolResultStatus.SUCCEEDED,
-            false,
             null,
             null,
             null));

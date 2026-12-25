@@ -812,9 +812,7 @@ abstract class ModelProcessorTestSupport {
                       List.of(),
                       now,
                       now,
-                      group == null
-                          ? null
-                          : new ModelGroupProgress(group.groupName(), group.groupVersion(), 0, 0),
+                      group == null ? null : new ModelGroupProgress(0, 0),
                       null));
           tx.work().request(new WorkTarget(WorkTargetType.THREAD, baseline.threadId()));
           tx.work().request(new WorkTarget(BuiltinWorkType.MODEL, id));
@@ -977,12 +975,12 @@ abstract class ModelProcessorTestSupport {
   }
 
   static ProviderResponse response(String text, GenerationStopReason stopReason) {
-    return new ProviderResponse(text, null, List.of(), stopReason, usage(), "req-1", null, null);
+    return new ProviderResponse(text, null, List.of(), stopReason, usage(), "req-1", null);
   }
 
   static ProviderResponse toolResponse(String text, ProviderToolCall call) {
     return new ProviderResponse(
-        text, null, List.of(call), GenerationStopReason.COMPLETE, usage(), "req-1", null, null);
+        text, null, List.of(call), GenerationStopReason.COMPLETE, usage(), "req-1", null);
   }
 
   private static ProviderResponse nativeToolResponse(String text, ProviderToolCall call) {
@@ -996,7 +994,6 @@ abstract class ModelProcessorTestSupport {
         GenerationStopReason.COMPLETE,
         usage(),
         "req-1",
-        null,
         null,
         List.of(),
         null);

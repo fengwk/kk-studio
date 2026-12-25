@@ -214,10 +214,8 @@ class HarnessRuntimeForkTest {
             new ToolResultMetadata(
                 TestIds.id(500 + callIndex),
                 assistantId,
-                toolCallId,
                 callIndex,
                 ToolResultStatus.SUCCEEDED,
-                false,
                 null,
                 null,
                 HarnessRuntimeTestSupport.tooledModelRequest(List.of("bash"))

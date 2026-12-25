@@ -352,7 +352,7 @@ class PlatformModelGatewayTest {
   private static ProviderResponse response() {
     ModelUsage usage = new ModelUsage(1L, 1L, 0L, 0L, Map.of(), 0L, 2L);
     return new ProviderResponse(
-        "completed", "", List.of(), GenerationStopReason.COMPLETE, usage, null, null, "{}");
+        "completed", "", List.of(), GenerationStopReason.COMPLETE, usage, null, null);
   }
 
   /** 可注入解析失败的 {@link ProviderResolutionService}，记录解析与打开 Provider 的次数和超时策略。 */

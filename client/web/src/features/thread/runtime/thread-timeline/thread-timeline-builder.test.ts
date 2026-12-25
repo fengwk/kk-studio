@@ -524,10 +524,8 @@ describe('thread timeline edge branches', () => {
             ]),
             toolResultMetadata: {
               assistantEntryId: 'assistant-1',
-              toolCallId: 'call-1',
               callIndex: 0,
               status: 'SUCCEEDED',
-              synthetic: false,
               reason: null,
             },
           },

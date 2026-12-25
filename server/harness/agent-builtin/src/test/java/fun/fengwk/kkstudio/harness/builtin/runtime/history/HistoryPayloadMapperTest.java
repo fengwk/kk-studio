@@ -83,8 +83,7 @@ class HistoryPayloadMapperTest {
             GenerationStopReason.COMPLETE,
             usage(),
             "req",
-            null,
-            "{}");
+            null);
     MessagePayload payload =
         BUILTIN_MAPPER.assistantPayload(
             response,
@@ -120,7 +119,7 @@ class HistoryPayloadMapperTest {
   void assistantPayloadFreezesActualModelRequestedAtAndServiceTier() {
     ProviderResponse response =
         new ProviderResponse(
-            "text", "", List.of(), GenerationStopReason.COMPLETE, usage(), "req", "priority", "{}");
+            "text", "", List.of(), GenerationStopReason.COMPLETE, usage(), "req", "priority");
     ModelSelection model = new ModelSelection("model-a", "default");
     Instant requestedAt = NOW.minusSeconds(1);
 
@@ -148,7 +147,6 @@ class HistoryPayloadMapperTest {
             usage(),
             "req",
             null,
-            "{}",
             List.of(diagnostic));
 
     MessagePayload payload = BUILTIN_MAPPER.assistantPayload(response, List.of(), null, null, null);
@@ -175,7 +173,6 @@ class HistoryPayloadMapperTest {
             usage(),
             "req",
             null,
-            "{}",
             List.of(diag2));
 
     MessagePayload payload =
@@ -197,14 +194,7 @@ class HistoryPayloadMapperTest {
     MessagePayload thinkingOnly =
         BUILTIN_MAPPER.assistantPayload(
             new ProviderResponse(
-                "",
-                "thinking",
-                List.of(),
-                GenerationStopReason.COMPLETE,
-                usage(),
-                null,
-                null,
-                "{}"),
+                "", "thinking", List.of(), GenerationStopReason.COMPLETE, usage(), null, null),
             List.of(),
             null,
             null,
@@ -215,7 +205,7 @@ class HistoryPayloadMapperTest {
     MessagePayload empty =
         BUILTIN_MAPPER.assistantPayload(
             new ProviderResponse(
-                "", "", List.of(), GenerationStopReason.COMPLETE, usage(), null, null, "{}"),
+                "", "", List.of(), GenerationStopReason.COMPLETE, usage(), null, null),
             List.of(),
             null,
             null,
@@ -234,8 +224,7 @@ class HistoryPayloadMapperTest {
             GenerationStopReason.COMPLETE,
             usage(),
             null,
-            null,
-            "{}");
+            null);
 
     MessagePayload payload =
         BUILTIN_MAPPER.assistantPayload(response, List.of(binding()), null, null, null);
@@ -274,8 +263,7 @@ class HistoryPayloadMapperTest {
             GenerationStopReason.COMPLETE,
             usage(),
             null,
-            null,
-            "{}");
+            null);
     ToolBinding environmentBinding =
         new ToolBinding(
             definition("fs_read"),
@@ -339,7 +327,7 @@ class HistoryPayloadMapperTest {
     assertEquals(invocation.binding().descriptor().name(), metadata.toolName());
     assertEquals(id(7L), metadata.assistantEntryId());
     assertEquals(3, metadata.callIndex());
-    assertEquals("call-1", metadata.toolCallId());
+    assertEquals("call-1", result.toolCallId());
     assertFalse(metadata.synthetic());
     assertNull(metadata.reason());
   }
@@ -522,15 +510,15 @@ class HistoryPayloadMapperTest {
         MAPPER.syntheticHistoryCutToolResult(
             id(7L), 2, new ToolCallMessageContent("call-9", "bash", "shell-command", "{}"));
     ToolResultMetadata metadata = payload.toolResultMetadata();
+    ToolResultMessageContent result =
+        (ToolResultMessageContent) payload.message().contents().get(0);
+    assertEquals("call-9", result.toolCallId());
     assertEquals(id(7L), metadata.assistantEntryId());
-    assertEquals("call-9", metadata.toolCallId());
     assertEquals(2, metadata.callIndex());
     assertEquals(ToolResultStatus.UNKNOWN, metadata.status());
     assertTrue(metadata.synthetic());
     assertEquals(ToolResultReason.HISTORY_CUT, metadata.reason());
     assertNull(metadata.toolName());
-    ToolResultMessageContent result =
-        (ToolResultMessageContent) payload.message().contents().get(0);
     assertTrue(result.error());
     assertEquals("No result provided", ((TextMessageContent) result.contents().get(0)).text());
     assertEquals("{}", result.detailsJson());

@@ -1163,8 +1163,7 @@ class ThreadContextClassifierTest {
     }
     GenerationStopReason stopReason =
         callIds.isEmpty() ? GenerationStopReason.COMPLETE : GenerationStopReason.COMPLETE;
-    return new ProviderResponse(
-        "response text", "", calls, stopReason, usage(), "req-1", null, "{}");
+    return new ProviderResponse("response text", "", calls, stopReason, usage(), "req-1", null);
   }
 
   private static ModelUsage usage() {

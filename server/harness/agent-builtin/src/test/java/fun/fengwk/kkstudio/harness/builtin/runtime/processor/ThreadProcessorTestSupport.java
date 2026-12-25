@@ -1106,10 +1106,8 @@ public final class ThreadProcessorTestSupport {
         new ToolResultMetadata(
             toolInvocationId,
             assistantEntryId,
-            callId,
             callIndex,
             ToolResultStatus.SUCCEEDED,
-            false,
             null,
             null,
             null);
@@ -1350,19 +1348,18 @@ public final class ThreadProcessorTestSupport {
     }
     GenerationStopReason stopReason =
         callIds.isEmpty() ? GenerationStopReason.COMPLETE : GenerationStopReason.COMPLETE;
-    return new ProviderResponse(
-        "response text", "", calls, stopReason, usage(), "req-1", null, "{}");
+    return new ProviderResponse("response text", "", calls, stopReason, usage(), "req-1", null);
   }
 
   static ProviderResponse successResponse(List<ProviderToolCall> calls) {
     return new ProviderResponse(
-        "response text", "", calls, GenerationStopReason.COMPLETE, usage(), "req-1", null, "{}");
+        "response text", "", calls, GenerationStopReason.COMPLETE, usage(), "req-1", null);
   }
 
   /** 显式 stop reason 的 SUCCEEDED response（覆盖 LENGTH / FILTERED 等矩阵路径）。 */
   static ProviderResponse successResponse(
       String text, List<ProviderToolCall> calls, GenerationStopReason stopReason) {
-    return new ProviderResponse(text, "", calls, stopReason, usage(), "req-1", null, "{}");
+    return new ProviderResponse(text, "", calls, stopReason, usage(), "req-1", null);
   }
 
   /**
@@ -1370,7 +1367,7 @@ public final class ThreadProcessorTestSupport {
    */
   static ProviderResponse successResponse(ModelUsage usage, ModelCost cost, String text) {
     return new ProviderResponse(
-        text, "", List.of(), GenerationStopReason.COMPLETE, usage, "req-1", null, "{}");
+        text, "", List.of(), GenerationStopReason.COMPLETE, usage, "req-1", null);
   }
 
   static ToolResult successToolResult(String callId) {

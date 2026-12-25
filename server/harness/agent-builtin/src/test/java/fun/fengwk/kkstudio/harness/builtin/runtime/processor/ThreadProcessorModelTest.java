@@ -154,7 +154,6 @@ class ThreadProcessorModelTest extends ThreadProcessorTestBase {
             base.usage(),
             base.requestId(),
             base.serviceTier(),
-            base.rawUsageJson(),
             base.toolCallDiagnostics(),
             null);
     seedModelInvocation(

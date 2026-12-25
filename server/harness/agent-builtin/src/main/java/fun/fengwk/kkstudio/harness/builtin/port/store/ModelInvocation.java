@@ -127,9 +127,6 @@ public record ModelInvocation(
       throw new IllegalArgumentException("group progress requires a group request spec");
     }
     Objects.requireNonNull(progress, "progress");
-    if (!progress.groupName().equals(requestSpec.groupExecution().groupName())) {
-      throw new IllegalArgumentException("group progress must reference the frozen group");
-    }
     if (progress.memberIndex() >= requestSpec.groupExecution().members().size()
         && status != ModelInvocationStatus.FAILED
         && status != ModelInvocationStatus.SUCCEEDED) {

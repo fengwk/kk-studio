@@ -692,7 +692,6 @@ final class DispatcherTestSupport {
         modelDescriptor(),
         new ModelVariant("v1", null, PromptCacheRetention.NONE, null),
         1024,
-        "Test system instruction.",
         List.of(),
         List.of(),
         null,
@@ -708,7 +707,6 @@ final class DispatcherTestSupport {
         base.model(),
         base.variant(),
         1024,
-        "Test system instruction.",
         List.of(toolRequest().binding()),
         List.of(),
         base.groupExecution(),
@@ -724,8 +722,7 @@ final class DispatcherTestSupport {
         GenerationStopReason.COMPLETE,
         new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L),
         "req-1",
-        null,
-        "{}");
+        null);
   }
 
   private static ModelDescriptor modelDescriptor() {

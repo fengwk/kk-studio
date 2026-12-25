@@ -296,7 +296,6 @@ class ModelRequestMaterializerTest {
                 false),
             new ModelVariant("v1", null, PromptCacheRetention.SHORT, null),
             1024,
-            "Agent\n\nEnvironment\n\nHarness\n\nPaths",
             List.of(bashBinding()),
             List.of(),
             null,
@@ -399,7 +398,6 @@ class ModelRequestMaterializerTest {
                 false),
             variant,
             1024,
-            "[agent]\nnew",
             List.of(bashBinding()),
             List.of(),
             null,
@@ -490,7 +488,6 @@ class ModelRequestMaterializerTest {
                 false),
             variant,
             1024,
-            "[agent] current",
             List.of(baselineTool, addedTool),
             List.of(),
             null,
@@ -1144,15 +1141,7 @@ class ModelRequestMaterializerTest {
                             "{}"))),
                 null,
                 new ToolResultMetadata(
-                    id(44L),
-                    id(4L),
-                    "call-1",
-                    0,
-                    ToolResultStatus.SUCCEEDED,
-                    false,
-                    null,
-                    null,
-                    null))));
+                    id(44L), id(4L), 0, ToolResultStatus.SUCCEEDED, null, null, null))));
     return new EntryPath(entries);
   }
 
@@ -1525,7 +1514,6 @@ class ModelRequestMaterializerTest {
                 true),
             variant(),
             1024,
-            "[agent] base",
             List.of(baselineTool, toolAfterCustom, toolAfterNotification, toolAfterFork),
             List.of(),
             null,

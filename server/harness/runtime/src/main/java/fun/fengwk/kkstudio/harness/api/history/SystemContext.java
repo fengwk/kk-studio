@@ -66,13 +66,21 @@ public record SystemContext(
 
   /** Compose named sections in natural key order, independent of JSON object field order. */
   public String systemInstruction() {
-    return String.join("\n\n", sections.values());
+    return joinSections(sections);
+  }
+
+  /**
+   * Join named sections in natural key order with blank lines, regardless of map iteration order.
+   */
+  public static String joinSections(Map<String, String> sections) {
+    Objects.requireNonNull(sections, "sections");
+    return String.join("\n\n", new TreeMap<>(sections).values());
   }
 
   /** Return the latest baseline text, discarding any earlier compacted segment. */
   public static String baselineSystemInstruction(List<Entry> entries) {
     SystemPayload baseline = latestBaseline(entries);
-    return String.join("\n\n", baseline.sections().values());
+    return joinSections(baseline.sections());
   }
 
   /** Return the model-visible tool definitions from the latest baseline. */

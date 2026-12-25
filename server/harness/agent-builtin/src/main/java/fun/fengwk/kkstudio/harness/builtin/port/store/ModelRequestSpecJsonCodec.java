@@ -40,7 +40,6 @@ public final class ModelRequestSpecJsonCodec {
     node.set("model", MODEL_CODEC.encodeDescriptorNode(spec.model()));
     node.set("variant", MODEL_CODEC.encodeVariantNode(spec.variant()));
     node.put("outputTokens", spec.outputTokens());
-    node.put("systemInstruction", spec.systemInstruction());
     ObjectNode sections = node.putObject("systemSections");
     spec.systemSections().forEach(sections::put);
     ArrayNode tools = node.putArray("toolBindings");
@@ -71,7 +70,6 @@ public final class ModelRequestSpecJsonCodec {
                 "model",
                 "variant",
                 "outputTokens",
-                "systemInstruction",
                 "systemSections",
                 "toolBindings",
                 "subagentBindings",
@@ -112,7 +110,6 @@ public final class ModelRequestSpecJsonCodec {
         MODEL_CODEC.decodeDescriptorNode(InvocationJsonSupport.required(node, "model", CONTEXT)),
         MODEL_CODEC.decodeVariantNode(InvocationJsonSupport.required(node, "variant", CONTEXT)),
         InvocationJsonSupport.positiveInt(node, "outputTokens", CONTEXT),
-        InvocationJsonSupport.text(node, "systemInstruction", CONTEXT),
         toolBindings,
         subagentBindings,
         node.has("groupExecution") ? decodeGroup(node.get("groupExecution")) : null,

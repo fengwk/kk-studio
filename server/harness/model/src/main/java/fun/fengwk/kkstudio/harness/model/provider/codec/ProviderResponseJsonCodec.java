@@ -43,11 +43,9 @@ import java.util.Set;
 
 /**
  * {@link ProviderResponse} 的严格、确定性 JSON codec。顶层严格字段为有序 {@code blocks}、{@code stopReason}、{@code
- * usage}、{@code requestId}、{@code serviceTier}、{@code rawUsageJson}、{@code toolCallDiagnostics} 与
- * {@code decodeDurationMillis}（Harness 观测计时，可空但字段必须存在：{@code null}
- * 显式表达“无可信流计时”，缺失即拒绝）；每个嵌套层都要求精确字段集合，并以 {@link IllegalArgumentException} 拒绝未知/缺失/类型错误的值。
- *
- * <p>{@code rawUsageJson} 原样保留。
+ * usage}、{@code requestId}、{@code serviceTier}、{@code toolCallDiagnostics} 与 {@code
+ * decodeDurationMillis}（Harness 观测计时，可空但字段必须存在：{@code null} 显式表达“无可信流计时”，缺失即拒绝）；每个嵌套层都要求精确字段集合，并以
+ * {@link IllegalArgumentException} 拒绝未知/缺失/类型错误的值。
  */
 public final class ProviderResponseJsonCodec {
 
@@ -62,7 +60,6 @@ public final class ProviderResponseJsonCodec {
           "usage",
           "requestId",
           "serviceTier",
-          "rawUsageJson",
           "toolCallDiagnostics",
           "decodeDurationMillis");
   private static final Set<String> TOOL_CALL_FIELDS =
@@ -109,7 +106,6 @@ public final class ProviderResponseJsonCodec {
     } else {
       node.put("serviceTier", response.serviceTier());
     }
-    node.put("rawUsageJson", requireJsonContainer(response.rawUsageJson(), "rawUsageJson"));
     ArrayNode diagnostics = node.putArray("toolCallDiagnostics");
     for (ProviderToolCallDiagnostic diagnostic : response.toolCallDiagnostics()) {
       diagnostics.add(encodeToolCallDiagnostic(diagnostic));
@@ -149,7 +145,6 @@ public final class ProviderResponseJsonCodec {
     ModelUsage usage = decodeUsage(node.get("usage"));
     String requestId = decodeNullableText(node, "requestId");
     String serviceTier = decodeNullableText(node, "serviceTier");
-    String rawUsageJson = jsonContainerText(node, "rawUsageJson");
     ArrayNode diagnostics = array(node.get("toolCallDiagnostics"), "toolCallDiagnostics");
     List<ProviderToolCallDiagnostic> diagnosticList = new ArrayList<>(diagnostics.size());
     for (JsonNode item : diagnostics) {
@@ -157,14 +152,7 @@ public final class ProviderResponseJsonCodec {
     }
     Long decodeDurationMillis = nullableNonNegativeLong(node, "decodeDurationMillis");
     return new ProviderResponse(
-        blocks,
-        stopReason,
-        usage,
-        requestId,
-        serviceTier,
-        rawUsageJson,
-        diagnosticList,
-        decodeDurationMillis);
+        blocks, stopReason, usage, requestId, serviceTier, diagnosticList, decodeDurationMillis);
   }
 
   private ObjectNode encodeToolCallDiagnostic(ProviderToolCallDiagnostic diagnostic) {
@@ -439,23 +427,10 @@ public final class ProviderResponseJsonCodec {
     return requireJsonObject(value, field);
   }
 
-  private static String jsonContainerText(ObjectNode node, String field) {
-    String value = text(node, field);
-    return requireJsonContainer(value, field);
-  }
-
   private static String requireJsonObject(String value, String field) {
     JsonNode parsed = parseJson(value, field);
     if (!parsed.isObject()) {
       throw new IllegalArgumentException(field + " must contain a JSON object");
-    }
-    return value;
-  }
-
-  private static String requireJsonContainer(String value, String field) {
-    JsonNode parsed = parseJson(value, field);
-    if (!parsed.isObject() && !parsed.isArray()) {
-      throw new IllegalArgumentException(field + " must contain a JSON object or array");
     }
     return value;
   }

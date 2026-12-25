@@ -117,9 +117,12 @@ class HarnessRuntimeStopToolTest {
     for (int callIndex = 0; callIndex < ids.size(); callIndex++) {
       Entry entry = path.entries().get(resultEntryIndex(callIndex));
       assertTrue(entry.payload() instanceof MessagePayload);
-      ToolResultMetadata metadata = ((MessagePayload) entry.payload()).toolResultMetadata();
+      MessagePayload payload = (MessagePayload) entry.payload();
+      ToolResultMetadata metadata = payload.toolResultMetadata();
+      ToolResultMessageContent content =
+          (ToolResultMessageContent) payload.message().contents().get(0);
       assertEquals(baseline.assistantEntryId(), metadata.assistantEntryId());
-      assertEquals(toolCallIds.get(callIndex), metadata.toolCallId());
+      assertEquals(toolCallIds.get(callIndex), content.toolCallId());
       assertEquals(callIndex, metadata.callIndex());
       assertFalse(metadata.synthetic());
       assertEquals(
@@ -245,10 +248,13 @@ class HarnessRuntimeStopToolTest {
                         && message.toolResultMetadata() != null)
             .findFirst()
             .orElseThrow();
-    ToolResultMetadata metadata = ((MessagePayload) toolResult.payload()).toolResultMetadata();
+    MessagePayload payload = (MessagePayload) toolResult.payload();
+    ToolResultMetadata metadata = payload.toolResultMetadata();
+    ToolResultMessageContent content =
+        (ToolResultMessageContent) payload.message().contents().get(0);
     assertEquals(ToolResultStatus.CANCELLED, metadata.status());
     assertEquals(baseline.assistantEntryId(), metadata.assistantEntryId());
-    assertEquals("call-1", metadata.toolCallId());
+    assertEquals("call-1", content.toolCallId());
     assertEquals(0, metadata.callIndex());
     assertFalse(metadata.synthetic());
     TurnEndPayload turnEnd = (TurnEndPayload) path.head().payload();

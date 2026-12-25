@@ -291,17 +291,18 @@ class VisibleHistoryTest {
             new ToolResultMetadata(
                 uuid(4),
                 uuid(3),
-                "call",
                 0,
                 ToolResultStatus.SUCCEEDED,
-                false,
                 null,
                 new ToolInputReceipt(uuid(2), "operator", Instant.EPOCH),
                 "tool"));
-    var projected = VisibleHistory.publicPayload(source).toString();
+    var publicPayload = VisibleHistory.publicPayload(source);
+    var projected = publicPayload.toString();
     assertTrue(projected.contains("shared result"));
     assertFalse(projected.contains("private reasoning"));
     assertFalse(projected.contains("operator"));
+    assertFalse(publicPayload.path("toolResultMetadata").has("toolCallId"));
+    assertFalse(publicPayload.path("toolResultMetadata").has("synthetic"));
   }
 
   @Test

@@ -69,7 +69,6 @@ class ProviderStreamHandlerTest {
         GenerationStopReason.COMPLETE,
         new ModelUsage(1, 1, 0, 0, Map.of(), 0L, 2L),
         "req-1",
-        null,
-        "{}");
+        null);
   }
 }

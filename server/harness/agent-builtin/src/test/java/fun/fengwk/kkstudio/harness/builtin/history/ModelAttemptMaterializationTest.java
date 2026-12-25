@@ -448,8 +448,7 @@ class ModelAttemptMaterializationTest {
                 GenerationStopReason.COMPLETE,
                 usage(),
                 null,
-                null,
-                "{}"),
+                null),
             attached.error(),
             attached.resultEntryId(),
             attached.failedAttempts(),
@@ -683,7 +682,7 @@ class ModelAttemptMaterializationTest {
                       new ModelVariant("second", "high", PromptCacheRetention.NONE, null))),
               Set.of(),
               0);
-      groupProgress = new ModelGroupProgress("group", 1, 1, 0);
+      groupProgress = new ModelGroupProgress(1, 0);
     }
     ModelRequestSpec request =
         new ModelRequestSpec(
@@ -691,7 +690,6 @@ class ModelAttemptMaterializationTest {
             modelDescriptor(group ? "group" : "model"),
             selectedVariant,
             1024,
-            "Test system instruction.",
             List.of(),
             List.of(),
             groupExecution,
@@ -705,7 +703,6 @@ class ModelAttemptMaterializationTest {
             GenerationStopReason.COMPLETE,
             usage(),
             "request-id",
-            null,
             null);
     return new ModelInvocation(
         id(10L),
@@ -882,7 +879,6 @@ class ModelAttemptMaterializationTest {
         modelDescriptor(),
         new ModelVariant("v1", null, PromptCacheRetention.NONE, null),
         1024,
-        "Test system instruction.",
         List.of(),
         List.of(),
         null,
@@ -1044,7 +1040,7 @@ class ModelAttemptMaterializationTest {
                         "{}"))),
             null,
             new ToolResultMetadata(
-                id(44L), id(4L), "call-1", 0, ToolResultStatus.SUCCEEDED, false, null, null, null)),
+                id(44L), id(4L), 0, ToolResultStatus.SUCCEEDED, null, null, null)),
         T3);
   }
 
@@ -1085,13 +1081,12 @@ class ModelAttemptMaterializationTest {
         GenerationStopReason.COMPLETE,
         usage(),
         null,
-        null,
-        "{}");
+        null);
   }
 
   private static ProviderResponse compactionResponse(String text) {
     return new ProviderResponse(
-        text, "", List.of(), GenerationStopReason.COMPLETE, usage(), null, null, "{}");
+        text, "", List.of(), GenerationStopReason.COMPLETE, usage(), null, null);
   }
 
   private static ModelUsage usage() {

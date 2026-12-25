@@ -66,7 +66,7 @@ class ModelInvocationGroupTest {
         List.of(),
         CREATED,
         CREATED,
-        new ModelGroupProgress("group", 7L, 0, 0),
+        new ModelGroupProgress(0, 0),
         null);
   }
 
@@ -88,7 +88,7 @@ class ModelInvocationGroupTest {
             List.of(),
             CREATED,
             CREATED,
-            new ModelGroupProgress("group", 7L, 0, 2),
+            new ModelGroupProgress(0, 2),
             null);
     ModelAttemptFailure failure =
         new ModelAttemptFailure(
@@ -103,11 +103,10 @@ class ModelInvocationGroupTest {
             CREATED);
 
     ModelInvocation advanced =
-        running.advanceGroupReady(
-            failure, new ModelGroupProgress("group", 7L, 1, 0), CREATED.plusSeconds(1));
+        running.advanceGroupReady(failure, new ModelGroupProgress(1, 0), CREATED.plusSeconds(1));
 
     assertEquals(ModelInvocationStatus.READY, advanced.status());
-    assertEquals(new ModelGroupProgress("group", 7L, 1, 0), advanced.groupProgress());
+    assertEquals(new ModelGroupProgress(1, 0), advanced.groupProgress());
     assertEquals(List.of(failure), advanced.failedAttempts());
     assertEquals(ModelSelection.model("model", "v1"), advanced.actualSelection());
   }
@@ -130,7 +129,7 @@ class ModelInvocationGroupTest {
             List.of(),
             CREATED,
             CREATED,
-            new ModelGroupProgress("group", 7L, 0, 0),
+            new ModelGroupProgress(0, 0),
             null);
     ModelAttemptFailure failure =
         new ModelAttemptFailure(
@@ -147,10 +146,10 @@ class ModelInvocationGroupTest {
     ModelInvocation retried =
         running
             .retryReady(failure, CREATED.plusSeconds(1))
-            .withGroupProgress(new ModelGroupProgress("group", 7L, 0, 1), CREATED.plusSeconds(1));
+            .withGroupProgress(new ModelGroupProgress(0, 1), CREATED.plusSeconds(1));
 
     assertEquals(ModelInvocationStatus.READY, retried.status());
-    assertEquals(new ModelGroupProgress("group", 7L, 0, 1), retried.groupProgress());
+    assertEquals(new ModelGroupProgress(0, 1), retried.groupProgress());
     assertEquals(ModelSelection.model("model", "v1"), retried.actualSelection());
   }
 
@@ -172,7 +171,7 @@ class ModelInvocationGroupTest {
             List.of(),
             CREATED,
             CREATED,
-            new ModelGroupProgress("group", 7L, 1, 0),
+            new ModelGroupProgress(1, 0),
             null);
 
     ModelInvocation unknown =
@@ -182,7 +181,7 @@ class ModelInvocationGroupTest {
             CREATED.plusSeconds(1));
 
     assertEquals(ModelInvocationStatus.UNKNOWN, unknown.status());
-    assertEquals(new ModelGroupProgress("group", 7L, 1, 0), unknown.groupProgress());
+    assertEquals(new ModelGroupProgress(1, 0), unknown.groupProgress());
     assertEquals(ModelSelection.model("model", "v1"), unknown.actualSelection());
   }
 
@@ -191,9 +190,7 @@ class ModelInvocationGroupTest {
     ModelInvocation ready = ready();
     assertThrows(
         IllegalArgumentException.class,
-        () ->
-            ready.withGroupProgress(
-                new ModelGroupProgress("group", 7L, 0, -1), CREATED.plusSeconds(1)));
+        () -> ready.withGroupProgress(new ModelGroupProgress(0, -1), CREATED.plusSeconds(1)));
   }
 
   @Test
@@ -204,32 +201,26 @@ class ModelInvocationGroupTest {
   }
 
   @Test
-  void progressMustStayOnFrozenGroupAndAdvanceMonotonically() {
+  void progressAdvancesMonotonically() {
     ModelInvocation initial = ready();
-    ModelInvocation budget =
-        initial.withGroupProgress(new ModelGroupProgress("group", 7L, 0, 2), CREATED);
-    ModelInvocation next =
-        budget.withGroupProgress(new ModelGroupProgress("group", 7L, 1, 0), CREATED);
+    ModelInvocation budget = initial.withGroupProgress(new ModelGroupProgress(0, 2), CREATED);
+    ModelInvocation next = budget.withGroupProgress(new ModelGroupProgress(1, 0), CREATED);
     ModelInvocation.validateTransition(initial, budget);
     ModelInvocation.validateTransition(budget, next);
 
-    // 同一成员的预算不可倒退；切换成员必须清零，且绝不能换用新的配置。
+    // 同一成员的预算不可倒退；切换成员必须清零。
     for (ModelGroupProgress invalid :
-        List.of(
-            new ModelGroupProgress("other", 7L, 0, 2),
-            new ModelGroupProgress("group", 8L, 0, 2),
-            new ModelGroupProgress("group", 7L, 0, 1),
-            new ModelGroupProgress("group", 7L, 1, 1))) {
+        List.of(new ModelGroupProgress(0, 1), new ModelGroupProgress(1, 1))) {
       assertThrows(
           IllegalArgumentException.class, () -> budget.withGroupProgress(invalid, CREATED));
     }
     assertThrows(
         IllegalArgumentException.class,
-        () -> next.withGroupProgress(new ModelGroupProgress("group", 7L, 0, 2), CREATED));
+        () -> next.withGroupProgress(new ModelGroupProgress(0, 2), CREATED));
     ModelInvocation running = initial.markRunning(CREATED);
     assertThrows(
         IllegalArgumentException.class,
-        () -> running.withGroupProgress(new ModelGroupProgress("group", 7L, 0, 1), CREATED));
+        () -> running.withGroupProgress(new ModelGroupProgress(0, 1), CREATED));
   }
 
   @Test

@@ -1,10 +1,5 @@
 package fun.fengwk.kkstudio.harness.model.provider;
 
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-
-import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 
 import java.util.ArrayList;
@@ -21,8 +16,7 @@ import java.util.Set;
  * <p>{@code stopReason} 是规范化生成结束原因（{@link GenerationStopReason}），与 tool calls 正交：{@code COMPLETE}
  * 可以有或没有 calls，{@code LENGTH} 可以有或没有已观测 calls，{@code FILTERED} 的 calls 与 diagnostics 必须为空， {@code
  * CONTINUE} 的 calls 与 diagnostics 同样必须为空（协议要求续写时不得同时表达工具意图）。{@code usage} 是 Provider 归一化后的实际 token
- * 用量。{@code requestId}、{@code serviceTier} 由 Provider 报告，可为空。{@code rawUsageJson} 是 Provider usage
- * 段的原始 JSON 序列化（必须是合法 JSON object 或 array，null 规范化为 {@code "{}"}），仅承载 usage 元数据， 不包含 prompt 或响应正文。
+ * 用量。{@code requestId}、{@code serviceTier} 由 Provider 报告，可为空。
  *
  * <p>{@code decodeDurationMillis} 是 Harness 观测的流式生成计时（首个非空输出 delta 到成功回调观察时间的毫秒数），不是 Provider
  * 报告的事实：Provider 构造响应时一律为 null，仅 runtime 在成功提交前冻结。null 表示无可信流计时。
@@ -33,13 +27,8 @@ public record ProviderResponse(
     ModelUsage usage,
     String requestId,
     String serviceTier,
-    String rawUsageJson,
     List<ProviderToolCallDiagnostic> toolCallDiagnostics,
     Long decodeDurationMillis) {
-
-  private static final ObjectMapper OBJECT_MAPPER = HarnessJson.STRICT;
-
-  private static final String EMPTY_USAGE_JSON = "{}";
 
   public ProviderResponse {
     blocks = List.copyOf(Objects.requireNonNull(blocks, "blocks"));
@@ -47,7 +36,6 @@ public record ProviderResponse(
     usage = Objects.requireNonNull(usage, "usage");
     requestId = optionalNonBlank(requestId, "requestId");
     serviceTier = optionalNonBlank(serviceTier, "serviceTier");
-    rawUsageJson = normalizeRawUsageJson(rawUsageJson);
     toolCallDiagnostics =
         toolCallDiagnostics == null ? List.of() : List.copyOf(toolCallDiagnostics);
     if (decodeDurationMillis != null && decodeDurationMillis < 0) {
@@ -64,7 +52,6 @@ public record ProviderResponse(
       ModelUsage usage,
       String requestId,
       String serviceTier,
-      String rawUsageJson,
       List<ProviderToolCallDiagnostic> toolCallDiagnostics,
       Long decodeDurationMillis) {
     this(
@@ -73,7 +60,6 @@ public record ProviderResponse(
         usage,
         requestId,
         serviceTier,
-        rawUsageJson,
         toolCallDiagnostics,
         decodeDurationMillis);
   }
@@ -86,7 +72,6 @@ public record ProviderResponse(
       ModelUsage usage,
       String requestId,
       String serviceTier,
-      String rawUsageJson,
       List<ProviderToolCallDiagnostic> toolCallDiagnostics) {
     this(
         text,
@@ -96,7 +81,6 @@ public record ProviderResponse(
         usage,
         requestId,
         serviceTier,
-        rawUsageJson,
         toolCallDiagnostics,
         null);
   }
@@ -108,19 +92,8 @@ public record ProviderResponse(
       GenerationStopReason stopReason,
       ModelUsage usage,
       String requestId,
-      String serviceTier,
-      String rawUsageJson) {
-    this(
-        text,
-        thinking,
-        toolCalls,
-        stopReason,
-        usage,
-        requestId,
-        serviceTier,
-        rawUsageJson,
-        List.of(),
-        null);
+      String serviceTier) {
+    this(text, thinking, toolCalls, stopReason, usage, requestId, serviceTier, List.of(), null);
   }
 
   /** 返回以给定 toolCalls 替换后的副本；其余事实（含 diagnostics 与 usage/计时）原样保留。 */
@@ -161,14 +134,7 @@ public record ProviderResponse(
 
   private ProviderResponse copyWithBlocks(List<ProviderContentBlock> value, Long durationMillis) {
     return new ProviderResponse(
-        value,
-        stopReason,
-        usage,
-        requestId,
-        serviceTier,
-        rawUsageJson,
-        toolCallDiagnostics,
-        durationMillis);
+        value, stopReason, usage, requestId, serviceTier, toolCallDiagnostics, durationMillis);
   }
 
   /** 将有序内容块中的通用语义投影为兼容读取视图。 */
@@ -224,25 +190,6 @@ public record ProviderResponse(
   private static String optionalNonBlank(String value, String name) {
     if (value != null && value.isBlank()) {
       throw new IllegalArgumentException(name + " must be null or non-blank");
-    }
-    return value;
-  }
-
-  private static String normalizeRawUsageJson(String value) {
-    if (value == null) {
-      return EMPTY_USAGE_JSON;
-    }
-    if (value.isBlank()) {
-      throw new IllegalArgumentException("rawUsageJson must contain JSON");
-    }
-    JsonNode node;
-    try {
-      node = OBJECT_MAPPER.readTree(value);
-    } catch (JacksonException exception) {
-      throw new IllegalArgumentException("rawUsageJson must contain JSON");
-    }
-    if (!node.isObject() && !node.isArray()) {
-      throw new IllegalArgumentException("rawUsageJson must be a JSON object or array");
     }
     return value;
   }

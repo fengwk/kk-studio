@@ -180,10 +180,8 @@ final class SessionForkCopy {
               : new ToolResultMetadata(
                   metadata.synthetic() ? null : tx.nextId(),
                   requireMapped(metadata.assistantEntryId(), newIds),
-                  metadata.toolCallId(),
                   metadata.callIndex(),
                   metadata.status(),
-                  metadata.synthetic(),
                   metadata.reason(),
                   metadata.inputReceipt(),
                   metadata.toolName());

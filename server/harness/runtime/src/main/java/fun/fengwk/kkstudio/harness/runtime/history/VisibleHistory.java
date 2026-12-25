@@ -294,10 +294,8 @@ public final class VisibleHistory {
           new ToolResultMetadata(
               tool.invocationId(),
               tool.assistantEntryId(),
-              tool.toolCallId(),
               tool.callIndex(),
               tool.status(),
-              tool.synthetic(),
               tool.reason(),
               null,
               tool.toolName());

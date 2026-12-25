@@ -129,9 +129,7 @@ final class ModelGroupFailureCommitter {
   private static ModelGroupProgress requireValidProgress(
       ModelInvocation model, ModelGroupExecution group) {
     ModelGroupProgress progress = model.groupProgress();
-    if (progress == null
-        || progress.memberIndex() >= group.members().size()
-        || progress.groupVersion() != group.groupVersion()) {
+    if (progress == null || progress.memberIndex() >= group.members().size()) {
       throw new IllegalStateException("invalid durable group progress");
     }
     return progress;

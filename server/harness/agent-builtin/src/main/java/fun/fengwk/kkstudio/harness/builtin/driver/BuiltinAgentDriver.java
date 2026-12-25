@@ -181,7 +181,6 @@ public final class BuiltinAgentDriver implements AgentDriver {
         spec.model(),
         spec.variant(),
         Math.min(spec.outputTokens(), cap),
-        spec.systemInstruction(),
         spec.toolBindings(),
         spec.subagentBindings(),
         spec.groupExecution(),

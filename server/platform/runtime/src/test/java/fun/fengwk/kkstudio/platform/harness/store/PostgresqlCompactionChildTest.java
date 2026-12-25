@@ -1771,7 +1771,6 @@ class PostgresqlCompactionChildTest {
         base.model(),
         variant,
         resolvedOutputTokens != null ? resolvedOutputTokens : base.outputTokens(),
-        base.systemInstruction(),
         base.toolBindings(),
         base.subagentBindings(),
         base.groupExecution(),
@@ -1875,10 +1874,8 @@ class PostgresqlCompactionChildTest {
                           new ToolResultMetadata(
                               new UUID(0L, 8888L),
                               assistantId,
-                              callId,
                               0,
                               ToolResultStatus.FAILED,
-                              false,
                               null,
                               null,
                               "bash")),
@@ -1968,8 +1965,7 @@ class PostgresqlCompactionChildTest {
         stopReason,
         new ModelUsage(100L, 20L, 0L, 0L, Map.of(), 0L, 120L),
         "req-compaction-child",
-        null,
-        "{}");
+        null);
   }
 
   /** body 进入后保持显式 gate；Stop 的 interrupt 只计数，不释放 gate，也不重置清理超时。 */
@@ -2070,14 +2066,7 @@ class PostgresqlCompactionChildTest {
   private ClosedTurnBaseline seedCompactionReadyClosedTurn(HarnessStore store, ModelUsage usage) {
     ProviderResponse response =
         new ProviderResponse(
-            "assistant reply",
-            "",
-            List.of(),
-            GenerationStopReason.COMPLETE,
-            usage,
-            "req-1",
-            null,
-            "{}");
+            "assistant reply", "", List.of(), GenerationStopReason.COMPLETE, usage, "req-1", null);
     String firstHistoricalUser = "historical user " + "h".repeat(50_000);
     PostgresqlThreadProcessorTestSupport.AdmittedRoot admitted =
         PostgresqlThreadProcessorTestSupport.seedAdmittedRoot(store, runtime, firstHistoricalUser);
@@ -2270,10 +2259,8 @@ class PostgresqlCompactionChildTest {
                           new ToolResultMetadata(
                               tx.nextId(),
                               assistant,
-                              "call-compact",
                               0,
                               ToolResultStatus.SUCCEEDED,
-                              false,
                               null,
                               null,
                               "compact")),
@@ -2405,8 +2392,7 @@ class PostgresqlCompactionChildTest {
                   GenerationStopReason.COMPLETE,
                   new ModelUsage(100L, 20L, 0L, 0L, Map.of(), 0L, 120L),
                   "req-compaction-child",
-                  null,
-                  "{}");
+                  null);
           builtin(store, tx)
               .updateModelInvocation(model.succeed(response, model.streamCheckpoint(), T1));
           tx.work().request(new WorkTarget(WorkTargetType.THREAD, threadId));
@@ -2467,7 +2453,6 @@ class PostgresqlCompactionChildTest {
             false),
         new ModelVariant(model.variant(), null, PromptCacheRetention.NONE, null),
         1024,
-        "Test system instruction.",
         List.of(),
         List.of(),
         null,

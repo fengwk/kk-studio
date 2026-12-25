@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.harness.model.provider.impl.anthropic;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -383,116 +382,6 @@ class AnthropicStreamingDecoderTest {
         ((ProviderToolCallBlock) blocks.get(3)).toolCall().argumentsJson());
   }
 
-  /**
-   * 测试意图：校验 message_start 中的缓存诊断信息，真实映射上游 diagnostics.cache_miss_reason。 断言 type 与
-   * cache_missed_input_tokens 完整写入 rawUsageJson 中。
-   */
-  @Test
-  void shouldIncludeCacheDiagnosticsFromMessageStartEvent() throws Exception {
-    ProviderRequest request = sampleRequest();
-    ProviderDescriptor descriptor = sampleDescriptor("http://127.0.0.1:" + port);
-
-    AnthropicStreamAccumulator accumulator =
-        new AnthropicStreamAccumulator(
-            request, descriptor, new ProviderStreamBridge(new NoopHandler()));
-
-    accumulator.handleEvent(
-        "message_start",
-        """
-        {
-          "type": "message_start",
-          "message": {
-            "id": "msg_diag",
-            "usage": {
-              "input_tokens": 50000
-            },
-            "diagnostics": {
-              "cache_miss_reason": {
-                "type": "system_changed",
-                "cache_missed_input_tokens": 41850
-              }
-            }
-          }
-        }
-        """);
-    accumulator.handleEvent(
-        "message_delta",
-        "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":20}}");
-    accumulator.handleEvent("message_stop", "{\"type\":\"message_stop\"}");
-
-    ProviderCompletion completion = accumulator.finish();
-    assertNotNull(completion);
-    JsonNode usageRoot = MAPPER.readTree(completion.response().rawUsageJson());
-    assertEquals("system_changed", usageRoot.path("cache_miss_reason").path("type").asString(""));
-    assertEquals(
-        41850, usageRoot.path("cache_miss_reason").path("cache_missed_input_tokens").asLong(0L));
-  }
-
-  /** 测试意图：当 message_start 未包含 diagnostics 字段时，rawUsageJson 中不得出现 cache_miss_reason。 */
-  @Test
-  void shouldOmitCacheMissReasonWhenDiagnosticsAreAbsent() throws Exception {
-    ProviderRequest request = sampleRequest();
-    ProviderDescriptor descriptor = sampleDescriptor("http://127.0.0.1:" + port);
-
-    AnthropicStreamAccumulator accumulator =
-        new AnthropicStreamAccumulator(
-            request, descriptor, new ProviderStreamBridge(new NoopHandler()));
-
-    accumulator.handleEvent(
-        "message_start",
-        "{\"type\":\"message_start\",\"message\":{\"id\":\"msg_diag_absent\",\"usage\":{\"input_tokens\":120}}}");
-    accumulator.handleEvent(
-        "message_delta",
-        "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":15}}");
-    accumulator.handleEvent("message_stop", "{\"type\":\"message_stop\"}");
-
-    ProviderCompletion completion = accumulator.finish();
-    assertNotNull(completion);
-    ProviderResponse response = completion.response();
-    assertEquals(GenerationStopReason.COMPLETE, response.stopReason());
-    assertEquals(120, response.usage().inputTokens());
-    assertEquals(15, response.usage().outputTokens());
-
-    JsonNode usageRoot = MAPPER.readTree(response.rawUsageJson());
-    assertFalse(
-        usageRoot.has("cache_miss_reason"),
-        "rawUsageJson must not contain cache_miss_reason when diagnostics is absent");
-  }
-
-  /**
-   * 测试意图：当 message_start 包含 diagnostics 节点但为空对象（无 cache_miss_reason）时，rawUsageJson 中不得包含
-   * cache_miss_reason。
-   */
-  @Test
-  void shouldOmitCacheMissReasonWhenDiagnosticsHaveNoReason() throws Exception {
-    ProviderRequest request = sampleRequest();
-    ProviderDescriptor descriptor = sampleDescriptor("http://127.0.0.1:" + port);
-
-    AnthropicStreamAccumulator accumulator =
-        new AnthropicStreamAccumulator(
-            request, descriptor, new ProviderStreamBridge(new NoopHandler()));
-
-    accumulator.handleEvent(
-        "message_start",
-        "{\"type\":\"message_start\",\"message\":{\"id\":\"msg_diag_empty\",\"usage\":{\"input_tokens\":200},\"diagnostics\":{}}}");
-    accumulator.handleEvent(
-        "message_delta",
-        "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":25}}");
-    accumulator.handleEvent("message_stop", "{\"type\":\"message_stop\"}");
-
-    ProviderCompletion completion = accumulator.finish();
-    assertNotNull(completion);
-    ProviderResponse response = completion.response();
-    assertEquals(GenerationStopReason.COMPLETE, response.stopReason());
-    assertEquals(200, response.usage().inputTokens());
-    assertEquals(25, response.usage().outputTokens());
-
-    JsonNode usageRoot = MAPPER.readTree(response.rawUsageJson());
-    assertFalse(
-        usageRoot.has("cache_miss_reason"),
-        "rawUsageJson must not contain cache_miss_reason when diagnostics has no reason");
-  }
-
   @Test
   void shouldHandleCacheCreation5mAnd1hBreakdown() {
     ProviderRequest request = sampleRequest();
@@ -536,10 +425,6 @@ class AnthropicStreamingDecoderTest {
     assertEquals(30, usage.cacheWriteByTtl().get(3600L));
     assertNull(usage.providerTotalTokens());
     assertNull(usage.reasoningTokens());
-
-    assertNotNull(response.rawUsageJson());
-    assertTrue(response.rawUsageJson().contains("\"ephemeral_5m_input_tokens\":70"));
-    assertTrue(response.rawUsageJson().contains("\"ephemeral_1h_input_tokens\":30"));
   }
 
   @Test
@@ -575,73 +460,6 @@ class AnthropicStreamingDecoderTest {
 
     ProviderException ex = assertThrows(ProviderException.class, invalidAccumulator::finish);
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, ex.kind());
-  }
-
-  @Test
-  void shouldSafelyIgnoreUnknownCacheMissReasonAndRejectInvalidDiagnosticsFields() {
-    ProviderRequest request = sampleRequest();
-    ProviderDescriptor descriptor = sampleDescriptor("http://127.0.0.1:" + port);
-
-    // 1. 未知 reason 不进入 rawUsageJson
-    AnthropicStreamAccumulator unknownReasonAccumulator =
-        new AnthropicStreamAccumulator(
-            request, descriptor, new ProviderStreamBridge(new NoopHandler()));
-    unknownReasonAccumulator.handleEvent(
-        "message_start",
-        """
-        {
-          "type": "message_start",
-          "message": {
-            "usage": {"input_tokens": 10},
-            "diagnostics": {
-              "cache_miss_reason": {
-                "type": "some_future_reason",
-                "cache_missed_input_tokens": 5
-              }
-            }
-          }
-        }
-        """);
-    unknownReasonAccumulator.handleEvent(
-        "message_delta",
-        "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":2}}");
-    unknownReasonAccumulator.handleEvent("message_stop", "{\"type\":\"message_stop\"}");
-    ProviderCompletion completion = unknownReasonAccumulator.finish();
-    assertFalse(completion.response().rawUsageJson().contains("cache_miss_reason"));
-
-    // 2. diagnostics 节点不是 object -> INVALID_RESPONSE
-    AnthropicStreamAccumulator nonObjDiag =
-        new AnthropicStreamAccumulator(
-            request, descriptor, new ProviderStreamBridge(new NoopHandler()));
-    assertThrows(
-        ProviderException.class,
-        () ->
-            nonObjDiag.handleEvent(
-                "message_start",
-                "{\"type\":\"message_start\",\"message\":{\"diagnostics\":\"not_obj\"}}"));
-
-    // 3. cache_missed_input_tokens 为负数 -> INVALID_RESPONSE
-    AnthropicStreamAccumulator negTokens =
-        new AnthropicStreamAccumulator(
-            request, descriptor, new ProviderStreamBridge(new NoopHandler()));
-    assertThrows(
-        ProviderException.class,
-        () ->
-            negTokens.handleEvent(
-                "message_start",
-                """
-                {
-                  "type": "message_start",
-                  "message": {
-                    "diagnostics": {
-                      "cache_miss_reason": {
-                        "type": "system_changed",
-                        "cache_missed_input_tokens": -1
-                      }
-                    }
-                  }
-                }
-                """));
   }
 
   /**

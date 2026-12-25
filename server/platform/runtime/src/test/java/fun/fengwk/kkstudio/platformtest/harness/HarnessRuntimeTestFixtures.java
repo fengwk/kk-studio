@@ -430,7 +430,6 @@ public final class HarnessRuntimeTestFixtures {
         GenerationStopReason.COMPLETE,
         usage(),
         null,
-        null,
         null);
   }
 

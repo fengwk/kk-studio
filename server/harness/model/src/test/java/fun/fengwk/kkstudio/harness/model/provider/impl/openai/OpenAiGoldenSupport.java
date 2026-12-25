@@ -100,7 +100,6 @@ public final class OpenAiGoldenSupport {
     root.set("usage", renderUsage(response.usage()));
     putNullableText(root, "requestId", response.requestId());
     putNullableText(root, "serviceTier", response.serviceTier());
-    root.put("rawUsageJson", response.rawUsageJson());
     ArrayNode diagnostics = root.putArray("toolCallDiagnostics");
     for (ProviderToolCallDiagnostic diagnostic : response.toolCallDiagnostics()) {
       diagnostics.add(renderDiagnostic(diagnostic));

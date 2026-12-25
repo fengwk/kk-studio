@@ -1876,7 +1876,6 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         modelDescriptor(),
         new ModelVariant("v1", null, PromptCacheRetention.NONE, null),
         1024,
-        "Test system instruction.",
         List.of(binding),
         List.of(),
         null,
@@ -1892,7 +1891,6 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         List.of(new ProviderToolCall(callId, toolName, argumentsJson)),
         GenerationStopReason.COMPLETE,
         new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L),
-        null,
         null,
         null);
   }

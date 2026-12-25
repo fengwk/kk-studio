@@ -156,7 +156,7 @@ class DatabaseTurnResolverImageTierTest {
         CurrentEnvironmentContext.none(),
         List.of(),
         List.of(),
-        "system");
+        Map.of("system", "system"));
   }
 
   private static EntryPath acceptedPath() {

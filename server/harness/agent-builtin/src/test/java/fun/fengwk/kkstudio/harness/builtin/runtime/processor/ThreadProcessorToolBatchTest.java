@@ -325,13 +325,14 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
     MessagePayload tool0 = (MessagePayload) batchEntries.get(4).payload();
     MessagePayload tool1 = (MessagePayload) batchEntries.get(5).payload();
     assertEquals(AgentMessageRole.TOOL, tool0.message().role());
-    assertEquals(0, tool0.toolResultMetadata().callIndex());
-    assertEquals("call-1", tool0.toolResultMetadata().toolCallId());
-    assertEquals(ToolResultStatus.SUCCEEDED, tool0.toolResultMetadata().status());
     ToolResultMessageContent result0 = (ToolResultMessageContent) tool0.message().contents().get(0);
+    ToolResultMessageContent result1 = (ToolResultMessageContent) tool1.message().contents().get(0);
+    assertEquals(0, tool0.toolResultMetadata().callIndex());
+    assertEquals("call-1", result0.toolCallId());
+    assertEquals(ToolResultStatus.SUCCEEDED, tool0.toolResultMetadata().status());
     assertEquals("tool ok", ((TextMessageContent) result0.contents().get(0)).text());
     assertEquals(1, tool1.toolResultMetadata().callIndex());
-    assertEquals("call-2", tool1.toolResultMetadata().toolCallId());
+    assertEquals("call-2", result1.toolCallId());
     TurnEndPayload end = (TurnEndPayload) batchEntries.get(6).payload();
     assertEquals(TurnEndOutcome.COMPLETED, end.outcome());
     assertTrue(end.continueModel());
@@ -470,7 +471,6 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
             baseResponse.usage(),
             baseResponse.requestId(),
             baseResponse.serviceTier(),
-            baseResponse.rawUsageJson(),
             List.of(),
             null);
     UUID modelId =
@@ -664,7 +664,7 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
       assertEquals(originals.get(i).binding().descriptor().name(), metadata.toolName());
       assertFalse(metadata.synthetic());
       assertNull(metadata.reason());
-      assertEquals("call-" + (i + 1), metadata.toolCallId());
+      assertEquals("call-" + (i + 1), result.toolCallId());
       assertEquals(i, metadata.callIndex());
       assertEquals(chain.assistantEntryId(), metadata.assistantEntryId());
     }

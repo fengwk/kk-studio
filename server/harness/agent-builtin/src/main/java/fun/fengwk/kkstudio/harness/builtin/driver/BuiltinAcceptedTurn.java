@@ -69,8 +69,6 @@ final class BuiltinAcceptedTurn implements TurnResolution.Accepted {
 
   private static ModelGroupProgress initialGroupProgress(ModelRequestSpec spec) {
     ModelGroupExecution group = spec.groupExecution();
-    return group == null
-        ? null
-        : new ModelGroupProgress(group.groupName(), group.groupVersion(), 0, 0);
+    return group == null ? null : new ModelGroupProgress(0, 0);
   }
 }

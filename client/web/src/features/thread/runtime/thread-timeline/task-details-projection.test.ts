@@ -220,8 +220,8 @@ describe('durable tool result status after invocation deletion', () => {
           detailsJson: '{}',
         }] },
         toolResultMetadata: {
-          invocationId: 'deleted', assistantEntryId: 'assistant', toolCallId: 'call',
-          callIndex: 0, status, synthetic: false, reason: null,
+          invocationId: 'deleted', assistantEntryId: 'assistant',
+          callIndex: 0, status, reason: null,
         },
       },
     }

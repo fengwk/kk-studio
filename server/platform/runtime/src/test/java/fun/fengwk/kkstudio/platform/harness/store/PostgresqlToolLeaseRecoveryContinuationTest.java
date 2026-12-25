@@ -158,7 +158,9 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
             .filter(
                 payload ->
                     payload.toolResultMetadata() != null
-                        && "call-0".equals(payload.toolResultMetadata().toolCallId()))
+                        && payload.message().contents().getFirst()
+                            instanceof ToolResultMessageContent result
+                        && "call-0".equals(result.toolCallId()))
             .toList();
     assertEquals(1, toolResults.size(), "exactly one materialized tool_result, no duplicates");
     ToolResultMetadata metadata = toolResults.getFirst().toolResultMetadata();
@@ -333,7 +335,9 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
             .filter(
                 payload ->
                     payload.toolResultMetadata() != null
-                        && "call-0".equals(payload.toolResultMetadata().toolCallId()))
+                        && payload.message().contents().getFirst()
+                            instanceof ToolResultMessageContent result
+                        && "call-0".equals(result.toolCallId()))
             .toList();
     assertEquals(1, toolResults.size(), "exactly one materialized tool_result");
     ToolResultMetadata metadata = toolResults.getFirst().toolResultMetadata();
@@ -624,7 +628,9 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
         .filter(
             payload ->
                 payload.toolResultMetadata() != null
-                    && toolCallId.equals(payload.toolResultMetadata().toolCallId()))
+                    && payload.message().contents().getFirst()
+                        instanceof ToolResultMessageContent result
+                    && toolCallId.equals(result.toolCallId()))
         .toList();
   }
 

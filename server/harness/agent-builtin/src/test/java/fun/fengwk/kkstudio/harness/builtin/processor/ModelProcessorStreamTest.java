@@ -252,7 +252,7 @@ class ModelProcessorStreamTest extends ModelProcessorTestSupport {
     listener.succeed(
         new ProviderCompletion(
             new ProviderResponse(
-                "", null, List.of(), GenerationStopReason.COMPLETE, usage(), "req-1", null, null)));
+                "", null, List.of(), GenerationStopReason.COMPLETE, usage(), "req-1", null)));
 
     ModelInvocation failed = model(fixture.store, fixture.invocationId);
     assertEquals(ModelInvocationStatus.FAILED, failed.status());
@@ -401,7 +401,6 @@ class ModelProcessorStreamTest extends ModelProcessorTestSupport {
                 GenerationStopReason.COMPLETE,
                 usage(),
                 "req-1",
-                null,
                 null)));
 
     ModelInvocation terminal = model(fixture.store, fixture.invocationId);
@@ -430,7 +429,6 @@ class ModelProcessorStreamTest extends ModelProcessorTestSupport {
                 GenerationStopReason.LENGTH,
                 usage(),
                 "req-1",
-                null,
                 null)));
 
     ModelInvocation failed = model(fixture.store, fixture.invocationId);
@@ -482,14 +480,7 @@ class ModelProcessorStreamTest extends ModelProcessorTestSupport {
         .succeed(
             new ProviderCompletion(
                 new ProviderResponse(
-                    "",
-                    null,
-                    List.of(),
-                    GenerationStopReason.COMPLETE,
-                    usage(),
-                    "req-1",
-                    null,
-                    null)));
+                    "", null, List.of(), GenerationStopReason.COMPLETE, usage(), "req-1", null)));
     assertEquals(
         ModelInvocationStatus.SUCCEEDED,
         model(empty.store, empty.invocationId).status(),
@@ -641,7 +632,6 @@ class ModelProcessorStreamTest extends ModelProcessorTestSupport {
             usage(),
             "req-diag",
             null,
-            null,
             List.of(diagnostic));
 
     listenerDiag.succeed(new ProviderCompletion(responseWithDiagnostics));
@@ -738,7 +728,6 @@ class ModelProcessorStreamTest extends ModelProcessorTestSupport {
             GenerationStopReason.COMPLETE,
             usage(),
             "req-1",
-            null,
             null));
 
     ModelInvocation model = model(fixture.store, fixture.invocationId);
@@ -845,14 +834,7 @@ class ModelProcessorStreamTest extends ModelProcessorTestSupport {
     listener.event(new ProviderStreamEvent.ThinkingDelta("think"));
     listener.succeed(
         new ProviderResponse(
-            "",
-            "thinking",
-            List.of(),
-            GenerationStopReason.COMPLETE,
-            usage(),
-            "req-1",
-            null,
-            null));
+            "", "thinking", List.of(), GenerationStopReason.COMPLETE, usage(), "req-1", null));
 
     ModelInvocation model = model(fixture.store, fixture.invocationId);
     assertEquals(ModelInvocationStatus.SUCCEEDED, model.status());
@@ -947,7 +929,6 @@ class ModelProcessorStreamTest extends ModelProcessorTestSupport {
             GenerationStopReason.COMPLETE,
             usage(),
             "req-1",
-            null,
             null));
 
     assertEquals(

@@ -546,7 +546,9 @@ final class TurnPathValidator {
       throw new IllegalArgumentException("tool result callIndex exceeds the assistant tool calls");
     }
     ToolCallMessageContent call = toolCalls.get(metadata.callIndex());
-    if (!metadata.toolCallId().equals(call.toolCallId())) {
+    ToolResultMessageContent result =
+        (ToolResultMessageContent) message.message().contents().get(0);
+    if (!result.toolCallId().equals(call.toolCallId())) {
       throw new IllegalArgumentException(
           "tool result toolCallId must match the assistant tool call");
     }
@@ -554,8 +556,6 @@ final class TurnPathValidator {
       throw new IllegalArgumentException(
           "tool result assistantEntryId must match its assistant entry");
     }
-    ToolResultMessageContent result =
-        (ToolResultMessageContent) message.message().contents().get(0);
     if (!result.toolName().equals(call.toolName())) {
       throw new IllegalArgumentException("tool result toolName must match the assistant tool call");
     }

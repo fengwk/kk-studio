@@ -1844,15 +1844,15 @@ comment on column builtin_model_invocation.id is 'ModelInvocation 的全局唯�
 comment on column builtin_model_invocation.thread_id is '所属 Thread';
 comment on column builtin_model_invocation.turn_start_entry_id is '本次 turn 的 TURN_START Entry';
 comment on column builtin_model_invocation.request_head_entry_id is '创建时的 Thread head（request 头 Entry CAS 快照）';
-comment on column builtin_model_invocation.request_spec is '本次模型调用的不可变请求规格（JSON object），按调用时当前 Agent 规划，重试沿用';
+comment on column builtin_model_invocation.request_spec is '本次模型调用的不可变请求规格（JSON object），按调用时当前 Agent 规划，重试沿用；系统指令由 systemSections 按自然键顺序推导';
 comment on column builtin_model_invocation.status is '生命周期状态';
 comment on column builtin_model_invocation.attempt is '已持久化 RUNNING 的执行次数（从 0 递增，先于请求发出）';
 comment on column builtin_model_invocation.stream_checkpoint is 'RUNNING 流式断点（JSON object，可空）';
-comment on column builtin_model_invocation.result is 'terminal 成功结果（JSON object，与 error 互斥）';
+comment on column builtin_model_invocation.result is 'terminal 成功结果（ProviderResponse JSON object，usage 仅保留规范化 token 事实，与 error 互斥）';
 comment on column builtin_model_invocation.error is 'terminal 失败错误（JSON object，与 result 互斥）';
 comment on column builtin_model_invocation.result_entry_id is '结果 Entry（Assistant/AssistantError/AssistantAborted/COMPACTION），全局唯一';
 comment on column builtin_model_invocation.failed_attempts is '由 retry policy 驱动的 append-only TRANSIENT 失败 attempt 历史（JSON array）';
-comment on column builtin_model_invocation.group_execution is 'Model Group 当前成员游标与该成员普通重试计数（JSON object，单 Model 为 null）';
+comment on column builtin_model_invocation.group_execution is 'Model Group 当前成员游标与该成员普通重试计数（JSON object，仅 memberIndex 与 memberAttempts，单 Model 为 null）';
 comment on column builtin_model_invocation.requested_at is '当前已确认 Provider 调用的发起时间；成功历史 metadata 记录实际请求时刻';
 comment on column builtin_model_invocation.created_at is '创建时间（毫秒精度）';
 comment on column builtin_model_invocation.updated_at is '最后更新时间（毫秒精度）';

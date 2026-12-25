@@ -768,7 +768,6 @@ public final class HarnessRuntimeTestSupport {
         GenerationStopReason.COMPLETE,
         usage(),
         null,
-        null,
         null);
   }
 
@@ -1448,8 +1447,7 @@ public final class HarnessRuntimeTestSupport {
     for (String toolCallId : toolCallIds) {
       calls.add(new ProviderToolCall(toolCallId, "bash", "{}"));
     }
-    return new ProviderResponse(
-        "", "", calls, GenerationStopReason.COMPLETE, usage(), null, null, null);
+    return new ProviderResponse("", "", calls, GenerationStopReason.COMPLETE, usage(), null, null);
   }
 
   static ModelInvocationError modelError() {

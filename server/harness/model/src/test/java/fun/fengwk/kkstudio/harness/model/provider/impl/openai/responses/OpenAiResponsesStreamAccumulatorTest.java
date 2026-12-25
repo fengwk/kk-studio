@@ -129,12 +129,6 @@ class OpenAiResponsesStreamAccumulatorTest {
     assertEquals(20L, usage.reasoningTokens());
     assertEquals(150L, usage.providerTotalTokens());
 
-    // 验证 rawUsageJson 保真
-    JsonNode rawUsage = MAPPER.readTree(resp.rawUsageJson());
-    assertEquals(100L, rawUsage.path("input_tokens").asLong(0L));
-    assertEquals(50L, rawUsage.path("output_tokens").asLong(0L));
-    assertEquals(150L, rawUsage.path("total_tokens").asLong(0L));
-
     // The completed text block owns the Responses item and content metadata.
     ProviderTextBlock textBlock = (ProviderTextBlock) resp.blocks().get(0);
     assertEquals("Hello World", textBlock.text());
@@ -429,9 +423,9 @@ class OpenAiResponsesStreamAccumulatorTest {
         ProviderException.class, () -> accumulator.handleEvent(null, "not a valid json object"));
   }
 
-  /** 意图：验证当 native usage 缺失 total_tokens 时，providerTotalTokens 置 0 且 rawUsageJson 省略该字段，无虚假合成。 */
+  /** 意图：验证当 native usage 缺失 total_tokens 时 providerTotalTokens 保持未知，无虚假合成。 */
   @Test
-  void test_missingTotalTokensPreservesZeroAndOmitsFromRawUsageJson() throws Exception {
+  void test_missingTotalTokensPreservesUnknown() throws Exception {
     OpenAiResponsesStreamAccumulator accumulator =
         new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
 
@@ -461,14 +455,6 @@ class OpenAiResponsesStreamAccumulatorTest {
     assertEquals(5L, usage.reasoningTokens());
     // 关键：缺失 total_tokens 时保持 unknown，不合成 60
     assertNull(usage.providerTotalTokens());
-
-    // 验证 rawUsageJson 保真不包含 total_tokens
-    JsonNode rawUsage = MAPPER.readTree(resp.rawUsageJson());
-    assertEquals(40L, rawUsage.path("input_tokens").asLong(0L));
-    assertEquals(20L, rawUsage.path("output_tokens").asLong(0L));
-    assertFalse(
-        rawUsage.has("total_tokens"),
-        "rawUsageJson must omit total_tokens when absent from native usage");
   }
 
   /** 意图：验证非 JSON Object 的 usage 字段（如数组、字符串、数字）直接抛出 INVALID_RESPONSE。 */
@@ -606,7 +592,7 @@ class OpenAiResponsesStreamAccumulatorTest {
     }
   }
 
-  /** 意图：验证后续 usage snapshot 完整覆盖前一 snapshot，缺失字段重置为 0 而非继承旧值，rawUsageJson 精确保留最新快照。 */
+  /** 意图：验证后续 usage snapshot 完整覆盖前一 snapshot，缺失字段重置为 0 而非继承旧值。 */
   @Test
   void test_usageSnapshotOverwritesPreviousSnapshotCompletely() throws Exception {
     OpenAiResponsesStreamAccumulator accumulator =
@@ -634,42 +620,11 @@ class OpenAiResponsesStreamAccumulatorTest {
     assertEquals(0L, usage.cacheReadTokens(), "cached_tokens must be reset to 0L");
     assertEquals(0L, usage.cacheWriteTokens(), "cache_write_tokens must be reset to 0L");
     assertNull(usage.reasoningTokens(), "reasoning_tokens must be reset to unknown");
-
-    // rawUsageJson 保留快照 2
-    JsonNode rawUsage = MAPPER.readTree(resp.rawUsageJson());
-    assertEquals(2, rawUsage.path("snapshot_version").asInt(0));
-    assertFalse(rawUsage.has("total_tokens"));
-    assertFalse(rawUsage.has("input_tokens_details"));
-    assertFalse(rawUsage.has("output_tokens_details"));
-  }
-
-  /** 意图：验证 native usage 中的厂商自定义扩展元数据在 rawUsageJson 中完整保真。 */
-  @Test
-  void test_preservesCustomVendorMetadataInRawUsageJson() throws Exception {
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
-
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Hi\"}]}}"));
-
-    String completedEvent =
-        "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_vendor\",\"status\":\"completed\","
-            + "\"usage\":{\"input_tokens\":10,\"output_tokens\":5,\"total_tokens\":15,"
-            + "\"vendor_extra_id\":\"ext-999\",\"upstream_latency_ms\":123,"
-            + "\"extra_details\":{\"region\":\"us-east-1\"}}}}";
-    accumulator.processEvent(MAPPER.readTree(completedEvent));
-
-    ProviderResponse resp = accumulator.response();
-    JsonNode rawUsage = MAPPER.readTree(resp.rawUsageJson());
-    assertEquals("ext-999", rawUsage.path("vendor_extra_id").asString(""));
-    assertEquals(123, rawUsage.path("upstream_latency_ms").asInt(0));
-    assertEquals("us-east-1", rawUsage.path("extra_details").path("region").asString(""));
   }
 
   /** 整份用量缺失不能伪装成真实零用量。 */
   @Test
-  void missingUsageIsRejectedInsteadOfEmptyRawUsage() throws Exception {
+  void missingUsageIsRejectedInsteadOfZeroUsage() throws Exception {
     OpenAiResponsesStreamAccumulator accumulator =
         new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
 
@@ -2077,9 +2032,6 @@ class OpenAiResponsesStreamAccumulatorTest {
     assertEquals(74L, parsed.outputTokens());
     assertEquals(73L, parsed.reasoningTokens());
     assertEquals(1337L, parsed.providerTotalTokens());
-    JsonNode raw = MAPPER.readTree(accumulator.finish().response().rawUsageJson());
-    assertEquals(74L, raw.path("output_tokens").asLong(0L));
-    assertEquals(81L, raw.path("context_details").path("output_tokens").asLong(0L));
   }
 
   @Test

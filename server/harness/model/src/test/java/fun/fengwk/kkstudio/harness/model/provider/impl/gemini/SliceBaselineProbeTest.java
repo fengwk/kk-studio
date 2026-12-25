@@ -50,7 +50,7 @@ import java.util.Set;
  * 基准核对：把 Gemini 编码器与流式累积器在代表性输入上的输出与逐字节期望值比对。
  *
  * <p>期望文件 {@code slice-baseline-gemini.txt} 覆盖工具、thinkingConfig、变体原生选项、图片/音频/文档块、assistant
- * 原生回放与工具结果，以及三组流式事件序列的终态响应、原始 usage 与错误顺序。已确认的 Gemini wire 行为变更同步更新相应期望值。
+ * 原生回放与工具结果，以及三组流式事件序列的终态响应、归一化 usage 与错误顺序。已确认的 Gemini wire 行为变更同步更新相应期望值。
  */
 class SliceBaselineProbeTest {
 

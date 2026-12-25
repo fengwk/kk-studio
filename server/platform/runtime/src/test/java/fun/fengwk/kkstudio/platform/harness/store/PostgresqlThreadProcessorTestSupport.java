@@ -176,7 +176,6 @@ final class PostgresqlThreadProcessorTestSupport {
             descriptor.messageLevelEffort()),
         base.variant(),
         base.outputTokens(),
-        base.systemInstruction(),
         base.toolBindings(),
         base.subagentBindings(),
         base.groupExecution(),

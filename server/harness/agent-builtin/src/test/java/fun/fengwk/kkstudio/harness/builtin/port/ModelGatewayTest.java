@@ -97,7 +97,6 @@ class ModelGatewayTest {
                                 GenerationStopReason.COMPLETE,
                                 new ModelUsage(1L, 1L, 0L, 0L, Map.of(), 0L, 2L),
                                 null,
-                                null,
                                 null)));
                   }
 

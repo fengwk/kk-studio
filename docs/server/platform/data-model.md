@@ -657,15 +657,15 @@ block-beta
 | `thread_id` | `uuid` | `NOT NULL`，FK `harness_thread` | 所属 Thread |
 | `turn_start_entry_id` | `uuid` | `NOT NULL` | 本次 turn 的 TURN_START Entry |
 | `request_head_entry_id` | `uuid` | `NOT NULL` | 创建时的 Thread head（request 头 Entry CAS 快照） |
-| `request_spec` | `jsonb` | `NOT NULL` | 本次模型调用的不可变请求规格（JSON object），按调用时当前 Agent 规划，重试沿用 |
+| `request_spec` | `jsonb` | `NOT NULL` | 本次模型调用的不可变请求规格（JSON object），按调用时当前 Agent 规划，重试沿用；系统指令由 systemSections 按自然键顺序推导 |
 | `status` | `varchar(16)` | `NOT NULL` | 生命周期状态 |
 | `attempt` | `integer` | `NOT NULL` | 已持久化 RUNNING 的执行次数（从 0 递增，先于请求发出） |
 | `stream_checkpoint` | `jsonb` | 可空 | RUNNING 流式断点（JSON object，可空） |
-| `result` | `jsonb` | 可空 | terminal 成功结果（JSON object，与 error 互斥） |
+| `result` | `jsonb` | 可空 | terminal 成功结果（ProviderResponse JSON object，usage 仅保留规范化 token 事实，与 error 互斥） |
 | `error` | `jsonb` | 可空 | terminal 失败错误（JSON object，与 result 互斥） |
 | `result_entry_id` | `uuid` | 可空 | 结果 Entry（Assistant/AssistantError/AssistantAborted/COMPACTION），全局唯一 |
 | `failed_attempts` | `jsonb` | `NOT NULL` | 由 retry policy 驱动的 append-only TRANSIENT 失败 attempt 历史（JSON array） |
-| `group_execution` | `jsonb` | 可空 | Model Group 当前成员游标与该成员普通重试计数（JSON object，单 Model 为 null） |
+| `group_execution` | `jsonb` | 可空 | Model Group 当前成员游标与该成员普通重试计数（JSON object，仅 memberIndex 与 memberAttempts，单 Model 为 null） |
 | `requested_at` | `timestamptz(3)` | 可空 | 当前已确认 Provider 调用的发起时间；成功历史 metadata 记录实际请求时刻 |
 | `created_at` | `timestamptz(3)` | `NOT NULL` | 创建时间（毫秒精度） |
 | `updated_at` | `timestamptz(3)` | `NOT NULL` | 最后更新时间（毫秒精度） |

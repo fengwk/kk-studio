@@ -19,7 +19,6 @@ import java.util.Map;
 final class GeminiUsageAccumulator {
 
   private JsonNode latestUsageSnapshot = null;
-  private String rawUsageJson = "{}";
   private String serviceTier = null;
 
   /** 是否已收到过 usage 快照。 */
@@ -43,13 +42,13 @@ final class GeminiUsageAccumulator {
     if (usageNode.has("serviceTier")) {
       requireServiceTierShape(usageNode);
     }
-    // 保留最新原始快照；终态才解释 proto3 省略零，不跨快照补字段。
+    // 保留最新快照以在终态验证并归一化；终态才解释 proto3 省略零，不跨快照补字段。
     latestUsageSnapshot = usageNode.deepCopy();
   }
 
   GeminiUsageSnapshot freeze() {
     ModelUsage normalized = normalizeFinalUsage(latestUsageSnapshot);
-    return new GeminiUsageSnapshot(normalized, rawUsageJson, serviceTier);
+    return new GeminiUsageSnapshot(normalized, serviceTier);
   }
 
   private ModelUsage normalizeFinalUsage(JsonNode usageNode) {
@@ -75,7 +74,6 @@ final class GeminiUsageAccumulator {
       throw new ProviderException(
           ProviderErrorKind.INVALID_RESPONSE, "output token count overflow");
     }
-    this.rawUsageJson = usageNode.toString();
     return new ModelUsage(
         ordinaryInput, outputTotal, cached, 0L, Map.of(), reasoning, providerTotal);
   }
@@ -128,9 +126,5 @@ final class GeminiUsageAccumulator {
 
   String serviceTier() {
     return serviceTier;
-  }
-
-  String rawUsageJson() {
-    return rawUsageJson;
   }
 }
