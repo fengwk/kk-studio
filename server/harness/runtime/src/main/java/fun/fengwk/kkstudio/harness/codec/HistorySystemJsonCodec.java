@@ -130,8 +130,8 @@ final class HistorySystemJsonCodec {
       JsonCodecSupport.requireFields(hostedTool, SYSTEM_HOSTED_TOOL_FIELDS, itemContext);
       addedHostedTools.add(
           new SystemHostedTool(
-              CodecFieldSupport.requiredText(hostedTool, "name", itemContext),
-              CodecFieldSupport.requiredText(hostedTool, "definitionJson", itemContext)));
+              JsonCodecSupport.requiredNonBlankText(hostedTool, "name", itemContext),
+              JsonCodecSupport.requiredNonBlankText(hostedTool, "definitionJson", itemContext)));
     }
     return addedHostedTools;
   }

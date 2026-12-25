@@ -14,6 +14,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -86,8 +87,7 @@ public final class AgentMessageJsonCodec {
         ObjectNode item = contents.addObject();
         item.put("type", "attachment");
         item.put("uploadId", attachment.uploadId().toString());
-        AgentMessageContentJsonCodec.putNullableText(
-            item, "imageTier", AgentMessageContentJsonCodec.wireName(attachment.imageTier()));
+        item.put("imageTier", AgentMessageContentJsonCodec.wireName(attachment.imageTier()));
         continue;
       }
       contents.add(AgentMessageContentJsonCodec.encodeContent(content));
@@ -101,7 +101,7 @@ public final class AgentMessageJsonCodec {
     ObjectNode node = object(value, "message");
     requireFields(node, MESSAGE_FIELDS, "message");
     AgentMessageRole role =
-        readEnum(AgentMessageRole.class, CodecFieldSupport.text(node, "role"), "message.role");
+        readEnum(AgentMessageRole.class, JsonCodecSupport.text(node, "role"), "message.role");
     ArrayNode contentsNode = array(node.get("contents"), "message.contents");
     List<AgentMessageContent> contents = new ArrayList<>(contentsNode.size());
     for (JsonNode element : contentsNode) {

@@ -926,7 +926,7 @@ class ClientWebSocketHandlerTest {
     assertEquals(1, recorder.sent.size());
     assertEquals(
         "{\"type\":\"error\",\"code\":\"INVALID_FRAME\",\"message\":\"invalid frame: frame.type"
-            + " must be a string\"}",
+            + " must be text\"}",
         recorder.sent.get(0));
     assertEquals(recorder.sent.getFirst(), recorder.failureFrame);
   }

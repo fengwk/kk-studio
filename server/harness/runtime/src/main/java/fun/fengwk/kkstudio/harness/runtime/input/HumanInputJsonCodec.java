@@ -66,8 +66,8 @@ public final class HumanInputJsonCodec {
     ObjectNode node = requireObject(value, context);
     JsonCodecSupport.requireFields(
         node, QUESTION_REQUIRED_FIELDS, QUESTION_OPTIONAL_FIELDS, context);
-    String question = requireText(node.get("question"), context + ".question");
-    boolean multiple = requireBoolean(node.get("multiple"), context + ".multiple", false);
+    String question = JsonCodecSupport.requiredText(node, "question", context);
+    boolean multiple = requireBoolean(node.get("multiple"), context + ".multiple");
     List<HumanInputOption> options = List.of();
     JsonNode declaredOptions = node.get("options");
     if (declaredOptions != null && !declaredOptions.isNull()) {
@@ -86,9 +86,9 @@ public final class HumanInputJsonCodec {
     ObjectNode node = requireObject(value, context);
     JsonCodecSupport.requireFields(node, OPTION_REQUIRED_FIELDS, OPTION_OPTIONAL_FIELDS, context);
     return new HumanInputOption(
-        requireText(node.get("label"), context + ".label"),
-        requireNullableText(node.get("description"), context + ".description"),
-        requireBoolean(node.get("recommended"), context + ".recommended", false));
+        JsonCodecSupport.requiredText(node, "label", context),
+        JsonCodecSupport.nullableText(node, "description", context),
+        requireBoolean(node.get("recommended"), context + ".recommended"));
   }
 
   private static ObjectNode requireObject(JsonNode value, String context) {
@@ -105,23 +105,9 @@ public final class HumanInputJsonCodec {
     return (ArrayNode) value;
   }
 
-  private static String requireText(JsonNode value, String context) {
-    if (value == null || !value.isString()) {
-      throw new IllegalArgumentException(context + " must be text");
-    }
-    return value.stringValue();
-  }
-
-  private static String requireNullableText(JsonNode value, String context) {
-    if (value == null || value.isNull()) {
-      return null;
-    }
-    return requireText(value, context);
-  }
-
-  private static boolean requireBoolean(JsonNode value, String context, boolean absent) {
+  private static boolean requireBoolean(JsonNode value, String context) {
     if (value == null) {
-      return absent;
+      return false;
     }
     if (!value.isBoolean()) {
       throw new IllegalArgumentException(context + " must be boolean");

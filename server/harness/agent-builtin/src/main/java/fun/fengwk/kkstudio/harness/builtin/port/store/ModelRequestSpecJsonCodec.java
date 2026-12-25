@@ -109,12 +109,13 @@ public final class ModelRequestSpecJsonCodec {
         InvocationJsonSupport.requiredEnum(node, "providerType", ProviderType.class, CONTEXT),
         MODEL_CODEC.decodeDescriptorNode(InvocationJsonSupport.required(node, "model", CONTEXT)),
         MODEL_CODEC.decodeVariantNode(InvocationJsonSupport.required(node, "variant", CONTEXT)),
-        InvocationJsonSupport.positiveInt(node, "outputTokens", CONTEXT),
+        JsonCodecSupport.requiredPositiveInt(node, "outputTokens", CONTEXT),
         toolBindings,
         subagentBindings,
         node.has("groupExecution") ? decodeGroup(node.get("groupExecution")) : null,
         systemSections,
-        ImageInputTier.fromWireName(InvocationJsonSupport.text(node, "imageInputTier", CONTEXT)));
+        ImageInputTier.fromWireName(
+            JsonCodecSupport.requiredText(node, "imageInputTier", CONTEXT)));
   }
 
   private static ObjectNode encodeGroup(ModelGroupExecution group) {
@@ -177,11 +178,11 @@ public final class ModelRequestSpecJsonCodec {
                       memberNode, "variant", "groupExecution.members[]"))));
     }
     return new ModelGroupExecution(
-        InvocationJsonSupport.text(node, "groupName", "groupExecution"),
-        InvocationJsonSupport.nonNegativeLong(node, "groupVersion", "groupExecution"),
+        JsonCodecSupport.requiredText(node, "groupName", "groupExecution"),
+        JsonCodecSupport.requiredNonNegativeLong(node, "groupVersion", "groupExecution"),
         members,
         codes,
-        InvocationJsonSupport.nonNegativeInt(node, "cooldownSeconds", "groupExecution"));
+        JsonCodecSupport.requiredNonNegativeInt(node, "cooldownSeconds", "groupExecution"));
   }
 
   private static ObjectNode encodeSubagent(SubagentBinding subagent) {
@@ -195,7 +196,7 @@ public final class ModelRequestSpecJsonCodec {
     ObjectNode node = InvocationJsonSupport.object(value, "subagentBinding");
     InvocationJsonSupport.requireFields(node, "subagentBinding", "name", "description");
     return new SubagentBinding(
-        InvocationJsonSupport.text(node, "name", "subagentBinding"),
-        InvocationJsonSupport.text(node, "description", "subagentBinding"));
+        JsonCodecSupport.requiredText(node, "name", "subagentBinding"),
+        JsonCodecSupport.requiredText(node, "description", "subagentBinding"));
   }
 }

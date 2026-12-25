@@ -10,6 +10,7 @@ import static fun.fengwk.kkstudio.common.json.JsonCodecSupport.text;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderBlockData;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayAffinity;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayFormat;
@@ -54,13 +55,13 @@ public final class ProviderBlockDataJsonCodec {
     affinity.put("providerType", data.affinity().providerType().wireValue());
     affinity.put("providerName", data.affinity().providerName());
     affinity.put("modelId", data.affinity().modelId());
-    putNullableText(encoded, "signature", data.signature());
-    putNullableText(encoded, "encryptedContent", data.encryptedContent());
-    putNullableText(encoded, "itemId", data.itemId());
-    putNullableText(encoded, "itemType", data.itemType());
-    putNullableText(encoded, "contentType", data.contentType());
+    encoded.put("signature", data.signature());
+    encoded.put("encryptedContent", data.encryptedContent());
+    encoded.put("itemId", data.itemId());
+    encoded.put("itemType", data.itemType());
+    encoded.put("contentType", data.contentType());
     encoded.put("refusal", data.refusal());
-    putNullableBoolean(encoded, "thought", data.thought());
+    encoded.put("thought", data.thought());
     encoded.put("itemStart", data.itemStart());
     encoded.set("nativeFields", data.nativeFields());
   }
@@ -86,8 +87,8 @@ public final class ProviderBlockDataJsonCodec {
     ProviderReplayAffinity providerAffinity =
         new ProviderReplayAffinity(
             providerType,
-            requiredText(affinity, "providerName", affinityContext),
-            requiredText(affinity, "modelId", affinityContext));
+            JsonCodecSupport.requiredNonBlankText(affinity, "providerName", affinityContext),
+            JsonCodecSupport.requiredNonBlankText(affinity, "modelId", affinityContext));
     return new ProviderBlockData(
         protocol,
         providerAffinity,
@@ -97,47 +98,8 @@ public final class ProviderBlockDataJsonCodec {
         decodeNullableText(data, "itemType"),
         decodeNullableText(data, "contentType"),
         bool(data, "refusal"),
-        decodeNullableBoolean(data, "thought"),
+        JsonCodecSupport.nullableBoolean(data, "thought", context),
         bool(data, "itemStart"),
         data.get("nativeFields"));
-  }
-
-  private static String requiredText(ObjectNode node, String field, String context) {
-    JsonNode value = node.get(field);
-    if (!value.isString()) {
-      throw new IllegalArgumentException(context + "." + field + " must be text");
-    }
-    String text = value.stringValue();
-    if (text.isBlank()) {
-      throw new IllegalArgumentException(context + "." + field + " must not be blank");
-    }
-    return text;
-  }
-
-  private static void putNullableText(ObjectNode node, String field, String value) {
-    if (value == null) {
-      node.putNull(field);
-    } else {
-      node.put(field, value);
-    }
-  }
-
-  private static void putNullableBoolean(ObjectNode node, String field, Boolean value) {
-    if (value == null) {
-      node.putNull(field);
-    } else {
-      node.put(field, value.booleanValue());
-    }
-  }
-
-  private static Boolean decodeNullableBoolean(ObjectNode node, String field) {
-    JsonNode value = node.get(field);
-    if (value == null || value.isNull()) {
-      return null;
-    }
-    if (!value.isBoolean()) {
-      throw new IllegalArgumentException(field + " must be boolean or null");
-    }
-    return value.booleanValue();
   }
 }

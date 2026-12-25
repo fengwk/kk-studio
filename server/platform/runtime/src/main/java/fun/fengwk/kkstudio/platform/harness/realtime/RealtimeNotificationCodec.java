@@ -95,7 +95,7 @@ public final class RealtimeNotificationCodec {
       throw new IllegalArgumentException("malformed realtime notification JSON", error);
     }
     ObjectNode node = requireObject(root, "notification");
-    Kind kind = readKind(requiredText(node, "kind", "notification"));
+    Kind kind = readKind(JsonCodecSupport.requiredText(node, "kind", "notification"));
     Envelope envelope;
     if (kind == Kind.EVENT) {
       JsonCodecSupport.requireFields(node, EVENT_FIELDS, "notification");
@@ -120,7 +120,7 @@ public final class RealtimeNotificationCodec {
           new Envelope.Resync(
               requiredCanonicalUuid(node, "originNodeId", "notification"),
               requiredCanonicalUuid(node, "threadId", "notification"),
-              requiredText(node, "reason", "notification"));
+              JsonCodecSupport.requiredText(node, "reason", "notification"));
     }
     if (!encode(envelope).equals(payload)) {
       throw new IllegalArgumentException("realtime notification must use canonical JSON");
@@ -149,16 +149,8 @@ public final class RealtimeNotificationCodec {
     return (ObjectNode) value;
   }
 
-  private static String requiredText(ObjectNode node, String field, String path) {
-    JsonNode value = node.get(field);
-    if (value == null || !value.isString()) {
-      throw new IllegalArgumentException(path + "." + field + " must be a string");
-    }
-    return value.stringValue();
-  }
-
   private static UUID requiredCanonicalUuid(ObjectNode node, String field, String path) {
-    String text = requiredText(node, field, path);
+    String text = JsonCodecSupport.requiredText(node, field, path);
     try {
       return Uuids.parseCanonical(text, path + "." + field);
     } catch (IllegalArgumentException error) {

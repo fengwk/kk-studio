@@ -232,7 +232,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     socket.sendText("{\"op\":\"subscribe\"}", true).get(10, TimeUnit.SECONDS);
 
     assertEquals(
-        "{\"type\":\"error\",\"code\":\"INVALID_FRAME\",\"message\":\"invalid frame: frame.type must be a string\"}",
+        "{\"type\":\"error\",\"code\":\"INVALID_FRAME\",\"message\":\"invalid frame: frame.type must be text\"}",
         collector.nextText());
     assertTrue(collector.awaitEventsEnd(), "invalid event frame must close the events stream");
     MuxException rejection =

@@ -15,6 +15,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
@@ -146,7 +147,8 @@ public final class ProviderResponseJsonCodec {
     for (JsonNode item : diagnostics) {
       diagnosticList.add(decodeToolCallDiagnostic(item));
     }
-    Long decodeDurationMillis = nullableNonNegativeLong(node, "decodeDurationMillis");
+    Long decodeDurationMillis =
+        JsonCodecSupport.nullableNonNegativeLong(node, "decodeDurationMillis", "response");
     return new ProviderResponse(
         blocks, stopReason, usage, requestId, serviceTier, diagnosticList, decodeDurationMillis);
   }
@@ -284,8 +286,8 @@ public final class ProviderResponseJsonCodec {
     for (Map.Entry<Long, Long> entry : usage.cacheWriteByTtl().entrySet()) {
       ttlNode.put(entry.getKey().toString(), entry.getValue());
     }
-    putNullableLong(node, "reasoningTokens", usage.reasoningTokens());
-    putNullableLong(node, "providerTotalTokens", usage.providerTotalTokens());
+    node.put("reasoningTokens", usage.reasoningTokens());
+    node.put("providerTotalTokens", usage.providerTotalTokens());
     return node;
   }
 
@@ -298,8 +300,8 @@ public final class ProviderResponseJsonCodec {
         nonNegativeLong(node, "cacheReadTokens"),
         nonNegativeLong(node, "cacheWriteTokens"),
         decodeTtlTokens(node.get("cacheWriteByTtl")),
-        nullableNonNegativeLong(node, "reasoningTokens"),
-        nullableNonNegativeLong(node, "providerTotalTokens"));
+        JsonCodecSupport.nullableNonNegativeLong(node, "reasoningTokens", "usage"),
+        JsonCodecSupport.nullableNonNegativeLong(node, "providerTotalTokens", "usage"));
   }
 
   private static Map<Long, Long> decodeTtlTokens(JsonNode value) {
@@ -318,14 +320,6 @@ public final class ProviderResponseJsonCodec {
       tokens.put(ttl, nonNegativeLong(node, key));
     }
     return Map.copyOf(tokens);
-  }
-
-  private static void putNullableLong(ObjectNode node, String field, Long value) {
-    if (value == null) {
-      node.putNull(field);
-    } else {
-      node.put(field, value);
-    }
   }
 
   private static String jsonObjectText(ObjectNode node, String field) {
@@ -352,21 +346,5 @@ public final class ProviderResponseJsonCodec {
     } catch (JacksonException exception) {
       throw new IllegalArgumentException(field + " must contain JSON", exception);
     }
-  }
-
-  /** 可空非负整数：显式 null 归一化为 null；字段存在性由字段集合校验保证，其他类型或负值一律拒绝。 */
-  private static Long nullableNonNegativeLong(ObjectNode node, String field) {
-    JsonNode value = node.get(field);
-    if (value.isNull()) {
-      return null;
-    }
-    if (!value.isIntegralNumber() || !value.canConvertToLong()) {
-      throw new IllegalArgumentException(field + " must be a non-negative integer or null");
-    }
-    long parsed = value.longValue();
-    if (parsed < 0) {
-      throw new IllegalArgumentException(field + " must be a non-negative integer or null");
-    }
-    return parsed;
   }
 }

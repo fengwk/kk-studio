@@ -5,6 +5,7 @@ import static fun.fengwk.kkstudio.common.json.JsonCodecSupport.*;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
@@ -40,15 +41,15 @@ final class JobReceiptJsonCodec {
         orderedSet("jobId", "kind", "status", "title"),
         orderedSet("toolCallId", "childThreadId", "report", "error"),
         "job");
-    String child = HistoryValueCodecs.nullableText(n, "childThreadId");
+    String child = JsonCodecSupport.nullableText(n, "childThreadId", "job");
     return new JobReceipt(
-        CodecFieldSupport.text(n, "jobId"),
-        JobKind.valueOf(CodecFieldSupport.text(n, "kind")),
-        JobStatus.valueOf(CodecFieldSupport.text(n, "status")),
-        CodecFieldSupport.text(n, "title"),
-        HistoryValueCodecs.nullableText(n, "toolCallId"),
+        JsonCodecSupport.text(n, "jobId"),
+        JobKind.valueOf(JsonCodecSupport.text(n, "kind")),
+        JobStatus.valueOf(JsonCodecSupport.text(n, "status")),
+        JsonCodecSupport.text(n, "title"),
+        JsonCodecSupport.nullableText(n, "toolCallId", "job"),
         child == null ? null : UUID.fromString(child),
-        HistoryValueCodecs.nullableText(n, "report"),
-        HistoryValueCodecs.nullableText(n, "error"));
+        JsonCodecSupport.nullableText(n, "report", "job"),
+        JsonCodecSupport.nullableText(n, "error", "job"));
   }
 }

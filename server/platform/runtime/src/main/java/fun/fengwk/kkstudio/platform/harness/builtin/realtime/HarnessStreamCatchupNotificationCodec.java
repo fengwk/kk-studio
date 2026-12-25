@@ -59,44 +59,21 @@ public final class HarnessStreamCatchupNotificationCodec {
             requiredCanonicalUuid(node, "originNodeId"),
             requiredCanonicalUuid(node, "threadId"),
             requiredCanonicalUuid(node, "invocationId"),
-            requiredPositiveInt(node, "attempt"));
+            JsonCodecSupport.requiredPositiveInt(node, "attempt", "stream catchup notification"));
     if (!encode(envelope).equals(payload)) {
       throw new IllegalArgumentException("stream catchup notification must use canonical JSON");
     }
     return envelope;
   }
 
-  private static String requiredText(ObjectNode node, String field) {
-    JsonNode value = node.get(field);
-    if (value == null || !value.isString()) {
-      throw new IllegalArgumentException(
-          "stream catchup notification." + field + " must be a string");
-    }
-    return value.stringValue();
-  }
-
   private static UUID requiredCanonicalUuid(ObjectNode node, String field) {
-    String text = requiredText(node, field);
+    String text = JsonCodecSupport.requiredText(node, field, "stream catchup notification");
     try {
       return Uuids.parseCanonical(text, "stream catchup notification." + field);
     } catch (IllegalArgumentException error) {
       throw new IllegalArgumentException(
           "stream catchup notification." + field + " must use canonical UUID text", error);
     }
-  }
-
-  private static int requiredPositiveInt(ObjectNode node, String field) {
-    JsonNode value = node.get(field);
-    if (value == null || !value.isInt()) {
-      throw new IllegalArgumentException(
-          "stream catchup notification." + field + " must be a JSON integer");
-    }
-    int attempt = value.intValue();
-    if (attempt <= 0) {
-      throw new IllegalArgumentException(
-          "stream catchup notification." + field + " must be positive");
-    }
-    return attempt;
   }
 
   private static String write(ObjectNode node) {

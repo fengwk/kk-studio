@@ -33,8 +33,8 @@ final class ProviderToolDefinitionJsonCodec {
   ProviderToolDefinition decodeNode(JsonNode value) {
     ObjectNode node = JsonCodecSupport.object(value, CONTEXT);
     JsonCodecSupport.requireFields(node, FIELDS, CONTEXT);
-    String name = CodecFieldSupport.requiredText(node, "name", CONTEXT);
-    String description = CodecFieldSupport.requiredText(node, "description", CONTEXT);
+    String name = JsonCodecSupport.requiredNonBlankText(node, "name", CONTEXT);
+    String description = JsonCodecSupport.requiredNonBlankText(node, "description", CONTEXT);
     InputSchema inputSchema =
         SCHEMA_CODEC.decodeNode(node.get("inputSchema"), CONTEXT + ".inputSchema");
     return new ProviderToolDefinition(name, description, SCHEMA_CODEC.encode(inputSchema));

@@ -62,13 +62,13 @@ final class HistoryTurnStartJsonCodec {
     return new CompactionStart(
         readEnum(
             CompactionMode.class,
-            CodecFieldSupport.text(node, "mode"),
+            JsonCodecSupport.text(node, "mode"),
             "TURN_START.compaction.mode"),
         readEnum(
             CompactionTrigger.class,
-            CodecFieldSupport.text(node, "trigger"),
+            JsonCodecSupport.text(node, "trigger"),
             "TURN_START.compaction.trigger"),
-        HistoryValueCodecs.nullablePositiveLong(node, "outputBudget", "TURN_START.compaction"),
+        JsonCodecSupport.nullablePositiveLong(node, "outputBudget", "TURN_START.compaction"),
         HistoryValueCodecs.nullablePositiveId(node, "cutEntryId", "TURN_START.compaction"),
         HistoryValueCodecs.nullablePositiveId(node, "childThreadId", "TURN_START.compaction"),
         HistoryValueCodecs.nullablePositiveId(node, "joinInvocationId", "TURN_START.compaction"));

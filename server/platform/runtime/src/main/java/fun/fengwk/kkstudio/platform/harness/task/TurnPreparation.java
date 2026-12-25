@@ -310,9 +310,9 @@ public class TurnPreparation {
           "environmentId", Objects.requireNonNull(current.placement()).environmentId().toString());
       ObjectNode settings = local.putObject("settings");
       settings.put("runtime", agent.agent().runtime());
-      putNullable(settings, "model", agent.agent().model());
-      putNullable(settings, "effort", agent.agent().effort());
-      putNullable(settings, "nativeAgent", agent.agent().nativeAgent());
+      settings.put("model", agent.agent().model());
+      settings.put("effort", agent.agent().effort());
+      settings.put("nativeAgent", agent.agent().nativeAgent());
       settings.set(
           "launchArgs", HarnessJson.STRICT_DECIMAL.valueToTree(agent.agent().launchArgs()));
       local.put("runtimeVersion", evidence.version());
@@ -330,14 +330,6 @@ public class TurnPreparation {
       return HarnessJson.STRICT_DECIMAL.writeValueAsString(NullCharacters.replace(root));
     } catch (RuntimeException failure) {
       throw new IllegalStateException("cannot encode turn preparation", failure);
-    }
-  }
-
-  private static void putNullable(ObjectNode node, String key, String value) {
-    if (value == null) {
-      node.putNull(key);
-    } else {
-      node.put(key, value);
     }
   }
 
