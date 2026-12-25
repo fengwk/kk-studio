@@ -99,8 +99,6 @@ func (s *Service) parseInteractionAction(q *p.LocalTurnControl, out *p.LocalTurn
 		job := a.StopJob
 		action.execution = job.GetExecutionId()
 		action.invoke = func(ctx context.Context) (ControlResult, error) { return s.host.StopJob(ctx, q.RunId, job.JobId) }
-	case *p.LocalTurnControl_NativeCommand:
-		action.execution = a.NativeCommand.GetExecutionId()
 	default:
 		out.ErrorCode = "INVALID_REQUEST"
 		return nil, false
@@ -141,10 +139,6 @@ func (s *Service) resolveInteractionTarget(q *p.LocalTurnControl, action *intera
 		return nil, false
 	}
 	s.snapshot(out, r)
-	if action.invoke == nil {
-		out.ErrorCode = "UNSUPPORTED_CAPABILITY"
-		return nil, false
-	}
 	return r, true
 }
 
