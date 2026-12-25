@@ -1307,8 +1307,12 @@ describe('useAgentThreadController', () => {
     const calls = vi.mocked(harnessService.sendThreadTurn).mock.calls
     expect(calls).toHaveLength(2)
     const second = calls[1]?.[1]
-    expect(second).toHaveProperty('expectedHeadEntryId', 'h1')
-    expect(second).not.toHaveProperty('expectedNextCommandSequence')
+    expect(second).toEqual({
+      expectedHeadEntryId: 'h1',
+      agentId: ASSISTANT_AGENT_ID,
+      modelOverride: { type: 'BUILTIN', modelId: MODEL_ID, variant: 'default' },
+      contents: [{ type: 'TEXT', text: 'retry me' }],
+    })
     expect(calls[1]?.[2]).not.toBe(calls[0]?.[2])
   })
 
@@ -1586,8 +1590,12 @@ describe('useAgentThreadController', () => {
     })
     expect(messagePlan.turnRequest).not.toHaveProperty('owner')
     expect(messagePlan.turnRequest).not.toHaveProperty('target')
-    expect(messagePlan.turnRequest).toHaveProperty('expectedHeadEntryId', 'h1')
-    expect(messagePlan.turnRequest).not.toHaveProperty('expectedNextCommandSequence')
+    expect(messagePlan.turnRequest).toEqual({
+      expectedHeadEntryId: 'h1',
+      agentId: currentThread.branchSettings!.agentId,
+      modelOverride: { type: 'BUILTIN', modelId: MODEL_ID, variant: 'default' },
+      contents: [{ type: 'TEXT', text: 'hello' }],
+    })
   })
 
   it('runs manual compaction with the bound Thread head, blocks busy, non-root and concurrent calls, and surfaces localized 409 conflict', async () => {

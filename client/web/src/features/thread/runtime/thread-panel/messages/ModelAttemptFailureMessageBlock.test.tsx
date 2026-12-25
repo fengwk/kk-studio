@@ -117,8 +117,6 @@ describe('ModelAttemptFailureMessageBlock', () => {
     )
 
     expect(screen.getByText('已安排重试（请求 #2）')).toBeInTheDocument()
-    expect(screen.queryByText(/还剩/u)).not.toBeInTheDocument()
-    expect(screen.queryByText(/正在进行/u)).not.toBeInTheDocument()
     expect(vi.getTimerCount()).toBe(0)
   })
 

@@ -137,7 +137,6 @@ describe('ToolMessageBlock shell', () => {
       phase: 'call', toolName: 'task', invocationStatus: 'SUCCEEDED',
     })} />)
     expect(container.querySelector('.thread-block-tool')).toHaveAttribute('title', '派发: 成功')
-    expect(screen.queryByText('· 成功')).not.toBeInTheDocument()
   })
 
   it('explains CAPABILITY_UNAVAILABLE and offers upgrade only for the exact verified Environment', () => {
@@ -243,7 +242,7 @@ describe('ToolMessageBlock shell', () => {
     expect(detail!.getAttribute('title')).toBeNull()
   })
 
-  it('renders one full-width card with no copy action and no nested surface', () => {
+  it('renders a single full-width card with its error message and no nested body surface', () => {
     const { container } = render(
       <ToolMessageBlock
         message={message({
@@ -255,12 +254,10 @@ describe('ToolMessageBlock shell', () => {
       />,
     )
 
-    expect(screen.queryByRole('button', { name: '复制工具预览' })).not.toBeInTheDocument()
     expect(container.querySelector('.thread-turn-tool > .thread-block-tool')).toBeInTheDocument()
     expect(container.querySelectorAll('.thread-block-tool')).toHaveLength(1)
-    expect(screen.queryByText('（无参数）')).not.toBeInTheDocument()
-    expect(screen.queryByText('等待工具结果…')).not.toBeInTheDocument()
-    expect(screen.queryByText('无文本输出')).not.toBeInTheDocument()
+    expect(card().querySelector('.thread-tool-details')).toBeNull()
+    expect(card().textContent).toBe('读取 /appEnvironment tool read has no environment binding.')
   })
 
   it('does not mistake a streamed call for a running invocation', () => {
@@ -569,7 +566,6 @@ describe('ToolMessageBlock failures', () => {
     expect(document.querySelector('.thread-block-tool')).toHaveAttribute('data-tool-state', 'error')
     expect(container.querySelector('.thread-tool-error')).not.toBeInTheDocument()
     expect(container.querySelector('.thread-disclosure-toggle')).not.toBeInTheDocument()
-    expect(screen.queryByText('工具执行失败。')).not.toBeInTheDocument()
   })
 
   it('keeps a read error visible while collapsed and never repeats its raw text', () => {
@@ -1776,7 +1772,6 @@ describe('ToolMessageBlock resources and approvals', () => {
 
     expect(screen.queryByRole('button', { name: '允许' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '拒绝' })).not.toBeInTheDocument()
-    expect(screen.queryByText(/此工具调用需要审批/)).not.toBeInTheDocument()
 
     rerender(
       <ToolMessageBlock
@@ -1787,7 +1782,6 @@ describe('ToolMessageBlock resources and approvals', () => {
         })}
       />,
     )
-    expect(screen.queryByText(/已允许/)).not.toBeInTheDocument()
     expect(screen.queryByText(/looks safe/)).not.toBeInTheDocument()
 
     rerender(

@@ -134,8 +134,8 @@ describe('thread draft store', () => {
     expect(await restoreThreadDraftParts(USER_A, threadId, failedParts)).toBe(true)
     expect(draftText((await readRecord(threadId)).parts)).toBe('failed message')
 
-    // 已存在不同的非空草稿：不得覆盖，返回 false。
-    expect(await restoreThreadDraftParts(USER_A, threadId, [createTextPart('typed later')])).toBe(false)
+    // 已存在不同的非空草稿：保留现有草稿，不覆盖。
+    expect(await restoreThreadDraftParts(USER_A, threadId, [createTextPart('draft kept')])).toBe(false)
     expect(draftText((await readRecord(threadId)).parts)).toBe('failed message')
 
     // 同一草稿重复回填：幂等为 true，记录里只有一份。

@@ -558,10 +558,12 @@ describe('ThreadComposerControls settings', () => {
     expect(screen.queryByRole('button', { name: '环境' })).not.toBeInTheDocument()
   })
 
-  it('renders no settings status chip', () => {
+  it('renders only the Agent and model triggers when settings are closed', () => {
     renderOpen(null, createSettings())
-    expect(screen.queryByText('草稿')).toBeNull()
-    expect(screen.queryByText('待生效')).toBeNull()
+    expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual([
+      'Codex',
+      expect.stringContaining('模型与预设'),
+    ])
   })
 })
 

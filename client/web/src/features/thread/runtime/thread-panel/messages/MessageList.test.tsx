@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { MessageList } from '@/features/thread/runtime/thread-panel/messages/MessageList'
 import type {
   DialogueMessage,
@@ -116,7 +116,6 @@ describe('MessageList tool renderer dispatch', () => {
     )
 
     // 时间线只读：人工决策在根交互区完成，卡片不提供 ALLOW/DENY 写入路径。
-    expect(screen.queryByText(/此工具调用需要审批/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '允许' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '拒绝' })).not.toBeInTheDocument()
     expect(container.querySelectorAll('.thread-turn-tool')).toHaveLength(1)
@@ -186,8 +185,6 @@ describe('MessageList tool renderer dispatch', () => {
     expect(screen.queryByText('ok')).not.toBeInTheDocument()
     await user.click(expandButton()!)
     expect(screen.getByText('ok')).toBeInTheDocument()
-    expect(screen.queryByText('工具调用 ·')).not.toBeInTheDocument()
-    expect(screen.queryByText('工具结果 ·')).not.toBeInTheDocument()
   })
 
   it('renders a bare tool result as a single message when no call precedes it', () => {
@@ -206,7 +203,6 @@ describe('MessageList tool renderer dispatch', () => {
     // 单张卡片；read 文本默认收起。
     expect(container.querySelectorAll('.thread-block-tool')).toHaveLength(1)
     expect(screen.queryByText('standalone output')).not.toBeInTheDocument()
-    expect(screen.queryByText('工具结果 ·')).not.toBeInTheDocument()
   })
 
   it('renders call without paired result as pending and paired call+result as success', () => {
@@ -301,7 +297,6 @@ describe('MessageList tool renderer dispatch', () => {
     expect(screen.getByText('listed files failed')).toBeInTheDocument()
     expect(screen.getByText('listed files')).toBeInTheDocument()
     expect(screen.getAllByText('listed files')).toHaveLength(1)
-    expect(screen.queryByText(/此工具调用需要审批/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '允许' })).not.toBeInTheDocument()
   })
 
@@ -402,8 +397,7 @@ describe('MessageList tool renderer dispatch', () => {
     expect(container.querySelector('.thread-turn-tool')).toBe(streamingNode)
   })
 
-  it('never renders a stale approval decision as a write path', () => {
-    const onDecideApproval = vi.fn()
+  it('renders a stale approval decision as a read-only card', () => {
     const { container } = render(
       <MessageList
         messages={[
@@ -425,9 +419,7 @@ describe('MessageList tool renderer dispatch', () => {
       />,
     )
 
-    expect(screen.queryByText(/已允许/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '允许' })).not.toBeInTheDocument()
-    expect(onDecideApproval).not.toHaveBeenCalled()
     expect(container.querySelectorAll('.thread-turn-tool')).toHaveLength(1)
   })
 })

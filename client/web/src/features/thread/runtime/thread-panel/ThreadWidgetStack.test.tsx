@@ -17,7 +17,6 @@ describe('ThreadWidgetStack', () => {
     expect(screen.getByText('执行中')).toBeInTheDocument()
     expect(screen.getByText('排队中')).toBeInTheDocument()
     expect(screen.getByText('下一条消息')).toBeInTheDocument()
-    expect(screen.queryByText('本次请求已停止；发送新消息可重新开始。')).not.toBeInTheDocument()
     const workingBox = screen.getByText('执行中').closest('.thread-working')
     const queueBox = screen.getByRole('list', { name: '等待处理的消息' })
     expect(workingBox).not.toBeNull()

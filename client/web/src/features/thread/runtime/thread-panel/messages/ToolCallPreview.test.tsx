@@ -51,7 +51,6 @@ describe('ToolCallPreview 多条目流式输入', () => {
       />,
     )
 
-    expect(screen.queryByText('Change 1 of 1')).not.toBeInTheDocument()
     expect(screen.queryByText('replace all')).not.toBeInTheDocument()
     expect(container.querySelectorAll('.thread-tool-preview-input-block')).toHaveLength(1)
     expect(container.querySelector('.thread-tool-preview-body.is-input-new')?.textContent)

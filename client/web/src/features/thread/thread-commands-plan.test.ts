@@ -106,7 +106,12 @@ describe('turn submission identity', () => {
       modelOverride: { type: 'BUILTIN', modelId: overrideId, variant: 'v2' },
       contents: [{ type: 'TEXT', text: 'hello' }],
     })
-    expect(result.turnRequest).not.toHaveProperty('modelOverride.modelName')
+    expect(result.turnRequest).toEqual({
+      expectedHeadEntryId: 'root',
+      agentId: 'agent-2',
+      modelOverride: { type: 'BUILTIN', modelId: overrideId, variant: 'v2' },
+      contents: [{ type: 'TEXT', text: 'hello' }],
+    })
     expect(result.turnRequest).not.toHaveProperty('commands')
     expect(result.targetDraft).toEqual(draftOf({
       agentId: 'agent-2',

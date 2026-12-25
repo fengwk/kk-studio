@@ -46,7 +46,6 @@ describe('structured job receipts', () => {
     const view = render(<NotificationEntryBlock notification={notification} message={message} />)
     fireEvent.click(view.container.querySelector('button')!)
     expect(view.container.textContent).toContain('已用 2 / 5 步')
-    expect(view.container.textContent).not.toContain('You have used')
     view.unmount()
     setLocale('en-US')
     const english = render(<NotificationEntryBlock notification={notification} message={message} />)

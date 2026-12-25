@@ -61,7 +61,6 @@ describe('EntryMessageBlock', () => {
     const { container } = render(<EntryMessageBlock message={event('settings_change', '模型改为 p/m (high)')} />)
     expect(screen.getByText('模型改为 p/m (high)')).toHaveAttribute('title', '模型改为 p/m (high)')
     expect(container.querySelector('.thread-entry-text')).not.toBeInTheDocument()
-    expect(container.querySelector('.thread-entry-payload')).not.toBeInTheDocument()
   })
 
   it('renders semantic Entry variants through the portable timeline contract', () => {
