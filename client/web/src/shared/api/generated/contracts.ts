@@ -3367,10 +3367,6 @@ export interface ApiRoutes {
   'GET /api/platform/agents': {
     response: AgentDTO[]
   }
-  'GET /api/platform/agents/{id}': {
-    path: { id: string }
-    response: AgentDTO
-  }
   'GET /api/platform/environments': {
     response: EnvironmentDTO[]
   }

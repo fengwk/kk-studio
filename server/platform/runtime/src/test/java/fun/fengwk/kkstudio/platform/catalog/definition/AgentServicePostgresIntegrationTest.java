@@ -404,7 +404,7 @@ class AgentServicePostgresIntegrationTest {
         .sql("update agent set name='renamed-pi' where id=:id")
         .param("id", first.getId())
         .update();
-    assertThat(service.getAgent(owner, created.getId()).getSubagentIds())
+    assertThat(listedAgent(created.getId()).getSubagentIds())
         .containsExactlyInAnyOrder(first.getId(), second.getId());
     assertThat(repository.getById(owner, created.getId()).subagentNames())
         .containsExactlyInAnyOrder("renamed-pi", "claude");
@@ -779,7 +779,7 @@ class AgentServicePostgresIntegrationTest {
                 status ->
                     service.updateAgent(
                         owner, created.getId(), localUpdate(created, List.of(foreign)))));
-    var unchanged = service.getAgent(owner, created.getId());
+    var unchanged = listedAgent(created.getId());
     assertThat(unchanged.getSkillIds()).containsExactly(mine);
     assertThat(unchanged.getVersion()).isEqualTo(created.getVersion());
 
@@ -865,9 +865,16 @@ class AgentServicePostgresIntegrationTest {
               DomainException.class,
               error -> assertThat(error.code()).hasToString("VERSION_CONFLICT"));
     }
-    var current = service.getAgent(owner, agent.getId());
+    var current = listedAgent(agent.getId());
     assertThat(current.getSkillIds()).containsExactly(kept);
     assertThat(current.getVersion()).isEqualTo(agent.getVersion() + 1);
+  }
+
+  private AgentDTO listedAgent(UUID id) {
+    return service.listAgents(owner).stream()
+        .filter(agent -> agent.getId().equals(id))
+        .findFirst()
+        .orElseThrow();
   }
 
   private int backendPid() {

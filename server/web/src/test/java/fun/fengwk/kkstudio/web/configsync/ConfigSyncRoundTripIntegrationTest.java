@@ -653,21 +653,11 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
     String firstId = textList(first.path("subagentIds")).getFirst();
     String secondId = textList(second.path("subagentIds")).getFirst();
     assertNotEquals(firstId, secondId);
+    JsonNode firstChild = agentById(target.cookie(), firstId);
+    assertEquals("renamed-pi", firstChild.path("name").asText());
+    assertEquals("renamed-arch", firstChild.path("environmentName").asText());
     assertEquals(
-        "renamed-pi",
-        getDataWithCookie("/api/platform/agents/" + firstId, target.cookie())
-            .path("name")
-            .asText());
-    assertEquals(
-        "renamed-arch",
-        getDataWithCookie("/api/platform/agents/" + firstId, target.cookie())
-            .path("environmentName")
-            .asText());
-    assertEquals(
-        "mi-ubuntu",
-        getDataWithCookie("/api/platform/agents/" + secondId, target.cookie())
-            .path("environmentName")
-            .asText());
+        "mi-ubuntu", agentById(target.cookie(), secondId).path("environmentName").asText());
   }
 
   private String exportRootPair(User source) throws Exception {
@@ -729,6 +719,14 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
 
   private JsonNode agent(Cookie cookie, String name) throws Exception {
     return find(get("/api/platform/agents"), cookie, name);
+  }
+
+  private JsonNode agentById(Cookie cookie, String id) throws Exception {
+    return StreamSupport.stream(
+            getDataWithCookie("/api/platform/agents", cookie).spliterator(), false)
+        .filter(agent -> id.equals(agent.path("id").asText()))
+        .findFirst()
+        .orElseThrow();
   }
 
   private JsonNode findProvider(Cookie cookie, String name) throws Exception {

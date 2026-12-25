@@ -11,7 +11,6 @@ export const chatSpaceKeys = {
   schedules: (spaceId: string) => [...chatSpaceKeys.space(spaceId), 'schedules'] as const,
   agents: (spaceId: string) => [...chatSpaceKeys.space(spaceId), 'agents'] as const,
   environments: (spaceId: string) => [...chatSpaceKeys.space(spaceId), 'environments'] as const,
-  threadEntries: (threadId: string) => ['chat-space-thread-entries', threadId] as const,
 }
 
 /** Spaces the user currently belongs to, including archived ones. */

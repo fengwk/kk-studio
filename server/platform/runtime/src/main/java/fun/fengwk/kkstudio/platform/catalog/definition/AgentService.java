@@ -112,10 +112,6 @@ public class AgentService {
     return toDto(repository.getById(owner, agent.id()));
   }
 
-  public AgentDTO getAgent(UUID owner, UUID id) {
-    return toDto(references.requireAgent(owner, id));
-  }
-
   @Transactional
   public AgentDTO updateAgent(UUID owner, UUID agentId, AgentUpdateDTO dto) {
     if (dto == null || dto.getExpectedVersion() == null) {

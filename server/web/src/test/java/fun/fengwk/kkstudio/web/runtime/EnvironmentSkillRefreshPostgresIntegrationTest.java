@@ -203,7 +203,7 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
 
   @Test
   void agentSkillRemovalRefreshesAffectedEnvironments() throws Exception {
-    AgentDTO current = agents.getAgent(bob, agentB);
+    AgentDTO current = currentAgentB();
     AgentUpdateDTO update = update(current, List.of(), List.of(agentC));
     agents.updateAgent(bob, agentB, update);
 
@@ -213,7 +213,7 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
 
   @Test
   void addingSkillsDoesNotTriggerEnvironmentCleanup() throws Exception {
-    AgentDTO current = agents.getAgent(bob, agentB);
+    AgentDTO current = currentAgentB();
     agents.updateAgent(
         bob, agentB, update(current, List.of(bobSkillK, bobSkillM), List.of(agentC)));
     awaitIdle();
@@ -232,7 +232,7 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
 
   @Test
   void agentDeletionRefreshesOwnerAndSharedAgentSpaces() throws Exception {
-    AgentDTO current = agents.getAgent(bob, agentB);
+    AgentDTO current = currentAgentB();
     agents.deleteAgent(bob, agentB, current.getVersion());
 
     awaitIdle();
@@ -241,7 +241,7 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
 
   @Test
   void agentDelegationRemovalRefreshesSharedAgentSpaces() throws Exception {
-    AgentDTO current = agents.getAgent(bob, agentB);
+    AgentDTO current = currentAgentB();
     agents.updateAgent(bob, agentB, update(current, List.of(bobSkillK), List.of()));
 
     awaitIdle();
@@ -343,6 +343,13 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
         .containsExactlyInAnyOrder(
             aliceSkill, bobSkillK, bobSkillL, bobSkillK2, bobSkillK3, bobSkillM, carolSkill);
     assertThat(allowed(erinHome)).isEmpty();
+  }
+
+  private AgentDTO currentAgentB() {
+    return agents.listAgents(bob).stream()
+        .filter(agent -> agent.getId().equals(agentB))
+        .findFirst()
+        .orElseThrow();
   }
 
   private Set<UUID> allowed(UUID environment) {

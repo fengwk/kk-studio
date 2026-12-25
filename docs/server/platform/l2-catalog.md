@@ -66,7 +66,7 @@ Server 只从公网 HTTPS 地址读取提交树，不检出工作区或执行仓
 ## 运行时工具目录契约与 HTTP 入口
 
 - **工具目录校验**：`catalog/tool` 定义与插件宿主解耦的工具查询接口（由 L2 `pluginhost` 实现）和绑定校验器，执行前按当前 Agent 重新核对工具与子 Agent 权限，并严格核对工具定义、贡献者与环境需求，防止定义漂移后按旧参数误执行。
-- **HTTP 入口**：`/api/platform/providers`、`/api/platform/models`、`/api/platform/agents` 提供完整个人目录 CRUD；`/api/platform/skill-repositories` 管理个人技能库；`/api/platform/model-catalog` 提供模型目录分页查询，并通过 `POST /api/platform/model-catalog/refresh` 刷新目录；`/api/platform/tools` 提供只读工具目录。
+- **HTTP 入口**：`/api/platform/providers`、`/api/platform/models`、`/api/platform/agents` 提供个人目录的列出、新建、更新与删除；`/api/platform/skill-repositories` 管理个人技能库；`/api/platform/model-catalog` 提供模型目录分页查询，并通过 `POST /api/platform/model-catalog/refresh` 刷新目录；`/api/platform/tools` 提供只读工具目录。
 
 ## 参考文档
 

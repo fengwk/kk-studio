@@ -213,7 +213,7 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
         () -> "continuation never reached; calls=" + gateway.calls() + describeHistory(threadId));
     assertEquals(1, gateway.calls());
 
-    AgentDTO current = agents.getAgent(actorId, agentId);
+    AgentDTO current = currentAgent(agentId);
     AgentUpdateDTO update = new AgentUpdateDTO();
     update.setExpectedVersion(current.getVersion());
     update.setDriver("local");
@@ -272,7 +272,7 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
         () -> "continuation never reached; calls=" + gateway.calls() + describeHistory(threadId));
     assertEquals(1, gateway.calls());
 
-    AgentDTO current = agents.getAgent(actorId, agentId);
+    AgentDTO current = currentAgent(agentId);
     agents.deleteAgent(actorId, agentId, current.getVersion());
     mutationApplied.countDown();
 
@@ -334,7 +334,7 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
         () -> "continuation never reached; calls=" + gateway.calls() + describeHistory(threadId));
     assertEquals(3, gateway.calls());
 
-    AgentDTO current = agents.getAgent(actorId, agentId);
+    AgentDTO current = currentAgent(agentId);
     AgentUpdateDTO update = new AgentUpdateDTO();
     update.setExpectedVersion(current.getVersion());
     update.setDriver("builtin");
@@ -398,7 +398,7 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
         () -> "retry claim never reached; calls=" + gateway.calls() + describeHistory(threadId));
     assertEquals(1, gateway.calls());
 
-    AgentDTO current = agents.getAgent(actorId, agentId);
+    AgentDTO current = currentAgent(agentId);
     AgentUpdateDTO update = new AgentUpdateDTO();
     update.setExpectedVersion(current.getVersion());
     update.setDriver("builtin");
@@ -561,6 +561,13 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
         .filter(TurnEndPayload.class::isInstance)
         .map(TurnEndPayload.class::cast)
         .anyMatch(end -> end.outcome() == outcome && end.reason() == reason);
+  }
+
+  private AgentDTO currentAgent(UUID agentId) {
+    return agents.listAgents(actorId).stream()
+        .filter(agent -> agent.getId().equals(agentId))
+        .findFirst()
+        .orElseThrow();
   }
 
   private boolean lastCompletedTurnFor(UUID threadId, UUID agentId) {

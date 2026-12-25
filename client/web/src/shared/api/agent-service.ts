@@ -65,9 +65,6 @@ export const agentService = {
   refreshModelCatalog: (): Promise<ModelCatalogPageDTO> =>
     request('POST /api/platform/model-catalog/refresh', {}),
 
-  getAgent: (id: string, signal?: AbortSignal): Promise<AgentDTO> =>
-    request('GET /api/platform/agents/{id}', { path: { id } }, { signal }),
-
   listAgents: (signal?: AbortSignal): Promise<AgentDTO[]> =>
     request('GET /api/platform/agents', {}, { signal }),
 

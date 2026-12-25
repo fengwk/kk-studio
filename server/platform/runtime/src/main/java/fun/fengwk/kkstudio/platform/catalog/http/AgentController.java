@@ -40,11 +40,6 @@ public class AgentController {
     return agentService.createAgent(principal.userId(), createDTO);
   }
 
-  @GetMapping("/{id}")
-  public AgentDTO getAgent(StudioPrincipal principal, @PathVariable("id") UUID id) {
-    return agentService.getAgent(principal.userId(), id);
-  }
-
   @PutMapping("/{id}")
   public AgentDTO updateAgent(
       StudioPrincipal principal,
