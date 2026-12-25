@@ -547,8 +547,8 @@ block-beta
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `invocation_id` | `uuid` | PK | 无外键：Tool 或 Ticket 多态调用身份；Join 的全局唯一 UUID（主键，与发起调用的 Tool/Ticket invocation 对齐） |
-| `parent_thread_id` | `uuid` | 可空，FK `harness_thread`，复合 FK `harness_thread_command` | 父 Thread UUID（可空，空表示 root one-shot completion ticket，不投递父消息） |
+| `invocation_id` | `uuid` | PK | 无外键：子代理工具调用、插件 Prompt 任务或压缩分支的发起身份 UUID；Join 的全局唯一 UUID（主键） |
+| `parent_thread_id` | `uuid` | 可空，FK `harness_thread`，复合 FK `harness_thread_command` | 父 Thread UUID（可空，空表示 RECEIPT_ONLY 无父回执 Join，不投递父消息） |
 | `child_thread_id` | `uuid` | `NOT NULL`，FK `harness_thread` | 目标子 Thread UUID |
 | `source_command_sequence` | `bigint` | `NOT NULL`，复合 FK `harness_thread_command` | 子 Thread 接受源 prompt 的 command sequence |
 | `title` | `varchar(200)` | `NOT NULL`，`CHECK (btrim(title) <> '')` | 任务标题：规范化空白后非空，至多 200 字符 |

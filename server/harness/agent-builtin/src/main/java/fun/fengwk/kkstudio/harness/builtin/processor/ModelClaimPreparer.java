@@ -98,7 +98,7 @@ final class ModelClaimPreparer {
     tx.renew(leaseConfig.leaseDuration());
     requireTurnStart(tx, model);
     // 摘要特有的完整性校验只读本线程 kind，不回溯父历史或祖先。
-    boolean ownerSettledSummary = thread.kind() == ThreadKind.COMPACTION;
+    boolean compactionExecution = thread.kind() == ThreadKind.COMPACTION;
     if (group != null && memberIndex != progress.memberIndex()) {
       // 跳过冷却成员：新游标在运行前落库，执行身份与审计都来自该成员。
       progress = new ModelGroupProgress(memberIndex, 0);
@@ -112,7 +112,7 @@ final class ModelClaimPreparer {
         model.attempt(),
         model.requestSpec(),
         progress,
-        ownerSettledSummary);
+        compactionExecution);
   }
 
   /** 全部成员都在冷却：不伪装成上游调用错误，也不进入普通重试预算，直接以 NO_AVAILABLE_MODEL 终止。 */
@@ -262,7 +262,7 @@ final class ModelClaimPreparer {
 
     /**
      * 已冻结的 dispatch：{@code groupProgress} 是模型组本次运行的 durable 成员游标（单模型为 null）；{@code
-     * ownerSettledSummary} 来自本线程当前有效未完成票据的 SETTLE_OWNER_TURN 交付方式，不查询祖先。
+     * ownerSettledSummary} 表示本线程是 COMPACTION 压缩执行，按 thread.kind 判定，不查询祖先。
      */
     record Dispatched(
         UUID threadId,

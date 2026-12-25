@@ -9,7 +9,7 @@
 | 分组 | 核心表 | 职责 |
 | --- | --- | --- |
 | **公共历史与线程** | `harness_session`、`harness_entry`、`harness_thread`、`harness_thread_command` | 不可变分支树历史（含 `path_turn_count` / `path_tool_call_count`）、线程控制与 `yolo_enabled_by_user_id`、带 `submitted_by_user_id` 的命令邮箱 |
-| **工具、委派与实时** | `harness_tool_invocation`、`harness_thread_join`、`realtime_subscription` | 工具 8 态与审批/输入载荷、父子线程持久 Join 契约（`invocation_id` 为 Tool 或独立 Ticket 的多态身份，无工具调用外键）、跨节点实时订阅租约 |
+| **工具、委派与实时** | `harness_tool_invocation`、`harness_thread_join`、`realtime_subscription` | 工具 8 态与审批/输入载荷、父子线程持久 Join 契约（`invocation_id` 为子代理工具调用、插件 Prompt 任务或压缩分支的发起身份，无外键）、跨节点实时订阅租约 |
 | **后台 shell** | `harness_shell_job` | 后台 shell 的登记、期限、取消意图与终态；结果已投递且远端退出已确认后删除 |
 | **退出账本与停止** | `harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit` | 停止回执、5 类物理执行退出账本（`DRIVER` / `TOOL` / `LOCAL_TURN` / `JOB` / `REMOTE`）、跨环境操作证据（`execution_id` 关联通用退出事实，源环境经 `source_execution_id` 读取；退出生命周期列为 `status`） |
 | **资源与归档**（引用边由 L2 `storage` 写入；临时上传和归档由 `platform.temp` 写入） | `session_blob_ref`、`temp_upload`、`temp_upload_archive` | 会话级 Blob 持有引用边、受管 Temp 附件归档映射 |

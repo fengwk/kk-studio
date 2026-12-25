@@ -55,7 +55,7 @@ public final class CompactionChildSpawn {
 
     UUID sessionId = parentThread.sessionId();
     UUID threadId = tx.nextId();
-    UUID ticketId = tx.nextId();
+    UUID joinId = tx.nextId();
 
     String prompt = CompactionBranchPrompts.instruction(resolved.outputBudget());
     CustomMessageCommandPayload payload =
@@ -92,11 +92,11 @@ public final class CompactionChildSpawn {
             now,
             now);
     tx.threads().insert(thread);
-    var command = ThreadInputs.accept(tx, thread, payload, ticketId, requestHash, null, false, now);
+    var command = ThreadInputs.accept(tx, thread, payload, joinId, requestHash, null, false, now);
     tx.joins()
         .insert(
             new ThreadJoin(
-                ticketId,
+                joinId,
                 parentThread.id(),
                 threadId,
                 command.sequence(),
@@ -117,6 +117,6 @@ public final class CompactionChildSpawn {
         resolved.outputBudget(),
         preparation.cutEntryId(),
         threadId,
-        ticketId);
+        joinId);
   }
 }

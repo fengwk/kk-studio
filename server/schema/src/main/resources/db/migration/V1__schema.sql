@@ -891,8 +891,8 @@ create index idx_harness_thread_join_final_answer_entry
     where final_answer_entry_id is not null;
 
 comment on table harness_thread_join is 'Thread Join 契约记录：以 invocation_id 为主键记录原子源 prompt 接受与 join 契约、子 Thread 终止边界、匹配的 terminal/final_answer Entry、以及交付给父 Thread 的命令序列；无独立状态枚举，无 prompt/report 冗余复制';
-comment on column harness_thread_join.invocation_id is '无外键：Tool 或 Ticket 多态调用身份；Join 的全局唯一 UUID（主键，与发起调用的 Tool/Ticket invocation 对齐）';
-comment on column harness_thread_join.parent_thread_id is '父 Thread UUID（可空，空表示 root one-shot completion ticket，不投递父消息）';
+comment on column harness_thread_join.invocation_id is '无外键：子代理工具调用、插件 Prompt 任务或压缩分支的发起身份 UUID；Join 的全局唯一 UUID（主键）';
+comment on column harness_thread_join.parent_thread_id is '父 Thread UUID（可空，空表示 RECEIPT_ONLY 无父回执 Join，不投递父消息）';
 comment on column harness_thread_join.child_thread_id is '目标子 Thread UUID';
 comment on column harness_thread_join.source_command_sequence is '子 Thread 接受源 prompt 的 command sequence';
 comment on column harness_thread_join.title is '任务标题：规范化空白后非空，至多 200 字符';
