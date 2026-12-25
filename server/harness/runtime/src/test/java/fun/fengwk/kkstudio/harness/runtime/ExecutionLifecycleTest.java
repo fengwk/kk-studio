@@ -93,7 +93,7 @@ class ExecutionLifecycleTest {
             });
 
     assertTrue(handle.registered());
-    assertEquals(identity.executionId(), handle.fact().executionId());
+    assertEquals(ExecutionExitState.UNCONFIRMED, stored(identity).state());
     assertEquals(List.of(identity.executionId()), prepared);
 
     handle.provenExit(ExecutionExitState.STUDIO_EXITED);
@@ -108,7 +108,7 @@ class ExecutionLifecycleTest {
     LocalExecutionHandle handle = lifecycle.begin(identity, () -> null);
 
     assertFalse(handle.registered());
-    assertNull(handle.fact());
+    assertTrue(store.transaction(tx -> tx.exits().find(identity.executionId())).isEmpty());
     // 资源尚未释放：PREPARED 必须还在，供崩溃恢复识别。
     assertEquals(1, journal.loadAll().records().size());
 
@@ -129,7 +129,7 @@ class ExecutionLifecycleTest {
             });
 
     assertFalse(handle.registered());
-    assertNotNull(handle.fact());
+    assertTrue(store.transaction(tx -> tx.exits().find(identity.executionId())).isPresent());
     handle.provenExit(ExecutionExitState.NOT_STARTED);
     assertEquals(ExecutionExitState.NOT_STARTED, stored(identity).state());
     assertTrue(journal.loadAll().records().isEmpty());
@@ -146,7 +146,7 @@ class ExecutionLifecycleTest {
             });
 
     assertFalse(handle.registered());
-    assertNull(handle.fact());
+    assertTrue(store.transaction(tx -> tx.exits().find(identity.executionId())).isEmpty());
     assertEquals(1, journal.loadAll().records().size());
 
     handle.provenExit(ExecutionExitState.NOT_STARTED);
@@ -506,7 +506,7 @@ class ExecutionLifecycleTest {
     }
 
     assertFalse(handle.registered());
-    assertNull(handle.fact());
+    assertTrue(store.transaction(tx -> tx.exits().find(identity.executionId())).isPresent());
     assertFalse(handle.attachBody(Thread.currentThread()));
     assertEquals(1, journal.loadAll().records().size());
 
@@ -534,7 +534,7 @@ class ExecutionLifecycleTest {
             });
 
     assertFalse(handle.registered());
-    assertNull(handle.fact());
+    assertTrue(store.transaction(tx -> tx.exits().find(identity.executionId())).isPresent());
     assertFalse(handle.attachBody(Thread.currentThread()));
     assertEquals(1, journal.loadAll().records().size());
 

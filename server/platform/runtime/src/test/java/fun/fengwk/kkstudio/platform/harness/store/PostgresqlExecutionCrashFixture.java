@@ -109,7 +109,7 @@ public final class PostgresqlExecutionCrashFixture {
         throw new IllegalStateException(
             "execution registration did not commit: " + identity.executionId());
       }
-      ExecutionExitFact registered = handle.fact();
+      ExecutionExitFact registered = find(store, identity.executionId());
       if (registered.state() != ExecutionExitState.UNCONFIRMED) {
         throw new IllegalStateException(
             "registered execution is not unconfirmed: " + registered.state());

@@ -368,11 +368,6 @@ class ModelExecutionFailureConvergenceTest {
     }
 
     @Override
-    public ExecutionExitFact fact() {
-      return delegate.fact();
-    }
-
-    @Override
     public boolean registered() {
       return delegate.registered();
     }

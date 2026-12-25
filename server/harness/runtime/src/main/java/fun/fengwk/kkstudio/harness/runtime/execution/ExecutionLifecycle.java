@@ -280,11 +280,6 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
     }
 
     @Override
-    public ExecutionExitFact fact() {
-      return fact;
-    }
-
-    @Override
     public boolean registered() {
       return registered;
     }
