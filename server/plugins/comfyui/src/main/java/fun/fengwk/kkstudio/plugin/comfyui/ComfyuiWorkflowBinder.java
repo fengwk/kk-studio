@@ -1,13 +1,13 @@
 package fun.fengwk.kkstudio.plugin.comfyui;
 
 import static fun.fengwk.kkstudio.canvas.function.CanvasArguments.extractText;
+import static fun.fengwk.kkstudio.plugin.comfyui.ComfyuiGraph.extractInt;
 
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenReference;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
 import fun.fengwk.kkstudio.canvas.function.CanvasJson;
-import fun.fengwk.kkstudio.canvas.function.CanvasJson.JsonNumber;
 import fun.fengwk.kkstudio.canvas.function.CanvasJson.JsonObject;
 
 /**
@@ -115,17 +115,6 @@ final class ComfyuiWorkflowBinder {
       return null;
     }
     return property.values().get("default");
-  }
-
-  private static int extractInt(JsonObject args, String field, int defaultValue) {
-    CanvasJson json = args.values().get(field);
-    if (json instanceof JsonNumber number) {
-      return number.value().intValueExact();
-    }
-    if (json == null) {
-      return defaultValue;
-    }
-    throw new IllegalArgumentException(field + " must be an integer");
   }
 
   private static long requireNonnegative(Long value, String field) {

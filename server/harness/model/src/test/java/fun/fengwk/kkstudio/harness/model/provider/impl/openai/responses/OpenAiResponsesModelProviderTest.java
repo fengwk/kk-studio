@@ -448,7 +448,6 @@ class OpenAiResponsesModelProviderTest {
     assertNotNull(handler.error);
     assertEquals(OpenAiResponsesErrorMapper.MSG_TRANSIENT, handler.error.getMessage());
     assertFalse(handler.error.getMessage().contains("fake-sse-token"));
-    assertNull(handler.error.providerErrorCode());
     assertNull(handler.error.metadata().requestId());
     assertNull(handler.error.metadata().cfRay());
     assertEquals(
@@ -498,7 +497,6 @@ class OpenAiResponsesModelProviderTest {
       assertFalse(handler.error.getMessage().contains("fake-sse-token"));
       assertFalse(handler.error.getMessage().contains("sse-request-private"));
       assertFalse(handler.error.getMessage().contains("sse-ray-private"));
-      assertNull(handler.error.providerErrorCode());
       assertNull(handler.error.metadata().requestId());
       assertNull(handler.error.metadata().cfRay());
       assertEquals(

@@ -45,7 +45,7 @@ public class PlatformResourceContentReader {
 
     record Text(String text) implements ResourceRead {}
 
-    record Media(ResourceRef resource, String preview) implements ResourceRead {}
+    record Media(ResourceRef resource) implements ResourceRead {}
   }
 
   private final SessionBlobRefManager sessionBlobRefManager;
@@ -148,7 +148,7 @@ public class PlatformResourceContentReader {
             blobId.toString(),
             sizeBytes,
             blob.getSha256());
-    return new ResourceRead.Media(ref, null);
+    return new ResourceRead.Media(ref);
   }
 
   private StorageBlob requireAuthorizedBlob(UUID sessionId, UUID blobId) {

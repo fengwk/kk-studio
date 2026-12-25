@@ -23,7 +23,7 @@ import java.time.Instant;
  * </ul>
  *
  * <p>与 Pane 读取同一事实源：人工等待条目携带 {@code threadId} / {@code sessionId} 的原始调用坐标与冻结的
- * ToolCall；环境等待条目只保留聚合身份。{@code source} 提供 Pane 跳转所需的产品归属；{@code rootThreadId}
+ * ToolCall；环境等待条目只保留聚合身份。{@code spaceId} 提供 Pane 跳转所需的空间归属；{@code rootThreadId}
  * 始终指向该来源所属执行树的真实根，供根面板与全局交互中心按根过滤和展示。
  */
 @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
@@ -42,8 +42,8 @@ public sealed interface InteractionDTO
   /** 来源所属执行树的真实根 Thread：后代来源也指向同一根，永远非空。 */
   String rootThreadId();
 
-  /** 服务端解析的产品归属或独立 Agent 任务。 */
-  InteractionSourceDTO source();
+  /** 待办所属 ChatSpace 的 ID。 */
+  String spaceId();
 
   /** 人工等待为原始调用创建时间；环境等待为组内最早调用的创建时间（排序/游标代表）。 */
   Instant createdAt();
@@ -54,7 +54,7 @@ public sealed interface InteractionDTO
       String threadId,
       String sessionId,
       String rootThreadId,
-      InteractionSourceDTO source,
+      String spaceId,
       String toolCallId,
       String toolName,
       String argumentsJson,
@@ -67,7 +67,7 @@ public sealed interface InteractionDTO
       String threadId,
       String sessionId,
       String rootThreadId,
-      InteractionSourceDTO source,
+      String spaceId,
       String turnId,
       String runId,
       String questionId,
@@ -91,7 +91,7 @@ public sealed interface InteractionDTO
       String threadId,
       String sessionId,
       String rootThreadId,
-      InteractionSourceDTO source,
+      String spaceId,
       String toolCallId,
       String toolName,
       String argumentsJson,
@@ -103,7 +103,7 @@ public sealed interface InteractionDTO
   /** 按 {@code (真实执行根, 所需环境)} 聚合的只读环境等待。 */
   record EnvironmentWait(
       String rootThreadId,
-      InteractionSourceDTO source,
+      String spaceId,
       String environmentId,
       String environmentName,
       int waitingCount,

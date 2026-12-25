@@ -211,11 +211,7 @@ public final class PlatformModelGateway implements ModelGateway {
             ? new ModelFailureMetadata(providerName, modelName, null, null, null, null, null)
             : error.metadata().withIdentity(providerName, modelName);
     return new ModelInvocationError(
-        error.kind(),
-        message(error, "provider failure"),
-        error.httpStatus(),
-        error.providerErrorCode(),
-        metadata);
+        error.kind(), message(error, "provider failure"), error.httpStatus(), metadata);
   }
 
   /** 非抛出的消息提取：adversarial getMessage 只影响 detail，绝不 bypass 状态转换。 */

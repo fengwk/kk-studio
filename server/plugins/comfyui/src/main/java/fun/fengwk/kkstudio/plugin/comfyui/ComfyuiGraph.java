@@ -27,6 +27,17 @@ final class ComfyuiGraph {
   /** 图嵌套深度上限，与 Canvas args 的严格模型保持一致。 */
   static final int MAX_DEPTH = 16;
 
+  static int extractInt(JsonObject args, String field, int defaultValue) {
+    CanvasJson json = args.values().get(field);
+    if (json instanceof JsonNumber number) {
+      return number.value().intValueExact();
+    }
+    if (json == null) {
+      return defaultValue;
+    }
+    throw new IllegalArgumentException(field + " must be an integer");
+  }
+
   private static final int MAX_NODE_ID_CHARS = 64;
 
   private static final JsonMapper MAPPER =

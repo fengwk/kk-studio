@@ -1916,7 +1916,7 @@ export interface InteractionInput {
   threadId: string
   sessionId: string
   rootThreadId: string
-  source: InteractionSourceDTO
+  spaceId: string
   toolCallId: string
   toolName: string
   argumentsJson: string
@@ -1930,7 +1930,7 @@ export interface InteractionLocalQuestion {
   threadId: string
   sessionId: string
   rootThreadId: string
-  source: InteractionSourceDTO
+  spaceId: string
   turnId: string
   runId: string
   questionId: string
@@ -1947,7 +1947,7 @@ export interface InteractionApproval {
   threadId: string
   sessionId: string
   rootThreadId: string
-  source: InteractionSourceDTO
+  spaceId: string
   toolCallId: string
   toolName: string
   argumentsJson: string
@@ -1960,7 +1960,7 @@ export interface InteractionApproval {
 export interface InteractionEnvironmentWait {
   type: 'ENVIRONMENT_WAIT'
   rootThreadId: string
-  source: InteractionSourceDTO
+  spaceId: string
   environmentId: string
   environmentName: string
   waitingCount: number
@@ -1994,14 +1994,6 @@ export interface InteractionPageDTO {
   nextCursor?: string | null
   total: number
   freshnessAt?: number | null
-}
-
-/** Java：fun.fengwk.kkstudio.platform.harness.dto.InteractionSourceDTO */
-export interface InteractionSourceDTO {
-  kind: string
-  id: string
-  title?: string | null
-  link?: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.harness.api.retry.InvocationRetryBackoffStrategy */
@@ -2428,13 +2420,6 @@ export const PLUGIN_CONNECTION_CHECK_AUTHENTICATION_VALUES: readonly PluginConne
   'NOT_CHECKED',
 ]
 
-/** Java：fun.fengwk.kkstudio.platform.pluginhost.dto.PluginConnectionCheckDTO.BrowserSession */
-export type PluginConnectionCheckBrowserSession = 'UNKNOWN'
-
-export const PLUGIN_CONNECTION_CHECK_BROWSER_SESSION_VALUES: readonly PluginConnectionCheckBrowserSession[] = [
-  'UNKNOWN',
-]
-
 /** Java：fun.fengwk.kkstudio.platform.pluginhost.dto.PluginConnectionCheckDTO */
 export interface PluginConnectionCheckDTO {
   pluginId: string
@@ -2442,7 +2427,6 @@ export interface PluginConnectionCheckDTO {
   checkedAt: number
   reachability: PluginConnectionCheckReachability
   authentication: PluginConnectionCheckAuthentication
-  browserSession: PluginConnectionCheckBrowserSession
 }
 
 /** Java：fun.fengwk.kkstudio.platform.pluginhost.dto.PluginConnectionCheckDTO.Reachability */

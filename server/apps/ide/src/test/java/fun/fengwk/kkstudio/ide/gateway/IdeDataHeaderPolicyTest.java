@@ -52,7 +52,7 @@ class IdeDataHeaderPolicyTest {
         .thenAnswer(inv -> Collections.enumeration(List.of("key123")));
     when(req.getHeaders("Connection")).thenAnswer(inv -> Collections.enumeration(List.of("Close")));
 
-    Map<String, List<String>> httpHeaders = IdeDataHeaderPolicy.forwardRequestHeaders(req, false);
+    Map<String, List<String>> httpHeaders = IdeDataHeaderPolicy.forwardRequestHeaders(req);
     assertFalse(httpHeaders.containsKey("Cookie"));
     assertFalse(httpHeaders.containsKey("Authorization"));
     assertFalse(httpHeaders.containsKey("Host"));
@@ -60,32 +60,27 @@ class IdeDataHeaderPolicyTest {
     assertFalse(httpHeaders.containsKey("X-KK-Cluster-Signature"));
     assertFalse(httpHeaders.containsKey("Sec-WebSocket-Key"));
     assertEquals(List.of("safe-value"), httpHeaders.get("X-Custom-Safe"));
-
-    Map<String, List<String>> wsHeaders = IdeDataHeaderPolicy.forwardRequestHeaders(req, true);
-    assertEquals(List.of("key123"), wsHeaders.get("Sec-WebSocket-Key"));
-    assertEquals(List.of("safe-value"), wsHeaders.get("X-Custom-Safe"));
   }
 
   @Test
   void isForwardableResponseHeaderFiltersSetCookieAndHopByHopCaseInsensitively() {
-    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("set-cookie", false));
-    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("Set-Cookie", true));
-    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("SET-COOKIE", true));
-    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("content-length", false));
-    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("Content-Length", true));
-    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("connection", false));
-    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("Connection", true));
-    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("Keep-Alive", true));
-    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("Transfer-Encoding", true));
-    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("upgrade", false));
-    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("Upgrade", true));
-    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("sec-websocket-protocol", false));
-    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("Sec-WebSocket-Protocol", false));
-    assertTrue(IdeDataHeaderPolicy.isForwardableResponseHeader("sec-websocket-protocol", true));
-    assertTrue(IdeDataHeaderPolicy.isForwardableResponseHeader("Sec-WebSocket-Protocol", true));
-    assertTrue(IdeDataHeaderPolicy.isForwardableResponseHeader("content-type", false));
-    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader(null, true));
-    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("Bad Header", true));
+    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("set-cookie"));
+    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("Set-Cookie"));
+    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("SET-COOKIE"));
+    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("content-length"));
+    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("Content-Length"));
+    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("connection"));
+    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("Connection"));
+    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("Keep-Alive"));
+    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("Transfer-Encoding"));
+    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("upgrade"));
+    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("Upgrade"));
+    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("sec-websocket-protocol"));
+    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("Sec-WebSocket-Protocol"));
+    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("sec-websocket-extensions"));
+    assertTrue(IdeDataHeaderPolicy.isForwardableResponseHeader("content-type"));
+    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader(null));
+    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("Bad Header"));
   }
 
   @Test
@@ -101,7 +96,7 @@ class IdeDataHeaderPolicyTest {
             "Content-Type", List.of("text/html"),
             "Set-Cookie", List.of("forbidden=true"));
 
-    IdeDataHeaderPolicy.applyResponseHeaders(200, headers, req, res, ENV, VIEW, false);
+    IdeDataHeaderPolicy.applyResponseHeaders(200, headers, req, res, ENV, VIEW);
 
     verify(res).setStatus(200);
     verify(res).addHeader("Location", "/ide/" + ENV + "/" + VIEW + "/dashboard");
@@ -122,7 +117,7 @@ class IdeDataHeaderPolicyTest {
   void hopByHopIncludesProxyConnection() {
     assertTrue(IdeDataHeaderPolicy.isHopByHop("proxy-connection"));
     assertTrue(IdeDataHeaderPolicy.isHopByHop("Proxy-Connection"));
-    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("proxy-connection", false));
+    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("proxy-connection"));
   }
 
   @Test
@@ -148,7 +143,7 @@ class IdeDataHeaderPolicyTest {
         .thenReturn(Collections.enumeration(List.of("Bad:Name", "Valid-Name", "Bad-Val-Name")));
     when(req.getHeaders("Valid-Name")).thenReturn(Collections.enumeration(List.of("good-val")));
     when(req.getHeaders("Bad-Val-Name")).thenReturn(Collections.enumeration(List.of("bad\r\nval")));
-    Map<String, List<String>> forwarded = IdeDataHeaderPolicy.forwardRequestHeaders(req, false);
+    Map<String, List<String>> forwarded = IdeDataHeaderPolicy.forwardRequestHeaders(req);
     assertFalse(forwarded.containsKey("Bad:Name"));
     assertFalse(forwarded.containsKey("Bad-Val-Name"));
     assertEquals(List.of("good-val"), forwarded.get("Valid-Name"));
@@ -160,7 +155,7 @@ class IdeDataHeaderPolicyTest {
         Map.of(
             "Bad:Resp", List.of("v"),
             "Good-Resp", List.of("bad\nval", "good-val"));
-    IdeDataHeaderPolicy.applyResponseHeaders(200, respHeaders, respReq, resp, ENV, VIEW, false);
+    IdeDataHeaderPolicy.applyResponseHeaders(200, respHeaders, respReq, resp, ENV, VIEW);
     verify(resp).addHeader("Good-Resp", "good-val");
   }
 

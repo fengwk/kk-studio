@@ -23,10 +23,8 @@ public sealed interface CanvasMutation
         CanvasMutation.ReleaseNodePins,
         CanvasMutation.DeleteFunctionRun {
 
-  /** 插入节点行（含可空 Function）。 */
-  record InsertNode(
-      UUID nodeId, String name, CanvasTransform transform, UUID groupId, CanvasFunction function)
-      implements CanvasMutation {
+  /** 插入节点行（不含分组与 Function）。 */
+  record InsertNode(UUID nodeId, String name, CanvasTransform transform) implements CanvasMutation {
 
     public InsertNode {
       Objects.requireNonNull(nodeId, "nodeId");

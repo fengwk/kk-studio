@@ -56,10 +56,7 @@ public final class ThreadContextClassifier {
         requireEmptySiblings(toolSiblings, "while driver state is not at its request basis");
         return new ThreadContext.IdleOrHistorical();
       }
-      if (driverState.activity() != DriverActivity.RESPONSE_PENDING
-          || !driverState.cancelsToolBatch()) {
-        requireEmptySiblings(toolSiblings, "at the driver basis");
-      }
+      requireEmptySiblings(toolSiblings, "at the driver basis");
       return driverState.activity() == DriverActivity.ACTIVE
           ? new ThreadContext.GenerationActive(driverState)
           : new ThreadContext.GenerationTerminalPending(driverState);

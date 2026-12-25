@@ -28,7 +28,6 @@ import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
-import fun.fengwk.kkstudio.common.result.BinaryResultContent;
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.BooleanSchema;
@@ -159,28 +158,6 @@ class PluginCallOperationTest {
     verify(runtime).acquire(actor, "my.plugin");
     verify(runtime, never()).acquire(actor);
     verify(lease).close();
-  }
-
-  @Test
-  void rendersBinaryContentsAsBase64() throws Exception {
-    when(runtime.acquire(actor, "my.plugin")).thenReturn(lease);
-    when(lease.snapshot()).thenReturn(snapshot);
-    when(snapshot.pluginTools("my.plugin")).thenReturn(List.of(tool));
-    when(tool.definition()).thenReturn(new PluginTool.Definition("run", "Run", schema()));
-    when(tool.execute(any()))
-        .thenReturn(
-            new PluginTool.Result(
-                List.of(new BinaryResultContent("application/octet-stream", new byte[] {0, 1, 2})),
-                false));
-
-    var result =
-        operation(registry("my.plugin"))
-            .execute(execution(), List.of("my.plugin.run", "--args", "{}"));
-
-    assertEquals(
-        json.readTree(
-            "{\"contents\":[{\"type\":\"binary\",\"data\":\"AAEC\",\"mimeType\":\"application/octet-stream\"}],\"error\":false}"),
-        json.readTree(result.getResultJson()));
   }
 
   @Test

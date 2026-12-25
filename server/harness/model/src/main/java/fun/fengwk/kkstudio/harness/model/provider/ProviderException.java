@@ -9,23 +9,17 @@ public final class ProviderException extends RuntimeException {
 
   private final ProviderErrorKind kind;
   private final Integer httpStatus;
-  private final String providerErrorCode;
   private final ModelFailureMetadata metadata;
 
   public ProviderException(ProviderErrorKind kind, String message) {
-    this(kind, message, null, null, null);
+    this(kind, message, null, null);
   }
 
   public ProviderException(
-      ProviderErrorKind kind,
-      String message,
-      Integer httpStatus,
-      String providerErrorCode,
-      ModelFailureMetadata metadata) {
+      ProviderErrorKind kind, String message, Integer httpStatus, ModelFailureMetadata metadata) {
     super(message);
     this.kind = Objects.requireNonNull(kind, "kind");
     this.httpStatus = httpStatus;
-    this.providerErrorCode = providerErrorCode;
     this.metadata = metadata;
   }
 
@@ -35,10 +29,6 @@ public final class ProviderException extends RuntimeException {
 
   public Integer httpStatus() {
     return httpStatus;
-  }
-
-  public String providerErrorCode() {
-    return providerErrorCode;
   }
 
   public ModelFailureMetadata metadata() {

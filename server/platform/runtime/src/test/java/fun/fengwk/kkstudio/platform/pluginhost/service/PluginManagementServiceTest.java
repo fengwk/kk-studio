@@ -509,8 +509,7 @@ class PluginManagementServiceTest {
         .thenReturn(
             new PluginConnectionCheckResult(
                 PluginConnectionCheckResult.Reachability.REACHABLE,
-                PluginConnectionCheckResult.Authentication.ACCEPTED,
-                PluginConnectionCheckResult.BrowserSession.UNKNOWN));
+                PluginConnectionCheckResult.Authentication.ACCEPTED));
 
     PluginConnectionCheckDTO result = service.checkConnection(OWNER_USER_ID, STATIC_ID, 2L);
 

@@ -45,10 +45,7 @@ public final class ModelAttemptFailureAppender {
         failure.model(),
         failure.requestedAt(),
         new AssistantError(
-            failure.error().kind().name(),
-            failure.error().message(),
-            failure.error().providerErrorCode(),
-            failure.error().metadata()),
+            failure.error().kind().name(), failure.error().message(), failure.error().metadata()),
         failure.retryAt());
   }
 }

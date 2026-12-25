@@ -11,7 +11,6 @@ import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
-import fun.fengwk.kkstudio.common.result.BinaryResultContent;
 import fun.fengwk.kkstudio.common.result.JsonResultContent;
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.ResultContent;
@@ -397,18 +396,6 @@ class ToolResultJsonCodecTest {
     int exact = ToolResultJsonCodec.encode(result).getBytes(StandardCharsets.UTF_8).length;
     assertFalse(ToolResultJsonCodec.exceedsEncodedUtf8Bytes(result, exact));
     assertTrue(ToolResultJsonCodec.exceedsEncodedUtf8Bytes(result, exact - 1));
-  }
-
-  /** Binary 内容不受支持；exceedsEncodedUtf8Bytes 与 encode 一致拒绝。 */
-  @Test
-  void exceedsEncodedUtf8BytesRejectsBinaryLikeEncode() {
-    ToolResult binary =
-        new ToolResult(
-            "c", List.of(new BinaryResultContent("text/plain", new byte[] {1})), false, "{}");
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> ToolResultJsonCodec.exceedsEncodedUtf8Bytes(binary, 1024));
-    assertThrows(IllegalArgumentException.class, () -> ToolResultJsonCodec.encode(binary));
   }
 
   /**

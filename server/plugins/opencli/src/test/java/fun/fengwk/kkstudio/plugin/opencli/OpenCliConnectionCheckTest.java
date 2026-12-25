@@ -20,7 +20,6 @@ import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.plugin.PluginConnectionCheckResult;
 import fun.fengwk.kkstudio.platform.plugin.PluginConnectionCheckResult.Authentication;
-import fun.fengwk.kkstudio.platform.plugin.PluginConnectionCheckResult.BrowserSession;
 import fun.fengwk.kkstudio.platform.plugin.PluginConnectionCheckResult.Reachability;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
@@ -91,7 +90,6 @@ class OpenCliConnectionCheckTest {
 
     assertEquals(Reachability.NOT_CHECKED, result.reachability());
     assertEquals(Authentication.NOT_CHECKED, result.authentication());
-    assertEquals(BrowserSession.UNKNOWN, result.browserSession());
     assertEquals(List.of(), requestLines);
     assertEquals(0, rejectedCredentials.get());
   }
@@ -106,7 +104,6 @@ class OpenCliConnectionCheckTest {
 
     assertEquals(Reachability.REACHABLE, result.reachability());
     assertEquals(Authentication.ACCEPTED, result.authentication());
-    assertEquals(BrowserSession.UNKNOWN, result.browserSession());
     assertEquals(List.of("GET " + DATES_PATH), requestLines);
     assertEquals(List.of("Bearer " + API_KEY), authorizations);
     assertEquals(List.of(""), requestBodies, "只读探测必须没有请求体");
@@ -313,7 +310,6 @@ class OpenCliConnectionCheckTest {
 
       assertEquals(testCase.reachability(), result.reachability(), testCase.kind().name());
       assertEquals(testCase.authentication(), result.authentication(), testCase.kind().name());
-      assertEquals(BrowserSession.UNKNOWN, result.browserSession(), testCase.kind().name());
     }
   }
 

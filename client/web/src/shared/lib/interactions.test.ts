@@ -5,20 +5,13 @@ import {
   manualInteractions,
 } from '@/shared/lib/interactions'
 
-const source = {
-  kind: 'CHAT_SPACE' as const,
-  id: 'space-1',
-  title: 'Space',
-  link: '/spaces/space-1',
-}
-
 const input: InteractionDTO = {
   type: 'INPUT',
   toolInvocationId: 'inv-1',
   threadId: 'th-1',
   sessionId: 'sess-1',
   rootThreadId: 'root-1',
-  source,
+  spaceId: 'space-1',
   toolCallId: 'call-1',
   toolName: 'ask_user',
   argumentsJson: '{}',
@@ -38,7 +31,7 @@ const environmentWait = (
 ): InteractionDTO => ({
   type: 'ENVIRONMENT_WAIT',
   rootThreadId,
-  source,
+  spaceId: 'space-1',
   createdAt: 1790503200000,
   environmentId,
   environmentName: 'archlinux',

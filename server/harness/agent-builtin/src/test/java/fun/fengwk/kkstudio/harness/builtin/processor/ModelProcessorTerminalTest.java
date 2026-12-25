@@ -213,7 +213,6 @@ class ModelProcessorTerminalTest extends ModelProcessorTestSupport {
             ProviderErrorKind.BILLING,
             "quota exceeded",
             429,
-            "rate_limit",
             new ModelFailureMetadata(null, null, true, 20_000L, null, null, null)));
 
     ModelInvocation model = model(fixture.store, fixture.invocationId);
@@ -280,7 +279,6 @@ class ModelProcessorTerminalTest extends ModelProcessorTestSupport {
                 ProviderErrorKind.TRANSIENT,
                 "upstream denied retry",
                 503,
-                null,
                 new ModelFailureMetadata(null, null, false, null, null, null, null)));
     assertEquals(
         ModelInvocationStatus.FAILED, model(explicit.store, explicit.invocationId).status());

@@ -301,8 +301,7 @@ class HistoryEntryPayloadJsonCodecTest {
             "ray-1",
             ModelFailureMetadata.TransportStage.BEFORE_HEADERS);
     EntryPayload withMetadata =
-        new AssistantErrorPayload(
-            new AssistantError("TRANSIENT", "HTTP 503", "server_error", metadata), null);
+        new AssistantErrorPayload(new AssistantError("TRANSIENT", "HTTP 503", metadata), null);
     assertEquals(withMetadata, CODEC.decode(withMetadata.type(), CODEC.encode(withMetadata)));
 
     String oldPayload =

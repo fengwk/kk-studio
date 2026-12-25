@@ -785,7 +785,7 @@ describe('ThreadPaneRenderer', () => {
       type: 'LOCAL_QUESTION' as const, threadId: THREAD, rootThreadId: THREAD, sessionId: SESSION,
       interactionId: 'native-interaction', turnId: 'turn-running', runId: 'native-run', questionId: 'native-question',
       answerStatus: 'UNANSWERED' as const, answerRequestId: null, createdAt: 1,
-      source: { kind: 'SESSION', id: SESSION },
+      spaceId: SESSION,
       argumentsJson: JSON.stringify({ questions: [{ id: 'choice', question: 'Pick one', options: [{ label: 'Yes' }] }] }),
     }
     vi.spyOn(interactionService, 'listInteractions').mockResolvedValue({

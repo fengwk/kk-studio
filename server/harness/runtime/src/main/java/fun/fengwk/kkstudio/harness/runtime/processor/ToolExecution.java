@@ -2,8 +2,6 @@ package fun.fengwk.kkstudio.harness.runtime.processor;
 
 import lombok.extern.slf4j.Slf4j;
 
-import fun.fengwk.kkstudio.common.result.BinaryResultContent;
-import fun.fengwk.kkstudio.common.result.ResultContent;
 import fun.fengwk.kkstudio.common.time.MillisecondTime;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
@@ -57,12 +55,11 @@ import java.util.function.Consumer;
  * 执行线程； 它绝不反写任何持久化状态，abandon 之后到达的结果一律丢弃（durable 状态由 Stop 提交或由 lease 恢复收敛为 UNKNOWN）。interrupt 只在
  * 执行体内部投递，进入终态事务前已清除，避免打断 JDBC。
  *
- * <p>终态提交：success 先做 toolCallId / 不含 BinaryResultContent 校验与 1 MiB bounded 编码尺寸校验（超限确定性
- * INVALID_RESULT， 绝不把超大行写入 PostgreSQL）；retryable 失败只在 sideEffect 为 READ_ONLY / IDEMPOTENT 且
- * retryPolicy 允许时重试，NON_IDEMPOTENT 绝不自动重试。partial 由 Gateway 校验后直接 best-effort 发布 {@link
- * RealtimeEvent.ToolPartial}，sink 失败不影响执行。 markRunning / retry / terminal 只写本 Thread 的
- * Thread/Tool/Work：事务按本 Thread 行 -&gt; ToolInvocation -&gt; claimed Work 加锁并以 Thread 行锁与
- * delete/Stop 串行化，唤醒 THREAD Work 只是 hint，不需要执行树锁。
+ * <p>终态提交：success 先做 toolCallId 校验与 1 MiB bounded 编码尺寸校验（超限确定性 INVALID_RESULT， 绝不把超大行写入
+ * PostgreSQL）；retryable 失败只在 sideEffect 为 READ_ONLY / IDEMPOTENT 且 retryPolicy 允许时重试，NON_IDEMPOTENT
+ * 绝不自动重试。partial 由 Gateway 校验后直接 best-effort 发布 {@link RealtimeEvent.ToolPartial}，sink 失败不影响执行。
+ * markRunning / retry / terminal 只写本 Thread 的 Thread/Tool/Work：事务按本 Thread 行 -&gt; ToolInvocation
+ * -&gt; claimed Work 加锁并以 Thread 行锁与 delete/Stop 串行化，唤醒 THREAD Work 只是 hint，不需要执行树锁。
  */
 @Slf4j
 public final class ToolExecution implements ClaimAdmissionGuard.GuardedExecution {
@@ -542,9 +539,9 @@ public final class ToolExecution implements ClaimAdmissionGuard.GuardedExecution
   }
 
   /**
-   * Terminal success：先做基础校验（非空 / toolCallId 匹配 / 拒绝 BinaryResultContent——Gateway 必须先外部化为稳定
-   * ResourceResultContent ref），再用 bounded 编码器测量即将持久化结果的 canonical JSON UTF-8 字节（不物化完整 JSON），超过 1
-   * MiB 确定性 INVALID_RESULT（N×data URI / 超大 details/text 不得撑爆 PostgreSQL）。
+   * Terminal success：先做基础校验（非空 / toolCallId 匹配——Gateway 已外部化为稳定 ResourceResultContent ref），再用
+   * bounded 编码器测量即将持久化结果的 canonical JSON UTF-8 字节（不物化完整 JSON），超过 1 MiB 确定性 INVALID_RESULT（N×data
+   * URI / 超大 details/text 不得撑爆 PostgreSQL）。
    */
   private void finishSuccess(ToolSuccess success) {
     ToolResult result = success.result();
@@ -593,18 +590,13 @@ public final class ToolExecution implements ClaimAdmissionGuard.GuardedExecution
     safeTerminal(() -> commitTerminal(ToolTerminalWrites.TerminalKind.FAILED, error));
   }
 
-  /** Terminal result 基础校验：非空、toolCallId 匹配 request、不得携带 BinaryResultContent。编码尺寸校验在基础校验之后进行。 */
+  /** Terminal result 基础校验：非空、toolCallId 匹配 request。编码尺寸校验在基础校验之后进行。 */
   private String validateTerminalResult(ToolResult result) {
     if (result == null) {
       return "result must not be null";
     }
     if (!result.toolCallId().equals(request.call().id())) {
       return "result toolCallId does not match the request call";
-    }
-    for (ResultContent content : result.contents()) {
-      if (content instanceof BinaryResultContent) {
-        return "result must not carry inline binary content; externalize it to a resource first";
-      }
     }
     return null;
   }

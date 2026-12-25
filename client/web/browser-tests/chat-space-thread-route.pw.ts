@@ -403,7 +403,7 @@ async function mockChatSpace(
       const items = crossSpace && !otherSpaceDenied && (root == null || root === OTHER_THREAD_ID) ? [{
         type: 'APPROVAL', toolInvocationId: 'fd000000-0000-4000-8000-000000000001', threadId: OTHER_THREAD_ID,
         sessionId: OTHER_SESSION_ID, rootThreadId: OTHER_THREAD_ID,
-        source: { kind: 'CHAT_SPACE', id: OTHER_SPACE_ID, title: 'Chat space', link: `/spaces/${OTHER_SPACE_ID}` },
+        spaceId: OTHER_SPACE_ID,
         toolCallId: 'call-1', toolName: 'shell', argumentsJson: '{"command":"pwd"}', queuedSameFileCount: 0, createdAt: 1767225600000,
       }] : []
       return json({ items, nextCursor: null, total: items.length, freshnessAt: null })

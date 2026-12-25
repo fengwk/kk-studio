@@ -42,7 +42,6 @@ function result(overrides: Partial<PluginConnectionCheckDTO> = {}): PluginConnec
     checkedAt: 1772366400000,
     reachability: 'REACHABLE',
     authentication: 'ACCEPTED',
-    browserSession: 'UNKNOWN',
     ...overrides,
   }
 }

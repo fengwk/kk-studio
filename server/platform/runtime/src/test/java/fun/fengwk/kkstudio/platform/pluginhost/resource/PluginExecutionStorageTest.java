@@ -13,7 +13,6 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
-import fun.fengwk.kkstudio.common.result.BinaryResultContent;
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.ResultContent;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
@@ -105,18 +104,11 @@ class PluginExecutionStorageTest {
             mock(SessionBlobRefManager.class));
     UUID sessionId = UUID.randomUUID();
     PluginTool.Result result =
-        new PluginTool.Result(
-            List.of(
-                new TextResultContent("hello"),
-                new BinaryResultContent("image/png", new byte[] {0, 1})),
-            false);
+        new PluginTool.Result(List.of(new TextResultContent("hello")), false);
 
     try (PluginResourceScope ignored = PluginResourceScope.enter(sessionId, Set.of())) {
       assertEquals(
-          List.of(
-              Map.of("type", "text", "text", "hello"),
-              Map.of("type", "binary", "data", "AAE=", "mimeType", "image/png")),
-          storage.project(sessionId, result));
+          List.of(Map.of("type", "text", "text", "hello")), storage.project(sessionId, result));
     }
   }
 

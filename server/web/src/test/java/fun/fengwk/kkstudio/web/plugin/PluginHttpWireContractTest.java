@@ -386,7 +386,7 @@ class PluginHttpWireContractTest {
     JsonNode data = JsonValues.readTree(body);
     assertEquals("REACHABLE", data.get("reachability").asString());
     assertEquals("ACCEPTED", data.get("authentication").asString());
-    assertEquals("UNKNOWN", data.get("browserSession").asString());
+    assertFalse(data.has("browserSession"));
     assertInstantToken(data.get("checkedAt"), CHECKED_AT);
   }
 
@@ -742,7 +742,6 @@ class PluginHttpWireContractTest {
     dto.setCheckedAt(CHECKED_AT);
     dto.setReachability(PluginConnectionCheckDTO.Reachability.REACHABLE);
     dto.setAuthentication(PluginConnectionCheckDTO.Authentication.ACCEPTED);
-    dto.setBrowserSession(PluginConnectionCheckDTO.BrowserSession.UNKNOWN);
     return dto;
   }
 

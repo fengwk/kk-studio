@@ -102,8 +102,7 @@ public final class HistoryEntryPayloadJsonCodec {
   private static final Set<String> TURN_END_FIELDS =
       orderedSet("turnStartEntryId", "outcome", "continueModel", "reason", "closeRequestId");
   private static final Set<String> ERROR_FIELDS = orderedSet("code", "message");
-  private static final Set<String> ERROR_OPTIONAL_FIELDS =
-      orderedSet("providerErrorCode", "metadata");
+  private static final Set<String> ERROR_OPTIONAL_FIELDS = orderedSet("metadata");
   private static final Set<String> FAILURE_METADATA_FIELDS =
       orderedSet(
           "provider",
@@ -366,9 +365,6 @@ public final class HistoryEntryPayloadJsonCodec {
     ObjectNode node = NODES.objectNode();
     node.put("code", error.code());
     node.put("message", error.message());
-    if (error.providerErrorCode() != null) {
-      node.put("providerErrorCode", error.providerErrorCode());
-    }
     if (error.metadata() != null) {
       ModelFailureMetadata metadata = error.metadata();
       ObjectNode diagnostic = NODES.objectNode();
@@ -637,7 +633,6 @@ public final class HistoryEntryPayloadJsonCodec {
     return new AssistantError(
         JsonCodecSupport.text(node, "code"),
         JsonCodecSupport.text(node, "message"),
-        JsonCodecSupport.nullableText(node, "providerErrorCode", "ASSISTANT_ERROR.error"),
         node.has("metadata") && !node.get("metadata").isNull()
             ? decodeFailureMetadata(node.get("metadata"))
             : null);

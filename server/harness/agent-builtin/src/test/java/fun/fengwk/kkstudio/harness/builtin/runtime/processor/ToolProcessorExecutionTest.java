@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.common.result.BinaryResultContent;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
@@ -452,14 +451,12 @@ class ToolProcessorExecutionTest {
     assertEquals(1, run.closes.get());
   }
 
-  /** 终态结果校验：toolCallId 不匹配、内联 binary 与超 1 MiB 都是确定性 INVALID_RESULT，绝不落库。 */
+  /** 终态结果校验：toolCallId 不匹配与超 1 MiB 都是确定性 INVALID_RESULT，绝不落库。 */
   @Test
   void invalidTerminalResultsFailWithoutPersistingResult() throws Exception {
     List<ToolResult> invalid =
         List.of(
             ToolProcessorTestSupport.successResult("other", new TextResultContent("x")),
-            ToolProcessorTestSupport.successResult(
-                "call-1", new BinaryResultContent("image/png", new byte[] {1})),
             ToolProcessorTestSupport.successResult(
                 "call-1", new TextResultContent("a".repeat(1_100_000))),
             // 合法 detailsJson 与内联文本聚合后超过 1 MiB canonical JSON。

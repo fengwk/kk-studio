@@ -94,7 +94,7 @@ final class CanvasCommandPlanning {
     NodeState node = new NodeState(nodeId, name, command.transform());
     nodes.put(nodeId, node);
     touchedNodes.add(nodeId);
-    mutations.add(new InsertNode(nodeId, name, command.transform(), null, null));
+    mutations.add(new InsertNode(nodeId, name, command.transform()));
     applyResources(node, command.resources());
   }
 

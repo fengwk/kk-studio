@@ -499,7 +499,6 @@ class AnthropicStreamAccumulatorTest {
     assertFalse(ex.getMessage().contains("fake-provider-code"));
     assertFalse(ex.getMessage().contains("fake-request-id"));
     assertFalse(ex.getMessage().contains("fake-cf-ray"));
-    assertNull(ex.providerErrorCode());
     assertNull(ex.metadata().requestId());
     assertNull(ex.metadata().cfRay());
     assertEquals(ModelFailureMetadata.TransportStage.STREAM, ex.metadata().transportStage());

@@ -132,7 +132,7 @@ public final class HistoryPayloadMapper {
       } else if (toolContent instanceof ResourceResultContent resource) {
         contents.add(stableResourceContent(resource, imageTier));
       } else {
-        // BinaryResultContent 不能进入 Session 语义消息；未知 content 也不得静默丢失字节——显式失败让调用方事务回滚。
+        // 未知 content 不得静默丢失——显式失败让调用方事务回滚。
         throw new IllegalArgumentException(
             "unsupported tool result content type " + toolContent.getClass().getSimpleName());
       }

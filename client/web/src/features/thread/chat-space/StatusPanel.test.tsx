@@ -29,7 +29,6 @@ vi.mock('@/features/thread/runtime/interactions/InteractionCardBody', () => ({
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
 const space = { id: 'other-space', title: 'Other space', version: '1', treeVersion: '1' }
-const source = { kind: 'CHAT_SPACE', id: space.id, title: 'Chat space', link: `/spaces/${space.id}` }
 const thread = (threadId: string, status: string) => ({
   threadId, sessionId: 'session', name: threadId, headEntryId: 'head', status,
   chatSpaceId: space.id, chatSpaceName: space.title,
@@ -57,7 +56,7 @@ describe('StatusPanel', () => {
     ]))
     vi.stubGlobal('fetch', fetchMock)
     interactionState.items = [
-      { type: 'LOCAL_QUESTION', interactionId: 'q', threadId: 'wait-thread', source, rootThreadId: 'waiting-thread' } as InteractionDTO,
+      { type: 'LOCAL_QUESTION', interactionId: 'q', threadId: 'wait-thread', spaceId: space.id, rootThreadId: 'waiting-thread' } as InteractionDTO,
       { type: 'ENVIRONMENT_WAIT', rootThreadId: 'running-thread' } as InteractionDTO,
     ]
     const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -158,11 +157,26 @@ describe('StatusPanel', () => {
     query.clear()
   })
 
+  it('falls back to the default space label when the interaction space is not loaded', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => json([])))
+    interactionState.items = [
+      { type: 'LOCAL_QUESTION', interactionId: 'q', threadId: 'wait-thread', spaceId: 'missing-space', rootThreadId: 'missing-root' } as InteractionDTO,
+    ]
+    const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const onOpenThread = vi.fn()
+    render(<QueryClientProvider client={query}><StatusPanel spaces={[space]} onOpenThread={onOpenThread} /></QueryClientProvider>)
+
+    const button = await screen.findByRole('button', { name: 'Chat Space' })
+    fireEvent.click(button)
+    expect(onOpenThread).toHaveBeenCalledWith('missing-space', 'missing-root')
+    query.clear()
+  })
+
   it('loads another actionable-interaction page and disables pagination while loading', async () => {
     const fetchMock = vi.fn<typeof fetch>(async () => json([]))
     vi.stubGlobal('fetch', fetchMock)
     interactionState.items = [
-      { type: 'LOCAL_QUESTION', interactionId: 'q', threadId: 'wait-thread', source, rootThreadId: 'root' } as InteractionDTO,
+      { type: 'LOCAL_QUESTION', interactionId: 'q', threadId: 'wait-thread', spaceId: space.id, rootThreadId: 'root' } as InteractionDTO,
     ]
     interactionState.hasMore = true
     const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })

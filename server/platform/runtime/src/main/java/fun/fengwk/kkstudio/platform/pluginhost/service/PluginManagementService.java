@@ -30,7 +30,6 @@ import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthPrepareDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginConfigurationDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginConnectionCheckDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginConnectionCheckDTO.Authentication;
-import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginConnectionCheckDTO.BrowserSession;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginConnectionCheckDTO.Reachability;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginSecretProjectionDTO;
@@ -270,7 +269,6 @@ public final class PluginManagementService {
       dto.setCheckedAt(clock.instant());
       dto.setReachability(Reachability.valueOf(result.reachability().name()));
       dto.setAuthentication(Authentication.valueOf(result.authentication().name()));
-      dto.setBrowserSession(BrowserSession.valueOf(result.browserSession().name()));
       return dto;
     }
   }

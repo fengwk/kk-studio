@@ -38,13 +38,12 @@ SPI 定义位于 [`server/platform/plugin-api/src/main/java/fun/fengwk/kkstudio/
 插件实例可按需声明只读连通性检查（由 `POST /api/me/plugins/{pluginId}/check-connection` 携带 `expectedVersion` 触发，响应强制 `no-store`）：
 
 - **安全边界**：只发一次有界只读请求，不改配置、不自动重试；若远端返回 401/403，立即作废本次使用的凭据快照。
-- **三项可证明结果**：只报告结构化状态，绝不回传异常堆栈、远端正文或明文凭据：
+- **两项可证明结果**：只报告结构化状态，绝不回传异常堆栈、远端正文或明文凭据：
 
 | 检查项 | 合法取值 | 判定边界 |
 | --- | --- | --- |
 | `Reachability` | `REACHABLE` / `UNREACHABLE` / `NOT_CHECKED` / `INDETERMINATE` | 未启用或未发出探测时为 `NOT_CHECKED` |
 | `Authentication` | `ACCEPTED` / `REJECTED` / `UNAVAILABLE` / `NOT_CHECKED` | 仅远端明确拒凭据时为 `REJECTED`，本地缺有效凭据时为 `UNAVAILABLE` |
-| `BrowserSession` | `UNKNOWN` | 本接口不核验浏览器登录态 |
 
 ## 宿主受控端口（`PluginContext`）
 

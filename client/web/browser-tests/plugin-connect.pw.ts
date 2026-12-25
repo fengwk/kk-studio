@@ -185,7 +185,6 @@ async function transport(
           checkedAt: 1772366400000,
           reachability: 'REACHABLE',
           authentication: 'ACCEPTED',
-          browserSession: 'UNKNOWN',
         },
       })
     } else if (path.endsWith('/auth/prepare')) {
@@ -409,7 +408,7 @@ test('changing a credential target requires consent and submits the confirmation
   })
 })
 
-test('connection check runs only on explicit click and reports the three typed dimensions', async (
+test('connection check runs only on explicit click and reports the typed dimensions', async (
   { page },
   info,
 ) => {
@@ -438,10 +437,7 @@ test('connection check runs only on explicit click and reports the three typed d
   network.release()
   await expect(dialog.getByTestId('plugin-check-reachability')).toHaveText('可达')
   await expect(dialog.getByTestId('plugin-check-authentication')).toHaveText('凭据已接受')
-  // 浏览器登录态恒为未知，绝不冒充已登录。
-  await expect(dialog.getByTestId('plugin-check-browser-session')).toHaveText(
-    '未知；本检查不核验浏览器登录态',
-  )
+  await expect(dialog.getByTestId('plugin-check-browser-session')).toHaveCount(0)
   await expect(dialog.getByTestId('plugin-check-coordinates')).toHaveText('v3')
   expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
   await page.screenshot({ path: info.outputPath('connection-check-result-320.png') })

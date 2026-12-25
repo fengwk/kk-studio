@@ -39,19 +39,11 @@ public final class IdeDataHeaderPolicy {
       Set.of("host", "content-length", "connection", "upgrade", "transfer-encoding", "expect");
 
   private static final Set<String> NEVER_FORWARDED_REQUEST_HEADERS =
-      Set.of(
-          "cookie",
-          "origin",
-          "referer",
-          "authorization",
-          "proxy-authorization",
-          "forwarded",
-          "sec-websocket-key",
-          "sec-websocket-version",
-          "sec-websocket-extensions");
+      Set.of("cookie", "origin", "referer", "authorization", "proxy-authorization", "forwarded");
 
   private static final List<String> NEVER_FORWARDED_REQUEST_HEADER_PREFIXES =
-      List.of("x-kk-cluster-", "x-kk-origin-scheme", "x-kk-studio-", "x-forwarded-");
+      List.of(
+          "x-kk-cluster-", "x-kk-origin-scheme", "x-kk-studio-", "x-forwarded-", "sec-websocket-");
 
   private static final Set<String> NEVER_FORWARDED_RESPONSE_HEADERS =
       Set.of("content-length", "set-cookie", "connection", "upgrade");
@@ -59,8 +51,7 @@ public final class IdeDataHeaderPolicy {
   private IdeDataHeaderPolicy() {}
 
   /** 转发到 Daemon 的请求头。 */
-  public static Map<String, List<String>> forwardRequestHeaders(
-      HttpServletRequest request, boolean webSocket) {
+  public static Map<String, List<String>> forwardRequestHeaders(HttpServletRequest request) {
     Map<String, List<String>> headers = new LinkedHashMap<>();
     Enumeration<String> names = request.getHeaderNames();
     if (names != null) {
@@ -71,7 +62,7 @@ public final class IdeDataHeaderPolicy {
           continue;
         }
         String lower = name.toLowerCase(Locale.ROOT);
-        if (isNeverForwarded(lower, webSocket) || connectionTokens.contains(lower)) {
+        if (isNeverForwarded(lower) || connectionTokens.contains(lower)) {
           continue;
         }
         Enumeration<String> values = request.getHeaders(name);
@@ -89,48 +80,19 @@ public final class IdeDataHeaderPolicy {
         }
       }
     }
-    if (webSocket) {
-      addHeaderIfPresent(request, headers, "Sec-WebSocket-Key");
-      addHeaderIfPresent(request, headers, "Sec-WebSocket-Version");
-      addHeaderIfPresent(request, headers, "Sec-WebSocket-Protocol");
-      addHeaderIfPresent(request, headers, "Sec-WebSocket-Extensions");
-    }
     return headers;
-  }
-
-  private static void addHeaderIfPresent(
-      HttpServletRequest request, Map<String, List<String>> headers, String name) {
-    if (!isValidHeaderName(name)) {
-      return;
-    }
-    Enumeration<String> values = request.getHeaders(name);
-    if (values != null && values.hasMoreElements()) {
-      List<String> list = new ArrayList<>();
-      while (values.hasMoreElements()) {
-        String val = values.nextElement();
-        if (isValidHeaderValue(val)) {
-          list.add(val);
-        }
-      }
-      if (!list.isEmpty()) {
-        headers.put(name, list);
-      }
-    }
   }
 
   public static boolean isHopByHop(String name) {
     return HOP_BY_HOP.contains(name.toLowerCase(Locale.ROOT));
   }
 
-  private static boolean isNeverForwarded(String lowerName, boolean webSocket) {
+  private static boolean isNeverForwarded(String lowerName) {
     if (HOP_BY_HOP.contains(lowerName) || DROPPED_REQUEST_HEADERS.contains(lowerName)) {
       return true;
     }
     if (NEVER_FORWARDED_REQUEST_HEADERS.contains(lowerName)) {
       return true;
-    }
-    if ("sec-websocket-protocol".equals(lowerName)) {
-      return !webSocket;
     }
     for (String prefix : NEVER_FORWARDED_REQUEST_HEADER_PREFIXES) {
       if (lowerName.startsWith(prefix)) {
@@ -140,14 +102,14 @@ public final class IdeDataHeaderPolicy {
     return false;
   }
 
-  public static boolean isForwardableResponseHeader(String name, boolean webSocket) {
+  public static boolean isForwardableResponseHeader(String name) {
     if (!isValidHeaderName(name)) {
       return false;
     }
     String lowerName = name.toLowerCase(Locale.ROOT);
     return !NEVER_FORWARDED_RESPONSE_HEADERS.contains(lowerName)
         && !HOP_BY_HOP.contains(lowerName)
-        && !("sec-websocket-protocol".equals(lowerName) && !webSocket);
+        && !lowerName.startsWith("sec-websocket-");
   }
 
   private static Set<String> connectionTokens(HttpServletRequest request) {
@@ -174,8 +136,7 @@ public final class IdeDataHeaderPolicy {
       HttpServletRequest request,
       HttpServletResponse response,
       EnvironmentId environmentId,
-      UUID viewId,
-      boolean webSocket) {
+      UUID viewId) {
     response.setStatus(status);
     if (headers == null) {
       return;
@@ -185,7 +146,7 @@ public final class IdeDataHeaderPolicy {
         continue;
       }
       String lower = entry.getKey().toLowerCase(Locale.ROOT);
-      if (!isForwardableResponseHeader(lower, webSocket)) {
+      if (!isForwardableResponseHeader(lower)) {
         continue;
       }
       for (String value : entry.getValue()) {

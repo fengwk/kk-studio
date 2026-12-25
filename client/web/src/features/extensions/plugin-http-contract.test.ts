@@ -60,18 +60,17 @@ describe('plugin HTTP contract', () => {
     })
   })
 
-  // 真实后端 golden 的已应用坐标与三个维度必须逐值解码，检查时刻是整数毫秒，且绝不携带远端材料。
+  // 真实后端 golden 的已应用坐标与两个维度必须逐值解码，检查时刻是整数毫秒，且绝不携带远端材料。
   it('decodes the committed connection-check HTTP golden shared with the Java MVC contract test', () => {
     const raw = httpGoldenData('connection-check-http.json') as {
       checkedAt: number
     } & Record<string, unknown>
-    expect(raw).toMatchObject({
+    expect(raw).toEqual({
       pluginId: 'beta-deep-connected',
       appliedVersion: '8',
       checkedAt: 1772366400000,
       reachability: 'REACHABLE',
       authentication: 'ACCEPTED',
-      browserSession: 'UNKNOWN',
     })
     expect(Number.isInteger(raw.checkedAt)).toBe(true)
     const serialized = JSON.stringify(raw)

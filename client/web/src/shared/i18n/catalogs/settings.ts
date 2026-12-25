@@ -482,10 +482,6 @@ export const settingsCatalog = {
     'en-US': 'Authentication',
     'zh-CN': '认证结论',
   },
-  'plugins.connectionCheck.browserSession': {
-    'en-US': 'Browser Session',
-    'zh-CN': '浏览器会话',
-  },
   'plugins.connectionCheck.reachability.REACHABLE': {
     'en-US': 'Reachable',
     'zh-CN': '可达',
@@ -517,10 +513,6 @@ export const settingsCatalog = {
   'plugins.connectionCheck.authentication.NOT_CHECKED': {
     'en-US': 'Not checked',
     'zh-CN': '未检查',
-  },
-  'plugins.connectionCheck.browserSession.UNKNOWN': {
-    'en-US': 'Unknown; this check does not verify browser sign-in',
-    'zh-CN': '未知；本检查不核验浏览器登录态',
   },
   'plugins.connectionCheck.mismatch': {
     'en-US': 'The result does not match this request and was discarded.',

@@ -11,7 +11,6 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
-import fun.fengwk.kkstudio.common.result.BinaryResultContent;
 import fun.fengwk.kkstudio.common.result.JsonResultContent;
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
@@ -468,17 +467,6 @@ class HistoryPayloadMapperTest {
         (ToolResultMessageContent) payload.message().contents().get(0);
     assertTrue(result.error());
     assertEquals("{}", result.detailsJson());
-  }
-
-  @Test
-  void succeededInvocationRejectsBinaryResultAtConstruction() {
-    ToolResult binary =
-        new ToolResult(
-            "call-1",
-            List.of(new BinaryResultContent("application/octet-stream", new byte[] {1, 2})),
-            false,
-            "{}");
-    assertThrows(IllegalArgumentException.class, () -> succeededInvocation(binary));
   }
 
   @Test

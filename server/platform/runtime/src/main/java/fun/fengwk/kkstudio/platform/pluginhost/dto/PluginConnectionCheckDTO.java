@@ -7,7 +7,7 @@ import java.time.Instant;
 /**
  * 一次显式连接检查的类型化结果投影。
  *
- * <p>只包含安装身份、本次检查所依据的已应用版本、检查时刻与三个类型化维度：没有异常消息、远端 URI、远端正文或任何凭据；未核验的维度明确为 {@code
+ * <p>只包含安装身份、本次检查所依据的已应用版本、检查时刻与两个类型化维度：没有异常消息、远端 URI、远端正文或任何凭据；未核验的维度明确为 {@code
  * NOT_CHECKED}，无法证明的维度明确为 {@code INDETERMINATE}，绝不以健康值代言未知。
  */
 @Data
@@ -45,13 +45,6 @@ public class PluginConnectionCheckDTO {
     NOT_CHECKED
   }
 
-  /** 浏览器登录会话维度；当前没有核验过登录查询协议，因此只有唯一合法值。 */
-  public enum BrowserSession {
-
-    /** 未核验浏览器登录会话，绝不声称已登录。 */
-    UNKNOWN
-  }
-
   /** Plugin 全局唯一不可变安装身份。 */
   private String pluginId;
 
@@ -66,7 +59,4 @@ public class PluginConnectionCheckDTO {
 
   /** 本次凭据的认证结论。 */
   private Authentication authentication;
-
-  /** 浏览器登录会话。 */
-  private BrowserSession browserSession;
 }

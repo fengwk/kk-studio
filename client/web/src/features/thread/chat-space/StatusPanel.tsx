@@ -97,10 +97,11 @@ function ThreadRow({ thread, onOpen }: {
 function InteractionRow({ item, spaces, onOpen, onSuccess }: {
   item: InteractionDTO; spaces: ChatSpaceDTO[]; onOpen: OpenThread; onSuccess: () => void
 }) {
-  const { source, rootThreadId } = item
+  const { spaceId, rootThreadId } = item
+  const { t } = useI18n()
   return <article className="chat-space-status-interaction">
-    {source.kind === 'CHAT_SPACE' && <Button variant="secondary" size="compact" className="chat-space-status-source"
-      onClick={() => onOpen(source.id, rootThreadId)}><span>{spaces.find(space => space.id === source.id)?.title ?? source.title}</span></Button>}
+    <Button variant="secondary" size="compact" className="chat-space-status-source"
+      onClick={() => onOpen(spaceId, rootThreadId)}><span>{spaces.find(space => space.id === spaceId)?.title ?? t('chatSpace.name')}</span></Button>
     <InteractionCardBody item={item} onSuccess={onSuccess} />
   </article>
 }

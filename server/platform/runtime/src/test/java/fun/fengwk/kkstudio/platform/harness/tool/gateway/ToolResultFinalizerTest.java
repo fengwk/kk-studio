@@ -20,7 +20,6 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
-import fun.fengwk.kkstudio.common.result.BinaryResultContent;
 import fun.fengwk.kkstudio.common.result.JsonResultContent;
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.TextArtifactMetadata;
@@ -298,8 +297,22 @@ class ToolResultFinalizerTest {
     RecordingStager store = new RecordingStager();
     ToolResultFinalizer finalizer = finalizer(store);
 
-    byte[] bin1 = new byte[] {1, 2};
-    byte[] bin2 = new byte[] {3, 4};
+    ResourceResultContent firstResource =
+        new ResourceResultContent(
+            new ResourceRef(
+                ResourceRef.blobUploadUri(UUID.randomUUID()),
+                "image/png",
+                "first.png",
+                3L,
+                "a".repeat(64)));
+    ResourceResultContent secondResource =
+        new ResourceResultContent(
+            new ResourceRef(
+                ResourceRef.blobUploadUri(UUID.randomUUID()),
+                "image/jpeg",
+                "second.jpg",
+                4L,
+                "b".repeat(64)));
     String largeText1 = "a".repeat(30000);
     String largeText2 = "b".repeat(30000); // 30000 + 2 + 30000 = 60002 > 50 KiB
 
@@ -307,9 +320,9 @@ class ToolResultFinalizerTest {
         new ToolResult(
             "call-1",
             List.of(
-                new BinaryResultContent("image/png", bin1),
+                firstResource,
                 new TextResultContent(largeText1),
-                new BinaryResultContent("image/jpeg", bin2),
+                secondResource,
                 new TextResultContent(largeText2)),
             false,
             "{}");
@@ -318,25 +331,17 @@ class ToolResultFinalizerTest {
     ToolResultFinalizer.Outcome.Success success =
         assertInstanceOf(ToolResultFinalizer.Outcome.Success.class, outcome);
 
-    // bin1, text, bin2 均入 store（3 次 put）
-    assertEquals(3, store.puts.size());
-    // 结果 contents: [bin1 resource, text artifact resource, bin2 resource]
+    // 只有外化文本入 store（1 次 put）
+    assertEquals(1, store.puts.size());
+    // 结果 contents: [firstResource, text artifact resource, secondResource]
     assertEquals(3, success.result().contents().size());
-
-    ResourceResultContent res1 =
-        assertInstanceOf(ResourceResultContent.class, success.result().contents().get(0));
-    assertEquals("demo_tool-result-1", res1.resource().name());
-    assertNull(res1.textMetadata());
+    assertEquals(firstResource, success.result().contents().get(0));
 
     ResourceResultContent textRes =
         assertInstanceOf(ResourceResultContent.class, success.result().contents().get(1));
     assertEquals("demo_tool-result.txt", textRes.resource().name());
     assertNotNull(textRes.textMetadata());
-
-    ResourceResultContent res2 =
-        assertInstanceOf(ResourceResultContent.class, success.result().contents().get(2));
-    assertEquals("demo_tool-result-3", res2.resource().name());
-    assertNull(res2.textMetadata());
+    assertEquals(secondResource, success.result().contents().get(2));
   }
 
   @Test
@@ -410,85 +415,6 @@ class ToolResultFinalizerTest {
 
     assertEquals(ToolResultFinalizer.RESOURCE_STORE_FAILED_KIND, storeFailed.error().kind());
     assertFalse(storeFailed.error().message().contains("disk full"));
-  }
-
-  @Test
-  void binaryOversizedOrInvalidMediaTypeIsRejected() {
-    RecordingStager store = new RecordingStager();
-    ToolResultFinalizer finalizer = finalizer(store, () -> 100);
-
-    // 超过 100 字节的 binary
-    ToolResult oversized =
-        new ToolResult(
-            "call-1", List.of(new BinaryResultContent("image/png", new byte[101])), false, "{}");
-    ToolResultFinalizer.Outcome tooLarge = finalizer.finalizeResult(TOOL_NAME, oversized);
-    assertEquals(
-        ToolResultFinalizer.OUTPUT_TOO_LARGE_KIND,
-        assertInstanceOf(ToolResultFinalizer.Outcome.Failed.class, tooLarge).error().kind());
-
-    // 非法 mediaType
-    ToolResult invalidType =
-        new ToolResult(
-            "call-2",
-            List.of(new BinaryResultContent("IMAGE/PNG;charset=utf-8", new byte[10])),
-            false,
-            "{}");
-    ToolResultFinalizer.Outcome invalid = finalizer.finalizeResult(TOOL_NAME, invalidType);
-    assertEquals(
-        ToolResultFinalizer.INVALID_RESULT_KIND,
-        assertInstanceOf(ToolResultFinalizer.Outcome.Failed.class, invalid).error().kind());
-  }
-
-  @Test
-  void daemonTextBinaryIsPersistedWithRecomputedMetadataAndPreview() {
-    RecordingStager store = new RecordingStager();
-    ToolResultFinalizer finalizer = finalizer(store);
-    String text = "hello\nworld\n";
-    byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
-    BinaryResultContent binary =
-        new BinaryResultContent("text/plain", bytes, new TextArtifactMetadata(bytes.length, 2));
-
-    ToolResultFinalizer.Outcome.Success success =
-        assertInstanceOf(
-            ToolResultFinalizer.Outcome.Success.class,
-            finalizer.finalizeResult(
-                TOOL_NAME, new ToolResult("call-1", List.of(binary), false, "{}")));
-    ResourceResultContent resource =
-        assertInstanceOf(ResourceResultContent.class, success.result().contents().get(0));
-
-    assertEquals(text, resource.preview());
-    assertEquals(new TextArtifactMetadata(bytes.length, 2), resource.textMetadata());
-    assertEquals(1, store.puts.size());
-  }
-
-  @Test
-  void daemonTextBinaryRejectsInvalidUtf8OrLineMetadataBeforeStorage() {
-    RecordingStager store = new RecordingStager();
-    ToolResultFinalizer finalizer = finalizer(store);
-    BinaryResultContent invalidUtf8 =
-        new BinaryResultContent(
-            "text/plain", new byte[] {(byte) 0xC3, (byte) 0x28}, new TextArtifactMetadata(2, 1));
-    BinaryResultContent wrongLines =
-        new BinaryResultContent(
-            "text/plain", "a\nb".getBytes(StandardCharsets.UTF_8), new TextArtifactMetadata(3, 1));
-
-    assertEquals(
-        ToolResultFinalizer.INVALID_RESULT_KIND,
-        assertInstanceOf(
-                ToolResultFinalizer.Outcome.Failed.class,
-                finalizer.finalizeResult(
-                    TOOL_NAME, new ToolResult("call-1", List.of(invalidUtf8), false, "{}")))
-            .error()
-            .kind());
-    assertEquals(
-        ToolResultFinalizer.INVALID_RESULT_KIND,
-        assertInstanceOf(
-                ToolResultFinalizer.Outcome.Failed.class,
-                finalizer.finalizeResult(
-                    TOOL_NAME, new ToolResult("call-2", List.of(wrongLines), false, "{}")))
-            .error()
-            .kind());
-    assertTrue(store.puts.isEmpty());
   }
 
   @Test
@@ -806,31 +732,6 @@ class ToolResultFinalizerTest {
     assertTrue(store.puts.isEmpty());
   }
 
-  /** read 的图片/二进制内容走 Resource 外化分支，不参与文本内联阈值。 */
-  @Test
-  void builtinReadBinaryContentStillUsesResourceBranch() {
-    RecordingStager store = new RecordingStager();
-    byte[] png = new byte[] {1, 2, 3};
-
-    ToolResultFinalizer.Outcome.Success success =
-        assertInstanceOf(
-            ToolResultFinalizer.Outcome.Success.class,
-            finalizer(store)
-                .finalizeResult(
-                    FileTool.READ_NAME,
-                    new ToolResult(
-                        "call-1",
-                        List.of(new BinaryResultContent("image/png", png)),
-                        false,
-                        "{}")));
-
-    assertEquals(1, store.puts.size());
-    ResourceResultContent resource =
-        assertInstanceOf(ResourceResultContent.class, success.result().contents().getFirst());
-    assertEquals("read-result-1", resource.resource().name());
-    assertNull(resource.textMetadata());
-  }
-
   /** read header 前缀：真实格式中 header 与正文之间有一个分隔空行，正文行带右对齐行号与 {@code |} 前缀。 */
   private static String readWindow(String numberedBody) {
     return "path: /srv/project/example.ts\n"
@@ -870,8 +771,7 @@ class ToolResultFinalizerTest {
   }
 
   @Test
-  void storageStagerConvertsBinaryResourcesToBlobUploads() {
-    // 生产准备器在全部 plan 校验后统一转换资源。
+  void storageStagerConvertsExternalizedTextToBlobUploads() {
     List<String> stagedNames = new ArrayList<>();
     ToolResourceStager stager =
         stager(
@@ -893,14 +793,14 @@ class ToolResultFinalizerTest {
             new ToolResult(
                 "call-1",
                 List.of(
-                    new BinaryResultContent(
-                        "application/octet-stream", new byte[] {1, 2, 3}, null)),
+                    new TextResultContent(
+                        "x".repeat(ToolResultFinalizer.INLINE_MAX_UTF8_BYTES + 1))),
                 false,
                 "{}"));
 
     ToolResult result =
         assertInstanceOf(ToolResultFinalizer.Outcome.Success.class, outcome).result();
-    assertEquals(List.of("demo_tool-result-1"), stagedNames);
+    assertEquals(List.of("demo_tool-result.txt"), stagedNames);
     assertTrue(
         result.contents().stream()
             .map(ResourceResultContent.class::cast)
@@ -908,23 +808,20 @@ class ToolResultFinalizerTest {
   }
 
   @Test
-  void partialStagingFailureDiscardsAlreadyPreparedResources() {
-    // 第二个资源准备失败时，第一个 READY upload 必须立即请求清理；TTL 只保留为兜底。
+  void mismatchedStagedResourceIsDiscarded() {
     List<ResourceRef> discarded = new ArrayList<>();
-    AtomicInteger calls = new AtomicInteger();
+    ResourceRef mismatched =
+        new ResourceRef(
+            ResourceRef.blobUploadUri(UUID.randomUUID()),
+            "text/plain",
+            "other-name.txt",
+            1L,
+            "a".repeat(64));
     ToolResourceStager stager =
         new ToolResourceStager() {
           @Override
           public ResourceRef stage(String mediaType, String name, byte[] content) {
-            if (calls.incrementAndGet() == 2) {
-              throw new IllegalStateException("second stage failed");
-            }
-            return new ResourceRef(
-                ResourceRef.blobUploadUri(UUID.randomUUID()),
-                mediaType,
-                name,
-                (long) content.length,
-                sha256Hex(content));
+            return mismatched;
           }
 
           @Override
@@ -941,45 +838,34 @@ class ToolResultFinalizerTest {
             new ToolResult(
                 "call-1",
                 List.of(
-                    new BinaryResultContent("application/octet-stream", new byte[] {1}),
-                    new BinaryResultContent("application/octet-stream", new byte[] {2})),
+                    new TextResultContent(
+                        "x".repeat(ToolResultFinalizer.INLINE_MAX_UTF8_BYTES + 1))),
                 false,
                 "{}"));
 
     assertInstanceOf(ToolResultFinalizer.Outcome.StoreFailed.class, outcome);
-    assertEquals(1, discarded.size());
-    assertNotNull(discarded.getFirst().blobUploadId());
+    assertEquals(List.of(mismatched), discarded);
   }
 
-  /** 一次清理失败不得阻止其余清理或替换存储失败结论，并须记录对应 upload。 */
+  /** 清理失败不得覆盖存储失败结论，日志只记录安全上下文。 */
   @Test
-  void cleanupFailureIsLoggedAndRemainingUploadsAreDiscarded() {
-    UUID firstId = UUID.randomUUID();
-    UUID secondId = UUID.randomUUID();
-    AtomicInteger calls = new AtomicInteger();
-    List<UUID> discarded = new ArrayList<>();
+  void cleanupFailureIsLoggedWithoutMaskingStoreFailure() {
+    UUID uploadId = UUID.randomUUID();
     ToolResourceStager stager =
         new ToolResourceStager() {
           @Override
           public ResourceRef stage(String mediaType, String name, byte[] content) {
-            int call = calls.incrementAndGet();
-            if (call == 3) {
-              throw new IllegalStateException("stage failed");
-            }
             return new ResourceRef(
-                ResourceRef.blobUploadUri(call == 1 ? firstId : secondId),
+                ResourceRef.blobUploadUri(uploadId),
                 mediaType,
-                name,
+                "mismatched-name.txt",
                 (long) content.length,
                 sha256Hex(content));
           }
 
           @Override
           public void discard(ResourceRef resource) {
-            discarded.add(resource.blobUploadId());
-            if (resource.blobUploadId().equals(secondId)) {
-              throw new IllegalStateException("private detail");
-            }
+            throw new IllegalStateException("private detail");
           }
         };
     Logger logger = (Logger) LoggerFactory.getLogger(ToolResultFinalizer.class);
@@ -994,17 +880,15 @@ class ToolResultFinalizerTest {
                   new ToolResult(
                       "call-1",
                       List.of(
-                          new BinaryResultContent("application/octet-stream", new byte[] {1}),
-                          new BinaryResultContent("application/octet-stream", new byte[] {2}),
-                          new BinaryResultContent("application/octet-stream", new byte[] {3})),
+                          new TextResultContent(
+                              "x".repeat(ToolResultFinalizer.INLINE_MAX_UTF8_BYTES + 1))),
                       false,
                       "{}"));
       assertInstanceOf(ToolResultFinalizer.Outcome.StoreFailed.class, outcome);
-      assertEquals(List.of(secondId, firstId), discarded);
       assertEquals(1, logs.list.size());
       ILoggingEvent event = logs.list.getFirst();
       assertEquals(Level.WARN, event.getLevel());
-      assertTrue(event.getFormattedMessage().contains(secondId.toString()));
+      assertTrue(event.getFormattedMessage().contains(uploadId.toString()));
       assertTrue(event.getFormattedMessage().contains("IllegalStateException"));
       assertFalse(event.getFormattedMessage().contains("private detail"));
       assertNull(event.getThrowableProxy());

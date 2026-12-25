@@ -125,9 +125,7 @@ class InteractionRootAttributionConsistencyTest {
     InteractionDTO.Input dto = assertInstanceOf(InteractionDTO.Input.class, page.getItems().get(0));
     assertEquals(childThreadId.toString(), dto.threadId());
     assertEquals(rootThreadId.toString(), dto.rootThreadId());
-    assertEquals(workspaceId.toString(), dto.source().getId());
-    assertEquals("CHAT_SPACE", dto.source().getKind());
-    assertEquals("Chat space", dto.source().getTitle());
+    assertEquals(workspaceId.toString(), dto.spaceId());
 
     // 提交：同一后代来源也按相同 Runtime 事实解析真实根。
     TurnIdentity turn = mock(TurnIdentity.class);
@@ -161,10 +159,7 @@ class InteractionRootAttributionConsistencyTest {
     UUID session = id(2);
     stubSingleRoot(root, session, ThreadKind.PLUGIN_TASK);
     InteractionDTO dto = queryService.listInteractions(ACTOR, null, null, 10).getItems().get(0);
-    assertEquals("CHAT_SPACE", dto.source().getKind());
-    assertEquals(id(500).toString(), dto.source().getId());
-    assertEquals("Chat space", dto.source().getTitle());
-    assertEquals("/spaces/" + id(500), dto.source().getLink());
+    assertEquals(id(500).toString(), dto.spaceId());
     verify(visibility, times(1)).visibleThreads(ACTOR, List.of(root));
   }
 

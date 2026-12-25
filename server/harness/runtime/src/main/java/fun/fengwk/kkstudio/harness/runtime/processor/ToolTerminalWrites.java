@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.harness.runtime.processor;
 
 import lombok.extern.slf4j.Slf4j;
 
-import fun.fengwk.kkstudio.common.result.BinaryResultContent;
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.ResultContent;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
@@ -265,7 +264,7 @@ final class ToolTerminalWrites {
     }
   }
 
-  /** 稳定结果再校验：同一调用、仅 Text/JSON/Session Resource，且不含 inline binary 或瞬时 upload。 */
+  /** 稳定结果再校验：同一调用、仅 Text/JSON/Session Resource，且不含瞬时 upload。 */
   private static void requireStableResult(ToolResult result, String toolCallId) {
     if (result == null) {
       throw new ToolOutcomeMaterializationException("stable tool outcome must not be null");
@@ -275,10 +274,6 @@ final class ToolTerminalWrites {
           "stable tool outcome toolCallId does not match the request call");
     }
     for (ResultContent content : result.contents()) {
-      if (content instanceof BinaryResultContent) {
-        throw new ToolOutcomeMaterializationException(
-            "stable tool outcome must not carry inline binary content");
-      }
       if (content instanceof ResourceResultContent resource
           && resource.resource().sessionBlobId() == null) {
         throw new ToolOutcomeMaterializationException(

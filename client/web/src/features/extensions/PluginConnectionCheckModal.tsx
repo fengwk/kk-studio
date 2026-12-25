@@ -107,12 +107,6 @@ export function PluginConnectionCheckModal({
                 {t(`plugins.connectionCheck.authentication.${result.authentication}`)}
               </dd>
             </div>
-            <div className="plugin-check-dimension" data-dimension="browserSession">
-              <dt>{t('plugins.connectionCheck.browserSession')}</dt>
-              <dd data-testid="plugin-check-browser-session">
-                {t(`plugins.connectionCheck.browserSession.${result.browserSession}`)}
-              </dd>
-            </div>
           </dl>
         ) : null}
       </div>

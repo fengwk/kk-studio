@@ -1452,7 +1452,7 @@ describe('待审批 mutation 的冻结审查材料只出现一次', () => {
       threadId: 'thread-1',
       sessionId: 'sess-dedup',
       rootThreadId: 'thread-1',
-      source: { kind: 'CHAT_SPACE', id: 'space-1', title: 'Review' },
+      spaceId: 'space-1',
       toolCallId: `call-${invocationId}`,
       toolName,
       argumentsJson,

@@ -203,7 +203,6 @@ class ProviderErrorHelperTest {
     assertEquals(503, error.httpStatus());
     assertEquals("HTTP 503: transient", error.getMessage());
     assertFalse(error.getMessage().contains("fake-upstream-credential"));
-    assertNull(error.providerErrorCode());
     assertEquals(
         new ModelFailureMetadata(null, null, false, 120_000L, null, null, TransportStage.STREAM),
         error.metadata());
@@ -256,7 +255,6 @@ class ProviderErrorHelperTest {
     assertEquals(ProviderErrorKind.TRANSIENT, retry.kind());
     assertEquals("transient", retry.getMessage());
     assertNull(retry.httpStatus());
-    assertNull(retry.providerErrorCode());
     assertEquals(
         new ModelFailureMetadata(null, null, true, null, null, null, TransportStage.STREAM),
         retry.metadata());
@@ -275,7 +273,6 @@ class ProviderErrorHelperTest {
     assertEquals(429, error.httpStatus());
     assertEquals("HTTP 429: transient", error.getMessage());
     assertFalse(error.getMessage().contains("fake-sse-credential"));
-    assertNull(error.providerErrorCode());
     assertEquals(
         new ModelFailureMetadata(null, null, false, null, null, null, TransportStage.STREAM),
         error.metadata());

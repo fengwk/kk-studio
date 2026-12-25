@@ -123,7 +123,6 @@ class AnthropicSecurityTest {
     assertFalse(mapped.getMessage().contains("fake-cf-ray"));
     assertFalse(mapped.getMessage().contains("fake-header-request-id"));
     assertFalse(mapped.getMessage().contains("fake-header-cf-ray"));
-    assertNull(mapped.providerErrorCode());
     assertNull(mapped.metadata().requestId());
     assertNull(mapped.metadata().cfRay());
     assertEquals(
