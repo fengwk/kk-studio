@@ -152,7 +152,7 @@ class IdeLeaseCoordinatorTest {
     private Fixture() {
       when(transport.connectionIdentity(ENV)).thenReturn(Optional.of(DAEMON));
       when(transport.readyIdeIdentities()).thenReturn(List.of(DAEMON));
-      when(views.leaseSnapshot(DAEMON)).thenReturn(new Snapshot(DAEMON, 1L, List.of(view)));
+      when(views.leaseSnapshot(DAEMON)).thenReturn(new Snapshot(1L, List.of(view)));
       when(views.boundUser(DAEMON, VIEW, 7L)).thenReturn(USER);
       when(views.confirmProvenUser(DAEMON, view, USER)).thenReturn(view);
       when(views.isCurrentOpenBinding(DAEMON, view)).thenReturn(true);

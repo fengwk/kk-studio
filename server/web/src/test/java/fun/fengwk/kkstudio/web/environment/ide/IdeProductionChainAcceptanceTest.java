@@ -1865,7 +1865,6 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
         original == null || original.state() == IdeViewState.CLOSING,
         "Close Workspace must remove or close the original managed view");
     assertEquals(IdeViewState.OPEN, created.state(), "the new managed view must remain open");
-    assertEquals(daemonInstanceId, remaining.daemonIdentity().daemonInstanceId());
   }
 
   /** Open private Studio and IDE origins only for this LAN acceptance scenario. */
