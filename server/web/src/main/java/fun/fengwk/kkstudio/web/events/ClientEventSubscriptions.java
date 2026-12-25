@@ -56,6 +56,7 @@ final class ClientEventSubscriptions {
    */
   private final Map<ResourceKey, Long> overflowedSnapshotVersions = new HashMap<>();
 
+  /** 等待最外层解锁后执行的动作，只在 closeLock 内读写。 */
   private final List<Runnable> pendingActions = new ArrayList<>();
 
   ClientEventSubscriptions(
@@ -395,19 +396,19 @@ final class ClientEventSubscriptions {
       ActiveSubscription subscription = subscriptions.get(resource);
       if (subscription != null) {
         sender.discardMatching(guard -> ((FrameAdmission) guard).subscription == subscription);
-        ActiveSubscription released = detach(resource);
-        runAfterUnlock(() -> releaseSubscriptions(List.of(released)));
+        detach(resource);
+        runAfterUnlock(subscription.handle()::close);
       }
     } finally {
       unlockClose();
     }
   }
 
-  private ActiveSubscription detach(ResourceKey resource) {
+  private void detach(ResourceKey resource) {
     overflowedSnapshotVersions.remove(resource);
     chatSpaceTreeStates.remove(resource);
     threadTreeStates.remove(resource);
-    return subscriptions.remove(resource);
+    subscriptions.remove(resource);
   }
 
   /** 获取与连接共用的 closeLock；返回时调用方持有该锁，必须通过 {@link #unlockClose()} 释放。 */
@@ -415,13 +416,9 @@ final class ClientEventSubscriptions {
     closeLock.lock();
   }
 
-  /** 持有连接锁时把动作排到最外层 {@link #unlockClose()} 之后；未持锁时立即执行。 */
+  /** 调用方持有 closeLock；动作在最外层 {@link #unlockClose()} 释放该锁之后执行。 */
   void runAfterUnlock(Runnable action) {
-    if (closeLock.isHeldByCurrentThread()) {
-      pendingActions.add(action);
-    } else {
-      action.run();
-    }
+    pendingActions.add(action);
   }
 
   /** 释放 closeLock；最外层释放后逐个执行排队动作，全部执行后抛出首个异常并附带其余异常。 */
@@ -432,10 +429,6 @@ final class ClientEventSubscriptions {
       pendingActions.clear();
     }
     closeLock.unlock();
-    runAll(actions);
-  }
-
-  private static void runAll(List<Runnable> actions) {
     Throwable fatal = null;
     for (Runnable action : actions) {
       try {
@@ -448,10 +441,6 @@ final class ClientEventSubscriptions {
         }
       }
     }
-    rethrow(fatal);
-  }
-
-  private static void rethrow(Throwable fatal) {
     if (fatal instanceof RuntimeException runtime) {
       throw runtime;
     }
@@ -742,31 +731,12 @@ final class ClientEventSubscriptions {
     };
   }
 
-  /** 在 closeLock 内清空全部订阅状态，并把释放句柄的动作排到最外层解锁之后。 */
+  /** 在 closeLock 内清空全部订阅状态；句柄在最外层解锁之后逐个释放。 */
   void detachAll() {
-    List<ActiveSubscription> released = List.copyOf(subscriptions.values());
+    subscriptions.values().forEach(subscription -> runAfterUnlock(subscription.handle()::close));
     subscriptions.clear();
     chatSpaceTreeStates.clear();
     threadTreeStates.clear();
     overflowedSnapshotVersions.clear();
-    if (!released.isEmpty()) {
-      runAfterUnlock(() -> releaseSubscriptions(released));
-    }
-  }
-
-  void releaseSubscriptions(List<ActiveSubscription> released) {
-    Throwable fatal = null;
-    for (ActiveSubscription subscription : released) {
-      try {
-        subscription.handle().close();
-      } catch (RuntimeException | Error error) {
-        if (fatal == null) {
-          fatal = error;
-        } else {
-          fatal.addSuppressed(error);
-        }
-      }
-    }
-    rethrow(fatal);
   }
 }
