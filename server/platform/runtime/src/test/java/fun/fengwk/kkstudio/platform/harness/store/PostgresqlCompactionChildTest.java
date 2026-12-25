@@ -180,7 +180,7 @@ class PostgresqlCompactionChildTest {
   private TurnResolver resolver;
   private volatile InvocationRetryPolicy retryPolicy = NO_RETRY;
 
-  /** 在已 spawn 的 owner 上补两段越过压缩阈值的闭合历史，并把 spawn 源命令标记为第一段的实际输入。 */
+  /** 在已创建的 owner 上补两段越过压缩阈值的闭合历史，并把源命令标记为第一段的实际输入。 */
   private void seedOwnerCompactionHistory(UUID ownerThreadId) {
     store.transaction(
         tx -> {
@@ -909,7 +909,7 @@ class PostgresqlCompactionChildTest {
     assertEquals(JoinDelivery.SETTLE_OWNER_TURN, findJoin(joinInvocationId).delivery());
     assertFalse(findJoin(joinInvocationId).matched());
 
-    // 父只挂一张等待摘要的票据：没有父 Work、没有父模型调用，执行控制也不因维护改变。
+    // 父只有一个等待摘要的 Join：没有父 Work、没有父模型调用，执行控制也不因维护改变。
     assertEquals(expectedControl, snapshot(parentId).thread().executionControl());
     assertEquals(ThreadRuntimeStatus.RUNNING, snapshot(parentId).runtimeStatus());
     assertFalse(hasWork(WorkTargetType.THREAD, parentId));

@@ -15,7 +15,6 @@ import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
-import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
@@ -38,10 +37,10 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * owner 自己持有的开放 Turn 的结算：把已冻结的 Join 结果写回该 Turn 并决定后续 Work。
+ * owner 自己的开放压缩 Turn 的结算：把摘要子执行的 Join 结果写回该 Turn 并决定后续 Work。
  *
- * <p>当前唯一的 owner-settled Turn 是 COMPACTION：摘要成功则写入 COMPACTION 结果，仅任务内压缩续作 owner 模型，子执行取消 / 失败则落
- * AssistantErrorPayload。此处不含锁获取，调用方必须已持有该 Thread 行锁与 Claim。
+ * <p>摘要成功则写入 COMPACTION 结果，仅任务内压缩续作 owner 模型；子执行取消或失败则落 AssistantErrorPayload。此处不含锁获取，调用方必须已持有该
+ * Thread 行锁与 Claim。
  */
 final class OwnerTurnSettlement {
 
@@ -51,59 +50,29 @@ final class OwnerTurnSettlement {
     this.driverRegistry = driverRegistry;
   }
 
-  /**
-   * 开放 Turn 的结算Join id：只有 owner 自身持有的 COMPACTION Turn 携带 {@link JoinDelivery#SETTLE_OWNER_TURN}
-   * Join（由 {@link CompactionStart#joinInvocationId()} 冻结）；其它 Turn 返回 null。
-   */
-  static UUID ticketId(ThreadState thread, TurnStartPayload start) {
-    if (start.reason() == TurnStartReason.COMPACTION
-        && start.ownerThreadId().equals(thread.id())
-        && start.compaction() != null) {
-      return start.compaction().joinInvocationId();
-    }
-    return null;
+  /** owner 自己的开放压缩 Turn 正在等待的摘要子执行；其它 Turn 与原生压缩返回 null。 */
+  static CompactionStart awaitedSummary(ThreadState thread, TurnStartPayload start) {
+    return start.reason() == TurnStartReason.COMPACTION
+            && start.ownerThreadId().equals(thread.id())
+            && start.compaction().joinInvocationId() != null
+        ? start.compaction()
+        : null;
   }
 
-  /** SETTLE_OWNER_TURN 交付的处理：票据冻结结果后，owner 的开放 Turn 按其 reason 消费它；票据尚未冻结时只完成 claim 继续等待。 */
+  /** 子执行的 Join 匹配后评估摘要并推进 owner 历史，子执行失败则落 AssistantErrorPayload；尚未匹配时只完成 claim 继续等待。 */
   void settle(
       HarnessStore.Transaction tx,
       ClaimedWork claim,
       ThreadState thread,
       EntryPath path,
-      TurnStartPayload start,
-      UUID ticketId,
+      CompactionStart start,
       Entry openTurn,
       Instant now) {
-    ThreadJoin join =
-        tx.joins()
-            .find(ticketId)
-            .orElseThrow(
-                () -> new IllegalStateException("owner ticket " + ticketId + " not found"));
-    if (join.delivery() != JoinDelivery.SETTLE_OWNER_TURN) {
-      throw new IllegalStateException("ticket " + ticketId + " does not settle the owner turn");
-    }
+    ThreadJoin join = tx.joins().find(start.joinInvocationId()).orElseThrow();
     if (!join.matched()) {
       WorkClaims.complete(tx, claim);
       return;
     }
-    switch (start.reason()) {
-      case COMPACTION -> settleCompactionTurn(
-          tx, claim, thread, path, start.compaction(), join, openTurn, now);
-      default -> throw new IllegalStateException(
-          "turn reason " + start.reason() + " has no owner-settled ticket");
-    }
-  }
-
-  /** 压缩 Turn 的结算：评估冻结的摘要并推进父 Thread 历史；子执行失败则落 AssistantErrorPayload。 */
-  private void settleCompactionTurn(
-      HarnessStore.Transaction tx,
-      ClaimedWork claim,
-      ThreadState thread,
-      EntryPath path,
-      CompactionStart start,
-      ThreadJoin join,
-      Entry openTurn,
-      Instant now) {
     ThreadJoinReceipt receipt =
         ThreadJoinProjector.INSTANCE
             .project(tx, join)
@@ -141,7 +110,7 @@ final class OwnerTurnSettlement {
     requestNextWork(tx, claim, advanced, turnEndId, outcome, continueModel, now);
   }
 
-  /** 把票据结果折成一个结果 payload：取消 / 失败落 AssistantError，成功落压缩评估结果。 */
+  /** 把 Join 结果折成一个结果 payload：取消 / 失败落 AssistantError，成功落压缩评估结果。 */
   private static EntryPayload resultPayload(
       HarnessStore.Transaction tx,
       ThreadJoin join,

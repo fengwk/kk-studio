@@ -67,8 +67,8 @@ class ThreadJoinTest {
   }
 
   @Test
-  void acceptsValidInitialRootTicket() {
-    // 测试意图：验证 parentThreadId 与 maxTurns 为 null 的根 ticket 可成功构造。
+  void acceptsValidInitialRootJoin() {
+    // 测试意图：验证 parentThreadId 与 maxTurns 为 null 的根 Join 可成功构造。
     UUID invocationId = id(10);
     UUID childId = id(11);
     ThreadJoin rootJoin =
@@ -568,7 +568,7 @@ class ThreadJoinTest {
 
   @Test
   void validateTransitionSuccess() {
-    // 测试意图：验证 validateTransition 接受合法生命周期演进（初始->remind->match->delivered、无变更幂等校验以及 root ticket 演进）。
+    // 测试意图：验证 validateTransition 接受合法生命周期演进（初始->remind->match->delivered、无变更幂等校验以及根 Join 演进）。
     ThreadJoin initial = initialJoin(id(1), id(2), id(3));
 
     // 初始 -> remind
@@ -628,7 +628,7 @@ class ThreadJoinTest {
             null);
     assertDoesNotThrow(() -> ThreadJoin.validateTransition(initial, initialAdvanceTime));
 
-    // root ticket（parentThreadId 为 null，maxTurns 为 null）生命周期演进
+    // 根 Join（parentThreadId 为 null，maxTurns 为 null）生命周期演进
     ThreadJoin rootInitial =
         new ThreadJoin(
             id(100),
@@ -1118,8 +1118,8 @@ class ThreadJoinTest {
   @Test
   void deliveryFollowsTheParent() {
     // 测试意图：RECEIPT_ONLY 当且仅当无父。
-    ThreadJoin rootTicket = join(null, JoinDelivery.RECEIPT_ONLY);
-    assertEquals(JoinDelivery.RECEIPT_ONLY, rootTicket.delivery());
+    ThreadJoin rootJoin = join(null, JoinDelivery.RECEIPT_ONLY);
+    assertEquals(JoinDelivery.RECEIPT_ONLY, rootJoin.delivery());
     assertThrows(IllegalArgumentException.class, () -> join(null, JoinDelivery.NOTIFY_PARENT));
     assertThrows(IllegalArgumentException.class, () -> join(id(2), JoinDelivery.RECEIPT_ONLY));
     assertEquals(JoinDelivery.NOTIFY_PARENT, join(id(2), JoinDelivery.NOTIFY_PARENT).delivery());

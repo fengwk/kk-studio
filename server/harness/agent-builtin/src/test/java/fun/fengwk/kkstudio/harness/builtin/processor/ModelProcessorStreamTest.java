@@ -484,7 +484,7 @@ class ModelProcessorStreamTest extends ModelProcessorTestSupport {
         model(empty.store, empty.invocationId).status(),
         "ordinary empty COMPLETE semantics must not change");
 
-    // 默认约束的普通 Thread（含 task child）不是 owner-settled 摘要任务：截断 final 不做摘要完整性校验。
+    // 普通 Thread（含子代理任务）不是压缩执行：截断 final 不做摘要完整性校验。
     Fixture taskChild = fixture();
     taskChild.gateway.queueControlled();
     assertEquals(

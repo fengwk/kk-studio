@@ -794,13 +794,13 @@ class HarnessRuntimeManualCompactionTest {
     assertNull(work(fixture.store, new WorkTarget(WorkTargetType.THREAD, baseline.threadId())));
 
     // owner 票据仍然 open，并由当前 open 的 USER_REQUEST 压缩 turn 冻结的 invocation identity 标识。
-    List<ThreadJoin> tickets = joins(fixture.store, result.childThreadId());
-    assertEquals(1, tickets.size());
-    ThreadJoin ticket = tickets.getFirst();
-    assertEquals(JoinDelivery.SETTLE_OWNER_TURN, ticket.delivery());
-    assertEquals(baseline.threadId(), ticket.parentThreadId());
-    assertEquals(start.compaction().joinInvocationId(), ticket.invocationId());
-    assertFalse(ticket.matched());
+    List<ThreadJoin> childJoins = joins(fixture.store, result.childThreadId());
+    assertEquals(1, childJoins.size());
+    ThreadJoin join = childJoins.getFirst();
+    assertEquals(JoinDelivery.SETTLE_OWNER_TURN, join.delivery());
+    assertEquals(baseline.threadId(), join.parentThreadId());
+    assertEquals(start.compaction().joinInvocationId(), join.invocationId());
+    assertFalse(join.matched());
   }
 
   /**
@@ -854,9 +854,9 @@ class HarnessRuntimeManualCompactionTest {
     assertEquals(CompactionTrigger.USER_REQUEST, start.compaction().trigger());
   }
 
-  /** 未结算的 owner 压缩票据同样属于围栏：STOPPED Thread 不因“已经停了”而绕过子 Join 收敛条件。 */
+  /** 未结算的 owner 压缩 Join 同样属于围栏：STOPPED Thread 不因“已经停了”而绕过子 Join 收敛条件。 */
   @Test
-  void stoppedThreadWithUnsettledOwnerTicketStaysFenced() {
+  void stoppedThreadWithUnsettledOwnerJoinStaysFenced() {
     Fixture fixture = fixture();
     ClosedTurnBaseline baseline = seedStoppedCompactionReadyClosedTurn(fixture);
     fixture.resolver.autoConsistent = true;
@@ -887,8 +887,7 @@ class HarnessRuntimeManualCompactionTest {
             () -> fixture.runtime.compactThread(manualCommand(fixture, baseline.threadId())));
     assertEquals(DomainErrorCode.CONFLICT, rejected.code());
     assertEquals(HarnessConflictReason.MANUAL_COMPACTION_UNAVAILABLE.name(), rejected.reason());
-    assertEquals(
-        0, fixture.resolver.calls, "unsettled owner ticket must be rejected before resolve");
+    assertEquals(0, fixture.resolver.calls, "unsettled owner join must be rejected before resolve");
     assertUnchanged(fixture, baseline.threadId(), stoppedHeadId, stoppedVersion, stoppedEntryCount);
   }
 
@@ -935,7 +934,7 @@ class HarnessRuntimeManualCompactionTest {
         fixture, baseline.threadId(), beforeCommands, deferredCommandKey);
   }
 
-  /** open 的手动压缩 turn 与 Stop 的关系：同一 stopRequestId 的重放不动任何事实，新 Stop 取消该压缩并不留未结算票据。 */
+  /** open 的手动压缩 turn 与 Stop 的关系：同一 stopRequestId 的重放不动任何事实，新 Stop 取消该压缩并不留未结算 Join。 */
   @Test
   void inactiveActorStopAndSystemStopGovernOpenManualCompactionOnStoppedThread() {
     Fixture fixture = fixture();
@@ -966,7 +965,7 @@ class HarnessRuntimeManualCompactionTest {
     assertEquals(openHeadId, replayed.head().id());
     assertEquals(openEntryCount, replayed.entries().size());
 
-    // 新 Stop 关闭压缩回合，但不得在压缩子真实退出前冻结票据。
+    // 新 Stop 关闭压缩回合，但不得在压缩子真实退出前匹配 Join。
     ExecutionExitFact pendingExit = seedUnconfirmedDriverExit(fixture.store, compactionChild);
     fixture.runtime.stopRoot(baseline.threadId());
     assertEquals(
@@ -978,7 +977,7 @@ class HarnessRuntimeManualCompactionTest {
     assertEquals(1, joins(fixture.store, compactionChild).size());
     assertNull(work(fixture.store, new WorkTarget(WorkTargetType.THREAD, baseline.threadId())));
 
-    // 迟到的退出确认只收敛已取消的票据，不能催醒已无开放压缩回合的停止父。
+    // 迟到的退出确认只收敛已取消的 Join，不能催醒已无开放压缩回合的停止父。
     confirmExit(fixture.store, pendingExit);
     assertTrue(joins(fixture.store, compactionChild).isEmpty());
     assertFalse(

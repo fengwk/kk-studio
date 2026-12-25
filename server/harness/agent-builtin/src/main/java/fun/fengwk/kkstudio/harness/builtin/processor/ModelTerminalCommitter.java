@@ -50,7 +50,7 @@ final class ModelTerminalCommitter {
   private final UUID threadId;
   private final UUID invocationId;
   private final int attempt;
-  private final boolean ownerSettledSummary;
+  private final boolean compactionThread;
   private final List<ToolBinding> bindings;
   private final String providerName;
   private final ModelStreamPublisher stream;
@@ -63,7 +63,7 @@ final class ModelTerminalCommitter {
       UUID threadId,
       UUID invocationId,
       int attempt,
-      boolean ownerSettledSummary,
+      boolean compactionThread,
       List<ToolBinding> bindings,
       String providerName,
       boolean groupInvocation,
@@ -74,7 +74,7 @@ final class ModelTerminalCommitter {
     this.threadId = Objects.requireNonNull(threadId, "threadId");
     this.invocationId = Objects.requireNonNull(invocationId, "invocationId");
     this.attempt = attempt;
-    this.ownerSettledSummary = ownerSettledSummary;
+    this.compactionThread = compactionThread;
     this.bindings = List.copyOf(Objects.requireNonNull(bindings, "bindings"));
     this.providerName = Objects.requireNonNull(providerName, "providerName");
     this.stream = Objects.requireNonNull(stream, "stream");
@@ -142,7 +142,7 @@ final class ModelTerminalCommitter {
           ProcessorExceptions.describe(failure));
       return finishFailure(invalidResponse(failure));
     }
-    if (ownerSettledSummary) {
+    if (compactionThread) {
       // 过滤结果明确不可恢复：既不能当作摘要，也不无依据地重放同一请求（INVALID_REQUEST 不属于可重试 kind）。
       log.info("compaction summary was filtered by the provider for invocation {}", invocationId);
       return finishFailure(
@@ -179,7 +179,7 @@ final class ModelTerminalCommitter {
     }
     ModelStreamPublisher.Completion accCompletion = stream.complete(prepared);
     ModelStreamPublisher.Snapshot snapshot = stream.snapshot();
-    if (ownerSettledSummary && invalidCompactionFinal(validatedResponse, snapshot.text())) {
+    if (compactionThread && invalidCompactionFinal(validatedResponse, snapshot.text())) {
       // 摘要完整性：截断的结果（LENGTH，含截断的 tool intent）与空 final 都不能成为摘要，也绝不执行截断的 tool call。走既有调用重试
       // （同一预算、无第二套预算），上限耗尽即 FAILED；父 Join 冻结前绝不产生成功回执，也不把部分输出当摘要交给父 Agent。
       String reason = invalidCompactionReason(validatedResponse);

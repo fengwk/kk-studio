@@ -59,7 +59,7 @@ import java.util.UUID;
 /**
  * {@link OwnerTurnSettlement} 的压缩回合结算分支：只有任务内（非 USER_REQUEST）的成功压缩机械续作 owner 模型，失败与取消都不自我唤醒。
  *
- * <p>直接调用 {@code settle}：一次真实事务内锁定 owner Thread、消费已冻结的 SETTLE_OWNER_TURN 票据，并观察 durable
+ * <p>直接调用 {@code settle}：一次真实事务内锁定 owner Thread、消费已匹配的 SETTLE_OWNER_TURN Join，并观察 durable
  * 结果——TURN_END payload 与结算后的 THREAD Work 行。
  */
 class OwnerTurnSettlementTest {
@@ -126,7 +126,7 @@ class OwnerTurnSettlementTest {
     assertNull(threadWork(fixture));
   }
 
-  /** 测试意图：子执行被停止的压缩回合以 STOPPED 结算，closeRequestId 冻结票据身份，且不机械唤醒。 */
+  /** 测试意图：子执行被停止的压缩回合以 STOPPED 结算，closeRequestId 冻结 Join 身份，且不机械唤醒。 */
   @Test
   void cancelledCompactionChildSettlesWithoutMechanicalWake() {
     Fixture fixture = fixture(CompactionTrigger.THRESHOLD, ChildTerminal.CANCELLED);
@@ -143,9 +143,9 @@ class OwnerTurnSettlementTest {
     assertNull(threadWork(fixture));
   }
 
-  /** 测试意图：票据尚未冻结时结算只完成 claim 继续等待，不写任何回合结果。 */
+  /** 测试意图：Join 尚未匹配时结算只完成 claim 继续等待，不写任何回合结果。 */
   @Test
-  void unfrozenTicketCompletesTheClaimWithoutSettlingTheTurn() {
+  void unmatchedJoinCompletesTheClaimWithoutSettlingTheTurn() {
     Fixture fixture = pendingFixture(CompactionTrigger.THRESHOLD);
 
     settle(fixture);
@@ -155,9 +155,9 @@ class OwnerTurnSettlementTest {
     assertNull(threadWork(fixture));
   }
 
-  /** 测试意图：结算票据只属于 owner 自己持有的 COMPACTION Turn，其它 reason 或非 owner 历史都必须返回 null。 */
+  /** 测试意图：只有 owner 自己的摘要压缩 Turn 等待子执行；其它 reason、非 owner 历史与原生压缩都返回 null。 */
   @Test
-  void ticketIdOnlyBelongsToTheOwnerCompactionTurn() {
+  void onlyTheOwnerSummaryTurnAwaitsAChild() {
     Fixture fixture = fixture(CompactionTrigger.THRESHOLD, ChildTerminal.COMPLETED);
     CompactionStart compaction =
         new CompactionStart(
@@ -169,17 +169,26 @@ class OwnerTurnSettlementTest {
             fixture.joinId());
 
     assertNull(
-        OwnerTurnSettlement.ticketId(
+        OwnerTurnSettlement.awaitedSummary(
             ownerThread(fixture),
             new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, fixture.ownerThreadId())));
     assertNull(
-        OwnerTurnSettlement.ticketId(
+        OwnerTurnSettlement.awaitedSummary(
             ownerThread(fixture),
             new TurnStartPayload(
                 TurnStartReason.COMPACTION, SETTINGS, id(9_000L), compaction, null)));
+    assertNull(
+        OwnerTurnSettlement.awaitedSummary(
+            ownerThread(fixture),
+            new TurnStartPayload(
+                TurnStartReason.COMPACTION,
+                SETTINGS,
+                fixture.ownerThreadId(),
+                CompactionStart.nativeRequest(),
+                null)));
     assertEquals(
-        fixture.joinId(),
-        OwnerTurnSettlement.ticketId(
+        compaction,
+        OwnerTurnSettlement.awaitedSummary(
             ownerThread(fixture),
             new TurnStartPayload(
                 TurnStartReason.COMPACTION, SETTINGS, fixture.ownerThreadId(), compaction, null)));
@@ -193,11 +202,9 @@ class OwnerTurnSettlementTest {
           EntryPath path = tx.entries().loadPath(owner.headEntryId());
           Entry openTurn = path.openTurnStart().orElseThrow();
           TurnStartPayload start = (TurnStartPayload) openTurn.payload();
-          assertEquals(fixture.joinId(), OwnerTurnSettlement.ticketId(owner, start));
           new OwnerTurnSettlement(
                   new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")))
-              .settle(
-                  tx, fixture.claim(), owner, path, start, fixture.joinId(), openTurn, tx.now());
+              .settle(tx, fixture.claim(), owner, path, start.compaction(), openTurn, tx.now());
           return null;
         });
   }
@@ -261,7 +268,7 @@ class OwnerTurnSettlementTest {
     return claimOwner(store, ownerThreadId, joinId);
   }
 
-  /** 票据仍未冻结的 fixture：compress 子执行尚未产出终态，owner 的 claim 被唤醒一次。 */
+  /** Join 仍未匹配的 fixture：压缩子执行尚未产出终态，owner 的 claim 被唤醒一次。 */
   private static Fixture pendingFixture(CompactionTrigger trigger) {
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     store.setNow(NOW);
@@ -295,7 +302,7 @@ class OwnerTurnSettlementTest {
     return new Fixture(store, ownerThreadId, joinId, claim);
   }
 
-  /** 一个已关闭 INPUT turn 之后打开 COMPACTION turn；压缩子执行的票据身份在 TURN_START 上冻结。 */
+  /** 一个已关闭 INPUT turn 之后打开 COMPACTION turn；压缩子执行的 Join 身份在 TURN_START 上冻结。 */
   private static UUID seedOwner(
       HarnessStore.Transaction tx, CompactionTrigger trigger, UUID childThreadId, UUID joinId) {
     UUID sessionId = tx.nextId();
@@ -361,7 +368,7 @@ class OwnerTurnSettlementTest {
     return ownerThreadId;
   }
 
-  /** 压缩子执行：一条已应用的源命令与一个已匹配的 SETTLE_OWNER_TURN 票据。 */
+  /** 压缩子执行：一条已应用的源命令与一个已匹配的 SETTLE_OWNER_TURN Join。 */
   private static void seedChild(
       HarnessStore.Transaction tx,
       UUID childThreadId,
@@ -445,12 +452,12 @@ class OwnerTurnSettlementTest {
     ThreadCommand source = queuedSource(childThreadId, payload);
     tx.commands().insert(List.of(source));
     tx.commands().update(List.of(source.markApplied(turnStartId)));
-    ThreadJoin join = ownerTicket(payload, joinId, ownerThreadId, childThreadId);
+    ThreadJoin join = ownerJoin(payload, joinId, ownerThreadId, childThreadId);
     tx.joins().insert(join);
     tx.joins().update(join.match(turnEndId, finalAnswerEntryId, NOW));
   }
 
-  /** 尚未产出终态的子执行：只有已排队的源命令与未匹配的 SETTLE_OWNER_TURN 票据。 */
+  /** 尚未产出终态的子执行：只有已排队的源命令与未匹配的 SETTLE_OWNER_TURN Join。 */
   private static void seedPendingChild(
       HarnessStore.Transaction tx, UUID childThreadId, UUID joinId, UUID ownerThreadId) {
     UUID sessionId = tx.nextId();
@@ -479,7 +486,7 @@ class OwnerTurnSettlementTest {
             NOW);
     tx.threads().insert(idle);
     tx.commands().insert(List.of(queuedSource(childThreadId, payload)));
-    tx.joins().insert(ownerTicket(payload, joinId, ownerThreadId, childThreadId));
+    tx.joins().insert(ownerJoin(payload, joinId, ownerThreadId, childThreadId));
   }
 
   private static ThreadCommand queuedSource(UUID childThreadId, UserMessageCommandPayload payload) {
@@ -495,7 +502,7 @@ class OwnerTurnSettlementTest {
         NOW);
   }
 
-  private static ThreadJoin ownerTicket(
+  private static ThreadJoin ownerJoin(
       UserMessageCommandPayload payload, UUID joinId, UUID ownerThreadId, UUID childThreadId) {
     return new ThreadJoin(
         joinId,

@@ -262,7 +262,7 @@ final class ModelClaimPreparer {
 
     /**
      * 已冻结的 dispatch：{@code groupProgress} 是模型组本次运行的 durable 成员游标（单模型为 null）；{@code
-     * ownerSettledSummary} 表示本线程是 COMPACTION 压缩执行，按 thread.kind 判定，不查询祖先。
+     * compactionThread} 表示本线程是 COMPACTION 压缩执行，按 thread.kind 判定，不查询祖先。
      */
     record Dispatched(
         UUID threadId,
@@ -271,7 +271,7 @@ final class ModelClaimPreparer {
         int attempt,
         ModelRequestSpec request,
         ModelGroupProgress groupProgress,
-        boolean ownerSettledSummary)
+        boolean compactionThread)
         implements Result {}
 
     record Terminated() implements Result {}

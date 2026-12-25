@@ -98,7 +98,7 @@ class PostgresqlSubagentJobsTest {
   }
 
   @Test
-  void waitingAndStoppingJobsAreProjectedWithoutCompactionOrRootTickets() {
+  void waitingAndStoppingJobsAreProjectedWithoutCompactionOrRootJoins() {
     var child = seed(root.threadId(), JoinDelivery.NOTIFY_PARENT, false);
     seed(child.childThreadId(), JoinDelivery.NOTIFY_PARENT, false);
     var stopping = seed(root.threadId(), JoinDelivery.NOTIFY_PARENT, true);

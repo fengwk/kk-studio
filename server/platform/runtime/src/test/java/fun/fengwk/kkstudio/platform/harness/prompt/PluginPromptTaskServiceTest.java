@@ -201,7 +201,7 @@ class PluginPromptTaskServiceTest {
 
   @Test
   @SuppressWarnings("unchecked")
-  void submitAcceptsSourcePromptAndRootTicketInOneTransaction() {
+  void submitAcceptsSourcePromptAndRootJoinInOneTransaction() {
     UUID taskId = service.submit(ORIGIN, AGENT_ID, "system", textContents());
 
     ArgumentCaptor<UUID> taskIds = ArgumentCaptor.forClass(UUID.class);

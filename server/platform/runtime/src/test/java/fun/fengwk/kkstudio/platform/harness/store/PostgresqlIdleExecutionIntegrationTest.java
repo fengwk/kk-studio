@@ -116,6 +116,20 @@ class PostgresqlIdleExecutionIntegrationTest {
     var fork =
         runtime.createForkedSession(
             forkSession, forkId, "fork", source.threadId(), cut, id -> {}, (id, entries) -> {});
+    assertEquals(
+        "THREAD_ID_REUSED",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    runtime.createForkedSession(
+                        forkSession,
+                        UUID.randomUUID(),
+                        "fork",
+                        source.threadId(),
+                        cut,
+                        id -> {},
+                        (id, entries) -> {}))
+            .reason());
     runtime.deleteSessions(List.of(source.sessionId()), ids -> {}, ids -> {});
 
     assertEquals(
@@ -140,20 +154,6 @@ class PostgresqlIdleExecutionIntegrationTest {
                         forkSession,
                         forkId,
                         "another name",
-                        source.threadId(),
-                        cut,
-                        id -> {},
-                        (id, entries) -> {}))
-            .reason());
-    assertEquals(
-        "THREAD_ID_REUSED",
-        assertThrows(
-                DomainException.class,
-                () ->
-                    runtime.createForkedSession(
-                        forkSession,
-                        UUID.randomUUID(),
-                        "fork",
                         source.threadId(),
                         cut,
                         id -> {},

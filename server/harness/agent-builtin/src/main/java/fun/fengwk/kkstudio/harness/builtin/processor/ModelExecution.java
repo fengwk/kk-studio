@@ -99,7 +99,7 @@ public final class ModelExecution
       UUID threadId,
       UUID turnStartEntryId,
       int attempt,
-      boolean ownerSettledSummary,
+      boolean compactionThread,
       List<ToolBinding> bindings,
       ModelProcessorConfig config,
       String providerName,
@@ -130,7 +130,7 @@ public final class ModelExecution
             scheduler,
             flushExecutor);
     this.terminal =
-        createTerminal(config, ownerSettledSummary, bindings, providerName, groupInvocation);
+        createTerminal(config, compactionThread, bindings, providerName, groupInvocation);
   }
 
   /** lease heartbeat 在每次 tick 时读取部署配置；停止或丢失 lease 即 abandon。 */
@@ -169,7 +169,7 @@ public final class ModelExecution
 
   private ModelTerminalCommitter createTerminal(
       ModelProcessorConfig config,
-      boolean ownerSettledSummary,
+      boolean compactionThread,
       List<ToolBinding> bindings,
       String providerName,
       boolean groupInvocation) {
@@ -180,7 +180,7 @@ public final class ModelExecution
         threadId,
         invocationId,
         attempt,
-        ownerSettledSummary,
+        compactionThread,
         Objects.requireNonNull(bindings, "bindings"),
         Objects.requireNonNull(providerName, "providerName"),
         groupInvocation,

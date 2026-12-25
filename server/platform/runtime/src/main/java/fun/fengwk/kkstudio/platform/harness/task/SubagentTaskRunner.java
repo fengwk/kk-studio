@@ -196,16 +196,7 @@ public class SubagentTaskRunner implements SubagentRunner {
       return named.get();
     }
     boolean otherEnvironment =
-        parentRuntime.subagents().stream()
-            .anyMatch(
-                subagent ->
-                    request.subagentType().equals(subagent.name())
-                        && subagent.environmentId() != null
-                        && (identity.placement() == null
-                            || !identity
-                                .placement()
-                                .environmentId()
-                                .equals(subagent.environmentId())));
+        findByName(parentRuntime.subagents(), request.subagentType()).isPresent();
     throw reject(
         "subagent_type \""
             + request.subagentType()
@@ -218,8 +209,8 @@ public class SubagentTaskRunner implements SubagentRunner {
   }
 
   private static Optional<AgentRuntime.SubagentRuntime> findByName(
-      List<AgentRuntime.SubagentRuntime> allowed, String name) {
-    return allowed.stream().filter(subagent -> subagent.name().equals(name)).findFirst();
+      List<AgentRuntime.SubagentRuntime> subagents, String name) {
+    return subagents.stream().filter(subagent -> subagent.name().equals(name)).findFirst();
   }
 
   private AgentRuntime currentAgent(TurnIdentity identity) {

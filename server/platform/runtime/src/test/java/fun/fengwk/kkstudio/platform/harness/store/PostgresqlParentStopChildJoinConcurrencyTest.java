@@ -440,7 +440,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
   @Test
   void childTerminalApplyDeliversReceiptOnceThenParentStopCancelsQueuedDeliveryOnPostgres() {
     // 测试意图：验证子线程率先执行 Terminal Apply 并成功闭合 Turn 时：
-    // 1. 在同一个 PostgreSQL 事务内Join 凭据被原子匹配并向父级注入唯一的 NOTIFICATION 回执命令；
+    // 1. 在同一个 PostgreSQL 事务内 Join被原子匹配并向父级注入唯一的 NOTIFICATION 回执命令；
     // 2. 紧接着父线程执行 Stop 时，父级在原子 Stop 事务内将该已入队但未消费的回执命令物化为历史 NOTIFICATION
     //    Entry 并标记 APPLIED（保留通知、不唤醒模型），且 Join 凭据的 deliveryCommandSequence 保持原值，不发生重复交付或序列错乱。
     Instant now = T1;

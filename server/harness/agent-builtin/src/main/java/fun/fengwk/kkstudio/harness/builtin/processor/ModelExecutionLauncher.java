@@ -136,7 +136,7 @@ final class ModelExecutionLauncher {
         dispatched.threadId(),
         dispatched.turnStartEntryId(),
         attempt,
-        dispatched.ownerSettledSummary(),
+        dispatched.compactionThread(),
         request.toolBindings(),
         executionConfig(leaseConfig),
         request.model().providerName(),

@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
@@ -207,10 +208,9 @@ public final class ThreadProcessor {
     EntryPath path = tx.entries().loadPath(thread.headEntryId());
     Optional<Entry> openTurn = path.openTurnStart();
     if (openTurn.isPresent() && openTurn.get().payload() instanceof TurnStartPayload startPayload) {
-      UUID ticketId = OwnerTurnSettlement.ticketId(thread, startPayload);
-      if (ticketId != null) {
-        ownerTurnSettlement.settle(
-            tx, claim, thread, path, startPayload, ticketId, openTurn.get(), now);
+      CompactionStart awaited = OwnerTurnSettlement.awaitedSummary(thread, startPayload);
+      if (awaited != null) {
+        ownerTurnSettlement.settle(tx, claim, thread, path, awaited, openTurn.get(), now);
         return;
       }
     }

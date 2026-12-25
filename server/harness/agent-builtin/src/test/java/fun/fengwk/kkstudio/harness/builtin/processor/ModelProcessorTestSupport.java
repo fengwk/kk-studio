@@ -437,7 +437,7 @@ abstract class ModelProcessorTestSupport {
       }
       this.baseline = seedBaseline(store, NOW, compactionChild);
       if (compactionChild) {
-        seedOwnerSettledTicket(
+        seedOwnerSettledJoin(
             store, baseline.sessionId(), baseline.rootEntryId(), baseline.threadId());
       }
       this.invocationId = seedInvocation(store, baseline, requestSpec, NOW);
@@ -659,8 +659,8 @@ abstract class ModelProcessorTestSupport {
         });
   }
 
-  /** 真正由父 Turn owner 结算的摘要任务：kind=COMPACTION 且票据 delivery=SETTLE_OWNER_TURN。 */
-  static void seedOwnerSettledTicket(
+  /** 真正由父 Turn owner 结算的摘要任务：kind=COMPACTION 且 Join delivery=SETTLE_OWNER_TURN。 */
+  static void seedOwnerSettledJoin(
       InMemoryBuiltinHarnessStore store, UUID sessionId, UUID rootEntryId, UUID threadId) {
     store.transaction(
         tx -> {
