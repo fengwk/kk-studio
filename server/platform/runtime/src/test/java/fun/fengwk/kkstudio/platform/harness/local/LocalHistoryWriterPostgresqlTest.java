@@ -333,6 +333,7 @@ class LocalHistoryWriterPostgresqlTest {
                         TurnEndReason.USER_STOP);
             assertEquals(thread.version() + 1, result.thread().version());
             var path = tx.entries().loadPath(result.thread().headEntryId());
+            var endId = path.entries().getLast().id();
             var end = (TurnEndPayload) path.entries().getLast().payload();
             assertEquals(
                 kind.equals("completed")
@@ -346,9 +347,7 @@ class LocalHistoryWriterPostgresqlTest {
                     ? "SUCCEEDED"
                     : kind.equals("aborted") ? "CANCELLED" : "FAILED",
                 result.terminalStatus());
-            assertEquals(
-                result.lastTurnEndId(),
-                privateStore(tx).find(runId).orElseThrow().lastStepEntryId());
+            assertEquals(endId, privateStore(tx).find(runId).orElseThrow().lastStepEntryId());
             return null;
           });
     }
