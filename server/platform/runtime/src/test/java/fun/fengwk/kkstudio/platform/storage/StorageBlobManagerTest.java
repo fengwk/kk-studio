@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -69,30 +70,66 @@ class StorageBlobManagerTest {
   }
 
   @Test
-  void deletingSourceReleasesDurableModelViewOwnersInTheSameTransaction() {
+  void releasingSourceToZeroLeavesImageModelViewsToSweep() {
     UUID sourceBlobId = UUID.randomUUID();
-    UUID viewBlobId = UUID.randomUUID();
     StorageBlobRepository repository = deletingRepository(sourceBlobId);
-    when(repository.deleteImageModelViews(sourceBlobId)).thenReturn(List.of(viewBlobId));
-    when(repository.releaseOnce(viewBlobId)).thenReturn(true);
-    StorageBlob activeView = new StorageBlob();
-    activeView.setId(viewBlobId);
-    activeView.setRefCount(1L);
-    when(repository.getById(viewBlobId)).thenReturn(activeView);
+    StorageMaintenanceWakeup wakeup = mock(StorageMaintenanceWakeup.class);
     StorageBlobManager manager =
         newManager(
             repository,
             mock(S3StorageService.class),
             mock(S3PresignService.class),
-            provider(mock(StorageMaintenanceWakeup.class)));
+            provider(wakeup));
     TransactionSynchronizationManager.initSynchronization();
 
     assertTrue(manager.release(sourceBlobId));
 
+    verify(repository).releaseOnce(sourceBlobId);
+    verify(repository, never()).deleteImageModelViews(any());
+    verify(repository, never()).lockByIds(any());
+    TransactionSynchronizationManager.getSynchronizations()
+        .forEach(TransactionSynchronization::afterCommit);
+    verify(wakeup).wake();
+  }
+
+  @Test
+  void deletingSweepDeletesViewsAndReleasesEachViewOnceAfterLockingAll() {
+    UUID blobId = UUID.randomUUID();
+    UUID viewOne = UUID.randomUUID();
+    UUID viewTwo = UUID.randomUUID();
+    StorageBlobRepository repository = mock(StorageBlobRepository.class);
+    when(repository.listDeletingIds(StorageBlobManager.MAX_SWEEP_BATCH))
+        .thenReturn(List.of(blobId));
+    when(repository.getById(blobId)).thenReturn(deletingBlob(blobId));
+    when(repository.deleteImageModelViews(blobId)).thenReturn(List.of(viewOne, viewTwo));
+    when(repository.releaseOnce(viewOne)).thenReturn(true);
+    when(repository.releaseOnce(viewTwo)).thenReturn(true);
+    when(repository.getById(viewOne)).thenReturn(deletingBlob(viewOne));
+    when(repository.getById(viewTwo)).thenReturn(deletingBlob(viewTwo));
+    StorageMaintenanceWakeup wakeup = mock(StorageMaintenanceWakeup.class);
+    StorageBlobManager manager =
+        new StorageBlobManager(
+            repository,
+            mock(S3StorageService.class),
+            mock(S3PresignService.class),
+            provider(wakeup),
+            mock(StorageObjectCleanupService.class),
+            ORIGINAL_RETIRE_DELAY,
+            PREVIEW_RETIRE_DELAY,
+            mock(PlatformTransactionManager.class));
+    TransactionSynchronizationManager.initSynchronization();
+
+    assertEquals(1, manager.sweepDeleting());
+
     InOrder order = inOrder(repository);
-    order.verify(repository).releaseOnce(sourceBlobId);
-    order.verify(repository).deleteImageModelViews(sourceBlobId);
-    order.verify(repository).releaseOnce(viewBlobId);
+    order.verify(repository).deleteImageModelViews(blobId);
+    order.verify(repository).lockByIds(List.of(viewOne, viewTwo));
+    order.verify(repository).releaseOnce(viewOne);
+    order.verify(repository).releaseOnce(viewTwo);
+    order.verify(repository).deleteDeleting(blobId);
+    TransactionSynchronizationManager.getSynchronizations()
+        .forEach(TransactionSynchronization::afterCommit);
+    verify(wakeup, times(2)).wake();
   }
 
   @Test

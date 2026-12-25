@@ -135,7 +135,7 @@ create table storage_image_model_view (
 
 create index idx_storage_image_model_view_blob on storage_image_model_view (view_blob_id);
 
-comment on table storage_image_model_view is '模型图片档位派生视图';
+comment on table storage_image_model_view is '模型图片档位派生视图；原图零引用回收时删除关系并释放派生图引用';
 comment on column storage_image_model_view.source_blob_id is '原图 Blob ID';
 comment on column storage_image_model_view.image_tier is '派生档位（如 `720P` / `1080P`）';
 comment on column storage_image_model_view.view_blob_id is '派生缩放图 Blob ID';
@@ -144,7 +144,7 @@ comment on column storage_image_model_view.original_height is '原图高';
 comment on column storage_image_model_view.display_width is '派生图展示宽';
 comment on column storage_image_model_view.display_height is '派生图展示高';
 comment on column storage_image_model_view.created_at is '创建时间';
-comment on index idx_storage_image_model_view_blob is '回收 Blob 时检查仍引用它的派生视图';
+comment on index idx_storage_image_model_view_blob is '外键检查派生图 Blob 是否仍被视图关系引用';
 
 create table storage_object_cleanup (
     key              varchar(512)    not null,
