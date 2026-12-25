@@ -39,8 +39,8 @@ public interface AgentDriver {
     return Optional.empty();
   }
 
-  /** Driver 声明的能力集。 */
-  DriverCapabilities capabilities();
+  /** Driver 声明空闲手动压缩由摘要分支还是原生程序完成。 */
+  ManualCompaction manualCompaction();
 
   /** 校验 Driver settings JSON object 文本的合法性；不合法时抛出 IllegalArgumentException。 */
   void validateSettings(String settingsJson);

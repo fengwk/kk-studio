@@ -2530,13 +2530,11 @@ export type PromptCacheState =
   | 'CONFIGURABLE'
   | 'PROVIDER_MANAGED'
   | 'UNMANAGED'
-  | 'UNSUPPORTED'
 
 export const PROMPT_CACHE_STATE_VALUES: readonly PromptCacheState[] = [
   'CONFIGURABLE',
   'PROVIDER_MANAGED',
   'UNMANAGED',
-  'UNSUPPORTED',
 ]
 
 /** Java：fun.fengwk.kkstudio.platform.catalog.dto.ProviderCreateDTO */
@@ -2928,7 +2926,6 @@ export interface SystemSettingsSchemaFieldDTO {
 
 /** Java：fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsSchemaDTO.FieldType */
 export type SystemSettingsSchemaFieldType =
-  | 'BOOLEAN'
   | 'INTEGER'
   | 'INTEGER_LIST'
   | 'LONG'
@@ -2938,7 +2935,6 @@ export type SystemSettingsSchemaFieldType =
   | 'PERMISSION'
 
 export const SYSTEM_SETTINGS_SCHEMA_FIELD_TYPE_VALUES: readonly SystemSettingsSchemaFieldType[] = [
-  'BOOLEAN',
   'INTEGER',
   'INTEGER_LIST',
   'LONG',

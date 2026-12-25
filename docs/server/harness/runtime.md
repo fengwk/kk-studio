@@ -164,7 +164,7 @@ Builtin 摘要压缩让后续模型请求读取摘要和保留段，原历史仍
 
 Driver 可通过 `liveExecution` 返回运行 ID、首个 `TURN_START` 锚点、等待标记及任务列表，身份只从历史锚点读取。本地 Driver 仅返回未停止线程上没有 `journal.stop` 标记的未结束运行。宿主内 kk-cli 的本地来源权限按此运行 ID 校验，身份从运行的首个步骤锚点解析，不要求该锚点等于当前打开步骤；跨步骤和后台等待不切换执行身份，停止或撤权后立即失效。其自身及以它为父的退出记录不阻塞该活动评估；快照与 `job_list` 通过 `LiveJobs` 合并 Driver 原生任务、子任务与后台 shell。
 
-`AgentDriver` 声明是否支持 Fork 和手动压缩模式（`UNSUPPORTED` / `IDLE_SUMMARY` / `IDLE_NATIVE`）。驱动接收回合时可拒绝（`Rejected`）、处理压缩（`Compaction`）、要求先压缩再试（`CompactionRequired`），或接受并生成任务（`Accepted`）。驱动自行管理私有表的锁、停止、响应写入和两阶段删除，通用存储不引用驱动私有结构。
+`AgentDriver` 声明 Fork 支持情况，以及空闲压缩由摘要分支还是原生程序完成（`IDLE_SUMMARY` / `IDLE_NATIVE`）。驱动接收回合时可拒绝（`Rejected`）、处理压缩（`Compaction`）、要求先压缩再试（`CompactionRequired`），或接受并生成任务（`Accepted`）。驱动自行管理私有表的锁、停止、响应写入和两阶段删除，通用存储不引用驱动私有结构。
 
 ## 停止单个云端任务
 

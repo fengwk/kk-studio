@@ -1,13 +1,10 @@
 import { useId, type ReactNode } from 'react'
-import { Switch } from '@/shared/ui/controls/Switch'
 import { NumberInput } from '@/shared/ui/controls/NumberInput'
 import { Select } from '@/shared/ui/controls/Select'
 import { TagInput } from '@/shared/ui/controls/TagInput'
 import { StringTagInput } from '@/shared/ui/controls/StringTagInput'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import { FieldLabel } from '@/shared/ui/controls/FieldLabel'
-import { HelpHint } from '@/shared/ui/controls/HelpHint'
-import { useI18n } from '@/shared/i18n'
 
 export function SettingsCard({
   title,
@@ -27,39 +24,6 @@ export function SettingsCard({
       </header>
       {children}
     </section>
-  )
-}
-
-export function SettingsSwitchRow({
-  label,
-  description,
-  checked,
-  onChange,
-  disabled = false,
-  fieldPath,
-  nullable = false,
-}: {
-  label: string
-  description?: string
-  checked: boolean
-  onChange: (next: boolean) => void
-  disabled?: boolean
-  fieldPath?: string
-  nullable?: boolean
-}) {
-  const { t } = useI18n()
-  return (
-    <div
-      className="settings-row"
-      data-settings-field-path={fieldPath}
-      data-settings-nullable={nullable}
-    >
-      <div className="settings-row-text">
-        <strong>{label}</strong>
-        {description ? <HelpHint label={t('shared.helpAbout', { topic: label })}>{description}</HelpHint> : null}
-      </div>
-      <Switch checked={checked} onChange={onChange} label={label} disabled={disabled} />
-    </div>
   )
 }
 

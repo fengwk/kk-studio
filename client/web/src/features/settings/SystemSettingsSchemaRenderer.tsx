@@ -5,7 +5,6 @@ import {
   SettingsIntegerListField,
   SettingsNumberField,
   SettingsSelectField,
-  SettingsSwitchRow,
   SettingsTextField,
   SettingsTextListField,
 } from '@/features/settings/settings-primitives'
@@ -79,17 +78,6 @@ function SchemaField({
   const update = (next: unknown) => onChange(setDraftValue(draft, field.path, next))
 
   switch (field.type) {
-    case 'BOOLEAN':
-      return (
-        <SettingsSwitchRow
-          fieldPath={field.path}
-          nullable={field.nullable}
-          label={label}
-          description={hint}
-          checked={value as boolean}
-          onChange={update}
-        />
-      )
     case 'INTEGER':
     case 'LONG':
       return (

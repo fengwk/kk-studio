@@ -201,24 +201,13 @@ final class TurnPathValidator {
 
   private void requireFailedOutcome(TurnEndPayload end) {
     requireInput("a failed turn");
-    if (end.reason() == TurnEndReason.EXECUTION_FAILED) {
-      requireExecutionFailureOutcome();
-    } else if (end.reason() == TurnEndReason.OUTPUT_TRUNCATED
+    if (end.reason() == TurnEndReason.OUTPUT_TRUNCATED
         || end.reason() == TurnEndReason.CONTENT_FILTERED) {
       requireTruncatedOutcome(end.reason());
     } else if (!(assistantResultEntry != null
         && assistantResultEntry.payload() instanceof AssistantErrorPayload)) {
       throw new IllegalArgumentException("failed turns require an ASSISTANT_ERROR result");
     }
-  }
-
-  private void requireExecutionFailureOutcome() {
-    if (openReason != TurnStartReason.INPUT && openReason != TurnStartReason.CONTINUATION) {
-      throw new IllegalArgumentException(
-          "execution failure is only allowed for INPUT or CONTINUATION turns");
-    }
-    requireAssistantMessage("execution failed");
-    requireCompleteToolResults("execution failed");
   }
 
   /**

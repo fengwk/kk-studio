@@ -211,46 +211,6 @@ describe('system settings schema renderer', () => {
     expect(container.textContent).not.toContain('⟦missing:')
   })
 
-  it('consumes BOOLEAN hints through the switch row description', () => {
-    // Fixture 已不含 BOOLEAN 字段：用合成 BOOLEAN leaf 覆盖 renderer 的 switch row hint→description 消费路径。
-    const baseDraft = settingsSectionsToDraft(makeSettingsDto())
-    const draft = {
-      ...baseDraft,
-      advanced: { ...baseDraft.advanced, syntheticFlag: false },
-    } as SystemSettingsSectionsDraft
-    const section: SystemSettingsSchemaDTO['sections'][number] = {
-      key: 'advanced',
-      labelKey: 'settings.tabs.advanced',
-      descriptionKey: 'settings.section.advanced.description',
-      groups: [
-        {
-          key: 'advanced.synthetic',
-          labelKey: 'settings.section.advanced.processor.title',
-          descriptionKey: 'settings.section.advanced.processor.description',
-          fields: [
-            {
-              path: 'advanced.syntheticFlag',
-              labelKey: 'settings.field.backendNetwork.proxyUrl',
-              hintKey: 'settings.field.backendNetwork.proxyUrl.hint',
-              type: 'BOOLEAN',
-              nullable: false,
-              min: null,
-              max: null,
-              options: null,
-            },
-          ],
-        },
-      ],
-    }
-    renderRenderer(
-      <SystemSettingsSchemaRenderer schema={{ sections: [section] }} draft={draft} onChange={() => {}} />,
-    )
-    const switchRow = screen
-      .getByRole('switch', { name: '代理地址' })
-      .closest('.settings-row')!
-    expect(within(switchRow as HTMLElement).getByRole('button', { name: '帮助：代理地址' })).toBeInTheDocument()
-  })
-
   it('fail-closes on a duplicate field path', () => {
     const schema = makeSettingsSchema()
     const draft = settingsSectionsToDraft(makeSettingsDto())

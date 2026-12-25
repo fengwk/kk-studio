@@ -34,12 +34,11 @@ import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.TurnBaseline;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverApplied;
-import fun.fengwk.kkstudio.harness.spi.driver.DriverCapabilities;
-import fun.fengwk.kkstudio.harness.spi.driver.DriverCapabilities.ManualCompaction;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverStopResult;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverStorage;
 import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
+import fun.fengwk.kkstudio.harness.spi.driver.ManualCompaction;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
 import fun.fengwk.kkstudio.harness.spi.store.DriverThreadDeletion;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -279,8 +278,8 @@ class PostgresqlThreadDeletionLifecycleTest {
     }
 
     @Override
-    public DriverCapabilities capabilities() {
-      return new DriverCapabilities(ManualCompaction.UNSUPPORTED);
+    public ManualCompaction manualCompaction() {
+      return ManualCompaction.IDLE_SUMMARY;
     }
 
     @Override
