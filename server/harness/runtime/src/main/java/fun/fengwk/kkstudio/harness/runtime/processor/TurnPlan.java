@@ -21,8 +21,8 @@ import java.util.UUID;
  * 直接在当前事务内原子提交。Thread YOLO 取自同一事务已锁定的当前值，不进入 plan。{@code preparation} 非空当且仅当 {@code reason ==
  * COMPACTION}。
  *
- * <p>{@code cutoffSequence} 是本次 INPUT / CONTINUATION 冻结的已接受序列上界（{@code nextCommandSequence - 1}）；
- * {@code appliedEntryIds} 给出每条已消费 Command 的物化坐标：用户输入/配置引用 TURN_START，系统通知引用自身 NOTIFICATION Entry。
+ * <p>{@code cutoffSequence} 是本次 INPUT 冻结的已接受序列上界（{@code nextCommandSequence - 1}）； {@code
+ * appliedEntryIds} 给出每条已消费 Command 的物化坐标：用户输入引用 TURN_START，系统通知引用自身 NOTIFICATION Entry。
  * 提交时同一事务把该坐标写入 Command、推进 head、输入水位与 Invocation。
  */
 record TurnPlan(
@@ -65,7 +65,7 @@ record TurnPlan(
     return appliedEntryIds.get(sequence);
   }
 
-  /** continuation/compaction 保留的真实输入命令（user-like 或通知）仍 queued 时需要一次显式 THREAD wake。 */
+  /** continuation/compaction 未消费的真实输入命令（user-like 或通知）仍 queued 时需要一次显式 THREAD wake。 */
   boolean hasDeferredUserMessages() {
     for (ThreadCommand command : plannedCommands) {
       if ((command.type().isMessage() || command.type().isNotification())

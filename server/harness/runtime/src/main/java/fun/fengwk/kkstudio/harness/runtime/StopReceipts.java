@@ -19,7 +19,7 @@ import java.util.UUID;
  * Stop 回执组装：把每个节点收敛后的停止边界与被取消命令固化为 {@link StoppedThreadReceipt}，并组装最终 {@link StopResult} 与本地取消集合。
  *
  * <p>首次 Stop 的回执按 Thread UuidOrder 排序；replay 直接返回持久保存的集合与顺序，不以当前树重算。人工输入 {@code USER_MESSAGE}
- * 额外进入草稿恢复列表，系统通知、CUSTOM_MESSAGE 与 SET_* 只计入取消数量。
+ * 额外进入草稿恢复列表，系统通知与 CUSTOM_MESSAGE 只计入取消数量。
  */
 final class StopReceipts {
 

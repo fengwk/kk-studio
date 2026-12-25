@@ -5,15 +5,10 @@ import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 
 import java.util.List;
 
@@ -25,9 +20,6 @@ import java.util.List;
  * AcceptCommandsControl} 编排，精确重放由 {@link AcceptCommandsReplay} 承担。
  */
 final class AcceptCommandsValidation {
-
-  private static final List<ThreadCommandType> SET_PREFIX_ORDER =
-      List.of(ThreadCommandType.SET_EXECUTION);
 
   private AcceptCommandsValidation() {}
 
@@ -43,31 +35,15 @@ final class AcceptCommandsValidation {
   /**
    * 校验 spawn 与既有 Thread 接受路径共用的 batch shape；请求值对象保证 batch 非空。
    *
-   * <p>SET_* 每类至多一次且全部出现在消息之前。spawn 要求<b>恰有一条</b>末尾 user-like 输入；既有 Thread 接受允许 settings-only
-   * batch（0 条 user-like），最多一条 user-like 且必须位于末尾。非法 batch 是请求校验错误，抛 {@link DomainException} 而非业务冲突。
+   * <p>spawn 要求<b>恰有一条</b>末尾 user-like 输入；既有 Thread 接受最多一条 user-like 且若存在必须位于末尾（允许 0 条
+   * user-like）。非法 batch 是请求校验错误，抛 {@link DomainException} 而非业务冲突。
    *
    * @param targetLabel 用于错误消息的来源标签
    */
   static void validateBatchShape(
       String targetLabel, List<NewThreadCommand> commands, boolean requireUserLike) {
     int userLikeCount = 0;
-    int lastSetOrder = -1;
-    boolean sawMessage = false;
     for (NewThreadCommand command : commands) {
-      ThreadCommandPayload payload = command.payload();
-      if (payload.type().isSetting()) {
-        if (sawMessage) {
-          throw invalidBatch(targetLabel, "SET_* commands must precede all messages");
-        }
-        int order = SET_PREFIX_ORDER.indexOf(payload.type());
-        if (order <= lastSetOrder) {
-          throw invalidBatch(
-              targetLabel, "SET_* prefix must use the fixed order and each type at most once");
-        }
-        lastSetOrder = order;
-        continue;
-      }
-      sawMessage = true;
       if (isUserLike(command)) {
         userLikeCount++;
       }
@@ -86,8 +62,7 @@ final class AcceptCommandsValidation {
 
   /**
    * THREAD 全新 batch 的 admission：cursor-bound 批次必须精确匹配 head / next sequence，stale cursor 确定性拒绝；单条纯
-   * USER_MESSAGE 批次按锁内当前邮箱尾部入队，不读取客户端的 head / sequence。SET_EXECUTION 只入队、由 Reducer 于下一个 INPUT
-   * 边界收割，不参与 admission——即使 Thread 处于 live Model / Tool 或有 queued 消息 / THREAD Work 也照常接受。
+   * USER_MESSAGE 批次按锁内当前邮箱尾部入队，不读取客户端的 head / sequence。
    */
   static void validateThreadBatchAdmission(
       AcceptCommandsTarget.Thread target, ThreadState thread, boolean cursorFreeBatch) {
@@ -140,38 +115,6 @@ final class AcceptCommandsValidation {
           || !result.requestHash().equals(request.requestHash())) {
         throw new IllegalStateException(
             "command preflight must preserve idempotencyKey and requestHash at index " + i);
-      }
-    }
-  }
-
-  static void validateExecutionCommandsOnNewRoot(
-      DriverRegistry driverRegistry, BranchSettings rootSettings, List<NewThreadCommand> commands) {
-    if (rootSettings.execution() != null) {
-      driverRegistry.validate(rootSettings.execution());
-    }
-    for (NewThreadCommand command : commands) {
-      if (command.payload() instanceof SetExecutionCommandPayload setExecution) {
-        driverRegistry.validate(setExecution.execution());
-      }
-    }
-  }
-
-  static void validateExecutionCommandsOnThread(
-      BranchSettings currentSettings,
-      List<NewThreadCommand> commands,
-      DriverRegistry driverRegistry) {
-    for (NewThreadCommand command : commands) {
-      if (command.payload() instanceof SetExecutionCommandPayload setExecution) {
-        driverRegistry.validate(setExecution.execution());
-        if (currentSettings.execution() != null
-            && !currentSettings.execution().driver().equals(setExecution.execution().driver())) {
-          throw DomainException.validation(
-              "execution",
-              "driver cannot be changed on an existing thread: current="
-                  + currentSettings.execution().driver()
-                  + ", requested="
-                  + setExecution.execution().driver());
-        }
       }
     }
   }

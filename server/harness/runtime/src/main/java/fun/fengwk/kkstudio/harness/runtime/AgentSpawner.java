@@ -57,7 +57,7 @@ public final class AgentSpawner {
   /**
    * 在调用方事务内创建（或续用）Thread、写入首批命令并登记票据；{@code preflight} 只作用于本批全新命令。
    *
-   * <p>与用户直接输入共用同一套 Driver 校验：续用既有 Thread 时按当前分支设置校验 SET_EXECUTION，全新执行根与子 Thread 按请求设置校验。
+   * <p>全新执行根与子 Thread 按请求设置校验 Driver。
    */
   public static AcceptedCommands spawn(
       HarnessStore.Transaction tx,
@@ -94,11 +94,10 @@ public final class AgentSpawner {
     Objects.requireNonNull(request, "request");
     Objects.requireNonNull(preflight, "preflight");
     Objects.requireNonNull(driverRegistry, "driverRegistry");
-    // 统一创建路径复用 accept 的 batch 形状规则，且在任何写入之前拒绝非法请求（含 settings-only / 多输入 / SET 乱序）。
+    // 统一创建路径复用 accept 的 batch 形状规则，且在任何写入之前拒绝非法请求（含多输入 / 非末尾输入）。
     AcceptCommandsValidation.validateBatchShape("SpawnRequest", request.commands(), true);
-    if (request.continuation() == null) {
-      AcceptCommandsValidation.validateExecutionCommandsOnNewRoot(
-          driverRegistry, request.settings(), request.commands());
+    if (request.continuation() == null && request.settings().execution() != null) {
+      driverRegistry.validate(request.settings().execution());
     }
     if (request.sameSessionBranch() != null) {
       return spawnSameSessionBranch(

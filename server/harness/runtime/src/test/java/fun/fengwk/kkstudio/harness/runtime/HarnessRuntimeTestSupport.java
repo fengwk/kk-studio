@@ -11,6 +11,7 @@ import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -21,10 +22,15 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
+import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobKind;
+import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -880,6 +886,21 @@ public final class HarnessRuntimeTestSupport {
         idempotencyKey,
         ThreadCommandPayloadJsonCodec.requestHash(
             new CustomMessageCommandPayload(AgentMessage.user(SystemReminder.wrap(text)))));
+  }
+
+  /** 非唤醒的取消回执通知命令：只记录事实，不单独触发模型输入需求。 */
+  static NewThreadCommand notificationCommand(UUID idempotencyKey) {
+    NotificationCommandPayload payload =
+        new NotificationCommandPayload(
+            new NotificationPayload(
+                idempotencyKey,
+                NotificationKind.JOB_RESULT,
+                UUID.fromString("00000000-0000-0000-0000-000000999999"),
+                new JobReceipt(
+                    "job", JobKind.SUBAGENT, JobStatus.CANCELLED, "agent", null, null, null, null),
+                null));
+    return new NewThreadCommand(
+        payload, idempotencyKey, ThreadCommandPayloadJsonCodec.requestHash(payload));
   }
 
   static UserMessageCommandPayload userMessagePayload(String text) {

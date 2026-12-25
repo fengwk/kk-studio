@@ -19,7 +19,6 @@ import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -37,7 +36,7 @@ import java.util.UUID;
  * Typed Thread command payload 的严格、确定性 JSON codec。
  *
  * <p>command type 本身不编码：durable {@code kind} 单列与 HTTP DTO 外层 discriminator 负责类型。 USER/CUSTOM 的
- * {@code message} 子树委派 {@link AgentMessageJsonCodec}；SET_EXECUTION 携带 Driver 与设置。
+ * {@code message} 子树委派 {@link AgentMessageJsonCodec}。
  *
  * <p>codec 边界拒绝：未知 / 缺失 / 错误类型 / 显式 JSON null（除规定 optional 字段）；trailing token（共享 {@link
  * ObjectMapper} 启用 {@link DeserializationFeature#FAIL_ON_TRAILING_TOKENS}）；duplicate field（启用
@@ -50,7 +49,6 @@ public final class ThreadCommandPayloadJsonCodec {
   private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
 
   private static final Set<String> USER_MESSAGE_FIELDS = orderedSet("message");
-  private static final Set<String> SET_EXECUTION_FIELDS = orderedSet("execution");
 
   private static final AgentMessageJsonCodec MESSAGE_CODEC = new AgentMessageJsonCodec();
 
@@ -110,7 +108,6 @@ public final class ThreadCommandPayloadJsonCodec {
     return switch (type) {
       case USER_MESSAGE -> decodeUserMessage(root);
       case CUSTOM_MESSAGE -> decodeCustomMessage(root);
-      case SET_EXECUTION -> decodeSetExecution(root);
       case NOTIFICATION -> new NotificationCommandPayload(
           HistoryEntryPayloadJsonCodec.decodeNotification(root));
     };
@@ -164,9 +161,6 @@ public final class ThreadCommandPayloadJsonCodec {
         }
         yield node;
       }
-      case SetExecutionCommandPayload value -> NODES
-          .objectNode()
-          .set("execution", ExecutionSelectionJsonCodec.encode(value.execution()));
       case NotificationCommandPayload value -> HistoryEntryPayloadJsonCodec.encodeNotification(
           value.notification());
     };
@@ -209,13 +203,6 @@ public final class ThreadCommandPayloadJsonCodec {
         ? StrictJson.standard()
             .read(node.get("identity"), TurnIdentity.class, context + ".identity")
         : null;
-  }
-
-  private static SetExecutionCommandPayload decodeSetExecution(JsonNode value) {
-    ObjectNode node = object(value, "SET_EXECUTION");
-    requireFields(node, SET_EXECUTION_FIELDS, "SET_EXECUTION");
-    return new SetExecutionCommandPayload(
-        ExecutionSelectionJsonCodec.decode(node.get("execution"), "SET_EXECUTION.execution"));
   }
 
   private static UUID requiredUuid(ObjectNode node, String field, String context) {

@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.harness.runtime.processor;
 
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -18,7 +17,6 @@ import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.runtime.history.HistoryNormalization;
-import fun.fengwk.kkstudio.harness.runtime.thread.command.CommandHarvestReducer;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -33,14 +31,12 @@ import java.util.function.Supplier;
  * 纯 turn planner：基于同一事务内捕获的 source EntryPath 与 queued Command 快照构造完整合法 candidate EntryPath，不接触
  * Store、不写任何 durable 状态。Thread YOLO 不进入 plan。
  *
- * <p>INPUT 收获快照内<b>全部</b> queued Command，消费到冻结 cutoff 为止；SET_* 按 sequence 归约成该轮配置， USER_MESSAGE /
- * CUSTOM_MESSAGE 追加对应消息，NOTIFICATION 追加为系统通知 Entry。cutoff 之后到达的输入留到下一轮。
- * 只要快照含至少一条消息或通知就允许规划；纯设置不单独触发。CONTINUATION 只消费设置，保留消息与通知留待下一轮 INPUT；COMPACTION 消费零
- * Command。candidate Entry 使用调用方提供的 ID 分配器，createdAt 使用调用方时钟。
+ * <p>INPUT 收获快照内<b>全部</b> queued Command，消费到冻结 cutoff 为止：USER_MESSAGE / CUSTOM_MESSAGE
+ * 追加对应消息，NOTIFICATION 追加为系统通知 Entry。cutoff 之后到达的输入留到下一轮。 只要快照含至少一条消息或通知就允许规划。CONTINUATION
+ * 不消费任何命令，消息与通知留待下一轮 INPUT；COMPACTION 同样消费零 Command。本轮分支设置取 Start 输入携带的设置，未携带时为当前分支设置。candidate
+ * Entry 使用调用方提供的 ID 分配器，createdAt 使用调用方时钟。
  */
 final class TurnPlanBuilder {
-
-  private final CommandHarvestReducer harvestReducer = new CommandHarvestReducer();
 
   TurnPlan build(
       UUID threadId,
@@ -85,10 +81,7 @@ final class TurnPlanBuilder {
     }
     BranchSettings explicitSettings = startSettings(consumedCommands);
     BranchSettings settings =
-        harvestReducer.reduce(
-            threadId,
-            explicitSettings != null ? explicitSettings : sourcePath.baseSettings(),
-            consumedCommands);
+        explicitSettings != null ? explicitSettings : sourcePath.baseSettings();
     String preparationJson = inputPreparation(reason, consumedCommands);
     UUID sessionId = sourcePath.root().sessionId();
     CandidateEntries candidates =
@@ -113,7 +106,7 @@ final class TurnPlanBuilder {
         preparationJson);
   }
 
-  /** 显式 start 输入携带的新分支设置；没有时由 base settings 与已消费设置命令归约。 */
+  /** 显式 start 输入携带的新分支设置；没有时为 null。 */
   private static BranchSettings startSettings(List<ThreadCommand> consumedCommands) {
     for (ThreadCommand command : consumedCommands) {
       if (command.payload() instanceof UserMessageCommandPayload message
@@ -247,7 +240,7 @@ final class TurnPlanBuilder {
             null));
   }
 
-  /** 消息与通知按 consumed 顺序追加并记录 applied Entry；设置类命令的 applied 坐标回落到 TURN_START。 */
+  /** 消息与通知按 consumed 顺序追加并记录 applied Entry；消息的 applied 坐标为 TURN_START。 */
   private static Map<Long, UUID> appendConsumedCommands(
       CandidateEntries candidates,
       TurnStartReason reason,
@@ -268,7 +261,6 @@ final class TurnPlanBuilder {
                   CustomMessagePayload.CORE_DETAILS_JSON));
           case NotificationCommandPayload value -> appliedEntryIds.put(
               command.sequence(), candidates.append(value.notification()));
-          case SetExecutionCommandPayload ignored -> {}
         }
       }
     }
@@ -331,7 +323,10 @@ final class TurnPlanBuilder {
     }
   }
 
-  /** INPUT 消费全部 queued 快照；CONTINUATION 只消费设置；COMPACTION 消费零 Command。 */
+  /**
+   * INPUT 消费全部 queued 快照；COMPACTION_BRANCH_INPUT 只消费 CUSTOM_MESSAGE；CONTINUATION 与 COMPACTION 消费零
+   * Command。
+   */
   static boolean isConsumed(TurnStartReason reason, ThreadCommand command) {
     if (reason == TurnStartReason.INPUT) {
       return true;
@@ -339,14 +334,10 @@ final class TurnPlanBuilder {
     if (reason == TurnStartReason.COMPACTION_BRANCH_INPUT) {
       return command.type() == ThreadCommandType.CUSTOM_MESSAGE;
     }
-    if (reason == TurnStartReason.COMPACTION
-        || reason == TurnStartReason.COMPACTION_BRANCH_CONTINUATION) {
-      return false;
-    }
-    return command.type().isSetting();
+    return false;
   }
 
-  /** INPUT 快照是否含至少一条消息或系统通知（纯设置不触发 turn；notification-only 可规划）。 */
+  /** INPUT 快照是否含至少一条消息或系统通知（notification-only 可规划）。 */
   private static boolean hasInputDemand(List<ThreadCommand> consumedCommands) {
     for (ThreadCommand command : consumedCommands) {
       ThreadCommandType type = command.type();

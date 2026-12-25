@@ -6,10 +6,7 @@ package fun.fengwk.kkstudio.harness.api.command;
  * <p>每个 payload 仅承载其 command type 自身拥有的字段；此边界不允许出现通用 settings map。
  */
 public sealed interface ThreadCommandPayload
-    permits UserMessageCommandPayload,
-        CustomMessageCommandPayload,
-        SetExecutionCommandPayload,
-        NotificationCommandPayload {
+    permits UserMessageCommandPayload, CustomMessageCommandPayload, NotificationCommandPayload {
 
   /** 返回该 payload 所代表的 command type。 */
   ThreadCommandType type();

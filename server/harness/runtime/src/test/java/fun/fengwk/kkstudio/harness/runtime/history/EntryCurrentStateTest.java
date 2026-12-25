@@ -101,7 +101,9 @@ class EntryCurrentStateTest {
     Entry end = turnEnd(id(5L), assistant.id(), start.id());
     Entry compaction =
         compaction(
-            id(6L), end.id(), settings("poison").withExecution(new ExecutionSelection("s", "{}")));
+            id(6L),
+            end.id(),
+            new BranchSettings(settings("poison").agentId(), new ExecutionSelection("s", "{}")));
     Entry summary = compactionResult(id(7L), compaction.id());
     Entry compactionEnd = turnEnd(id(8L), summary.id(), compaction.id());
     Entry control = notification(id(9L), compactionEnd.id());

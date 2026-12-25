@@ -9,12 +9,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 
 import java.lang.reflect.RecordComponent;
@@ -38,7 +38,7 @@ class ThreadCommandTest {
     assertEquals(ThreadCommandState.QUEUED, queued.state());
     assertEquals(ThreadCommandState.APPLIED, applied.state());
     assertEquals(ThreadCommandState.CANCELLED, cancelled.state());
-    assertEquals(ThreadCommandType.SET_EXECUTION, queued.type());
+    assertEquals(ThreadCommandType.USER_MESSAGE, queued.type());
     assertFalse(queued.state().isTerminal());
     assertTrue(applied.state().isTerminal());
     assertTrue(cancelled.state().isTerminal());
@@ -130,7 +130,7 @@ class ThreadCommandTest {
             new ThreadCommand(
                 id(1L),
                 1L,
-                ThreadCommandType.SET_EXECUTION,
+                ThreadCommandType.USER_MESSAGE,
                 payload(),
                 id(99L),
                 HASH,
@@ -145,7 +145,7 @@ class ThreadCommandTest {
             new ThreadCommand(
                 id(1L),
                 1L,
-                ThreadCommandType.SET_EXECUTION,
+                ThreadCommandType.USER_MESSAGE,
                 null,
                 id(99L),
                 HASH,
@@ -160,7 +160,7 @@ class ThreadCommandTest {
             new ThreadCommand(
                 id(1L),
                 1L,
-                ThreadCommandType.SET_EXECUTION,
+                ThreadCommandType.USER_MESSAGE,
                 null,
                 id(99L),
                 HASH,
@@ -218,7 +218,7 @@ class ThreadCommandTest {
       return new ThreadCommand(
           id(threadId),
           sequence,
-          ThreadCommandType.SET_EXECUTION,
+          ThreadCommandType.USER_MESSAGE,
           null,
           id(id),
           HASH,
@@ -244,6 +244,6 @@ class ThreadCommandTest {
   private static final String HASH = ThreadCommandPayloadJsonCodec.requestHash(payload());
 
   private static ThreadCommandPayload payload() {
-    return new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}"));
+    return new UserMessageCommandPayload(AgentMessage.user("hello"));
   }
 }

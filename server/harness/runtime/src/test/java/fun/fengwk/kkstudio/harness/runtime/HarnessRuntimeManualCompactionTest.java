@@ -29,7 +29,6 @@ import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability.DisabledReas
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
@@ -1100,7 +1099,7 @@ class HarnessRuntimeManualCompactionTest {
     assertQueuedCommandRejectsBeforeResolve(
         new CustomMessageCommandPayload(userMessage("deferred input")));
     assertQueuedCommandRejectsBeforeResolve(
-        new SetExecutionCommandPayload(new ExecutionSelection("fake", "{\"m\":\"b\"}")));
+        new UserMessageCommandPayload(userMessage("queued user input")));
   }
 
   private static void assertQueuedCommandRejectsBeforeResolve(ThreadCommandPayload payload) {

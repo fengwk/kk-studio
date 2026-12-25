@@ -25,7 +25,7 @@ import java.util.UUID;
  * delivery} 为 {@link JoinDelivery#NOTIFY_PARENT} 时必须给出父 Thread 当前的 head 作为准入 cursor；该交付计入子任务并发额度。
  *
  * @param settings 新 Thread 的 root settings
- * @param commands 首批命令（可含 SET_* 前缀，恰以一条 user-like 输入结尾）
+ * @param commands 首批命令（恰以一条 user-like 输入结尾）
  * @param yoloEnabled 新执行根的初始 YOLO 开关；子 Thread 与续用恒为 false
  */
 public record SpawnRequest(

@@ -14,9 +14,9 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
@@ -33,11 +33,9 @@ import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
-import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -125,39 +123,124 @@ class TurnPlanTest {
     assertFalse(consumed.hasDeferredUserMessages());
   }
 
-  /**
-   * CONTINUATION 只消费 SET_* 配置命令：所有 queued USER/CUSTOM message command 都保留给后续 INPUT 由 planner
-   * 物化；配置只写入 TURN_START.settings。
-   */
+  /** CONTINUATION 不消费任何排队命令：用户消息、定制消息与通知全部留待下一轮，也不追加对应 Entry。 */
   @Test
-  void continuationConsumesOnlySettingCommands() {
-    ThreadCommand setting =
-        new ThreadCommand(
-            TestIds.id(1),
-            1L,
-            new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")),
-            TestIds.id(5),
-            ThreadCommandPayloadJsonCodec.requestHash(
-                new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}"))),
-            null,
-            null,
-            null,
-            Instant.EPOCH);
+  void continuationConsumesNeitherMessagesNorNotifications() {
+    InMemoryHarnessStore store = new InMemoryHarnessStore();
+    var baseline = seedBaseline(store);
+    EntryPath source = path(store, baseline.threadId());
+    ThreadCommand user =
+        command(
+            store,
+            baseline.threadId(),
+            seedCommand(
+                store,
+                baseline.threadId(),
+                new UserMessageCommandPayload(AgentMessage.user("user later"))));
     ThreadCommand custom =
-        new ThreadCommand(
-            TestIds.id(2),
-            1L,
-            new CustomMessageCommandPayload(AgentMessage.user("later input")),
-            TestIds.id(6),
-            ThreadCommandPayloadJsonCodec.requestHash(
-                new CustomMessageCommandPayload(AgentMessage.user("later input"))),
-            null,
-            null,
-            null,
-            Instant.EPOCH);
+        command(
+            store,
+            baseline.threadId(),
+            seedCommand(
+                store,
+                baseline.threadId(),
+                new CustomMessageCommandPayload(AgentMessage.user("custom later"))));
+    ThreadCommand notice = notification(store, baseline.threadId(), 120, null);
+    List<ThreadCommand> queued = List.of(user, custom, notice);
 
-    assertTrue(TurnPlanBuilder.isConsumed(TurnStartReason.CONTINUATION, setting));
-    assertFalse(TurnPlanBuilder.isConsumed(TurnStartReason.CONTINUATION, custom));
+    for (ThreadCommand command : queued) {
+      assertFalse(TurnPlanBuilder.isConsumed(TurnStartReason.CONTINUATION, command));
+    }
+
+    TurnPlan plan =
+        new TurnPlanBuilder()
+            .build(
+                baseline.threadId(),
+                source,
+                TurnStartReason.CONTINUATION,
+                queued,
+                notice.sequence(),
+                ids(7300),
+                NOW,
+                null,
+                false,
+                List.of(),
+                null);
+
+    assertEquals(List.of(), plan.consumedCommands());
+    assertEquals(Map.of(), plan.appliedEntryIds());
+    assertEquals(queued, plan.plannedCommands());
+    assertTrue(plan.hasDeferredUserMessages());
+    assertEquals(1, plan.candidateEntries().size());
+    TurnStartPayload start = (TurnStartPayload) plan.candidateEntries().getFirst().payload();
+    assertEquals(TurnStartReason.CONTINUATION, start.reason());
+    assertEquals(source.baseSettings(), start.settings());
+  }
+
+  /** 本轮分支设置：Start 输入携带的设置生效；未携带时沿用当前分支设置。 */
+  @Test
+  void inputUsesStartSettingsWhenPresentAndFallsBackToBranchSettings() {
+    InMemoryHarnessStore store = new InMemoryHarnessStore();
+    var baseline = seedBaseline(store);
+    EntryPath source = path(store, baseline.threadId());
+    BranchSettings override =
+        new BranchSettings(
+            TestIds.id(77), new ExecutionSelection("fake", "{\"model\":\"override\"}"));
+    ThreadCommand withSettings =
+        command(
+            store,
+            baseline.threadId(),
+            seedCommand(
+                store,
+                baseline.threadId(),
+                new UserMessageCommandPayload(
+                    AgentMessage.user("switch model"), null, null, override, null)));
+    ThreadCommand plain =
+        command(
+            store,
+            baseline.threadId(),
+            seedCommand(
+                store,
+                baseline.threadId(),
+                new UserMessageCommandPayload(AgentMessage.user("keep model"))));
+
+    TurnPlan overridden =
+        new TurnPlanBuilder()
+            .build(
+                baseline.threadId(),
+                source,
+                TurnStartReason.INPUT,
+                List.of(withSettings),
+                withSettings.sequence(),
+                ids(7400),
+                NOW,
+                null,
+                false,
+                List.of(),
+                null);
+    assertEquals(
+        override,
+        ((TurnStartPayload) overridden.candidatePath().openTurnStart().orElseThrow().payload())
+            .settings());
+
+    TurnPlan fallback =
+        new TurnPlanBuilder()
+            .build(
+                baseline.threadId(),
+                source,
+                TurnStartReason.INPUT,
+                List.of(plain),
+                plain.sequence(),
+                ids(7500),
+                NOW,
+                null,
+                false,
+                List.of(),
+                null);
+    assertEquals(
+        source.baseSettings(),
+        ((TurnStartPayload) fallback.candidatePath().openTurnStart().orElseThrow().payload())
+            .settings());
   }
 
   /** 测试意图：STOP Turn 只由 StopControl 在其停止事务内完整写入，planner 对 STOP 必须 fail closed，绝不生成模型工作计划。 */

@@ -7,11 +7,9 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
@@ -29,14 +27,14 @@ import java.util.UUID;
 
 /**
  * {@link ThreadInputDemand} 抽取自 Processor 的同一输入需求判据，本测试以 typed 矩阵锁定其语义：消息/通知构成 turn 需求，
- * 设置与已终结命令不构成。已物化但未越过输入水位的 APPLIED 通知由 store 原语判定，其状态矩阵在 {@code HarnessStoreCommandContract} 中对两种
+ * 非唤醒回执不构成。已物化但未越过输入水位的 APPLIED 通知由 store 原语判定，其状态矩阵在 {@code HarnessStoreCommandContract} 中对两种
  * store 一起验证。
  */
 class ThreadInputDemandTest {
 
   private static final Instant T0 = Instant.ofEpochMilli(1_000);
 
-  /** 纯类型判据：USER / CUSTOM / NOTIFICATION 构成需求，SET_* 与空集不构成。 */
+  /** 纯类型判据：USER / CUSTOM / NOTIFICATION 构成需求，空集不构成。 */
   @Test
   void hasQueuedDemandDependsOnlyOnTurnDrivingTypes() {
     assertTrue(ThreadInputDemand.hasQueuedDemand(List.of(command(1L, userMessage(), null, null))));
@@ -45,14 +43,6 @@ class ThreadInputDemandTest {
     assertTrue(
         ThreadInputDemand.hasQueuedDemand(
             List.of(command(1L, notification(UUID.randomUUID()), null, null))));
-    assertFalse(
-        ThreadInputDemand.hasQueuedDemand(
-            List.of(
-                command(
-                    1L,
-                    new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")),
-                    null,
-                    null))));
     assertFalse(ThreadInputDemand.hasQueuedDemand(List.of()));
   }
 
@@ -63,19 +53,6 @@ class ThreadInputDemandTest {
     HarnessRuntimeTestSupport.Baseline baseline = HarnessRuntimeTestSupport.seedBaseline(store);
     insertCommands(store, baseline, command(1L, userMessage(), null, null));
     assertTrue(hasInputDemand(store, baseline.threadId()));
-  }
-
-  /** queued 设置命令不构成输入需求。 */
-  @Test
-  void hasInputDemandFalseForQueuedSettingOnly() {
-    InMemoryHarnessStore store = new InMemoryHarnessStore();
-    HarnessRuntimeTestSupport.Baseline baseline = HarnessRuntimeTestSupport.seedBaseline(store);
-    insertCommands(
-        store,
-        baseline,
-        command(
-            1L, new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")), null, null));
-    assertFalse(hasInputDemand(store, baseline.threadId()));
   }
 
   /** 无任何命令时没有输入需求。 */

@@ -22,9 +22,7 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
@@ -151,11 +149,11 @@ class ThreadLifecycleCoordinatorJoinTest {
     assertNullWork();
   }
 
-  /** J3b：本 Thread 仅有 QUEUED SET_* 控制命令时，不创建模型义务也不阻塞上游 Join 结算。 */
+  /** J3b：本 Thread 仅有 QUEUED 非唤醒回执通知时，不创建模型义务也不阻塞上游 Join 结算。 */
   @Test
-  void setOnlyQueuedCommandDoesNotBlockUpstreamJoinSettlement() {
+  void nonWakingQueuedNotificationDoesNotBlockUpstreamJoinSettlement() {
     markSourceApplied();
-    seedQueuedSetAgentCommandAtSequenceTwo();
+    seedQueuedNonWakingNotificationAtSequenceTwo();
 
     matchTerminal(false);
     ThreadJoin matched = join(joinId);
@@ -496,12 +494,27 @@ class ThreadLifecycleCoordinatorJoinTest {
         });
   }
 
-  /** 在 child 的 seq 2 插入一条 QUEUED SET_* 控制命令，构造仅有控制维护的合法状态。 */
-  private void seedQueuedSetAgentCommandAtSequenceTwo() {
+  /** 在 child 的 seq 2 插入一条 QUEUED 非唤醒取消回执通知，不构成模型输入需求。 */
+  private void seedQueuedNonWakingNotificationAtSequenceTwo() {
     store.transaction(
         tx -> {
           tx.threads().lock(childId);
-          var payload = new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}"));
+          var payload =
+              new NotificationCommandPayload(
+                  new NotificationPayload(
+                      TestIds.id(52),
+                      NotificationKind.JOB_RESULT,
+                      childId,
+                      new JobReceipt(
+                          "job",
+                          JobKind.SUBAGENT,
+                          JobStatus.CANCELLED,
+                          "agent",
+                          null,
+                          null,
+                          null,
+                          null),
+                      null));
           tx.commands()
               .insert(
                   List.of(
