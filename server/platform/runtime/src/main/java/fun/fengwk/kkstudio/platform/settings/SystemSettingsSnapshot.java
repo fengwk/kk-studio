@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * afterCommit} 采用事务内已读回的权威记录。跨节点通知、重连和周期版本检查由 {@link SystemSettingsChangeHandler} 处理。带版本替换使用 CAS
  * 门控，较旧的并发回读不能覆盖较新的快照。回滚绝不更新内存。 {@link #get()} 每次返回当前值。
  *
- * <p>每个使用点通过 {@link #get()} 读取当前设置；不应在 bean 装配时捕获设置值。本类是唯一启动期 DB 读取点，不允许各配置各自再读数据库现读现解。
+ * <p>每个使用点通过 {@link #get()} 读取当前设置；不应在 bean 装配时捕获设置值。启动期只由本类读取设置，不允许各配置各自再读数据库现读现解。
  */
 @Component
 public class SystemSettingsSnapshot {
