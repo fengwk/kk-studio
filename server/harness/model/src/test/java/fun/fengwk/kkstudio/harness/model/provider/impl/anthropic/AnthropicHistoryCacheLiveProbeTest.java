@@ -28,15 +28,14 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedProvider;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseLimits;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.ServerSentEvent;
 
-import java.io.ByteArrayOutputStream;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -47,7 +46,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Flow;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
@@ -306,33 +304,7 @@ class AnthropicHistoryCacheLiveProbeTest {
         HttpSseLimits limits,
         Predicate<ServerSentEvent> onEvent) {
       try {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        request
-            .bodyPublisher()
-            .orElseThrow()
-            .subscribe(
-                new Flow.Subscriber<ByteBuffer>() {
-                  @Override
-                  public void onSubscribe(Flow.Subscription subscription) {
-                    subscription.request(Long.MAX_VALUE);
-                  }
-
-                  @Override
-                  public void onNext(ByteBuffer buffer) {
-                    byte[] chunk = new byte[buffer.remaining()];
-                    buffer.get(chunk);
-                    bytes.writeBytes(chunk);
-                  }
-
-                  @Override
-                  public void onError(Throwable failure) {
-                    throw new AssertionError("classification=BODY_PUBLISHER_FAILURE");
-                  }
-
-                  @Override
-                  public void onComplete() {}
-                });
-        byte[] current = bytes.toByteArray();
+        byte[] current = ScriptedProvider.bodyBytes(request);
         verify(current, false, warm);
         byte[] body = old ? oldBody(current) : current;
         verify(body, old, warm);
