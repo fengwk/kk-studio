@@ -99,16 +99,27 @@ test('a new model after a native boundary cannot relabel the previous step', () 
   assert.deepEqual(frames.filter(f => f.type === 'step').map(f => f.model), ['first', 'second']);
 });
 
-test('tool input events stream accumulated input without reopening ended calls', () => {
+test('tool input deltas and progress emit no frames while complete input replaces the call', () => {
   const { steps, frames } = harness();
-  steps.tool({ kind: 'tool_call_started', callId: 'a', tool: 'bash' });
   steps.event({ kind: 'tool_call_input_delta', callId: 'a', delta: '{"command":' });
-  steps.event({ kind: 'tool_call_input_delta', callId: 'a', delta: '"ls"}' });
   steps.event({ kind: 'tool_call_progress', callId: 'a', output: 'partial' });
+  assert.equal(frames.length, 0);
+  steps.tool({ kind: 'tool_call_started', callId: 'a', tool: 'bash' });
+  steps.event({ kind: 'tool_call_input_delta', callId: 'a', delta: '"ls"}' });
+  steps.event({ kind: 'tool_call_progress', callId: 'a', outputDelta: 'more' });
+  assert.deepEqual(frames.filter(f => f.type === 'tool').map(f => f.state), ['started']);
+  steps.tool({ kind: 'tool_call_input', callId: 'a', input: '{"command":"ls"}' });
+  let tools = frames.filter(f => f.type === 'tool');
+  assert.deepEqual(tools.map(f => f.state), ['started', 'started']);
+  assert.equal(tools[1].input, '{"command":"ls"}');
+  assert.equal(tools[1].action.kind, 'run_command');
+  assert.equal(tools[1].action.command, 'ls');
   steps.tool({ kind: 'tool_call_ended', callId: 'a', result: 'ok', content: [] });
+  steps.event({ kind: 'tool_call_input_delta', callId: 'a', delta: ' late' });
   steps.event({ kind: 'tool_call_progress', callId: 'a', outputDelta: 'late' });
-  const tools = frames.filter(f => f.type === 'tool');
-  assert.deepEqual(tools.map(f => f.state), ['started', 'started', 'started', 'ended']);
+  tools = frames.filter(f => f.type === 'tool');
+  assert.deepEqual(tools.map(f => f.state), ['started', 'started', 'ended']);
+  assert.equal(tools.length, 3);
   assert.equal(tools.at(-1).input, '{"command":"ls"}');
   assert.equal(tools.at(-1).action.command, 'ls');
   assert.equal(tools.at(-1).output.text, '');

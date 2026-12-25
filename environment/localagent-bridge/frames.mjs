@@ -15,12 +15,10 @@ export function callId(value) {
 }
 export function toolFrame(runtime, event, previous = {}) {
   const tool = event.tool ?? previous.tool ?? 'unknown';
-  const input = event.kind === 'tool_call_input_delta'
-    ? (typeof previous.input === 'string' ? previous.input : '') + (typeof event.delta === 'string' ? event.delta : '')
-    : event.input ?? previous.input;
+  const input = event.input ?? previous.input;
   const action = classifyTool(runtime ?? 'scripted', tool, input);
   const state = event.kind === 'tool_call_ended' ? 'ended'
-    : event.kind === 'tool_call_input' || event.kind === 'tool_call_input_delta' ? previous.state ?? 'started' : 'started';
+    : event.kind === 'tool_call_input' ? previous.state ?? 'started' : 'started';
   const frame = { ...previous, callId: callId(event.callId), tool, state,
     action: { kind: action.kind, target: action.detail, paths: action.paths, command: action.command, description: action.description } };
   if (typeof input === 'string') {

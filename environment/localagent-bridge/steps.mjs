@@ -137,6 +137,6 @@ export class Steps {
       if (this.current && !this.nativeEnd) this.stepMeta[key] = e[key];
     } else if (e.kind === 'text_delta') this.text('text', e.text, e.messageId);
     else if (e.kind === 'reasoning' && e.content?.kind === 'text') this.text('thinking', e.content.text, e.messageId);
-    else if (['tool_call_started', 'tool_call_input', 'tool_call_input_delta', 'tool_call_ended'].includes(e.kind)) this.tool(e);
+    else if (['tool_call_started', 'tool_call_input', 'tool_call_ended'].includes(e.kind)) this.tool(e);
   }
 }

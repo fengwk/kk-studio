@@ -72,23 +72,17 @@ test('tool frames map OAR file change kind to the required status field', () => 
   assert.deepEqual(bounded.fileChanges.at(-1), { path: 'p31', status: 'added' });
 });
 
-test('streamed tool input deltas append verbatim and keep the call state', () => {
+test('tool input replacement keeps an ended call state', () => {
   const started = toolFrame('claude', { kind: 'tool_call_started', callId: 'c', tool: 'Bash' });
-  const first = toolFrame('claude', { kind: 'tool_call_input_delta', callId: 'c', delta: '{"command":' }, started);
-  const second = toolFrame('claude', { kind: 'tool_call_input_delta', callId: 'c', delta: '"ls"}' }, first);
-  assert.equal(first.input, '{"command":');
-  assert.equal(second.input, '{"command":"ls"}');
-  assert.equal(second.state, 'started');
-  assert.deepEqual({ kind: second.action.kind, command: second.action.command }, { kind: 'run_command', command: 'ls' });
-  const complete = toolFrame('claude', { kind: 'tool_call_input', callId: 'c', input: '{"command":"pwd"}' }, second);
-  assert.equal(complete.input, '{"command":"pwd"}');
-  assert.equal(complete.action.command, 'pwd');
+  const complete = toolFrame('claude', { kind: 'tool_call_input', callId: 'c', input: '{"command":"ls"}' }, started);
+  assert.equal(complete.input, '{"command":"ls"}');
   assert.equal(complete.state, 'started');
+  assert.deepEqual({ kind: complete.action.kind, command: complete.action.command }, { kind: 'run_command', command: 'ls' });
   const ended = toolFrame('claude', { kind: 'tool_call_ended', callId: 'c', result: 'ok' }, complete);
-  const late = toolFrame('claude', { kind: 'tool_call_input_delta', callId: 'c', delta: ' ignored' }, ended);
-  assert.equal(ended.state, 'ended');
+  const late = toolFrame('claude', { kind: 'tool_call_input', callId: 'c', input: '{"command":"pwd"}' }, ended);
   assert.equal(late.state, 'ended');
-  assert.equal(late.input, '{"command":"pwd"} ignored');
+  assert.equal(late.input, '{"command":"pwd"}');
+  assert.equal(late.action.command, 'pwd');
 });
 
 test('tool frames report native exit status as a signed 32-bit value', () => {
