@@ -36,7 +36,7 @@ import './chat-space-shell.css'
 const chatSpaceErrors = {
   duplicate: 'chatSpace.nameExists',
   GROUP_NOT_EMPTY: 'chatSpace.folderNotEmpty',
-  RESOURCE_IN_USE: 'chatSpace.inUse',
+  in_use: 'chatSpace.inUse',
 } as const
 
 export type ChatSpaceShellProps = {
@@ -239,7 +239,7 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
       const reason = error.reason ?? error.code
       if (reason && Object.hasOwn(chatSpaceErrors, reason)) {
         const title = t(chatSpaceErrors[reason as keyof typeof chatSpaceErrors])
-        const detail = reason === 'RESOURCE_IN_USE' ? apiErrorDetail(error) : null
+        const detail = reason === 'in_use' ? apiErrorDetail(error) : null
         return detail ? `${title} ${detail}` : title
       }
     }
@@ -452,7 +452,7 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
         void write(() => deleteTreeRow(space.id, deletion.request, deletion.row.itemId)).then(() => setDeletion(undefined))
           .catch((error: Error) => {
             const cause = error.cause
-            if (cause instanceof ApiError && (cause.reason ?? cause.code) === 'RESOURCE_IN_USE') {
+            if (cause instanceof ApiError && cause.code === 'in_use') {
               setDeletion(undefined)
               setNotice({ title: t('chatSpace.inUse'), detail: apiErrorDetail(cause) })
             } else if (isVersionConflict(cause)) {

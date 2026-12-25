@@ -14,7 +14,7 @@ export function isCreateRejected(failure: unknown): boolean {
   const error = failure instanceof Error && !(failure instanceof ApiError) ? failure.cause : failure
   return error instanceof ApiError && (isVersionConflict(error) || isChatSpaceTargetMissing(error)
     || (error.status === 400 && error.code === 'validation' && Boolean(error.reason || error.detail))
-    || (error.status === 409 && (error.reason === 'FOLDER_NAME_EXISTS' || error.reason === 'IDEMPOTENCY_KEY_REUSED')))
+    || (error.status === 409 && (error.code === 'duplicate' || error.reason === 'IDEMPOTENCY_KEY_REUSED')))
 }
 
 export function isManualRunRejected(error: unknown): boolean {

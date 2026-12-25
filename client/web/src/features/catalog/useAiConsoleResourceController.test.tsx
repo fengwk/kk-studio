@@ -421,7 +421,7 @@ describe('useAiConsoleResourceController', () => {
   // 删除失败必须留在发起它的确认弹窗里：弹窗关闭前用户只看得到弹窗内容。
   it('shows the server reference conflict inside delete confirmation and clears it on close', async () => {
     const user = userEvent.setup()
-    vi.mocked(agentService.deleteAgent).mockRejectedValueOnce(new ApiError('Conflict', 409, 'conflict', undefined, 'RESOURCE_IN_USE', 'Agent is referenced by another Agent as a subagent'))
+    vi.mocked(agentService.deleteAgent).mockRejectedValueOnce(new ApiError('Conflict', 409, 'in_use', undefined, undefined, 'Agent is referenced by another Agent as a subagent'))
 
     renderHarness()
     await ready()
