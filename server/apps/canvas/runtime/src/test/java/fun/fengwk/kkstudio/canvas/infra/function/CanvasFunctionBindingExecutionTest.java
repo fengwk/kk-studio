@@ -110,7 +110,7 @@ class CanvasFunctionBindingExecutionTest {
 
     runWorker(catalogSource.source(), stateCodec, transactions, claim);
 
-    verify(currentAdapter, never()).submit(any(), any());
+    verify(currentAdapter, never()).prepare(any(), any());
     verify(currentAdapter, never()).execute(any(), any());
     verify(transactions)
         .failIfRunning(

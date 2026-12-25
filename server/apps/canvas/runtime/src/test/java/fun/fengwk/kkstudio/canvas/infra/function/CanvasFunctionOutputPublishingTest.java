@@ -23,6 +23,7 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /** 输出计划发布不变量：多槽位原子发布、部分物化崩溃恢复、重复物化幂等与缺失输出绝不发布。 */
@@ -164,7 +165,7 @@ class CanvasFunctionOutputPublishingTest extends CanvasFunctionRuntimeTestSuppor
     CanvasFunctionFrozenRun submittingFrozen =
         runtimeTransactions.beginSubmit(initialFrozen, claim1.leaseToken());
     CanvasFunctionFrozenRun submittedFrozen =
-        runtimeTransactions.confirmSubmitted(submittingFrozen, claim1.leaseToken());
+        runtimeTransactions.confirmSubmitted(submittingFrozen, Map.of(), claim1.leaseToken());
 
     CanvasFunctionFrozenOutput slot0 = submittedFrozen.output(0);
     CanvasFunctionFrozenOutput slot1 = submittedFrozen.output(1);

@@ -179,11 +179,11 @@ class ComfyuiCanvasFunctionDirectTest {
     CanvasFunctionFrozenRun fresh =
         run(
             adapter,
-            CanvasFunctionSubmitState.SUBMITTED,
+            CanvasFunctionSubmitState.PENDING,
             "QUEUED",
             H3AdapterState.decode(Map.of()).encode());
 
-    adapter.submit(submitContext, fresh);
+    Map<String, Object> submitted = adapter.prepare(submitContext, fresh).submit();
 
     assertEquals(1, uploads.get());
     assertEquals(1, promptPosts.get());
@@ -200,26 +200,20 @@ class ComfyuiCanvasFunctionDirectTest {
     // 未被绑定的输入保持冻结图原值：请求无法改写图结构。
     assertEquals("out", graph.path("4").path("inputs").path("filename_prefix").asText());
     assertEquals(4, graph.size());
-    // 上传前登记 COMFY_UPLOADING，每个上传产物产生后再次登记，然后才进入提交边界。
+    // 上传前登记一次，每个输入上传后再登记一次；promptId 由提交结果返回，不另写 checkpoint。
     assertEquals(
         List.of(
             ComfyuiCanvasFunctionAdapter.COMFY_UPLOADING,
-            ComfyuiCanvasFunctionAdapter.COMFY_UPLOADING,
-            ComfyuiCanvasFunctionAdapter.COMFY_SUBMITTING,
-            ComfyuiCanvasFunctionAdapter.COMFY_WAITING),
+            ComfyuiCanvasFunctionAdapter.COMFY_UPLOADING),
         submitContext.stages);
-    H3AdapterState submittedState = H3AdapterState.decode(submitContext.lastAdapterState);
+    H3AdapterState submittedState = H3AdapterState.decode(submitted);
     assertEquals(PROMPT_ID, submittedState.promptId());
     assertEquals(1, submittedState.uploads().size());
 
     // 恢复：只有拿到 promptId 才查询，然后按冻结 selector 顺序下载并物化。
     RecordingContext resumeContext = new RecordingContext();
     CanvasFunctionFrozenRun resumable =
-        run(
-            adapter,
-            CanvasFunctionSubmitState.SUBMITTED,
-            ComfyuiCanvasFunctionAdapter.COMFY_WAITING,
-            submitContext.lastAdapterState);
+        run(adapter, CanvasFunctionSubmitState.SUBMITTED, "SUBMITTED", submitted);
     List<UUID> materialized = adapter.execute(resumeContext, resumable);
 
     assertEquals(List.of(FIRST_TARGET, SECOND_TARGET), materialized);
@@ -254,11 +248,11 @@ class ComfyuiCanvasFunctionDirectTest {
         assertThrows(
             IllegalArgumentException.class,
             () ->
-                adapter.submit(
+                adapter.prepare(
                     context,
                     run(
                         adapter,
-                        CanvasFunctionSubmitState.SUBMITTED,
+                        CanvasFunctionSubmitState.PENDING,
                         "QUEUED",
                         H3AdapterState.decode(Map.of()).encode())));
 
@@ -270,9 +264,9 @@ class ComfyuiCanvasFunctionDirectTest {
     assertEquals(List.of(), context.stages);
   }
 
-  /** 本次调用中在 /prompt 发出前已知的凭据错误是 FAILED；恢复到提交边界时仍必须保守 UNKNOWN。 */
+  /** /prompt 发出前已知的凭据错误属于未创建外部任务；错误原因不含凭据细节。 */
   @Test
-  void credentialFailureBeforePromptIsActionableButRecoveryAtBoundaryIsUnknown() {
+  void credentialFailureBeforePromptIsNotSubmittedWithoutSecretLeak() {
     PluginCredentialAccess access = mock(PluginCredentialAccess.class);
     when(access.resolve())
         .thenThrow(
@@ -285,38 +279,19 @@ class ComfyuiCanvasFunctionDirectTest {
     CanvasFunctionFrozenRun fresh =
         run(
             adapter,
-            CanvasFunctionSubmitState.SUBMITTED,
+            CanvasFunctionSubmitState.PENDING,
             "QUEUED",
             H3AdapterState.decode(Map.of()).encode(),
             List.of());
 
     CanvasFunctionNotSubmittedException failure =
         assertThrows(
-            CanvasFunctionNotSubmittedException.class, () -> adapter.submit(context, fresh));
+            CanvasFunctionNotSubmittedException.class,
+            () -> adapter.prepare(context, fresh).submit());
 
     assertEquals("ComfyUI generation was not created: REQUEST_NOT_SENT", failure.getMessage());
     assertFalse(failure.getMessage().contains("sensitive credential detail"));
-    assertEquals(
-        List.of(
-            ComfyuiCanvasFunctionAdapter.COMFY_UPLOADING,
-            ComfyuiCanvasFunctionAdapter.COMFY_SUBMITTING),
-        context.stages);
-    assertEquals(0, uploads.get());
-    assertEquals(0, promptPosts.get());
-
-    // Checkpoint 已跨过提交边界后无法证明旧调用是否送达，恢复绝不把它降成可安全重发。
-    CanvasFunctionFrozenRun recovering =
-        run(
-            adapter,
-            CanvasFunctionSubmitState.SUBMITTED,
-            ComfyuiCanvasFunctionAdapter.COMFY_SUBMITTING,
-            context.lastAdapterState,
-            List.of());
-    CanvasFunctionUnknownException unknown =
-        assertThrows(
-            CanvasFunctionUnknownException.class,
-            () -> adapter.submit(new RecordingContext(), recovering));
-    assertFalse(unknown.getMessage().contains("sensitive credential detail"));
+    assertEquals(List.of(ComfyuiCanvasFunctionAdapter.COMFY_UPLOADING), context.stages);
     assertEquals(0, uploads.get());
     assertEquals(0, promptPosts.get());
   }
@@ -338,13 +313,15 @@ class ComfyuiCanvasFunctionDirectTest {
     ComfyuiCanvasFunctionAdapter adapter =
         directAdapter(client, GRAPH_WITH_1000, argsSchema, WITH_STYLE_BINDINGS);
 
-    adapter.submit(
-        new RecordingContext(),
-        run(
-            adapter,
-            CanvasFunctionSubmitState.SUBMITTED,
-            "QUEUED",
-            H3AdapterState.decode(Map.of()).encode()));
+    adapter
+        .prepare(
+            new RecordingContext(),
+            run(
+                adapter,
+                CanvasFunctionSubmitState.PENDING,
+                "QUEUED",
+                H3AdapterState.decode(Map.of()).encode()))
+        .submit();
 
     assertEquals(1, uploads.get());
     assertEquals(1, promptPosts.get());
@@ -373,13 +350,15 @@ class ComfyuiCanvasFunctionDirectTest {
     StandardComfyuiClient client = client(ComfyuiSettings.AuthMode.NONE, null);
     ComfyuiCanvasFunctionAdapter adapter = directAdapter(settings, client);
     for (int attempt = 0; attempt < 2; attempt++) {
-      adapter.submit(
-          new RecordingContext(),
-          run(
-              adapter,
-              CanvasFunctionSubmitState.SUBMITTED,
-              "QUEUED",
-              H3AdapterState.decode(Map.of()).encode()));
+      adapter
+          .prepare(
+              new RecordingContext(),
+              run(
+                  adapter,
+                  CanvasFunctionSubmitState.PENDING,
+                  "QUEUED",
+                  H3AdapterState.decode(Map.of()).encode()))
+          .submit();
       JsonNode graph = submittedPrompt.get().path("prompt");
       assertEquals("animate it", graph.path("2").path("inputs").path("value").asText());
       assertEquals(4, graph.size());
@@ -393,45 +372,19 @@ class ComfyuiCanvasFunctionDirectTest {
     assertEquals(2, promptPosts.get());
   }
 
-  /** 提交边界之后的恢复只能查询：无 promptId 的 SUBMITTING 一律 UNKNOWN，绝不自动重提。 */
+  /** 已提交 Run 的恢复只查询并物化原任务，不重新上传或提交。 */
   @Test
-  void neverResubmitsAfterTheSubmissionBoundary() {
+  void submittedRecoveryOnlyQueriesAndNeverResubmits() {
     StandardComfyuiClient client = client(ComfyuiSettings.AuthMode.NONE, null);
     ComfyuiCanvasFunctionAdapter adapter = directAdapter(client);
 
-    CanvasFunctionFrozenRun unknown =
-        run(
-            adapter,
-            CanvasFunctionSubmitState.SUBMITTED,
-            ComfyuiCanvasFunctionAdapter.COMFY_SUBMITTING,
-            H3AdapterState.decode(Map.of()).encode());
-    assertThrows(
-        CanvasFunctionUnknownException.class,
-        () -> adapter.submit(new RecordingContext(), unknown));
-    assertEquals(0, promptPosts.get());
-    assertEquals(0, uploads.get());
-
-    // 已有 handle 的 SUBMITTING 恢复只查询，不重提。
     Map<String, Object> submitted =
         H3AdapterState.decode(Map.of()).withPromptId(PROMPT_ID).encode();
-    CanvasFunctionFrozenRun withHandle =
-        run(
-            adapter,
-            CanvasFunctionSubmitState.SUBMITTED,
-            ComfyuiCanvasFunctionAdapter.COMFY_SUBMITTING,
-            submitted);
-    adapter.submit(new RecordingContext(), withHandle);
-    assertEquals(0, promptPosts.get());
-
     RecordingContext context = new RecordingContext();
     adapter.execute(
-        context,
-        run(
-            adapter,
-            CanvasFunctionSubmitState.SUBMITTED,
-            ComfyuiCanvasFunctionAdapter.COMFY_WAITING,
-            submitted));
+        context, run(adapter, CanvasFunctionSubmitState.SUBMITTED, "SUBMITTED", submitted));
     assertEquals(0, promptPosts.get());
+    assertEquals(0, uploads.get());
     assertEquals(1, historyCalls.get());
 
     // 已保存 outputs 的恢复不再查询远端，只重放下载。
@@ -458,7 +411,7 @@ class ComfyuiCanvasFunctionDirectTest {
                 run(
                     adapter,
                     CanvasFunctionSubmitState.SUBMITTED,
-                    ComfyuiCanvasFunctionAdapter.COMFY_WAITING,
+                    "SUBMITTED",
                     H3AdapterState.decode(Map.of()).encode())));
   }
 
@@ -471,21 +424,19 @@ class ComfyuiCanvasFunctionDirectTest {
     StandardComfyuiClient client = client(ComfyuiSettings.AuthMode.BEARER, access);
     ComfyuiCanvasFunctionAdapter adapter = directAdapter(client);
 
-    RecordingContext submitContext = new RecordingContext();
-    adapter.submit(
-        submitContext,
-        run(
-            adapter,
-            CanvasFunctionSubmitState.SUBMITTED,
-            "QUEUED",
-            H3AdapterState.decode(Map.of()).encode()));
+    Map<String, Object> submitted =
+        adapter
+            .prepare(
+                new RecordingContext(),
+                run(
+                    adapter,
+                    CanvasFunctionSubmitState.PENDING,
+                    "QUEUED",
+                    H3AdapterState.decode(Map.of()).encode()))
+            .submit();
     adapter.execute(
         new RecordingContext(),
-        run(
-            adapter,
-            CanvasFunctionSubmitState.SUBMITTED,
-            ComfyuiCanvasFunctionAdapter.COMFY_WAITING,
-            submitContext.lastAdapterState));
+        run(adapter, CanvasFunctionSubmitState.SUBMITTED, "SUBMITTED", submitted));
 
     assertEquals("Bearer test-token", uploadAuthorization.get());
     assertEquals("Bearer test-token", promptAuthorization.get());
@@ -545,10 +496,10 @@ class ComfyuiCanvasFunctionDirectTest {
     CanvasFunctionFrozenRun frozen =
         run(
             adapter,
-            CanvasFunctionSubmitState.SUBMITTED,
+            CanvasFunctionSubmitState.PENDING,
             "QUEUED",
             H3AdapterState.decode(Map.of()).withSeed(7L).withEnhancedPrompt("enhanced").encode());
-    adapter.submit(context, frozen);
+    Map<String, Object> submittedState = adapter.prepare(context, frozen).submit();
 
     ObjectNode submitted = capturedSubmit(client);
     // 构图使用所选定义：只有被 selector 选中的 SaveVideo 节点被写入本次运行的 prefix。
@@ -569,11 +520,7 @@ class ComfyuiCanvasFunctionDirectTest {
         () ->
             adapter.execute(
                 new RecordingContext(),
-                run(
-                    adapter,
-                    CanvasFunctionSubmitState.SUBMITTED,
-                    ComfyuiCanvasFunctionAdapter.COMFY_WAITING,
-                    context.lastAdapterState)));
+                run(adapter, CanvasFunctionSubmitState.SUBMITTED, "SUBMITTED", submittedState)));
 
     when(client.history(PROMPT_ID))
         .thenReturn(
@@ -585,11 +532,7 @@ class ComfyuiCanvasFunctionDirectTest {
     RecordingContext executeContext = new RecordingContext();
     adapter.execute(
         executeContext,
-        run(
-            adapter,
-            CanvasFunctionSubmitState.SUBMITTED,
-            ComfyuiCanvasFunctionAdapter.COMFY_WAITING,
-            context.lastAdapterState));
+        run(adapter, CanvasFunctionSubmitState.SUBMITTED, "SUBMITTED", submittedState));
     assertArrayEquals(new byte[] {1}, executeContext.materializedBytes.get(FIRST_TARGET));
   }
 
@@ -833,13 +776,11 @@ class ComfyuiCanvasFunctionDirectTest {
 
   private static final class RecordingContext implements CanvasFunctionExecutionContext {
     private final List<String> stages = new ArrayList<>();
-    private Map<String, Object> lastAdapterState = Map.of();
     private final Map<UUID, byte[]> materializedBytes = new LinkedHashMap<>();
 
     @Override
     public void checkpoint(String stage, Map<String, Object> adapterState) {
       stages.add(stage);
-      this.lastAdapterState = adapterState;
     }
 
     @Override

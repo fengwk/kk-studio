@@ -253,7 +253,8 @@ class CanvasFunctionRevocationTransactionTest extends CanvasFunctionRuntimeTestS
         transactions.execute(status -> runtimeTransactions.beginSubmit(frozen, claim.leaseToken()));
     CanvasFunctionFrozenRun submitted =
         transactions.execute(
-            status -> runtimeTransactions.confirmSubmitted(submitting, claim.leaseToken()));
+            status ->
+                runtimeTransactions.confirmSubmitted(submitting, Map.of(), claim.leaseToken()));
     CanvasResource target =
         materializeTarget(canvasId, submittedNodeId, submitted.requestId(), submitted.output(0));
     startRun(canvasId, otherNodeId, REQUEST_2);
@@ -300,7 +301,8 @@ class CanvasFunctionRevocationTransactionTest extends CanvasFunctionRuntimeTestS
             status -> runtimeTransactions.beginSubmit(decode(claim.run()), claim.leaseToken()));
     CanvasFunctionFrozenRun submitted =
         transactions.execute(
-            status -> runtimeTransactions.confirmSubmitted(submitting, claim.leaseToken()));
+            status ->
+                runtimeTransactions.confirmSubmitted(submitting, Map.of(), claim.leaseToken()));
     CanvasResource target =
         materializeTarget(canvasId, submittedNodeId, submitted.requestId(), submitted.output(0));
 

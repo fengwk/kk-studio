@@ -139,16 +139,6 @@ public class MediaFunctionAdapter implements CanvasFunctionAdapter {
   }
 
   @Override
-  public void submit(CanvasFunctionExecutionContext context, CanvasFunctionFrozenRun run) {
-    // image.crop is an in-process, model-free computation executed directly in execute() via
-    // standard JDK ImageIO.
-    // There is no external service, remote queue, or asynchronous worker to submit to.
-    // The Runtime persists the SUBMITTING -> SUBMITTED lifecycle transitions around this
-    // invocation.
-    // A local, deterministic crop has no resumable external state, so it must not checkpoint.
-  }
-
-  @Override
   public List<UUID> execute(CanvasFunctionExecutionContext context, CanvasFunctionFrozenRun run) {
     Objects.requireNonNull(context, "context");
     Objects.requireNonNull(run, "run");

@@ -9,9 +9,8 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionDefinition;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionExecutionContext;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenReference;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
-import fun.fengwk.kkstudio.canvas.function.CanvasFunctionNotSubmittedException;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionReferencePolicy;
-import fun.fengwk.kkstudio.canvas.function.CanvasFunctionUnknownException;
+import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmission;
 import fun.fengwk.kkstudio.canvas.function.CanvasJson;
 import fun.fengwk.kkstudio.canvas.function.CanvasJson.JsonObject;
 import fun.fengwk.kkstudio.canvas.function.CanvasResourceKind;
@@ -22,7 +21,6 @@ import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.HubResourceStream;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -37,10 +35,7 @@ public class GptImage2CanvasFunctionAdapter implements CanvasFunctionAdapter {
 
   static final long MAX_REFERENCE_SIZE = 20L * 1024 * 1024;
   public static final String FUNCTION_NAME = "gpt-image-2";
-  private static final String UNKNOWN_SUBMISSION =
-      "GPT Image submission outcome unknown; automatic resubmission is forbidden";
-  private static final String NOT_CREATED_REASON = "GPT Image generation was not created";
-  private static final String PREPARATION_FAILED = "PREPARATION_FAILED";
+  private static final String PRODUCT = "GPT Image";
 
   private static final JsonObject ARGS_SCHEMA =
       CanvasJson.parseObject(
@@ -84,13 +79,11 @@ public class GptImage2CanvasFunctionAdapter implements CanvasFunctionAdapter {
           new CanvasFunctionReferencePolicy(Set.of(CanvasResourceKind.IMAGE), 20, Map.of()));
 
   private final OpenCliSettings settings;
-  private final URI hubOrigin;
   private final OpenCliHubClient client;
   private final OpenCliReferenceUploader uploader;
 
   public GptImage2CanvasFunctionAdapter(OpenCliSettings settings, OpenCliHubClient client) {
     this.settings = Objects.requireNonNull(settings, "settings");
-    this.hubOrigin = OpenCliHubTransport.configuredOrigin(settings);
     this.client = Objects.requireNonNull(client, "client");
     uploader = new OpenCliReferenceUploader(client);
   }
@@ -135,56 +128,23 @@ public class GptImage2CanvasFunctionAdapter implements CanvasFunctionAdapter {
   }
 
   @Override
-  public void submit(CanvasFunctionExecutionContext context, CanvasFunctionFrozenRun run) {
+  public CanvasFunctionSubmission prepare(
+      CanvasFunctionExecutionContext context, CanvasFunctionFrozenRun run) {
     preflight(run);
     Map<String, Object> state = OpenCliAdapterState.copy(run.adapterState());
-    OpenCliAdapterState.bindSubmission(state, hubOrigin);
-    List<String> argv;
-    try {
-      OpenCliReferenceUploader.UploadResult uploadResult = uploader.uploadAll(context, run, state);
-      List<OpenCliAdapterState.UploadedInput> uploads = uploadResult.uploads();
-      state = uploadResult.state();
-      context.checkpoint("GPT_IMAGE_SUBMITTING", state);
-      argv = buildArgv(run, uploads);
-    } catch (RuntimeException failure) {
-      if (!context.isRunning() || failure instanceof CanvasFunctionUnknownException) {
-        throw failure;
-      }
-      log.warn(
-          "GPT Image preparation before submission failed type={}",
-          failure.getClass().getSimpleName());
-      throw new CanvasFunctionNotSubmittedException(NOT_CREATED_REASON + ": " + PREPARATION_FAILED);
-    }
-    Execution submitted;
-    try {
-      submitted = client.execute(argv, settings.gptImage2().hubExecutionTimeoutMillis());
-    } catch (RuntimeException failure) {
-      if (!context.isRunning()) {
-        throw failure;
-      }
-      if (failure instanceof OpenCliHubException hubFailure
-          && OpenCliAdapterState.provesSubmitNotCreated(hubFailure)) {
-        log.warn("GPT Image submission rejected before creation kind={}", hubFailure.kind());
-        throw new CanvasFunctionNotSubmittedException(
-            NOT_CREATED_REASON + ": " + hubFailure.kind().name());
-      }
-      // 其余失败可能发生在 Hub 已受理后；只按 type 记录，不把原始 message/cause 交给人工决议。
-      log.warn("GPT Image submission outcome unknown type={}", failure.getClass().getSimpleName());
-      throw new CanvasFunctionUnknownException(UNKNOWN_SUBMISSION);
-    }
-    state.put(OpenCliAdapterState.EXECUTION_ID, submitted.id());
-    context.checkpoint("GPT_IMAGE_POLLING", state);
+    List<String> argv = buildArgv(run, uploader.uploadAll(context, run, state));
+    return new OpenCliSubmission(
+        client, PRODUCT, argv, settings.gptImage2().hubExecutionTimeoutMillis(), state);
   }
 
   @Override
   public List<UUID> execute(CanvasFunctionExecutionContext context, CanvasFunctionFrozenRun run) {
-    OpenCliAdapterState.requireOrigin(run.adapterState(), hubOrigin);
     preflight(run);
     Map<String, Object> state = OpenCliAdapterState.copy(run.adapterState());
     String executionId =
         OpenCliAdapterState.optionalString(state, OpenCliAdapterState.EXECUTION_ID);
     if (executionId == null) {
-      throw new CanvasFunctionUnknownException(UNKNOWN_SUBMISSION);
+      throw OpenCliSubmission.outcomeUnknown(PRODUCT);
     }
 
     List<OpenCliAdapterState.UploadedInput> uploads = OpenCliAdapterState.uploads(state);
@@ -216,9 +176,6 @@ public class GptImage2CanvasFunctionAdapter implements CanvasFunctionAdapter {
 
   @Override
   public void cancel(CanvasFunctionFrozenRun run) {
-    if (!OpenCliAdapterState.matchesOrigin(run.adapterState(), hubOrigin)) {
-      return;
-    }
     String executionId =
         OpenCliAdapterState.optionalString(run.adapterState(), OpenCliAdapterState.EXECUTION_ID);
     if (executionId != null) {
@@ -260,6 +217,6 @@ public class GptImage2CanvasFunctionAdapter implements CanvasFunctionAdapter {
 
   private Execution awaitTerminal(
       CanvasFunctionExecutionContext context, String executionId, Duration maxWait) {
-    return OpenCliAdapterState.awaitTerminal(client, context, executionId, maxWait, "GPT Image");
+    return OpenCliAdapterState.awaitTerminal(client, context, executionId, maxWait, PRODUCT);
   }
 }

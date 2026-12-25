@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.plugin.comfyui;
 
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionExecutionContext;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
-import fun.fengwk.kkstudio.canvas.function.CanvasFunctionUnknownException;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptContent;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
@@ -14,9 +13,9 @@ import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * H3 提示词增强：seed 初始化、Prompt Agent 提交与等待。
+ * H3 提示词增强：seed 初始化、Prompt Agent 提交与等待，属于可重入的准备阶段。
  *
- * <p>提交边界之后的失败一律是 UNKNOWN，绝不自动重提；提交前的确定性输入校验与准备失败必须保持 FAILED。
+ * <p>同一来源的 Prompt 任务句柄由宿主去重，续做时按 checkpoint 续等同一任务；调用方失活只结束观察，不停止任务，普通失败由 Runtime 收敛为 FAILED。
  */
 final class H3PromptEnhancer {
 
@@ -72,15 +71,7 @@ final class H3PromptEnhancer {
     PluginPromptTaskOrigin origin = new PluginPromptTaskOrigin(run.nodeId(), run.requestId());
     String systemPrompt = promptBuilder.systemPrompt();
     List<PluginPromptContent> contents = promptStaging.prepare(context, run, manifest);
-    UUID taskId;
-    try {
-      taskId = promptTasks.submit(origin, promptAgentId, systemPrompt, contents);
-    } catch (CanvasFunctionUnknownException unknown) {
-      throw unknown;
-    } catch (RuntimeException failure) {
-      // 只声明结果未知，不回显可能的远端 URI/凭据/Cause。
-      throw new CanvasFunctionUnknownException("H3 Prompt Agent submission outcome unknown");
-    }
+    UUID taskId = promptTasks.submit(origin, promptAgentId, systemPrompt, contents);
     H3AdapterState submitted = state.withHarnessThreadId(taskId);
     checkpoint(context, ComfyuiCanvasFunctionAdapter.PROMPT_WAITING, submitted);
     return submitted;

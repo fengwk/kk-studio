@@ -8,7 +8,7 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
 import java.util.List;
 import java.util.UUID;
 
-/** 目录冻结与围栏测试用的最小 adapter：只声明给定定义并统计 preflight，submit/execute 绝不被真实调用。 */
+/** 目录冻结与围栏测试用的最小 adapter：只声明给定定义并统计 preflight，execute 绝不被真实调用。 */
 final class TestCanvasFunctionAdapter implements CanvasFunctionAdapter {
 
   private final List<CanvasFunctionDefinition> definitions;
@@ -36,11 +36,6 @@ final class TestCanvasFunctionAdapter implements CanvasFunctionAdapter {
   @Override
   public void preflight(CanvasFunctionFrozenRun run) {
     preflightCalls++;
-  }
-
-  @Override
-  public void submit(CanvasFunctionExecutionContext context, CanvasFunctionFrozenRun run) {
-    throw new UnsupportedOperationException("test adapter does not submit");
   }
 
   @Override

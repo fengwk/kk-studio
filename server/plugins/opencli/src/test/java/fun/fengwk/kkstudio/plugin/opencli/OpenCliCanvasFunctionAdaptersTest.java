@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.plugin.opencli;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -27,6 +26,7 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -34,6 +34,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.canvas.function.CanvasFunctionAdapter;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionBinding;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionDefinition;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionExecutionContext;
@@ -43,6 +44,7 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionNotSubmittedException;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionOutputSpec;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionResourceStream;
+import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmission;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmitState;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionUnknownException;
 import fun.fengwk.kkstudio.canvas.function.CanvasJson;
@@ -69,6 +71,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
@@ -191,25 +194,9 @@ class OpenCliCanvasFunctionAdaptersTest {
     RecordingContext context =
         new RecordingContext(Map.of(RESOURCE_100, bytes(100), RESOURCE_101, bytes(101)));
 
-    adapter.submit(context, run);
-    Map<String, Object> submittedState = context.lastAdapterState;
-    assertEquals("http://hub.local/", submittedState.get(OpenCliAdapterState.HUB_ORIGIN));
-    CanvasFunctionFrozenRun submittedRun =
-        new CanvasFunctionFrozenRun(
-            CANVAS,
-            SPACE,
-            NODE,
-            "output",
-            REQUEST,
-            binding(definition),
-            run.args(),
-            run.manifest(),
-            run.outputs(),
-            CanvasFunctionSubmitState.SUBMITTED,
-            "GPT_IMAGE_POLLING",
-            submittedState);
-
-    assertEquals(List.of(TARGET), adapter.execute(context, submittedRun));
+    CanvasFunctionFrozenRun submitted = submit(adapter, context, run);
+    assertEquals("gpt-exec", submitted.adapterState().get(OpenCliAdapterState.EXECUTION_ID));
+    assertEquals(List.of(TARGET), adapter.execute(context, submitted));
 
     @SuppressWarnings("unchecked")
     ArgumentCaptor<List<String>> argv = ArgumentCaptor.forClass(List.class);
@@ -232,7 +219,9 @@ class OpenCliCanvasFunctionAdaptersTest {
     assertNoHubManagedArguments(tokens);
     validateRealCliArgv(tokens);
     assertEquals(List.of(RESOURCE_100, RESOURCE_101), context.openedResourceIds);
-    assertEquals("GPT_IMAGE_MATERIALIZING", context.stages.get(context.stages.size() - 1));
+    assertEquals(
+        List.of("INPUT_UPLOADING", "INPUT_UPLOADING", "INPUTS_UPLOADED", "GPT_IMAGE_MATERIALIZING"),
+        context.stages);
     assertArrayEquals(new byte[] {1, 2, 3, 4}, context.materialized);
   }
 
@@ -246,8 +235,8 @@ class OpenCliCanvasFunctionAdaptersTest {
             "draw",
             Map.of("ratio", "auto"),
             List.of(),
-            "GPT_IMAGE_SUBMITTING",
-            Map.of(OpenCliAdapterState.HUB_ORIGIN, "http://hub.local/"));
+            "SUBMITTED",
+            Map.of(OpenCliAdapterState.UPLOADS, List.of()));
     CanvasFunctionUnknownException error =
         assertThrows(
             CanvasFunctionUnknownException.class,
@@ -263,7 +252,7 @@ class OpenCliCanvasFunctionAdaptersTest {
             "draw",
             Map.of("ratio", "auto"),
             List.of(),
-            "GPT_IMAGE_POLLING",
+            "SUBMITTED",
             Map.of("executionId", "bad", "uploads", List.of()));
     Execution bad =
         new Execution(
@@ -304,7 +293,7 @@ class OpenCliCanvasFunctionAdaptersTest {
     CanvasFunctionUnknownException gptError =
         assertThrows(
             CanvasFunctionUnknownException.class,
-            () -> gpt.submit(new RecordingContext(inputs), gptRun));
+            () -> submit(gpt, new RecordingContext(inputs), gptRun));
     assertTrue(gptError.getMessage().contains("outcome unknown"));
     assertFalse(gptError.getMessage().contains("s3cr3t"));
     assertNull(gptError.getCause());
@@ -326,7 +315,7 @@ class OpenCliCanvasFunctionAdaptersTest {
     CanvasFunctionUnknownException seedanceError =
         assertThrows(
             CanvasFunctionUnknownException.class,
-            () -> seedance.submit(new RecordingContext(inputs), seedanceRun));
+            () -> submit(seedance, new RecordingContext(inputs), seedanceRun));
     assertTrue(seedanceError.getMessage().contains("outcome unknown"));
     assertFalse(seedanceError.getMessage().contains("s3cr3t"));
     assertNull(seedanceError.getCause());
@@ -360,7 +349,7 @@ class OpenCliCanvasFunctionAdaptersTest {
             "use it",
             Map.of("ratio", "1:1"),
             List.of(image(10L, 0, 100L, "x.png")),
-            "GPT_IMAGE_POLLING",
+            "SUBMITTED",
             state);
 
     assertEquals(List.of(TARGET), adapter.execute(new RecordingContext(Map.of()), run));
@@ -390,7 +379,7 @@ class OpenCliCanvasFunctionAdaptersTest {
             "use it",
             Map.of("ratio", "1:1"),
             List.of(image(10L, 0, 100L, "x.png")),
-            "GPT_IMAGE_POLLING",
+            "SUBMITTED",
             state);
 
     assertThrows(
@@ -478,27 +467,9 @@ class OpenCliCanvasFunctionAdaptersTest {
         new RecordingContext(
             Map.of(RESOURCE_100, bytes(1), RESOURCE_101, bytes(2), RESOURCE_102, bytes(3)));
 
-    adapter.submit(context, run);
-    Map<String, Object> submittedState = context.lastAdapterState;
-    assertEquals("http://hub.local/", submittedState.get(OpenCliAdapterState.HUB_ORIGIN));
-    String assetId = (String) submittedState.get(OpenCliAdapterState.ASSET_ID);
-    assertTrue(assetId.matches("[0-9a-f]{16}"));
-    CanvasFunctionFrozenRun submittedRun =
-        new CanvasFunctionFrozenRun(
-            CANVAS,
-            SPACE,
-            NODE,
-            "output",
-            REQUEST,
-            binding(adapter.functions().get(1)),
-            run.args(),
-            run.manifest(),
-            run.outputs(),
-            CanvasFunctionSubmitState.SUBMITTED,
-            "SEEDANCE_STATUS_WAITING",
-            submittedState);
-
-    assertEquals(List.of(TARGET), adapter.execute(context, submittedRun));
+    CanvasFunctionFrozenRun submitted = submit(adapter, context, run);
+    String assetId = (String) submitted.adapterState().get(OpenCliAdapterState.ASSET_ID);
+    assertEquals(List.of(TARGET), adapter.execute(context, submitted));
 
     @SuppressWarnings("unchecked")
     ArgumentCaptor<List<String>> argv = ArgumentCaptor.forClass(List.class);
@@ -550,6 +521,18 @@ class OpenCliCanvasFunctionAdaptersTest {
     assertEquals(expectedStatus, argv.getAllValues().get(2));
     argv.getAllValues().forEach(OpenCliCanvasFunctionAdaptersTest::assertNoHubManagedArguments);
     assertEquals(List.of(5L, 5L), sleeps);
+    assertEquals(
+        List.of(
+            "INPUT_UPLOADING",
+            "INPUT_UPLOADING",
+            "INPUT_UPLOADING",
+            "INPUTS_UPLOADED",
+            "SEEDANCE_STATUS_WAITING",
+            "SEEDANCE_STATUS_POLLING",
+            "SEEDANCE_STATUS_WAITING",
+            "SEEDANCE_STATUS_POLLING",
+            "SEEDANCE_MATERIALIZING"),
+        context.stages);
     assertArrayEquals(new byte[] {4, 5, 6}, context.materialized);
   }
 
@@ -589,13 +572,7 @@ class OpenCliCanvasFunctionAdaptersTest {
                     Map.of())));
 
     CanvasFunctionFrozenRun unknown =
-        run(
-            def,
-            "x",
-            Map.of("ratio", "16:9", "duration", 5),
-            List.of(),
-            "SEEDANCE_SUBMITTING",
-            Map.of());
+        run(def, "x", Map.of("ratio", "16:9", "duration", 5), List.of(), "SUBMITTED", Map.of());
     assertThrows(
         CanvasFunctionUnknownException.class,
         () -> adapter.execute(new RecordingContext(Map.of()), unknown));
@@ -731,7 +708,7 @@ class OpenCliCanvasFunctionAdaptersTest {
               "draw",
               Map.of("ratio", "auto"),
               List.of(),
-              "GPT_IMAGE_POLLING",
+              "SUBMITTED",
               Map.of("executionId", "existing", "uploads", List.of()));
 
       OpenCliHubException error =
@@ -762,7 +739,7 @@ class OpenCliCanvasFunctionAdaptersTest {
             "draw",
             Map.of("ratio", "auto"),
             List.of(),
-            "GPT_IMAGE_POLLING",
+            "SUBMITTED",
             Map.of("executionId", "existing", "uploads", List.of()));
 
     assertEquals(List.of(TARGET), adapter.execute(new RecordingContext(Map.of()), run));
@@ -833,83 +810,147 @@ class OpenCliCanvasFunctionAdaptersTest {
     assertEquals("SEEDANCE_MATERIALIZING", context.stages.get(context.stages.size() - 1));
   }
 
+  /** Hub 受理后提交立即结束，不等待 CLI 进程；资产编号在提交前已随准备进度落库。 */
   @Test
-  void seedanceRejectsMalformedSubmissionAndStatusShapesAndHubTerminalFailures() {
-    // 提交结果无法确认 submitted 时保持 UNKNOWN，绝不误重提扣费。
-    for (String ambiguousStdout :
-        List.of(
-            "[]",
-            "[{},{}]",
-            "{}",
-            "not-json",
-            "[{\"submitted\":false}]",
-            "[{\"status\":\"prepared\",\"submitted\":false}]",
-            "[{\"submitted\":\"true\"}]",
-            "[{\"status\":\"submitted\",\"submitted\":false}]")) {
-      OpenCliHubClient client = mock(OpenCliHubClient.class);
-      SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, ignored -> {});
-      when(client.execute(any(), anyLong()))
-          .thenReturn(
-              new Execution("submit-exec", ExecutionStatus.PENDING, "", "", List.of(), true));
-      when(client.getExecution("submit-exec", 0))
-          .thenReturn(
-              new Execution(
-                  "submit-exec", ExecutionStatus.SUCCEEDED, ambiguousStdout, "", List.of(), true));
-      CanvasFunctionFrozenRun run =
-          run(
-              adapter.functions().get(0),
-              "x",
-              Map.of("ratio", "16:9", "duration", 5),
-              List.of(),
-              "QUEUED",
-              Map.of());
-      assertThrows(
-          CanvasFunctionUnknownException.class,
-          () -> adapter.submit(new RecordingContext(Map.of()), run));
-    }
+  void seedanceSubmissionEndsAsSoonAsTheHubAcceptsIt() {
+    OpenCliHubClient client = mock(OpenCliHubClient.class);
+    SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, ignored -> {});
+    when(client.execute(any(), anyLong()))
+        .thenReturn(new Execution("submit", ExecutionStatus.PENDING, "", "", List.of(), false));
+    RecordingContext context = new RecordingContext(Map.of());
 
-    // 提交轮询期间网络异常或 Hub 已开始执行后的终态失败，一律进入 UNKNOWN。
-    for (Execution terminalOrNull :
-        new Execution[] {
-          null,
-          new Execution("submit-exec", ExecutionStatus.TIMED_OUT, "", "", List.of(), true),
-          new Execution("submit-exec", ExecutionStatus.CANCELLED, "", "", List.of(), true),
-          new Execution(
-              "submit-exec",
-              ExecutionStatus.SUCCEEDED,
-              "[{\"submitted\":true}]",
-              "",
-              List.of(),
-              false),
-          new Execution("submit-exec", ExecutionStatus.FAILED, "", "", List.of(), true)
-        }) {
-      OpenCliHubClient client = mock(OpenCliHubClient.class);
-      SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, ignored -> {});
-      when(client.execute(any(), anyLong()))
-          .thenReturn(
-              new Execution("submit-exec", ExecutionStatus.PENDING, "", "", List.of(), true));
-      if (terminalOrNull == null) {
-        when(client.getExecution("submit-exec", 0))
-            .thenThrow(new OpenCliHubException("Hub poll network failure https://s3cr3t@hub/x"));
-      } else {
-        when(client.getExecution("submit-exec", 0)).thenReturn(terminalOrNull);
-      }
-      CanvasFunctionFrozenRun run =
-          run(
-              adapter.functions().get(0),
-              "x",
-              Map.of("ratio", "16:9", "duration", 5),
-              List.of(),
-              "QUEUED",
-              Map.of());
-      CanvasFunctionUnknownException unknown =
-          assertThrows(
-              CanvasFunctionUnknownException.class,
-              () -> adapter.submit(new RecordingContext(Map.of()), run));
-      assertFalse(unknown.getMessage().contains("s3cr3t"));
-      assertNull(unknown.getCause());
-    }
+    CanvasFunctionSubmission submission =
+        adapter.prepare(
+            context, run(adapter.functions().get(0), "x", Map.of(), List.of(), "QUEUED", Map.of()));
 
+    verifyNoInteractions(client);
+    assertEquals(List.of("INPUTS_UPLOADED"), context.stages);
+    Map<String, Object> prepared = context.lastAdapterState;
+    String assetId = (String) prepared.get(OpenCliAdapterState.ASSET_ID);
+    assertTrue(assetId.matches("[0-9a-f]{16}"), assetId);
+
+    Map<String, Object> expected = new LinkedHashMap<>(prepared);
+    expected.put(OpenCliAdapterState.EXECUTION_ID, "submit");
+    assertEquals(expected, submission.submit());
+
+    assertEquals(List.of("INPUTS_UPLOADED"), context.stages);
+    verify(client, never()).getExecution(anyString(), anyInt());
+  }
+
+  /** CLI 没有确认提交、也没有证明未创建时，资产可能已经存在：直接按编号查询，不需要人工核查。 */
+  @ParameterizedTest
+  @MethodSource("unconfirmedSubmissions")
+  void seedanceQueriesTheAssetWhenTheSubmissionIsUnconfirmed(Execution submission) {
+    OpenCliHubClient client = mock(OpenCliHubClient.class);
+    SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, ignored -> {});
+    when(client.getExecution("submit", 0)).thenReturn(submission);
+    statusQueryReturnsReadyVideo(client);
+    RecordingContext context = new RecordingContext(Map.of());
+
+    assertEquals(
+        List.of(TARGET), adapter.execute(context, seedanceSubmittedRun(adapter, "submit")));
+
+    assertOnlyQueriedAsset(client);
+    assertEquals(
+        List.of("SEEDANCE_STATUS_WAITING", "SEEDANCE_STATUS_POLLING", "SEEDANCE_MATERIALIZING"),
+        context.stages);
+  }
+
+  private static Stream<Execution> unconfirmedSubmissions() {
+    return Stream.of(
+        new Execution(
+            "submit", ExecutionStatus.SUCCEEDED, "[{\"submitted\":false}]", "", List.of(), true),
+        new Execution("submit", ExecutionStatus.SUCCEEDED, "not-json", "", List.of(), true),
+        new Execution("submit", ExecutionStatus.TIMED_OUT, "", "", List.of(), true),
+        new Execution("submit", ExecutionStatus.CANCELLED, "", "", List.of(), true),
+        failedSubmission(""),
+        failedSubmission("not-json"),
+        failedSubmission("[]"),
+        failedSubmission("{\"ok\":true}"),
+        failedSubmission("{\"ok\":false,\"error\":\"JIMENG_SUBMIT_FAILED\"}"),
+        failedSubmission("{\"ok\":false,\"error\":{\"message\":1}}"),
+        failedSubmission(failureEnvelope("JIMENG_SUBMIT_UNCONFIRMED: private-detail")),
+        failedSubmission(failureEnvelope("JIMENG_SUBMIT_FAILED_LATER: private-detail")));
+  }
+
+  /** CLI 从未运行或明确报告未创建任务时直接失败，不再查询资产；公开原因只含固定文案与错误码。 */
+  @ParameterizedTest
+  @MethodSource("uncreatedSubmissions")
+  void seedanceFailsWhenTheSubmissionProvesNothingWasCreated(Execution submission, String code) {
+    OpenCliHubClient client = mock(OpenCliHubClient.class);
+    SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, ignored -> {});
+    when(client.getExecution("submit", 0)).thenReturn(submission);
+    RecordingContext context = new RecordingContext(Map.of());
+
+    CanvasFunctionNotSubmittedException error =
+        assertThrows(
+            CanvasFunctionNotSubmittedException.class,
+            () -> adapter.execute(context, seedanceSubmittedRun(adapter, "submit")));
+
+    assertEquals("Seedance generation was not created: " + code, error.getMessage());
+    assertNull(error.getCause());
+    assertTrue(context.stages.isEmpty());
+    verify(client, never()).execute(any(), anyLong());
+  }
+
+  private static Stream<Arguments> uncreatedSubmissions() {
+    return Stream.of(
+        Arguments.of(
+            new Execution("submit", ExecutionStatus.FAILED, "", "", List.of(), false),
+            "HUB_NEVER_STARTED"),
+        Arguments.of(
+            new Execution("submit", ExecutionStatus.TIMED_OUT, "", "", List.of(), false),
+            "HUB_NEVER_STARTED"),
+        Arguments.of(
+            new Execution("submit", ExecutionStatus.CANCELLED, "", "", List.of(), false),
+            "HUB_NEVER_STARTED"),
+        Arguments.of(
+            failedSubmission(failureEnvelope("JIMENG_PREPARE_FAILED: private-detail")),
+            "JIMENG_PREPARE_FAILED"),
+        Arguments.of(
+            failedSubmission(failureEnvelope("JIMENG_SUBMIT_REJECTED private-detail")),
+            "JIMENG_SUBMIT_REJECTED"),
+        Arguments.of(
+            failedSubmission(failureEnvelope("JIMENG_SUBMIT_FAILED")), "JIMENG_SUBMIT_FAILED"));
+  }
+
+  /** 读不到提交进程的终态时保留执行 ID；人工恢复后继续等待同一次提交，不重新提交。 */
+  @Test
+  void seedanceResumeWaitsForTheSameSubmissionWhenItsResultCouldNotBeRead() {
+    OpenCliHubClient client = mock(OpenCliHubClient.class);
+    SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, ignored -> {});
+    when(client.getExecution("submit", 0))
+        .thenThrow(new OpenCliHubException("Hub poll network failure https://s3cr3t@hub/x"))
+        .thenReturn(
+            new Execution(
+                "submit",
+                ExecutionStatus.SUCCEEDED,
+                "[{\"submitted\":true}]",
+                "",
+                List.of(),
+                true));
+    statusQueryReturnsReadyVideo(client);
+    RecordingContext context = new RecordingContext(Map.of());
+    CanvasFunctionFrozenRun submitted = seedanceSubmittedRun(adapter, "submit");
+
+    CanvasFunctionUnknownException unknown =
+        assertThrows(
+            CanvasFunctionUnknownException.class, () -> adapter.execute(context, submitted));
+
+    assertEquals(
+        "Seedance submission outcome unknown; automatic resubmission is forbidden",
+        unknown.getMessage());
+    assertNull(unknown.getCause());
+    assertTrue(context.stages.isEmpty(), "已落库的执行 ID 必须原样保留");
+    verify(client, never()).execute(any(), anyLong());
+
+    assertEquals(List.of(TARGET), adapter.execute(context, submitted));
+    verify(client, times(2)).getExecution("submit", 0);
+    assertOnlyQueriedAsset(client);
+  }
+
+  @Test
+  void seedanceRejectsMalformedStatusShapesAndHubTerminalFailures() {
     for (String stdout :
         List.of(
             "[]",
@@ -950,39 +991,6 @@ class OpenCliCanvasFunctionAdaptersTest {
                   seedanceStatusRun(adapter, "status-existing", Instant.now().toString())));
       assertEquals("0123456789abcdef", context.lastAdapterState.get(OpenCliAdapterState.ASSET_ID));
       assertFalse(context.lastAdapterState.containsKey(OpenCliAdapterState.EXECUTION_ID));
-    }
-  }
-
-  /** Hub 在开始执行前进入终态证明 CLI 从未运行，即外部任务未创建。 */
-  @Test
-  void seedanceNeverStartedTerminalSubmissionIsNotSubmitted() {
-    for (ExecutionStatus status :
-        List.of(ExecutionStatus.FAILED, ExecutionStatus.TIMED_OUT, ExecutionStatus.CANCELLED)) {
-      OpenCliHubClient client = mock(OpenCliHubClient.class);
-      SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, ignored -> {});
-      when(client.execute(any(), anyLong()))
-          .thenReturn(
-              new Execution("queue-full", ExecutionStatus.PENDING, "", "", List.of(), false));
-      when(client.getExecution("queue-full", 0))
-          .thenReturn(new Execution("queue-full", status, "", "", List.of(), false));
-      RecordingContext context = new RecordingContext(Map.of());
-
-      CanvasFunctionNotSubmittedException error =
-          assertThrows(
-              CanvasFunctionNotSubmittedException.class,
-              () ->
-                  adapter.submit(
-                      context,
-                      run(
-                          adapter.functions().get(0),
-                          "x",
-                          Map.of("ratio", "16:9", "duration", 5),
-                          List.of(),
-                          "QUEUED",
-                          Map.of())));
-
-      assertEquals("Seedance generation was not created: HUB_NEVER_STARTED", error.getMessage());
-      assertNull(error.getCause());
     }
   }
 
@@ -1274,7 +1282,7 @@ class OpenCliCanvasFunctionAdaptersTest {
             "x",
             Map.of("ratio", "auto"),
             List.of(image(10L, 0, 100L, "a.png")),
-            "GPT_IMAGE_POLLING",
+            "SUBMITTED",
             mismatched);
     assertThrows(
         IllegalArgumentException.class,
@@ -1307,7 +1315,7 @@ class OpenCliCanvasFunctionAdaptersTest {
             "x",
             Map.of("ratio", "auto"),
             List.of(),
-            "GPT_IMAGE_POLLING",
+            "SUBMITTED",
             Map.of("executionId", "gpt-existing", "uploads", List.of()));
     assertThrows(
         UncheckedIOException.class, () -> gpt.execute(new RecordingContext(Map.of()), gptRun));
@@ -1358,7 +1366,7 @@ class OpenCliCanvasFunctionAdaptersTest {
                         "a prompt",
                         Map.of(),
                         List.of(),
-                        "INITIAL",
+                        "QUEUED",
                         Map.of())));
 
     assertTrue(error.getMessage().contains("unsupported Seedance function"));
@@ -1380,7 +1388,7 @@ class OpenCliCanvasFunctionAdaptersTest {
                         "   ",
                         Map.of("ratio", "16:9"),
                         List.of(),
-                        "INITIAL",
+                        "QUEUED",
                         Map.of())));
 
     assertTrue(error.getMessage().contains("Seedance prompt must not be blank"));
@@ -1404,7 +1412,7 @@ class OpenCliCanvasFunctionAdaptersTest {
                         "valid prompt",
                         Map.of("ratio", "16:9"),
                         manifest,
-                        "INITIAL",
+                        "QUEUED",
                         Map.of())));
 
     assertTrue(error.getMessage().contains(expectedMessage), scenario + ": " + error.getMessage());
@@ -1438,9 +1446,9 @@ class OpenCliCanvasFunctionAdaptersTest {
             "Seedance accepts at most 3 VIDEO and 3 AUDIO references"));
   }
 
-  /** 当前 jimeng-agent CLI：连字符参数、提交前写入资产编号，按结果行 submitted 确认提交。 */
+  /** 当前 jimeng-agent CLI 的连字符参数；提交与后续查询使用同一资产编号。 */
   @Test
-  void seedanceRealCliSubmitUsesHyphenArgsCheckpointedAssetIdAndResultRow() {
+  void seedanceRealCliSubmissionAndQueryShareTheAssetId() {
     OpenCliHubClient client = mock(OpenCliHubClient.class);
     SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, ignored -> {});
     ExecutionResource output =
@@ -1480,34 +1488,9 @@ class OpenCliCanvasFunctionAdaptersTest {
             "QUEUED",
             Map.of());
 
-    adapter.submit(context, run);
-
-    Map<String, Object> submittedState = context.lastAdapterState;
-    String assetId = (String) submittedState.get(OpenCliAdapterState.ASSET_ID);
-    assertTrue(assetId.matches("[0-9a-f]{16}"), assetId);
-    assertFalse(submittedState.containsKey(OpenCliAdapterState.EXECUTION_ID));
-    assertNotNull(submittedState.get(OpenCliAdapterState.POLL_STARTED_AT));
-    int submitting = context.stages.indexOf("SEEDANCE_SUBMITTING");
-    assertTrue(submitting > 0);
-    assertEquals(
-        assetId, context.checkpointStates.get(submitting).get(OpenCliAdapterState.ASSET_ID));
-    assertTrue(context.stages.indexOf("SEEDANCE_SUBMISSION_POLLING") > submitting);
-
-    CanvasFunctionFrozenRun submittedRun =
-        new CanvasFunctionFrozenRun(
-            CANVAS,
-            SPACE,
-            NODE,
-            "output",
-            REQUEST,
-            binding(adapter.functions().get(1)),
-            run.args(),
-            run.manifest(),
-            run.outputs(),
-            CanvasFunctionSubmitState.SUBMITTED,
-            "SEEDANCE_STATUS_WAITING",
-            submittedState);
-    assertEquals(List.of(TARGET), adapter.execute(context, submittedRun));
+    CanvasFunctionFrozenRun submitted = submit(adapter, context, run);
+    String assetId = (String) submitted.adapterState().get(OpenCliAdapterState.ASSET_ID);
+    assertEquals(List.of(TARGET), adapter.execute(context, submitted));
 
     @SuppressWarnings("unchecked")
     ArgumentCaptor<List<String>> argv = ArgumentCaptor.forClass(List.class);
@@ -1643,57 +1626,6 @@ class OpenCliCanvasFunctionAdaptersTest {
                     "2")));
   }
 
-  /** 失败信封前缀区分可证明未创建与不确定；公开原因固定文案加错误码，不带远端正文。 */
-  @Test
-  void seedanceFailureEnvelopePrefixesDecideNotCreatedOrUnknown() {
-    for (String prefix :
-        List.of(
-            "JIMENG_PREPARE_FAILED",
-            "JIMENG_SUBMIT_FAILED",
-            "JIMENG_SUBMIT_REJECTED",
-            "JIMENG_SUBMIT_UNCONFIRMED")) {
-      OpenCliHubClient client = mock(OpenCliHubClient.class);
-      SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, ignored -> {});
-      when(client.execute(any(), anyLong()))
-          .thenReturn(
-              new Execution("submit-exec", ExecutionStatus.PENDING, "", "", List.of(), true));
-      when(client.getExecution("submit-exec", 0))
-          .thenReturn(
-              new Execution(
-                  "submit-exec",
-                  ExecutionStatus.FAILED,
-                  "{\"ok\":false,\"error\":{\"code\":\"COMMAND_EXEC\",\"message\":\""
-                      + prefix
-                      + ": private-detail\",\"exitCode\":1}}",
-                  "private-stderr",
-                  List.of(),
-                  true));
-      RecordingContext context = new RecordingContext(Map.of());
-      CanvasFunctionFrozenRun run =
-          run(
-              adapter.functions().get(0),
-              "x",
-              Map.of("ratio", "16:9", "duration", 5),
-              List.of(),
-              "QUEUED",
-              Map.of());
-      if ("JIMENG_SUBMIT_UNCONFIRMED".equals(prefix)) {
-        CanvasFunctionUnknownException unknown =
-            assertThrows(CanvasFunctionUnknownException.class, () -> adapter.submit(context, run));
-        assertTrue(unknown.getMessage().contains("outcome unknown"));
-        assertFalse(unknown.getMessage().contains("private-detail"));
-        assertNull(unknown.getCause());
-      } else {
-        CanvasFunctionNotSubmittedException notSubmitted =
-            assertThrows(
-                CanvasFunctionNotSubmittedException.class, () -> adapter.submit(context, run));
-        assertEquals("Seedance generation was not created: " + prefix, notSubmitted.getMessage());
-        assertFalse(notSubmitted.getMessage().contains("private-detail"));
-        assertNull(notSubmitted.getCause());
-      }
-    }
-  }
-
   /** 卡片待确认积分时立即给出需要人工确认的固定原因，并保留资产编号供恢复。 */
   @Test
   void seedanceCardPendingRequiresManualCreditConfirmation() {
@@ -1810,16 +1742,8 @@ class OpenCliCanvasFunctionAdaptersTest {
       when(client.execute(any(), anyLong()))
           .thenReturn(
               new Execution("submit-exec", ExecutionStatus.PENDING, "", "", List.of(), true));
-      when(client.getExecution("submit-exec", 0))
-          .thenReturn(
-              new Execution(
-                  "submit-exec",
-                  ExecutionStatus.SUCCEEDED,
-                  "[{\"status\":\"submitted\",\"submitted\":true}]",
-                  "",
-                  List.of(),
-                  true));
-      adapter.submit(
+      submit(
+          adapter,
           new RecordingContext(Map.of()),
           run(
               adapter.functions().get(0),
@@ -1841,34 +1765,17 @@ class OpenCliCanvasFunctionAdaptersTest {
     }
   }
 
-  /** 提交回执丢失后仍可按已持久化的资产编号查询；未确认提交的旧 executionId 先查是否未创建再按资产查询。 */
+  /** 提交请求的响应丢失时没有执行 ID；人工恢复后按提交前已落库的资产编号查询。 */
   @Test
-  void seedanceResumeQueriesAssetIdAndInspectsUnconfirmedSubmission() {
-    ExecutionResource output =
-        new ExecutionResource("video.mp4", "video/mp4", 1L, null, "/api/resources/video.mp4");
-
-    // 提交请求结果丢失（无 executionId）但资产编号已写入 checkpoint：恢复直接按资产编号查。
+  void seedanceResumeQueriesTheAssetWhenTheSubmissionResponseWasLost() {
     OpenCliHubClient client = mock(OpenCliHubClient.class);
     SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, ignored -> {});
-    when(client.execute(any(), anyLong()))
-        .thenReturn(new Execution("status-lost", ExecutionStatus.PENDING, "", "", List.of(), true));
-    when(client.getExecution("status-lost", 0))
-        .thenReturn(
-            new Execution(
-                "status-lost",
-                ExecutionStatus.SUCCEEDED,
-                "[{\"status\":\"ready\",\"downloaded\":true}]",
-                "",
-                List.of(output),
-                true));
-    when(client.openResource(output))
-        .thenReturn(
-            new HubResourceStream(new ByteArrayInputStream(new byte[] {1}), 1L, "video/mp4"));
-    RecordingContext lostContext = new RecordingContext(Map.of());
+    statusQueryReturnsReadyVideo(client);
+
     assertEquals(
         List.of(TARGET),
         adapter.execute(
-            lostContext,
+            new RecordingContext(Map.of()),
             run(
                 adapter.functions().get(0),
                 "prompt",
@@ -1876,350 +1783,167 @@ class OpenCliCanvasFunctionAdaptersTest {
                 List.of(),
                 "SUBMITTED",
                 Map.of(OpenCliAdapterState.ASSET_ID, "0123456789abcdef", "uploads", List.of()))));
-    @SuppressWarnings("unchecked")
-    ArgumentCaptor<List<String>> lostArgv = ArgumentCaptor.forClass(List.class);
-    verify(client).execute(lostArgv.capture(), anyLong());
-    assertEquals(List.of("jimeng-agent", "status"), lostArgv.getValue().subList(0, 2));
-    assertEquals(
-        "0123456789abcdef",
-        lostArgv.getValue().get(lostArgv.getValue().indexOf("--search-key") + 1));
+
+    assertOnlyQueriedAsset(client);
     verify(client, never()).upload(anyString(), anyString(), anyLong(), any(InputStream.class));
-
-    // 人工 RESUME 未确认提交：原提交已开始但结果不明，随后按资产编号查询并找回视频。
-    OpenCliHubClient ambiguousClient = mock(OpenCliHubClient.class);
-    SeedanceCanvasFunctionAdapter ambiguousAdapter =
-        seedanceAdapter(ambiguousClient, ignored -> {});
-    when(ambiguousClient.getExecution("submit-ambiguous", 0))
-        .thenReturn(
-            new Execution("submit-ambiguous", ExecutionStatus.FAILED, "", "", List.of(), true));
-    when(ambiguousClient.execute(any(), anyLong()))
-        .thenReturn(
-            new Execution("status-after", ExecutionStatus.PENDING, "", "", List.of(), true));
-    when(ambiguousClient.getExecution("status-after", 0))
-        .thenReturn(
-            new Execution(
-                "status-after",
-                ExecutionStatus.SUCCEEDED,
-                "[{\"status\":\"ready\",\"downloaded\":true}]",
-                "",
-                List.of(output),
-                true));
-    when(ambiguousClient.openResource(output))
-        .thenReturn(
-            new HubResourceStream(new ByteArrayInputStream(new byte[] {2}), 1L, "video/mp4"));
-    RecordingContext ambiguousContext = new RecordingContext(Map.of());
-    assertEquals(
-        List.of(TARGET),
-        ambiguousAdapter.execute(
-            ambiguousContext,
-            run(
-                ambiguousAdapter.functions().get(0),
-                "prompt",
-                Map.of("ratio", "16:9"),
-                List.of(),
-                "SUBMITTED",
-                Map.of(
-                    OpenCliAdapterState.ASSET_ID,
-                    "0123456789abcdef",
-                    OpenCliAdapterState.EXECUTION_ID,
-                    "submit-ambiguous",
-                    "uploads",
-                    List.of()))));
-    verify(ambiguousClient).getExecution("submit-ambiguous", 0);
-    @SuppressWarnings("unchecked")
-    ArgumentCaptor<List<String>> recoveredArgv = ArgumentCaptor.forClass(List.class);
-    verify(ambiguousClient).execute(recoveredArgv.capture(), anyLong());
-    assertEquals(
-        "0123456789abcdef",
-        recoveredArgv.getValue().get(recoveredArgv.getValue().indexOf("--search-key") + 1));
-    assertEquals(
-        "0123456789abcdef", ambiguousContext.lastAdapterState.get(OpenCliAdapterState.ASSET_ID));
-    assertFalse(ambiguousContext.lastAdapterState.containsKey(OpenCliAdapterState.EXECUTION_ID));
-
-    // 原提交在开始前已终态：直接判定未创建，不发新查询。
-    for (Execution original :
-        List.of(
-            new Execution("submit-never", ExecutionStatus.FAILED, "", "", List.of(), false),
-            new Execution(
-                "submit-never",
-                ExecutionStatus.FAILED,
-                "{\"ok\":false,\"error\":{\"code\":\"COMMAND_EXEC\",\"message\":\"JIMENG_SUBMIT_REJECTED: private-detail\",\"exitCode\":1}}",
-                "",
-                List.of(),
-                true))) {
-      String expectedCode = original.started() ? "JIMENG_SUBMIT_REJECTED" : "HUB_NEVER_STARTED";
-      OpenCliHubClient stoppedClient = mock(OpenCliHubClient.class);
-      SeedanceCanvasFunctionAdapter stoppedAdapter = seedanceAdapter(stoppedClient, ignored -> {});
-      when(stoppedClient.getExecution("submit-never", 0)).thenReturn(original);
-      CanvasFunctionNotSubmittedException error =
-          assertThrows(
-              CanvasFunctionNotSubmittedException.class,
-              () ->
-                  stoppedAdapter.execute(
-                      new RecordingContext(Map.of()),
-                      run(
-                          stoppedAdapter.functions().get(0),
-                          "prompt",
-                          Map.of("ratio", "16:9"),
-                          List.of(),
-                          "SUBMITTED",
-                          Map.of(
-                              OpenCliAdapterState.ASSET_ID,
-                              "0123456789abcdef",
-                              OpenCliAdapterState.EXECUTION_ID,
-                              "submit-never",
-                              "uploads",
-                              List.of()))));
-      assertEquals("Seedance generation was not created: " + expectedCode, error.getMessage());
-      assertFalse(error.getMessage().contains("private-detail"));
-      verify(stoppedClient, never()).execute(any(), anyLong());
-    }
   }
 
-  /** 运行已停止时提交轮询必须立刻失败，不再消耗远端查询。 */
+  /** 等待提交结果期间失去所有权：立即停止且不写进度，接手的节点继续等待同一次提交。 */
   @Test
-  void seedanceSubmissionPollingFailsWhenTheRunIsNoLongerRunning() {
+  void seedanceStopsWaitingForTheSubmissionWhenTheRunIsNoLongerRunning() {
     OpenCliHubClient client = mock(OpenCliHubClient.class);
     SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, ignored -> {});
-    when(client.execute(any(), anyLong()))
-        .thenReturn(
-            new Execution("submit-stopped", ExecutionStatus.PENDING, "", "", List.of(), true));
     RecordingContext context = new RecordingContext(Map.of());
-    when(client.getExecution("submit-stopped", 0))
+    when(client.getExecution("submit", 0))
         .thenAnswer(
             invocation -> {
               context.stop();
-              return new Execution(
-                  "submit-stopped", ExecutionStatus.RUNNING, "", "", List.of(), true);
+              return new Execution("submit", ExecutionStatus.RUNNING, "", "", List.of(), true);
             });
 
     IllegalStateException error =
         assertThrows(
             IllegalStateException.class,
-            () ->
-                adapter.submit(
-                    context,
-                    run(
-                        adapter.functions().get(0),
-                        "prompt",
-                        Map.of("ratio", "16:9"),
-                        List.of(),
-                        "QUEUED",
-                        Map.of())));
+            () -> adapter.execute(context, seedanceSubmittedRun(adapter, "submit")));
 
     assertTrue(error.getMessage().contains("run is no longer running"));
-    verify(client, times(1)).getExecution("submit-stopped", 0);
+    assertTrue(context.stages.isEmpty());
+    verify(client).getExecution("submit", 0);
+    verifyNoMoreInteractions(client);
   }
 
-  /** 提交前的本地准备失败证明未创建外部任务，公开固定原因且不猜测字符串。 */
+  /** 参数类型不符时准备失败：不猜测字符串，也不访问 Hub。 */
   @Test
-  void seedanceSubmitFailsClosedWhenAnArgumentHasTheWrongType() {
-    SeedanceCanvasFunctionAdapter adapter =
-        seedanceAdapter(mock(OpenCliHubClient.class), ignored -> {});
-
-    CanvasFunctionNotSubmittedException error =
-        assertThrows(
-            CanvasFunctionNotSubmittedException.class,
-            () ->
-                adapter.submit(
-                    new RecordingContext(Map.of()),
-                    run(
-                        adapter.functions().get(0),
-                        "prompt",
-                        Map.of("ratio", 16),
-                        List.of(),
-                        "INITIAL",
-                        Map.of())));
-
-    assertEquals("Seedance generation was not created: PREPARATION_FAILED", error.getMessage());
-    assertNull(error.getCause());
-  }
-
-  /** 提交请求的失败分类：凭据/关闭/401/4xx/未连接可证明未创建，其余保持 UNKNOWN；两个适配器一致。 */
-  @Test
-  void openCliSubmitFailureKindsMapToNotSubmittedOrUnknownForBothAdapters() {
-    record Case(OpenCliHubException.Kind kind, boolean notCreated, String product) {}
-    for (String product : List.of("Seedance", "GPT Image")) {
-      for (OpenCliHubException.Kind kind :
-          List.of(
-              OpenCliHubException.Kind.CREDENTIAL_UNAVAILABLE,
-              OpenCliHubException.Kind.DISABLED,
-              OpenCliHubException.Kind.AUTH_REJECTED,
-              OpenCliHubException.Kind.HTTP_CLIENT_ERROR,
-              OpenCliHubException.Kind.TRANSPORT,
-              OpenCliHubException.Kind.HTTP_STATUS,
-              OpenCliHubException.Kind.PROTOCOL,
-              OpenCliHubException.Kind.DESTINATION_REJECTED,
-              OpenCliHubException.Kind.INDETERMINATE)) {
-        Case testCase =
-            new Case(
-                kind,
-                switch (kind) {
-                  case CREDENTIAL_UNAVAILABLE,
-                      DISABLED,
-                      AUTH_REJECTED,
-                      HTTP_CLIENT_ERROR,
-                      TRANSPORT -> true;
-                  case HTTP_STATUS, PROTOCOL, DESTINATION_REJECTED, INDETERMINATE -> false;
-                },
-                product);
-        OpenCliHubClient client = mock(OpenCliHubClient.class);
-        when(client.execute(any(), anyLong()))
-            .thenThrow(
-                new OpenCliHubException(
-                    testCase.kind(), "OpenCLI Hub request failed: sensitive-remote-detail"));
-        RecordingContext context = new RecordingContext(Map.of());
-        if ("Seedance".equals(product)) {
-          SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, ignored -> {});
-          CanvasFunctionFrozenRun run =
-              run(
-                  adapter.functions().get(0),
-                  "prompt",
-                  Map.of("ratio", "16:9"),
-                  List.of(),
-                  "QUEUED",
-                  Map.of());
-          if (testCase.notCreated()) {
-            CanvasFunctionNotSubmittedException error =
-                assertThrows(
-                    CanvasFunctionNotSubmittedException.class, () -> adapter.submit(context, run));
-            assertEquals(
-                "Seedance generation was not created: " + testCase.kind().name(),
-                error.getMessage());
-            assertFalse(error.getMessage().contains("sensitive-remote-detail"));
-            assertNull(error.getCause());
-          } else {
-            CanvasFunctionUnknownException error =
-                assertThrows(
-                    CanvasFunctionUnknownException.class, () -> adapter.submit(context, run));
-            assertTrue(error.getMessage().contains("outcome unknown"));
-            assertFalse(error.getMessage().contains("sensitive-remote-detail"));
-            assertNull(error.getCause());
-          }
-        } else {
-          GptImage2CanvasFunctionAdapter adapter = gptAdapter(client);
-          CanvasFunctionFrozenRun run =
-              run(
-                  adapter.functions().get(0),
-                  "prompt",
-                  Map.of("ratio", "auto"),
-                  List.of(),
-                  "QUEUED",
-                  Map.of());
-          if (testCase.notCreated()) {
-            CanvasFunctionNotSubmittedException error =
-                assertThrows(
-                    CanvasFunctionNotSubmittedException.class, () -> adapter.submit(context, run));
-            assertEquals(
-                "GPT Image generation was not created: " + testCase.kind().name(),
-                error.getMessage());
-            assertFalse(error.getMessage().contains("sensitive-remote-detail"));
-            assertNull(error.getCause());
-          } else {
-            CanvasFunctionUnknownException error =
-                assertThrows(
-                    CanvasFunctionUnknownException.class, () -> adapter.submit(context, run));
-            assertTrue(error.getMessage().contains("outcome unknown"));
-            assertFalse(error.getMessage().contains("sensitive-remote-detail"));
-            assertNull(error.getCause());
-          }
-        }
-      }
+  void argumentsOfTheWrongTypeFailPreparationForBothAdapters() {
+    OpenCliHubClient client = mock(OpenCliHubClient.class);
+    for (CanvasFunctionAdapter adapter :
+        List.of(seedanceAdapter(client, ignored -> {}), gptAdapter(client))) {
+      assertThrows(
+          IllegalArgumentException.class,
+          () ->
+              adapter.prepare(
+                  new RecordingContext(Map.of()),
+                  run(
+                      adapter.functions().get(0),
+                      "prompt",
+                      Map.of("ratio", 16),
+                      List.of(),
+                      "QUEUED",
+                      Map.of())));
     }
+    verifyNoInteractions(client);
   }
 
-  /** 提交前的上传或参数组装失败可证明未创建；Run 已停止时原异常不被改写。 */
-  @Test
-  void openCliPreparationFailuresAreNotSubmittedAndStoppedRunIsPreserved() {
-    String marker = "sensitive-upload-detail";
-    for (boolean seedance : List.of(true, false)) {
-      OpenCliHubClient client = mock(OpenCliHubClient.class);
-      when(client.upload(anyString(), anyString(), anyLong(), any(InputStream.class)))
-          .thenThrow(new OpenCliHubException(OpenCliHubException.Kind.HTTP_CLIENT_ERROR, marker));
-      if (seedance) {
-        SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, ignored -> {});
-        CanvasFunctionNotSubmittedException error =
-            assertThrows(
-                CanvasFunctionNotSubmittedException.class,
-                () ->
-                    adapter.submit(
-                        new RecordingContext(Map.of(RESOURCE_100, bytes(1))),
-                        run(
-                            adapter.functions().get(0),
-                            "prompt",
-                            Map.of("ratio", "16:9"),
-                            List.of(image(10L, 0, 100L, "a.png")),
-                            "QUEUED",
-                            Map.of())));
-        assertEquals("Seedance generation was not created: PREPARATION_FAILED", error.getMessage());
-        assertFalse(error.getMessage().contains(marker));
-      } else {
-        GptImage2CanvasFunctionAdapter adapter = gptAdapter(client);
-        CanvasFunctionNotSubmittedException error =
-            assertThrows(
-                CanvasFunctionNotSubmittedException.class,
-                () ->
-                    adapter.submit(
-                        new RecordingContext(Map.of(RESOURCE_100, bytes(1))),
-                        run(
-                            adapter.functions().get(0),
-                            "prompt",
-                            Map.of("ratio", "auto"),
-                            List.of(image(10L, 0, 100L, "a.png")),
-                            "QUEUED",
-                            Map.of())));
-        assertEquals(
-            "GPT Image generation was not created: PREPARATION_FAILED", error.getMessage());
-        assertFalse(error.getMessage().contains(marker));
-      }
-      verify(client, never()).execute(any(), anyLong());
-    }
+  /** 凭据、关闭、认证拒绝、4xx 与未建立连接能证明未创建，其余保持 UNKNOWN；两个适配器一致。 */
+  @ParameterizedTest
+  @EnumSource(OpenCliHubException.Kind.class)
+  void openCliSubmitFailureKindsMapToNotSubmittedOrUnknownForBothAdapters(
+      OpenCliHubException.Kind kind) {
+    boolean notCreated =
+        switch (kind) {
+          case CREDENTIAL_UNAVAILABLE,
+              DISABLED,
+              AUTH_REJECTED,
+              HTTP_CLIENT_ERROR,
+              TRANSPORT -> true;
+          case HTTP_STATUS, PROTOCOL, DESTINATION_REJECTED, INDETERMINATE -> false;
+        };
+    OpenCliHubClient client = mock(OpenCliHubClient.class);
+    when(client.execute(any(), anyLong()))
+        .thenThrow(new OpenCliHubException(kind, "OpenCLI Hub request failed: remote-detail"));
+    Map<String, CanvasFunctionAdapter> adapters =
+        Map.of("Seedance", seedanceAdapter(client, ignored -> {}), "GPT Image", gptAdapter(client));
 
-    // Run 已停止（内部取消/失去所有权）时上传失败原样抛出，不改成 NotSubmitted。
-    for (boolean seedance : List.of(true, false)) {
-      OpenCliHubClient client = mock(OpenCliHubClient.class);
+    adapters.forEach(
+        (product, adapter) -> {
+          CanvasFunctionFrozenRun run =
+              run(adapter.functions().get(0), "prompt", Map.of(), List.of(), "QUEUED", Map.of());
+          Class<? extends RuntimeException> expected =
+              notCreated
+                  ? CanvasFunctionNotSubmittedException.class
+                  : CanvasFunctionUnknownException.class;
+          RuntimeException error =
+              assertThrows(expected, () -> submit(adapter, new RecordingContext(Map.of()), run));
+          assertEquals(
+              notCreated
+                  ? product + " generation was not created: " + kind
+                  : product + " submission outcome unknown; automatic resubmission is forbidden",
+              error.getMessage());
+          assertNull(error.getCause());
+        });
+  }
+
+  /** 上传失败时准备直接结束，不发起提交；失败原因由 Runtime 统一处理。 */
+  @Test
+  void openCliUploadFailureEndsPreparationBeforeAnySubmission() {
+    OpenCliHubClient client = mock(OpenCliHubClient.class);
+    RuntimeException failure =
+        new OpenCliHubException(OpenCliHubException.Kind.HTTP_CLIENT_ERROR, "upload rejected");
+    when(client.upload(anyString(), anyString(), anyLong(), any(InputStream.class)))
+        .thenThrow(failure);
+    for (CanvasFunctionAdapter adapter :
+        List.of(seedanceAdapter(client, ignored -> {}), gptAdapter(client))) {
       RecordingContext context = new RecordingContext(Map.of(RESOURCE_100, bytes(1)));
-      RuntimeException stopped =
-          new IllegalStateException("Canvas Function run is no longer running");
+
+      assertSame(
+          failure,
+          assertThrows(
+              OpenCliHubException.class,
+              () ->
+                  adapter.prepare(
+                      context,
+                      run(
+                          adapter.functions().get(0),
+                          "prompt",
+                          Map.of(),
+                          List.of(image(10L, 0, 100L, "a.png")),
+                          "QUEUED",
+                          Map.of()))));
+
+      assertTrue(context.stages.isEmpty());
+    }
+    verify(client, never()).execute(any(), anyLong());
+  }
+
+  /** 移交后重新准备：沿用已上传的输入，只上传剩余部分，提交参数仍按原顺序引用全部输入。 */
+  @Test
+  void openCliPreparationContinuesFromTheUploadedInputs() {
+    for (boolean seedance : List.of(true, false)) {
+      OpenCliHubClient client = mock(OpenCliHubClient.class);
+      CanvasFunctionAdapter adapter =
+          seedance ? seedanceAdapter(client, ignored -> {}) : gptAdapter(client);
       when(client.upload(anyString(), anyString(), anyLong(), any(InputStream.class)))
-          .thenAnswer(
-              invocation -> {
-                context.stop();
-                throw stopped;
-              });
-      if (seedance) {
-        SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, ignored -> {});
-        assertSame(
-            stopped,
-            assertThrows(
-                RuntimeException.class,
-                () ->
-                    adapter.submit(
-                        context,
-                        run(
-                            adapter.functions().get(0),
-                            "prompt",
-                            Map.of("ratio", "16:9"),
-                            List.of(image(10L, 0, 100L, "a.png")),
-                            "QUEUED",
-                            Map.of()))));
-      } else {
-        GptImage2CanvasFunctionAdapter adapter = gptAdapter(client);
-        assertSame(
-            stopped,
-            assertThrows(
-                RuntimeException.class,
-                () ->
-                    adapter.submit(
-                        context,
-                        run(
-                            adapter.functions().get(0),
-                            "prompt",
-                            Map.of("ratio", "auto"),
-                            List.of(image(10L, 0, 100L, "a.png")),
-                            "QUEUED",
-                            Map.of()))));
-      }
+          .thenReturn(new UploadedResource("/resources/u/second.png"));
+      when(client.execute(any(), anyLong()))
+          .thenReturn(new Execution("submit", ExecutionStatus.PENDING, "", "", List.of(), true));
+      RecordingContext context = new RecordingContext(Map.of(RESOURCE_101, bytes(1)));
+
+      submit(
+          adapter,
+          context,
+          run(
+              adapter.functions().get(0),
+              "prompt",
+              Map.of(),
+              List.of(image(10L, 0, 100L, "first.png"), image(11L, 0, 101L, "second.png")),
+              "INPUT_UPLOADING",
+              Map.of(
+                  OpenCliAdapterState.UPLOADS,
+                  List.of(
+                      Map.of(
+                          "resourceId",
+                          RESOURCE_100.toString(),
+                          "resourcePath",
+                          "/resources/u/first.png")))));
+
+      assertEquals(List.of(RESOURCE_101), context.openedResourceIds);
+      assertEquals(List.of("INPUT_UPLOADING", "INPUTS_UPLOADED"), context.stages);
+      @SuppressWarnings("unchecked")
+      ArgumentCaptor<List<String>> argv = ArgumentCaptor.forClass(List.class);
+      verify(client).execute(argv.capture(), anyLong());
+      assertEquals(
+          List.of("/resources/u/first.png", "/resources/u/second.png"),
+          argv.getValue().stream().filter(token -> token.startsWith("/resources/")).toList());
     }
   }
 
@@ -2238,7 +1962,7 @@ class OpenCliCanvasFunctionAdaptersTest {
                         "a prompt",
                         Map.of(),
                         List.of(),
-                        "INITIAL",
+                        "QUEUED",
                         Map.of())));
 
     assertTrue(error.getMessage().contains("unsupported GPT Image function"));
@@ -2259,7 +1983,7 @@ class OpenCliCanvasFunctionAdaptersTest {
                         "   ",
                         Map.of(),
                         List.of(),
-                        "INITIAL",
+                        "QUEUED",
                         Map.of())));
 
     assertTrue(error.getMessage().contains("GPT Image prompt must not be blank"));
@@ -2292,7 +2016,7 @@ class OpenCliCanvasFunctionAdaptersTest {
                 "prompt",
                 Map.of(),
                 List.of(),
-                "GPT_IMAGE_POLLING",
+                "SUBMITTED",
                 Map.of(OpenCliAdapterState.EXECUTION_ID, "exec-polling", "uploads", List.of())));
 
     assertEquals(1, result.size());
@@ -2320,7 +2044,7 @@ class OpenCliCanvasFunctionAdaptersTest {
                         "prompt",
                         Map.of(),
                         List.of(),
-                        "GPT_IMAGE_POLLING",
+                        "SUBMITTED",
                         Map.of(
                             OpenCliAdapterState.EXECUTION_ID,
                             "exec-stopped",
@@ -2328,73 +2052,6 @@ class OpenCliCanvasFunctionAdaptersTest {
                             List.of()))));
 
     assertTrue(error.getMessage().contains("run is no longer running"));
-  }
-
-  /** 提交前的本地准备失败证明未创建外部任务，公开固定原因且不猜测字符串。 */
-  @Test
-  void gptImageSubmitFailsClosedWhenAnArgumentHasTheWrongType() {
-    GptImage2CanvasFunctionAdapter adapter = gptAdapter(mock(OpenCliHubClient.class));
-
-    CanvasFunctionNotSubmittedException error =
-        assertThrows(
-            CanvasFunctionNotSubmittedException.class,
-            () ->
-                adapter.submit(
-                    new RecordingContext(Map.of()),
-                    run(
-                        adapter.functions().get(0),
-                        "prompt",
-                        Map.of("ratio", 16),
-                        List.of(),
-                        "INITIAL",
-                        Map.of())));
-
-    assertEquals("GPT Image generation was not created: PREPARATION_FAILED", error.getMessage());
-    assertNull(error.getCause());
-  }
-
-  /** 同名适配器恢复或取消旧引用时，来源缺失或不匹配都不访问 Hub。 */
-  @Test
-  void rejectsLegacyAndForeignHubCheckpointsBeforeAnyRequest() {
-    OpenCliHubClient client = mock(OpenCliHubClient.class);
-    for (var adapter : List.of(gptAdapter(client), seedanceAdapter(client, ignored -> {}))) {
-      var checkpoint =
-          run(
-              adapter.functions().getFirst(),
-              "prompt",
-              Map.of(),
-              List.of(),
-              "POLLING",
-              Map.of("executionId", "old-execution"));
-      for (Map<String, Object> state :
-          List.of(
-              Map.<String, Object>of("executionId", "old-execution"),
-              Map.<String, Object>of(
-                  "executionId", "old-execution", "hubOrigin", "https://old-hub.invalid/"))) {
-        var submitted =
-            new CanvasFunctionFrozenRun(
-                checkpoint.canvasId(),
-                checkpoint.spaceId(),
-                checkpoint.nodeId(),
-                checkpoint.nodeName(),
-                checkpoint.requestId(),
-                checkpoint.binding(),
-                checkpoint.args(),
-                checkpoint.manifest(),
-                checkpoint.outputs(),
-                CanvasFunctionSubmitState.SUBMITTED,
-                checkpoint.stage(),
-                state);
-        var context = new RecordingContext(Map.of());
-        assertThrows(
-            CanvasFunctionUnknownException.class, () -> adapter.execute(context, submitted));
-        assertThrows(
-            CanvasFunctionUnknownException.class, () -> adapter.submit(context, submitted));
-        adapter.cancel(submitted);
-        assertTrue(context.stages.isEmpty());
-      }
-    }
-    verifyNoInteractions(client);
   }
 
   /** 同一份定义换名：断言适配器只接受目录内的函数名。 */
@@ -2598,6 +2255,66 @@ class OpenCliCanvasFunctionAdaptersTest {
   }
 
   /** 已启用的 GPT Image：只显式给出本用例需要的业务开关，其余取真实 schema 默认值。 */
+  /** Hub 已受理提交、CLI 结果尚未读取的 Run。 */
+  private static CanvasFunctionFrozenRun seedanceSubmittedRun(
+      SeedanceCanvasFunctionAdapter adapter, String submissionId) {
+    return run(
+        adapter.functions().get(0),
+        "x",
+        Map.of("ratio", "16:9", "duration", 5),
+        List.of(),
+        "SUBMITTED",
+        Map.of(
+            OpenCliAdapterState.UPLOADS,
+            List.of(),
+            OpenCliAdapterState.ASSET_ID,
+            "0123456789abcdef",
+            OpenCliAdapterState.EXECUTION_ID,
+            submissionId));
+  }
+
+  /** CLI 以失败信封报告错误；信封之外的内容不可信。 */
+  private static Execution failedSubmission(String stdout) {
+    return new Execution(
+        "submit", ExecutionStatus.FAILED, stdout, "private-stderr", List.of(), true);
+  }
+
+  private static String failureEnvelope(String message) {
+    return "{\"ok\":false,\"error\":{\"code\":\"COMMAND_EXEC\",\"message\":\""
+        + message
+        + "\",\"exitCode\":1}}";
+  }
+
+  /** 按资产编号查询一次就得到可下载视频的 Hub。 */
+  private static void statusQueryReturnsReadyVideo(OpenCliHubClient client) {
+    ExecutionResource output =
+        new ExecutionResource("video.mp4", "video/mp4", 1L, null, "/api/resources/video.mp4");
+    when(client.execute(any(), anyLong()))
+        .thenReturn(new Execution("status", ExecutionStatus.PENDING, "", "", List.of(), true));
+    when(client.getExecution("status", 0))
+        .thenReturn(
+            new Execution(
+                "status",
+                ExecutionStatus.SUCCEEDED,
+                "[{\"status\":\"ready\",\"downloaded\":true}]",
+                "",
+                List.of(output),
+                true));
+    when(client.openResource(output))
+        .thenReturn(
+            new HubResourceStream(new ByteArrayInputStream(new byte[] {1}), 1L, "video/mp4"));
+  }
+
+  /** 只向 Hub 发起过一次执行，且是按资产编号的查询。 */
+  private static void assertOnlyQueriedAsset(OpenCliHubClient client) {
+    @SuppressWarnings("unchecked")
+    ArgumentCaptor<List<String>> argv = ArgumentCaptor.forClass(List.class);
+    verify(client).execute(argv.capture(), anyLong());
+    assertEquals(List.of("jimeng-agent", "status"), argv.getValue().subList(0, 2));
+    assertEquals(
+        "0123456789abcdef", argv.getValue().get(argv.getValue().indexOf("--search-key") + 1));
+  }
+
   private static GptImage2CanvasFunctionAdapter gptAdapter(OpenCliHubClient client) {
     return new GptImage2CanvasFunctionAdapter(
         OpenCliTestSettings.parse(
@@ -2651,10 +2368,6 @@ class OpenCliCanvasFunctionAdaptersTest {
     String outputName = spec.resolveName("output");
     List<CanvasFunctionFrozenOutput> outputs =
         List.of(new CanvasFunctionFrozenOutput(TARGET, 0, spec.kind(), outputName));
-    Map<String, Object> checkpoint = new LinkedHashMap<>(state);
-    if (!checkpoint.isEmpty()) {
-      checkpoint.putIfAbsent(OpenCliAdapterState.HUB_ORIGIN, "http://hub.local/");
-    }
     return new CanvasFunctionFrozenRun(
         CANVAS,
         SPACE,
@@ -2665,11 +2378,29 @@ class OpenCliCanvasFunctionAdaptersTest {
         new JsonObject(argsMap),
         manifest,
         outputs,
-        state.isEmpty()
-            ? CanvasFunctionSubmitState.SUBMITTING
+        Set.of("QUEUED", "INPUT_UPLOADING").contains(stage)
+            ? CanvasFunctionSubmitState.PENDING
             : CanvasFunctionSubmitState.SUBMITTED,
         stage,
-        checkpoint);
+        state);
+  }
+
+  /** 与 Runtime 一样先准备再提交，返回提交确认后交给查询阶段的 Run。 */
+  private static CanvasFunctionFrozenRun submit(
+      CanvasFunctionAdapter adapter, RecordingContext context, CanvasFunctionFrozenRun run) {
+    return new CanvasFunctionFrozenRun(
+        run.canvasId(),
+        run.spaceId(),
+        run.nodeId(),
+        run.nodeName(),
+        run.requestId(),
+        run.binding(),
+        run.args(),
+        run.manifest(),
+        run.outputs(),
+        CanvasFunctionSubmitState.SUBMITTED,
+        "SUBMITTED",
+        adapter.prepare(context, run).submit());
   }
 
   private static CanvasFunctionFrozenReference image(
@@ -2707,7 +2438,6 @@ class OpenCliCanvasFunctionAdaptersTest {
   private static final class RecordingContext implements CanvasFunctionExecutionContext {
     private final Map<UUID, byte[]> resources;
     private final List<String> stages = new ArrayList<>();
-    private final List<Map<String, Object>> checkpointStates = new ArrayList<>();
     private final List<UUID> openedResourceIds = new ArrayList<>();
     private Map<String, Object> lastAdapterState = Map.of();
     private byte[] materialized;
@@ -2724,7 +2454,6 @@ class OpenCliCanvasFunctionAdaptersTest {
     @Override
     public void checkpoint(String stage, Map<String, Object> adapterState) {
       stages.add(stage);
-      checkpointStates.add(Map.copyOf(adapterState));
       this.lastAdapterState = Map.copyOf(adapterState);
     }
 

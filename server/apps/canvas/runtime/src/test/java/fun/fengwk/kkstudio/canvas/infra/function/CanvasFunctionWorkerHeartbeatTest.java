@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -15,6 +16,7 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.InOrder;
 import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.canvas.CanvasFunctionRun;
@@ -28,6 +30,7 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenOutput;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionNotSubmittedException;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionReferencePolicy;
+import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmission;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmitState;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionUnknownException;
 import fun.fengwk.kkstudio.canvas.function.CanvasJson;
@@ -54,29 +57,37 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
-/** worker heartbeat 续租、两阶段提交流程、SUBMITTING 崩溃恢复与 UNKNOWN 收敛验证。 */
+/** worker heartbeat 续租、准备与两阶段提交流程、SUBMITTING 崩溃恢复与 UNKNOWN 收敛验证。 */
 class CanvasFunctionWorkerHeartbeatTest {
 
   private static final Instant NOW = Instant.parse("2026-02-03T04:05:06.123Z");
 
-  /** 两阶段提交：PENDING 状态下先持久化 SUBMITTING，调用 adapter.submit，再确认 SUBMITTED，最后 execute 并完成。 */
+  /** 先准备，再依次持久化 SUBMITTING、创建外部任务、与任务身份一起持久化 SUBMITTED，最后查询结果并完成。 */
   @Test
-  void twoPhaseExecutionFlowPersistsSubmitIntentBeforeExecute() throws Exception {
+  void persistsIntentBeforeSubmittingAndTaskIdentityBeforeQuerying() throws Exception {
     Fixture fixture = new Fixture(CanvasFunctionSubmitState.PENDING);
+    Map<String, Object> taskIdentity = Map.of("jobId", "job-1");
     when(fixture.workStore.renew(any(), any())).thenReturn(true);
     when(fixture.transactions.beginSubmit(any(), eq(fixture.claim.leaseToken())))
         .thenReturn(fixture.frozenSubmitting);
-    when(fixture.transactions.confirmSubmitted(any(), eq(fixture.claim.leaseToken())))
+    when(fixture.submission.submit()).thenReturn(taskIdentity);
+    when(fixture.transactions.confirmSubmitted(any(), any(), eq(fixture.claim.leaseToken())))
         .thenReturn(fixture.frozenSubmitted);
     when(fixture.adapter.execute(any(), any())).thenReturn(List.of(fixture.targetResourceId));
 
     try {
       fixture.worker.run(fixture.claim);
-      verify(fixture.transactions).beginSubmit(fixture.frozen, fixture.claim.leaseToken());
-      verify(fixture.adapter).submit(any(), eq(fixture.frozenSubmitting));
-      verify(fixture.transactions).confirmSubmitted(any(), eq(fixture.claim.leaseToken()));
-      verify(fixture.adapter).execute(any(), eq(fixture.frozenSubmitted));
-      verify(fixture.transactions)
+
+      InOrder order = inOrder(fixture.adapter, fixture.transactions, fixture.submission);
+      order.verify(fixture.adapter).prepare(any(), eq(fixture.frozen));
+      order.verify(fixture.transactions).beginSubmit(fixture.frozen, fixture.claim.leaseToken());
+      order.verify(fixture.submission).submit();
+      order
+          .verify(fixture.transactions)
+          .confirmSubmitted(fixture.frozenSubmitting, taskIdentity, fixture.claim.leaseToken());
+      order.verify(fixture.adapter).execute(any(), eq(fixture.frozenSubmitted));
+      order
+          .verify(fixture.transactions)
           .completeSuccess(
               any(), eq(fixture.claim.leaseToken()), eq(List.of(fixture.targetResourceId)));
     } finally {
@@ -84,7 +95,110 @@ class CanvasFunctionWorkerHeartbeatTest {
     }
   }
 
-  /** 如果 Run 以 SUBMITTING 状态恢复，Worker 绝不调用 submit，而是直接收敛为 UNKNOWN 等待人工核查。 */
+  /** 提交期间续租失败只影响本地执行；任务已创建时仍要尝试落库，由租约令牌决定写入是否有效。 */
+  @Test
+  void taskIdentityIsPersistedEvenWhenTheHeartbeatFailedDuringSubmission() {
+    try (Fixture fixture = new Fixture(CanvasFunctionSubmitState.PENDING)) {
+      Map<String, Object> taskIdentity = Map.of("jobId", "job-1");
+      CountDownLatch submitting = new CountDownLatch(1);
+      CountDownLatch heartbeatFailed = new CountDownLatch(1);
+      when(fixture.workStore.renew(any(), any()))
+          .thenAnswer(
+              invocation -> {
+                if (submitting.getCount() > 0) {
+                  return true;
+                }
+                heartbeatFailed.countDown();
+                throw new IllegalStateException("transient database failure");
+              });
+      when(fixture.transactions.beginSubmit(any(), eq(fixture.claim.leaseToken())))
+          .thenReturn(fixture.frozenSubmitting);
+      when(fixture.submission.submit())
+          .thenAnswer(
+              invocation -> {
+                submitting.countDown();
+                assertTrue(heartbeatFailed.await(5, TimeUnit.SECONDS));
+                // 单线程调度器：空任务完成说明失败的续租已处理完。
+                fixture.scheduler.submit(() -> {}).get(5, TimeUnit.SECONDS);
+                return taskIdentity;
+              });
+      when(fixture.transactions.confirmSubmitted(any(), any(), eq(fixture.claim.leaseToken())))
+          .thenReturn(fixture.frozenSubmitted);
+
+      fixture.worker.run(fixture.claim);
+
+      verify(fixture.transactions)
+          .confirmSubmitted(fixture.frozenSubmitting, taskIdentity, fixture.claim.leaseToken());
+      verify(fixture.adapter, never()).execute(any(), any());
+      verify(fixture.transactions, never()).markUnknown(any(), any(), any(), any());
+      verify(fixture.transactions, never()).failIfRunning(any(), any(), any(), any());
+    }
+  }
+
+  /** prepare 写入 checkpoint 后，beginSubmit 必须使用 context 中最新的 Run 快照。 */
+  @Test
+  void beginSubmitUsesLatestSnapshotAfterPrepareCheckpoint() {
+    try (Fixture fixture = new Fixture(CanvasFunctionSubmitState.PENDING)) {
+      when(fixture.workStore.renew(any(), any())).thenReturn(true);
+      var prepared =
+          new CanvasFunctionFrozenRun(
+              fixture.frozen.canvasId(),
+              fixture.frozen.spaceId(),
+              fixture.frozen.nodeId(),
+              fixture.frozen.nodeName(),
+              fixture.frozen.requestId(),
+              fixture.frozen.binding(),
+              fixture.frozen.args(),
+              fixture.frozen.manifest(),
+              fixture.frozen.outputs(),
+              fixture.frozen.submitState(),
+              "UPLOADS_READY",
+              Map.of("uploadId", "u-1"));
+      when(fixture.transactions.checkpoint(any(), any(), any(), any(), eq("UPLOADS_READY"), any()))
+          .thenReturn(prepared);
+      when(fixture.adapter.prepare(any(), any()))
+          .thenAnswer(
+              invocation -> {
+                invocation
+                    .<CanvasFunctionExecutionContext>getArgument(0)
+                    .checkpoint("UPLOADS_READY", Map.of("uploadId", "u-1"));
+                return fixture.submission;
+              });
+      when(fixture.transactions.beginSubmit(prepared, fixture.claim.leaseToken()))
+          .thenReturn(fixture.frozenSubmitting);
+      when(fixture.transactions.confirmSubmitted(any(), any(), eq(fixture.claim.leaseToken())))
+          .thenReturn(fixture.frozenSubmitted);
+      when(fixture.adapter.execute(any(), any())).thenReturn(List.of(fixture.targetResourceId));
+
+      fixture.worker.run(fixture.claim);
+
+      verify(fixture.transactions).beginSubmit(prepared, fixture.claim.leaseToken());
+    }
+  }
+
+  /** 准备阶段普通异常写 FAILED，公开原因为固定文案，不进入外部提交窗口。 */
+  @Test
+  void preparationFailureUsesFixedReasonAndSkipsSubmitWindow() {
+    try (Fixture fixture = new Fixture(CanvasFunctionSubmitState.PENDING)) {
+      when(fixture.workStore.renew(any(), any())).thenReturn(true);
+      doThrow(new IllegalStateException("upload provider internal error"))
+          .when(fixture.adapter)
+          .prepare(any(), any());
+
+      fixture.worker.run(fixture.claim);
+
+      verify(fixture.transactions)
+          .failIfRunning(
+              fixture.claim.nodeId(),
+              fixture.claim.requestId(),
+              fixture.claim.leaseToken(),
+              "Function preparation failed; nothing was submitted");
+      verify(fixture.transactions, never()).beginSubmit(any(), any());
+      verify(fixture.transactions, never()).markUnknown(any(), any(), any(), any());
+    }
+  }
+
+  /** 如果 Run 以 SUBMITTING 状态恢复，Worker 绝不准备或提交，而是直接收敛为 UNKNOWN 等待人工核查。 */
   @Test
   void resumedSubmittingRunConvergesDirectlyToUnknownWithoutCallingSubmit() throws Exception {
     Fixture fixture = new Fixture(CanvasFunctionSubmitState.SUBMITTING);
@@ -92,7 +206,8 @@ class CanvasFunctionWorkerHeartbeatTest {
 
     try {
       fixture.worker.run(fixture.claim);
-      verify(fixture.adapter, never()).submit(any(), any());
+      verify(fixture.adapter, never()).prepare(any(), any());
+      verify(fixture.submission, never()).submit();
       verify(fixture.adapter, never()).execute(any(), any());
       verify(fixture.transactions)
           .markUnknown(
@@ -118,7 +233,8 @@ class CanvasFunctionWorkerHeartbeatTest {
 
       assertSame(transientFailure, propagated);
       verify(fixture.transactions, never()).failIfRunning(any(), any(), any(), any());
-      verify(fixture.adapter, never()).submit(any(), any());
+      verify(fixture.adapter, never()).prepare(any(), any());
+      verify(fixture.submission, never()).submit();
     }
   }
 
@@ -129,7 +245,8 @@ class CanvasFunctionWorkerHeartbeatTest {
     when(fixture.runRepository.ownsRunningRequest(any(), any(), any(), any())).thenReturn(false);
     try {
       fixture.worker.run(fixture.claim);
-      verify(fixture.adapter, never()).submit(any(), any());
+      verify(fixture.adapter, never()).prepare(any(), any());
+      verify(fixture.submission, never()).submit();
       verify(fixture.adapter, never()).execute(any(), any());
       verify(fixture.transactions, never()).completeSuccess(any(), any(), any());
     } finally {
@@ -156,10 +273,11 @@ class CanvasFunctionWorkerHeartbeatTest {
               fixture.claim.requestId(),
               fixture.claim.leaseToken(),
               "Original Canvas Function plugin configuration is unavailable; verify the external result manually");
-      verify(fixture.adapter, never()).submit(any(), any());
+      verify(fixture.adapter, never()).prepare(any(), any());
+      verify(fixture.submission, never()).submit();
       verify(fixture.adapter, never()).execute(any(), any());
       verify(fixture.transactions, never()).beginSubmit(any(), any());
-      verify(fixture.transactions, never()).confirmSubmitted(any(), any());
+      verify(fixture.transactions, never()).confirmSubmitted(any(), any(), any());
       verify(fixture.transactions, never()).failIfRunning(any(), any(), any(), any());
       verify(fixture.transactions, never()).completeSuccess(any(), any(), any());
     } finally {
@@ -374,21 +492,22 @@ class CanvasFunctionWorkerHeartbeatTest {
   }
 
   /**
-   * beginSubmit 已推进为 SUBMITTING 且 adapter.submit 已开始或完成后，若 submit 或 confirmSubmitted 抛出未证明未提交的异常，
-   * 必须收敛为 UNKNOWN，绝不能降级为可重提的 FAILED。
+   * beginSubmit 已推进为 SUBMITTING 且外部提交已开始或完成后，若 submit 或 confirmSubmitted 抛出未证明未提交的异常， 必须收敛为
+   * UNKNOWN，绝不能降级为可重提的 FAILED。
    */
   @Test
   void postBeginSubmitAmbiguousFailureConvergesToUnknownInsteadOfFailed() throws Exception {
-    // 1. adapter.submit 已完成后 confirmSubmitted 抛异常 -> UNKNOWN
+    // 1. 外部提交已完成后 confirmSubmitted 抛异常 -> UNKNOWN
     Fixture confirmFailure = new Fixture(CanvasFunctionSubmitState.PENDING);
     when(confirmFailure.workStore.renew(any(), any())).thenReturn(true);
     when(confirmFailure.transactions.beginSubmit(any(), eq(confirmFailure.claim.leaseToken())))
         .thenReturn(confirmFailure.frozenSubmitting);
-    when(confirmFailure.transactions.confirmSubmitted(any(), eq(confirmFailure.claim.leaseToken())))
+    when(confirmFailure.transactions.confirmSubmitted(
+            any(), any(), eq(confirmFailure.claim.leaseToken())))
         .thenThrow(new IllegalStateException("transient database failure"));
     try {
       confirmFailure.worker.run(confirmFailure.claim);
-      verify(confirmFailure.adapter).submit(any(), eq(confirmFailure.frozenSubmitting));
+      verify(confirmFailure.submission).submit();
       verify(confirmFailure.transactions)
           .markUnknown(
               confirmFailure.claim.nodeId(),
@@ -400,14 +519,14 @@ class CanvasFunctionWorkerHeartbeatTest {
       confirmFailure.close();
     }
 
-    // 2. adapter.submit 期间抛普通异常（未证明未提交）-> UNKNOWN
+    // 2. 外部提交期间抛普通异常（未证明未提交）-> UNKNOWN
     Fixture submitFailure = new Fixture(CanvasFunctionSubmitState.PENDING);
     when(submitFailure.workStore.renew(any(), any())).thenReturn(true);
     when(submitFailure.transactions.beginSubmit(any(), eq(submitFailure.claim.leaseToken())))
         .thenReturn(submitFailure.frozenSubmitting);
-    doThrow(new IllegalStateException("checkpoint failed after remote submit"))
-        .when(submitFailure.adapter)
-        .submit(any(), any());
+    doThrow(new IllegalStateException("response lost after remote submit"))
+        .when(submitFailure.submission)
+        .submit();
     try {
       submitFailure.worker.run(submitFailure.claim);
       verify(submitFailure.transactions)
@@ -421,14 +540,14 @@ class CanvasFunctionWorkerHeartbeatTest {
       submitFailure.close();
     }
 
-    // 3. beginSubmit 本身失败（adapter.submit 尚未开始）-> 仍可安全收敛为 FAILED
+    // 3. beginSubmit 本身失败（外部提交尚未开始）-> 仍可安全收敛为 FAILED
     Fixture preSubmitFailure = new Fixture(CanvasFunctionSubmitState.PENDING);
     when(preSubmitFailure.workStore.renew(any(), any())).thenReturn(true);
     when(preSubmitFailure.transactions.beginSubmit(any(), eq(preSubmitFailure.claim.leaseToken())))
         .thenThrow(new IllegalStateException("pre-submit database failure"));
     try {
       preSubmitFailure.worker.run(preSubmitFailure.claim);
-      verify(preSubmitFailure.adapter, never()).submit(any(), any());
+      verify(preSubmitFailure.submission, never()).submit();
       verify(preSubmitFailure.transactions)
           .failIfRunning(
               preSubmitFailure.claim.nodeId(),
@@ -453,9 +572,7 @@ class CanvasFunctionWorkerHeartbeatTest {
       if (submitState == CanvasFunctionSubmitState.PENDING) {
         when(fixture.transactions.beginSubmit(any(), eq(fixture.claim.leaseToken())))
             .thenReturn(fixture.frozenSubmitting);
-        doThrow(new CanvasFunctionNotSubmittedException(reason))
-            .when(fixture.adapter)
-            .submit(any(), eq(fixture.frozenSubmitting));
+        doThrow(new CanvasFunctionNotSubmittedException(reason)).when(fixture.submission).submit();
       } else {
         doThrow(new CanvasFunctionNotSubmittedException(reason))
             .when(fixture.adapter)
@@ -471,10 +588,11 @@ class CanvasFunctionWorkerHeartbeatTest {
               fixture.claim.leaseToken(),
               reason);
       verify(fixture.transactions, never()).markUnknown(any(), any(), any(), any());
-      verify(fixture.transactions, never()).confirmSubmitted(any(), any());
+      verify(fixture.transactions, never()).confirmSubmitted(any(), any(), any());
       verify(fixture.transactions, never()).completeSuccess(any(), any(), any());
       if (submitState == CanvasFunctionSubmitState.SUBMITTED) {
-        verify(fixture.adapter, never()).submit(any(), any());
+        verify(fixture.adapter, never()).prepare(any(), any());
+        verify(fixture.submission, never()).submit();
       }
     }
   }
@@ -538,6 +656,7 @@ class CanvasFunctionWorkerHeartbeatTest {
     private final CanvasFunctionFrozenRun frozenSubmitting;
     private final CanvasFunctionFrozenRun frozenSubmitted;
     private final CanvasFunctionAdapter adapter = mock(CanvasFunctionAdapter.class);
+    private final CanvasFunctionSubmission submission = mock(CanvasFunctionSubmission.class);
     private final CanvasFunctionDefinition definition;
     private final ScheduledThreadPoolExecutor scheduler = new ScheduledThreadPoolExecutor(1);
     private final ClaimedRun claim;
@@ -561,6 +680,7 @@ class CanvasFunctionWorkerHeartbeatTest {
       when(adapter.functions()).thenReturn(List.of(definition));
       when(adapter.enabled()).thenReturn(true);
       when(adapter.unavailableReason()).thenReturn(null);
+      when(adapter.prepare(any(), any())).thenReturn(submission);
       catalogSource =
           new TestCanvasFunctionCatalogSource(CanvasFunctionCatalog.from(List.of(adapter)))
               .source();

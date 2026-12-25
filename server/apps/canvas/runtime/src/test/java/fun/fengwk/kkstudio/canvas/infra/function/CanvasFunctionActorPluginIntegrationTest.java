@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionExecutionContext;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionOutputSpec;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionReferencePolicy;
+import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmission;
 import fun.fengwk.kkstudio.canvas.function.CanvasResourceKind;
 import fun.fengwk.kkstudio.canvas.infra.platform.CanvasBlobResourceMaterializer;
 import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalog;
@@ -90,33 +91,16 @@ class CanvasFunctionActorPluginIntegrationTest extends CanvasFunctionRuntimeTest
     StudioPrincipal firstPrincipal = new StudioPrincipal(firstUserId, "first", StudioRole.USER);
     StudioPrincipal secondPrincipal = new StudioPrincipal(secondUserId, "second", StudioRole.USER);
 
-    PluginConfigurationRepository configurationRepository =
-        new PluginConfigurationRepository(jdbcClient);
-    configurationRepository.insertIfMissing(
-        firstUserId, PLUGIN_ID, "{\"tenant\":\"first-config\"}");
-    configurationRepository.insertIfMissing(
-        secondUserId, PLUGIN_ID, "{\"tenant\":\"second-config\"}");
-
-    List<RecordingAdapter> configuredAdapters = new CopyOnWriteArrayList<>();
-    TestPlugin plugin = new TestPlugin(configuredAdapters);
-    PluginCatalogRuntime pluginRuntime =
-        new PluginCatalogRuntime(
-            new PluginRegistry(List.of(plugin)),
-            configurationRepository,
-            (owner, definition, config) -> testPluginContext(),
-            List.of(),
-            snapshot -> PluginCanvasFunctionCatalog.from(snapshot, List.of()),
-            8,
-            Duration.ofMinutes(5),
-            Clock.systemUTC());
-    PluginCanvasFunctionCatalogSource pluginSource =
-        new PluginCanvasFunctionCatalogSource(pluginRuntime);
-    CanvasFunctionRunTransactions tx = transactionsFor(pluginSource);
-    CanvasFunctionService service =
-        new CanvasFunctionService(canvasStore, runRepository, tx, pluginSource, runStateCodec);
-    ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
-
-    try {
+    try (PluginRuntime plugins = new PluginRuntime()) {
+      plugins.configurations.insertIfMissing(
+          firstUserId, PLUGIN_ID, "{\"tenant\":\"first-config\"}");
+      plugins.configurations.insertIfMissing(
+          secondUserId, PLUGIN_ID, "{\"tenant\":\"second-config\"}");
+      List<RecordingAdapter> configuredAdapters = plugins.adapters;
+      PluginCanvasFunctionCatalogSource pluginSource = plugins.source;
+      CanvasFunctionRunTransactions tx = plugins.tx;
+      CanvasFunctionService service = plugins.service;
+      CanvasFunctionWorker worker = plugins.worker;
       UUID canvasId = addDocument();
       UUID firstNodeId =
           addFunctionNode(canvasId, "first", FUNCTION_NAME, configWithoutReferences());
@@ -176,29 +160,6 @@ class CanvasFunctionActorPluginIntegrationTest extends CanvasFunctionRuntimeTest
           workStore.claimNext(Duration.ofSeconds(30), UUID.randomUUID()).orElseThrow();
       assertEquals(firstNodeId, resumedClaim.nodeId());
 
-      @SuppressWarnings("unchecked")
-      ObjectProvider<CanvasBlobResourceMaterializer> materializers = mock(ObjectProvider.class);
-      when(materializers.getIfAvailable())
-          .thenReturn(
-              new CanvasBlobResourceMaterializer(
-                  mock(StorageUploadService.class),
-                  mock(StorageBlobManager.class),
-                  canvasStore,
-                  runRepository,
-                  pinRepository,
-                  resourceRepository,
-                  transactions));
-      CanvasFunctionWorker worker =
-          new CanvasFunctionWorker(
-              runRepository,
-              pluginSource,
-              runStateCodec,
-              tx,
-              blobAccess.access(),
-              materializers,
-              workStore,
-              new CanvasFunctionRuntimeProperties(),
-              scheduler);
       transactions.execute(
           status -> {
             worker.run(resumedClaim);
@@ -270,10 +231,81 @@ class CanvasFunctionActorPluginIntegrationTest extends CanvasFunctionRuntimeTest
       assertEquals(secondUserId, cancelStarted.actorUserId());
       assertEquals(secondUserId, cancelled.actorUserId());
       assertEquals(1, secondAdapter.cancellations);
-    } finally {
-      scheduler.shutdownNow();
-      pluginRuntime.close();
     }
+  }
+
+  /** 外部任务属于提交时的插件配置：配置变化后转人工核查，新实例既不查询也不取消它。 */
+  @Test
+  void submittedRunsNeverReachAnInstanceWithChangedConfiguration() {
+    UUID userId = UUID.randomUUID();
+    insertUser(userId, "reconfigured-plugin");
+    StudioPrincipal principal = new StudioPrincipal(userId, "owner", StudioRole.USER);
+    String original = "{\"tenant\":\"original\"}";
+    String changed = "{\"tenant\":\"changed\"}";
+
+    try (PluginRuntime plugins = new PluginRuntime()) {
+      plugins.configurations.insertIfMissing(userId, PLUGIN_ID, original);
+      UUID canvasId = addDocument();
+      UUID queriedNodeId =
+          addFunctionNode(canvasId, "queried", FUNCTION_NAME, configWithoutReferences());
+      ClaimedRun submitted =
+          startSubmittedRun(plugins, canvasId, queriedNodeId, REQUEST_1, principal);
+      UUID cancelledNodeId =
+          addFunctionNode(canvasId, "cancelled", FUNCTION_NAME, configWithoutReferences());
+      startSubmittedRun(plugins, canvasId, cancelledNodeId, REQUEST_2, principal);
+
+      assertTrue(plugins.configurations.update(userId, PLUGIN_ID, 1L, changed));
+      CanvasFunctionRun cancelled =
+          transactions.execute(
+              status -> plugins.service.cancel(canvasId, cancelledNodeId, REQUEST_2, principal));
+      assertTrue(workStore.reschedule(submitted, Duration.ZERO));
+      ClaimedRun queried =
+          workStore.claimNext(Duration.ofSeconds(30), UUID.randomUUID()).orElseThrow();
+      assertEquals(queriedNodeId, queried.nodeId());
+      transactions.execute(
+          status -> {
+            plugins.worker.run(queried);
+            return null;
+          });
+
+      CanvasFunctionRun unresolved = runRepository.findByNodeId(queriedNodeId).orElseThrow();
+      assertEquals(CanvasFunctionRunStatus.UNKNOWN, unresolved.status());
+      assertEquals(
+          "Original Canvas Function plugin configuration is unavailable;"
+              + " verify the external result manually",
+          unresolved.error());
+      assertEquals(Map.of("externalId", REQUEST_1), decode(unresolved).adapterState());
+      assertEquals(CanvasFunctionRunStatus.CANCELLED, cancelled.status());
+      assertEquals(
+          Set.of(original, changed),
+          plugins.adapters.stream().map(adapter -> adapter.configJson).collect(Collectors.toSet()));
+      for (RecordingAdapter adapter : plugins.adapters) {
+        assertEquals(0, adapter.executions, adapter.configJson);
+        assertEquals(0, adapter.cancellations, adapter.configJson);
+      }
+    }
+  }
+
+  /** 用当前插件配置认领并提交外部任务，返回仍持有的认领。 */
+  private ClaimedRun startSubmittedRun(
+      PluginRuntime plugins,
+      UUID canvasId,
+      UUID nodeId,
+      String requestId,
+      StudioPrincipal principal) {
+    CanvasFunctionVersion version = versionFor(plugins.source, principal.userId());
+    transactions.execute(
+        status ->
+            transactionsForStart(plugins.tx, canvasId, nodeId, requestId, version, principal));
+    ClaimedRun claim = workStore.claimNext(Duration.ofSeconds(30), UUID.randomUUID()).orElseThrow();
+    assertEquals(nodeId, claim.nodeId());
+    transactions.execute(
+        status ->
+            plugins.tx.confirmSubmitted(
+                plugins.tx.beginSubmit(decode(claim.run()), claim.leaseToken()),
+                Map.of("externalId", requestId),
+                claim.leaseToken()));
+    return claim;
   }
 
   private CanvasFunctionRun transactionsForStart(
@@ -301,6 +333,63 @@ class CanvasFunctionActorPluginIntegrationTest extends CanvasFunctionRuntimeTest
         username,
         "test-only",
         "USER");
+  }
+
+  /** 真实插件目录、配置仓库与 Canvas Function Runtime 的组合，适配器由 {@link TestPlugin} 记录。 */
+  private final class PluginRuntime implements AutoCloseable {
+
+    private final PluginConfigurationRepository configurations =
+        new PluginConfigurationRepository(jdbcClient);
+    private final List<RecordingAdapter> adapters = new CopyOnWriteArrayList<>();
+    private final PluginCatalogRuntime catalog =
+        new PluginCatalogRuntime(
+            new PluginRegistry(List.of(new TestPlugin(adapters))),
+            configurations,
+            (owner, definition, config) -> testPluginContext(),
+            List.of(),
+            snapshot -> PluginCanvasFunctionCatalog.from(snapshot, List.of()),
+            8,
+            Duration.ofMinutes(5),
+            Clock.systemUTC());
+    private final PluginCanvasFunctionCatalogSource source =
+        new PluginCanvasFunctionCatalogSource(catalog);
+    private final CanvasFunctionRunTransactions tx = transactionsFor(source);
+    private final CanvasFunctionService service =
+        new CanvasFunctionService(canvasStore, runRepository, tx, source, runStateCodec);
+    private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+    private final CanvasFunctionWorker worker =
+        new CanvasFunctionWorker(
+            runRepository,
+            source,
+            runStateCodec,
+            tx,
+            blobAccess.access(),
+            materializers(),
+            workStore,
+            new CanvasFunctionRuntimeProperties(),
+            scheduler);
+
+    private ObjectProvider<CanvasBlobResourceMaterializer> materializers() {
+      @SuppressWarnings("unchecked")
+      ObjectProvider<CanvasBlobResourceMaterializer> materializers = mock(ObjectProvider.class);
+      when(materializers.getIfAvailable())
+          .thenReturn(
+              new CanvasBlobResourceMaterializer(
+                  mock(StorageUploadService.class),
+                  mock(StorageBlobManager.class),
+                  canvasStore,
+                  runRepository,
+                  pinRepository,
+                  resourceRepository,
+                  transactions));
+      return materializers;
+    }
+
+    @Override
+    public void close() {
+      scheduler.shutdownNow();
+      catalog.close();
+    }
   }
 
   private static PluginContext testPluginContext() {
@@ -406,8 +495,12 @@ class CanvasFunctionActorPluginIntegrationTest extends CanvasFunctionRuntimeTest
     public void preflight(CanvasFunctionFrozenRun run) {}
 
     @Override
-    public void submit(CanvasFunctionExecutionContext context, CanvasFunctionFrozenRun run) {
-      submits++;
+    public CanvasFunctionSubmission prepare(
+        CanvasFunctionExecutionContext context, CanvasFunctionFrozenRun run) {
+      return () -> {
+        submits++;
+        return run.adapterState();
+      };
     }
 
     @Override

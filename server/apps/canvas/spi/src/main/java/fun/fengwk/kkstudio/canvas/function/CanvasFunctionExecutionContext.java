@@ -8,10 +8,10 @@ import java.util.UUID;
 public interface CanvasFunctionExecutionContext {
 
   /**
-   * 持久化 adapter 自己的恢复事实。
+   * 持久化 adapter 自己的恢复事实，{@code stage} 会作为运行进度在前端展示。
    *
-   * <p>只应由需要跨进程恢复外部任务身份或已完成外部产物的 adapter 调用；本地确定性计算不得写 checkpoint，每次写入都会推进 Canvas revision。Runtime
-   * 的 SUBMITTING/SUBMITTED 两阶段提交事实不依赖本方法。
+   * <p>用于记录准备和查询阶段可续做的进展；外部任务身份由 {@link CanvasFunctionSubmission#submit} 返回，不经过本方法。本地确定性计算不得写
+   * checkpoint，因为每次写入都会推进 Canvas revision。
    */
   void checkpoint(String stage, Map<String, Object> adapterState);
 

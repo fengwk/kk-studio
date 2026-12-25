@@ -236,7 +236,7 @@ class MediaFunctionAdapterTest {
     JsonObject args = CanvasJson.parseObject("{\"x\":0,\"y\":0,\"width\":50,\"height\":50}");
     CanvasFunctionFrozenRun run = createRun(args, List.of(ref), UUID.randomUUID());
 
-    assertDoesNotThrow(() -> adapter.submit(context, run), "submit 必须安全返回且不抛出异常");
+    assertDoesNotThrow(() -> adapter.prepare(context, run).submit(), "默认 prepare 与空提交必须安全返回且不抛出异常");
     assertDoesNotThrow(() -> adapter.cancel(run), "cancel 必须安全返回且不抛出异常");
   }
 

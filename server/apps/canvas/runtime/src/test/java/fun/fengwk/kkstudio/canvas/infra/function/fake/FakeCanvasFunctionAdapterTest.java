@@ -75,7 +75,7 @@ class FakeCanvasFunctionAdapterTest {
             CanvasFunctionSubmitState.PENDING,
             "QUEUED",
             Map.of());
-    adapter.submit(context, run);
+    adapter.prepare(context, run).submit();
     assertTrue(context.stages.isEmpty(), "local fake fixture has no external state to checkpoint");
 
     assertEquals(List.of(IMAGE_TARGET), adapter.execute(context, run));
@@ -101,7 +101,7 @@ class FakeCanvasFunctionAdapterTest {
             CanvasFunctionSubmitState.PENDING,
             "QUEUED",
             Map.of());
-    adapter.submit(reportContext, reportRun);
+    adapter.prepare(reportContext, reportRun).submit();
     assertTrue(reportContext.stages.isEmpty());
 
     List<UUID> reportResult = adapter.execute(reportContext, reportRun);

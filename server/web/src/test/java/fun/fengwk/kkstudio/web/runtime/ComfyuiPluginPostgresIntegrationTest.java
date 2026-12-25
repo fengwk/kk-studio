@@ -547,7 +547,7 @@ class ComfyuiPluginPostgresIntegrationTest {
             CanvasFunctionSubmitState.PENDING,
             "QUEUED",
             Map.of());
-    adapter.submit(context, fresh);
+    Map<String, Object> submitted = adapter.prepare(context, fresh).submit();
     adapter.execute(
         context,
         new CanvasFunctionFrozenRun(
@@ -561,8 +561,8 @@ class ComfyuiPluginPostgresIntegrationTest {
             fresh.manifest(),
             fresh.outputs(),
             CanvasFunctionSubmitState.SUBMITTED,
-            "H3_COMFY_WAITING",
-            context.lastAdapterState));
+            "SUBMITTED",
+            submitted));
     assertEquals(1, context.materialized.size());
     return context.materialized.get(0);
   }
@@ -698,16 +698,13 @@ class ComfyuiPluginPostgresIntegrationTest {
     }
   }
 
-  /** 冻结 run 的宿主上下文：只记录 checkpoint 与物化结果。 */
+  /** 冻结 run 的宿主上下文：只记录物化结果。 */
   private static final class RecordingContext implements CanvasFunctionExecutionContext {
 
-    private Map<String, Object> lastAdapterState = Map.of();
     private final List<Integer> materialized = new ArrayList<>();
 
     @Override
-    public void checkpoint(String stage, Map<String, Object> adapterState) {
-      this.lastAdapterState = adapterState;
-    }
+    public void checkpoint(String stage, Map<String, Object> adapterState) {}
 
     @Override
     public boolean isRunning() {

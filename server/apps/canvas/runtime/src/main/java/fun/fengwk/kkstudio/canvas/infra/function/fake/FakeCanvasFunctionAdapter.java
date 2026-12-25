@@ -117,11 +117,6 @@ public final class FakeCanvasFunctionAdapter implements CanvasFunctionAdapter {
   }
 
   @Override
-  public void submit(CanvasFunctionExecutionContext context, CanvasFunctionFrozenRun run) {
-    // 免费、同步、可重复的本地 fixture 没有需要恢复的外部任务身份。
-  }
-
-  @Override
   public List<UUID> execute(CanvasFunctionExecutionContext context, CanvasFunctionFrozenRun run) {
     if (run.definition().name().equals(REPORT_FUNCTION.name())) {
       CanvasFunctionFrozenOutput textOutput = run.output(0);

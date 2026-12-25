@@ -314,13 +314,14 @@ public class CanvasFunctionRunTransactions {
    */
   @Transactional
   public CanvasFunctionFrozenRun beginSubmit(CanvasFunctionFrozenRun run, UUID leaseToken) {
-    return advanceSubmit(run, leaseToken, CanvasFunctionSubmitState.SUBMITTING);
+    return advanceSubmit(run, leaseToken, CanvasFunctionSubmitState.SUBMITTING, run.adapterState());
   }
 
-  /** 外部提交已被确认后持久化可查询的任务身份，使恢复路径只查询原任务。 */
+  /** 外部任务已创建：把查询它所需的 adapter state 与 {@code SUBMITTED} 一起落库，恢复时只查询原任务。 */
   @Transactional
-  public CanvasFunctionFrozenRun confirmSubmitted(CanvasFunctionFrozenRun run, UUID leaseToken) {
-    return advanceSubmit(run, leaseToken, CanvasFunctionSubmitState.SUBMITTED);
+  public CanvasFunctionFrozenRun confirmSubmitted(
+      CanvasFunctionFrozenRun run, Map<String, Object> adapterState, UUID leaseToken) {
+    return advanceSubmit(run, leaseToken, CanvasFunctionSubmitState.SUBMITTED, adapterState);
   }
 
   /** 将活跃 Run 收敛为 CANCELLED，并清理未挂接输出和本次 Run 的 pin。 */
@@ -565,10 +566,14 @@ public class CanvasFunctionRunTransactions {
 
   /** 推进外部提交事实；CAS 与 checkpoint 一致，旧租约只能得到内部取消。 */
   private CanvasFunctionFrozenRun advanceSubmit(
-      CanvasFunctionFrozenRun run, UUID leaseToken, CanvasFunctionSubmitState nextState) {
+      CanvasFunctionFrozenRun run,
+      UUID leaseToken,
+      CanvasFunctionSubmitState nextState,
+      Map<String, Object> adapterState) {
     Objects.requireNonNull(run, "run");
     Objects.requireNonNull(leaseToken, "leaseToken");
     Objects.requireNonNull(nextState, "nextState");
+    Objects.requireNonNull(adapterState, "adapterState");
     lockActorAccess(run.canvasId(), run.nodeId(), run.requestId());
     CanvasDocument document = persistence.requireDocumentForUpdate(run.canvasId());
     persistence.requireLiveFunctionNode(run.canvasId(), run.nodeId());
@@ -583,7 +588,7 @@ public class CanvasFunctionRunTransactions {
       throw new IllegalStateException("submission must be confirmed only after its intent");
     }
     CanvasFunctionFrozenRun next =
-        stateCodec.transition(observed, nextState, nextState.name(), observed.adapterState());
+        stateCodec.transition(observed, nextState, nextState.name(), adapterState);
     persistence.persistRunningState(current, next, leaseToken);
     persistence.bumpVersion(document);
     return next;

@@ -110,13 +110,14 @@ class OpenCliAdapterSupportTest {
     OpenCliAdapterState.putUploads(
         state, List.of(new UploadedInput(RESOURCE_100, "/resources/date/first.png")));
 
-    OpenCliReferenceUploader.UploadResult result = uploader.uploadAll(context, run, state);
+    List<UploadedInput> uploads = uploader.uploadAll(context, run, state);
 
     assertEquals(
         List.of(
             new UploadedInput(RESOURCE_100, "/resources/date/first.png"),
             new UploadedInput(RESOURCE_101, "/resources/date/second.png")),
-        result.uploads());
+        uploads);
+    assertEquals(uploads, OpenCliAdapterState.uploads(state));
     verify(context).openOriginal(second);
     verify(context, never()).openOriginal(first);
     ArgumentCaptor<String> stages = ArgumentCaptor.forClass(String.class);

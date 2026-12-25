@@ -64,12 +64,14 @@ class CanvasFunctionSubmitRecoveryTest extends CanvasFunctionRuntimeTestSupport 
     assertEquals(CanvasFunctionRunStatus.RUNNING, runningInDb.status());
     assertEquals(CanvasFunctionSubmitState.SUBMITTING, decode(runningInDb).submitState());
 
-    // 4. confirmSubmitted 持久化提交确认 (SUBMITTED)
+    // 4. confirmSubmitted 把任务身份与 SUBMITTED 一起落库
     CanvasFunctionFrozenRun submitted =
-        runtimeTransactions.confirmSubmitted(submitting, claim.leaseToken());
+        runtimeTransactions.confirmSubmitted(
+            submitting, Map.of("jobId", "job-1"), claim.leaseToken());
     assertEquals(CanvasFunctionSubmitState.SUBMITTED, submitted.submitState());
     assertEquals("SUBMITTED", submitted.stage());
-    assertTrue(submitted.submitted());
+    assertEquals(Map.of("jobId", "job-1"), submitted.adapterState());
+    assertEquals(submitted, decode(runRepository.findByNodeId(targetNodeId).orElseThrow()));
 
     // 5. 宿主物化目标资源 (写入 OUTPUT pin 与未挂接 Resource 行)
     CanvasResource target =
@@ -108,7 +110,9 @@ class CanvasFunctionSubmitRecoveryTest extends CanvasFunctionRuntimeTestSupport 
             IllegalStateException.class,
             () ->
                 transactions.execute(
-                    status -> runtimeTransactions.confirmSubmitted(frozen, claim.leaseToken())));
+                    status ->
+                        runtimeTransactions.confirmSubmitted(
+                            frozen, Map.of(), claim.leaseToken())));
     assertEquals("submission must be confirmed only after its intent", premature.getMessage());
     assertEquals(claim.run(), runRepository.findByNodeId(nodeId).orElseThrow());
     assertEquals(beforeIntent, version(canvasId));
@@ -168,17 +172,17 @@ class CanvasFunctionSubmitRecoveryTest extends CanvasFunctionRuntimeTestSupport 
     CanvasResource target =
         materializeTarget(canvasId, targetNodeId, frozen.requestId(), frozen.output(0));
 
-    // 提交仍未确认，但已持久化原执行 ID 与来源。
-    runtimeTransactions.beginSubmit(frozen, claim.leaseToken());
-    Map<String, Object> adapterState =
-        Map.of("executionId", "job-123", "hubOrigin", "http://hub.local/");
-    runtimeTransactions.checkpoint(
-        canvasId,
-        targetNodeId,
-        frozen.requestId(),
-        claim.leaseToken(),
-        "SEEDANCE_SUBMISSION_POLLING",
-        adapterState);
+    // 准备阶段已保存可用于查询的资产编号，提交尚未确认。
+    Map<String, Object> adapterState = Map.of("assetId", "0123456789abcdef");
+    CanvasFunctionFrozenRun prepared =
+        runtimeTransactions.checkpoint(
+            canvasId,
+            targetNodeId,
+            frozen.requestId(),
+            claim.leaseToken(),
+            "INPUTS_UPLOADED",
+            adapterState);
+    runtimeTransactions.beginSubmit(prepared, claim.leaseToken());
 
     // 模拟提交结果不明，收敛为 UNKNOWN
     assertTrue(

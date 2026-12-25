@@ -184,11 +184,6 @@ class CanvasFunctionSpiContractTest {
     }
 
     @Override
-    public void submit(CanvasFunctionExecutionContext context, CanvasFunctionFrozenRun run) {
-      throw new UnsupportedOperationException();
-    }
-
-    @Override
     public List<UUID> execute(CanvasFunctionExecutionContext context, CanvasFunctionFrozenRun run) {
       throw new UnsupportedOperationException();
     }

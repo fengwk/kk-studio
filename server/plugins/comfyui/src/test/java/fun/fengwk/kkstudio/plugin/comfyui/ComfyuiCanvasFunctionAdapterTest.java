@@ -58,7 +58,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
-/** adapter stage machine 覆盖主链、每项上传 checkpoint/reuse、双 SUBMITTING 防重放、cancel 与 materialize。 */
+/** H3 工作流的准备、提交、续做、取消与结果物化。 */
 class ComfyuiCanvasFunctionAdapterTest {
 
   private static final UUID CANVAS = new UUID(0L, 7L);
@@ -143,26 +143,9 @@ class ComfyuiCanvasFunctionAdapterTest {
         .thenReturn(
             new H3ComfyDownload(new ByteArrayInputStream(new byte[] {9, 8, 7}), 3L, "video/mp4"));
 
-    CanvasFunctionFrozenRun initialRun = run("QUEUED", Map.of());
-    adapter.submit(context, initialRun);
+    Map<String, Object> submitted = adapter.prepare(context, run("QUEUED", Map.of())).submit();
+    assertEquals(List.of(TARGET), adapter.execute(context, run("SUBMITTED", submitted)));
 
-    Map<String, Object> submittedState = context.lastAdapterState;
-    CanvasFunctionFrozenRun submittedRun =
-        new CanvasFunctionFrozenRun(
-            CANVAS,
-            SPACE,
-            NODE,
-            "h3",
-            REQUEST,
-            new CanvasFunctionBinding(adapter.functions().get(0)),
-            initialRun.args(),
-            initialRun.manifest(),
-            initialRun.outputs(),
-            CanvasFunctionSubmitState.SUBMITTED,
-            "COMFY_WAITING",
-            submittedState);
-
-    assertEquals(List.of(TARGET), adapter.execute(context, submittedRun));
     PluginPromptTaskOrigin origin = new PluginPromptTaskOrigin(NODE, REQUEST);
     verify(promptTasks).submit(eq(origin), eq(CONFIGURED_PROMPT_AGENT_ID), anyString(), any());
     verify(promptTasks).await(eq(origin), eq(THREAD_ID), any(), any());
@@ -174,8 +157,6 @@ class ComfyuiCanvasFunctionAdapterTest {
             ComfyuiCanvasFunctionAdapter.PROMPT_READY,
             ComfyuiCanvasFunctionAdapter.COMFY_UPLOADING,
             ComfyuiCanvasFunctionAdapter.COMFY_UPLOADING,
-            ComfyuiCanvasFunctionAdapter.COMFY_SUBMITTING,
-            ComfyuiCanvasFunctionAdapter.COMFY_WAITING,
             ComfyuiCanvasFunctionAdapter.COMFY_READY,
             ComfyuiCanvasFunctionAdapter.COMPLETE),
         context.stages);
@@ -198,7 +179,7 @@ class ComfyuiCanvasFunctionAdapterTest {
 
     assertThrows(
         IllegalStateException.class,
-        () -> adapter.submit(new RecordingContext(), run("QUEUED", Map.of())));
+        () -> adapter.prepare(new RecordingContext(), run("QUEUED", Map.of())));
 
     List<PluginPromptContent> contents = submitted.get();
     assertEquals(3, contents.size());
@@ -211,18 +192,23 @@ class ComfyuiCanvasFunctionAdapterTest {
     verify(promptResources, never()).discard(any());
   }
 
-  /** 一旦进入窄端口 submit，异常不能证明接受事实未成立：必须转 UNKNOWN，禁止删除可能已被消费的 staged media，恢复时不得再次 submit。 */
+  /** Prompt 任务端口异常作为准备失败原样传播，不丢弃已暂存媒体；续做时重新调用幂等端口恢复同一任务。 */
   @Test
-  void promptSubmitExceptionBecomesUnknownWithoutDiscardingStagedMedia() {
+  void promptSubmitExceptionPropagatesAndResumeRetriesSameOrigin() {
+    IllegalStateException failure = new IllegalStateException("response lost after accept");
     when(promptTasks.submit(any(), any(), anyString(), any()))
-        .thenThrow(new IllegalStateException("response lost after accept"));
+        .thenThrow(failure)
+        .thenReturn(THREAD_ID);
+    when(promptTasks.await(any(), any(), any(), any())).thenReturn("enhanced prompt");
+    when(comfy.upload(anyString(), anyString(), anyLong(), any(), any()))
+        .thenReturn(new H3UploadedFile("11.png", "kk-studio/7", "input"));
+    when(comfy.submit(any(), anyString())).thenReturn("p1");
 
     RecordingContext context = new RecordingContext();
-    CanvasFunctionUnknownException unknown =
+    IllegalStateException thrown =
         assertThrows(
-            CanvasFunctionUnknownException.class,
-            () -> adapter.submit(context, run("QUEUED", Map.of())));
-    assertFalse(unknown.getMessage().isBlank());
+            IllegalStateException.class, () -> adapter.prepare(context, run("QUEUED", Map.of())));
+    assertSame(failure, thrown);
     verify(promptResources, never()).discard(any());
     assertEquals(
         List.of(
@@ -230,31 +216,14 @@ class ComfyuiCanvasFunctionAdapterTest {
             ComfyuiCanvasFunctionAdapter.PROMPT_SUBMITTING),
         context.stages);
 
-    CanvasFunctionFrozenRun crashed =
-        run(
-            ComfyuiCanvasFunctionAdapter.PROMPT_SUBMITTING,
-            H3AdapterState.decode(Map.of()).withSeed(contextSeed(context)).encode());
-    assertThrows(
-        CanvasFunctionUnknownException.class,
-        () -> adapter.submit(new RecordingContext(), crashed));
-    verify(promptTasks, times(1)).submit(any(), any(), anyString(), any());
-  }
+    CanvasFunctionFrozenRun interrupted =
+        run(ComfyuiCanvasFunctionAdapter.PROMPT_SUBMITTING, context.lastAdapterState);
+    adapter.prepare(new RecordingContext(), interrupted).submit();
 
-  @Test
-  void promptAgentFailureCauseSecretNeverAppearsInUnknownMessage() {
-    // 真实 H3 失败 cause 可能带 synthetic key/路径/URL 原文；UNKNOWN 分类只声明结果未知。
-    String secret = "synthetic-secret path/to/agent.conf https://evil.example/leak";
-    when(promptTasks.submit(any(), any(), anyString(), any()))
-        .thenThrow(new IllegalStateException(secret));
-
-    CanvasFunctionUnknownException unknown =
-        assertThrows(
-            CanvasFunctionUnknownException.class,
-            () -> adapter.submit(new RecordingContext(), run("QUEUED", Map.of())));
-
-    assertEquals("H3 Prompt Agent submission outcome unknown", unknown.getMessage());
-    assertFalse(unknown.getMessage().contains("synthetic-secret"));
-    assertNull(unknown.getCause());
+    verify(promptTasks, times(2)).submit(any(), any(), anyString(), any());
+    verify(promptTasks)
+        .await(eq(new PluginPromptTaskOrigin(NODE, REQUEST)), eq(THREAD_ID), any(), any());
+    verify(comfy).submit(any(), anyString());
   }
 
   @Test
@@ -270,14 +239,16 @@ class ComfyuiCanvasFunctionAdapterTest {
         assertThrows(
             CanvasFunctionUnknownException.class,
             () ->
-                adapter.submit(
-                    context,
-                    run(
-                        "QUEUED",
-                        H3AdapterState.decode(Map.of())
-                            .withSeed(1L)
-                            .withEnhancedPrompt("enhanced")
-                            .encode())));
+                adapter
+                    .prepare(
+                        context,
+                        run(
+                            "QUEUED",
+                            H3AdapterState.decode(Map.of())
+                                .withSeed(1L)
+                                .withEnhancedPrompt("enhanced")
+                                .encode()))
+                    .submit());
 
     assertEquals(
         "workflow minimax-h3-ref2va ComfyUI submission outcome unknown;"
@@ -288,15 +259,9 @@ class ComfyuiCanvasFunctionAdapterTest {
     assertEquals(
         List.of(
             ComfyuiCanvasFunctionAdapter.COMFY_UPLOADING,
-            ComfyuiCanvasFunctionAdapter.COMFY_UPLOADING,
-            ComfyuiCanvasFunctionAdapter.COMFY_SUBMITTING),
+            ComfyuiCanvasFunctionAdapter.COMFY_UPLOADING),
         context.stages);
     verify(comfy, never()).history(anyString());
-  }
-
-  private static long contextSeed(RecordingContext context) {
-    Object seed = context.lastAdapterState.get("seed");
-    return ((Number) seed).longValue();
   }
 
   /** ComfyUI 提交边界：未发出请求、未建立连接、/prompt 4xx 证明未创建；5xx 与超时保持 UNKNOWN。 */
@@ -311,7 +276,7 @@ class ComfyuiCanvasFunctionAdapterTest {
       CanvasFunctionNotSubmittedException error =
           assertThrows(
               CanvasFunctionNotSubmittedException.class,
-              () -> adapter.submit(new RecordingContext(), run("QUEUED", preEnhanced)));
+              () -> adapter.prepare(new RecordingContext(), run("QUEUED", preEnhanced)).submit());
       assertEquals("ComfyUI generation was not created: HTTP_" + status, error.getMessage());
       assertNull(error.getCause());
     }
@@ -324,7 +289,7 @@ class ComfyuiCanvasFunctionAdapterTest {
       CanvasFunctionUnknownException error =
           assertThrows(
               CanvasFunctionUnknownException.class,
-              () -> adapter.submit(new RecordingContext(), run("QUEUED", preEnhanced)));
+              () -> adapter.prepare(new RecordingContext(), run("QUEUED", preEnhanced)).submit());
       assertEquals(
           "workflow minimax-h3-ref2va ComfyUI submission outcome unknown;"
               + " automatic resubmission is forbidden",
@@ -339,27 +304,25 @@ class ComfyuiCanvasFunctionAdapterTest {
     CanvasFunctionNotSubmittedException notSent =
         assertThrows(
             CanvasFunctionNotSubmittedException.class,
-            () -> adapter.submit(new RecordingContext(), run("QUEUED", preEnhanced)));
+            () -> adapter.prepare(new RecordingContext(), run("QUEUED", preEnhanced)).submit());
     assertEquals("ComfyUI generation was not created: REQUEST_NOT_SENT", notSent.getMessage());
     assertNull(notSent.getCause());
   }
 
-  /** 提交前上传/绑定失败证明未创建；Run 已停止时原异常不被改写。 */
+  /** 上传与绑定失败在准备阶段原样抛出，不产生外部提交；Run 停止时上传守卫原样拒绝。 */
   @Test
-  void comfyPreparationFailuresAreNotSubmittedAndStoppedRunIsPreserved() {
+  void comfyPreparationFailuresPropagateWithoutSubmittingAndStoppedRunIsPreserved() {
     Map<String, Object> preEnhanced =
         H3AdapterState.decode(Map.of()).withSeed(1L).withEnhancedPrompt("enhanced").encode();
     String marker = "sensitive-upload-detail";
     doThrow(new IllegalStateException(marker))
         .when(comfy)
         .upload(anyString(), anyString(), anyLong(), any(), any());
-    CanvasFunctionNotSubmittedException uploadFailure =
+    IllegalStateException uploadFailure =
         assertThrows(
-            CanvasFunctionNotSubmittedException.class,
-            () -> adapter.submit(new RecordingContext(), run("QUEUED", preEnhanced)));
-    assertEquals(
-        "ComfyUI generation was not created: PREPARATION_FAILED", uploadFailure.getMessage());
-    assertFalse(uploadFailure.getMessage().contains(marker));
+            IllegalStateException.class,
+            () -> adapter.prepare(new RecordingContext(), run("QUEUED", preEnhanced)));
+    assertEquals(marker, uploadFailure.getMessage());
     verify(comfy, never()).submit(any(), anyString());
 
     doReturn(new H3UploadedFile("11.png", "kk-studio/7", "input"))
@@ -384,19 +347,16 @@ class ComfyuiCanvasFunctionAdapterTest {
             CanvasFunctionSubmitState.SUBMITTED,
             "QUEUED",
             preEnhanced);
-    CanvasFunctionNotSubmittedException bindFailure =
-        assertThrows(
-            CanvasFunctionNotSubmittedException.class,
-            () -> adapter.submit(new RecordingContext(), bindFailureRun));
-    assertEquals(
-        "ComfyUI generation was not created: PREPARATION_FAILED", bindFailure.getMessage());
+    assertThrows(
+        RuntimeException.class, () -> adapter.prepare(new RecordingContext(), bindFailureRun));
     verify(comfy, never()).submit(any(), anyString());
 
     RecordingContext stopped = new RecordingContext();
     stopped.running = false;
     IllegalStateException stoppedError =
         assertThrows(
-            IllegalStateException.class, () -> adapter.submit(stopped, run("QUEUED", preEnhanced)));
+            IllegalStateException.class,
+            () -> adapter.prepare(stopped, run("QUEUED", preEnhanced)));
     assertTrue(stoppedError.getMessage().contains("run is no longer RUNNING"));
   }
 
@@ -412,7 +372,7 @@ class ComfyuiCanvasFunctionAdapterTest {
     assertThrows(
         IllegalStateException.class,
         () ->
-            adapter.submit(
+            adapter.prepare(
                 context,
                 run(
                     "QUEUED",
@@ -442,7 +402,7 @@ class ComfyuiCanvasFunctionAdapterTest {
 
     assertThrows(
         IllegalArgumentException.class,
-        () -> adapter.submit(context, run("QUEUED", Map.of(), List.of(imageReference(RESOURCE)))));
+        () -> adapter.prepare(context, run("QUEUED", Map.of(), List.of(imageReference(RESOURCE)))));
 
     verify(promptResources).discard(handle);
     verify(promptTasks, never()).submit(any(), any(), anyString(), any());
@@ -466,7 +426,7 @@ class ComfyuiCanvasFunctionAdapterTest {
     assertThrows(
         IllegalStateException.class,
         () ->
-            adapter.submit(
+            adapter.prepare(
                 context,
                 run(
                     "QUEUED",
@@ -500,7 +460,7 @@ class ComfyuiCanvasFunctionAdapterTest {
         assertThrows(
             AssertionError.class,
             () ->
-                adapter.submit(
+                adapter.prepare(
                     context,
                     run(
                         "QUEUED",
@@ -535,7 +495,7 @@ class ComfyuiCanvasFunctionAdapterTest {
         assertThrows(
             IllegalStateException.class,
             () ->
-                adapter.submit(
+                adapter.prepare(
                     context,
                     run(
                         "QUEUED",
@@ -553,34 +513,30 @@ class ComfyuiCanvasFunctionAdapterTest {
     return new CanvasFunctionResourceStream(content, 3L, content::close);
   }
 
+  /** 移交后已有 harnessThreadId 时直接续等同一提示词任务，不重复 submit。 */
   @Test
-  void refusesBothSubmittingCrashWindowsWithoutResubmission() {
-    CanvasFunctionUnknownException prompt =
-        assertThrows(
-            CanvasFunctionUnknownException.class,
-            () ->
-                adapter.submit(
-                    new RecordingContext(),
-                    run(
-                        ComfyuiCanvasFunctionAdapter.PROMPT_SUBMITTING,
-                        H3AdapterState.decode(Map.of()).withSeed(1L).encode())));
-    assertFalse(prompt.getMessage().isBlank());
-    verify(promptTasks, never()).submit(any(), any(), anyString(), any());
+  void handoverDuringPromptAwaitResumesSameTaskWithoutResubmitting() {
+    when(promptTasks.submit(any(), any(), anyString(), any())).thenReturn(THREAD_ID);
+    when(promptTasks.await(any(), any(), any(), any()))
+        .thenThrow(new IllegalStateException("prompt task caller is no longer active"))
+        .thenReturn("enhanced prompt");
+    when(comfy.upload(anyString(), anyString(), anyLong(), any(), any()))
+        .thenReturn(new H3UploadedFile("11.png", "kk-studio/7", "input"));
+    when(comfy.submit(any(), anyString())).thenReturn("p1");
 
-    CanvasFunctionUnknownException comfyError =
-        assertThrows(
-            CanvasFunctionUnknownException.class,
-            () ->
-                adapter.submit(
-                    new RecordingContext(),
-                    run(
-                        ComfyuiCanvasFunctionAdapter.COMFY_SUBMITTING,
-                        H3AdapterState.decode(Map.of())
-                            .withSeed(1L)
-                            .withEnhancedPrompt("enhanced")
-                            .encode())));
-    assertFalse(comfyError.getMessage().isBlank());
-    verify(comfy, never()).submit(any(), anyString());
+    RecordingContext initialContext = new RecordingContext();
+    assertThrows(
+        IllegalStateException.class,
+        () -> adapter.prepare(initialContext, run("QUEUED", Map.of())));
+
+    CanvasFunctionFrozenRun resumed =
+        run(ComfyuiCanvasFunctionAdapter.PROMPT_WAITING, initialContext.lastAdapterState);
+    adapter.prepare(new RecordingContext(), resumed).submit();
+
+    verify(promptTasks, times(1)).submit(any(), any(), anyString(), any());
+    verify(promptTasks, times(2))
+        .await(eq(new PluginPromptTaskOrigin(NODE, REQUEST)), eq(THREAD_ID), any(), any());
+    verify(comfy).submit(any(), anyString());
   }
 
   @Test
@@ -596,13 +552,16 @@ class ComfyuiCanvasFunctionAdapterTest {
     when(comfy.download(any()))
         .thenReturn(new H3ComfyDownload(new ByteArrayInputStream(new byte[] {1}), 1L, "video/mp4"));
 
-    adapter.submit(
-        new RecordingContext(), run(ComfyuiCanvasFunctionAdapter.COMFY_UPLOADING, state.encode()));
+    adapter
+        .prepare(
+            new RecordingContext(),
+            run(ComfyuiCanvasFunctionAdapter.COMFY_UPLOADING, state.encode()))
+        .submit();
     verify(comfy, never()).upload(anyString(), anyString(), anyLong(), any(), any());
 
     H3AdapterState cancelState = state.withHarnessThreadId(THREAD_ID).withPromptId("p1");
     PluginPromptTaskOrigin origin = new PluginPromptTaskOrigin(NODE, REQUEST);
-    adapter.cancel(run(ComfyuiCanvasFunctionAdapter.COMFY_WAITING, cancelState.encode()));
+    adapter.cancel(run("SUBMITTED", cancelState.encode()));
     verify(promptTasks, never()).stop(origin, THREAD_ID);
     verify(comfy).cancelPending("p1");
   }
@@ -634,19 +593,13 @@ class ComfyuiCanvasFunctionAdapterTest {
     when(comfy.history("p1")).thenReturn(H3ComfyHistory.error("remote boom"));
     assertThrows(
         IllegalStateException.class,
-        () ->
-            adapter.execute(
-                new RecordingContext(),
-                run(ComfyuiCanvasFunctionAdapter.COMFY_WAITING, waiting.encode())));
+        () -> adapter.execute(new RecordingContext(), run("SUBMITTED", waiting.encode())));
 
     when(comfy.history("p1")).thenReturn(H3ComfyHistory.pending());
     ComfyuiCanvasFunctionAdapter tinyWaitAdapter = newAdapter(h3Settings(true, 1L, 2L));
     assertThrows(
         IllegalStateException.class,
-        () ->
-            tinyWaitAdapter.execute(
-                new RecordingContext(),
-                run(ComfyuiCanvasFunctionAdapter.COMFY_WAITING, waiting.encode())));
+        () -> tinyWaitAdapter.execute(new RecordingContext(), run("SUBMITTED", waiting.encode())));
 
     RecordingContext stopped = new RecordingContext();
     stopped.running = false;
@@ -661,8 +614,7 @@ class ComfyuiCanvasFunctionAdapterTest {
 
   @Test
   void cancelIgnoresMalformedStateAndIndependentComfyFailure() {
-    adapter.cancel(
-        run(ComfyuiCanvasFunctionAdapter.COMFY_WAITING, Map.of("future", "unsupported")));
+    adapter.cancel(run("SUBMITTED", Map.of("future", "unsupported")));
 
     H3AdapterState state =
         H3AdapterState.decode(Map.of())
@@ -670,8 +622,7 @@ class ComfyuiCanvasFunctionAdapterTest {
             .withHarnessThreadId(THREAD_ID)
             .withPromptId("p1");
     doThrow(new IllegalStateException("delete failed")).when(comfy).cancelPending("p1");
-    assertDoesNotThrow(
-        () -> adapter.cancel(run(ComfyuiCanvasFunctionAdapter.COMFY_WAITING, state.encode())));
+    assertDoesNotThrow(() -> adapter.cancel(run("SUBMITTED", state.encode())));
     verify(promptTasks, never()).stop(new PluginPromptTaskOrigin(NODE, REQUEST), THREAD_ID);
   }
 
