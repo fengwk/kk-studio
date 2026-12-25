@@ -80,7 +80,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
-import fun.fengwk.kkstudio.harness.runtime.ShellJobs;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.execution.RemoteExitReconciler;
@@ -158,7 +157,6 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   @Autowired private HarnessStore store;
   @Autowired private HarnessRuntime runtime;
   @Autowired private ShellJobProcessor shellJobProcessor;
-  @Autowired private ShellJobs shellJobs;
   @Autowired private ThreadProcessor threadProcessor;
   @Autowired private EnvironmentCapabilityTransport capabilityTransport;
   @Autowired private ExecutionExitConfirmer exitConfirmer;

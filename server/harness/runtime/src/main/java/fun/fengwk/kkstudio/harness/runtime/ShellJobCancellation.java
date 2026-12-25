@@ -29,8 +29,7 @@ final class ShellJobCancellation {
       UUID jobId,
       UUID actorId,
       UUID turnId,
-      DriverRegistry drivers,
-      ShellJobs jobs) {
+      DriverRegistry drivers) {
     var found = tx.shellJobs().find(jobId);
     if (found.isPresent()) {
       var job = found.orElseThrow();
@@ -44,7 +43,7 @@ final class ShellJobCancellation {
         return true;
       }
       TurnAdmission.requireActor(tx, thread, turnId, actorId, drivers);
-      jobs.requestCancel(tx, jobId, ShellJobCancelReason.USER);
+      ShellJobs.requestCancel(tx, jobId, ShellJobCancelReason.USER);
       return true;
     }
     var command = tx.commands().findByIdempotencyKey(thread.id(), jobId);

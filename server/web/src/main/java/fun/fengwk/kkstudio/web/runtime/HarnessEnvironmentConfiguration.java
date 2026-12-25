@@ -10,7 +10,6 @@ import org.springframework.context.annotation.Configuration;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
-import fun.fengwk.kkstudio.harness.runtime.ShellJobs;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.execution.RemoteExitReconciler;
 import fun.fengwk.kkstudio.harness.runtime.processor.ShellJobSweep;
@@ -95,8 +94,8 @@ public class HarnessEnvironmentConfiguration {
   }
 
   @Bean(destroyMethod = "shutdownNow")
-  public ScheduledExecutorService shellJobExpiryTimer(HarnessStore store, ShellJobs jobs) {
-    var sweep = new ShellJobSweep(store, jobs);
+  public ScheduledExecutorService shellJobExpiryTimer(HarnessStore store) {
+    var sweep = new ShellJobSweep(store);
     var timer =
         Executors.newSingleThreadScheduledExecutor(
             Thread.ofPlatform().daemon().name("shell-job-expiry").factory());

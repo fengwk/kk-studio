@@ -7,7 +7,6 @@ import static org.mockito.Mockito.*;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.job.ShellJob;
-import fun.fengwk.kkstudio.harness.runtime.ShellJobs;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.time.Instant;
@@ -20,7 +19,7 @@ class ShellJobSweepTest {
   void scheduledPageFailureDoesNotDisableFutureRuns() {
     var store = mock(HarnessStore.class);
     when(store.transaction(any())).thenThrow(new IllegalStateException("database unavailable"));
-    var sweep = new ShellJobSweep(store, mock(ShellJobs.class));
+    var sweep = new ShellJobSweep(store);
     sweep.sweep();
     sweep.sweep();
     verify(store, times(2)).transaction(any());
@@ -42,7 +41,7 @@ class ShellJobSweepTest {
               Function<HarnessStore.Transaction, ?> body = call.getArgument(0);
               return body.apply(tx);
             });
-    var sweep = new ShellJobSweep(store, mock(ShellJobs.class));
+    var sweep = new ShellJobSweep(store);
     sweep.sweep();
     verify(tx.threads(), times(2)).lock(job.threadId());
     Thread.currentThread().interrupt();
