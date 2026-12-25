@@ -71,13 +71,6 @@ func poolKey(root string, server ServerConfig) string {
 	return string(b)
 }
 
-func leaseContextError(ctx context.Context) error {
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return newLspTimeoutError("Operation timed out", ctx.Err())
-	}
-	return &LspError{Message: "Operation cancelled", Cause: ctx.Err()}
-}
-
 // leaseTarget resolves the server, executable and workspace root, confirming the exit on failure.
 func (p *Pool) leaseTarget(path string, onExit func()) (ServerConfig, string, string, string, error) {
 	fail := func(err error) (ServerConfig, string, string, string, error) {
@@ -106,7 +99,7 @@ func (p *Pool) LeaseWithExit(ctx context.Context, path string, onExit func()) (*
 		if onExit != nil {
 			onExit()
 		}
-		return nil, leaseContextError(ctx)
+		return nil, contextFailure(ctx)
 	}
 	server, root, executable, key, err := p.leaseTarget(path, onExit)
 	if err != nil {
@@ -141,7 +134,7 @@ func (p *Pool) awaitLease(ctx context.Context, key string, server ServerConfig, 
 			if onExit != nil {
 				onExit()
 			}
-			return nil, false, leaseContextError(ctx)
+			return nil, false, contextFailure(ctx)
 		case <-old.done:
 			if old.err != nil {
 				if onExit != nil {
@@ -194,7 +187,7 @@ func (p *Pool) awaitBoot(ctx context.Context, key string, b *boot, rejectedBySet
 		}
 		p.mu.Unlock()
 		p.confirmAfterAbandonedBoot(b, onExit)
-		return nil, false, leaseContextError(ctx)
+		return nil, false, contextFailure(ctx)
 	case <-b.done:
 		p.mu.Lock()
 		b.waiters--
