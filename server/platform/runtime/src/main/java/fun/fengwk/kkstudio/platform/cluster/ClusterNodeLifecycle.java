@@ -198,7 +198,7 @@ public final class ClusterNodeLifecycle implements SmartLifecycle {
   /** 相位低于 HarnessRuntimeLifecycle：启动时先注册节点再开始分派，关闭时先完成排空再反注册节点。 */
   @Override
   public int getPhase() {
-    return Integer.MAX_VALUE - 1;
+    return Integer.MAX_VALUE - 2;
   }
 
   private record ReapCounts(int subscriptions, int nodes) {}

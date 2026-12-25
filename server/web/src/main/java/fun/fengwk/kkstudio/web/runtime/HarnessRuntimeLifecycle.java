@@ -253,8 +253,9 @@ final class HarnessRuntimeLifecycle implements SmartLifecycle {
     return true;
   }
 
+  /** 相位低于应用任务调度：应用任务先停止领取并移交，内核再排空它们提交的回合。 */
   @Override
   public int getPhase() {
-    return Integer.MAX_VALUE;
+    return Integer.MAX_VALUE - 1;
   }
 }

@@ -57,14 +57,14 @@ flowchart TD
 | **首次管理员** | `KK_STUDIO_BOOTSTRAP_ADMIN_`：`PASSWORD` / `USERNAME` | 空库首次启动必填密码（8–128 字符，非全空白且禁止 `kkstudio`）；用户名默认 `kkstudio`（1–32 字符 `^[a-z0-9][a-z0-9._-]*$`）。仅唯一 Flyway owner 初始化 |
 | **IDE Origin** | `KK_STUDIO_IDE_ORIGIN`（`kk-studio.ide.origin`） | 必填 `scheme://host[:port]`（无路径）；不合法时开窗返回 `IDE_ORIGIN_UNAVAILABLE` |
 | **退出确认卷** | `KK_STUDIO_EXIT_CONFIRMATION_DIRECTORY` | 默认 `${user.dir}/.kkstudio/execution-exits`（镜像 `/app/execution-exits`），**每节点独占持久卷**，归 UID `10001` 所有（`0700` / `.lock` `0600`） |
-| **优雅停止预算** | `DRAIN_TIMEOUT`（60s）+ `LEASE_DURATION`（30s） | `KK_STUDIO_HARNESS_RUNTIME_DRAIN_TIMEOUT` + `DISPATCHER_LEASE_DURATION` 默认合计 90s；须配 `SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE=100s`、容器 `stop_grace_period: 120s` |
+| **优雅停止预算** | `DRAIN_TIMEOUT`（60s）+ `LEASE_DURATION`（30s） | `KK_STUDIO_HARNESS_RUNTIME_DRAIN_TIMEOUT` + `DISPATCHER_LEASE_DURATION` 默认合计 90s，画布函数与空间排期在此之前各最多再用 10s；须配 `SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE=100s`、容器 `stop_grace_period: 120s` |
 | **并发与资源预算** | `MODEL_MAX_CONCURRENCY`（16）· `TOOL_MAX_CONCURRENCY`（64）· `PLUGINS_RESOURCE_*` | 均带 `KK_STUDIO_` 前缀；插件远端资源默认 `max-bytes=256MiB`（硬上限 `1GiB`，仅 HTTPS、禁重定向、DNS 固定 IP）；Subagent 并发归系统设置 `aiRuntime.subagent*` |
 | **多节点角色** | `SPRING_FLYWAY_ENABLED` · `WORKERS_ENABLED` · `DISPATCHER_*` | `KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED`；多节点部署时仅唯一节点开启 Flyway |
 
 ### 退出确认 Journal 运维守则
 
 - **严禁破坏证据**：若节点因退出确认卷故障告警或滞留退出记录，**禁止抢先重启容器、清空卷或删除 `.lock`**；后台按 `1/2/4/8/16/30s` 退避重试，遇不变量冲突每 30s 复核，待数据库恢复后自动完成。
-- **排空行为**：节点停止时按总 deadline 依次停止新认领与执行准入 → 等待本地执行自然结束 → 移交仍在运行的模型调用、后台命令与可重挂接的远端工具，Daemon 发送 `GOAWAY` 并释放路由租约 → 持久化退出证据并反注册集群节点。
+- **排空行为**：节点停止时先停止并移交画布函数与空间排期，再按总 deadline 依次停止新认领与执行准入 → 等待本地执行自然结束 → 移交仍在运行的模型调用、后台命令与可重挂接的远端工具，Daemon 发送 `GOAWAY` 并释放路由租约 → 持久化退出证据并反注册集群节点。
 
 ### 出站网络策略（在线设置）
 

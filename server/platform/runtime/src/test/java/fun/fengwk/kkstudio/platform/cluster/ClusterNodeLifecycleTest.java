@@ -186,7 +186,7 @@ class ClusterNodeLifecycleTest {
   @Test
   void phasePrecedesHarnessRuntimePhase() {
     assertEquals(
-        Integer.MAX_VALUE - 1,
+        Integer.MAX_VALUE - 2,
         new ClusterNodeLifecycle(registry, properties(), subscriptions).getPhase());
   }
 

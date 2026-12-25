@@ -59,6 +59,6 @@ class ChatSpaceScheduleDispatcherConfiguration {
             schedules::release);
     WorkNotifications.subscribe(
         notificationBus, List.of(ChatSpaceScheduleRules.WORK_TYPE), dispatcher::wake);
-    return new WorkDispatcherLifecycle(true, dispatcher);
+    return new WorkDispatcherLifecycle(dispatcher, chatSpaceScheduleWorkerExecutor);
   }
 }

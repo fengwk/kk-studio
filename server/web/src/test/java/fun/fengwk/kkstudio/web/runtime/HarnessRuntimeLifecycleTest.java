@@ -546,8 +546,9 @@ class HarnessRuntimeLifecycleTest {
     assertThrows(IllegalArgumentException.class, lifecycle::stop);
   }
 
+  /** 内核在应用任务调度之前启动、之后停止。 */
   @Test
-  void lifecyclePhaseIsMaxInt() {
+  void lifecyclePhaseIsBelowApplicationDispatchers() {
     HarnessWorkDispatcher dispatcher = mock(HarnessWorkDispatcher.class);
     HarnessRuntimeLifecycle lifecycle =
         defaultLifecycle(
@@ -557,7 +558,7 @@ class HarnessRuntimeLifecycleTest {
             mock(ToolProcessor.class),
             provider(null),
             DRAIN_TIMEOUT);
-    assertEquals(Integer.MAX_VALUE, lifecycle.getPhase());
+    assertEquals(Integer.MAX_VALUE - 1, lifecycle.getPhase());
   }
 
   @SuppressWarnings("unchecked")

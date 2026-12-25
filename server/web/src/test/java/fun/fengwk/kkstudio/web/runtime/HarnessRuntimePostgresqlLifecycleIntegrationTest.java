@@ -23,6 +23,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
+import fun.fengwk.kkstudio.platform.cluster.ClusterNodeLifecycle;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
 import fun.fengwk.kkstudio.web.WebTestApplication;
@@ -84,6 +85,16 @@ class HarnessRuntimePostgresqlLifecycleIntegrationTest {
   @Qualifier("harnessRuntimeLifecycle")
   private SmartLifecycle harnessRuntimeLifecycle;
 
+  @Autowired
+  @Qualifier("canvasFunctionDispatcherLifecycle")
+  private SmartLifecycle canvasFunctionLifecycle;
+
+  @Autowired
+  @Qualifier("chatSpaceScheduleLifecycle")
+  private SmartLifecycle scheduleLifecycle;
+
+  @Autowired private ClusterNodeLifecycle clusterNodeLifecycle;
+
   @Autowired private HarnessWorkDispatcher harnessWorkDispatcher;
 
   @Autowired private PostgresNotificationBus notificationBus;
@@ -96,6 +107,17 @@ class HarnessRuntimePostgresqlLifecycleIntegrationTest {
     jdbc.update("delete from harness_thread where id = ?", THREAD_ID);
     jdbc.update("delete from harness_entry where id = ?", ROOT_ENTRY_ID);
     jdbc.update("delete from harness_session where id = ?", SESSION_ID);
+  }
+
+  /** 停机先停应用任务，再排空内核；排空期间节点注册和变更通知仍然可用。启动顺序相反。 */
+  @Test
+  @Order(1)
+  void runtimeStopsAfterApplicationTasksAndBeforeClusterServices() {
+    int runtime = harnessRuntimeLifecycle.getPhase();
+    assertTrue(canvasFunctionLifecycle.getPhase() > runtime);
+    assertTrue(scheduleLifecycle.getPhase() > runtime);
+    assertTrue(clusterNodeLifecycle.getPhase() < runtime);
+    assertTrue(notificationBus.getPhase() < runtime);
   }
 
   @Test

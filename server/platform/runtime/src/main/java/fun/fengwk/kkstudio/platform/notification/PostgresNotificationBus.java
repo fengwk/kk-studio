@@ -174,9 +174,10 @@ public final class PostgresNotificationBus
     return running;
   }
 
+  /** 相位低于 HarnessRuntimeLifecycle：执行内核排空期间仍向在线客户端投递变更。 */
   @Override
   public int getPhase() {
-    return Integer.MAX_VALUE;
+    return Integer.MAX_VALUE - 2;
   }
 
   @Override
