@@ -71,7 +71,6 @@ public class SystemSettingsSchemaDTO {
   }
 
   public enum FieldType {
-    BOOLEAN,
     INTEGER,
     INTEGER_LIST,
     LONG,

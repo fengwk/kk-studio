@@ -34,27 +34,6 @@
   color: var(--fg-muted);
 }
 
-.settings-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding-top: 2px;
-}
-
-.settings-row-text {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.settings-row-text strong {
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  color: var(--fg);
-}
-
 .settings-hint {
   margin: 0;
   font-size: var(--font-size-xs);

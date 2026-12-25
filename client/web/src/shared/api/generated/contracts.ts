@@ -2928,7 +2928,6 @@ export interface SystemSettingsSchemaFieldDTO {
 
 /** Java：fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsSchemaDTO.FieldType */
 export type SystemSettingsSchemaFieldType =
-  | 'BOOLEAN'
   | 'INTEGER'
   | 'INTEGER_LIST'
   | 'LONG'
@@ -2938,7 +2937,6 @@ export type SystemSettingsSchemaFieldType =
   | 'PERMISSION'
 
 export const SYSTEM_SETTINGS_SCHEMA_FIELD_TYPE_VALUES: readonly SystemSettingsSchemaFieldType[] = [
-  'BOOLEAN',
   'INTEGER',
   'INTEGER_LIST',
   'LONG',

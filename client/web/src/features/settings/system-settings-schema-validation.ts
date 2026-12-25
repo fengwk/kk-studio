@@ -12,7 +12,6 @@ import { isTranslationKey } from '@/shared/i18n'
 import { nonBlank } from '@/shared/lib/value'
 
 const FIELD_TYPES = new Set<SystemSettingsSchemaFieldType>([
-  'BOOLEAN',
   'INTEGER',
   'LONG',
   'TEXT',
@@ -151,8 +150,6 @@ function isFiniteBound(value: number | null): boolean {
 
 function matchesFieldType(type: SystemSettingsSchemaFieldType, value: unknown): boolean {
   switch (type) {
-    case 'BOOLEAN':
-      return typeof value === 'boolean'
     case 'INTEGER':
     case 'LONG':
       return typeof value === 'string'
