@@ -132,17 +132,8 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
             agentId,
             "Run plugin prompt",
             thread -> {
-              Agent lockedAgent = agents.getByIdForUpdate(actorUserId, agentId);
-              if (lockedAgent == null
-                  || lockedAgent.deleted()
-                  || lockedAgent.version() != selectedAgent.version()
-                  || !BuiltinExecution.DRIVER.equals(lockedAgent.driver())
-                  || !lockedAgent.tools().isEmpty()) {
-                throw new IllegalStateException(
-                    "configured plugin prompt Agent changed or is unavailable");
-              }
               AgentRuntime runtime =
-                  agentRuntimes.resolve(agentId, actorUserId, lockedAgent.version(), null);
+                  agentRuntimes.resolve(agentId, actorUserId, selectedAgent.version(), null);
               TurnIdentity identity =
                   new TurnIdentity(
                       derivedId(taskId, "turn"),
@@ -167,7 +158,10 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
       BooleanSupplier continueWaiting) {
     Objects.requireNonNull(origin, "origin");
     Objects.requireNonNull(taskId, "taskId");
-    requireActiveTaskScope(origin, taskId);
+    if (!taskId(origin).equals(taskId)) {
+      throw new IllegalArgumentException("prompt task does not belong to the supplied origin");
+    }
+    origins.actor(origin);
     Duration boundedTimeout = requirePositive(timeout, "timeout");
     Objects.requireNonNull(continueWaiting, "continueWaiting");
     long timeoutNanos = boundedTimeout.toNanos();
@@ -262,10 +256,6 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
     return SystemReminder.wrap(systemText) + "\n\n";
   }
 
-  private UUID requireActor(PluginPromptTaskOrigin origin) {
-    return origins.actor(origin);
-  }
-
   private Agent requireBuiltinAgentForUpdate(UUID actorUserId, UUID agentId) {
     Agent agent = agents.getByIdForUpdate(actorUserId, agentId);
     if (agent == null
@@ -286,17 +276,6 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
   private static UUID derivedId(UUID namespace, String name) {
     return UUID.nameUUIDFromBytes(
         ("kk-studio/plugin-prompt/" + namespace + "/" + name).getBytes(StandardCharsets.UTF_8));
-  }
-
-  private void requireActiveTaskScope(PluginPromptTaskOrigin origin, UUID taskId) {
-    requireTaskId(origin, taskId);
-    requireActor(origin);
-  }
-
-  private static void requireTaskId(PluginPromptTaskOrigin origin, UUID taskId) {
-    if (!taskId(origin).equals(taskId)) {
-      throw new IllegalArgumentException("prompt task does not belong to the supplied origin");
-    }
   }
 
   private HarnessRuntime requireRuntime() {

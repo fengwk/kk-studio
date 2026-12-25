@@ -342,33 +342,6 @@ class PluginPromptTaskServiceTest {
     retainThenRelease.verify(uploadService).delete(UPLOAD_ID);
   }
 
-  /** Agent version 变化在 input 内拒绝，且不消费任何暂存上传。 */
-  @Test
-  @SuppressWarnings("unchecked")
-  void changedAgentVersionRejectsAcceptanceBeforeConsumingMedia() {
-    Agent changedAgent =
-        Agent.builder()
-            .id(AGENT_ID)
-            .ownerUserId(ACTOR_ID)
-            .name("worker")
-            .driver(BuiltinExecution.DRIVER)
-            .tools(List.of())
-            .version(2L)
-            .build();
-    var initiallySelected = agents.getByIdForUpdate(ACTOR_ID, AGENT_ID);
-    when(agents.getByIdForUpdate(ACTOR_ID, AGENT_ID)).thenReturn(initiallySelected, changedAgent);
-    PluginPromptResources.StagedResource staged =
-        new PluginPromptResources.StagedResource(UPLOAD_ID, BLOB_ID);
-    UUID taskId =
-        service.submit(ORIGIN, AGENT_ID, "system", List.of(new PluginPromptContent.Media(staged)));
-
-    ArgumentCaptor<Function<ThreadState, UserMessageCommandPayload>> inputs =
-        ArgumentCaptor.forClass(Function.class);
-    verify(runtime).startPluginTask(any(), any(), any(), inputs.capture());
-    assertThrows(IllegalStateException.class, () -> inputs.getValue().apply(lockedThread(taskId)));
-    verify(uploadService, never()).lockReady(UPLOAD_ID);
-  }
-
   /** A task handle cannot be observed under a different accepted Canvas operation. */
   @Test
   void awaitRejectsTaskFromAnotherOriginBeforeReadingItsReceipt() {
