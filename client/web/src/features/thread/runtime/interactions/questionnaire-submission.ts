@@ -46,7 +46,7 @@ export async function submitQuestionnaireAnswer({
   fallbackErrorText: string
   onSuccess?: (result?: HarnessToolInputResultDTO) => void
 }): Promise<void> {
-  interactionDraftStore.setSubmitting(interactionId, true)
+  interactionDraftStore.markSubmitting(interactionId)
   try {
     let res: HarnessToolInputResultDTO | undefined
     if (localQuestion) {
@@ -65,7 +65,7 @@ export async function submitQuestionnaireAnswer({
         current.frozenSubmissionId === submissionId &&
         receipt.status === 'REJECTED'
       ) {
-        interactionDraftStore.markLocalRejected(interactionId)
+        interactionDraftStore.discardSubmission(interactionId, null)
       }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.interactions.all }),
@@ -121,7 +121,7 @@ export async function submitQuestionnaireAnswer({
         return
       }
       if (outcome === 'pending') {
-        interactionDraftStore.markConflictStillPending(interactionId, conflictStillPendingText)
+        interactionDraftStore.discardSubmission(interactionId, conflictStillPendingText)
         return
       }
       // 回读无法判断：保留草稿作查看，禁止过期提交。

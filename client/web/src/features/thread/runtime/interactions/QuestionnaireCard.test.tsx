@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { harnessService } from '@/shared/api/harness-service'
 import { interactionService } from '@/shared/api/interaction-service'
 import { queryKeys } from '@/shared/lib/query-keys'
+import { createUuid } from '@/shared/lib/uuid'
 import type { InteractionDTO, InteractionPageDTO } from '@/shared/api/generated/contracts'
 import { ApplicationEventTestProvider } from '@/test-support/application-event-test-provider'
 import { QuestionnaireCard } from './QuestionnaireCard'
@@ -37,9 +38,10 @@ const MULTI_ARGUMENTS = JSON.stringify({
   ],
 })
 
+const FENCED_ITEM = 'int-fenced'
 const fencedInput: InteractionDTO = {
   type: 'INPUT',
-  toolInvocationId: 'int-fenced',
+  toolInvocationId: FENCED_ITEM,
   threadId: 'thread-1',
   sessionId: 'session-1',
   rootThreadId: 'thread-1',
@@ -71,6 +73,8 @@ const TWO_QUESTION_ARGUMENTS = JSON.stringify({
 
 describe('QuestionnaireCard 选项语义与只读状态', () => {
   let queryClient: QueryClient
+  /** 草稿按事项保存在页面内存中，每个测试使用自己的事项。 */
+  let interactionId: string
 
   const wrapper = ({ children }: { children: ReactNode }) => (
     <ApplicationEventTestProvider>
@@ -81,11 +85,10 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
   const renderCard = (props: {
     argumentsJson: string
     result?: unknown
-    interactionId?: string
   }) =>
     render(
       <QuestionnaireCard
-        interactionId={props.interactionId ?? 'int-semantics'}
+        interactionId={interactionId}
         threadId="thread-1"
         argumentsJson={props.argumentsJson}
         result={props.result}
@@ -94,8 +97,8 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
     )
 
   beforeEach(() => {
+    interactionId = createUuid()
     queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    interactionDraftStore.resetForTesting()
     vi.restoreAllMocks()
     vi.spyOn(harnessService, 'getThreadSnapshot').mockImplementation(async (threadId) => ({
       activeTurnId: `turn-${threadId}`,
@@ -116,7 +119,7 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
     const user = userEvent.setup()
     render(
       <QuestionnaireCard
-        interactionId="local-item"
+        interactionId={interactionId}
         threadId="thread-1"
         localQuestion={{
           runId: 'local-turn',
@@ -156,7 +159,7 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
     const submit = vi.spyOn(interactionService, 'submitLocalQuestion')
     render(
       <QuestionnaireCard
-        interactionId={`local-${answerStatus.toLowerCase()}`}
+        interactionId={interactionId}
         threadId="thread-1"
         argumentsJson={JSON.stringify({ questions: [{
           id: 'native-choice',
@@ -201,7 +204,7 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
     const user = userEvent.setup()
     render(
       <QuestionnaireCard
-        interactionId="local-lost-admission"
+        interactionId={interactionId}
         threadId="thread-1"
         argumentsJson={JSON.stringify({ questions: [{
           id: 'native-choice',
@@ -244,7 +247,7 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
     const user = userEvent.setup()
     render(
       <QuestionnaireCard
-        interactionId="local-rejected"
+        interactionId={interactionId}
         threadId="thread-1"
         argumentsJson={JSON.stringify({ questions: [{
           id: 'native-choice',
@@ -397,17 +400,17 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
       nextCursor: null,
       total: 1,
     })
-    interactionDraftStore.updateQuestionDraft('int-fenced', 0, () => ({
+    interactionDraftStore.updateQuestionDraft(FENCED_ITEM, 0, () => ({
       selectedLabels: ['本周日凌晨'],
       customText: '',
     }))
-    interactionDraftStore.freezeSubmission('int-fenced', 'rejected-submission', [['本周日凌晨']], false)
-    interactionDraftStore.setSubmissionError('int-fenced', 'This item has changed.', true)
+    interactionDraftStore.freezeSubmission(FENCED_ITEM, 'rejected-submission', [['本周日凌晨']], false)
+    interactionDraftStore.setSubmissionError(FENCED_ITEM, 'This item has changed.', true)
     const user = userEvent.setup()
     render(
       <>
         <ActiveInteractionList read={read} />
-        <QuestionnaireCard interactionId="int-fenced" threadId="thread-1" argumentsJson={SINGLE_ARGUMENTS} />
+        <QuestionnaireCard interactionId={FENCED_ITEM} threadId="thread-1" argumentsJson={SINGLE_ARGUMENTS} />
       </>,
       { wrapper },
     )
@@ -437,7 +440,7 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
   })
 
   it('每道题的自定义输入框以该题题干作为可访问名称', () => {
-    renderCard({ argumentsJson: TWO_QUESTION_ARGUMENTS, interactionId: 'int-labels' })
+    renderCard({ argumentsJson: TWO_QUESTION_ARGUMENTS })
 
     const inputs = screen.getAllByRole('textbox')
     expect(inputs).toHaveLength(2)
@@ -471,7 +474,7 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
   })
 
   it('参数无法解析时用告警横幅说明具体原因，原始参数默认收起', () => {
-    renderCard({ argumentsJson: '{oops', interactionId: 'int-invalid' })
+    renderCard({ argumentsJson: '{oops' })
 
     const alert = screen.getByRole('alert')
     expect(alert).toHaveClass('interaction-error-banner')
@@ -489,21 +492,21 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
     const user = userEvent.setup()
     const submitSpy = vi.spyOn(interactionService, 'submitToolInput').mockResolvedValue({
       threadId: 'thread-1',
-      toolInvocationId: 'int-invalid',
+      toolInvocationId: interactionId,
       submissionId: 'sub-invalid',
       actor: 'local-user',
       acceptedAt: 1790467200000,
       materialized: false,
     })
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
-    renderCard({ argumentsJson: '{oops', interactionId: 'int-invalid' })
+    renderCard({ argumentsJson: '{oops' })
 
     // 无法作答时不能留在死路：拒答是唯一可继续的操作。
     expect(screen.queryByRole('button', { name: '提交回答' })).toBeNull()
     await user.click(screen.getByRole('button', { name: '拒绝回答' }))
 
     await waitFor(() => expect(submitSpy).toHaveBeenCalledTimes(1))
-    expect(submitSpy).toHaveBeenCalledWith('thread-1', 'int-invalid', {
+    expect(submitSpy).toHaveBeenCalledWith('thread-1', interactionId, {
       type: 'DECLINE',
       submissionId: expect.any(String),
       turnId: 'turn-thread-1',
@@ -522,7 +525,7 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
         throw new Error('Connection reset')
       },
     )
-    renderCard({ argumentsJson: '{oops', interactionId: 'int-invalid-retry' })
+    renderCard({ argumentsJson: '{oops' })
 
     await user.click(screen.getByRole('button', { name: '拒绝回答' }))
     await waitFor(() => expect(submitSpy).toHaveBeenCalledTimes(1))

@@ -7,7 +7,6 @@ import { harnessService } from '@/shared/api/harness-service'
 import { interactionService } from '@/shared/api/interaction-service'
 import { ApplicationEventTestProvider } from '@/test-support/application-event-test-provider'
 import { ApprovalCard } from './ApprovalCard'
-import { interactionDraftStore } from './interaction-draft-store'
 import { QuestionnaireCard } from './QuestionnaireCard'
 
 describe('Interactions Acceptance Suite (Spec §5)', () => {
@@ -23,7 +22,6 @@ describe('Interactions Acceptance Suite (Spec §5)', () => {
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
-    interactionDraftStore.resetForTesting()
     vi.restoreAllMocks()
     vi.spyOn(harnessService, 'getThreadSnapshot').mockImplementation(async (threadId) => ({
       activeTurnId: `turn-${threadId}`,

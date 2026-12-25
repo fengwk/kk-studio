@@ -2,7 +2,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { InteractionCardBody } from './InteractionCardBody'
-import { interactionDraftStore } from './interaction-draft-store'
 import {
   LONG_ANSWER,
   LONG_OPTION_COUNT,
@@ -16,7 +15,6 @@ import { harnessService } from '@/shared/api/harness-service'
 import { ApplicationEventTestProvider } from '@/test-support/application-event-test-provider'
 
 beforeEach(() => {
-  interactionDraftStore.resetForTesting()
   vi.restoreAllMocks()
 })
 

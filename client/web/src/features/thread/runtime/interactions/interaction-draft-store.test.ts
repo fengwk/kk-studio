@@ -1,11 +1,7 @@
-import { describe, expect, it, beforeEach } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { interactionDraftStore } from './interaction-draft-store'
 
 describe('interaction-draft-store', () => {
-  beforeEach(() => {
-    interactionDraftStore.resetForTesting()
-  })
-
   it('preserves draft across updates and returns isolated draft objects', () => {
     const intId = 'int-test-1'
     interactionDraftStore.updateQuestionDraft(intId, 0, () => ({

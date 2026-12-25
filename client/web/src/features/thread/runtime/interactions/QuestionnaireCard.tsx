@@ -91,7 +91,7 @@ export function QuestionnaireCard({
       localQuestion?.answerStatus === 'REJECTED' &&
       localQuestion.answerRequestId === draft.frozenSubmissionId
     ) {
-      interactionDraftStore.markLocalRejected(interactionId)
+      interactionDraftStore.discardSubmission(interactionId, null)
     }
   }, [draft.frozenSubmissionId, interactionId, localQuestion?.answerRequestId, localQuestion?.answerStatus])
 
@@ -140,7 +140,7 @@ export function QuestionnaireCard({
       if (outcome === 'resolved') {
         onSuccess?.()
       } else if (outcome === 'pending') {
-        interactionDraftStore.markConflictStillPending(interactionId, t('ai.interaction.conflictStillPending'))
+        interactionDraftStore.discardSubmission(interactionId, t('ai.interaction.conflictStillPending'))
       }
     } catch {
       // Keep the read-only fence when the authoritative reload fails.

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { InteractionDraft, QuestionDraft, QuestionnaireAnswers } from './questionnaire-types'
 
-const draftMap = new Map<string, InteractionDraft>()
+const drafts = new Map<string, InteractionDraft>()
 const listeners = new Set<() => void>()
 
 function notifyListeners() {
@@ -10,106 +10,76 @@ function notifyListeners() {
   }
 }
 
+function getDraft(interactionId: string): InteractionDraft {
+  let draft = drafts.get(interactionId)
+  if (!draft) {
+    draft = { interactionId, questionDrafts: {} }
+    drafts.set(interactionId, draft)
+  }
+  return draft
+}
+
+function patchDraft(interactionId: string, patch: Partial<InteractionDraft>) {
+  drafts.set(interactionId, { ...getDraft(interactionId), ...patch })
+  notifyListeners()
+}
+
 export const interactionDraftStore = {
-  getDraft(interactionId: string): InteractionDraft {
-    let draft = draftMap.get(interactionId)
-    if (!draft) {
-      draft = {
-        interactionId,
-        questionDrafts: {},
-      }
-      draftMap.set(interactionId, draft)
-    }
-    return draft
-  },
+  getDraft,
 
   updateQuestionDraft(
     interactionId: string,
     questionIndex: number,
     updater: (prev: QuestionDraft) => QuestionDraft,
   ) {
-    const draft = this.getDraft(interactionId)
-    const prevQ = draft.questionDrafts[questionIndex] || {
-      selectedLabels: [],
-      customText: '',
-    }
-    const nextQ = updater(prevQ)
-    draft.questionDrafts = {
-      ...draft.questionDrafts,
-      [questionIndex]: nextQ,
-    }
-    // 当修改选项时清除旧的错误提示
-    draft.error = null
-    draftMap.set(interactionId, { ...draft })
-    notifyListeners()
+    const { questionDrafts } = getDraft(interactionId)
+    const previous = questionDrafts[questionIndex] ?? { selectedLabels: [], customText: '' }
+    patchDraft(interactionId, {
+      questionDrafts: { ...questionDrafts, [questionIndex]: updater(previous) },
+      // 修改选项后，上一次提交的错误提示不再适用。
+      error: null,
+    })
   },
 
+  /** 冻结提交身份与内容：失败后按同一身份精确重试。 */
   freezeSubmission(
     interactionId: string,
     submissionId: string,
     answers?: QuestionnaireAnswers,
     declined?: boolean,
   ) {
-    const draft = this.getDraft(interactionId)
-    draft.frozenSubmissionId = submissionId
-    draft.frozenAnswers = answers
-    draft.frozenDeclined = declined
-    draft.isSubmitting = true
-    draft.error = null
-    draftMap.set(interactionId, { ...draft })
-    notifyListeners()
+    patchDraft(interactionId, {
+      frozenSubmissionId: submissionId,
+      frozenAnswers: answers,
+      frozenDeclined: declined,
+      isSubmitting: true,
+      error: null,
+    })
   },
 
-  setSubmissionError(
-    interactionId: string,
-    errorMessage: string,
-    isNonRecoverable = false,
-  ) {
-    const draft = this.getDraft(interactionId)
-    draft.isSubmitting = false
-    draft.error = errorMessage
-    draft.isNonRecoverable = isNonRecoverable
-    draftMap.set(interactionId, { ...draft })
-    notifyListeners()
+  markSubmitting(interactionId: string) {
+    patchDraft(interactionId, { isSubmitting: true })
   },
 
-  /**
-   * 409 回读确认事项仍待处理：解除只读围栏并作废被拒的提交身份，草稿保留供重新确认。
-   */
-  markConflictStillPending(interactionId: string, errorMessage: string) {
-    const draft = this.getDraft(interactionId)
-    draft.isSubmitting = false
-    draft.error = errorMessage
-    draft.isNonRecoverable = false
-    draft.frozenSubmissionId = undefined
-    draft.frozenAnswers = undefined
-    draft.frozenDeclined = undefined
-    draftMap.set(interactionId, { ...draft })
-    notifyListeners()
+  /** 提交失败：保留冻结的身份；`isNonRecoverable` 时只能查看，不能再次提交。 */
+  setSubmissionError(interactionId: string, error: string, isNonRecoverable: boolean) {
+    patchDraft(interactionId, { isSubmitting: false, error, isNonRecoverable })
   },
 
-  setSubmitting(interactionId: string, isSubmitting: boolean) {
-    const draft = this.getDraft(interactionId)
-    draft.isSubmitting = isSubmitting
-    draftMap.set(interactionId, { ...draft })
-    notifyListeners()
-  },
-
-  /** A Local rejection permits a new request ID while preserving the user's answer draft. */
-  markLocalRejected(interactionId: string) {
-    const draft = this.getDraft(interactionId)
-    draft.isSubmitting = false
-    draft.error = null
-    draft.isNonRecoverable = false
-    draft.frozenSubmissionId = undefined
-    draft.frozenAnswers = undefined
-    draft.frozenDeclined = undefined
-    draftMap.set(interactionId, { ...draft })
-    notifyListeners()
+  /** 提交被明确拒绝而事项仍待处理：作废这次提交身份并解除只读，已填内容保留供重新确认。 */
+  discardSubmission(interactionId: string, error: string | null) {
+    patchDraft(interactionId, {
+      isSubmitting: false,
+      error,
+      isNonRecoverable: false,
+      frozenSubmissionId: undefined,
+      frozenAnswers: undefined,
+      frozenDeclined: undefined,
+    })
   },
 
   clearDraft(interactionId: string) {
-    draftMap.delete(interactionId)
+    drafts.delete(interactionId)
     notifyListeners()
   },
 
@@ -119,18 +89,8 @@ export const interactionDraftStore = {
       listeners.delete(listener)
     }
   },
-
-  /** 仅用于单元测试清理环境 */
-  resetForTesting() {
-    draftMap.clear()
-    notifyListeners()
-  },
 }
 
 export function useInteractionDraft(interactionId: string): InteractionDraft {
-  return useSyncExternalStore(
-    interactionDraftStore.subscribe,
-    () => interactionDraftStore.getDraft(interactionId),
-    () => interactionDraftStore.getDraft(interactionId),
-  )
+  return useSyncExternalStore(interactionDraftStore.subscribe, () => getDraft(interactionId))
 }
