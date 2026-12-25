@@ -27,6 +27,8 @@ import tools.jackson.databind.introspect.AnnotatedParameter;
 import tools.jackson.databind.introspect.BeanPropertyDefinition;
 import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.common.text.NullCharacters;
+
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -143,6 +145,7 @@ public class StrictJsonHttpMessageConverter extends JacksonJsonHttpMessageConver
       throw new HttpMessageNotReadableException(
           "No content to map due to end-of-input", inputMessage);
     }
+    rejectNullCharacters(tree);
 
     // 构造器和自定义 setter 可能先拒绝 null；先在同一棵树上确保必填错误包含完整属性路径。
     validatePresence(tree, javaType, annotatedType, "");
@@ -154,6 +157,15 @@ public class StrictJsonHttpMessageConverter extends JacksonJsonHttpMessageConver
     } catch (JacksonException error) {
       throw new HttpMessageNotReadableException(
           "JSON parse error: " + error.getOriginalMessage(), error, inputMessage);
+    }
+  }
+
+  private static void rejectNullCharacters(JsonNode tree) {
+    var path = NullCharacters.firstNullPath(tree);
+    if (path.isPresent()) {
+      String field = path.get().isEmpty() ? "request body" : path.get();
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST, field + " must not contain NUL");
     }
   }
 
