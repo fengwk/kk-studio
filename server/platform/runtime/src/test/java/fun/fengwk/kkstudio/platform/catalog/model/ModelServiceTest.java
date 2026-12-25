@@ -41,7 +41,8 @@ class ModelServiceTest extends PostgresSpringTestSupport {
   @Test
   void persistsStableModelsOrderedMembersAndVersionedCooldowns() {
     UUID owner = createOwner();
-    UUID providerId = createProvider(owner);
+    UUID providerId = createProvider(owner, "first-provider");
+    UUID secondProviderId = createProvider(owner, "second-provider");
     Model first = createModel(owner, providerId, "first");
     UUID adminOwner = createOwner("ADMIN");
     assertNull(models.getById(adminOwner, first.id()));
@@ -49,7 +50,7 @@ class ModelServiceTest extends PostgresSpringTestSupport {
     assertFalse(
         models.updateByName(
             adminOwner, first.toBuilder().ownerUserId(adminOwner).name("takeover").build(), 0));
-    Model second = createModel(owner, providerId, "second");
+    Model second = createModel(owner, secondProviderId, "second");
     Model group = createGroup(owner, "fallback");
 
     models.replaceGroupMembers(
@@ -59,6 +60,9 @@ class ModelServiceTest extends PostgresSpringTestSupport {
         models.listGroupMembers(owner, group.id()).stream()
             .map(ModelGroupMemberDTO::getModelName)
             .toList());
+    assertEquals(
+        List.of(secondProviderId, providerId), models.groupMemberProviderIds(owner, group.id()));
+    assertEquals(List.of(), models.groupMemberProviderIds(adminOwner, group.id()));
     assertTrue(models.hasVariantReferences(owner, first.id(), "fast"));
 
     assertTrue(models.updateByName(owner, first.toBuilder().name("renamed").build(), 0));
@@ -148,12 +152,13 @@ class ModelServiceTest extends PostgresSpringTestSupport {
     return ownerId;
   }
 
-  private UUID createProvider(UUID ownerId) {
+  private UUID createProvider(UUID ownerId, String name) {
     UUID providerId = UUID.randomUUID();
     jdbc.update(
-        "insert into provider (id, owner_user_id, name, kind) values (?, ?, 'provider', 'openai')",
+        "insert into provider (id, owner_user_id, name, kind) values (?, ?, ?, 'openai')",
         providerId,
-        ownerId);
+        ownerId,
+        name);
     return providerId;
   }
 

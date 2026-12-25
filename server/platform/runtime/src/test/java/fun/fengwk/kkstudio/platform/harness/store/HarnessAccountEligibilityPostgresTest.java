@@ -27,8 +27,10 @@ import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
@@ -62,6 +64,7 @@ import fun.fengwk.kkstudio.platform.harness.task.HarnessAccountEligibilitySweep;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 class HarnessAccountEligibilityPostgresTest {
@@ -70,6 +73,7 @@ class HarnessAccountEligibilityPostgresTest {
   private HarnessRuntime runtime;
   private JdbcTemplate jdbc;
   private HarnessAccountEligibility accounts;
+  private HarnessRevocationQuery revocations;
   private List<DriverActivity> drivers;
   private LiveJobThreads liveJobs;
   private UUID actor;
@@ -91,6 +95,7 @@ class HarnessAccountEligibilityPostgresTest {
     drivers = List.of(new BuiltinActiveRoots(client), new LocalActiveRoots(client));
     liveJobs = new LiveJobThreads(drivers);
     accounts = new HarnessAccountEligibility(client, new StudioUserLock(client), drivers, liveJobs);
+    revocations = new HarnessRevocationQuery(client, liveJobs);
     runtime =
         new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
     actor = user("actor");
@@ -192,12 +197,7 @@ class HarnessAccountEligibilityPostgresTest {
             })
         .when(dispatcher)
         .submit(any(), any());
-    var listener =
-        new HarnessAccessRevocationListener(
-            runtime,
-            new HarnessRevocationQuery(JdbcClient.create(jdbc), liveJobs),
-            accounts,
-            dispatcher);
+    var listener = new HarnessAccessRevocationListener(runtime, revocations, accounts, dispatcher);
 
     listener.onAccessRevoked(new PlatformAccessRevokedEvent.UserDisabled(actor));
 
@@ -219,60 +219,23 @@ class HarnessAccountEligibilityPostgresTest {
     UUID copyOwner = user("copy_source");
     UUID copySource = environment(copyOwner);
     UUID root = openTurn(false);
-    UUID copy = UUID.randomUUID();
-    var parent =
-        store.transaction(
-            tx -> {
-              var thread = tx.threads().lock(root).orElseThrow();
-              var start =
-                  (TurnStartPayload)
-                      tx.entries().find(thread.headEntryId()).orElseThrow().payload();
-              var source =
-                  ExecutionExitLedger.register(
-                      tx,
-                      start.identity().turnId(),
-                      root,
-                      start.identity().turnId(),
-                      1,
-                      tx.nextId(),
-                      ExecutionExitKind.LOCAL_TURN,
-                      null,
-                      EnvironmentId.of(environment),
-                      thread.headEntryId());
-              var fact =
-                  ExecutionExitLedger.register(
-                      tx,
-                      copy,
-                      root,
-                      source.invocationId(),
-                      source.attempt(),
-                      source.ownerLeaseToken(),
-                      ExecutionExitKind.REMOTE,
-                      source.executionId(),
-                      EnvironmentId.of(environment),
-                      thread.headEntryId());
-              tx.exits().abandon(source, tx.now()).orElseThrow();
-              tx.exits().abandon(fact, tx.now()).orElseThrow();
-              return source;
-            });
-    jdbc.update(
-        """
-        insert into harness_env_operation_exit(execution_id, kind, source_execution_id,
-            turn_id, copy_from_environment_id, receipt_environment_id,
-            receipt_daemon_instance_id, probe_until, next_probe_at)
-        values (?, 'COPY', ?, ?, ?, ?, ?, now(), now())
-        """,
-        copy,
-        parent.executionId(),
-        parent.invocationId(),
-        copySource,
-        environment,
-        UUID.randomUUID());
+    var copy = registerCopy(root, environment, copySource);
+    store.transaction(
+        tx -> {
+          tx.threads().lock(root).orElseThrow();
+          for (UUID execution : List.of(copy.parentExecutionId(), copy.executionId())) {
+            tx.exits().abandon(tx.exits().find(execution).orElseThrow(), tx.now()).orElseThrow();
+          }
+          return null;
+        });
     disableAndRestore(copyOwner);
 
     new HarnessAccountEligibilitySweep(runtime, accounts).sweep();
 
-    assertNotNull(store.readSnapshot(tx -> tx.exits().find(copy).orElseThrow()).accessRevokedAt());
+    assertNotNull(
+        store
+            .readSnapshot(tx -> tx.exits().find(copy.executionId()).orElseThrow())
+            .accessRevokedAt());
     assertFalse(runtime.findThreadState(root).orElseThrow().executionControl().isStopped());
   }
 
@@ -284,41 +247,7 @@ class HarnessAccountEligibilityPostgresTest {
     if (!state.equals("OPEN")) {
       store.transaction(
           tx -> {
-            var thread = tx.threads().lock(root).orElseThrow();
-            var start = thread.headEntryId();
-            var input = tx.nextId();
-            tx.entries()
-                .insert(
-                    new Entry(
-                        input,
-                        thread.sessionId(),
-                        start,
-                        StoreTestSupport.userMessagePayload(),
-                        tx.now()));
-            var assistant = tx.nextId();
-            tx.entries()
-                .insert(
-                    new Entry(
-                        assistant,
-                        thread.sessionId(),
-                        input,
-                        StoreTestSupport.assistantPayload(),
-                        tx.now()));
-            var end = tx.nextId();
-            tx.entries()
-                .insert(
-                    new Entry(
-                        end,
-                        thread.sessionId(),
-                        assistant,
-                        new TurnEndPayload(
-                            start,
-                            TurnEndOutcome.COMPLETED,
-                            state.equals("CONTINUATION"),
-                            null,
-                            null),
-                        tx.now()));
-            tx.threads().update(thread.advanceHead(end, tx.now()));
+            var start = endTurn(tx, root, state.equals("CONTINUATION"));
             if (state.equals("EXIT_PENDING")) {
               ExecutionExitLedger.register(
                   tx,
@@ -391,7 +320,7 @@ class HarnessAccountEligibilityPostgresTest {
     }
     var sql =
         "with recursive candidate_threads as (select id, root_thread_id, head_entry_id, execution_control from harness_thread where id = :thread), "
-            + new HarnessRevocationQuery(JdbcClient.create(jdbc), liveJobs).activeTurns
+            + revocations.activeTurns
             + " select identity::text from active";
     var actual =
         JdbcClient.create(jdbc)
@@ -427,7 +356,7 @@ class HarnessAccountEligibilityPostgresTest {
         start);
     jdbc.execute("analyze harness_entry");
     var query =
-        new HarnessRevocationQuery(JdbcClient.create(jdbc), liveJobs)
+        revocations
             .select
             .replace(":patterns", "array['{\"actorId\":\"" + actor + "\"}'::jsonb]")
             .replace(":remoteIds", "'{}'::uuid[]");
@@ -455,7 +384,7 @@ class HarnessAccountEligibilityPostgresTest {
         start);
     jdbc.execute("analyze harness_entry");
     var query =
-        new HarnessRevocationQuery(JdbcClient.create(jdbc), liveJobs)
+        revocations
             .select
             .replace(":patterns", "array['{\"actorId\":\"" + actor + "\"}'::jsonb]")
             .replace(":remoteIds", "'{}'::uuid[]");
@@ -478,36 +407,7 @@ class HarnessAccountEligibilityPostgresTest {
     var child =
         store.transaction(
             tx -> {
-              var parent = tx.threads().lock(root).orElseThrow();
-              var input = tx.nextId();
-              tx.entries()
-                  .insert(
-                      new Entry(
-                          input,
-                          parent.sessionId(),
-                          parent.headEntryId(),
-                          StoreTestSupport.userMessagePayload(),
-                          tx.now()));
-              var assistant = tx.nextId();
-              tx.entries()
-                  .insert(
-                      new Entry(
-                          assistant,
-                          parent.sessionId(),
-                          input,
-                          StoreTestSupport.assistantPayload(),
-                          tx.now()));
-              var end = tx.nextId();
-              tx.entries()
-                  .insert(
-                      new Entry(
-                          end,
-                          parent.sessionId(),
-                          assistant,
-                          new TurnEndPayload(
-                              parent.headEntryId(), TurnEndOutcome.COMPLETED, false, null, null),
-                          tx.now()));
-              tx.threads().update(parent.advanceHead(end, tx.now()));
+              endTurn(tx, root, false);
               var session = tx.nextId();
               var childId = tx.nextId();
               var head = tx.nextId();
@@ -578,12 +478,144 @@ class HarnessAccountEligibilityPostgresTest {
           case "ENVIRONMENT" -> RevokedDependencies.asset(true, environment);
           default -> throw new IllegalArgumentException(kind);
         };
-    var selection =
-        new HarnessRevocationQuery(JdbcClient.create(jdbc), liveJobs).select(dependencies);
+    var selection = revocations.select(dependencies);
     assertTrue(selection.roots().contains(root));
     runtime.stopRevokedTurns(selection.roots(), dependencies::matches, (turn, fact) -> false);
     assertTrue(runtime.findThreadState(root).orElseThrow().executionControl().isStopped());
     assertTrue(runtime.findThreadState(child).orElseThrow().executionControl().isStopped());
+  }
+
+  enum FrozenDependency {
+    ACTOR,
+    AGENT_OWNER,
+    ENVIRONMENT,
+    EXECUTING_AGENT,
+    DELEGATING_AGENT,
+    LAST_DELEGATION,
+    EARLIER_DELEGATION,
+    SPACE_MEMBER,
+    SHARED_ROOT_AGENT,
+    SHARED_ENVIRONMENT
+  }
+
+  /** 开放回合冻结的任何一项依赖失效都必须选中它；不依赖该事实的回合不受影响。 */
+  @ParameterizedTest
+  @EnumSource(FrozenDependency.class)
+  void selectsOpenTurnThroughEveryFrozenDependency(FrozenDependency dependency) {
+    var space = UUID.randomUUID();
+    var rootAgent = UUID.randomUUID();
+    var parentAgent = UUID.randomUUID();
+    var agent = new TurnIdentity.AgentRef(UUID.randomUUID(), agentOwner, "builtin");
+    var root = seedThreadBaseline(store).threadId();
+    var unrelated = seedThreadBaseline(store).threadId();
+    var other = user("other");
+    store.transaction(
+        tx -> {
+          tx.threads().lockTree(root);
+          startTurn(
+              tx,
+              root,
+              actor,
+              space,
+              agent,
+              new TurnIdentity.Placement(environment, environmentOwner, "/work"),
+              List.of(rootAgent, parentAgent));
+          return null;
+        });
+    store.transaction(
+        tx -> {
+          tx.threads().lockTree(unrelated);
+          startTurn(
+              tx,
+              unrelated,
+              other,
+              UUID.randomUUID(),
+              new TurnIdentity.AgentRef(UUID.randomUUID(), other, "builtin"),
+              null,
+              List.of());
+          return null;
+        });
+
+    var selection =
+        revocations.select(
+            switch (dependency) {
+              case ACTOR -> RevokedDependencies.account(actor, List.of());
+              case AGENT_OWNER -> RevokedDependencies.account(agentOwner, List.of());
+              case ENVIRONMENT -> RevokedDependencies.asset(true, environment);
+              case EXECUTING_AGENT -> RevokedDependencies.asset(false, agent.agentId());
+              case DELEGATING_AGENT -> RevokedDependencies.asset(false, parentAgent);
+              case LAST_DELEGATION -> RevokedDependencies.delegation(
+                  agentOwner, parentAgent, List.of(agent.agentId()));
+              case EARLIER_DELEGATION -> RevokedDependencies.delegation(
+                  agentOwner, rootAgent, List.of(parentAgent));
+              case SPACE_MEMBER -> RevokedDependencies.space(
+                  space, actor, agentOwner, List.of(), List.of());
+              case SHARED_ROOT_AGENT -> RevokedDependencies.space(
+                  space, null, agentOwner, List.of(rootAgent), List.of());
+              case SHARED_ENVIRONMENT -> RevokedDependencies.space(
+                  space, null, environmentOwner, List.of(), List.of(environment));
+            });
+
+    assertEquals(
+        new HarnessRevocationQuery.Selection(Set.of(root), Set.of(space), Set.of(root), Set.of()),
+        selection);
+  }
+
+  /** 已放弃等待的执行可能仍在运行；即使同一会话已由他人开始新回合，原回合失权时仍要选中它。 */
+  @Test
+  void selectsAbandonedExecutionOutlivingItsTurn() {
+    var space = UUID.randomUUID();
+    var root = openTurn(false, space);
+    var next = user("next");
+    store.transaction(
+        tx -> {
+          tx.threads().lockTree(root);
+          var start = endTurn(tx, root, false);
+          var execution =
+              ExecutionExitLedger.register(
+                  tx,
+                  tx.nextId(),
+                  root,
+                  tx.nextId(),
+                  1,
+                  tx.nextId(),
+                  ExecutionExitKind.LOCAL_TURN,
+                  null,
+                  EnvironmentId.of(environment),
+                  start);
+          tx.exits().abandon(execution, tx.now()).orElseThrow();
+          startTurn(
+              tx,
+              root,
+              next,
+              space,
+              new TurnIdentity.AgentRef(UUID.randomUUID(), next, "builtin"),
+              null,
+              List.of());
+          return null;
+        });
+
+    assertEquals(
+        new HarnessRevocationQuery.Selection(Set.of(root), Set.of(space), Set.of(), Set.of()),
+        revocations.select(RevokedDependencies.account(actor, List.of())));
+  }
+
+  /** 受管复制依赖目标与来源两个环境；回合本身未使用它们时，只选中这次操作。 */
+  @Test
+  void selectsRemoteCopyByDestinationAndSource() {
+    var space = UUID.randomUUID();
+    var root = openTurn(false, space);
+    var destination = environment(user("destination"));
+    var source = environment(user("source"));
+    var copy = registerCopy(root, destination, source).executionId();
+
+    var selected =
+        new HarnessRevocationQuery.Selection(Set.of(root), Set.of(space), Set.of(), Set.of(copy));
+    assertEquals(selected, revocations.select(RevokedDependencies.asset(true, destination)));
+    assertEquals(selected, revocations.select(RevokedDependencies.asset(true, source)));
+    assertEquals(
+        new HarnessRevocationQuery.Selection(Set.of(), Set.of(), Set.of(), Set.of()),
+        revocations.select(RevokedDependencies.asset(true, UUID.randomUUID())));
   }
 
   private void disableAndRestore(UUID userId) {
@@ -612,37 +644,119 @@ class HarnessAccountEligibilityPostgresTest {
     store.transaction(
         tx -> {
           tx.threads().lockTree(root.threadId());
-          var thread = tx.threads().lock(root.threadId()).orElseThrow();
-          var identity =
-              new TurnIdentity(
-                  tx.nextId(),
-                  actor,
-                  space == null ? new UUID(0L, 999L) : space,
-                  agent,
-                  new TurnIdentity.Placement(environment, environmentOwner, "/work"),
-                  List.of(),
-                  root.rootEntryId(),
-                  tx.freezeAuthorizationEpoch());
-          var start =
-              new Entry(
-                  tx.nextId(),
-                  root.sessionId(),
-                  root.rootEntryId(),
-                  TurnStartPayload.execution(
-                      TurnStartReason.INPUT,
-                      new BranchSettings(agent.agentId(), null),
-                      root.threadId(),
-                      null,
-                      identity),
-                  SAME_MILLISECOND);
-          tx.entries().insert(start);
-          tx.threads().update(thread.advanceHead(start.id(), tx.now()));
+          startTurn(
+              tx,
+              root.threadId(),
+              actor,
+              space == null ? new UUID(0L, 999L) : space,
+              agent,
+              new TurnIdentity.Placement(environment, environmentOwner, "/work"),
+              List.of());
           if (work) {
             tx.work().request(new WorkTarget(WorkTargetType.THREAD, root.threadId()));
           }
           return null;
         });
     return root.threadId();
+  }
+
+  private static void startTurn(
+      HarnessStore.Transaction tx,
+      UUID root,
+      UUID turnActor,
+      UUID space,
+      TurnIdentity.AgentRef agent,
+      TurnIdentity.Placement placement,
+      List<UUID> delegationPath) {
+    var thread = tx.threads().lock(root).orElseThrow();
+    var identity =
+        new TurnIdentity(
+            tx.nextId(),
+            turnActor,
+            space,
+            agent,
+            placement,
+            delegationPath,
+            thread.headEntryId(),
+            tx.freezeAuthorizationEpoch());
+    var start =
+        new Entry(
+            tx.nextId(),
+            thread.sessionId(),
+            thread.headEntryId(),
+            TurnStartPayload.execution(
+                TurnStartReason.INPUT,
+                new BranchSettings(agent.agentId(), null),
+                root,
+                null,
+                identity),
+            SAME_MILLISECOND);
+    tx.entries().insert(start);
+    tx.threads().update(thread.advanceHead(start.id(), tx.now()));
+  }
+
+  /** 以一条输入和一条回复结束当前回合，返回该回合的 TURN_START。 */
+  private static UUID endTurn(HarnessStore.Transaction tx, UUID root, boolean continueModel) {
+    var thread = tx.threads().lock(root).orElseThrow();
+    UUID start = thread.headEntryId();
+    UUID parent = start;
+    for (EntryPayload payload :
+        List.of(
+            StoreTestSupport.userMessagePayload(),
+            StoreTestSupport.assistantPayload(),
+            new TurnEndPayload(start, TurnEndOutcome.COMPLETED, continueModel, null, null))) {
+      UUID entry = tx.nextId();
+      tx.entries().insert(new Entry(entry, thread.sessionId(), parent, payload, tx.now()));
+      parent = entry;
+    }
+    tx.threads().update(thread.advanceHead(parent, tx.now()));
+    return start;
+  }
+
+  /** 登记开放回合发起的一次受管复制，返回其 REMOTE 执行。 */
+  private ExecutionExitFact registerCopy(UUID root, UUID destination, UUID copySource) {
+    var copy =
+        store.transaction(
+            tx -> {
+              UUID start = tx.threads().lock(root).orElseThrow().headEntryId();
+              var source =
+                  ExecutionExitLedger.register(
+                      tx,
+                      tx.nextId(),
+                      root,
+                      tx.nextId(),
+                      1,
+                      tx.nextId(),
+                      ExecutionExitKind.LOCAL_TURN,
+                      null,
+                      EnvironmentId.of(environment),
+                      start);
+              return ExecutionExitLedger.register(
+                  tx,
+                  tx.nextId(),
+                  root,
+                  source.invocationId(),
+                  source.attempt(),
+                  source.ownerLeaseToken(),
+                  ExecutionExitKind.REMOTE,
+                  source.executionId(),
+                  EnvironmentId.of(destination),
+                  start);
+            });
+    jdbc.update(
+        """
+        insert into harness_env_operation_exit(execution_id, kind, source_execution_id,
+            turn_id, copy_from_environment_id, receipt_environment_id,
+            receipt_daemon_instance_id, probe_until, next_probe_at)
+        values (?, 'COPY', ?, ?, ?, ?, ?, now(), now())
+        """,
+        copy.executionId(),
+        copy.parentExecutionId(),
+        copy.invocationId(),
+        copySource,
+        destination,
+        UUID.randomUUID());
+    return copy;
   }
 
   private TurnIdentity.AgentRef agent(UUID root) {

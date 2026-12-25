@@ -203,14 +203,7 @@ class LocalAppendPostgresqlTest {
             "update environment set registration_token_hash = ? where id = ?",
             RegistrationTokens.hash(token),
             environment.value());
-    var registry =
-        new EnvironmentRegistry(
-            JdbcClient.create(jdbc()),
-            UUID.randomUUID(),
-            Clock.systemUTC(),
-            new DataSourceTransactionManager(jdbc().getDataSource()),
-            mock(EnvironmentChangeNotifier.class),
-            new StudioUserLock(JdbcClient.create(jdbc())));
+    var registry = registry(UUID.randomUUID());
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var reconnect = new AtomicReference<Future<LeaseBindResult>>();
       doAnswer(
@@ -226,11 +219,7 @@ class LocalAppendPostgresqlTest {
                                 route.generation(),
                                 Duration.ofMinutes(1)));
                 reconnect.set(pending);
-                long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
-                while (!pending.isDone() && !waitingForLock()) {
-                  assertTrue(System.nanoTime() < deadline, "reconnect neither finished nor waited");
-                  Thread.sleep(10);
-                }
+                awaitDoneOrWaitingForLock(pending);
                 jdbc()
                     .queryForList(
                         "select id from environment where id = ? for share", environment.value());
@@ -241,6 +230,54 @@ class LocalAppendPostgresqlTest {
 
       assertEquals("append-1", journal.reserveSteer(claim, route, snapshot("")).input().text());
       assertInstanceOf(LeaseBindResult.RetryLater.class, reconnect.get().get(10, TimeUnit.SECONDS));
+    }
+  }
+
+  /** 连接行最后加锁：回合事务等待执行树锁期间，Daemon 仍能续租。 */
+  @Test
+  void waitingForExecutionTreeDoesNotBlockDaemonHeartbeat() throws Exception {
+    append(1);
+    var registry = registry(node);
+    UUID lease =
+        jdbc()
+            .queryForObject(
+                "select lease_token from environment_connection where environment_id = ?",
+                UUID.class,
+                environment.value());
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      var steer =
+          store.transaction(
+              tx -> {
+                tx.threads().lockTree(seed.threadId());
+                var pending =
+                    executor.submit(() -> journal.reserveSteer(claim, route, snapshot("")));
+                assertDoesNotThrow(() -> awaitDoneOrWaitingForLock(pending));
+                assertFalse(pending.isDone(), "the turn must wait for the execution tree");
+                var heartbeat =
+                    executor.submit(
+                        () -> registry.heartbeat(environment, lease, Duration.ofMinutes(1)));
+                assertTrue(assertDoesNotThrow(() -> heartbeat.get(10, TimeUnit.SECONDS)));
+                return pending;
+              });
+      assertEquals("append-1", steer.get(10, TimeUnit.SECONDS).input().text());
+    }
+  }
+
+  private static EnvironmentRegistry registry(UUID nodeId) {
+    return new EnvironmentRegistry(
+        JdbcClient.create(jdbc()),
+        nodeId,
+        Clock.systemUTC(),
+        new DataSourceTransactionManager(jdbc().getDataSource()),
+        mock(EnvironmentChangeNotifier.class),
+        new StudioUserLock(JdbcClient.create(jdbc())));
+  }
+
+  private static void awaitDoneOrWaitingForLock(Future<?> pending) throws InterruptedException {
+    long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+    while (!pending.isDone() && !waitingForLock()) {
+      assertTrue(System.nanoTime() < deadline, "operation neither finished nor waited for a lock");
+      Thread.sleep(10);
     }
   }
 
