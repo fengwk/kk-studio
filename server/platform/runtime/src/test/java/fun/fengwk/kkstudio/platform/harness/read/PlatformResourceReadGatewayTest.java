@@ -118,7 +118,7 @@ class PlatformResourceReadGatewayTest {
             any(),
             eq(RESOURCE_URI),
             any(ReadDeadline.class)))
-        .thenReturn(new PlatformResourceContentReader.ResourceRead.Media(resource, null));
+        .thenReturn(new PlatformResourceContentReader.ResourceRead.Media(resource));
 
     ToolResult result =
         gateway(reader).read(request(RESOURCE_URI, context(ROOT_SESSION_ID)), ignored -> {});

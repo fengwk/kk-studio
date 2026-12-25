@@ -52,10 +52,7 @@ public final class PlatformResourceReadGateway implements ResourceReadGateway {
         case PlatformResourceContentReader.ResourceRead.Text text -> new ToolResult(
             callId, List.of(new TextResultContent(text.text())), false, "{}");
         case PlatformResourceContentReader.ResourceRead.Media media -> new ToolResult(
-            callId,
-            List.of(new ResourceResultContent(media.resource(), media.preview())),
-            false,
-            "{}");
+            callId, List.of(new ResourceResultContent(media.resource())), false, "{}");
       };
     } catch (PlatformReadException | IllegalArgumentException failure) {
       return ToolResult.error(callId, failure.getMessage());
