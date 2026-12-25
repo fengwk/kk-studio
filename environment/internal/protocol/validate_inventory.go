@@ -6,13 +6,13 @@ import (
 )
 
 const (
-	maxInventoryItems            = 256
-	maxInventoryNameRunes        = 256
-	maxInventoryDescriptionRunes = 512
+	MaxInventoryItems            = 256
+	MaxInventoryNameRunes        = 256
+	MaxInventoryDescriptionRunes = 512
 	maxInventoryCwdChars         = 2048
 )
 
-func inventoryKindAllowed(kind string) bool {
+func InventoryKindAllowed(kind string) bool {
 	switch kind {
 	case "skills", "commands", "tools", "mcpServers", "models":
 		return true
@@ -32,7 +32,7 @@ func validateLocalInventoryQuery(q *LocalInventoryQuery) error {
 	if !absolutePath(cwd) || strings.IndexByte(cwd, 0) >= 0 || strings.TrimSpace(cwd) != cwd || utf16Length(cwd) > maxInventoryCwdChars || hasControl(cwd) {
 		return invalid("local inventory query cwd must be an absolute path without NUL or control characters")
 	}
-	if !inventoryKindAllowed(q.GetKind()) {
+	if !InventoryKindAllowed(q.GetKind()) {
 		return invalid("local inventory query kind is invalid")
 	}
 	return nil
@@ -51,7 +51,7 @@ func validateLocalInventoryResult(v *LocalTurnResult) error {
 	default:
 		return invalid("local inventory result kind is invalid")
 	}
-	if len(result.GetItems()) > maxInventoryItems {
+	if len(result.GetItems()) > MaxInventoryItems {
 		return invalid("local inventory result has too many items")
 	}
 	if result.GetKind() != LocalInventoryResult_OK && len(result.GetItems()) != 0 {
@@ -62,11 +62,11 @@ func validateLocalInventoryResult(v *LocalTurnResult) error {
 			return invalid("local inventory result item is invalid")
 		}
 		name := item.GetName()
-		if name == "" || strings.TrimSpace(name) != name || utf8.RuneCountInString(name) > maxInventoryNameRunes || hasControl(name) {
+		if name == "" || strings.TrimSpace(name) != name || utf8.RuneCountInString(name) > MaxInventoryNameRunes || hasControl(name) {
 			return invalid("local inventory result item name is invalid")
 		}
 		description := item.GetDescription()
-		if strings.TrimSpace(description) != description || utf8.RuneCountInString(description) > maxInventoryDescriptionRunes || hasControl(description) {
+		if strings.TrimSpace(description) != description || utf8.RuneCountInString(description) > MaxInventoryDescriptionRunes || hasControl(description) {
 			return invalid("local inventory result item description is invalid")
 		}
 	}

@@ -97,7 +97,7 @@ func TestInventoryRejectsMalformedBridgeResponses(t *testing.T) {
 		`{"status":"ok","partial":false}`,
 		`{"status":"unsupported","partial":false,"items":[{"name":"leak"}]}`,
 		`{"status":"ok","partial":false,"items":[{"name":"bad\u0000"}]}`,
-		`{"status":"ok","partial":false,"items":[{"name":"ok","description":"` + strings.Repeat("x", maxInventoryDescriptionRunes+1) + `"}]}`,
+		`{"status":"ok","partial":false,"items":[{"name":"ok","description":"` + strings.Repeat("x", p.MaxInventoryDescriptionRunes+1) + `"}]}`,
 	} {
 		cwd := t.TempDir()
 		bridge := newFakeBridge(t)
