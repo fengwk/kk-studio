@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -109,6 +110,14 @@ class PluginRuntimeToolCatalogSourceTest {
             ToolRequirements.none());
 
     when(currentHarnessCatalog.tools()).thenReturn(List.of(hostTool, builtinTool));
+    when(currentHarnessCatalog.findTool(anyString()))
+        .thenAnswer(
+            invocation -> {
+              String name = invocation.getArgument(0);
+              return currentHarnessCatalog.tools().stream()
+                  .filter(tool -> tool.definition().descriptor().name().equals(name))
+                  .findFirst();
+            });
     when(currentHarnessCatalog.selectableTools()).thenReturn(List.of(hostTool, builtinTool));
     // 生产 Lease 会读取快照冻结的 contributor provider；这里提供与setUp中两个 contributor 一致的映射。
     when(currentSnapshot.providers())
