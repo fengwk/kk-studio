@@ -15,7 +15,6 @@ import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seed
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.setWaitingApproval;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.turnEndEntry;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.turnStartEntry;
-import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessageCommand;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessageEntry;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -27,8 +26,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
@@ -51,7 +48,6 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver.FakeLockedDriverState;
-import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverActivity;
 
 import java.time.Clock;
@@ -171,11 +167,8 @@ class ThreadSnapshotTest {
   void acceptingUserCommandMakesThreadRunning() {
     // 测试意图：存在排队命令属于未结束流程，投影为 RUNNING。
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    runtime.acceptCommands(
-        new AcceptCommandsCommand(
-            new AcceptCommandsTarget.Thread(baseline.threadId()),
-            List.of(userMessageCommand(TestIds.id(1), "queued"))),
-        AcceptancePreflight.IDENTITY);
+    HarnessRuntimeTestSupport.submitUserTurn(
+        runtime, baseline.threadId(), baseline.rootEntryId(), TestIds.id(1), "queued");
     ThreadSnapshot snapshot = runtime.getThreadSnapshot(baseline.threadId());
     assertEquals(1, snapshot.queuedCommands().size());
     assertEquals(ThreadRuntimeStatus.RUNNING, snapshot.runtimeStatus());

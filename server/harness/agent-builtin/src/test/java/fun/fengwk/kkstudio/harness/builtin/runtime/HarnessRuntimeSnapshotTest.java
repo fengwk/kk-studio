@@ -9,8 +9,8 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupp
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.seedThreadAt;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.seedToolBaseline;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.setWaitingApproval;
-import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.userMessageCommand;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.StoreCallProbe.wrap;
+import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.submitUserTurn;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -21,11 +21,10 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
-import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -186,16 +185,15 @@ class HarnessRuntimeSnapshotTest {
   @Test
   void queuedCommandsAreReturnedImmutableAndInSequence() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    // THREAD user batch 只能含恰一条 user-like：两条消息分两次接受。
-    runtime.acceptCommands(
-        new AcceptCommandsCommand(
-            new AcceptCommandsTarget.Thread(baseline.threadId()),
-            List.of(userMessageCommand(TestIds.id(1), "a"))),
-        AcceptancePreflight.IDENTITY);
-    runtime.acceptCommands(
-        new AcceptCommandsCommand(
-            new AcceptCommandsTarget.Thread(baseline.threadId()),
-            List.of(userMessageCommand(TestIds.id(2), "b"))),
+    submitUserTurn(runtime, baseline.threadId(), baseline.rootEntryId(), TestIds.id(1), "a");
+    var active = runtime.findActiveTurn(baseline.threadId()).orElseThrow();
+    runtime.submitTurn(
+        new TurnCommand.Append(
+            baseline.threadId(),
+            active.actorId(),
+            TestIds.id(2),
+            active.turnId(),
+            AgentMessage.user("b")),
         AcceptancePreflight.IDENTITY);
     ThreadSnapshot snapshot = runtime.getThreadSnapshot(baseline.threadId());
     assertEquals(
@@ -244,21 +242,16 @@ class HarnessRuntimeSnapshotTest {
                 barrier.await();
                 return runtime.getThreadSnapshot(baseline.threadId());
               });
-      Future<ThreadCommand> enqueueFuture =
+      Future<Long> enqueueFuture =
           pool.submit(
               () -> {
                 barrier.await();
-                return runtime
-                    .acceptCommands(
-                        new AcceptCommandsCommand(
-                            new AcceptCommandsTarget.Thread(baseline.threadId()),
-                            List.of(userMessageCommand(TestIds.id(1), "a"))),
-                        AcceptancePreflight.IDENTITY)
-                    .acceptedCommands()
-                    .getFirst();
+                return submitUserTurn(
+                        runtime, baseline.threadId(), baseline.rootEntryId(), TestIds.id(1), "a")
+                    .commandSequence();
               });
       snapshotFuture.get();
-      assertEquals(1L, enqueueFuture.get().sequence());
+      assertEquals(1L, enqueueFuture.get().longValue());
     } finally {
       pool.shutdownNow();
     }

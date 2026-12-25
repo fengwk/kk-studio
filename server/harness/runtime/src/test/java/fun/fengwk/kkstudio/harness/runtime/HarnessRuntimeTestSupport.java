@@ -8,6 +8,7 @@ import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.StopResult;
+import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
@@ -155,6 +156,38 @@ public final class HarnessRuntimeTestSupport {
         threadName,
         firstTurn,
         AcceptancePreflight.IDENTITY);
+  }
+
+  public static TurnCommand.Start turnStart(
+      UUID threadId, UUID expectedHead, UUID actorId, UUID key, String text) {
+    TurnIdentity frozen = TurnControlCommands.identity(key, threadId, expectedHead, settings());
+    return new TurnCommand.Start(
+        threadId,
+        actorId,
+        key,
+        expectedHead,
+        frozen.agent().agentId(),
+        null,
+        AgentMessage.user(text),
+        frozen.agent(),
+        frozen.placement(),
+        frozen.spaceId());
+  }
+
+  public static TurnReceipt submitUserTurn(
+      HarnessRuntime runtime,
+      UUID threadId,
+      UUID expectedHead,
+      UUID actorId,
+      UUID key,
+      String text) {
+    return runtime.submitTurn(
+        turnStart(threadId, expectedHead, actorId, key, text), AcceptancePreflight.IDENTITY);
+  }
+
+  public static TurnReceipt submitUserTurn(
+      HarnessRuntime runtime, UUID threadId, UUID expectedHead, UUID key, String text) {
+    return submitUserTurn(runtime, threadId, expectedHead, new UUID(0L, 700L), key, text);
   }
 
   static OpeningTurn branchOpeningTurn(UUID threadId) {

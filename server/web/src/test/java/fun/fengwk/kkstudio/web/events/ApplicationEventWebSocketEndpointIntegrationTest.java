@@ -26,9 +26,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
+import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -1325,15 +1323,19 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
                 .param("creator", adminId)
                 .update(),
         AcceptancePreflight.IDENTITY);
-    runtime.acceptCommands(
-        new AcceptCommandsCommand(
-            new AcceptCommandsTarget.Thread(threadId),
-            List.of(
-                new NewThreadCommand(
-                    new UserMessageCommandPayload(AgentMessage.user(userText)),
-                    commandId,
-                    ThreadCommandPayloadJsonCodec.requestHash(
-                        new UserMessageCommandPayload(AgentMessage.user(userText)))))),
+    UUID head = runtime.findThreadState(threadId).orElseThrow().headEntryId();
+    runtime.submitTurn(
+        new TurnCommand.Start(
+            threadId,
+            adminId,
+            commandId,
+            head,
+            settings.agentId(),
+            null,
+            AgentMessage.user(userText),
+            new TurnIdentity.AgentRef(settings.agentId(), adminId, BuiltinExecution.DRIVER),
+            new TurnIdentity.Placement(environmentId, adminId, "/workspace"),
+            spaceId),
         AcceptancePreflight.IDENTITY);
     return threadId.toString();
   }

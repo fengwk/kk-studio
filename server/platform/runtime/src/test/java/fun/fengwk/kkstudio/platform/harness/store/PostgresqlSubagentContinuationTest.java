@@ -19,9 +19,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
+import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
@@ -35,8 +34,10 @@ import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
+import fun.fengwk.kkstudio.harness.api.join.TaskAppendReceipt;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -67,10 +68,13 @@ import java.time.Duration;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 /** 真实独立子 Session 的忙时重委派与 fork 回执隔离；只控制 durable 模型状态，不调用外部模型或用 sleep 制造窗口。 */
@@ -229,6 +233,59 @@ class PostgresqlSubagentContinuationTest {
   }
 
   @Test
+  void stopAndAppendRaceHasExactlyOneLinearization() throws Exception {
+    Delegation delegation = runningChild();
+    UUID childId = delegation.child().thread().id();
+    SubagentTaskRequest append =
+        new SubagentTaskRequest(
+            UUID.randomUUID(),
+            delegation.parentThreadId(),
+            "racing append",
+            null,
+            null,
+            childId,
+            null,
+            "append-call");
+    int commandsBefore = commands(childId).size();
+    var barrier = new CyclicBarrier(2);
+    try (var pool = Executors.newFixedThreadPool(2)) {
+      var stopFuture =
+          pool.submit(
+              () -> {
+                barrier.await(10, TimeUnit.SECONDS);
+                runtime.stopRoot(delegation.parentThreadId());
+                return true;
+              });
+      var appendFuture =
+          pool.submit(
+              () -> {
+                barrier.await(10, TimeUnit.SECONDS);
+                try {
+                  return runtime.appendSubagentTask(append);
+                } catch (IllegalArgumentException rejected) {
+                  return Optional.<TaskAppendReceipt>empty();
+                }
+              });
+      stopFuture.get(10, TimeUnit.SECONDS);
+      var appended = appendFuture.get(10, TimeUnit.SECONDS);
+      List<ThreadCommand> after = commands(childId);
+      assertEquals(
+          ThreadExecutionControl.STOPPED,
+          runtime.findThreadState(childId).orElseThrow().executionControl());
+      if (after.size() == commandsBefore + 1) {
+        assertTrue(appended.isPresent(), "a committed append must be reported to its caller");
+        assertEquals(
+            ThreadCommandState.CANCELLED,
+            after.get(after.size() - 1).state(),
+            "stop must cancel an append that linearized before it");
+      } else {
+        assertEquals(commandsBefore, after.size(), "losing append must write zero commands");
+        assertTrue(appended.isEmpty(), "append rejected after stop must not report a receipt");
+      }
+    }
+  }
+
+  @Test
   void forkDoesNotTakeRunningChildOrItsReceipt() {
     Delegation delegation = runningChild();
     UUID parentId = delegation.parentThreadId();
@@ -267,10 +324,16 @@ class PostgresqlSubagentContinuationTest {
         assertThrows(
             IllegalArgumentException.class,
             () ->
-                SpawnTestSupport.acceptAndJoin(
-                    runtime,
-                    resume(childId, prompt("take over old child")),
-                    joinRequest(stolenJoin, forkId),
+                runtime.spawn(
+                    SpawnTestSupport.request(
+                        childId,
+                        null,
+                        branchSettings(delegation.identity()),
+                        List.of(prompt("take over old child")),
+                        new SpawnRequest.Continuation(
+                            running.thread().headEntryId(), running.thread().nextCommandSequence()),
+                        false,
+                        joinRequest(stolenJoin, forkId)),
                     subagentInputPreflight(delegation.identity())));
     assertEquals("join parent differs from immutable child parent", rejected.getMessage());
     assertTrue(runtime.findJoin(stolenJoin).isEmpty());
@@ -342,15 +405,6 @@ class PostgresqlSubagentContinuationTest {
               new UserMessageCommandPayload(message.message(), identity, null, null, null)));
       return List.copyOf(accepted);
     };
-  }
-
-  private AcceptCommandsCommand resume(UUID childId, NewThreadCommand prompt) {
-    ThreadSnapshot snapshot = snapshot(childId);
-    ThreadState child = snapshot.thread();
-    // 向既有子 Thread 追加任务输入。
-    return new AcceptCommandsCommand(
-        new AcceptCommandsTarget.Thread(childId, child.headEntryId(), child.nextCommandSequence()),
-        List.of(prompt));
   }
 
   private Ticket joinRequest(UUID invocation, UUID parentId) {

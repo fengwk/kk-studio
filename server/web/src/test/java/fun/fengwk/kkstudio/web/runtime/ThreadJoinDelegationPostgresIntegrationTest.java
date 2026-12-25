@@ -40,8 +40,6 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceSessionCreation;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
@@ -911,25 +909,26 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     assertEquals(invocationId, delivered.getFirst().idempotencyKey());
     assertTrue(resultMessageText(delivered.getFirst()).contains("ACK:child work"));
 
-    // 子 Thread 被直接继续使用：Thread/owner API 不因 join 已存在或已交付而被门禁拦住。
+    // 子 Thread 已收敛后经真实续用入口继续：创建新 Job，但旧 Join 与冻结 receipt 不被改写。
     UUID childHead = headEntryId(childThreadId);
-    AcceptedCommands followUp =
-        acceptOnThread(childThreadId, promptCommand(UUID.randomUUID(), "follow-up"));
-    assertFalse(followUp.replayed());
+    UUID followUpJobId = acceptOnThread(childThreadId, "follow-up");
+    assertNotEquals(invocationId, followUpJobId);
 
     awaitTrue(
-        () ->
-            assistantTexts(runtime.getThreadHistory(childThreadId).path().entries())
-                .contains("ACK:follow-up"),
-        "follow-up turn must be executed by the real processor and produce its own report");
+        () -> runtime.projectJoinReceipt(followUpJobId).isPresent(),
+        "follow-up job must settle through the real processor");
+    assertTrue(
+        assistantTexts(runtime.getThreadHistory(childThreadId).path().entries())
+            .contains("ACK:follow-up"),
+        "follow-up turn must produce its own report");
     assertTrue(!headEntryId(childThreadId).equals(childHead), "follow-up must advance the head");
 
-    // 旧 receipt 的冻结不因后续历史而改变。
+    // 旧 receipt 的冻结不因后续历史与新 Job 改变。
     ThreadJoin afterFollowUp = joinOf(invocationId);
     assertEquals(terminalEntryId, afterFollowUp.terminalEntryId());
     assertEquals(finalAnswerEntryId, afterFollowUp.finalAnswerEntryId());
     assertEquals("ACK:child work", receiptOf(invocationId).report());
-    assertEquals(1, resultCommands(parentThreadId).size());
+    assertEquals(2, resultCommands(parentThreadId).size());
   }
 
   /** 正在运行的 Job 不得经原始 spawn 被替换。 */
@@ -2390,13 +2389,31 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     return accepted;
   }
 
-  /** 单条纯 USER_MESSAGE 续写：不带 cursor。 */
-  private AcceptedCommands acceptOnThread(UUID threadId, NewThreadCommand command) {
-    return runtime.acceptCommands(
-        new AcceptCommandsCommand(
-            new AcceptCommandsTarget.Thread(threadId),
-            List.of(withFrozenIdentity(command, headEntryId(threadId)))),
-        AcceptancePreflight.IDENTITY);
+  /** 续用已结束的子 Thread：通过 spawn continuation 追加输入并返回新票据 id。 */
+  private UUID acceptOnThread(UUID threadId, String prompt) {
+    UUID parentId = threadState(threadId).parentThreadId();
+    for (int attempt = 0; ; attempt++) {
+      ThreadState child = threadState(threadId);
+      UUID ticketId = UUID.randomUUID();
+      try {
+        runtime.spawn(
+            resumeTask(
+                threadId,
+                parentId,
+                new SpawnRequest.Continuation(child.headEntryId(), child.nextCommandSequence()),
+                promptCommand(UUID.randomUUID(), prompt),
+                ticketId,
+                headEntryId(parentId),
+                prompt),
+            AcceptancePreflight.IDENTITY);
+        return ticketId;
+      } catch (IllegalArgumentException changed) {
+        if (attempt >= 19
+            || !"join parent no longer accepts this invocation".equals(changed.getMessage())) {
+          throw changed;
+        }
+      }
+    }
   }
 
   /** 模型发起的新子代理：通知父 Thread、计入额度，票据哈希取自提示词。 */

@@ -7,11 +7,9 @@ import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.asse
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.runtime;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedQueuedCommand;
-import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessageCommand;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessagePayload;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -19,9 +17,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.id.UuidOrder;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
-import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -38,7 +33,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
-import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -182,13 +176,8 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
     assertEquals(1, notificationCount(root.threadId()));
 
     // 显式新 USER 输入恢复目标；通知历史不重复，水位保持已物化通知的序号。
-    AcceptedCommands accepted =
-        runtime.acceptCommands(
-            new AcceptCommandsCommand(
-                new AcceptCommandsTarget.Thread(root.threadId()),
-                List.of(userMessageCommand(TestIds.id(24), "resume"))),
-            AcceptancePreflight.IDENTITY);
-    assertFalse(accepted.replayed());
+    HarnessRuntimeTestSupport.submitUserTurn(
+        runtime, root.threadId(), stopped.headEntryId(), TestIds.id(24), "resume");
     assertEquals(ThreadExecutionControl.RUNNABLE, thread(root.threadId()).executionControl());
     assertEquals(1, notificationCount(root.threadId()));
     assertEquals(1L, thread(root.threadId()).inputThroughSequence());

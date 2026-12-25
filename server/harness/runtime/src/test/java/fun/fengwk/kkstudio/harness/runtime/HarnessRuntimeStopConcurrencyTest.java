@@ -6,7 +6,6 @@ import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.asse
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedModelFreeToolBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.setWaitingApproval;
-import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessageCommand;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -15,8 +14,6 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.ToolApprovalCommand;
@@ -31,7 +28,6 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
-import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 
 import java.time.Clock;
 import java.time.ZoneOffset;
@@ -149,7 +145,8 @@ class HarnessRuntimeStopConcurrencyTest {
 
     assertStopped(stopped);
     // stopTools 在同一事务删除 tool 行；后续 decision replay 因找不到 durable row 而业务冲突拒绝。
-    assertTrue(store.transaction(tx -> tx.tools().find(baseline.toolId())).isEmpty());
+    assertTrue(
+        Boolean.TRUE.equals(store.transaction(tx -> tx.tools().find(baseline.toolId())).isEmpty()));
     DomainException replayError =
         assertThrows(
             DomainException.class,
@@ -177,7 +174,8 @@ class HarnessRuntimeStopConcurrencyTest {
     assertEquals(DomainErrorCode.CONFLICT, error.code());
     assertEquals(HarnessConflictReason.APPROVAL_NOT_APPLICABLE.name(), error.reason());
     // Stop 已删除 tool 行；decision 不再能 undecided WAITING_APPROVAL → READY 转换。
-    assertTrue(store.transaction(tx -> tx.tools().find(baseline.toolId())).isEmpty());
+    assertTrue(
+        Boolean.TRUE.equals(store.transaction(tx -> tx.tools().find(baseline.toolId())).isEmpty()));
   }
 
   @Test
@@ -211,7 +209,9 @@ class HarnessRuntimeStopConcurrencyTest {
       if (stopAttempt.error() == null) {
         // Stop 胜出：tool 行在同一事务被 stopTools 物理删除，approval 因 TOOL_ACTIVE 不再属于当前
         // 上下文而被业务冲突拒绝。
-        assertTrue(store.transaction(tx -> tx.tools().find(baseline.toolId())).isEmpty());
+        assertTrue(
+            Boolean.TRUE.equals(
+                store.transaction(tx -> tx.tools().find(baseline.toolId())).isEmpty()));
         assertTrue(approvalAttempt.error() instanceof DomainException);
         DomainException conflict = (DomainException) approvalAttempt.error();
         assertEquals(DomainErrorCode.CONFLICT, conflict.code());
@@ -226,102 +226,6 @@ class HarnessRuntimeStopConcurrencyTest {
         assertEquals(ToolInvocationStatus.READY, tool.status());
         assertEquals(ToolApprovalDecision.ALLOWED, tool.approval().decision());
       }
-    } finally {
-      pool.shutdownNow();
-    }
-  }
-
-  /**
-   * 同 Thread 上的两个并发纯 USER_MESSAGE（不同 client id）：Thread 行锁串行化后两者都按当前尾部写入一次，最终 nextCommandSequence
-   * 精确推进两次，不依赖 cursor。
-   */
-  @Test
-  void concurrentPureUserMessagesAreBothAppendedOnce() throws Exception {
-    InMemoryHarnessStore store = new InMemoryHarnessStore();
-    HarnessRuntime runtime = runtime(store);
-    HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    CyclicBarrier barrier = new CyclicBarrier(2);
-    ExecutorService pool = Executors.newFixedThreadPool(2);
-    try {
-      Future<Attempt> first =
-          pool.submit(
-              attempt(
-                  barrier,
-                  () ->
-                      runtime.acceptCommands(
-                          new AcceptCommandsCommand(
-                              new AcceptCommandsTarget.Thread(baseline.threadId()),
-                              List.of(userMessageCommand(TestIds.id(1), "a"))),
-                          AcceptancePreflight.IDENTITY)));
-      Future<Attempt> second =
-          pool.submit(
-              attempt(
-                  barrier,
-                  () ->
-                      runtime.acceptCommands(
-                          new AcceptCommandsCommand(
-                              new AcceptCommandsTarget.Thread(baseline.threadId()),
-                              List.of(userMessageCommand(TestIds.id(2), "b"))),
-                          AcceptancePreflight.IDENTITY)));
-      Attempt one = first.get();
-      Attempt two = second.get();
-      assertEquals(2, successCount(one, two));
-      ThreadState thread =
-          store.transaction(tx -> tx.threads().lock(baseline.threadId()).orElseThrow());
-      assertEquals(3L, thread.nextCommandSequence());
-      assertEquals(2L, thread.version());
-    } finally {
-      pool.shutdownNow();
-    }
-  }
-
-  /**
-   * 同 Thread 上两个 cursor-bound 批次（相同 cursor、不同 client id）仍由 Thread 行锁串行化：恰好一个赢得 cursor admission，败者
-   * STALE_COMMAND_CURSOR，最终 nextCommandSequence 精确推进一次。
-   */
-  @Test
-  void concurrentCursorBoundBatchesHaveExactlyOneCursorWinner() throws Exception {
-    InMemoryHarnessStore store = new InMemoryHarnessStore();
-    HarnessRuntime runtime = runtime(store);
-    HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    CyclicBarrier barrier = new CyclicBarrier(2);
-    ExecutorService pool = Executors.newFixedThreadPool(2);
-    try {
-      Future<Attempt> first =
-          pool.submit(
-              attempt(
-                  barrier,
-                  () ->
-                      runtime.acceptCommands(
-                          new AcceptCommandsCommand(
-                              new AcceptCommandsTarget.Thread(
-                                  baseline.threadId(), baseline.rootEntryId(), 1),
-                              List.of(
-                                  HarnessRuntimeTestSupport.notificationCommand(TestIds.id(10)),
-                                  userMessageCommand(TestIds.id(1), "a"))),
-                          AcceptancePreflight.IDENTITY)));
-      Future<Attempt> second =
-          pool.submit(
-              attempt(
-                  barrier,
-                  () ->
-                      runtime.acceptCommands(
-                          new AcceptCommandsCommand(
-                              new AcceptCommandsTarget.Thread(
-                                  baseline.threadId(), baseline.rootEntryId(), 1),
-                              List.of(
-                                  HarnessRuntimeTestSupport.notificationCommand(TestIds.id(11)),
-                                  userMessageCommand(TestIds.id(2), "b"))),
-                          AcceptancePreflight.IDENTITY)));
-      Attempt one = first.get();
-      Attempt two = second.get();
-      assertEquals(1, successCount(one, two));
-      Attempt loser = one.error() == null ? two : one;
-      assertConflict(loser, HarnessConflictReason.STALE_COMMAND_CURSOR);
-      ThreadState thread =
-          store.transaction(tx -> tx.threads().lock(baseline.threadId()).orElseThrow());
-      assertEquals(3L, thread.nextCommandSequence());
-      assertEquals(1L, thread.version());
     } finally {
       pool.shutdownNow();
     }
@@ -354,13 +258,6 @@ class HarnessRuntimeStopConcurrencyTest {
 
   private static int successCount(Attempt first, Attempt second) {
     return (first.error() == null ? 1 : 0) + (second.error() == null ? 1 : 0);
-  }
-
-  private static void assertConflict(Attempt attempt, HarnessConflictReason reason) {
-    assertTrue(attempt.error() instanceof DomainException);
-    DomainException error = (DomainException) attempt.error();
-    assertEquals(DomainErrorCode.CONFLICT, error.code());
-    assertEquals(reason.name(), error.reason());
   }
 
   private record Attempt(Object value, Throwable error) {}

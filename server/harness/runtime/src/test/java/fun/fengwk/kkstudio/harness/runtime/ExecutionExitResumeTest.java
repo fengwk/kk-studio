@@ -2,9 +2,9 @@ package fun.fengwk.kkstudio.harness.runtime;
 
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T0;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedBaseline;
+import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.settings;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userCustomMessageCommand;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessageCommand;
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -14,18 +14,21 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
+import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitFixtures;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 
@@ -43,119 +46,172 @@ class ExecutionExitResumeTest {
     HarnessRuntime runtime =
         HarnessRuntimeTestSupport.runtime(store, Clock.fixed(T0, ZoneOffset.UTC));
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    long version = runtime.getThreadSnapshot(baseline.threadId()).thread().version();
-    runtime.stopRoot(baseline.threadId());
-    store.transaction(
-        tx -> {
-          tx.threads().lock(baseline.threadId());
-          tx.exits()
-              .register(
-                  ExecutionExitFixtures.fact(
-                      TestIds.id(2),
-                      baseline.threadId(),
-                      TestIds.id(3),
-                      1,
-                      UUID.randomUUID(),
-                      ExecutionExitKind.TOOL,
-                      null,
-                      null,
-                      ExecutionExitState.UNCONFIRMED,
-                      T0,
-                      null,
-                      null));
-          return null;
-        });
-    AcceptCommandsCommand resume =
-        new AcceptCommandsCommand(
-            new AcceptCommandsTarget.Thread(baseline.threadId()),
-            List.of(userMessageCommand(TestIds.id(4), "resume")));
+    UUID childId = seedChild(store, baseline);
+    setStopped(store, childId);
+    registerUnconfirmed(store, childId, TestIds.id(2));
+    ThreadState stopped = runtime.findThreadState(childId).orElseThrow();
+
+    NewThreadCommand resume = userMessageCommand(TestIds.id(4), "resume");
     DomainException rejected =
         assertThrows(
             DomainException.class,
-            () -> runtime.acceptCommands(resume, AcceptancePreflight.IDENTITY));
+            () ->
+                runtime.spawn(
+                    continuation(childId, stopped, resume, TestIds.id(30)),
+                    AcceptancePreflight.IDENTITY));
     assertEquals(DomainErrorCode.CONFLICT, rejected.code());
     assertEquals(HarnessConflictReason.EXIT_UNCONFIRMED.name(), rejected.reason());
 
     store.transaction(
         tx -> {
-          tx.threads().lock(baseline.threadId());
+          tx.threads().lock(childId);
           ExecutionExitFact stored = tx.exits().find(TestIds.id(2)).orElseThrow();
           tx.exits().confirm(stored, ExecutionExitState.STUDIO_EXITED, T0.plusMillis(1));
           return null;
         });
-    runtime.acceptCommands(resume, AcceptancePreflight.IDENTITY);
+    AcceptedCommands accepted =
+        runtime.spawn(
+            continuation(childId, stopped, resume, TestIds.id(30)), AcceptancePreflight.IDENTITY);
+    assertFalse(accepted.replayed());
     assertEquals(
         ThreadExecutionControl.RUNNABLE,
-        runtime.getThreadSnapshot(baseline.threadId()).thread().executionControl());
+        runtime.findThreadState(childId).orElseThrow().executionControl());
   }
 
   @Test
   void stoppedThreadRejectsTrustedCustomWhileItsExecutionIsUnconfirmed() {
-    // 测试意图：CUSTOM 是可信 user-like 输入，STOPPED + unconfirmed 时同样拒绝恢复且零写入。
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     HarnessRuntime runtime =
         HarnessRuntimeTestSupport.runtime(store, Clock.fixed(T0, ZoneOffset.UTC));
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    stop(runtime, baseline.threadId(), TestIds.id(1));
-    registerUnconfirmed(store, baseline.threadId(), TestIds.id(2));
-    ThreadState stopped = runtime.getThreadSnapshot(baseline.threadId()).thread();
+    UUID childId = seedChild(store, baseline);
+    setStopped(store, childId);
+    registerUnconfirmed(store, childId, TestIds.id(2));
+    ThreadState stopped = runtime.findThreadState(childId).orElseThrow();
 
-    assertExitUnconfirmed(
-        runtime,
-        threadCommand(
-            baseline.threadId(),
-            stopped.headEntryId(),
-            stopped.nextCommandSequence(),
-            userCustomMessageCommand(TestIds.id(10), "custom steer")));
-
+    DomainException rejected =
+        assertThrows(
+            DomainException.class,
+            () ->
+                runtime.spawn(
+                    continuation(
+                        childId,
+                        stopped,
+                        userCustomMessageCommand(TestIds.id(10), "custom steer"),
+                        TestIds.id(31)),
+                    AcceptancePreflight.IDENTITY));
+    assertEquals(DomainErrorCode.CONFLICT, rejected.code());
+    assertEquals(HarnessConflictReason.EXIT_UNCONFIRMED.name(), rejected.reason());
     assertTrue(
-        store.<Boolean>transaction(tx -> loadCommandsByThread(tx, baseline.threadId()).isEmpty()));
+        Boolean.TRUE.equals(store.transaction(tx -> tx.commands().listQueued(childId).isEmpty())));
     assertEquals(
         ThreadExecutionControl.STOPPED,
-        runtime.getThreadSnapshot(baseline.threadId()).thread().executionControl());
+        runtime.findThreadState(childId).orElseThrow().executionControl());
   }
 
   @Test
   void exactReplayOfAcceptedTrustedInputTakesPrecedenceOverExitCheckAndKeepsStopped() {
-    // 测试意图：已接收的 CUSTOM 原样重放先于恢复准入，replayed=true 且不改变 STOPPED/version。
-    assertReplayKeepsStopped(
-        userCustomMessageCommand(TestIds.id(20), "custom steer"), TestIds.id(21));
-  }
-
-  private static void assertReplayKeepsStopped(
-      NewThreadCommand original, UUID unconfirmedExecutionId) {
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     HarnessRuntime runtime =
         HarnessRuntimeTestSupport.runtime(store, Clock.fixed(T0, ZoneOffset.UTC));
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    ThreadState initial = runtime.getThreadSnapshot(baseline.threadId()).thread();
-    AcceptCommandsCommand accept =
-        threadCommand(
-            baseline.threadId(), initial.headEntryId(), initial.nextCommandSequence(), original);
-    AcceptedCommands accepted = runtime.acceptCommands(accept, AcceptancePreflight.IDENTITY);
+    UUID childId = seedChild(store, baseline);
+    ThreadState initial = runtime.findThreadState(childId).orElseThrow();
+    NewThreadCommand original = userCustomMessageCommand(TestIds.id(20), "custom steer");
+    SpawnRequest accept = continuation(childId, initial, original, TestIds.id(32));
+    AcceptedCommands accepted = runtime.spawn(accept, AcceptancePreflight.IDENTITY);
     assertFalse(accepted.replayed());
-    long sourceSequence = accepted.acceptedCommands().getFirst().sequence();
+    assertEquals(1L, accepted.acceptedCommands().getFirst().sequence());
 
-    stop(runtime, baseline.threadId(), TestIds.id(1));
-    registerUnconfirmed(store, baseline.threadId(), unconfirmedExecutionId);
-    ThreadState stopped = runtime.getThreadSnapshot(baseline.threadId()).thread();
+    setStopped(store, childId);
+    registerUnconfirmed(store, childId, TestIds.id(21));
+    ThreadState stopped = runtime.findThreadState(childId).orElseThrow();
 
-    AcceptedCommands replay =
-        runtime.acceptCommands(
-            threadCommand(baseline.threadId(), stopped.headEntryId(), sourceSequence, original),
-            AcceptancePreflight.IDENTITY);
+    AcceptedCommands replay = runtime.spawn(accept, AcceptancePreflight.IDENTITY);
     assertTrue(replay.replayed());
+    assertEquals(1, replay.acceptedCommands().size());
+    assertEquals(1L, replay.acceptedCommands().getFirst().sequence());
     assertEquals(original.idempotencyKey(), replay.acceptedCommands().getFirst().idempotencyKey());
-    assertEquals(original.requestHash(), replay.acceptedCommands().getFirst().requestHash());
-    assertEquals(sourceSequence, replay.acceptedCommands().getFirst().sequence());
-    ThreadState after = runtime.getThreadSnapshot(baseline.threadId()).thread();
+    ThreadState after = runtime.findThreadState(childId).orElseThrow();
     assertEquals(ThreadExecutionControl.STOPPED, after.executionControl());
     assertEquals(stopped.version(), after.version());
   }
 
-  private static void stop(HarnessRuntime runtime, UUID threadId, UUID stopRequestId) {
-    long version = runtime.getThreadSnapshot(threadId).thread().version();
-    runtime.stopRoot(threadId);
+  private static SpawnRequest continuation(
+      UUID childId, ThreadState thread, NewThreadCommand command, UUID ticketId) {
+    return new SpawnRequest(
+        childId,
+        null,
+        settings(),
+        List.of(command),
+        thread.parentThreadId(),
+        null,
+        new SpawnRequest.Continuation(thread.headEntryId(), thread.nextCommandSequence()),
+        false,
+        ThreadConstraints.NONE,
+        ThreadKind.SUBAGENT,
+        JoinDelivery.SETTLE_OWNER_TURN,
+        SpawnRequest.Budget.unlimited(),
+        ticketId,
+        SpawnTestSupport.HASH,
+        "Child resume",
+        null);
+  }
+
+  private static UUID seedChild(
+      InMemoryHarnessStore store, HarnessRuntimeTestSupport.Baseline parent) {
+    return store.transaction(
+        tx -> {
+          UUID sessionId = parent.sessionId();
+          UUID childId = UUID.randomUUID();
+          tx.threads()
+              .insert(
+                  new ThreadState(
+                      childId,
+                      sessionId,
+                      parent.threadId(),
+                      parent.rootEntryId(),
+                      SpawnTestSupport.HASH,
+                      "child",
+                      parent.threadId(),
+                      null,
+                      ThreadKind.SUBAGENT,
+                      ThreadConstraints.NONE,
+                      ThreadExecutionControl.RUNNABLE,
+                      0L,
+                      1L,
+                      0L,
+                      T0,
+                      T0));
+          return childId;
+        });
+  }
+
+  private static void setStopped(InMemoryHarnessStore store, UUID childId) {
+    store.transaction(
+        tx -> {
+          ThreadState current = tx.threads().lock(childId).orElseThrow();
+          tx.threads()
+              .update(
+                  new ThreadState(
+                      current.id(),
+                      current.sessionId(),
+                      current.parentThreadId(),
+                      current.headEntryId(),
+                      current.creationRequestHash(),
+                      current.name(),
+                      current.rootThreadId(),
+                      current.yoloEnabledBy(),
+                      current.kind(),
+                      current.constraints(),
+                      ThreadExecutionControl.STOPPED,
+                      current.inputThroughSequence(),
+                      current.nextCommandSequence(),
+                      current.version() + 1,
+                      current.createdAt(),
+                      T0.plusMillis(1)));
+          return null;
+        });
   }
 
   private static void registerUnconfirmed(
@@ -180,20 +236,5 @@ class ExecutionExitResumeTest {
                       null));
           return null;
         });
-  }
-
-  private static AcceptCommandsCommand threadCommand(
-      UUID threadId, UUID expectedHead, long expectedNext, NewThreadCommand command) {
-    return new AcceptCommandsCommand(
-        new AcceptCommandsTarget.Thread(threadId, expectedHead, expectedNext), List.of(command));
-  }
-
-  private static void assertExitUnconfirmed(HarnessRuntime runtime, AcceptCommandsCommand command) {
-    DomainException rejected =
-        assertThrows(
-            DomainException.class,
-            () -> runtime.acceptCommands(command, AcceptancePreflight.IDENTITY));
-    assertEquals(DomainErrorCode.CONFLICT, rejected.code());
-    assertEquals(HarnessConflictReason.EXIT_UNCONFIRMED.name(), rejected.reason());
   }
 }

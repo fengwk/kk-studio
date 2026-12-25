@@ -14,9 +14,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
-import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
@@ -39,7 +36,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
-import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
@@ -87,8 +83,8 @@ class PostgresqlCommandSubmitterTest {
    */
   @Test
   void concurrentRetriesReplayOneAcceptanceAndRejectMismatchedActorOrDigest() throws Exception {
-    var target = new AcceptCommandsTarget.Thread(seedThreadBaseline(store).threadId());
-    var command = submit(target, "message", ACTOR);
+    var root = seedThreadBaseline(store);
+    var command = start(root.threadId(), root.rootEntryId(), ACTOR, KEY, "message");
     var preflightCalls = new AtomicInteger();
     AcceptancePreflight preflight =
         (session, commands, entries) -> {
@@ -101,30 +97,32 @@ class PostgresqlCommandSubmitterTest {
           executor.submit(
               () -> {
                 ready.await(10, TimeUnit.SECONDS);
-                return runtime.acceptCommands(command, preflight);
+                return runtime.submitTurn(command, preflight);
               });
       var second =
           executor.submit(
               () -> {
                 ready.await(10, TimeUnit.SECONDS);
-                return runtime.acceptCommands(command, preflight);
+                return runtime.submitTurn(command, preflight);
               });
-      AcceptedCommands a = first.get(10, TimeUnit.SECONDS);
-      AcceptedCommands b = second.get(10, TimeUnit.SECONDS);
-      assertTrue(a.replayed() ^ b.replayed());
-      assertEquals(a.acceptedCommands(), b.acceptedCommands());
-      assertEquals(ACTOR, b.acceptedCommands().getFirst().submittedBy());
+      TurnReceipt a = first.get(10, TimeUnit.SECONDS);
+      TurnReceipt b = second.get(10, TimeUnit.SECONDS);
+      assertEquals(a, b);
+      assertEquals(1L, a.commandSequence());
+      assertEquals(
+          ACTOR,
+          store.transaction(
+              tx -> tx.commands().find(root.threadId(), 1L).orElseThrow().submittedBy()));
     }
-    assertReplayConflict(submit(target, "changed message", ACTOR), preflight);
-    assertReplayConflict(submit(target, "message", OTHER_ACTOR), preflight);
+    assertReplayConflict(
+        start(root.threadId(), root.rootEntryId(), ACTOR, KEY, "changed message"), preflight);
+    assertReplayConflict(
+        start(root.threadId(), root.rootEntryId(), OTHER_ACTOR, KEY, "message"), preflight);
     assertEquals(1, preflightCalls.get());
   }
 
-  /**
-   * Existing-thread batch replay preserves the original submitter after an empty-root bootstrap.
-   */
   @Test
-  void internalBatchAcceptsAndReplaysOnlyForOriginalSubmitter() {
+  void replaysAcceptedTurnOnlyForOriginalSubmitter() {
     UUID sessionId = new UUID(3, 1);
     UUID threadId = new UUID(3, 2);
     runtime.createSession(
@@ -135,18 +133,16 @@ class PostgresqlCommandSubmitterTest {
         null,
         ignored -> {},
         AcceptancePreflight.IDENTITY);
-    var target = new AcceptCommandsTarget.Thread(threadId);
-    var command = submit(target, "initial message", ACTOR);
-    var accepted = runtime.acceptCommands(command, AcceptancePreflight.IDENTITY);
-    var replay = runtime.acceptCommands(command, AcceptancePreflight.IDENTITY);
-    assertTrue(replay.replayed());
-    assertEquals(accepted.acceptedCommands(), replay.acceptedCommands());
-    assertEquals(ACTOR, replay.acceptedCommands().getFirst().submittedBy());
+    UUID head = runtime.findThreadState(threadId).orElseThrow().headEntryId();
+    var command = start(threadId, head, ACTOR, KEY, "initial message");
+    var accepted = runtime.submitTurn(command, AcceptancePreflight.IDENTITY);
+    var replay = runtime.submitTurn(command, AcceptancePreflight.IDENTITY);
+    assertEquals(accepted, replay);
+    assertEquals(1, queued(threadId).size());
     assertReplayConflict(
-        submit(target, "initial message", OTHER_ACTOR), AcceptancePreflight.IDENTITY);
+        start(threadId, head, OTHER_ACTOR, KEY, "initial message"), AcceptancePreflight.IDENTITY);
   }
 
-  /** Real root locks serialize two distinct requests; replay skips preflight and CAS. */
   @Test
   void sameIdleHeadAllowsOnlyOneNewStart() throws Exception {
     var root = seedThreadBaseline(store);
@@ -712,22 +708,9 @@ class PostgresqlCommandSubmitterTest {
     return new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text)));
   }
 
-  private void assertReplayConflict(AcceptCommandsCommand command, AcceptancePreflight preflight) {
+  private void assertReplayConflict(TurnCommand command, AcceptancePreflight preflight) {
     var conflict =
-        assertThrows(DomainException.class, () -> runtime.acceptCommands(command, preflight));
+        assertThrows(DomainException.class, () -> runtime.submitTurn(command, preflight));
     assertEquals(HarnessConflictReason.IDEMPOTENCY_KEY_REUSED.name(), conflict.reason());
-  }
-
-  private static AcceptCommandsCommand submit(
-      AcceptCommandsTarget.Thread target, String text, UUID actor) {
-    var message = new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text)));
-    return new AcceptCommandsCommand(
-        target,
-        List.of(
-            new NewThreadCommand(
-                new UserMessageCommandPayload(message),
-                KEY,
-                ThreadCommandPayloadJsonCodec.requestHash(new UserMessageCommandPayload(message)))),
-        actor);
   }
 }
