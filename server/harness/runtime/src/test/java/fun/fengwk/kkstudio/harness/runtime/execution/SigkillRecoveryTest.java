@@ -15,7 +15,6 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
-import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionRecovery;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -79,10 +78,8 @@ class SigkillRecoveryTest {
               CLOCK,
               () ->
                   new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
-      LocalExecutionRecovery recovery = confirmer.recoverPreviousRun();
+      confirmer.recoverPreviousRun();
 
-      assertEquals(1, recovery.ownerExited().size(), "old PREPARED must become OWNER_EXITED");
-      assertEquals(executionId, recovery.ownerExited().getFirst());
       ExecutionExitFact recovered =
           store.transaction(tx -> tx.exits().find(executionId)).orElseThrow();
       assertEquals(ExecutionExitState.OWNER_EXITED, recovered.state());

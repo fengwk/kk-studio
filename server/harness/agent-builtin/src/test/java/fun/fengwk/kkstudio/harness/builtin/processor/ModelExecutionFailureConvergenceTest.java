@@ -34,7 +34,6 @@ import fun.fengwk.kkstudio.harness.runtime.execution.TestExecutionLifecycle;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionDrain;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionHandle;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionLifecycle;
-import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionRecovery;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionRegistration;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
@@ -331,8 +330,8 @@ class ModelExecutionFailureConvergenceTest {
       LocalExecutionLifecycle delegate, UnaryOperator<LocalExecutionHandle> operator) {
     return new LocalExecutionLifecycle() {
       @Override
-      public LocalExecutionRecovery start() {
-        return delegate.start();
+      public void start() {
+        delegate.start();
       }
 
       @Override

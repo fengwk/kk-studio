@@ -124,9 +124,6 @@ class PostgresqlExecutionCrashRecoveryTest {
 
     Properties firstRecovery =
         recover(configFile, tempDirectory.resolve("recover-1.result"), "recover-1");
-    assertEquals(executionId.toString(), firstRecovery.getProperty("ownerExited"));
-    assertEquals("", firstRecovery.getProperty("cleaned"));
-    assertEquals("", firstRecovery.getProperty("retained"));
     assertEquals("0", firstRecovery.getProperty("journalRecords"));
     assertEquals("0", firstRecovery.getProperty("journalFailures"));
     assertEquals("OWNER_EXITED", firstRecovery.getProperty("localState"));
@@ -152,9 +149,6 @@ class PostgresqlExecutionCrashRecoveryTest {
     // 重复重放安全：第三个 JVM 再次恢复不得重复确认、不得改写已落账的退出证据，REMOTE 仍保持未确认。
     Properties secondRecovery =
         recover(configFile, tempDirectory.resolve("recover-2.result"), "recover-2");
-    assertEquals("", secondRecovery.getProperty("ownerExited"));
-    assertEquals("", secondRecovery.getProperty("cleaned"));
-    assertEquals("", secondRecovery.getProperty("retained"));
     assertEquals("0", secondRecovery.getProperty("journalRecords"));
     assertEquals("OWNER_EXITED", secondRecovery.getProperty("localState"));
     assertEquals(
