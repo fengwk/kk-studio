@@ -280,7 +280,7 @@ class PostgresqlThreadDeletionLifecycleTest {
 
     @Override
     public DriverCapabilities capabilities() {
-      return new DriverCapabilities(false, ManualCompaction.UNSUPPORTED);
+      return new DriverCapabilities(ManualCompaction.UNSUPPORTED);
     }
 
     @Override

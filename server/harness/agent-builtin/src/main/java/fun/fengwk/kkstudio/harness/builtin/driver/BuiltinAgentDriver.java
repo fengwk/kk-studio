@@ -109,7 +109,7 @@ public final class BuiltinAgentDriver implements AgentDriver {
 
   @Override
   public DriverCapabilities capabilities() {
-    return new DriverCapabilities(true, ManualCompaction.IDLE_SUMMARY);
+    return new DriverCapabilities(ManualCompaction.IDLE_SUMMARY);
   }
 
   @Override

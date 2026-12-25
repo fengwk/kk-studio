@@ -1200,7 +1200,7 @@ class HarnessRuntimeManualCompactionTest {
     var driver =
         spy(
             new FakeAgentDriver(resolver::resolve)
-                .withCapabilities(new DriverCapabilities(true, ManualCompaction.IDLE_NATIVE)));
+                .withCapabilities(new DriverCapabilities(ManualCompaction.IDLE_NATIVE)));
     return fixture(store, store, resolver, driver);
   }
 

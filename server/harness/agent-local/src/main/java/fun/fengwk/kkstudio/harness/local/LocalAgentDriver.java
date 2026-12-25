@@ -133,7 +133,7 @@ public final class LocalAgentDriver implements AgentDriver {
 
   @Override
   public DriverCapabilities capabilities() {
-    return new DriverCapabilities(true, ManualCompaction.IDLE_NATIVE);
+    return new DriverCapabilities(ManualCompaction.IDLE_NATIVE);
   }
 
   @Override
