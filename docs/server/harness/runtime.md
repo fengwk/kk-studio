@@ -140,7 +140,7 @@ flowchart TD
 
 每个节点每秒执行一次环境无关的清扫，按 deadline 顺序最多选择 32 项，条件为 deadline 加 1 分钟退出宽限、再加 1 分钟调度余量已过。每项独立事务按 Thread → ShellJob → Work 加锁，复核期限、状态与租约；有有效租约则跳过，否则 READY 记 TIMED_OUT、RUNNING 记 UNKNOWN 并删除 Work。READY 的取消无需等环境上线，在取消事务内直接记 CANCELLED；确定未发送而回退的 READY 同样适用。READY 的未确认 JOB 退出记录一并确认为 NOT_STARTED，RUNNING 的 UNKNOWN 不提供退出证据。
 
-Processor、取消入口与清扫共用 `ShellJobs.finish`。`ShellJobs` 实例持有 `TerminalListener`，终态提交调用唯一的事务内 `onTerminal(tx, thread, job)` 接入点；生产接线使用 `ShellJobDelivery`，在同一事务写入 `JOB_RESULT` 回执并推进或唤醒所属线程。任务行以 `delivery_command_sequence` 记录交付命令序号，未交付时为 `null`；回执投递且远端退出已确认后删除任务行。
+Processor、取消入口与清扫共用 `ShellJobs` 的静态方法完成调度、取消与终结。`ShellJobs.finish` 是唯一的终结入口，在同一事务内更新任务终态、删除 JOB Work、写入一条 `JOB_RESULT` 回执并推进或唤醒所属线程。任务行以 `delivery_command_sequence` 记录交付命令序号，未交付时为 `null`；回执投递且远端退出已确认后删除任务行。
 
 关停移交停止心跳、释放 Work 领取并停止旧节点写结果，不调用会向远端发送取消的 `terminate`。Transport 仍可能持有旧 listener，迟到的退出确认仍可落账；任务结果由新节点挂接后写入。
 
