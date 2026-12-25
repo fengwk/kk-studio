@@ -7,8 +7,10 @@ import fun.fengwk.kkstudio.canvas.CanvasResource;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -33,6 +35,44 @@ public class CanvasResourceLifecycle {
     this.resourceRepository = Objects.requireNonNull(resourceRepository, "resourceRepository");
     this.pinRepository = Objects.requireNonNull(pinRepository, "pinRepository");
     this.blobReleaser = Objects.requireNonNull(blobReleaser, "blobReleaser");
+  }
+
+  /**
+   * 计算移除给定 pin 并让给定资源失去 owner 后会被回收的 Blob。
+   *
+   * <p>pin 与 Resource 行都由调用方持有的 {@code canvas_document} 行锁保护，结果在本事务内不会变化。
+   */
+  public Set<UUID> reclaimableBlobIds(
+      UUID canvasId,
+      Collection<CanvasFunctionResourcePin> releasedPins,
+      Collection<UUID> disownedResourceIds) {
+    Map<UUID, Integer> releasedPinCounts = new LinkedHashMap<>();
+    for (UUID resourceId : disownedResourceIds) {
+      releasedPinCounts.put(resourceId, 0);
+    }
+    for (CanvasFunctionResourcePin pin : releasedPins) {
+      releasedPinCounts.merge(pin.resourceId(), 1, Integer::sum);
+    }
+    Set<UUID> blobIds = new LinkedHashSet<>();
+    for (Map.Entry<UUID, Integer> entry : releasedPinCounts.entrySet()) {
+      UUID resourceId = entry.getKey();
+      if (pinRepository.countByResource(canvasId, resourceId) > entry.getValue()) {
+        continue;
+      }
+      resourceRepository
+          .findById(canvasId, resourceId)
+          .filter(
+              resource ->
+                  resource.ownerNodeId() == null || disownedResourceIds.contains(resourceId))
+          .map(CanvasResource::blobId)
+          .ifPresent(blobIds::add);
+    }
+    return blobIds;
+  }
+
+  /** 在首次改动引用前，按 ID 升序锁定本事务将要保留或释放的全部 Blob。 */
+  public void lockBlobs(Collection<UUID> blobIds) {
+    blobReleaser.lock(blobIds);
   }
 
   public void releaseRunPins(UUID canvasId, UUID nodeId, UUID requestId) {

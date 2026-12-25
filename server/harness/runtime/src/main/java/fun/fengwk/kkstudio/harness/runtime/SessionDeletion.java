@@ -51,8 +51,8 @@ final class SessionDeletion {
     List<UUID> locked = lockSettledThreads(tx, confirmed.threads(), drivers);
     deleteRelations.accept(List.copyOf(presentSessions));
     deleteThreadsDeep(tx, locked, driverDeletion);
+    releaseRefs.accept(List.copyOf(confirmed.sessions()));
     for (UUID sessionId : confirmed.sessions()) {
-      releaseRefs.accept(List.of(sessionId));
       tx.entries().delete(sessionId);
       tx.sessions().delete(sessionId);
     }

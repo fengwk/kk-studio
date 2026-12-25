@@ -52,9 +52,12 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.Collection;
 import java.util.HexFormat;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * 全局 Blob 存储的上传契约服务。
@@ -494,6 +497,32 @@ public class StorageUploadService {
    */
   public ReadyUpload lockReady(UUID uploadId) {
     return lockReady(uploadId, null);
+  }
+
+  /**
+   * 事务内按 ID 升序锁定一组上传行，返回其中已绑定的 Blob ID；空集合直接返回。
+   *
+   * <p>同一事务消费多个上传时，在逐条处理前以全部上传调用一次。
+   */
+  public Set<UUID> lockUploads(Collection<UUID> uploadIds) {
+    Objects.requireNonNull(uploadIds, "uploadIds must not be null");
+    if (uploadIds.isEmpty()) {
+      return Set.of();
+    }
+    return mandatoryTransactionTemplate.execute(
+        status ->
+            uploadRepository.lockByIds(uploadIds).stream()
+                .map(StorageUpload::getBlobId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet()));
+  }
+
+  /** 事务内先锁定全部上传行，再锁定它们绑定的全部 Blob 行，两段各自按 ID 升序。 */
+  public void lockUploadsAndBlobs(Collection<UUID> uploadIds) {
+    Set<UUID> blobIds = lockUploads(uploadIds);
+    if (!blobIds.isEmpty()) {
+      blobManager.lockBlobs(blobIds);
+    }
   }
 
   /**

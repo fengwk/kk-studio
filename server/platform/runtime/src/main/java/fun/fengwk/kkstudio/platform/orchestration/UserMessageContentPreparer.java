@@ -59,6 +59,10 @@ public final class UserMessageContentPreparer {
     Objects.requireNonNull(userId, "userId");
     Objects.requireNonNull(sessionId, "sessionId");
     Objects.requireNonNull(commands, "commands");
+    List<UUID> uploadIds = attachmentUploadIds(commands);
+    if (!uploadIds.isEmpty()) {
+      uploadService.lockUploadsAndBlobs(uploadIds);
+    }
     List<NewThreadCommand> prepared = new ArrayList<>(commands.size());
     for (NewThreadCommand command : commands) {
       if (!(command.payload() instanceof UserMessageCommandPayload user)) {
@@ -111,6 +115,20 @@ public final class UserMessageContentPreparer {
                   user.preparationJson())));
     }
     return List.copyOf(prepared);
+  }
+
+  private static List<UUID> attachmentUploadIds(List<NewThreadCommand> commands) {
+    List<UUID> uploadIds = new ArrayList<>();
+    for (NewThreadCommand command : commands) {
+      if (command.payload() instanceof UserMessageCommandPayload user) {
+        for (AgentMessageContent content : user.message().contents()) {
+          if (content instanceof AttachmentMessageContent attachment) {
+            uploadIds.add(attachment.uploadId());
+          }
+        }
+      }
+    }
+    return uploadIds;
   }
 
   private ReadyUpload lockReady(UUID userId, UUID uploadId) {

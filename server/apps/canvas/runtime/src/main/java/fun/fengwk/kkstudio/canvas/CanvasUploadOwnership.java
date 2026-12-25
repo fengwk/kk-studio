@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.canvas;
 
+import java.util.Collection;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -11,6 +12,9 @@ import java.util.UUID;
  * upload owner.
  */
 public interface CanvasUploadOwnership {
+
+  /** Locks all given upload rows in ascending ID order before any of them is consumed. */
+  void lockUploads(Collection<UUID> uploadIds);
 
   ReadyUpload lockReady(UUID uploadId, UUID userId);
 

@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 
 import java.util.Collection;
 import java.util.List;
@@ -26,8 +27,13 @@ final class SessionEntryResources {
   private SessionEntryResources() {}
 
   static void retainCopied(
-      SessionBlobRefManager refs, UUID source, UUID target, List<Entry> entries) {
+      StorageBlobManager blobManager,
+      SessionBlobRefManager refs,
+      UUID source,
+      UUID target,
+      List<Entry> entries) {
     var blobs = blobIds(entries);
+    blobManager.lockBlobs(blobs);
     for (UUID blob : blobs) {
       if (!refs.contains(source, blob)) {
         throw DomainException.notFound("resource", "resource is not held by the source session");

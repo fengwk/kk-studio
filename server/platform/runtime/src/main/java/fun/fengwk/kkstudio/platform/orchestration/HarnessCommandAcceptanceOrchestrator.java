@@ -38,6 +38,7 @@ public class HarnessCommandAcceptanceOrchestrator {
   private final ObjectProvider<HarnessRuntime> runtimes;
   private final TempUploadReceiptService tempReceipts;
   private final SessionBlobRefManager refManager;
+  private final StorageBlobManager blobManager;
   private final UserMessageContentPreparer contentPreparer;
 
   public HarnessCommandAcceptanceOrchestrator(
@@ -50,6 +51,7 @@ public class HarnessCommandAcceptanceOrchestrator {
     this.runtimes = Objects.requireNonNull(runtimes, "runtimes");
     this.tempReceipts = tempReceipts;
     this.refManager = Objects.requireNonNull(refManager, "refManager");
+    this.blobManager = Objects.requireNonNull(blobManager, "blobManager");
     this.contentPreparer =
         new UserMessageContentPreparer(
             this.refManager,
@@ -138,7 +140,8 @@ public class HarnessCommandAcceptanceOrchestrator {
         turnEndEntryId,
         insertPlacement,
         (target, entries) ->
-            SessionEntryResources.retainCopied(refManager, sourceSessionId, target, entries));
+            SessionEntryResources.retainCopied(
+                blobManager, refManager, sourceSessionId, target, entries));
   }
 
   /** Joins the product transaction; the caller has already authorized the source and assets. */

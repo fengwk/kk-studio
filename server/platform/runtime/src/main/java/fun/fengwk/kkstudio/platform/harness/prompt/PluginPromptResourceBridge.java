@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 
 import java.io.InputStream;
+import java.util.Collection;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -73,6 +74,11 @@ public final class PluginPromptResourceBridge implements PluginPromptResources {
     refManager.retainRef(sessionId, ready.blobId());
     uploadService.delete(staged.uploadId());
     return ResourceMessageContent.media(ready.blobId(), ready.filename());
+  }
+
+  /** 接受事务内锁定全部暂存媒体的上传行与 Blob 行，先于逐条物化。 */
+  void lockStaged(Collection<StagedResource> staged) {
+    uploadService.lockUploadsAndBlobs(staged.stream().map(StagedResource::uploadId).toList());
   }
 
   /** 校验失败时的自清理：清理失败不得遮蔽完整性失败本身，达期上传仍由 maintenance 兜底。 */

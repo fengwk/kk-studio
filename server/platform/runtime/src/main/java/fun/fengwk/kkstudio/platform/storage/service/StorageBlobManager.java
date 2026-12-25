@@ -21,6 +21,8 @@ import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
 import java.time.Duration;
+import java.util.Collection;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -84,6 +86,8 @@ public class StorageBlobManager {
   @Transactional(propagation = Propagation.MANDATORY)
   public StorageBlob retain(UUID blobId) {
     Objects.requireNonNull(blobId, "blobId must not be null");
+    // 同一事务常随后 release 该 Blob：先按统一顺序锁定派生视图，避免持有原始行后再反向等待视图行。
+    lockBlobs(List.of(blobId));
     if (!blobRepository.incrementRefCount(blobId)) {
       throw DomainException.notFound("blob", "unknown blob: " + blobId);
     }
@@ -95,6 +99,20 @@ public class StorageBlobManager {
   }
 
   /**
+   * 事务内按 ID 升序锁定一组 Blob 行及它们的派生视图 Blob 行；空集合直接返回。
+   *
+   * <p>同一事务可能改动多个 Blob 的引用时，在取得业务行锁与上传行锁之后、首次改动引用之前，以全部目标调用一次。
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void lockBlobs(Collection<UUID> blobIds) {
+    Objects.requireNonNull(blobIds, "blobIds must not be null");
+    if (blobIds.isEmpty()) {
+      return;
+    }
+    blobRepository.lockByIdsAndImageViews(blobIds);
+  }
+
+  /**
    * 事务内 release：{@code ref_count - 1}，减到 0 时在提交后唤醒后台回收。
    *
    * @return true 表示本次调用释放了一个活跃引用；false 表示 blob 已 DELETING/不存在（幂等，调用方按已释放处理）
@@ -102,6 +120,11 @@ public class StorageBlobManager {
   @Transactional(propagation = Propagation.MANDATORY)
   public boolean release(UUID blobId) {
     Objects.requireNonNull(blobId, "blobId must not be null");
+    lockBlobs(List.of(blobId));
+    return releaseLocked(blobId);
+  }
+
+  private boolean releaseLocked(UUID blobId) {
     if (!blobRepository.releaseOnce(blobId)) {
       // 已 DELETING 或不存在：幂等视为已释放。
       return false;
@@ -110,7 +133,7 @@ public class StorageBlobManager {
     StorageBlob blob = blobRepository.getById(blobId);
     if (blob != null && blob.getState() == StorageBlobState.DELETING) {
       for (UUID viewBlobId : blobRepository.deleteImageModelViews(blobId)) {
-        if (!release(viewBlobId)) {
+        if (!releaseLocked(viewBlobId)) {
           throw new IllegalStateException(
               "image model view reference could not be released: " + viewBlobId);
         }

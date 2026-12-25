@@ -12,6 +12,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -115,6 +116,18 @@ public class StorageUploadRepository {
 
   public StorageUpload getById(UUID id) {
     return findOne(SELECT_BY_ID_SQL, id);
+  }
+
+  /** 按上传 ID 升序锁定给定行；空集合直接返回。 */
+  public List<StorageUpload> lockByIds(Collection<UUID> ids) {
+    if (ids.isEmpty()) {
+      return List.of();
+    }
+    return jdbcClient
+        .sql("select " + COLUMNS + " from storage_upload where id in (:ids) order by id for update")
+        .param("ids", ids)
+        .query(ROW_MAPPER)
+        .list();
   }
 
   /** 行级锁定读取（{@code for update}），用于 complete 绑定与 READY 消费。 */

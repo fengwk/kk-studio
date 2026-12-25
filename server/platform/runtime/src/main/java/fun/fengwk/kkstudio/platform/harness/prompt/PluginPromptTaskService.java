@@ -332,6 +332,12 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
     if (reminder != null) {
       durable.add(new TextMessageContent(reminder));
     }
+    resources.lockStaged(
+        contents.stream()
+            .filter(PluginPromptContent.Media.class::isInstance)
+            .map(PluginPromptContent.Media.class::cast)
+            .map(PluginPromptContent.Media::resource)
+            .toList());
     for (PluginPromptContent content : contents) {
       switch (content) {
         case PluginPromptContent.Text text -> durable.add(new TextMessageContent(text.text()));

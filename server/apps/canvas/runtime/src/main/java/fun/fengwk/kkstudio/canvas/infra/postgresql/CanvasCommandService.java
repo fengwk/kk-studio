@@ -94,6 +94,10 @@ public class CanvasCommandService {
       }
       return new Accepted(CanvasPatch.receipt(dedup.acceptedRevision()));
     }
+    List<UUID> uploadIds = uploadIds(commands);
+    if (!uploadIds.isEmpty()) {
+      requireUploadOwnership().lockUploads(uploadIds);
+    }
     List<CanvasCommand> resolved = new ArrayList<>(commands.size());
     Map<UUID, CanvasUploadOwnership.ReadyUpload> uploads = new LinkedHashMap<>();
     for (CanvasCommand command : commands) {
@@ -106,6 +110,9 @@ public class CanvasCommandService {
     }
     long acceptedRevision = document.revision();
     if (plan.hasChanges()) {
+      Set<UUID> blobIds = reclaimableBlobIds(canvasId, plan.mutations());
+      uploads.values().forEach(upload -> blobIds.add(upload.blobId()));
+      resourceLifecycle.lockBlobs(blobIds);
       applyMutations(canvasId, plan.mutations(), owner);
       acceptedRevision++;
       if (!canvasStore.advanceRevision(canvasId, document.revision(), acceptedRevision)) {
@@ -121,6 +128,42 @@ public class CanvasCommandService {
       }
     }
     return new Accepted(patch);
+  }
+
+  private static List<UUID> uploadIds(List<CanvasCommand> commands) {
+    List<UUID> uploadIds = new ArrayList<>();
+    for (CanvasCommand command : commands) {
+      List<CanvasResourceInput> inputs =
+          switch (command) {
+            case CanvasCommand.CreateNode create -> create.resources();
+            case CanvasCommand.SetNodeResources set -> set.resources();
+            default -> List.of();
+          };
+      for (CanvasResourceInput input : inputs) {
+        if (input instanceof CanvasResourceInput.Blob blob) {
+          uploadIds.add(blob.blobId());
+        }
+      }
+    }
+    return uploadIds;
+  }
+
+  /** 汇总整批步骤中失去 owner 的资源与释放的 pin；重新挂接的资源仍被持有。 */
+  private Set<UUID> reclaimableBlobIds(UUID canvasId, List<CanvasMutation> mutations) {
+    Set<UUID> disowned = new LinkedHashSet<>();
+    List<CanvasFunctionResourcePin> releasedPins = new ArrayList<>();
+    for (CanvasMutation mutation : mutations) {
+      switch (mutation) {
+        case CanvasMutation.DetachResource detach -> disowned.add(detach.resourceId());
+        case CanvasMutation.AttachResource attach -> disowned.remove(attach.resourceId());
+        case CanvasMutation.DeleteResource delete -> disowned.add(delete.resourceId());
+        case CanvasMutation.ReleaseNodePins release -> releasedPins.addAll(
+            pinRepository.findByNode(canvasId, release.nodeId()));
+        default -> {}
+      }
+    }
+    return new LinkedHashSet<>(
+        resourceLifecycle.reclaimableBlobIds(canvasId, releasedPins, disowned));
   }
 
   private CanvasCommand resolveUploads(

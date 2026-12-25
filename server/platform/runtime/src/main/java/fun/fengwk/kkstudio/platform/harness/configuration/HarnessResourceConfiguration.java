@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.harness.configuration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.model.ProviderImageModelViewService;
 import fun.fengwk.kkstudio.platform.harness.model.ProviderResourceMaterializer;
 import fun.fengwk.kkstudio.platform.harness.tool.gateway.GlobalStorageToolResultHistoryMaterializer;
@@ -38,12 +39,14 @@ public class HarnessResourceConfiguration {
   public GlobalStorageToolResultHistoryMaterializer globalStorageToolResultHistoryMaterializer(
       StorageUploadService uploadService,
       SessionBlobRefManager refManager,
+      HarnessPlacementQuery sessions,
       StorageBlobManager blobManager,
       SystemSettingsSnapshot snapshot) {
     return new GlobalStorageToolResultHistoryMaterializer(
         uploadService,
         blobManager,
         refManager,
+        sessions,
         () -> Math.multiplyExact(snapshot.get().tool().maxOutputMib(), 1_048_576));
   }
 }

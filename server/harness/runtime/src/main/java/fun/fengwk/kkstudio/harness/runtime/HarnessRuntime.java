@@ -401,8 +401,8 @@ public final class HarnessRuntime implements JobOperations {
   }
 
   /**
-   * 深删 Session 闭包。调用方须持有产品 owner 锁，并确保回调和本操作加入同一物理事务。 两个回调分别在 Thread 删除前和每个 Entry/Session
-   * 删除前执行，接收不可变的现存 Session ID 列表。 任一失败均向调用方传播并回滚事务；空输入不打开事务或调用回调。
+   * 深删 Session 闭包。调用方须持有产品 owner 锁，并确保回调和本操作加入同一物理事务。 两个回调各执行一次，分别在 Thread 删除前和全部 Entry/Session
+   * 删除前，接收不可变的现存 Session ID 列表。 任一失败均向调用方传播并回滚事务；空输入不打开事务或调用回调。
    */
   public void deleteSessions(
       List<UUID> sessionIds,

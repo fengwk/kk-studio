@@ -57,6 +57,7 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
 import fun.fengwk.kkstudio.platform.daemon.server.ExecutionCallHandler;
 import fun.fengwk.kkstudio.platform.daemon.server.LeaseBindResult;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.tool.gateway.GlobalStorageToolResultHistoryMaterializer;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
@@ -179,7 +180,8 @@ class PluginCliDaemonPeerInteropTest {
         new PluginExecutionStorage(
             uploads,
             blobs,
-            new GlobalStorageToolResultHistoryMaterializer(uploads, blobs, refs, () -> 1 << 20),
+            new GlobalStorageToolResultHistoryMaterializer(
+                uploads, blobs, refs, mock(HarnessPlacementQuery.class), () -> 1 << 20),
             refs);
     when(uploads.reserveStaged(any()))
         .thenAnswer(
