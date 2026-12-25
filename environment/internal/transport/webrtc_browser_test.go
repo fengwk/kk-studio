@@ -59,7 +59,7 @@ func TestWebRTCBrowserPeer(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	carrier, err := newWebRTCCarrierWithUDPMux(nil, 4096, nil)
+	carrier, err := newWebRTCCarrierWithUDPMux(nil, 4096, slowUDPMux(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,11 +95,14 @@ func TestWebRTCBrowserPeer(t *testing.T) {
 	if err := stream.Accept(nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := io.Copy(stream, stream); err != nil {
+	if _, err := io.CopyN(stream, stream, 65_536); err != nil {
 		t.Fatal(err)
 	}
 	if err := stream.CloseWrite(); err != nil {
 		t.Fatal(err)
+	}
+	if rest, err := io.ReadAll(stream); err != nil || len(rest) != 200*1024 {
+		t.Fatalf("read %d final bytes, %v", len(rest), err)
 	}
 	<-session.Done()
 }

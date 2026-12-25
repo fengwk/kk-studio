@@ -21,7 +21,7 @@ export interface DaemonEvents {
   exchangeP2pOffer(target: DaemonTarget, offer: string, signal?: AbortSignal): Promise<string>
 }
 
-type Carrier = Pick<MuxSession, 'closed' | 'goAway' | 'openStream' | 'close'>
+type Carrier = Pick<MuxSession, 'draining' | 'goAway' | 'openStream' | 'close'>
 type Connect = (target: DaemonTarget, events: DaemonEvents, signal: AbortSignal) => Promise<Carrier>
 
 const connectRelay: Connect = async (target, events, signal) => {
@@ -84,7 +84,7 @@ interface Entry {
   controller: AbortController
   current?: { session: Carrier; route: StreamRoute }
   connecting?: Promise<void>
-  upgrading?: boolean
+  upgrading?: Promise<void>
   retry?: ReturnType<typeof setTimeout>
   idle?: ReturnType<typeof setTimeout>
   active: number
@@ -151,7 +151,8 @@ export class DaemonConnections {
     this.emit()
     try {
       while (!entry.current) {
-        entry.connecting ??= this.connect(entry).finally(() => { currentEntry.connecting = undefined })
+        // The Daemon retires the relay once it has the direct session, possibly before this side does.
+        entry.connecting ??= (entry.upgrading ?? this.connect(entry)).finally(() => { currentEntry.connecting = undefined })
         try {
           await untilAborted(entry.connecting, signal)
         } catch (error) {
@@ -232,7 +233,7 @@ export class DaemonConnections {
     const previous = entry.current
     entry.current = { session, route }
     if (previous) previous.session.goAway(ErrorCode.NO_ERROR, '', Infinity)
-    void session.closed.then(() => {
+    void session.draining.then(() => {
       if (entry.controller.signal.aborted || entry.current?.session !== session) return
       entry.current = undefined
       this.backoff(entry)
@@ -246,24 +247,23 @@ export class DaemonConnections {
         entry.current?.route !== 'Relay' || entry.controller.signal.aborted) return
     entry.retry = setTimeout(() => {
       entry.retry = undefined
-      void this.upgrade(entry)
+      if (entry.current?.route !== 'Relay') return
+      entry.upgrading = this.upgrade(entry).finally(() => {
+        entry.upgrading = undefined
+        const delay = entry.p2pDelay
+        entry.p2pDelay = Math.min(delay * 2, 300_000)
+        this.scheduleUpgrade(entry, delay)
+      })
     }, delay)
   }
 
   private async upgrade(entry: Entry) {
-    const previous = entry.current
-    entry.upgrading = true
     try {
       const session = await this.direct(entry.target, entry.events, entry.controller.signal)
-      if (entry.controller.signal.aborted || entry.current !== previous || !entry.active || !entry.target.p2p) session.close()
+      if (entry.controller.signal.aborted || !entry.active || !entry.target.p2p) session.close()
       else this.select(entry, session, 'P2P')
     } catch {
       // Relay remains available when direct connectivity is unavailable.
-    } finally {
-      entry.upgrading = false
-      const delay = entry.p2pDelay
-      entry.p2pDelay = Math.min(delay * 2, 300_000)
-      this.scheduleUpgrade(entry, delay)
     }
   }
 }

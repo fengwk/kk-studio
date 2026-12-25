@@ -1,11 +1,10 @@
 import type { AgentDTO } from '@/shared/api/generated/contracts'
 import { useQuery, type QueryStatus } from '@tanstack/react-query'
 import { agentSelectOptions } from '@/shared/lib/agent-groups'
-import { agentService } from '@/shared/api/agent-service'
+import { ownAgentsQuery } from '@/shared/api/agent-queries'
 import { useI18n } from '@/shared/i18n'
 import type { SelectOption } from '@/shared/lib/select-option'
-import { listChatSpaceAgents, listChatSpaceEnvironments } from './chat-space-api'
-import { chatSpaceKeys } from './queries'
+import { chatSpaceAgentsQuery, chatSpaceEnvironmentsQuery } from './queries'
 
 export interface PlacementChoices {
   options: SelectOption[]
@@ -22,21 +21,9 @@ export interface PlacementAgentChoices extends PlacementChoices {
 /** Session and schedule placement use the same eligible assets, not the personal settings inventory. */
 export function useSpacePlacementOptions(spaceId: string, userId: string, enabled = true) {
   const { t } = useI18n()
-  const environments = useQuery({
-    queryKey: [...chatSpaceKeys.space(spaceId), 'environments'],
-    queryFn: ({ signal }) => listChatSpaceEnvironments(spaceId, signal),
-    enabled,
-  })
-  const spaceAgents = useQuery({
-    queryKey: chatSpaceKeys.agents(spaceId),
-    queryFn: ({ signal }) => listChatSpaceAgents(spaceId, signal),
-    enabled,
-  })
-  const personal = useQuery({
-    queryKey: ['catalog-agents', userId],
-    queryFn: ({ signal }) => agentService.listAgents(signal),
-    enabled,
-  })
+  const environments = useQuery({ ...chatSpaceEnvironmentsQuery(spaceId), enabled })
+  const spaceAgents = useQuery({ ...chatSpaceAgentsQuery(spaceId), enabled })
+  const personal = useQuery({ ...ownAgentsQuery, enabled })
 
   function option(asset: { id: string; name: string }, owned: boolean): SelectOption {
     return { value: asset.id, label: `${asset.name} (${t(owned ? 'chatSpace.owned' : 'chatSpace.shared')})` }

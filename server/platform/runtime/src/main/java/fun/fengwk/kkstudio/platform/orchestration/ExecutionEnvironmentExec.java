@@ -6,6 +6,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey.Kind;
@@ -87,8 +88,8 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
     if (args.size() != 4) {
       return ExecutionOperations.invalid();
     }
-    UUID id = ExecutionOperations.parseId(args.get(1));
-    UUID target = ExecutionOperations.parseId(args.get(2));
+    UUID id = Uuids.parseCanonicalOrNull(args.get(1));
+    UUID target = Uuids.parseCanonicalOrNull(args.get(2));
     String workdir = args.get(3);
     if (id == null || target == null) {
       return ExecutionOperations.invalid();
@@ -134,13 +135,6 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
     return ExecutionOperations.success(json, Map.of("target", issued));
   }
 
-  private static boolean isFinished(String outcome) {
-    return outcome != null
-        && !outcome.equals("PENDING")
-        && !outcome.equals("RUNNING")
-        && !outcome.equals("UNKNOWN");
-  }
-
   private ExecutionResult status(Execution execution, UUID source, List<String> args) {
     UUID id = ExecutionOperations.operationId(args);
     if (id == null) {
@@ -157,7 +151,7 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
     if (operation == null) {
       return ExecutionOperations.forbidden();
     }
-    if (isFinished(operation.outcome())) {
+    if (operation.outcome() != null) {
       var target = grants.readyDaemon(operation.host());
       if (target != null && target.instanceId().equals(operation.instance())) {
         grants.revokeOperation(operation.host(), operation.instance(), source, id, "exec");

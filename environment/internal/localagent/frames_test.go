@@ -19,7 +19,7 @@ import (
 func TestFramesPreserveFields(t *testing.T) {
 	for _, kind := range []string{"text", "thinking", "tool", "step", "job", "input", "waiting", "resumed", "compaction", "question", "ended"} {
 		t.Run(kind, func(t *testing.T) {
-			turn := newTurn([32]byte{}, [32]byte{})
+			turn := newTurn([32]byte{})
 			epoch := turn.StreamEpoch()
 			raw := fmt.Sprintf(`{"type":%q,"streamEpoch":%q,"seq":2,"step":7,"callId":"call","unknown":{"nested":[1,true,"value"]},"outcome":{"kind":"completed"}}`, kind, epoch)
 			session := fmt.Sprintf(`{"type":"session","streamEpoch":%q,"seq":1,"nativeSessionId":"native"}`, epoch)
@@ -49,7 +49,7 @@ func TestFramesPreserveFields(t *testing.T) {
 func TestRejectInvalidFrames(t *testing.T) {
 	for _, kind := range []string{"session", "event", "turn_ended", "compact_ended", "input_handled", "error", "unknown"} {
 		t.Run(kind, func(t *testing.T) {
-			turn := newTurn([32]byte{}, [32]byte{})
+			turn := newTurn([32]byte{})
 			epoch := turn.StreamEpoch()
 			frames := fmt.Sprintf("{\"type\":\"session\",\"streamEpoch\":%q,\"seq\":1,\"nativeSessionId\":\"n\"}\n{\"type\":%q,\"streamEpoch\":%q,\"seq\":2,\"nativeSessionId\":\"n\"}\n", epoch, kind, epoch)
 			if err := turn.read(strings.NewReader(frames), nil); !errors.Is(err, errBridgeProtocol) {
@@ -60,7 +60,7 @@ func TestRejectInvalidFrames(t *testing.T) {
 }
 
 func TestEndsWithoutSessionWhenItNeverOpened(t *testing.T) {
-	turn := newTurn([32]byte{}, [32]byte{})
+	turn := newTurn([32]byte{})
 	frame := fmt.Sprintf("{\"type\":\"ended\",\"streamEpoch\":%q,\"seq\":1,\"outcome\":{\"kind\":\"failed\",\"code\":\"session_open_failed\"}}\n", turn.StreamEpoch())
 	if err := turn.read(strings.NewReader(frame), nil); err != nil {
 		t.Fatal(err)
@@ -68,7 +68,7 @@ func TestEndsWithoutSessionWhenItNeverOpened(t *testing.T) {
 	if terminal := turn.Snapshot().Terminal; terminal == nil || !strings.Contains(string(terminal.Outcome), "session_open_failed") {
 		t.Fatalf("native start failure was replaced: %+v", terminal)
 	}
-	text := newTurn([32]byte{}, [32]byte{})
+	text := newTurn([32]byte{})
 	other := fmt.Sprintf("{\"type\":\"text\",\"streamEpoch\":%q,\"seq\":1,\"step\":1,\"text\":\"x\"}\n", text.StreamEpoch())
 	if text.read(strings.NewReader(other), nil) == nil {
 		t.Fatal("output before session was accepted")
@@ -76,7 +76,7 @@ func TestEndsWithoutSessionWhenItNeverOpened(t *testing.T) {
 }
 
 func TestStopJobCapability(t *testing.T) {
-	turn := newTurn([32]byte{}, [32]byte{})
+	turn := newTurn([32]byte{})
 	close(turn.ready)
 	if _, err := turn.control(t.Context(), command{Type: "stop_job", JobID: "job"}); err != ErrUnsupported {
 		t.Fatalf("expected unsupported, got %v", err)
@@ -201,7 +201,7 @@ func TestLiveRunSurvivesClockAdvance(t *testing.T) {
 func TestSteerRequestAndStopJobCommands(t *testing.T) {
 	for _, kind := range []string{"steer", "stop_job"} {
 		t.Run(kind, func(t *testing.T) {
-			turn := newTurn([32]byte{}, [32]byte{})
+			turn := newTurn([32]byte{})
 			turn.state.Capabilities = Capabilities{Steer: true, StopJob: true}
 			close(turn.ready)
 			h := &host{turns: map[string]*Turn{"run": turn}}

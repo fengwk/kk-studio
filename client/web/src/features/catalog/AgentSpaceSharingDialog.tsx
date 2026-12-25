@@ -3,8 +3,8 @@ import { formatAgentLabel } from '@/shared/lib/agent-label'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { matchPath, parsePath, useLocation } from 'react-router'
 import { useAccount } from '@/features/account/account-context'
-import { listChatSpaceAgents, listChatSpaces, shareChatSpaceAgent, unshareChatSpaceAgent } from '@/features/chat-space/chat-space-api'
-import { chatSpaceKeys } from '@/features/chat-space/queries'
+import { listChatSpaces, shareChatSpaceAgent, unshareChatSpaceAgent } from '@/features/chat-space/chat-space-api'
+import { chatSpaceAgentsQuery, chatSpaceKeys } from '@/features/chat-space/queries'
 import { useAgentSharingSkills } from '@/features/chat-space/useAgentSharingSkills'
 import { isConflictReason } from '@/shared/api/client'
 import type { AgentDTO } from '@/shared/api/generated/contracts'
@@ -34,8 +34,7 @@ export function AgentSpaceSharingDialog({ agent, environmentName, onClose }: {
   const spacesKey = chatSpaceKeys.spaces(userId)
   const spaces = useQuery({ queryKey: spacesKey, queryFn: ({ signal }) => listChatSpaces(signal) })
   const space = spaces.data?.find(item => item.id === selected)
-  const sharing = useQuery({ queryKey: chatSpaceKeys.agents(selected), enabled: !!space,
-    queryFn: ({ signal }) => listChatSpaceAgents(selected, signal) })
+  const sharing = useQuery({ ...chatSpaceAgentsQuery(selected), enabled: !!space })
   useResourceSync({ kind: 'chat-spaces' }, {
     sync: () => client.invalidateQueries({ queryKey: spacesKey }), syncOn: name => name === 'changed',
   })
@@ -51,7 +50,6 @@ export function AgentSpaceSharingDialog({ agent, environmentName, onClose }: {
       await Promise.all([
         client.invalidateQueries({ queryKey: chatSpaceKeys.agents(id) }),
         client.invalidateQueries({ queryKey: queryKeys.agents.list }),
-        client.invalidateQueries({ queryKey: ['thread-agent-identities', userId] }),
       ])
       onClose()
     },

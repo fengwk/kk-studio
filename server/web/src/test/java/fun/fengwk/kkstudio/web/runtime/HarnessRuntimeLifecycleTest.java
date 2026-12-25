@@ -26,15 +26,14 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.beans.factory.ObjectProvider;
 
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.processor.ShellJobProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
-import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionDrain;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionLifecycle;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 
 import java.time.Duration;
-import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -46,6 +45,7 @@ class HarnessRuntimeLifecycleTest {
 
   private static final Duration DRAIN_TIMEOUT = Duration.ofSeconds(60);
   private static final Duration LEASE_DURATION = Duration.ofSeconds(30);
+  private final DriverRegistry drivers = mock(DriverRegistry.class);
   private final ShellJobProcessor shellJobs = mock(ShellJobProcessor.class);
 
   private HarnessRuntimeLifecycle defaultLifecycle(
@@ -55,11 +55,11 @@ class HarnessRuntimeLifecycleTest {
       ToolProcessor toolProcessor,
       ObjectProvider<EnvironmentDaemonServer> daemonServerProvider,
       Duration drainTimeout) {
-    when(executionLifecycle.drain(any())).thenReturn(new LocalExecutionDrain(List.of(), false));
     return new HarnessRuntimeLifecycle(
         workersEnabled,
         dispatcher,
         executionLifecycle,
+        drivers,
         toolProcessor,
         shellJobs,
         daemonServerProvider,
@@ -86,9 +86,9 @@ class HarnessRuntimeLifecycleTest {
     verify(executionLifecycle).start();
     verify(dispatcher).start();
     verify(dispatcher).stop();
-    verify(shellJobs).drain(any());
-    verify(executionLifecycle).awaitDrain(any());
-    verify(executionLifecycle).drain(any());
+    verify(drivers).handoverWork();
+    verify(shellJobs).close();
+    verify(executionLifecycle, times(2)).awaitDrain(any());
     verify(executionLifecycle).close();
     assertFalse(lifecycle.isRunning());
   }
@@ -169,12 +169,10 @@ class HarnessRuntimeLifecycleTest {
     verify(dispatcher).stop();
     assertTrue(lifecycle.isRunning());
     verify(executionLifecycle, never()).awaitDrain(any());
-    verify(executionLifecycle, never()).drain(any());
 
     lifecycle.stop();
     verify(dispatcher, times(2)).stop();
-    verify(executionLifecycle).awaitDrain(any());
-    verify(executionLifecycle).drain(any());
+    verify(executionLifecycle, times(2)).awaitDrain(any());
     assertFalse(lifecycle.isRunning());
   }
 
@@ -285,32 +283,40 @@ class HarnessRuntimeLifecycleTest {
     lifecycle.start();
     lifecycle.stop();
 
-    InOrder inOrder = inOrder(dispatcher, executionLifecycle, daemonServerProvider, toolProcessor);
+    InOrder inOrder =
+        inOrder(
+            dispatcher,
+            executionLifecycle,
+            drivers,
+            daemonServerProvider,
+            shellJobs,
+            toolProcessor);
     inOrder.verify(dispatcher).stop();
     inOrder.verify(executionLifecycle).awaitDrain(DRAIN_TIMEOUT);
+    inOrder.verify(drivers).handoverWork();
     inOrder.verify(daemonServerProvider).ifAvailable(any());
+    inOrder.verify(shellJobs).close();
     inOrder.verify(toolProcessor).drain(any());
-    inOrder.verify(executionLifecycle).drain(any());
+    inOrder.verify(executionLifecycle).awaitDrain(any());
     inOrder.verify(executionLifecycle).close();
     assertFalse(lifecycle.isRunning());
   }
 
   @Test
-  void blockingRemoteCleanupStaysBoundedAndStillClosesPhysicalLifecycle() throws Exception {
+  void blockingHandoverStaysBoundedAndStillClosesPhysicalLifecycle() throws Exception {
     HarnessWorkDispatcher dispatcher = mock(HarnessWorkDispatcher.class);
     LocalExecutionLifecycle executionLifecycle = mock(LocalExecutionLifecycle.class);
     ToolProcessor toolProcessor = mock(ToolProcessor.class);
     EnvironmentDaemonServer daemonServer = mock(EnvironmentDaemonServer.class);
-    when(executionLifecycle.drain(any())).thenReturn(new LocalExecutionDrain(List.of(), false));
 
     CountDownLatch daemonEntered = new CountDownLatch(1);
     CountDownLatch daemonRelease = new CountDownLatch(1);
     CountDownLatch toolEntered = new CountDownLatch(1);
     CountDownLatch toolRelease = new CountDownLatch(1);
-    AtomicReference<Thread> cleanupThread = new AtomicReference<>();
+    AtomicReference<Thread> handoverThread = new AtomicReference<>();
     doAnswer(
             invocation -> {
-              cleanupThread.compareAndSet(null, Thread.currentThread());
+              handoverThread.compareAndSet(null, Thread.currentThread());
               daemonEntered.countDown();
               awaitIgnoringInterrupt(daemonRelease);
               return null;
@@ -319,7 +325,7 @@ class HarnessRuntimeLifecycleTest {
         .drain();
     doAnswer(
             invocation -> {
-              cleanupThread.compareAndSet(null, Thread.currentThread());
+              handoverThread.compareAndSet(null, Thread.currentThread());
               toolEntered.countDown();
               awaitIgnoringInterrupt(toolRelease);
               return null;
@@ -332,14 +338,15 @@ class HarnessRuntimeLifecycleTest {
             true,
             dispatcher,
             executionLifecycle,
+            drivers,
             toolProcessor,
-            mock(ShellJobProcessor.class),
+            shellJobs,
             provider(daemonServer),
             Duration.ZERO,
             () -> Duration.ofMillis(200));
     lifecycle.start();
 
-    Thread cleanup = null;
+    Thread handover = null;
     try {
       long startedAt = System.nanoTime();
       assertTimeoutPreemptively(
@@ -350,12 +357,10 @@ class HarnessRuntimeLifecycleTest {
       Duration elapsed = Duration.ofNanos(System.nanoTime() - startedAt);
       assertTrue(
           elapsed.compareTo(Duration.ofSeconds(2)) < 0,
-          "stop must return without waiting for blocking remote cleanup: " + elapsed);
-      assertTrue(daemonEntered.await(5, TimeUnit.SECONDS), "daemon cleanup must start");
-      assertEquals(
-          1, toolEntered.getCount(), "daemon cleanup must still be blocking tool handover");
-      verify(executionLifecycle).awaitDrain(any());
-      verify(executionLifecycle).drain(any());
+          "stop must return without waiting for a blocking handover: " + elapsed);
+      assertTrue(daemonEntered.await(5, TimeUnit.SECONDS), "daemon drain must start");
+      assertEquals(1, toolEntered.getCount(), "daemon drain must still be blocking tool handover");
+      verify(executionLifecycle, times(2)).awaitDrain(any());
       verify(executionLifecycle).close();
 
       daemonRelease.countDown();
@@ -364,20 +369,20 @@ class HarnessRuntimeLifecycleTest {
     } finally {
       daemonRelease.countDown();
       toolRelease.countDown();
-      cleanup = cleanupThread.get();
-      if (cleanup != null) {
-        cleanup.join(5_000);
+      handover = handoverThread.get();
+      if (handover != null) {
+        handover.join(5_000);
       }
     }
 
-    assertNotNull(cleanup, "background cleanup must execute on its own thread");
-    assertFalse(cleanup.isAlive(), "background cleanup must finish after the test releases it");
+    assertNotNull(handover, "handover must execute on its own thread");
+    assertFalse(handover.isAlive(), "handover must finish after the test releases it");
   }
 
   @ParameterizedTest
   @ValueSource(ints = {1, 2, 3})
   void localFailureNeverSkipsClosingThePhysicalLifecycle(int failingStage) {
-    // 两次 drain 与 close 的任何本地故障都须上报，且不能绕过目录锁保留的 close。
+    // 两次等待与 close 的任何本地故障都须上报，且不能绕过目录锁保留的 close。
     HarnessWorkDispatcher dispatcher = mock(HarnessWorkDispatcher.class);
     LocalExecutionLifecycle physical = mock(LocalExecutionLifecycle.class);
     HarnessRuntimeLifecycle lifecycle =
@@ -386,42 +391,41 @@ class HarnessRuntimeLifecycleTest {
     IllegalStateException failure = new IllegalStateException("local lifecycle failure");
     switch (failingStage) {
       case 1 -> when(physical.awaitDrain(any())).thenThrow(failure);
-      case 2 -> when(physical.drain(any())).thenThrow(failure);
+      case 2 -> when(physical.awaitDrain(any())).thenReturn(null).thenThrow(failure);
       case 3 -> doThrow(failure).when(physical).close();
       default -> throw new AssertionError(failingStage);
     }
     lifecycle.start();
 
     assertSame(failure, assertThrows(IllegalStateException.class, lifecycle::stop));
-    verify(physical).awaitDrain(any());
-    verify(physical).drain(any());
+    verify(physical, times(2)).awaitDrain(any());
     verify(physical).close();
     assertFalse(lifecycle.isRunning());
   }
 
   @Test
-  void remoteCleanupFailureIsReportedAfterPhysicalLifecycleClose() {
+  void handoverFailureIsReportedAfterPhysicalLifecycleClose() {
     HarnessWorkDispatcher dispatcher = mock(HarnessWorkDispatcher.class);
     LocalExecutionLifecycle executionLifecycle = mock(LocalExecutionLifecycle.class);
     ToolProcessor toolProcessor = mock(ToolProcessor.class);
     EnvironmentDaemonServer daemonServer = mock(EnvironmentDaemonServer.class);
-    when(executionLifecycle.drain(any())).thenReturn(new LocalExecutionDrain(List.of(), false));
-    IllegalStateException cleanupFailure = new IllegalStateException("daemon drain failed");
-    doThrow(cleanupFailure).when(daemonServer).drain();
+    IllegalStateException handoverFailure = new IllegalStateException("daemon drain failed");
+    doThrow(handoverFailure).when(daemonServer).drain();
     HarnessRuntimeLifecycle lifecycle =
         new HarnessRuntimeLifecycle(
             true,
             dispatcher,
             executionLifecycle,
+            drivers,
             toolProcessor,
-            mock(ShellJobProcessor.class),
+            shellJobs,
             provider(daemonServer),
             DRAIN_TIMEOUT,
             () -> LEASE_DURATION);
 
     lifecycle.start();
 
-    assertSame(cleanupFailure, assertThrows(IllegalStateException.class, lifecycle::stop));
+    assertSame(handoverFailure, assertThrows(IllegalStateException.class, lifecycle::stop));
     verify(executionLifecycle).close();
     verify(toolProcessor, never()).drain(any());
     assertFalse(lifecycle.isRunning());
@@ -440,8 +444,8 @@ class HarnessRuntimeLifecycleTest {
     lifecycle.stop();
 
     ArgumentCaptor<Duration> lifecycleBudgets = ArgumentCaptor.forClass(Duration.class);
-    verify(executionLifecycle).awaitDrain(DRAIN_TIMEOUT);
-    verify(executionLifecycle).drain(lifecycleBudgets.capture());
+    verify(executionLifecycle, times(2)).awaitDrain(lifecycleBudgets.capture());
+    assertEquals(DRAIN_TIMEOUT, lifecycleBudgets.getAllValues().getFirst());
 
     Duration totalBudget = DRAIN_TIMEOUT.plus(LEASE_DURATION);
     Duration remainingBudget = lifecycleBudgets.getValue();
@@ -500,8 +504,8 @@ class HarnessRuntimeLifecycleTest {
 
     verify(dispatcher).stop();
     ArgumentCaptor<Duration> lifecycleBudgets = ArgumentCaptor.forClass(Duration.class);
-    verify(executionLifecycle).awaitDrain(Duration.ZERO);
-    verify(executionLifecycle).drain(lifecycleBudgets.capture());
+    verify(executionLifecycle, times(2)).awaitDrain(lifecycleBudgets.capture());
+    assertEquals(Duration.ZERO, lifecycleBudgets.getAllValues().getFirst());
     assertTrue(lifecycleBudgets.getValue().compareTo(LEASE_DURATION) <= 0);
     verify(toolProcessor).drain(any());
     assertFalse(lifecycle.isRunning());
@@ -521,8 +525,9 @@ class HarnessRuntimeLifecycleTest {
                 true,
                 dispatcher,
                 executionLifecycle,
+                drivers,
                 toolProcessor,
-                mock(ShellJobProcessor.class),
+                shellJobs,
                 daemonServerProvider,
                 Duration.ofSeconds(-1),
                 () -> LEASE_DURATION));
@@ -531,8 +536,9 @@ class HarnessRuntimeLifecycleTest {
             true,
             dispatcher,
             executionLifecycle,
+            drivers,
             toolProcessor,
-            mock(ShellJobProcessor.class),
+            shellJobs,
             daemonServerProvider,
             DRAIN_TIMEOUT,
             () -> Duration.ofSeconds(-1));
@@ -540,8 +546,9 @@ class HarnessRuntimeLifecycleTest {
     assertThrows(IllegalArgumentException.class, lifecycle::stop);
   }
 
+  /** 内核在应用任务调度之前启动、之后停止。 */
   @Test
-  void lifecyclePhaseIsMaxInt() {
+  void lifecyclePhaseIsBelowApplicationDispatchers() {
     HarnessWorkDispatcher dispatcher = mock(HarnessWorkDispatcher.class);
     HarnessRuntimeLifecycle lifecycle =
         defaultLifecycle(
@@ -551,7 +558,7 @@ class HarnessRuntimeLifecycleTest {
             mock(ToolProcessor.class),
             provider(null),
             DRAIN_TIMEOUT);
-    assertEquals(Integer.MAX_VALUE, lifecycle.getPhase());
+    assertEquals(Integer.MAX_VALUE - 1, lifecycle.getPhase());
   }
 
   @SuppressWarnings("unchecked")
@@ -570,14 +577,14 @@ class HarnessRuntimeLifecycleTest {
     return provider;
   }
 
-  /** 模拟忽略中断的阻塞 JDBC 清理；只有测试显式 release 才继续。 */
+  /** 模拟忽略中断的阻塞 JDBC 移交；只有测试显式 release 才继续。 */
   private static void awaitIgnoringInterrupt(CountDownLatch latch) {
     while (true) {
       try {
         latch.await();
         return;
       } catch (InterruptedException ignored) {
-        // 故意保留阻塞，验证 stop 不依赖后台清理响应中断。
+        // 故意保留阻塞，验证 stop 不依赖后台移交响应中断。
       }
     }
   }

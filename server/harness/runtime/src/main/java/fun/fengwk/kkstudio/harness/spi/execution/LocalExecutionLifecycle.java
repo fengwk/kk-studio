@@ -27,15 +27,13 @@ public interface LocalExecutionLifecycle extends AutoCloseable {
   LocalExecutionHandle begin(
       LocalExecutionIdentity identity, LocalExecutionRegistration registration);
 
-  /** 停止新登记并有界等待自然退出；不取消仍在等待远端结果的执行，也不取消其他本地 body。 */
-  LocalExecutionDrain awaitDrain(Duration timeout);
-
   /**
-   * 停止新登记并在 deadline 前等待全部物理句柄结束；超时后请求取消剩余本地 body，并返回仍未结束的执行。
+   * 停止新登记并有界等待全部物理句柄结束，返回仍未结束的执行。
    *
-   * <p>超时或存在无法证明的退出时，日志目录锁保留到 JVM 退出。
+   * <p>等待从不取消执行：只有持有执行的处理器才能先放弃所有权、再经 {@link LocalExecutionHandle#requestCancel()} 中断
+   * body，否则中断产生的结果会被当作任务结果落库。
    */
-  LocalExecutionDrain drain(Duration timeout);
+  LocalExecutionDrain awaitDrain(Duration timeout);
 
   /** 停止新登记；仍有物理执行或未证明退出时保留日志目录锁到 JVM 退出。 */
   @Override

@@ -55,16 +55,16 @@ flowchart TD
 | **数据库** | `KK_STUDIO_DB_URL`、`KK_STUDIO_DB_USER`、`KK_STUDIO_DB_PASSWORD` | 必填，PostgreSQL 17 |
 | **对象存储（S3）** | `KK_STUDIO_STORAGE_S3_`：`ENDPOINT` / `REGION` / `BUCKET` / `ACCESS_KEY` / `SECRET_KEY` | 必填；桶须事先建好并保持私有，Studio 不会自动创建，启动时访问不到桶会直接失败；可选 `PUBLIC_ENDPOINT`（缺省回退服务端 endpoint） |
 | **首次管理员** | `KK_STUDIO_BOOTSTRAP_ADMIN_`：`PASSWORD` / `USERNAME` | 空库首次启动必填密码（8–128 字符，非全空白且禁止 `kkstudio`）；用户名默认 `kkstudio`（1–32 字符 `^[a-z0-9][a-z0-9._-]*$`）。仅唯一 Flyway owner 初始化 |
-| **IDE Origin** | `KK_STUDIO_IDE_ORIGIN`（`kk-studio.ide.origin`） | 必填 `scheme://host[:port]`（无路径）；不合法时开窗返回 `IDE_ORIGIN_UNAVAILABLE` |
+| **IDE Origin** | `KK_STUDIO_IDE_ORIGIN`（`kk-studio.ide.origin`） | 可选，无默认值（留空即不使用 IDE）。值为 `scheme://host[:port]` 的裸 origin（无路径、query、fragment、userinfo）；未配置或与当前主站 origin 不满足下述规则时开窗返回 `IDE_ORIGIN_UNAVAILABLE`：HTTPS 主站要求同站不同 hostname 的 `https://` origin，局域网 HTTP 主站要求同主机不同端口的 `http://` origin |
 | **退出确认卷** | `KK_STUDIO_EXIT_CONFIRMATION_DIRECTORY` | 默认 `${user.dir}/.kkstudio/execution-exits`（镜像 `/app/execution-exits`），**每节点独占持久卷**，归 UID `10001` 所有（`0700` / `.lock` `0600`） |
-| **优雅停止预算** | `DRAIN_TIMEOUT`（60s）+ `LEASE_DURATION`（30s） | `KK_STUDIO_HARNESS_RUNTIME_DRAIN_TIMEOUT` + `DISPATCHER_LEASE_DURATION` 默认合计 90s；须配 `SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE=100s`、容器 `stop_grace_period: 120s` |
+| **优雅停止预算** | `DRAIN_TIMEOUT`（60s）+ `LEASE_DURATION`（30s） | `KK_STUDIO_HARNESS_RUNTIME_DRAIN_TIMEOUT` + `DISPATCHER_LEASE_DURATION` 默认合计 90s，画布函数与空间排期在此之前各最多再用 10s；须配 `SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE=100s`、容器 `stop_grace_period: 120s` |
 | **并发与资源预算** | `MODEL_MAX_CONCURRENCY`（16）· `TOOL_MAX_CONCURRENCY`（64）· `PLUGINS_RESOURCE_*` | 均带 `KK_STUDIO_` 前缀；插件远端资源默认 `max-bytes=256MiB`（硬上限 `1GiB`，仅 HTTPS、禁重定向、DNS 固定 IP）；Subagent 并发归系统设置 `aiRuntime.subagent*` |
 | **多节点角色** | `SPRING_FLYWAY_ENABLED` · `WORKERS_ENABLED` · `DISPATCHER_*` | `KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED`；多节点部署时仅唯一节点开启 Flyway |
 
 ### 退出确认 Journal 运维守则
 
 - **严禁破坏证据**：若节点因退出确认卷故障告警或滞留退出记录，**禁止抢先重启容器、清空卷或删除 `.lock`**；后台按 `1/2/4/8/16/30s` 退避重试，遇不变量冲突每 30s 复核，待数据库恢复后自动完成。
-- **排空行为**：节点停止时按总 deadline 依次停止新认领与执行准入 → 等待本地执行自然结束 → Daemon 发送 `GOAWAY` 释放路由租约并移交可重挂接远端工具 → 持久化退出证据并反注册集群节点。
+- **排空行为**：节点停止时先停止并移交画布函数与空间排期，再按总 deadline 依次停止新认领与执行准入 → 等待本地执行自然结束 → 移交仍在运行的模型调用、后台命令与可重挂接的远端工具，Daemon 发送 `GOAWAY` 并释放路由租约 → 持久化退出证据并反注册集群节点。
 
 ### 出站网络策略（在线设置）
 
@@ -82,8 +82,8 @@ Backend 出站策略在 **系统设置 → 网络**（`backendNetwork`）中在�
 
 | 拓扑 | Studio Origin | IDE Origin（`KK_STUDIO_IDE_ORIGIN`） | Cookie 与安全说明 |
 | --- | --- | --- | --- |
-| **生产 HTTPS（推荐）** | `https://studio.example.com` | `https://studio-ide.example.com`（同站不同 hostname） | Studio 用 `__Host-studio_session`，IDE 用 `Path=/ide/{envId}/{viewId}/; HttpOnly; SameSite=Strict; Secure`，两域 Cookie 严格隔离 |
-| **局域网 HTTP** | `http://192.168.1.10:8080` | `http://192.168.1.10:8081`（同主机不同端口） | 同一主机 HTTP Cookie 不按端口隔离；核心工作台与 IDE 可用，Webview 与剪贴板读取需 HTTPS 或 `localhost` |
+| **生产 HTTPS（推荐）** | `https://studio.example.com` | `https://studio-ide.example.com`（同站不同 hostname） | Studio 在 HTTPS 下用 `__Host-studio_session`（`Path=/; HttpOnly; SameSite=Strict; Secure`）；IDE 用 `kk_ide_session`，`Path` 为当前视图基址 `/ide/{envId}/{viewId}/`，`HttpOnly; SameSite=Strict`，仅当请求为 HTTPS 时加 `Secure`；两域 Cookie 严格隔离 |
+| **局域网 HTTP** | `http://192.168.1.10:8080` | `http://192.168.1.10:8081`（同主机不同端口） | 同一主机 HTTP Cookie 不按端口隔离；Studio 在 HTTP 下改用 `studio_session`（不加 `Secure`）；核心工作台与 IDE 可用，Webview 与剪贴板读取需 HTTPS 或 `localhost` |
 
 ### 反向代理路由与转发要求
 
@@ -92,8 +92,8 @@ Backend 出站策略在 **系统设置 → 网络**（`backendNetwork`）中在�
 | 入口路径 | 协议要求 | 关键代理配置 |
 | --- | --- | --- |
 | 主站 UI / `/api/**` / SPA | HTTP/HTTPS | 正常反代；禁止缓存 `/index.html` 与 API 响应，`/assets/**` 可长缓存 |
-| `/ws/client` | WebSocket Upgrade | **必须启用 `permessage-deflate`** 与长连接超时 |
-| `/ws/daemon?environmentId=<UUID>` | WebSocket Upgrade | 原样转发，**无需压缩扩展**，建议适当放宽读/写空闲超时 |
+| `/ws/client` | WebSocket Upgrade | 透传 Upgrade 并设置长连接读写超时 |
+| `/ws/daemon?environmentId=<UUID>` | WebSocket Upgrade | 原样转发 `upgrade` 与 `connection` 头，建议适当放宽读/写空闲超时 |
 | `/ide-static/<codeServerVersion>/lib/vscode/...` | HTTP GET / HEAD | 强缓存版本化静态资源（`immutable`），由 IDE Origin 提供 |
 | `/ide/{environmentId}/{viewId}/...` | 普通 HTTP/HTTPS | **无需 WebSocket Upgrade**（VS Code 数据连接走浏览器↔Daemon 端到端 `ide-data` Mux 流）；`/__ide/session` 依赖精确 `Origin` 与单源 CORS |
 
@@ -107,7 +107,7 @@ Backend 出站策略在 **系统设置 → 网络**（`backendNetwork`）中在�
 
 ## 隔离栈与测试拓扑
 
-仓库内置四套隔离 Compose 栈，全部绑定 loopback 端口、隔离数据卷，互不干扰：
+仓库内置四套可复用的隔离 Compose 栈（E2E 入口另按次创建一个临时依赖栈），全部绑定 loopback 端口、隔离数据卷，互不干扰：
 
 | 栈 | 配置与入口 | 端口与存储 | 用途 |
 | --- | --- | --- | --- |
@@ -154,8 +154,8 @@ Backend 出站策略在 **系统设置 → 网络**（`backendNetwork`）中在�
 
 ```bash
 docker compose -p kk-studio-local -f deploy/local/compose.yaml down --volumes --remove-orphans
-docker compose -p kk-studio-canvas-test -f deploy/test/compose.yaml down --volumes --remove-orphans
-./scripts/dev/verify/e2e/distributed.sh down
+COMPOSE_PROFILES=app docker compose -p kk-studio-canvas-test -f deploy/test/compose.yaml down --volumes --remove-orphans
+./scripts/dev/verify/e2e/distributed.sh down --volumes
 ./scripts/dev/verify/reliability/stack.sh down --volumes
 ```
 

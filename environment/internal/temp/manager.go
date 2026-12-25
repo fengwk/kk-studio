@@ -160,17 +160,6 @@ func (m *Manager) reserve(cwd, name string, size int64, upload *Upload) (*Writer
 
 func (m *Manager) path(e *entry) string { return filepath.Join(e.CWD, m.relative(e.ID, e.Name)) }
 
-// Lookup returns the durable receipt of a published entry still in the manifest.
-// A false result means there is no confirmed publication for the ID.
-func (m *Manager) Lookup(id string) (Receipt, bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if e := m.entries[id]; e != nil && e.Published && e.RemovedAt.IsZero() {
-		return *e.Receipt, true
-	}
-	return Receipt{}, false
-}
-
 // AcquireRead pins a published, unexpired entry. Release is idempotent.
 func (m *Manager) AcquireRead(id string) (release func(), err error) {
 	m.mu.Lock()

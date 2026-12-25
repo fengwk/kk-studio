@@ -169,7 +169,7 @@ final class ModelClaimPreparer {
   }
 
   /**
-   * 旧 lease 过期恢复：执行持有者已失效，但 RUNNING 已持久化，请求可能已经发出，不把它当成确定未执行。
+   * 接手失去执行者的调用（旧 lease 过期或停机移交）：RUNNING 已持久化，请求可能已经发出，不把它当成确定未执行。
    *
    * <p>RUNNING 的 attempt 已被消耗。允许重试时记录一条 retryable failed attempt 后回到 READY，并按策略延迟重排 MODEL Work（不
    * request THREAD wake，旧 partial 只作为尝试审计，绝不与新 attempt 的文本或 tool-call 拼接）；预算耗尽时以 FAILED 明确终止并唤醒
@@ -186,7 +186,7 @@ final class ModelClaimPreparer {
     ModelInvocationError error =
         new ModelInvocationError(
             ProviderErrorKind.TRANSIENT,
-            "model work lease expired; provider outcome cannot be confirmed");
+            "model execution lost its owner; provider outcome cannot be confirmed");
     // 组恢复只消耗当前成员的尝试预算，绝不因结果未知自动冻结或降级到下一成员。
     int budgetAttempt =
         group == null ? model.attempt() : Math.addExact(groupProgress.memberAttempts(), 1);

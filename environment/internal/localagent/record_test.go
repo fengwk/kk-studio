@@ -49,29 +49,6 @@ func writeRecord(t *testing.T, cardRoot string, fields map[string]any) string {
 	return path
 }
 
-func TestUnconfirmedRecordEvidence(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		fields map[string]any
-		want   bool
-	}{
-		{name: "accepted", fields: map[string]any{"State": 2}, want: true},
-		{name: "running", fields: map[string]any{"State": 3}, want: true},
-		{name: "unconfirmed exit", fields: map[string]any{"State": 4, "Exit": map[string]any{"confirmed": false}}, want: true},
-		{name: "confirmed exit", fields: map[string]any{"State": 5, "Exit": map[string]any{"confirmed": true}}, want: false},
-		{name: "sealed", fields: map[string]any{"State": 1, "NoStartEvidence": 2}, want: false},
-		{name: "definitive rejection", fields: map[string]any{"State": 1, "NoStartEvidence": 1}, want: false},
-		{name: "pre-process failure", fields: map[string]any{"State": 1, "NoStartEvidence": 3}, want: false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			r, err := decodeRecord(readRecord(t, tc.fields))
-			if err != nil || r.unconfirmed() != tc.want {
-				t.Fatalf("record = %+v, %v; want unconfirmed %v", r, err, tc.want)
-			}
-		})
-	}
-}
-
 func TestDecodeRecordRejectsInvalidJSON(t *testing.T) {
 	for name, body := range map[string][]byte{
 		"malformed":     []byte("{"),

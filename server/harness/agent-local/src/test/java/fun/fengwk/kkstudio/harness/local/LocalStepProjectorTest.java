@@ -102,12 +102,12 @@ class LocalStepProjectorTest {
             frame(
                 "tool",
                 5,
-                "\"step\":1,\"callId\":\"c\",\"state\":\"started\",\"tool\":\"shell\",\"action\":{\"kind\":\"run_command\"},\"input\":\"[1]\""),
+                "\"step\":1,\"callId\":\"c\",\"state\":\"started\",\"tool\":\"bash\",\"action\":{\"kind\":\"run_command\"},\"input\":\"[1]\""),
             frame("text", 6, "\"step\":1,\"text\":\"z\""),
             frame(
                 "tool",
                 7,
-                "\"step\":1,\"callId\":\"c\",\"state\":\"ended\",\"tool\":\"shell\",\"action\":{\"kind\":\"run_command\",\"command\":\"ls\"},\"result\":\"ok\",\"exitCode\":0,\"output\":{\"text\":\"done\",\"images\":1,\"other\":0,\"truncated\":true,\"bytes\":50},\"fileChanges\":[{\"path\":\"a\",\"status\":\"modified\"}]"),
+                "\"step\":1,\"callId\":\"c\",\"state\":\"ended\",\"tool\":\"bash\",\"action\":{\"kind\":\"run_command\"},\"result\":\"ok\",\"exitCode\":0,\"output\":{\"text\":\"done\",\"images\":1,\"other\":0,\"truncated\":true,\"bytes\":50},\"fileChanges\":[{\"path\":\"a\",\"status\":\"modified\"}]"),
             frame(
                 "step",
                 8,
@@ -329,7 +329,7 @@ class LocalStepProjectorTest {
                 frame(
                     "tool",
                     2,
-                    "\"step\":1,\"callId\":\"c\",\"state\":\"started\",\"tool\":\"t\",\"action\":{\"kind\":\"other\"},\"inputTruncated\":true"))
+                    "\"step\":1,\"callId\":\"c\",\"state\":\"started\",\"tool\":\"t\",\"action\":{\"kind\":\"other\"},\"input\":\"{}\",\"inputTruncated\":true"))
             .checkpoint();
     var close =
         (LocalStepAction.CloseStep)

@@ -30,7 +30,7 @@ Daemon quality job 运行 `node scripts/dev/verify/repository/deadcode.mjs`，�
 | 仅格式化本次改动 Java | `env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl <module> spotless:apply '-DspotlessFiles=<regex>'` |
 | 定向测试 | `env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl <module> -am test -Dtest=<TestClass>`（ChatSpace 合并覆盖率见下方命令） |
 | 构建发行 Fat JAR | [`scripts/dev/package-distribution.sh`](../../scripts/dev/package-distribution.sh) `[--clean]`（产出 `server/web/target/kk-studio-web-<version>.jar`） |
-| 空库启动验收 | `env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl web -am test -Dtest=WebApplicationStartupSubprocessTest`（测 Fat JAR 追加 `-Dkkstudio.startup.test.jar=<abs jar>`） |
+| 空库启动验收 | `env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl web -am test -Dtest=WebApplicationStartupSubprocessTest -Dsurefire.failIfNoSpecifiedTests=false`（测 Fat JAR 追加 `-Dkkstudio.startup.test.jar=<abs jar>`） |
 | Client Web 检查 | `npm --prefix client/web run test` / `lint` / `lint:css` / `typecheck` / `typecheck:test` / `build` / `coverage` / `test:browser` |
 | 生成契约与能力门禁 | [`scripts/dev/verify/generated-contracts/check.sh`](../../scripts/dev/verify/generated-contracts/check.sh)（刷新执行 [`write.sh`](../../scripts/dev/verify/generated-contracts/write.sh)） |
 | 文档内容与离线导航 | `node scripts/dev/verify/repository/check.mjs`、`node scripts/dev/docs/build-html.mjs` |
@@ -45,7 +45,7 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl apps/chat-space 
 
 ### 跨语言与真实 IDE 验收
 
-- **Mux 跨语言互操作**：Daemon CI 的 `mux-interop` job 通过 [`./scripts/dev/verify/mux-interop.sh`](../../scripts/dev/verify/mux-interop.sh) 运行 Java↔Go 和 TypeScript↔Go 测试；本地也可直接运行该脚本。该 job 还强制设置 `KK_TEMP_INTEROP=1 KK_RTC_INTEROP=1` 运行 `TempFileRelayPostgresIntegrationTest`，由 Java 驱动 TypeScript 的在线、移除、离线、过期和 RTC 阶段。需要 Go、Node 24、Docker PostgreSQL 和 Playwright Chromium；缺少前置条件会失败，不会跳过。普通 Java 分片保留环境门控，避免重复执行浏览器链路。RTC 使用回环 STUN 地址启用 P2P 配置，以本机 ICE host candidate 建连，不依赖公共 STUN 服务。
+- **Mux 跨语言互操作**：Daemon CI 的 `mux-interop` job 通过 [`./scripts/dev/verify/mux-interop.sh`](../../scripts/dev/verify/mux-interop.sh) 运行 Java↔Go 和 TypeScript↔Go 测试；本地也可直接运行该脚本。该脚本还强制设置 `KK_TEMP_INTEROP=1 KK_RTC_INTEROP=1` 运行 `TempFileRelayPostgresIntegrationTest`，由 Java 驱动 TypeScript 的在线、移除、离线、过期和 RTC 阶段。需要 Go、Node 24、Docker PostgreSQL 和 Playwright Chromium；缺少前置条件会失败，不会跳过。普通 Java 分片保留环境门控，避免重复执行浏览器链路。RTC 使用回环 STUN 地址启用 P2P 配置，以本机 ICE host candidate 建连，不依赖公共 STUN 服务。
 - **IDE / 执行控制 / Local Turn 生产链**：`daemon-ci / production-interop` 运行 [`production-interop.sh`](../../scripts/dev/verify/production-interop.sh)，构建 Go transport peer、CLI peer、CLI 和锁定的 LocalAgent bridge；显式设置 `IDE_MUX_TEST_PEER`、`KK_EXECUTION_TEST_PEER`、`KK_EXECUTION_TEST_CLI`、`LOCAL_TURN_TEST_PEER`、`KK_LOCALAGENT_TEST_NODE`、`LOCAL_TURN_TEST_BRIDGE_DIR` 和 `KK_LOCALAGENT_PRODUCTION_TEST=1`，执行跨语言调用、真实本地 Turn、启动拒绝和账号撤销重连测试。该脚本还启用 Go 的 `KK_STUDIO_TEST_TS_LSP=1` 和 Node bridge 集成测试。code-server 按 [`runtime-manifest.json`](../../environment/runtime-manifest.json) 下载并核对 SHA256、应用发行时相同的受管主题并准备核心静态资源后执行真实 IDE、跨节点 owner handoff、连接终止、租约过期和 Studio UI 验收。缺少工具或归档时直接失败。本地复现：`env JAVA_HOME="$JAVA_HOME_21" bash scripts/dev/verify/production-interop.sh`。
 Local Turn 的跨环境 COPY 撤权验收保持 relay 数据暂停，并在释放数据前等待目标 Daemon 的真实 `FAILED` 回执将退出事实确认为 `REMOTE_ACKNOWLEDGED`。访问撤销标记与退出证据独立，不能用数据暂停推断退出状态仍为 `UNCONFIRMED`。测试继续核对撤权标记保留、暂存文件清除、目标文件未发布，以及原 Local 回合仍具备执行资格。
 
@@ -94,11 +94,11 @@ KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
   bash scripts/daemon/smoke-candidate.sh <candidate-1.tar.gz> <candidate-2.tar.gz>
 ```
 
-推送 `v<version>` tag 触发 [`daemon-release.yml`](../../.github/workflows/daemon-release.yml) 时，两项只读检查并行执行：一项确认同提交 `main` 的 `docker-publish` 已整体成功，并核对该次构建的五个平台归档及摘要；另一项以上一发布 tag 为基线运行 [`check-sensitive-history.mjs`](../../scripts/dev/verify/repository/check-sensitive-history.mjs)。两项都通过后才发布；手动触发只验证。
+推送 `v<version>` tag 触发 [`daemon-release.yml`](../../.github/workflows/daemon-release.yml) 时，两项只读检查并行执行：一项确认同提交 `main` 的 `docker-publish` 已整体成功，并核对该次构建的五个平台归档及摘要；另一项以上一发布 tag（首个发布使用固定基线提交）为基线运行 [`check-sensitive-history.mjs`](../../scripts/dev/verify/repository/check-sensitive-history.mjs)。两项都通过后才发布；手动触发只验证。
 
 ### 浏览器门控
 
-`docker-publish / frontend_browser` 的两个分片设置 `KK_COMPOSER_CONTROLS_SHOTS_DIR`、`KK_MUTATION_SHOTS_DIR`，执行控件行和 mutation review 双语截图矩阵，产物归入 `reports/browser/`。Go 的 `TestWebRTCBrowserPeer` 由同一 job 的 `webrtc-mux.pw.ts` 子进程启用；普通 Go 平台矩阵不单独运行这个浏览器夹具。Windows 专属安装命令测试由 `daemon-ci / test (windows-latest)` 执行；POSIX 安装命令测试由 Linux 前端测试 job 执行。
+`docker-publish / frontend_browser` 的两个分片设置 `KK_COMPOSER_CONTROLS_SHOTS_DIR`、`KK_MUTATION_SHOTS_DIR`，执行控件行和 mutation review 双语截图矩阵，产物归入 `reports/browser/`。Go 的 `TestWebRTCBrowserPeer` 由同一 job 的 `webrtc-mux.pw.ts` 子进程启用；普通 Go 平台矩阵不单独运行这个浏览器夹具。Windows 专属安装命令测试由 `daemon-ci / test (windows-latest)` 执行；POSIX 安装命令测试由 `docker-publish / frontend_coverage` 执行。
 
 ## E2E
 
@@ -120,7 +120,7 @@ KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
 ## 可靠性、性能与供应链验证
 
 - **确定性可靠性回归**：[`./scripts/dev/verify/reliability/regression.sh`](../../scripts/dev/verify/reliability/regression.sh) `--iterations 1..100`（默认 3，覆盖 4 模块 17 个核心测试类，自动优先 `JAVA_HOME_21` 并回退 `JAVA_HOME`）。
-- **App + Daemon 可靠性栈**：[`./scripts/dev/verify/reliability/stack.sh`](../../scripts/dev/verify/reliability/stack.sh) 启停隔离栈，配合 [`run-agent-matrix.mjs`](../../scripts/dev/verify/reliability/run-agent-matrix.mjs)（`--max-cost-usd 0..5`）与 [`reassess-agent-run.mjs`](../../scripts/dev/verify/reliability/reassess-agent-run.mjs) 评估真实 Agent 可靠性。
+- **App + Daemon 可靠性栈**：[`./scripts/dev/verify/reliability/stack.sh`](../../scripts/dev/verify/reliability/stack.sh) 启停隔离栈，配合 [`run-agent-matrix.mjs`](../../scripts/dev/verify/reliability/run-agent-matrix.mjs)（`--max-cost-usd 0..5`）评估真实 Agent 可靠性；[`reassess-agent-run.mjs`](../../scripts/dev/verify/reliability/reassess-agent-run.mjs) 离线重评已归档 trace。
 - **离线性能基线**：[`scripts/dev/verify/performance/run.sh`](../../scripts/dev/verify/performance/run.sh)（默认 10 秒，自动清理栈），三项门槛：`health`（c=16, p95 ≤ 250ms, ≥ 50 RPS）、`catalog`（c=16, p95 ≤ 500ms, ≥ 25 RPS）、`canvas`（c=4, p95 ≤ 1500ms, ≥ 5 RPS）。
 - **供应链安全门禁**：[`scripts/dev/verify/supply-chain/run.sh`](../../scripts/dev/verify/supply-chain/run.sh) `{sbom|audit|image|all|test}`，组合 CycloneDX `2.9.3`、OWASP Dependency-Check `13.0.0`（`failBuildOnCVSS=0`）与 Trivy `0.74.0`（拦截 `HIGH,CRITICAL` 零白名单）。`audit` 对 Client Web 与随 Daemon 分发的 [LocalAgent Bridge](../../environment/localagent-bridge/package.json) 分别执行 npm 审计（含开发依赖，`--audit-level=low`），任一项目命中漏洞或审计失败均阻断门禁；桥接程序报告位于 `bridge-audit/audit.json`，日志位于 `logs/bridge-npm-audit.log`。
 
@@ -130,15 +130,15 @@ KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
 
 | 触发源 | 执行范围 | 产物 |
 | --- | --- | --- |
-| **`main` push** | preflight + 仓库脚本测试 + 10 个 Java 测试分片（[`plan-java-shards.mjs`](../../scripts/dev/ci/plan-java-shards.mjs)）+ 发行包门禁（`runtime/cache/ide-static` 缓存 + `package-distribution.sh --all-modules` + 合并覆盖率 + Fat JAR 启动烟测）+ Client Web + 2 Playwright 分片 + Daemon CI（含 5 平台归档构建与烟测）+ Docker 发布 | `:main` 与 commit SHA 镜像、应用归档（保留 1 天）与 Daemon 发布归档（保留 30 天） |
-| **PR → `main` / `dev`** | preflight + Java 分片 + 发行包门禁（不推送镜像或发布物） | 验证通过状态 |
-| **`dev` push** | 基础 preflight + 源码构建 `:dev`；手动触发全量：`gh workflow run docker-publish.yml --ref dev -f validate_only=true` | `:dev` 镜像 |
+| **`main` push** | preflight + 仓库脚本测试 + npm 依赖审计 + 10 个 Java 测试分片（[`plan-java-shards.mjs`](../../scripts/dev/ci/plan-java-shards.mjs)）+ 发行包门禁（`runtime/cache/ide-static` 缓存 + `package-distribution.sh --all-modules` + 合并覆盖率 + Fat JAR 启动烟测）+ Client Web 覆盖率、静态检查与构建 + 2 Playwright 分片 + Daemon CI（含 5 平台归档构建与烟测）+ Docker 发布 | `:main` 与 commit SHA 镜像、应用归档（保留 1 天）与 Daemon 发布归档（保留 30 天） |
+| **PR → `main` / `dev`** | preflight + 仓库脚本测试 + npm 依赖审计 + Java 分片 + 发行包门禁（不推送镜像或发布物） | 验证通过状态 |
+| **`dev` push** | 基础 preflight + npm 依赖审计 + 源码构建 `:dev`；手动触发全量：`gh workflow run docker-publish.yml --ref dev -f validate_only=true` | `:dev` 镜像（push） |
 
-`main` 首批并行启动基础检查、Java 分片、发行包验证、前端覆盖率和 Daemon CI。基础检查通过后，仓库脚本测试、前端静态检查与构建和浏览器测试可同时执行。Daemon CI 先构建发行归档，每个平台再用同一台 runner 依次完成源码测试和归档烟测。Java 分片按 CI 实测类耗时分配，全部成功后才合并覆盖率。
+`main` 首批并行启动基础检查、Java 分片、发行包验证、前端覆盖率和 Daemon CI。基础检查通过后，仓库脚本测试、npm 依赖审计、前端静态检查与构建和浏览器测试可同时执行。Daemon CI 先构建发行归档，每个平台再用同一台 runner 依次完成源码测试和归档烟测。Java 分片按 CI 实测类耗时分配，全部成功后才合并覆盖率。
 
-[Daemon CI](../../.github/workflows/daemon-ci.yml) 还会在非 `main` 分支推送或 PR 命中指定路径时独立触发。独立触发时不构建发行归档。`quality` 任务检查各 Action 是否固定到完整提交 SHA，并运行工作流验证测试。
+[Daemon CI](../../.github/workflows/daemon-ci.yml) 还会在非 `main` 分支推送或 PR 命中指定路径时独立触发。独立触发时不构建发行归档。`quality` 任务在非 `main` 分支推送时运行仓库脚本测试，其中检查各 Action 是否固定到完整提交 SHA 并运行工作流验证测试。
 
-所有本地验证报告统一写入被 gitignore 的 `reports/`（含 `reports/e2e/`、`reports/reliability/`、`reports/performance/`、`reports/supply-chain/` 与离线文档 `reports/docs/`）。
+本地验证脚本的报告写入被 gitignore 的 `reports/`（含 `reports/e2e/`、`reports/reliability/`、`reports/performance/`、`reports/supply-chain/` 与离线文档 `reports/docs/`）。
 
 ## 参考文档
 

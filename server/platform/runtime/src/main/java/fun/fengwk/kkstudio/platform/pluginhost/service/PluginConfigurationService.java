@@ -18,8 +18,6 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialMaterial;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
-import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
-import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.DestinationException;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.FixedPluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptRow;
@@ -29,7 +27,6 @@ import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginCredentialRepos
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginCredentialRow;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
-import java.net.URI;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -61,7 +58,6 @@ public final class PluginConfigurationService {
   private final PluginAgentDependencies agentDependencies;
   private final TransactionTemplate transactions;
   private final NotificationBus notificationBus;
-  private final PluginHttpClient pluginHttpClient;
 
   public PluginConfigurationService(
       PluginRegistry registry,
@@ -71,8 +67,7 @@ public final class PluginConfigurationService {
       PluginContextFactory contextFactory,
       PluginAgentDependencies agentDependencies,
       PlatformTransactionManager transactionManager,
-      NotificationBus notificationBus,
-      PluginHttpClient pluginHttpClient) {
+      NotificationBus notificationBus) {
     this.registry = Objects.requireNonNull(registry, "registry");
     this.configurations = Objects.requireNonNull(configurations, "configurations");
     this.credentials = Objects.requireNonNull(credentials, "credentials");
@@ -81,11 +76,12 @@ public final class PluginConfigurationService {
     this.agentDependencies = Objects.requireNonNull(agentDependencies, "agentDependencies");
     this.transactions = new TransactionTemplate(transactionManager);
     this.notificationBus = Objects.requireNonNull(notificationBus, "notificationBus");
-    this.pluginHttpClient = Objects.requireNonNull(pluginHttpClient, "pluginHttpClient");
   }
 
   /**
    * 保存普通配置与秘密补丁。
+   *
+   * <p>本方法可在调用方的事务内执行，因此不解析出站目标；管理面在保存前检查，配置导入在制定计划时检查。
    *
    * @param ownerUserId 配置所有者
    * @param expectedVersion 期望的当前配置版本；不匹配即版本冲突
@@ -103,12 +99,7 @@ public final class PluginConfigurationService {
     Objects.requireNonNull(ownerUserId, "ownerUserId");
     Plugin plugin = requirePlugin(pluginId);
     Map<String, SecretUpdate> patch = requirePatch(plugin, secretPatch);
-    String resolved;
-    try {
-      resolved = plugin.configurationSchema().resolveValues(valuesJson);
-    } catch (IllegalArgumentException error) {
-      throw DomainException.validation(RESOURCE, "valuesJson must match the plugin schema");
-    }
+    String resolved = resolveValues(plugin, valuesJson);
     String defaults = plugin.configurationSchema().defaultsJson();
     PluginAuthSpec authSpec = plugin.authenticationSpec();
     Set<String> secretFields = plugin.configurationSchema().secrets().keySet();
@@ -125,7 +116,6 @@ public final class PluginConfigurationService {
     CredentialChange candidate = credentialChange(secretFields, changed, patch, existing);
     PluginConfig config = new PluginConfig(expectedVersion + 1, resolved);
     verifyConfigures(plugin, config, candidate, existing);
-    validateOutboundDestinations(plugin, config);
 
     transactions.executeWithoutResult(
         status -> {
@@ -158,6 +148,15 @@ public final class PluginConfigurationService {
           publishChanged(ownerUserId);
         });
     return expectedVersion + 1;
+  }
+
+  /** 按 schema 校验并补全默认值；不匹配时拒绝，错误不回显提交内容。 */
+  static String resolveValues(Plugin plugin, String valuesJson) {
+    try {
+      return plugin.configurationSchema().resolveValues(valuesJson);
+    } catch (IllegalArgumentException error) {
+      throw DomainException.validation(RESOURCE, "valuesJson must match the plugin schema");
+    }
   }
 
   void prepareAuth(UUID ownerUserId, String pluginId, String nonceHash, String region) {
@@ -320,26 +319,6 @@ public final class PluginConfigurationService {
       }
     }
     return false;
-  }
-
-  private void validateOutboundDestinations(Plugin plugin, PluginConfig config) {
-    Set<URI> destinations;
-    try {
-      destinations = plugin.outboundDestinations(config);
-    } catch (IllegalArgumentException error) {
-      throw DomainException.validation(RESOURCE, "plugin rejected the configuration");
-    }
-    for (URI destination : destinations) {
-      try {
-        pluginHttpClient.validate(destination);
-      } catch (DestinationException error) {
-        throw DomainException.validation(
-            RESOURCE,
-            plugin.descriptor().name()
-                + " destination rejected by outbound policy: "
-                + error.getMessage());
-      }
-    }
   }
 
   /** 用候选配置与候选凭据 configure 一次目标插件；失败即拒绝保存。 */

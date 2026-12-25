@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
@@ -69,6 +70,26 @@ func TestLockCommand_HoldUntilStdinEOF(t *testing.T) {
 	lock, err := AcquireDirectoryLock(dir, InstallLockFileName)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if err := lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The caller believes it holds the lock until it closes stdin, so an earlier release must be reported.
+func TestLockCommand_HoldReportsReleaseCausedByInputFailure(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "private")
+	if err := ensurePrivateDirectory(dir); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := runLockHelper([]string{"hold", dir}, iotest.ErrReader(errors.New("injected input failure")), &stdout, &stderr)
+	if code != 77 || stdout.String() != "locked\n" || stderr.String() != "install operation lock was released: cannot read its input\n" {
+		t.Fatalf("hold = %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
+	}
+	lock, err := AcquireDirectoryLock(dir, InstallLockFileName)
+	if err != nil {
+		t.Fatalf("lock after input failure = %v, want released", err)
 	}
 	if err := lock.Close(); err != nil {
 		t.Fatal(err)

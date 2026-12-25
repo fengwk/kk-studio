@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunPageDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleTargetDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.StrictJson;
 
 import java.nio.charset.StandardCharsets;
@@ -197,10 +198,7 @@ class ChatSpaceScheduleRepository {
           throw new IllegalArgumentException();
         }
         cursorAt = Instant.ofEpochMilli(Long.parseLong(parts[1]));
-        cursorId = UUID.fromString(parts[2]);
-        if (!cursorId.toString().equals(parts[2])) {
-          throw new IllegalArgumentException();
-        }
+        cursorId = Uuids.parseCanonical(parts[2], "cursor");
       } catch (IllegalArgumentException error) {
         throw DomainException.validationReason("INVALID_ARGUMENT", "Invalid schedule run cursor");
       }

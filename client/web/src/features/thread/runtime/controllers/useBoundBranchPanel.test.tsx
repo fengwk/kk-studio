@@ -24,6 +24,7 @@ function useTestBoundBranchPanel({
 import { createTextPart } from '@/features/thread/composer/composer-parts'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { agentService } from '@/shared/api/agent-service'
+import { ApiError } from '@/shared/api/client'
 import { harnessService } from '@/shared/api/harness-service'
 import {
   createBuiltinExecution,
@@ -1187,12 +1188,32 @@ describe('useBoundBranchPanel', () => {
     await waitFor(() => expect(modelLabel()).toContain('MiniMax'))
     vi.mocked(agentService.listAgents).mockRejectedValue(new Error('offline'))
     await act(async () => {
-      await client.refetchQueries({ queryKey: ['thread-agent-identities'] })
+      await client.refetchQueries({ queryKey: queryKeys.agents.list })
     })
     await waitFor(() => expect(client.getQueryCache()
-      .findAll({ queryKey: ['thread-agent-identities'] })[0]!.state.status).toBe('error'))
+      .find({ queryKey: queryKeys.agents.list })?.state.status).toBe('error'))
     expect(result.current.selectedAgent?.id).toBe('agent-assistant')
     expect(modelLabel()).toContain('MiniMax')
+  })
+
+  it('drops the Agent and model choices once the server rejects the Agent directories', async () => {
+    const client = createClient()
+    const { result } = renderHook(() => useTestBoundBranchPanel({ threadId: THREAD_ID }), {
+      wrapper: clientWrapper(client),
+    })
+    await waitFor(() => expect(result.current.selectedAgent?.id).toBe('agent-assistant'))
+    await waitFor(() => expect(result.current.agentOptionsLoaded).toBe(true))
+    expect(result.current.selectedAgentResolved).toBe(true)
+
+    vi.mocked(agentService.listAgents).mockRejectedValue(new ApiError('forbidden', 403))
+    vi.mocked(fetch).mockImplementation(async () => Response.json({ title: 'not found' }, { status: 404 }))
+    await act(async () => { await client.refetchQueries() })
+
+    await waitFor(() => expect(result.current.selectedAgent).toBeUndefined())
+    expect(result.current.selectedAgentResolved).toBe(false)
+    expect(result.current.agentOptionsLoaded).toBe(false)
+    expect(result.current.agentOptions).toEqual([])
+    expect(result.current.draft?.agentId).toBe('agent-assistant')
   })
 
   it('does not submit a turn while the Agent is deleted', async () => {

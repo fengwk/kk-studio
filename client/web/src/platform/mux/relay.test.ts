@@ -5,7 +5,7 @@ import { RelayOpenSchema } from '@/shared/api/generated/control_pb'
 import { DaemonConnections, TargetChangedError } from './daemon-connections'
 import { ErrorCode } from './frame'
 import { relayPublicKey } from './relay'
-import { MuxError, MuxSession, type MuxSessionOptions } from './session'
+import { MuxError, MuxSession, type MuxIncomingStream, type MuxSessionOptions } from './session'
 
 const key = Uint8Array.from({ length: 32 }, (_, index) => 200 - index)
 const target = {
@@ -18,17 +18,20 @@ const events = { openRelayStream: vi.fn(), exchangeP2pOffer: vi.fn() }
 
 function deferred<T>() {
   let resolve!: (value: T) => void
-  const promise = new Promise<T>(yes => { resolve = yes })
-  return { promise, resolve }
+  let reject!: (reason: Error) => void
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no })
+  return { promise, resolve, reject }
 }
 
 function carrier() {
-  const ended = deferred<MuxError>()
+  const draining = deferred<void>()
   const streams: Array<() => void> = []
   return {
-    closed: ended.promise,
+    draining: draining.promise,
+    /** The Daemon announces GOAWAY; earlier streams keep running. */
+    retire: draining.resolve,
     goAway: vi.fn(),
-    close: vi.fn(() => ended.resolve(new MuxError(ErrorCode.STREAM_CLOSED, 'closed'))),
+    close: vi.fn(draining.resolve),
     openStream: vi.fn(() => {
       const { promise, resolve } = deferred<void>()
       streams.push(resolve)
@@ -119,6 +122,60 @@ it('reconnects after a carrier failure with doubled backoff while an opener wait
   expect(connect).toHaveBeenCalledTimes(3)
 })
 
+it('replaces a session the Daemon retired while its streams still run', async () => {
+  vi.useFakeTimers()
+  const retired = carrier()
+  const replacement = carrier()
+  const connect = vi.fn().mockResolvedValueOnce(retired).mockResolvedValueOnce(replacement)
+  const connections = new DaemonConnections(connect, undefined, () => false, () => 0.5)
+  await connections.openStream(target, 'file', params, 2, undefined, events)
+  retired.retire()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(connections.getRoute(target.environmentId)).toBe('Connecting')
+  const opened = connections.openStream(target, 'file', params, 2, undefined, events)
+  await vi.advanceTimersByTimeAsync(250)
+  expect((await opened).route).toBe('Relay')
+  expect(replacement.openStream).toHaveBeenCalledOnce()
+  expect(retired.openStream).toHaveBeenCalledOnce()
+  expect(retired.close).not.toHaveBeenCalled()
+})
+
+it.each([
+  { outcome: 'completes', route: 'P2P', relays: 1 },
+  { outcome: 'fails', route: 'Relay', relays: 2 },
+])('waits for a pending upgrade when the Daemon retires the relay first, and it $outcome', async ({ outcome, route, relays }) => {
+  vi.useFakeTimers()
+  const relay = carrier()
+  const connect = vi.fn().mockResolvedValueOnce(relay).mockResolvedValueOnce(carrier())
+  const direct = deferred<ReturnType<typeof carrier>>()
+  const connections = new DaemonConnections(connect, () => direct.promise, () => true)
+  await connections.openStream(target, 'file', params, 2, undefined, events)
+  await vi.advanceTimersByTimeAsync(0)
+  relay.retire()
+  await vi.advanceTimersByTimeAsync(0)
+  const opened = connections.openStream(target, 'file', params, 2, undefined, events)
+  await vi.advanceTimersByTimeAsync(5_000)
+  expect(connect).toHaveBeenCalledOnce()
+  if (outcome === 'completes') direct.resolve(carrier())
+  else direct.reject(new Error('unreachable'))
+  expect((await opened).route).toBe(route)
+  expect(connect).toHaveBeenCalledTimes(relays)
+  expect(relay.openStream).toHaveBeenCalledOnce()
+})
+
+it('does not retry a direct upgrade without a relay session', async () => {
+  vi.useFakeTimers()
+  const relay = carrier()
+  const upgrade = vi.fn().mockRejectedValue(new Error('offline'))
+  const connections = new DaemonConnections(async () => relay, upgrade, () => true)
+  await connections.openStream(target, 'file', params, 2, undefined, events)
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(upgrade).toHaveBeenCalledOnce()
+  relay.retire()
+  await vi.advanceTimersByTimeAsync(30_000)
+  expect(upgrade).toHaveBeenCalledOnce()
+})
+
 it('surfaces TARGET_CHANGED as a distinct regrant error', async () => {
   const connections = new DaemonConnections()
   events.openRelayStream.mockRejectedValue(new MuxError(ErrorCode.REFUSED_STREAM, 'TARGET_CHANGED'))
@@ -169,5 +226,101 @@ it('encodes RelayOpen and establishes nested Noise with the tab key and empty AU
     daemon?.close()
     studio.close()
     client.close()
+  }
+})
+
+/** Connects through a real relay stream to a real Daemon session that serves one empty reply per stream. */
+async function relayed() {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  let reading = Promise.resolve()
+  let resume = () => {}
+  const incoming = deferred<{ relay: MuxIncomingStream; daemon: MuxSession; ended: Promise<void> }>()
+  const [client, studio] = pair({ profile: 'plaintext', initiator: true }, {
+    profile: 'plaintext', initiator: false,
+    onStream(relay) {
+      relay.accept()
+      const daemon = new MuxSession({
+        send: bytes => relay.write(bytes),
+        end: () => { void relay.closeWrite() },
+        close: () => relay.reset(),
+      }, {
+        profile: 'noise', initiator: false, staticPrivateKey: key, authenticate: () => params,
+        onStream(stream) { stream.accept(); void stream.closeWrite() },
+      })
+      const ended = (async () => {
+        for await (const bytes of relay) {
+          await reading
+          daemon.receive(bytes)
+        }
+      })()
+      void ended.catch(() => {})
+      incoming.resolve({ relay, daemon, ended })
+    },
+  })
+  const carried = deferred<void>()
+  events.openRelayStream.mockImplementation(async bytes => {
+    const relay = client.openStream('relay', bytes, 1)
+    void relay.closed.then(carried.resolve)
+    await relay.accepted
+    return relay
+  })
+  const released = vi.fn()
+  void carried.promise.then(released)
+  const connections = new DaemonConnections(undefined, undefined, () => false)
+  const { stream } = await connections.openStream(target, 'file', params, 2, undefined, events)
+  await stream.accepted
+  return {
+    ...await incoming.promise, stream, released,
+    pause() { ({ promise: reading, resolve: resume } = deferred<void>()) },
+    resume() { resume() },
+    close() { studio.close(); client.close() },
+  }
+}
+
+it('ends an idle relay with FIN so a slow Daemon still reads its last records', async () => {
+  const connection = await relayed()
+  try {
+    await connection.stream.closeWrite()
+    await vi.advanceTimersByTimeAsync(59_999)
+    connection.pause()
+    await vi.advanceTimersByTimeAsync(1)
+    connection.resume()
+    await expect(connection.ended).resolves.toBeUndefined()
+    await connection.daemon.draining
+    expect(connection.released).not.toHaveBeenCalled()
+    await connection.relay.closeWrite()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(connection.released).toHaveBeenCalledOnce()
+  } finally {
+    connection.close()
+  }
+})
+
+it('resets a drained relay that the Daemon keeps open for 30 seconds', async () => {
+  const connection = await relayed()
+  try {
+    await connection.stream.closeWrite()
+    await vi.advanceTimersByTimeAsync(60_000)
+    await connection.ended
+    await vi.advanceTimersByTimeAsync(29_999)
+    expect(connection.released).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(connection.released).toHaveBeenCalledOnce()
+    await expect(connection.relay.write(Uint8Array.of(1))).rejects.toMatchObject({ code: ErrorCode.CANCEL })
+  } finally {
+    connection.close()
+  }
+})
+
+it('answers the end of a relay the Daemon retired with FIN', async () => {
+  const connection = await relayed()
+  try {
+    connection.daemon.goAway()
+    await connection.stream.closeWrite()
+    await expect(connection.ended).resolves.toBeUndefined()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(connection.released).toHaveBeenCalledOnce()
+  } finally {
+    connection.close()
   }
 })

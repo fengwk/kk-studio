@@ -58,7 +58,7 @@ public final class BuiltinAgentDriver implements AgentDriver {
   private final ModelProcessor processor;
   private final ModelOutcomeAppender appender = new ModelOutcomeAppender();
 
-  /** 连同 Builtin 的 MODEL Work 处理器与本地取消一起注册。 */
+  /** 连同 Builtin 的 MODEL Work 处理器、本地取消与停机移交一起注册。 */
   public BuiltinAgentDriver(TurnResolver resolver, ModelProcessor processor) {
     this.resolver = Objects.requireNonNull(resolver, "resolver");
     this.processor = Objects.requireNonNull(processor, "processor");
@@ -72,6 +72,11 @@ public final class BuiltinAgentDriver implements AgentDriver {
   @Override
   public void cancelWork(UUID executionId) {
     processor.cancel(executionId);
+  }
+
+  @Override
+  public void handoverWork() {
+    processor.close();
   }
 
   @Override
@@ -109,7 +114,7 @@ public final class BuiltinAgentDriver implements AgentDriver {
 
   @Override
   public DriverCapabilities capabilities() {
-    return new DriverCapabilities(true, ManualCompaction.IDLE_SUMMARY);
+    return new DriverCapabilities(ManualCompaction.IDLE_SUMMARY);
   }
 
   @Override

@@ -305,7 +305,7 @@ func (h *host) reserve(ctx context.Context, plan Plan, operation string, fingerp
 	if operation == "start" && plan.Input == "" {
 		return nil, false, errors.New("input is required")
 	}
-	turn := newTurn(fingerprint, sha256.Sum256([]byte(plan.ExecutionHandle)))
+	turn := newTurn(fingerprint)
 	h.turns[plan.RunID] = turn
 	return turn, true, nil
 }

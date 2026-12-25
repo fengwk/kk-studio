@@ -35,20 +35,14 @@ public record JobView(
     Instant endedAt,
     boolean stoppable) {
 
-  private static final int MAX_TEXT = 200;
-
   public JobView {
     if (jobId == null || jobId.isBlank()) {
       throw new IllegalArgumentException("jobId must not be blank");
     }
     Objects.requireNonNull(kind, "kind");
     Objects.requireNonNull(status, "status");
-    if (title == null || title.isBlank() || title.length() > MAX_TEXT) {
-      throw new IllegalArgumentException("title must be nonblank and at most 200 characters");
-    }
-    if (activity != null && activity.length() > MAX_TEXT) {
-      throw new IllegalArgumentException("activity must be at most 200 characters");
-    }
+    JobTitles.requireTitle(title);
+    JobTitles.requireActivity(activity);
     if (waitingJobs != null && waitingJobs < 0) {
       throw new IllegalArgumentException("waitingJobs must be non-negative");
     }

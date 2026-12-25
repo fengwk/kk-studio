@@ -41,7 +41,7 @@ Platform 在 claim 的同一物理事务内、候选查询之前，读取本节�
 
 | 机制 | 核心契约与保护边界 |
 | --- | --- |
-| **持久化与分发骨架** | 源码位于 [`server/work/src/main/java/fun/fengwk/kkstudio/work`](../../server/work/src/main/java/fun/fengwk/kkstudio/work)，提供唯一的 `durable_work` SQL 实现、通知订阅辅助与有界并发分发骨架（Canvas、ChatSpace 与 Harness 调度器共用；Harness 启停另由 Web 排空生命周期协调） |
+| **持久化与分发骨架** | 源码位于 [`server/work/src/main/java/fun/fengwk/kkstudio/work`](../../server/work/src/main/java/fun/fengwk/kkstudio/work)，提供唯一的 `durable_work` SQL 实现、通知订阅辅助与有界并发分发骨架（Canvas、ChatSpace 与 Harness 调度器共用）。停机时，Canvas 与 ChatSpace 先停止领取，再限时等待已领取的任务结束或移交；Harness 启停由 Web 排空生命周期协调 |
 | **事务内锁行（`lockClaimed`）** | 仅允许在活动数据库事务内调用；调用方必须**先锁业务行、再锁 `durable_work` 行**，避免与业务写事务产生逆序死锁。任务行不存在或令牌不匹配时返回空，不锁任务行。令牌匹配但在拿到锁后判定租约已过期时也返回空，包括等待行锁期间到期的情况；此时行锁仍保留到事务结束 |
 | **环境亲和性过滤** | 声明了 `required_environment_id` 的任务，仅当目标环境未删除、归属账号启用、租约记录的归属账号授权代次仍匹配，且**当前 Server 节点**持有未过期的 `READY` 连接租约时才会被认领，确保任务只落到连着目标宿主机的节点上 |
 | **定时排期（`SCHEDULE`）语义** | 下一次触发时刻唯一存于 `durable_work('SCHEDULE', id).available_at`；停机时用 `releasePreservingDue` 归还尚未开工的任务，须租约仍有效且唤醒版本未变。成功时仅清除租约字段，保留 `available_at` 与 `wake_version` |

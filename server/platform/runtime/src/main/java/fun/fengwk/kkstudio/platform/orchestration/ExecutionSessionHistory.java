@@ -93,13 +93,4 @@ class ExecutionSessionHistory {
       entries = List.copyOf(entries);
     }
   }
-
-  static UUID parseCanonicalUuid(String value) {
-    try {
-      UUID id = UUID.fromString(value);
-      return id.toString().equals(value) ? id : null;
-    } catch (IllegalArgumentException invalid) {
-      return null;
-    }
-  }
 }

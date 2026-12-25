@@ -77,7 +77,6 @@ describe('ApplicationEventConnection over browser Mux', () => {
         else serverStreams.push(stream)
       }
     })
-    void socket.peer.closed.catch(() => {})
     const channel = createApplicationEventMuxChannel('ws://test/ws/client', {
       onOpen: () => {}, onMessage: () => {}, onClose: () => {}, onProtocolError: () => {},
     }, () => socket as unknown as WebSocket)
@@ -112,7 +111,6 @@ describe('ApplicationEventConnection over browser Mux', () => {
         stream.accept()
       },
     })
-    void socket.peer.closed.catch(() => {})
     const onOpen = vi.fn()
     const onMessage = vi.fn()
     const connection = new ApplicationEventConnection({
@@ -184,7 +182,6 @@ describe('ApplicationEventConnection over browser Mux', () => {
       profile: 'plaintext', initiator: false,
       onStream(stream) { events = stream; stream.accept() },
     })
-    void socket.peer.closed.catch(() => {})
     const handlers = { onOpen: vi.fn(), onMessage: vi.fn(), onClose: vi.fn(), onProtocolError: vi.fn() }
     const channel = createApplicationEventMuxChannel('ws://test/ws/client', handlers, () => socket as unknown as WebSocket)
     try {
@@ -219,7 +216,6 @@ describe('ApplicationEventConnection over browser Mux', () => {
           initiator: false,
           onStream(stream) { peer.stream = stream; stream.accept() },
         })
-        void socket.peer.closed.catch(() => {})
         return socket as unknown as WebSocket
       }),
     })

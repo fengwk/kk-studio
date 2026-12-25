@@ -7,6 +7,10 @@ import { describe, expect, it } from 'vitest'
 import { resolveBrowserPort } from './browser-test-config'
 import playwrightConfig from './playwright.config'
 
+/** 单个子进程的上限。启动子进程的测试使用更大的外层上限，机器繁忙时由子进程上限先给出明确的失败。 */
+const CHILD_TIMEOUT_MS = 10_000
+const startsChild = { timeout: 2 * CHILD_TIMEOUT_MS }
+
 /** 设置/清除 KK_BROWSER_PORT；port 为 undefined 表示变量缺失。 */
 function applyBrowserPort(port: string | undefined) {
   if (port === undefined) {
@@ -46,7 +50,7 @@ function loadViteBrowserConfig(port: string | undefined) {
   const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
     cwd: __dirname,
     encoding: 'utf8',
-    timeout: 10000,
+    timeout: CHILD_TIMEOUT_MS,
     env: childEnv(port),
   })
   return JSON.parse(stdout)
@@ -110,12 +114,12 @@ describe('browser test collection coverage and exclusivity', () => {
   }
 
   // 使用 Playwright 的实际收集结果，验证文件匹配和用例级标签过滤共同生效。
-  it('covers every browser test file without running any collected case in multiple projects', () => {
+  it('covers every browser test file without running any collected case in multiple projects', startsChild, () => {
     const cli = createRequire(import.meta.url).resolve('@playwright/test/cli')
     const stdout = execFileSync(process.execPath, [cli, 'test', '--list', '--reporter=json'], {
       cwd: __dirname,
       encoding: 'utf8',
-      timeout: 10000,
+      timeout: CHILD_TIMEOUT_MS,
       env: childEnv(undefined),
     })
     const report: JSONReport = JSON.parse(stdout)
@@ -197,7 +201,7 @@ describe('browser port contract (KK_BROWSER_PORT)', () => {
   })
 
   // 验证通过环境变量覆盖时，vite browser preview 端口与配置同步
-  it('passes port override to vite browser config', () => {
+  it('passes port override to vite browser config', startsChild, () => {
     const effective = loadViteBrowserConfig('5190')
     expect(effective.preview).toEqual({ host: '127.0.0.1', port: 5190, strictPort: true })
     expect(effective.server).toEqual({ host: '127.0.0.1', port: 5190, strictPort: true })
@@ -206,7 +210,7 @@ describe('browser port contract (KK_BROWSER_PORT)', () => {
 
 describe('vite browser build contract', () => {
   // 验证所有 HTML 输入统一被收集为 MPA 入口
-  it('registers every HTML harness as an MPA entry', () => {
+  it('registers every HTML harness as an MPA entry', startsChild, () => {
     const effective = loadViteBrowserConfig(undefined)
     const inputs = effective.inputs
     const keys = Object.keys(inputs)
@@ -231,7 +235,7 @@ describe('vite browser build contract', () => {
   })
 
   // 验证静态构建目标与 MPA 模式
-  it('configures mpa appType and isolated outDir', () => {
+  it('configures mpa appType and isolated outDir', startsChild, () => {
     const effective = loadViteBrowserConfig(undefined)
     expect(effective.appType).toBe('mpa')
     expect(effective.outDir).toBe(path.resolve(__dirname, '../../reports/browser-site'))

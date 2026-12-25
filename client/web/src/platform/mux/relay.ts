@@ -23,10 +23,16 @@ export function daemonNoiseOptions(publicKey: string) {
 }
 
 export function relaySession(relay: MuxStream, options: ReturnType<typeof daemonNoiseOptions>): MuxSession {
-  const session = new MuxSession({ send: bytes => relay.write(bytes), close: () => relay.reset() }, options)
+  const session = new MuxSession({
+    send: bytes => relay.write(bytes),
+    end: () => { void relay.closeWrite().catch(() => {}) },
+    close: () => relay.reset(),
+  }, options)
   void (async () => {
     try {
       for await (const bytes of relay) session.receive(bytes)
+      // The Daemon has drained. Answer with FIN before the session resets what is left.
+      await relay.closeWrite()
     } finally {
       session.close()
     }

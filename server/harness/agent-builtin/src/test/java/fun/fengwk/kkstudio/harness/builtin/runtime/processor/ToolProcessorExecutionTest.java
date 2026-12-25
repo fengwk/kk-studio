@@ -574,7 +574,7 @@ class ToolProcessorExecutionTest {
       release.countDown();
       assertTrue(run.awaitExited());
       ToolProcessorTestSupport.awaitTrue(() -> run.closes.get() == 1, WAIT);
-      var drain = lifecycle.drain(Duration.ofSeconds(5));
+      var drain = lifecycle.awaitDrain(Duration.ofSeconds(5));
       assertTrue(drain.settled(), drain.toString());
       assertEquals(
           ExecutionExitState.STUDIO_EXITED,
@@ -638,7 +638,7 @@ class ToolProcessorExecutionTest {
       assertEquals(ExecutionExitState.UNCONFIRMED, unconfirmed.getFirst().state());
       assertEquals(1, journal.loadAll().records().size(), "PREPARED must survive unproven close");
       assertTrue(journal.holdRequests() >= 1, "journal lock must be retained");
-      assertFalse(lifecycle.drain(Duration.ZERO).settled());
+      assertFalse(lifecycle.awaitDrain(Duration.ZERO).settled());
       exitLogs.assertSingleSafeFailure(
           "cannot release tool run resources",
           "TOOL_RUN_CLOSE",

@@ -128,9 +128,11 @@ func (c *ControlConnection) PeerSession(ctx context.Context, target PeerTarget) 
 	}
 }
 
-func sessionClosed(session *mux.Session) bool {
+// sessionDraining reports that session no longer opens streams. Either side may have
+// retired it while its earlier streams are still running.
+func sessionDraining(session *mux.Session) bool {
 	select {
-	case <-session.Done():
+	case <-session.Draining():
 		return true
 	default:
 		return false
@@ -345,9 +347,9 @@ func (c *ControlConnection) upgradePeerP2P(ctx context.Context, entry *peerDialE
 }
 
 func waitPeerChange(ctx context.Context, changed <-chan struct{}, session *mux.Session, retryAt time.Time) {
-	var done <-chan struct{}
+	var draining <-chan struct{}
 	if session != nil {
-		done = session.Done()
+		draining = session.Draining()
 	}
 	var retry <-chan time.Time
 	if !retryAt.IsZero() {
@@ -358,7 +360,7 @@ func waitPeerChange(ctx context.Context, changed <-chan struct{}, session *mux.S
 	select {
 	case <-ctx.Done():
 	case <-changed:
-	case <-done:
+	case <-draining:
 	case <-retry:
 	}
 }

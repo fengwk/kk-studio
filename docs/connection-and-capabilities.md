@@ -72,7 +72,7 @@ flowchart TD
 **跨节点中继示例**：浏览器接入节点 A，目标 Daemon 注册在节点 B。A 经 `/ws/cluster` 把中继流交给 B，B 再接到本机持有的 Daemon 连接。两节点只转发内层加密字节。若直连成功，新对等流的数据不绕经 A 和 B，双方到 Server 的连接仍保留。
 
 - **连接复用、防撞与重连退避**：
-  - 每对端点选一条路线发起新流；相向并发建连且同路线时保留标识较小方（Daemon 公钥按字节序、节点 UUID 按字典序），落选连接发 `GOAWAY` 优雅排空。
+  - 每对端点选一条路线发起新流；相向并发建连且同路线时保留标识较小方（Daemon 公钥按字节序、节点 UUID 按字典序）：对等 Mux 会话的落选连接发 `GOAWAY` 优雅排空，集群 `/ws/cluster` 的落选升级请求返回 **409**。
   - 端到端意外断连按 **250 ms 起、翻倍至 10 秒、±20% 抖动**退避重连。浏览器中继建连超时 **15 秒**、P2P 建连超时 **10 秒**，流控与 `8:4:1` 调度见 [Mux 流控与调度](mux.md#流控与调度)。
 - **中继防环五条硬规则**：
   1. `relay` 流只允许开在含 Server 一端的直接连接上，中继覆盖层与 P2P 内禁开 `relay`；
@@ -91,7 +91,7 @@ stateDiagram-v2
   Connecting --> Relay : 中继就绪
   Connecting --> Idle : 无流
   Relay --> P2P : WebRTC 就绪
-  P2P --> Relay : 断开 / 仅中继
+  P2P --> Connecting : 断开 / 仅中继
   Relay --> Connecting : 断开重连
   Relay --> Idle : 空闲 60s
   P2P --> Idle : 空闲 60s
@@ -153,7 +153,7 @@ sequenceDiagram
 
 ## 7. 全仓 10 类逻辑流注册表
 
-按消息传输的流采用 4 字节大端长度前缀（上限 **16 MiB**）。Daemon 协议消息编码为 Protobuf，`events` 编码为 JSON。`relay` 内层加密字节、`ide-data` 原始字节等按各自协议传输：
+控制、能力与 `agent-turn` 等 Daemon 协议流，以及 `events`、`rpc`，采用 4 字节大端无符号长度前缀分界。Daemon 协议与 `agent-turn` 的单条消息上限 **16 MiB**；`events` 上限取系统设置 `applicationEventMaxBytes`（默认 **2 MiB**）；`rpc` 按过程各自限额。Daemon 协议消息编码为 Protobuf，`events` 编码为 JSON。`relay` 内层加密字节、`ide-data` 原始字节等按各自协议传输：
 
 | 流名 | 归属层 | 方向（开流 → 接收） | 级别 | 关键开流参数与载荷 |
 | --- | --- | --- | --- | --- |

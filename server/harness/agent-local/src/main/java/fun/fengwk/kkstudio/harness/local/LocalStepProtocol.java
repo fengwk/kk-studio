@@ -5,6 +5,9 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.text.NullCharacters;
+import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
+import fun.fengwk.kkstudio.harness.api.job.JobTitles;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 
 import java.lang.reflect.ParameterizedType;
@@ -16,6 +19,7 @@ import java.time.format.DateTimeParseException;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /** Bridge envelope validation and deterministic tool invocation identity. */
 public final class LocalStepProtocol {
@@ -41,7 +45,7 @@ public final class LocalStepProtocol {
     final JsonNode frame;
     try {
       frame = HarnessJson.STRICT_DECIMAL.readTree(json);
-    } catch (JacksonException e) {
+    } catch (JacksonException | NumberFormatException e) {
       throw new ProtocolException("Invalid frame JSON");
     }
     if (frame == null || !frame.isObject()) {
@@ -60,8 +64,7 @@ public final class LocalStepProtocol {
   public static LocalStepFrame decode(String json) {
     JsonNode envelope = parseEnvelope(json);
     rejectIdentifiers(envelope);
-    JsonNode frame = NullCharacters.replace(envelope);
-    String type = frame.path("type").asString();
+    String type = envelope.path("type").asString();
     Class<? extends LocalStepFrame> target =
         switch (type) {
           case "session" -> LocalStepFrame.Session.class;
@@ -78,20 +81,25 @@ public final class LocalStepProtocol {
           case "ended" -> LocalStepFrame.Ended.class;
           default -> throw new ProtocolException("Unknown frame type");
         };
-    ObjectNode payload = ((ObjectNode) frame).deepCopy();
+    ObjectNode payload = ((ObjectNode) envelope).deepCopy();
     payload.remove("type");
+    JsonNode question = null;
     if (target == LocalStepFrame.Question.class) {
       if (payload.has("questionJson")) {
         throw new ProtocolException("Unknown field: questionJson");
       }
-      validateQuestion(payload.get("question"));
-      payload.put("questionJson", payload.remove("question").toString());
+      question = payload.remove("question");
+      validateQuestion(question);
+      payload.put("questionJson", question.toString());
     }
     validateRecord(payload, target);
-    if (target == LocalStepFrame.Session.class && frame.path("seq").asLong() != 1) {
+    if (target == LocalStepFrame.Session.class && envelope.path("seq").asLong() != 1) {
       throw new ProtocolException("session requires seq 1");
     }
-    return HarnessJson.STRICT_DECIMAL.treeToValue(payload, target);
+    if (question != null) {
+      payload.put("questionJson", NullCharacters.replace(question).toString());
+    }
+    return HarnessJson.STRICT_DECIMAL.treeToValue(NullCharacters.replace(payload), target);
   }
 
   private static final Set<String> REQUIRED =
@@ -119,6 +127,10 @@ public final class LocalStepProtocol {
           "path",
           "questionJson");
 
+  /** Every finite JavaScript number fits; larger exponents would expand into huge decimal text. */
+  private static final Pattern AMOUNT =
+      Pattern.compile("[0-9]{1,32}(?:\\.[0-9]{1,32})?(?:[eE][+-]?[0-9]{1,3})?");
+
   private static void validateRecord(JsonNode node, Class<?> type) {
     if (node == null || !node.isObject()) {
       throw new ProtocolException("Expected object: " + type.getSimpleName());
@@ -145,6 +157,10 @@ public final class LocalStepProtocol {
       if (!allowed.contains(key)) {
         throw new ProtocolException("Unknown field: " + key);
       }
+    }
+    if (type == LocalStepFrame.Usage.class
+        && node.path("reasoning").asLong(0) > node.get("output").asLong()) {
+      throw new ProtocolException("Reasoning tokens exceed output tokens");
     }
   }
 
@@ -191,13 +207,14 @@ public final class LocalStepProtocol {
           default -> Integer.MAX_VALUE;
         };
     if (text.getBytes(StandardCharsets.UTF_8).length > limit
-        || (Set.of("title", "activity").contains(key)
-            && text.codePointCount(0, text.length()) > 200)
+        || (Set.of("title", "activity").contains(key) && !JobTitles.withinLimit(text))
+        || (key.equals("tool") && !canonicalName(text, ToolResultMetadata.TOOL_NAME_MAX_LENGTH))
+        || (key.equals("trigger")
+            && !canonicalName(text, NativeCompactionPayload.TRIGGER_MAX_LENGTH))
         || (Set.of(
                     "callId",
                     "jobId",
                     "title",
-                    "tool",
                     "nativeSessionId",
                     "requestId",
                     "currency",
@@ -242,7 +259,7 @@ public final class LocalStepProtocol {
     if (values != null && !values.contains(text)) {
       throw new ProtocolException("Invalid enum: " + key);
     }
-    if (key.equals("amount") && !text.matches("[0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")) {
+    if (key.equals("amount") && !AMOUNT.matcher(text).matches()) {
       throw new ProtocolException("Invalid amount");
     }
     if (key.equals("startedAt") || key.equals("endedAt")) {
@@ -252,6 +269,10 @@ public final class LocalStepProtocol {
         throw new ProtocolException("Invalid timestamp: " + key);
       }
     }
+  }
+
+  private static boolean canonicalName(String text, int limit) {
+    return !text.isBlank() && text.equals(text.strip()) && text.length() <= limit;
   }
 
   private static void rejectIdentifiers(JsonNode frame) {

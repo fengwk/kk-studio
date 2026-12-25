@@ -75,6 +75,32 @@ class SubagentJobsTest {
     verify(tx, never()).threads();
   }
 
+  @Test
+  void boundsActivityByCodePoints() {
+    var tx = mock(HarnessStore.Transaction.class);
+    var store = mock(JoinStore.class);
+    var parent = mock(ThreadState.class);
+    when(tx.joins()).thenReturn(store);
+    when(parent.id()).thenReturn(UUID.randomUUID());
+    var join = join(parent.id(), "Inspect");
+    when(store.loadIncompleteChildren(parent.id())).thenReturn(List.of(join));
+    when(store.loadChildJobFacts(parent.id()))
+        .thenReturn(
+            List.of(
+                new ChildJobFacts(
+                    join.childThreadId(),
+                    false,
+                    null,
+                    null,
+                    0,
+                    0,
+                    "read",
+                    "{\"path\":\"" + "\uD83D\uDE00".repeat(201) + "\"}",
+                    null)));
+    assertEquals(
+        "read: " + "\uD83D\uDE00".repeat(194), SubagentJobs.read(tx, parent).getFirst().activity());
+  }
+
   private static ThreadJoin join(UUID parent, String title) {
     return new ThreadJoin(
         UUID.randomUUID(),

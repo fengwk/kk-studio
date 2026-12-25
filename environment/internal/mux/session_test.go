@@ -3,11 +3,14 @@ package mux
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/coder/websocket"
@@ -260,6 +263,111 @@ func TestSessionGoAwayUsesLastAcceptedPeerStream(t *testing.T) {
 	f, err = raw.read()
 	if err != nil || f.Type != Rst || f.StreamID != 5 || Code(binary.BigEndian.Uint32(f.Payload)) != RefusedStream {
 		t.Fatalf("OPEN after GOAWAY response = %#v, %v; want REFUSED_STREAM for 5", f, err)
+	}
+}
+
+// GOAWAY bounds a shutdown, while a retired route must let its streams finish.
+func TestDrainLimitAppliesOnlyToGoAway(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		stop    func(*Session) error
+		limited bool
+	}{
+		{"GoAway", func(s *Session) error { return s.GoAway(NoError) }, true},
+		{"Retire", (*Session).Retire, false},
+		{"GoAway after Retire", func(s *Session) error { return errors.Join(s.Retire(), s.GoAway(NoError)) }, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				left, right := net.Pipe()
+				s := newSession(wire{conn: left}, systemClock{}, true, nil, nil)
+				peer := newSession(wire{conn: right}, systemClock{}, false, nil, nil)
+				defer peer.Close()
+				defer s.Close()
+				out, err := s.OpenStream(t.Context(), "exec", nil, 1)
+				if err != nil {
+					t.Fatal(err)
+				}
+				in, err := peer.AcceptStream(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := in.Accept(nil); err != nil {
+					t.Fatal(err)
+				}
+				requireDraining(t, s, false)
+				requireDraining(t, peer, false)
+
+				if err := test.stop(s); err != nil {
+					t.Fatal(err)
+				}
+				synctest.Wait()
+				requireDraining(t, s, true)
+				requireDraining(t, peer, true)
+				for _, session := range []*Session{s, peer} {
+					if _, err := session.OpenStream(t.Context(), "exec", nil, 1); !protocolErrorCode(err, RefusedStream) {
+						t.Fatalf("OpenStream while draining = %v, want REFUSED_STREAM", err)
+					}
+				}
+
+				time.Sleep(drainTimeout - time.Nanosecond)
+				synctest.Wait()
+				if err := s.Err(); err != nil {
+					t.Fatalf("session ended before the drain limit: %v", err)
+				}
+				time.Sleep(time.Hour)
+				if test.limited {
+					if !protocolErrorCode(s.Err(), Timeout) || out.Context().Err() == nil {
+						t.Fatalf("session after the drain limit = %v, want TIMEOUT", s.Err())
+					}
+					return
+				}
+				if _, err := in.Write([]byte("late")); err != nil {
+					t.Fatal(err)
+				}
+				if err := errors.Join(in.CloseWrite(), out.CloseWrite()); err != nil {
+					t.Fatal(err)
+				}
+				if got, err := io.ReadAll(out); err != nil || string(got) != "late" {
+					t.Fatalf("retired stream = %q, %v", got, err)
+				}
+				<-s.Done()
+				if err := s.Err(); err != io.EOF {
+					t.Fatalf("retired session ended with %v, want io.EOF", err)
+				}
+			})
+		})
+	}
+}
+
+// A stalled carrier delays the terminal GOAWAY, but the session is unusable at once.
+func TestProtocolErrorStopsOpeningBehindStalledWrite(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		left, right := net.Pipe()
+		defer right.Close()
+		s := newSession(wire{conn: left}, systemClock{}, true, nil, nil)
+		defer s.Close()
+		if err := (wire{conn: right}).write(Frame{Type: Fin, StreamID: 1}); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		requireDraining(t, s, true)
+		if err := s.Err(); err != nil {
+			t.Fatalf("session ended with %v before its GOAWAY was written", err)
+		}
+	})
+}
+
+func requireDraining(t *testing.T, s *Session, want bool) {
+	t.Helper()
+	got := false
+	select {
+	case <-s.Draining():
+		got = true
+	default:
+	}
+	if got != want {
+		t.Fatalf("draining = %v, want %v", got, want)
 	}
 }
 
@@ -699,5 +807,151 @@ func TestDrainedSessionPreservesUnreadCarrierRecords(t *testing.T) {
 	}
 	if err := in.CloseWrite(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Close discards records in flight, so a drained session first ends only its output.
+func TestDrainedSessionClosesCarrierAfterPeerEnds(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		ends  bool
+		after time.Duration
+	}{
+		{"peer ends", true, time.Second},
+		{"peer never ends", false, drainTimeout},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				left, right := net.Pipe()
+				defer right.Close()
+				go func() { _, _ = io.Copy(io.Discard, right) }()
+				ended, end := context.WithCancel(t.Context())
+				defer end()
+				carrier := &halfClosingCarrier{Conn: left, ctx: ended, closed: make(chan struct{})}
+				if err := newSession(wire{conn: carrier}, systemClock{}, true, nil, nil).Retire(); err != nil {
+					t.Fatal(err)
+				}
+				start := time.Now()
+				if test.ends {
+					time.AfterFunc(test.after, end)
+				}
+				<-carrier.closed
+				if elapsed := time.Since(start); elapsed != test.after || !carrier.outputEnded.Load() {
+					t.Fatalf("carrier closed after %v, output ended = %v; want %v, true", elapsed, carrier.outputEnded.Load(), test.after)
+				}
+			})
+		})
+	}
+}
+
+type halfClosingCarrier struct {
+	net.Conn
+	ctx         context.Context
+	outputEnded atomic.Bool
+	closed      chan struct{}
+}
+
+func (c *halfClosingCarrier) Context() context.Context { return c.ctx }
+
+func (c *halfClosingCarrier) CloseWrite() error {
+	c.outputEnded.Store(true)
+	return nil
+}
+
+func (c *halfClosingCarrier) Close() error {
+	close(c.closed)
+	return c.Conn.Close()
+}
+
+// A peer closes its carrier right after its last records, so a write can fail before they are read.
+func TestFailedWriteKeepsReceivedRecords(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		left, right := net.Pipe()
+		defer right.Close()
+		carrier := &brokenOutput{Conn: left}
+		s := newSession(wire{conn: carrier}, systemClock{}, true, nil, nil)
+		peer := wire{conn: right}
+		stream, err := s.OpenStream(t.Context(), "file", nil, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := peer.read(); err != nil {
+			t.Fatal(err)
+		}
+		if err := peer.write(Frame{Type: OpenAck, StreamID: 1}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := stream.WaitOpen(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		carrier.broken.Store(true)
+		if err := stream.CloseWrite(); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+
+		for _, frame := range []Frame{
+			{Type: Data, StreamID: 1, Priority: 1, Payload: []byte("last record")},
+			{Type: Fin, StreamID: 1},
+		} {
+			if err := peer.write(frame); err != nil {
+				t.Fatalf("write %v after the failed write: %v", frame.Type, err)
+			}
+		}
+		if got, err := io.ReadAll(stream); err != nil || string(got) != "last record" {
+			t.Fatalf("received data = %q, %v", got, err)
+		}
+		start := time.Now()
+		<-s.Done()
+		if elapsed := time.Since(start); elapsed != readerGrace || !errors.Is(s.Err(), errBrokenOutput) {
+			t.Fatalf("session ended after %v with %v, want the write error after %v", elapsed, s.Err(), readerGrace)
+		}
+	})
+}
+
+var errBrokenOutput = errors.New("broken output")
+
+type brokenOutput struct {
+	net.Conn
+	broken atomic.Bool
+}
+
+func (c *brokenOutput) Write(p []byte) (int, error) {
+	if c.broken.Load() {
+		return 0, errBrokenOutput
+	}
+	return c.Conn.Write(p)
+}
+
+// Only the peer's FIN completes a stream, even if the carrier itself ends cleanly.
+func TestCutOffStreamDoesNotReadAsComplete(t *testing.T) {
+	client, server := net.Pipe()
+	s := newSession(wire{conn: client}, systemClock{}, true, nil, nil)
+	peer := newSession(wire{conn: server}, systemClock{}, false, nil, nil)
+	out, err := s.OpenStream(t.Context(), "file", nil, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := peer.AcceptStream(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := in.Accept(nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := in.Write([]byte("partial")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(out, make([]byte, len("partial"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := peer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadAll(out); err != io.ErrUnexpectedEOF {
+		t.Fatalf("read of a cut-off stream = %v, want %v", err, io.ErrUnexpectedEOF)
+	}
+	if err := s.Err(); err != io.EOF {
+		t.Fatalf("session ended with %v, want io.EOF", err)
 	}
 }

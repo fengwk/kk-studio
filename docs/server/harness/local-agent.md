@@ -20,7 +20,7 @@ flowchart TD
 整体协作覆盖纯协议驱动（[`server/harness/agent-local`](../../../server/harness/agent-local/pom.xml)）、Platform 持久化对账、Protobuf 协议（[`local_agent.proto`](../../../server/platform/daemon-server/src/main/protocol/local_agent.proto)）与 Daemon Bridge（[`environment/localagent-bridge`](../../../environment/localagent-bridge/README.md)）：
 
 - **环境绑定**：Agent 必须指定环境，执行目标必须与绑定一致。可选类型见 [Bridge 接入目录](../../../environment/localagent-bridge/runtime-ids.json)。主机实际安装、版本、工作目录和握手决定本次可用能力；不跨环境替换同名程序。
-- **配置与并发边界**：`nativeAgent` 仅允许用于 `claude`，`launchArgs` 禁止用于 `pi`、`dsh` 和 `bottega`。回合准备结果（运行时设置、版本、能力、平台说明与技能提示词）保存在 `local_thread_binding`，与最近可复用原生会话分开存储。首轮运行中即可展示准入能力，会话握手后按实际能力提供插话与问答。启动计划（输入与交接上下文）上限 **256 KiB** UTF-8，Daemon 侧每台宿主并发会话数默认 **4**（允许范围 `1–128`）。
+- **配置与并发边界**：`nativeAgent` 仅允许用于 `claude`，`launchArgs` 禁止用于 `pi`、`dsh` 和 `bottega`。回合准备结果（运行时设置、版本、能力、平台说明与技能提示词）保存在 `local_thread_binding`，与最近可复用原生会话分开存储。首轮运行中即可展示准入能力，会话握手后按实际能力提供插话与问答。启动计划（输入与交接上下文）上限 **256 KiB** UTF-8，Daemon 侧每台宿主并发会话数默认 **4**（允许范围 `1–128`），只计入尚未终止的存活运行。
 - **任务调度**：使用 `LOCAL_TURN` 后台任务（必须满足环境亲和、锁 `rank = 30`），单次认领最多消费 **128** 条事件。
 
 本地平台上下文只包含平台说明、`kk-cli` 用法、Session/Thread 标识、环境 ID 与系统架构和工作目录，不包含 ChatSpace 名称、环境名称、MCP 或插件清单；当前信息通过 `kk-cli space inspect`、`kk-cli env list`、`kk-cli plugin list` 查询。
@@ -45,9 +45,9 @@ Local 协议封闭定义了 5 条控制指令（`Attach`、`Start`、`Abort`、`
 
 追加输入的送达回执不直接写历史，也不标记命令已应用。只有原生 input 帧后的步骤才物化用户消息；已送达或送达无法确认的输入不会重发，运行结束前仍未生效的输入以未答复步骤保留，无法确认送达时使用 LOCAL_INPUT_UNCERTAIN。明确被拒的输入仍排队，交给后续执行。
 
-停止与撤权通过步骤投影器收尾，保留已生成文本和工具结果，未完成工具标记取消，存活任务写取消通知。等待期间没有打开步骤也会停止本地运行；物理退出确认前仍保留退出围栏。检查点在同一事务中随 journal 保存；账号资格查询读取检查点内的 `waiting` 识别等待中的本地运行，检查点内的 `ended` 由 `terminal_status` 派生而不重复保存。
+停止与撤权通过步骤投影器收尾，保留已生成文本和工具结果，未完成工具标记取消，存活任务写取消通知。等待期间没有打开步骤也会停止本地运行；物理退出确认前仍保留退出围栏。原生进程未经停止请求自行中止时（如 Daemon 关闭 bridge）同样保留已生成内容，步骤以 `CANCELLED` 结束。检查点在同一事务中随 journal 保存；账号资格查询读取检查点内的 `waiting` 识别等待中的本地运行，检查点内的 `ended` 由 `terminal_status` 派生而不重复保存。
 
-运行中的步骤从检查点生成文本、思考和原生工具快照，保持源顺序；步骤之间不报告 generation。后台任务等待状态及任务清单来自 Driver 的存活执行，THREAD Work 不会为其规划额外步骤。原生进程退出前仍保留物理退出围栏。本地子执行的最终报告取最后完成步骤的助手文本，允许该助手消息之后紧跟原生工具结果；不会把工具结果当作报告。协议错误在当前事务中写 LOCAL_PROTOCOL_ERROR 并设置原生中止标记，后续事件只推进游标，进程退出仍由 Daemon 确认。帧内字符串值与自由数据中的 NUL 转为 U+FFFD，协议标识字段（`streamEpoch`、`callId`、`requestId`、`nativeSessionId`、`jobId` 等）含 NUL 按协议错误拒绝；准备结果中来自环境的技能说明与探测版本里的 NUL 同样替换为 U+FFFD。
+运行中的步骤从检查点生成文本、思考和原生工具快照，保持源顺序；步骤之间不报告 generation。后台任务等待状态及任务清单来自 Driver 的存活执行，THREAD Work 不会为其规划额外步骤。原生进程退出前仍保留物理退出围栏。本地子执行的最终报告取最后完成步骤的助手文本，允许该助手消息之后紧跟原生工具结果；不会把工具结果当作报告。帧格式错误、字段超出历史可保存的范围，或确认了未在等待的插话，都是协议错误：在当前事务中写 LOCAL_PROTOCOL_ERROR 并设置原生中止标记，后续事件只推进游标，进程退出仍由 Daemon 确认。帧内字符串值与自由数据中的 NUL 转为 U+FFFD，协议标识字段（`streamEpoch`、`callId`、`requestId`、`nativeSessionId`、`jobId` 等）含 NUL 按协议错误拒绝；准备结果中来自环境的技能说明与探测版本里的 NUL 同样替换为 U+FFFD。
 
 | 能力 | 设计机制与硬上限 |
 | --- | --- |

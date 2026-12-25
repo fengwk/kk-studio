@@ -59,6 +59,11 @@ class WebRTCCarrier implements MuxTransport {
     }
   }
 
+  /** Sends the buffered records first, unlike closing the peer. The close event then ends the connection. */
+  end(): void {
+    this.channel.close()
+  }
+
   close(): void {
     if (this.lifetime.signal.aborted) return
     this.lifetime.abort()

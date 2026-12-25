@@ -63,6 +63,62 @@ func TestOversizedTerminalCannotExhaustMetadata(t *testing.T) {
 	}
 }
 
+// An unpublished frame appended to the retained last segment must be
+// truncated even when ACK already moved the floor to that same cursor.
+func TestRestartTruncatesUnpublishedTailAfterFullyAcknowledgedSave(t *testing.T) {
+	dir := t.TempDir()
+	s, err := NewService(t.Context(), nil, dir, "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 1 })
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := uuid.New()
+	r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{TurnId: uuid.New(), ExecutionId: uuid.New()}, State: running, Epoch: "epoch", Requests: map[string]requestReceipt{}, Expires: time.Now().Add(time.Hour)}
+	s.mu.Lock()
+	s.records[id] = r
+	s.mu.Unlock()
+	text := func() {
+		s.observe(id, r, Event{Type: "text", StreamEpoch: "epoch", Raw: json.RawMessage(`{"type":"text"}`)})
+	}
+	text()
+	sub, err := s.Subscribe(&p.AgentTurnOpen{RunId: id, ExecutionId: r.Authorization.ExecutionId, StreamEpoch: "epoch"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sub.Ack(&p.AgentTurnAck{RunId: id, StreamEpoch: "epoch", CommittedCursor: 1}, 1); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	if !s.save(id, r) {
+		s.mu.Unlock()
+		t.Fatal(s.failed)
+	}
+	s.mu.Unlock()
+	s.journalCheckpoint = func(stage string) error {
+		if stage == "event-closed" {
+			return errors.New("crash")
+		}
+		return nil
+	}
+	text()
+	s.StopAdmission()
+	s.Wait()
+	for restart := range 2 {
+		s, err = NewService(t.Context(), nil, dir, "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 1 })
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.mu.Lock()
+		r = s.records[id]
+		s.mu.Unlock()
+		s.StopAdmission()
+		s.Wait()
+		var event p.AgentTurnEvent
+		if len(r.Events) == 0 || proto.Unmarshal(r.Events[len(r.Events)-1], &event) != nil || event.GetTerminal() == nil {
+			t.Fatalf("restart %d: last frame is not terminal: floor=%d last=%d %v", restart+1, r.Floor, r.Last, &event)
+		}
+	}
+}
+
 func TestCrashAfterEachJournalWriteStep(t *testing.T) {
 	for _, stage := range []string{"event-created", "event-appended", "event-synced", "event-closed", "metadata-published", "segments-removed"} {
 		t.Run(stage, func(t *testing.T) {

@@ -9,12 +9,13 @@ title: Function Run 状态流转
 flowchart TD
   Start["READY（PENDING）"] --> Claim["RUNNING<br>SUBMITTING → SUBMITTED"]
   Claim -- "确定终态" --> Done["终态<br>SUCCEEDED / FAILED<br>CANCELLED"]
-  Claim -- "崩溃 / 状态不明" --> Unk["UNKNOWN（保留 pin）"]
+  Claim -- "停机移交" --> Start
+  Claim -- "提交中断 / 结果不明" --> Unk["UNKNOWN（保留 pin）"]
   Unk -- "原 Actor RESUME" --> Start
   Unk -- "resolve(FAILED / CANCELLED)" --> Done
 ```
 
-图中 `READY` 表示等待调度。首次入队尚未提交（`PENDING`），人工恢复后再入队则按已提交（`SUBMITTED`）处理。
+图中 `READY` 表示等待调度。首次入队尚未提交（`PENDING`）；人工恢复或停机移交后再入队，若外部任务已提交则为 `SUBMITTED`，只查询不重提。
 
 ## Function SPI 与目录冻结
 
@@ -27,6 +28,8 @@ flowchart TD
 1. **接收请求**：校验空间可写，按 `document → node → run` 加锁。核对定义指纹和请求幂等键后，写入运行记录、输入资源保护记录（`INPUT` pin）和持久化任务（`CANVAS_RUN`）。
 2. **外部提交**：后台领取租约，先记录 `SUBMITTING`，再在事务外调用插件。能确认未创建外部任务时记为失败；提交结果不明或重新领取时仍停在 `SUBMITTING`，转入 `UNKNOWN`。已确认提交的任务只查询原任务，不重复提交。
 3. **保存结果**：在事务外流式读取输入、暂存产物，在短事务内校验租约并登记 `OUTPUT` pin。同一槽位重复写入返回已有资源，所有槽位就绪后才整组替换节点资源。
+
+**停机移交**：Server 停机时，正在查询外部任务的运行退回 `READY`，其他节点接着查询同一个任务。正在提交的运行不中断，等提交确认后再退回；停机时限内仍未确认时才中断提交，结果转为 `UNKNOWN`。
 
 **取消与核查**：原发起人取消在途运行时，若正处于 `SUBMITTING`，结果仍为 `UNKNOWN`。此时普通取消无效，须核对外部记录后通过 `resolve` 提交核查说明。空间归档后仍可按以下条件处理：
 

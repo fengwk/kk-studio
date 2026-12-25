@@ -7,6 +7,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey.Kind;
@@ -92,9 +93,9 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
     if (args.size() != 6) {
       return ExecutionOperations.invalid();
     }
-    UUID id = ExecutionOperations.parseId(args.get(1));
-    UUID from = ExecutionOperations.parseId(args.get(2));
-    UUID to = ExecutionOperations.parseId(args.get(3));
+    UUID id = Uuids.parseCanonicalOrNull(args.get(1));
+    UUID from = Uuids.parseCanonicalOrNull(args.get(2));
+    UUID to = Uuids.parseCanonicalOrNull(args.get(3));
     if (id == null || from == null || to == null || from.equals(to)) {
       return ExecutionOperations.invalid();
     }
@@ -179,7 +180,7 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
     if (op == null) {
       return ExecutionOperations.forbidden();
     }
-    if (isFinished(op.outcome())) {
+    if (op.outcome() != null) {
       if (!op.host().equals(execution.environment())) {
         var writer = grants.readyDaemon(op.host());
         if (writer != null && writer.instanceId().equals(op.instance())) {
@@ -194,13 +195,6 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
       }
     }
     return ExecutionOperations.outcome(json, op);
-  }
-
-  private static boolean isFinished(String outcome) {
-    return outcome != null
-        && !outcome.equals("PENDING")
-        && !outcome.equals("RUNNING")
-        && !outcome.equals("UNKNOWN");
   }
 
   private ExecutionResult permitLocalPublish(Execution execution, UUID source, List<String> args) {

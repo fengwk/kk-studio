@@ -414,7 +414,6 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
               "rejected".equals(kind)
                   || "unsupported".equals(kind)
                   || "UNSUPPORTED_CAPABILITY".equals(reply.error())
-                  || "NOT_FOUND".equals(reply.error())
                   || "NOT_ACTIVE".equals(reply.error());
           if (rejected) {
             stops.remove(stop.jobId());
@@ -603,7 +602,8 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
             preparation.lockAuthorization(start.identity(), owner.rootThreadId());
           }
           ExecutionExitLedger.lockAncestorChain(tx, initial.threadId());
-          // Daemon admission locks the environment before its connection row; take the row last.
+          // Daemon admission locks the environment before its connection row; take the connection
+          // row after the authorization and ancestor-chain locks.
           if (route != null) {
             requireRoute(tx, route);
           }

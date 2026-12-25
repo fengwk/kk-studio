@@ -545,20 +545,6 @@ public final class ControlProtocolValidator {
         requireText(
             true, control.getSteer().getInput(), "localTurnControl.steer.input", 64 * 1024, false);
       }
-      case NATIVE_COMMAND -> {
-        requireText(
-            true,
-            control.getNativeCommand().getExecutionId(),
-            "localTurnControl.nativeCommand.executionId",
-            128,
-            true);
-        requireText(
-            true,
-            control.getNativeCommand().getName(),
-            "localTurnControl.nativeCommand.name",
-            128,
-            true);
-      }
       case ACTION_NOT_SET -> throw new ControlProtocolException(
           "localTurnControl.action is required");
     }

@@ -96,7 +96,7 @@ class ExecutionLifecycleTest {
     handle.provenExit(ExecutionExitState.STUDIO_EXITED);
     assertTrue(journal.loadAll().records().isEmpty());
     assertEquals(ExecutionExitState.STUDIO_EXITED, stored(identity).state());
-    assertTrue(lifecycle.drain(Duration.ZERO).settled());
+    assertTrue(lifecycle.awaitDrain(Duration.ZERO).settled());
   }
 
   @Test
@@ -162,11 +162,11 @@ class ExecutionLifecycleTest {
 
     first.provenExit(ExecutionExitState.STUDIO_EXITED);
     assertTrue(journal.loadAll().records().isEmpty());
-    assertTrue(lifecycle.drain(Duration.ZERO).settled());
+    assertTrue(lifecycle.awaitDrain(Duration.ZERO).settled());
   }
 
   @Test
-  void drainUsesMonotonicDeadlineAndCancelsTheUnfinishedBody() throws Exception {
+  void waitingUsesAMonotonicDeadlineAndLeavesTheBodyToItsOwner() throws Exception {
     LocalExecutionIdentity identity = identity();
     LocalExecutionHandle handle = lifecycle.begin(identity, () -> register(identity));
     CountDownLatch attached = new CountDownLatch(1);
@@ -188,25 +188,28 @@ class ExecutionLifecycleTest {
     assertTrue(attached.await(5, TimeUnit.SECONDS));
 
     long startedAt = System.nanoTime();
-    LocalExecutionDrain drain = lifecycle.drain(Duration.ofMillis(50));
+    LocalExecutionDrain drain = lifecycle.awaitDrain(Duration.ofMillis(50));
     long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
 
     assertFalse(drain.settled());
     assertEquals(List.of(identity.executionId()), drain.unfinishedExecutionIds());
-    assertTrue(drain.retainsJournalLock());
+    assertFalse(drain.retainsJournalLock());
     // 物理等待只能由单调时钟与有界超时决定，不得被固定的业务 Clock 卡住。
-    assertTrue(elapsedMillis >= 40, "drain returned before its deadline: " + elapsedMillis);
-    assertTrue(elapsedMillis < 10_000, "drain ignored its bounded timeout: " + elapsedMillis);
-    assertTrue(interrupted.await(5, TimeUnit.SECONDS));
-    assertTrue(journal.holdRequests() >= 1);
+    assertTrue(elapsedMillis >= 40, "wait returned before its deadline: " + elapsedMillis);
+    assertTrue(elapsedMillis < 10_000, "wait ignored its bounded timeout: " + elapsedMillis);
+    // 中断由放弃所有权之后的持有者发起；生命周期自行中断会让 body 把中断当成任务结果提交。
+    assertEquals(1, interrupted.getCount());
 
+    handle.requestCancel();
+    assertTrue(interrupted.await(5, TimeUnit.SECONDS));
     body.join(5_000);
     handle.provenExit(ExecutionExitState.STUDIO_EXITED);
+    assertTrue(lifecycle.awaitDrain(Duration.ZERO).settled());
     assertEquals(ExecutionExitState.STUDIO_EXITED, stored(identity).state());
   }
 
   @Test
-  void beginRequiresStartOnceAndDrainStopsAcceptance() {
+  void beginRequiresStartOnceAndWaitingStopsAcceptance() {
     ExecutionLifecycle fresh =
         new ExecutionLifecycle(
             store,
@@ -227,7 +230,7 @@ class ExecutionLifecycleTest {
     LocalExecutionHandle handle = fresh.begin(identity, () -> null);
     handle.provenExit(ExecutionExitState.NOT_STARTED);
 
-    fresh.drain(Duration.ZERO);
+    fresh.awaitDrain(Duration.ZERO);
     assertThrows(IllegalStateException.class, () -> fresh.begin(identity(), () -> null));
   }
 
@@ -348,13 +351,14 @@ class ExecutionLifecycleTest {
     assertTrue(journal.holdRequests() >= 1);
 
     // body 仍存活：物理句柄不能被移除，排空必须报告未结束。
-    LocalExecutionDrain liveDrain = lifecycle.drain(Duration.ZERO);
+    LocalExecutionDrain liveDrain = lifecycle.awaitDrain(Duration.ZERO);
     assertEquals(List.of(identity.executionId()), liveDrain.unfinishedExecutionIds());
     assertTrue(liveDrain.retainsJournalLock());
 
+    handle.requestCancel();
     body.join(5_000);
     handle.exitNotProven();
-    LocalExecutionDrain endedDrain = lifecycle.drain(Duration.ZERO);
+    LocalExecutionDrain endedDrain = lifecycle.awaitDrain(Duration.ZERO);
     assertTrue(endedDrain.unfinishedExecutionIds().isEmpty());
     assertTrue(endedDrain.retainsJournalLock());
     assertEquals(ExecutionExitState.UNCONFIRMED, stored(identity).state());
@@ -374,7 +378,7 @@ class ExecutionLifecycleTest {
     assertTrue(mismatch.getMessage().contains("does not match"));
     assertEquals(1, journal.loadAll().records().size());
     assertTrue(journal.holdRequests() >= 1);
-    LocalExecutionDrain drain = lifecycle.drain(Duration.ZERO);
+    LocalExecutionDrain drain = lifecycle.awaitDrain(Duration.ZERO);
     assertEquals(List.of(identity.executionId()), drain.unfinishedExecutionIds());
     assertTrue(drain.retainsJournalLock());
   }
@@ -422,7 +426,7 @@ class ExecutionLifecycleTest {
     assertTrue(recovered.registered());
     recovered.provenExit(ExecutionExitState.STUDIO_EXITED);
     assertEquals(ExecutionExitState.STUDIO_EXITED, stored(identity).state());
-    assertTrue(isolated.drain(Duration.ZERO).settled());
+    assertTrue(isolated.awaitDrain(Duration.ZERO).settled());
   }
 
   @Test
@@ -460,7 +464,7 @@ class ExecutionLifecycleTest {
     assertEquals(
         ExecutionExitJournalStage.PREPARED, journal.loadAll().records().getFirst().stage());
     assertEquals(ExecutionExitState.UNCONFIRMED, stored(identity).state());
-    LocalExecutionDrain drain = lifecycle.drain(Duration.ZERO);
+    LocalExecutionDrain drain = lifecycle.awaitDrain(Duration.ZERO);
     assertTrue(drain.unfinishedExecutionIds().isEmpty());
     assertTrue(drain.retainsJournalLock());
   }
@@ -489,21 +493,21 @@ class ExecutionLifecycleTest {
         ExecutionExitJournalStage.PREPARED, journal.loadAll().records().getFirst().stage());
     assertEquals(ExecutionExitState.UNCONFIRMED, stored(identity).state());
     assertEquals(identity.attempt() + 1, stored(identity).attempt());
-    LocalExecutionDrain drain = lifecycle.drain(Duration.ZERO);
+    LocalExecutionDrain drain = lifecycle.awaitDrain(Duration.ZERO);
     assertTrue(drain.unfinishedExecutionIds().isEmpty());
     assertTrue(drain.retainsJournalLock());
   }
 
   @Test
-  void interruptedDrainKeepsThePhysicalHandleAndRequestsCancel() throws Exception {
-    // 排空等待被中断时必须返回真实未完成 ID、请求取消并保留物理句柄，不能把 active 清空。
+  void interruptedWaitKeepsThePhysicalHandle() throws Exception {
+    // 等待被中断时必须返回真实未完成 ID 并保留物理句柄，不能把 active 清空，也不能替持有者取消执行。
     LocalExecutionIdentity identity = identity();
     LocalExecutionHandle handle = lifecycle.begin(identity, () -> register(identity));
     AtomicReference<LocalExecutionDrain> result = new AtomicReference<>();
     Thread drainThread =
         Thread.ofPlatform()
             .name("interrupted-drain")
-            .start(() -> result.set(lifecycle.drain(Duration.ofSeconds(30))));
+            .start(() -> result.set(lifecycle.awaitDrain(Duration.ofSeconds(30))));
     try {
       for (int i = 0; i < 500 && drainThread.getState() != Thread.State.TIMED_WAITING; i++) {
         Thread.sleep(10);
@@ -523,15 +527,15 @@ class ExecutionLifecycleTest {
     assertNotNull(drain);
     assertFalse(drain.settled());
     assertEquals(List.of(identity.executionId()), drain.unfinishedExecutionIds());
-    assertTrue(drain.retainsJournalLock());
-    assertTrue(journal.holdRequests() >= 1);
-    // requestCancel 已在中断分支执行：之后的 body 不能再附着。
-    assertFalse(handle.attachBody(Thread.currentThread()));
+    assertFalse(drain.retainsJournalLock());
     assertEquals(
-        List.of(identity.executionId()), lifecycle.drain(Duration.ZERO).unfinishedExecutionIds());
+        List.of(identity.executionId()),
+        lifecycle.awaitDrain(Duration.ZERO).unfinishedExecutionIds());
+    assertTrue(handle.attachBody(Thread.currentThread()));
+    handle.detachBody();
 
     handle.provenExit(ExecutionExitState.NOT_STARTED);
-    assertTrue(lifecycle.drain(Duration.ZERO).unfinishedExecutionIds().isEmpty());
+    assertTrue(lifecycle.awaitDrain(Duration.ZERO).unfinishedExecutionIds().isEmpty());
     assertTrue(journal.loadAll().records().isEmpty());
     assertEquals(ExecutionExitState.NOT_STARTED, stored(identity).state());
   }

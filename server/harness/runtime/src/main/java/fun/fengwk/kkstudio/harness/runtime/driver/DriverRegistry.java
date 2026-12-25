@@ -98,6 +98,13 @@ public final class DriverRegistry implements DriverThreadDeletion {
     }
   }
 
+  /** 停机时移交全部 Driver 仍在运行的执行。 */
+  public void handoverWork() {
+    for (AgentDriver driver : drivers.values()) {
+      driver.handoverWork();
+    }
+  }
+
   @Override
   public List<WorkTarget> lockForDeletion(HarnessStore.Transaction tx, List<UUID> threadIds) {
     List<WorkTarget> targets = new ArrayList<>();

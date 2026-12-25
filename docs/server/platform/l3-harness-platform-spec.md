@@ -20,7 +20,7 @@
 
 ```text
 前置 advisory 锁：task 准入（仅子任务接纳） → tree（根 Thread UUID 升序）
-行锁阶梯：Session → Thread → Command → Driver 私有行 → Tool → Work
+行锁阶梯：Session → Thread → Command → Driver 私有行 → Tool → Shell Job → Work
 ```
 
 - 命令写入、Entry 物化、工具成功提交、手工压缩与会话创建对 Session 取 `FOR KEY SHARE`；删除、重命名与从已有分支创建分支取 `FOR UPDATE`。

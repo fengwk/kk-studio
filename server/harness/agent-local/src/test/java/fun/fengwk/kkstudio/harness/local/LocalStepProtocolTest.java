@@ -77,6 +77,68 @@ class LocalStepProtocolTest {
   }
 
   @Test
+  void validatesWireLengthBeforeReplacingNul() {
+    String nul = "\\" + "u0000";
+    var output =
+        assertDoesNotThrow(
+            () ->
+                LocalStepProtocol.decode(
+                    "{\"streamEpoch\":\"e\",\"seq\":2,\"type\":\"tool\",\"step\":1,\"callId\":\"c\",\"state\":\"ended\",\"tool\":\"Bash\",\"action\":{\"kind\":\"run_command\"},\"result\":\"ok\",\"output\":{\"text\":\""
+                        + "a".repeat(16383)
+                        + nul
+                        + "\",\"images\":0,\"other\":0,\"truncated\":true,\"bytes\":20000}}"));
+    assertEquals("a".repeat(16383) + "\uFFFD", ((LocalStepFrame.Tool) output).output().text());
+    var report =
+        (LocalStepFrame.Job)
+            assertDoesNotThrow(
+                () ->
+                    LocalStepProtocol.decode(
+                        "{\"streamEpoch\":\"e\",\"seq\":2,\"type\":\"job\",\"job\":{\"jobId\":\"j\",\"kind\":\"SHELL\",\"status\":\"COMPLETED\",\"title\":\"t\",\"startedAt\":\"2026-01-01T00:00:00Z\",\"stoppable\":false,\"report\":\""
+                            + "a".repeat(16383)
+                            + nul
+                            + "\"}}"));
+    assertEquals("a".repeat(16383) + "\uFFFD", report.job().report());
+    var text =
+        (LocalStepFrame.Text)
+            assertDoesNotThrow(
+                () ->
+                    LocalStepProtocol.decode(
+                        "{\"streamEpoch\":\"e\",\"seq\":2,\"type\":\"text\",\"step\":1,\"text\":\""
+                            + "a".repeat(16383)
+                            + nul
+                            + "\"}"));
+    assertEquals("a".repeat(16383) + "\uFFFD", text.text());
+    var input =
+        (LocalStepFrame.Tool)
+            assertDoesNotThrow(
+                () ->
+                    LocalStepProtocol.decode(
+                        "{\"streamEpoch\":\"e\",\"seq\":2,\"type\":\"tool\",\"step\":1,\"callId\":\"c\",\"state\":\"started\",\"tool\":\"Bash\",\"action\":{\"kind\":\"run_command\"},\"input\":\""
+                            + "a".repeat(32767)
+                            + nul
+                            + "\"}"));
+    assertEquals("a".repeat(32767) + "\uFFFD", input.input());
+    var question =
+        (LocalStepFrame.Question)
+            assertDoesNotThrow(
+                () ->
+                    LocalStepProtocol.decode(
+                        "{\"streamEpoch\":\"e\",\"seq\":2,\"type\":\"question\",\"requestId\":\"q\",\"question\":{\"questions\":[{\"id\":\"i\",\"question\":\"near limit "
+                            + "a".repeat(16383)
+                            + nul
+                            + "\",\"allowOther\":true,\"multiSelect\":false,\"secret\":false}]}}"));
+    assertTrue(question.questionJson().contains("\uFFFD"));
+    assertThrows(
+        LocalStepProtocol.ProtocolException.class,
+        () ->
+            LocalStepProtocol.decode(
+                "{\"streamEpoch\":\"e\",\"seq\":2,\"type\":\"text\",\"step\":1,\"text\":\""
+                    + "a".repeat(16384)
+                    + nul
+                    + "\"}"));
+  }
+
+  @Test
   void validatesOnlyTheCommonEnvelopeWithoutCoercion() {
     String json = "{\"streamEpoch\":\"epoch\",\"seq\":2,\"type\":\"resumed\"}";
     assertEquals(2, LocalStepProtocol.decode(json).seq());
@@ -91,6 +153,7 @@ class LocalStepProtocolTest {
           json.replace("2", "0"),
           json.replace("2", "-1"),
           json.replace("2", "2.5"),
+          json.replace("2", "1e2147483648"),
           json.replace("2", "9223372036854775808"),
           json.replace("\"epoch\"", "null"),
           json.replace("\"epoch\"", "true"),

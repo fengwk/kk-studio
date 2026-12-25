@@ -13,9 +13,9 @@ import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.daemon.IdeGenerationState;
 import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionRegistry.ActiveSession;
 import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionRegistry.BrowserProof;
-import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionRegistry.Session;
 import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionRegistry.Timing;
 import fun.fengwk.kkstudio.ide.view.IdeBootstrapTicketService;
+import fun.fengwk.kkstudio.ide.view.IdeBrowserSessionBinding;
 import fun.fengwk.kkstudio.ide.view.IdeGatewayConstants;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
@@ -57,7 +57,8 @@ public final class IdeBrowserSessionHandler {
     this.chatSpaceAccess = Objects.requireNonNull(chatSpaceAccess, "chatSpaceAccess");
   }
 
-  Optional<Session> provenSession(EnvironmentId environmentId, UUID viewId, BrowserProof proof) {
+  Optional<IdeBrowserSessionBinding> provenSession(
+      EnvironmentId environmentId, UUID viewId, BrowserProof proof) {
     return Optional.ofNullable(sessions.provenSession(environmentId, viewId, proof));
   }
 
@@ -77,68 +78,47 @@ public final class IdeBrowserSessionHandler {
       response.setStatus(HttpServletResponse.SC_METHOD_NOT_ALLOWED);
       return;
     }
-    Optional<IdeBootstrapTicketService.Ticket> consumed =
+    Optional<IdeBrowserSessionBinding> consumed =
         bootstrapTickets.consume(request.getParameter("token"));
     if (consumed.isEmpty()) {
       response.sendError(HttpServletResponse.SC_GONE);
       return;
     }
-    IdeBootstrapTicketService.Ticket ticket = consumed.get();
-    if (!ticket.ideOrigin().equals(IdeGatewayOrigins.requestOrigin(request))
-        || !ticket.environmentId().equals(environmentId)
-        || !ticket.viewId().equals(viewId.toString())
-        || !sessions.accountSessionCurrent(ticket.studioSessionDigest(), ticket.userId())) {
+    IdeBrowserSessionBinding binding = consumed.get();
+    if (!binding.ideOrigin().equals(IdeGatewayOrigins.requestOrigin(request))
+        || !binding.environmentId().equals(environmentId)
+        || !binding.viewId().equals(viewId.toString())
+        || !sessions.accountSessionCurrent(binding.studioSessionDigest(), binding.userId())) {
       response.sendError(HttpServletResponse.SC_GONE);
       return;
     }
-    if (IdeGenerationState.of(transport, ticket.identity()) == IdeGenerationState.REPLACED) {
+    if (IdeGenerationState.of(transport, binding.identity()) == IdeGenerationState.REPLACED) {
       response.sendError(HttpServletResponse.SC_GONE);
       return;
     }
     boolean current =
         snapshots
-            .snapshot(ticket.identity())
+            .snapshot(binding.identity())
             .flatMap(snapshot -> snapshot.find(viewId))
             .filter(view -> view.state() == IdeViewState.OPEN)
             .filter(view -> !view.bindingReleased())
-            .filter(view -> view.bindingEpoch() == ticket.bindingEpoch())
-            .filter(view -> view.workspacePath().equals(ticket.workspacePath()))
-            .filter(view -> Objects.equals(view.chatSpaceId(), ticket.chatSpaceId()))
+            .filter(view -> view.bindingEpoch() == binding.bindingEpoch())
+            .filter(view -> view.workspacePath().equals(binding.workspacePath()))
+            .filter(view -> Objects.equals(view.chatSpaceId(), binding.chatSpaceId()))
             .isPresent();
     if (!current
-        || IdeGenerationState.of(transport, ticket.identity()) == IdeGenerationState.REPLACED) {
+        || IdeGenerationState.of(transport, binding.identity()) == IdeGenerationState.REPLACED) {
       response.sendError(HttpServletResponse.SC_GONE);
       return;
     }
-    if (!chatSpaceAccess.canUseEnv(ticket.userId(), environmentId.value(), ticket.chatSpaceId())) {
-      Session deniedBinding =
-          new Session(
-              ticket.identity(),
-              ticket.viewId(),
-              ticket.bindingEpoch(),
-              ticket.workspacePath(),
-              ticket.userId(),
-              ticket.chatSpaceId(),
-              ticket.studioSessionDigest(),
-              ticket.studioOrigin(),
-              ticket.ideOrigin());
-      sendAccessRevoked(
-          request, response, environmentId, viewId, sessionToken(request), deniedBinding);
+    if (!chatSpaceAccess.canUseEnv(
+        binding.userId(), environmentId.value(), binding.chatSpaceId())) {
+      sendAccessRevoked(request, response, environmentId, viewId, sessionToken(request), binding);
       return;
     }
     String cookieValue;
     try {
-      cookieValue =
-          sessions.open(
-              ticket.identity(),
-              ticket.viewId(),
-              ticket.bindingEpoch(),
-              ticket.workspacePath(),
-              ticket.userId(),
-              ticket.chatSpaceId(),
-              ticket.studioSessionDigest(),
-              ticket.studioOrigin(),
-              ticket.ideOrigin());
+      cookieValue = sessions.open(binding);
     } catch (IllegalStateException scopeChanged) {
       response.sendError(HttpServletResponse.SC_GONE);
       return;
@@ -148,7 +128,7 @@ public final class IdeBrowserSessionHandler {
     setSessionCookie(response, base, cookieValue, request.isSecure());
     response.setStatus(HttpServletResponse.SC_SEE_OTHER);
     response.setHeader(
-        "Location", base + "?workspace=" + UrlEncoding.encode(ticket.workspacePath()));
+        "Location", base + "?workspace=" + UrlEncoding.encode(binding.workspacePath()));
   }
 
   private void setSessionCookie(
@@ -190,7 +170,8 @@ public final class IdeBrowserSessionHandler {
     if (!allowSessionMethod(request, response)) {
       return;
     }
-    Session binding = sessions.provenSession(environmentId, viewId, BrowserProof.of(request));
+    IdeBrowserSessionBinding binding =
+        sessions.provenSession(environmentId, viewId, BrowserProof.of(request));
     if (binding == null) {
       response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
       return;
@@ -285,7 +266,7 @@ public final class IdeBrowserSessionHandler {
       EnvironmentId environmentId,
       UUID viewId,
       String token,
-      Session binding)
+      IdeBrowserSessionBinding binding)
       throws IOException {
     sessions.invalidate(token, binding);
     String base = IdeDataPaths.viewBase(request, environmentId, viewId);
@@ -308,7 +289,8 @@ public final class IdeBrowserSessionHandler {
                 + "\"detail\":\"Access to this IDE environment has been revoked.\"}");
   }
 
-  private Optional<IdeViewSnapshotStore.View> currentView(Session binding, UUID viewId) {
+  private Optional<IdeViewSnapshotStore.View> currentView(
+      IdeBrowserSessionBinding binding, UUID viewId) {
     return snapshots
         .snapshot(binding.identity())
         .flatMap(snapshot -> snapshot.find(viewId))

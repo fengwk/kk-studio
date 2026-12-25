@@ -1,11 +1,13 @@
 package fun.fengwk.kkstudio.harness.spi.store;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -22,7 +24,11 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 
@@ -89,6 +95,48 @@ class ClaimedExecutionSupportTest {
     support.close();
     assertTrue(support.isClosed());
     assertThrows(IllegalStateException.class, () -> support.admit(claim));
+  }
+
+  @Test
+  void handoverAbandonsEveryExecutionBeforeReleasingItsClaim() {
+    // 先放弃再释放：释放后其他节点可能立即接手，本地 execution 此时必须已经失权。一个 claim 释放失败不影响其余 claim。
+    transactions();
+    ClaimedWork other =
+        new ClaimedWork(
+            new WorkTarget(WorkTargetType.TOOL, UUID.randomUUID()),
+            1,
+            UUID.randomUUID(),
+            NOW.plusSeconds(60));
+    List<ClaimedWork> released = new ArrayList<>();
+    Set<ClaimAdmissionGuard.GuardedExecution> abandoned = new HashSet<>();
+    for (ClaimedWork claimed : List.of(claim, other)) {
+      when(work.lockClaimed(claimed)).thenReturn(Optional.of(ownedWork()));
+      ClaimAdmissionGuard.GuardedExecution execution =
+          mock(ClaimAdmissionGuard.GuardedExecution.class);
+      when(execution.claim()).thenReturn(claimed);
+      doAnswer(invocation -> abandoned.add(execution)).when(execution).abandon();
+      when(work.release(claimed))
+          .thenAnswer(
+              invocation -> {
+                assertTrue(abandoned.contains(execution));
+                released.add(claimed);
+                if (released.size() == 1) {
+                  throw new IllegalStateException("database unavailable");
+                }
+                return true;
+              });
+      try (var ticket = support.admit(claimed)) {
+        assertTrue(ticket.attach(execution));
+      }
+    }
+
+    support.handover();
+
+    assertEquals(Set.of(claim, other), Set.copyOf(released));
+    assertFalse(support.hasActiveExecution());
+    assertTrue(support.isClosed());
+    support.handover();
+    assertEquals(2, released.size());
   }
 
   @Test

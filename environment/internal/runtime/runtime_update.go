@@ -99,9 +99,9 @@ func (r *Runtime) runUpdate(ctx context.Context, cancel context.CancelFunc, comm
 		if ctx.Err() != nil {
 			return
 		}
-		message := "capability execution failed"
-		if !errors.Is(err, context.Canceled) && strings.TrimSpace(err.Error()) != "" {
-			message = safeUpdateError(err)
+		message := "managed update failed"
+		if !errors.Is(err, context.Canceled) {
+			message = safeErrorMessage(err, message)
 		}
 		failUpdate(message)
 		return
@@ -129,7 +129,7 @@ func (r *Runtime) runUpdate(ctx context.Context, cancel context.CancelFunc, comm
 			// Publish the failure after the PREPARED delivery attempt and off the watcher goroutine.
 			r.wg.Go(func() {
 				<-preparedDelivered
-				r.failUpdate(command.OperationID, safeUpdateError(errors.New(message)))
+				r.failUpdate(command.OperationID, safeErrorMessage(errors.New(message), "managed update failed"))
 			})
 		})
 	}
@@ -170,15 +170,12 @@ func (r *Runtime) publishUpdateProgress(command update.Command, progress update.
 // updateFailureMessage turns a runner error or failed outcome into the receipt message.
 func updateFailureMessage(outcome update.Outcome, err error) string {
 	if err != nil {
-		return safeUpdateError(err)
+		return safeErrorMessage(err, "managed update failed")
 	}
-	if outcome.Phase != update.PhaseFailed {
-		return "capability execution failed"
-	}
-	if outcome.Message == "" {
+	if outcome.Phase != update.PhaseFailed || outcome.Message == "" {
 		return "managed update failed"
 	}
-	return safeUpdateError(errors.New(outcome.Message))
+	return safeErrorMessage(errors.New(outcome.Message), "managed update failed")
 }
 
 // failUpdate restores process admission before another operation can start or observe FAILED.
@@ -275,9 +272,9 @@ func firstError(errors ...error) error {
 	return nil
 }
 
-func safeUpdateError(err error) string {
+func safeErrorMessage(err error, fallback string) string {
 	if err == nil || strings.TrimSpace(err.Error()) == "" {
-		return "capability execution failed"
+		return fallback
 	}
 	return err.Error()
 }

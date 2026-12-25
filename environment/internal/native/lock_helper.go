@@ -54,9 +54,13 @@ func runLockHelperWithAPI(args []string, stdin io.Reader, stdout, stderr io.Writ
 			_ = lock.Close()
 			return 77
 		}
-		_, _ = io.Copy(io.Discard, stdin)
+		_, inputErr := io.Copy(io.Discard, stdin)
 		if err := lock.Close(); err != nil {
 			_, _ = io.WriteString(stderr, "cannot release the install operation lock\n")
+			return 77
+		}
+		if inputErr != nil {
+			_, _ = io.WriteString(stderr, "install operation lock was released: cannot read its input\n")
 			return 77
 		}
 		return 0

@@ -9,7 +9,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file exec.proto.
  */
 export const file_exec: GenFile = /*@__PURE__*/
-  fileDesc("CgpleGVjLnByb3RvEhxra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sIkkKD0V4ZWNTdHJlYW1HcmFudBIUCgxleGVjdXRpb25faWQYASABKAkSDwoHdHVybl9pZBgCIAEoCRIPCgd3b3JrZGlyGAMgASgJInEKCEV4ZWNPcGVuEjgKBXN0YXJ0GAIgASgLMicua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5FeGVjU3RhcnRIAEIJCgdyZXF1ZXN0SgQIARACSgQIAxAEUgxvcGVyYXRpb25faWRSBnN0YXR1cyI5CglFeGVjU3RhcnQSDwoHd29ya2RpchgBIAEoCRIMCgRhcmd2GAIgAygJEg0KBXN0ZGluGAMgASgMIgsKCUV4ZWNSZW5ldyKwAQoKRXhlY1BhY2tldBI4CgVyZW5ldxgBIAEoCzInLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuRXhlY1JlbmV3SAASEAoGc3Rkb3V0GAIgASgMSAASEAoGc3RkZXJyGAMgASgMSAASPAoHb3V0Y29tZRgEIAEoCzIpLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuRXhlY091dGNvbWVIAEIGCgRib2R5IvABCgtFeGVjT3V0Y29tZRI+CgVzdGF0ZRgBIAEoDjIvLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuRXhlY091dGNvbWUuU3RhdGUSFgoJZXhpdF9jb2RlGAIgASgNSACIAQEiZQoFU3RhdGUSFQoRU1RBVEVfVU5TUEVDSUZJRUQQABILCgdSVU5OSU5HEAESCgoGRVhJVEVEEAISCwoHVU5LTk9XThADEg8KC05PVF9TVEFSVEVEEAQSDgoKVEVSTUlOQVRFRBAFQgwKCl9leGl0X2NvZGVKBAgDEARSDmV4aXRfY29uZmlybWVkQjsKLGZ1bi5mZW5nd2sua2tzdHVkaW8ucGxhdGZvcm0uZGFlbW9uLnByb3RvY29sQglFeGVjUHJvdG9QAWIGcHJvdG8z");
+  fileDesc("CgpleGVjLnByb3RvEhxra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sIkkKD0V4ZWNTdHJlYW1HcmFudBIUCgxleGVjdXRpb25faWQYASABKAkSDwoHdHVybl9pZBgCIAEoCRIPCgd3b3JrZGlyGAMgASgJInEKCEV4ZWNPcGVuEjgKBXN0YXJ0GAIgASgLMicua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5FeGVjU3RhcnRIAEIJCgdyZXF1ZXN0SgQIARACSgQIAxAEUgxvcGVyYXRpb25faWRSBnN0YXR1cyI3CglFeGVjU3RhcnQSDwoHd29ya2RpchgBIAEoCRIMCgRhcmd2GAIgAygJSgQIAxAEUgVzdGRpbiILCglFeGVjUmVuZXcisAEKCkV4ZWNQYWNrZXQSOAoFcmVuZXcYASABKAsyJy5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkV4ZWNSZW5ld0gAEhAKBnN0ZG91dBgCIAEoDEgAEhAKBnN0ZGVychgDIAEoDEgAEjwKB291dGNvbWUYBCABKAsyKS5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkV4ZWNPdXRjb21lSABCBgoEYm9keSLwAQoLRXhlY091dGNvbWUSPgoFc3RhdGUYASABKA4yLy5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkV4ZWNPdXRjb21lLlN0YXRlEhYKCWV4aXRfY29kZRgCIAEoDUgAiAEBImUKBVN0YXRlEhUKEVNUQVRFX1VOU1BFQ0lGSUVEEAASCwoHUlVOTklORxABEgoKBkVYSVRFRBACEgsKB1VOS05PV04QAxIPCgtOT1RfU1RBUlRFRBAEEg4KClRFUk1JTkFURUQQBUIMCgpfZXhpdF9jb2RlSgQIAxAEUg5leGl0X2NvbmZpcm1lZEI7CixmdW4uZmVuZ3drLmtrc3R1ZGlvLnBsYXRmb3JtLmRhZW1vbi5wcm90b2NvbEIJRXhlY1Byb3RvUAFiBnByb3RvMw");
 
 /**
  * @generated from message kkstudio.environment.control.ExecStreamGrant
@@ -41,7 +41,7 @@ export const ExecStreamGrantSchema: GenMessage<ExecStreamGrant> = /*@__PURE__*/
 /**
  * EndToEndOpen.params of an exec stream (priority 2) between Daemons; the reference is the
  * operation ID. DATA is a sequence of big-endian uint32 lengths and ExecPacket bodies. ACK
- * carries no parameters. See docs/modules/daemon.md.
+ * carries no parameters.
  *
  * @generated from message kkstudio.environment.control.ExecOpen
  */
@@ -66,6 +66,8 @@ export const ExecOpenSchema: GenMessage<ExecOpen> = /*@__PURE__*/
   messageDesc(file_exec, 1);
 
 /**
+ * The command reads an empty stdin.
+ *
  * @generated from message kkstudio.environment.control.ExecStart
  */
 export type ExecStart = Message<"kkstudio.environment.control.ExecStart"> & {
@@ -78,11 +80,6 @@ export type ExecStart = Message<"kkstudio.environment.control.ExecStart"> & {
    * @generated from field: repeated string argv = 2;
    */
   argv: string[];
-
-  /**
-   * @generated from field: bytes stdin = 3;
-   */
-  stdin: Uint8Array;
 };
 
 /**

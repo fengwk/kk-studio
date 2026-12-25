@@ -48,8 +48,8 @@ func TestLocalInventoryResultValidation(t *testing.T) {
 		{Kind: LocalInventoryResult_UNSUPPORTED, Items: []*LocalInventoryItem{{Name: "leak"}}},
 		{Kind: LocalInventoryResult_OK, Items: []*LocalInventoryItem{{Name: ""}}},
 		{Kind: LocalInventoryResult_OK, Items: []*LocalInventoryItem{{Name: "bad\u0000"}}},
-		{Kind: LocalInventoryResult_OK, Items: []*LocalInventoryItem{{Name: "ok", Description: strings.Repeat("x", maxInventoryDescriptionRunes+1)}}},
-		{Kind: LocalInventoryResult_OK, Items: make([]*LocalInventoryItem, maxInventoryItems+1)},
+		{Kind: LocalInventoryResult_OK, Items: []*LocalInventoryItem{{Name: "ok", Description: strings.Repeat("x", MaxInventoryDescriptionRunes+1)}}},
+		{Kind: LocalInventoryResult_OK, Items: make([]*LocalInventoryItem, MaxInventoryItems+1)},
 	} {
 		result.Inventory = invalid
 		if err := validateMessage(&Envelope{Payload: &Envelope_LocalTurnResult{LocalTurnResult: result}}); err == nil {

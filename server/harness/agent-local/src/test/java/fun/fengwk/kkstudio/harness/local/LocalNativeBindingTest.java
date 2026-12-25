@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
@@ -35,6 +36,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.environment.LocalRuntimeIds;
 import fun.fengwk.kkstudio.harness.local.LocalTurnStore.Binding;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverStorage;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
 
@@ -206,7 +208,7 @@ class LocalNativeBindingTest {
             id(3),
             0);
     for (String runtime : LocalRuntimeIds.ALL) {
-      String preparation = preparationJson(id(8), runtime, "", "[]");
+      String preparation = preparation(id(8), runtime, "", List.of(), "platform text", "");
       LocalAgentDriver driver = driver();
       TurnResolution.Accepted accepted =
           assertInstanceOf(
@@ -229,7 +231,7 @@ class LocalNativeBindingTest {
                       threadFor(id(1), session),
                       path(settings, id(3), id(7), identity),
                       null,
-                      preparationJson(id(8), runtime, "", "[\"--flag\"]")));
+                      preparation(id(8), runtime, "", List.of("--flag"), "platform text", "")));
       assertEquals("Unsupported Local Agent runtime or options", rejected.error().message());
     }
     TurnResolution.Rejected nativeAgent =
@@ -241,24 +243,40 @@ class LocalNativeBindingTest {
                     threadFor(id(1), session),
                     path(settings, id(3), id(7), identity),
                     null,
-                    preparationJson(id(8), "codex", "claude", "[]")));
+                    preparation(id(8), "codex", "claude", List.of(), "platform text", "")));
     assertEquals("Unsupported Local Agent runtime or options", nativeAgent.error().message());
   }
 
-  private static String preparationJson(
-      UUID environment, String runtime, String nativeAgent, String launchArgs) {
-    return "{\"local\":{\"environmentId\":\""
-        + environment
-        + "\",\"runtimeVersion\":\"1\","
-        + "\"platformPrompt\":\"platform text\",\"skillsPrompt\":\"\","
-        + "\"runtimeCapabilities\":{\"answer\":false,\"steer\":\"supported\",\"compact\":true,\"nativeAgent\":false},"
-        + "\"settings\":{\"runtime\":\""
-        + runtime
-        + "\",\"model\":null,\"effort\":null,\"nativeAgent\":\""
-        + nativeAgent
-        + "\",\"launchArgs\":"
-        + launchArgs
-        + "}}}";
+  /** Same frozen preparation shape written by TurnPreparation.preparationJson. */
+  private static String preparation(
+      UUID environment,
+      String runtime,
+      String nativeAgent,
+      List<String> launchArgs,
+      String platformPrompt,
+      String skillsPrompt) {
+    ObjectNode root = HarnessJson.STRICT_DECIMAL.createObjectNode();
+    ObjectNode local = root.putObject("local");
+    local.put("environmentId", environment.toString());
+    ObjectNode settings = local.putObject("settings");
+    settings.put("runtime", runtime);
+    settings.putNull("model");
+    settings.putNull("effort");
+    if (nativeAgent == null) {
+      settings.putNull("nativeAgent");
+    } else {
+      settings.put("nativeAgent", nativeAgent);
+    }
+    settings.set("launchArgs", HarnessJson.STRICT_DECIMAL.valueToTree(launchArgs));
+    local.put("runtimeVersion", "1");
+    ObjectNode capabilities = local.putObject("runtimeCapabilities");
+    capabilities.put("answer", false);
+    capabilities.put("compact", true);
+    capabilities.put("nativeAgent", false);
+    capabilities.put("steer", "supported");
+    local.put("platformPrompt", platformPrompt);
+    local.put("skillsPrompt", skillsPrompt);
+    return root.toString();
   }
 
   private static ThreadState threadFor(UUID threadId, UUID session) {
@@ -321,13 +339,7 @@ class LocalNativeBindingTest {
             List.of(),
             rootId,
             0);
-    String preparation =
-        "{\"local\":{\"environmentId\":\""
-            + id(8)
-            + "\",\"runtimeVersion\":\"1\","
-            + "\"platformPrompt\":\"platform text\",\"skillsPrompt\":\"\","
-            + "\"runtimeCapabilities\":{\"answer\":false,\"steer\":\"supported\",\"compact\":true,\"nativeAgent\":false},"
-            + "\"settings\":{\"runtime\":\"claude\",\"model\":null,\"effort\":null,\"nativeAgent\":null,\"launchArgs\":[]}}}";
+    String preparation = preparation(id(8), "claude", null, List.of(), "platform text", "");
     String configHash = LocalAgentDriver.configHash(preparation, settings.execution());
     Binding previous =
         new Binding(
@@ -472,14 +484,7 @@ class LocalNativeBindingTest {
             List.of(),
             head,
             0);
-    String preparation =
-        "{\"local\":{\"runtimeVersion\":\"1\",\"runtimeCapabilities\":{},"
-            + "\"platformPrompt\":\""
-            + reminder
-            + "\",\"skillsPrompt\":\""
-            + appendPrompt
-            + "\",\"settings\":{\"runtime\":\"claude\",\"model\":null,"
-            + "\"effort\":null,\"nativeAgent\":null,\"launchArgs\":[]}}}";
+    String preparation = preparation(id(8), "claude", null, List.of(), reminder, appendPrompt);
     return new Binding(
         threadId,
         id(2),
@@ -550,8 +555,8 @@ class LocalNativeBindingTest {
     String claudeHash = LocalAgentDriver.configHash(claude, null);
     String piHash = LocalAgentDriver.configHash(pi, null);
     assertNotEquals(claudeHash, piHash);
-    Binding previous = bindingWith(claude, claudeHash);
-    Binding next = bindingWith(pi, piHash);
+    Binding previous = bindingWith("claude");
+    Binding next = bindingWith("pi");
 
     assertEquals("claude", previous.runtime());
     assertEquals("pi", next.runtime());
@@ -559,7 +564,8 @@ class LocalNativeBindingTest {
     assertFalse(LocalAgentDriver.matches(previous, next));
   }
 
-  private static Binding bindingWith(String preparation, String configHash) {
+  private static Binding bindingWith(String runtime) {
+    String preparation = localPreparation(runtime);
     return new Binding(
         id(1),
         id(2),
@@ -568,19 +574,13 @@ class LocalNativeBindingTest {
         id(8),
         "/work",
         preparation,
-        configHash,
+        LocalAgentDriver.configHash(preparation, null),
         id(3),
         "native-session");
   }
 
   private static String localPreparation(String runtime) {
-    return "{\"local\":{\"environmentId\":\""
-        + id(8)
-        + "\",\"runtimeVersion\":\"1\",\"runtimeCapabilities\":{},"
-        + "\"platformPrompt\":\"platform\",\"skillsPrompt\":\"\","
-        + "\"settings\":{\"runtime\":\""
-        + runtime
-        + "\",\"model\":null,\"effort\":null,\"nativeAgent\":null,\"launchArgs\":[]}}}";
+    return preparation(id(8), runtime, null, List.of(), "platform", "");
   }
 
   private static UUID id(long value) {

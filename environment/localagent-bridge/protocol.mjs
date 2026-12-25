@@ -8,6 +8,10 @@ import { Convergence } from './convergence.mjs';
 import { control } from './controls.mjs';
 import { Metrics, outcomeOf } from './frames.mjs';
 
+export function encodeFrame(frame, handle) {
+  return JSON.stringify(frame, (_, value) => value === null ? undefined : handle && typeof value === 'string' ? value.replaceAll(handle, '[redacted]') : value);
+}
+
 export function serve(open, options = {}) {
   const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
   const stopped = Promise.withResolvers();
@@ -15,7 +19,7 @@ export function serve(open, options = {}) {
   let session, steps, jobs, convergence, epoch, started = false, ending = false, seq = 0, outputBroken = false;
   const handle = process.env.KK_EXECUTION_HANDLE;
   const output = frameWriter(process.stdout, error => { outputBroken = true; console.error(error.message); process.exitCode = 1; finish({ kind: 'failed', code: 'output_failed' }); });
-  const write = frame => output.write(`${JSON.stringify(frame, (_, value) => handle && typeof value === 'string' ? value.replaceAll(handle, '[redacted]') : value)}\n`);
+  const write = frame => output.write(`${encodeFrame(frame, handle)}\n`);
   const emit = (type, fields = {}) => write({ type, streamEpoch: epoch, seq: ++seq, ...fields });
   const result = (id, outcome) => write({ type: 'result', id, outcome });
   function finish(outcome) {

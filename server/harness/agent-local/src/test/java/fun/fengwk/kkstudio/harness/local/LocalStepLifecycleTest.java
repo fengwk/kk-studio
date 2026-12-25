@@ -57,7 +57,7 @@ class LocalStepLifecycleTest {
   private static LocalStepFrame tool() {
     return f(
         "tool",
-        "\"step\":1,\"callId\":\"call\",\"tool\":\"shell\",\"state\":\"started\",\"action\":{\"kind\":\"run_command\"}");
+        "\"step\":1,\"callId\":\"call\",\"tool\":\"bash\",\"state\":\"started\",\"action\":{\"kind\":\"run_command\"}");
   }
 
   /** Resequence handmade facts, comparing every action and checkpoint across a JSON restart. */
@@ -303,13 +303,26 @@ class LocalStepLifecycleTest {
       assertEquals("error", error.errorMessage());
       assertTrue(error.contents().isEmpty());
     }
+    var codes = new LinkedHashMap<String, String>();
+    codes.put(null, "LOCAL_TURN_FAILED");
+    codes.put(" ", "LOCAL_TURN_FAILED");
+    codes.put("operation-failed", "OPERATION_FAILED");
+    codes.put("1", "LOCAL_1");
+    codes.put("c".repeat(70), "C".repeat(64));
+    codes.forEach(
+        (code, expected) -> {
+          var outcome = new LocalStepFrame.Outcome("failed", code, " ");
+          var error = closes(run(new LocalStepFrame.Ended("e", 1, outcome))).getFirst();
+          assertEquals(expected, error.errorCode());
+          assertEquals("Local execution failed.", error.errorMessage());
+        });
     var handled = run(end("handled"));
     assertEquals("LOCAL_INPUT_HANDLED", closes(handled).getFirst().errorCode());
     assertTrue(closes(handled).getFirst().errorMessage().contains("handled"));
     var compact = run(f("compaction", "\"trigger\":\"manual\""), end("completed"));
     assertTrue(opens(compact).isEmpty());
     assertInstanceOf(LocalStepAction.WriteCompaction.class, compact.actions().getFirst());
-    var question = new LocalStepFrame.Question("e", 1, "q", "{\"questions\":[]}");
+    var question = new LocalStepFrame.Question("e", 1, "q", LocalStepGapViewTest.QUESTION_JSON);
     var c = run(question).checkpoint();
     assertEquals("q", c.question().requestId());
     assertNull(run(question, text(1)).checkpoint().question());

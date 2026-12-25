@@ -42,6 +42,7 @@ import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionRunRe
 import fun.fengwk.kkstudio.canvas.testing.TestCanvasFunctionCatalogSource;
 import fun.fengwk.kkstudio.work.WorkClaim;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -101,6 +102,23 @@ class CanvasFunctionWorkerHeartbeatTest {
               "external submission outcome is unknown; manual verification required");
     } finally {
       fixture.close();
+    }
+  }
+
+  /** 提交结果不明的恢复运行若写 UNKNOWN 失败，保持原状等待下次领取，不能改写成可重新提交的 FAILED。 */
+  @Test
+  void resumedSubmittingRunNeverFallsBackToFailedWhenMarkingUnknownFails() {
+    try (Fixture fixture = new Fixture(CanvasFunctionSubmitState.SUBMITTING)) {
+      IllegalStateException transientFailure = new IllegalStateException("database unavailable");
+      when(fixture.transactions.markUnknown(any(), any(), any(), any()))
+          .thenThrow(transientFailure);
+
+      IllegalStateException propagated =
+          assertThrows(IllegalStateException.class, () -> fixture.worker.run(fixture.claim));
+
+      assertSame(transientFailure, propagated);
+      verify(fixture.transactions, never()).failIfRunning(any(), any(), any(), any());
+      verify(fixture.adapter, never()).submit(any(), any());
     }
   }
 
@@ -271,6 +289,39 @@ class CanvasFunctionWorkerHeartbeatTest {
       verify(fixture.transactions, never()).failIfRunning(any(), any(), any(), any());
     } finally {
       fixture.close();
+    }
+  }
+
+  /** 停机移交归还 claim 失败时，Run 保持原状等待租约到期；随后的本地中断不会写成任何终态。 */
+  @Test
+  void failedHandoverReleaseLeavesTheRunToLeaseExpiry() throws Exception {
+    try (Fixture fixture = new Fixture(CanvasFunctionSubmitState.SUBMITTED);
+        var workerExecutor = Executors.newSingleThreadExecutor()) {
+      CountDownLatch querying = new CountDownLatch(1);
+      when(fixture.adapter.execute(any(), any()))
+          .thenAnswer(
+              ignored -> {
+                querying.countDown();
+                try {
+                  Thread.sleep(Duration.ofMinutes(1));
+                  return List.of(fixture.targetResourceId);
+                } catch (InterruptedException interrupted) {
+                  throw new IllegalStateException("polling was interrupted", interrupted);
+                }
+              });
+      doThrow(new IllegalStateException("database unavailable"))
+          .when(fixture.workStore)
+          .reschedule(any(), any());
+      var running = workerExecutor.submit(() -> fixture.worker.run(fixture.claim));
+      assertTrue(querying.await(5, TimeUnit.SECONDS));
+
+      fixture.worker.handover();
+
+      running.get(5, TimeUnit.SECONDS);
+      verify(fixture.workStore).reschedule(fixture.claim, Duration.ZERO);
+      verify(fixture.transactions, never()).failIfRunning(any(), any(), any(), any());
+      verify(fixture.transactions, never()).markUnknown(any(), any(), any(), any());
+      verify(fixture.transactions, never()).completeSuccess(any(), any(), any());
     }
   }
 

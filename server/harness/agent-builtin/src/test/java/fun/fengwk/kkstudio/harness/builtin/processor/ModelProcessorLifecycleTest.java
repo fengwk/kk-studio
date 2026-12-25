@@ -12,6 +12,8 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryBackoffStrategy;
+import fun.fengwk.kkstudio.harness.api.retry.InvocationRetryPolicy;
 import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
@@ -289,7 +291,8 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
   }
 
   /**
-   * admit 期间 close：execution 已被 abandon，准入返回后释放名额、绝不持久化 RUNNING 也不运行；invocation 保持 READY 并按兜底延迟重排。
+   * admit 期间 close：execution 已被 abandon 且 claim 已释放，准入返回后释放名额、绝不持久化 RUNNING 也不运行；invocation 保持
+   * READY，其他节点立即 可以认领。
    */
   @Test
   void closeDuringAdmissionReleasesTheSlotWithoutRunning() {
@@ -298,7 +301,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
     fixture.gateway.queueControlled();
 
     assertEquals(
-        ProcessResult.RESCHEDULED,
+        ProcessResult.LOST_OWNERSHIP,
         fixture.processor.process(claim(fixture.store, fixture.invocationId)));
 
     assertTrue(fixture.gateway.runs.get(fixture.invocationId).closedWithoutRun.get());
@@ -309,7 +312,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
     assertEquals(0, model(fixture.store, fixture.invocationId).attempt());
     Work modelWork =
         work(fixture.store, new WorkTarget(BuiltinWorkType.MODEL, fixture.invocationId));
-    assertEquals(NOW.plus(FALLBACK_DELAY), modelWork.availableAt());
+    assertEquals(NOW, modelWork.availableAt());
     assertNull(modelWork.leaseToken());
   }
 
@@ -786,7 +789,7 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
           journal.loadAll().records().isEmpty(), "PREPARED stays until body and resources end");
 
       release.countDown();
-      var drain = lifecycle.drain(Duration.ofSeconds(5));
+      var drain = lifecycle.awaitDrain(Duration.ofSeconds(5));
       assertTrue(drain.settled(), drain.toString());
       assertEquals(
           ExecutionExitState.STUDIO_EXITED,
@@ -1213,9 +1216,12 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
     assertThrows(NullPointerException.class, () -> fixture.processor.cancel(null));
   }
 
-  /** close 中断全部本地执行线程；durable 行保持 RUNNING 等待 lease 恢复。 */
+  /**
+   * close 是停机移交：中断全部本地调用并立即释放 claim。中断得到的 CANCELLED 结果不是调用结果，durable 行保持
+   * RUNNING，由接手的节点记录这次失败尝试并重试，用户的 Turn 不会因为停机而结束。
+   */
   @Test
-  void closeCancelsAllLocalExecutions() {
+  void closeHandsRunningCallsOverToTheNextOwner() {
     Fixture fixture = fixture();
     Baseline secondBaseline = seedBaseline(fixture.store, NOW);
     UUID secondInvocationId = seedInvocation(fixture.store, secondBaseline, requestSpec(), NOW);
@@ -1232,10 +1238,47 @@ class ModelProcessorLifecycleTest extends ModelProcessorTestSupport {
     fixture.processor.close();
 
     awaitTrue(() -> first.interrupted.get() && second.interrupted.get());
+    awaitExecutionExit(fixture);
     assertFalse(fixture.processor.hasActiveExecution());
-    assertEquals(
-        ModelInvocationStatus.RUNNING, model(fixture.store, fixture.invocationId).status());
-    assertEquals(ModelInvocationStatus.RUNNING, model(fixture.store, secondInvocationId).status());
+    for (UUID invocationId : List.of(fixture.invocationId, secondInvocationId)) {
+      ModelInvocation handedOver = model(fixture.store, invocationId);
+      assertEquals(ModelInvocationStatus.RUNNING, handedOver.status());
+      assertNull(handedOver.error());
+      assertNull(
+          work(fixture.store, new WorkTarget(BuiltinWorkType.MODEL, invocationId)).leaseToken());
+    }
+
+    InvocationRetryPolicy oneRetry =
+        new InvocationRetryPolicy(
+            1, InvocationRetryBackoffStrategy.FIXED, Duration.ofSeconds(1), Duration.ofSeconds(1));
+    try (ModelProcessor nextOwner =
+        new ModelProcessor(
+            fixture.store,
+            new FakeGateway(),
+            fixture.sink,
+            new ModelProcessorConfig(
+                () -> LEASE_CONFIG,
+                () -> oneRetry,
+                () -> FALLBACK_DELAY,
+                ModelStreamConfig.DEFAULT,
+                null,
+                providerName -> ModelHttpErrorPolicy.DEFAULT),
+            fixture.clock,
+            newScheduler(),
+            Runnable::run,
+            newExecutionExecutor(),
+            TestExecutionLifecycle.create(fixture.store, fixture.clock))) {
+      for (int i = 0; i < 2; i++) {
+        ClaimedWork claimed = claim(fixture.store, fixture.invocationId, UUID.randomUUID());
+        assertEquals(ProcessResult.RESCHEDULED, nextOwner.process(claimed));
+      }
+    }
+    for (UUID invocationId : List.of(fixture.invocationId, secondInvocationId)) {
+      ModelInvocation retrying = model(fixture.store, invocationId);
+      assertEquals(ModelInvocationStatus.READY, retrying.status());
+      assertEquals(1, retrying.attempt());
+      assertEquals(1, retrying.failedAttempts().size());
+    }
   }
 
   /** heartbeat 只 renew 当前 Work lease；lease 丢失后立即关 gate / cancel handle，不反写 durable。 */

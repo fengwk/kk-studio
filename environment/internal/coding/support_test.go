@@ -26,11 +26,15 @@ func testProvider(t *testing.T) Provider {
 
 func readManagedText(t *testing.T, provider Provider, cwd, path string) string {
 	t.Helper()
-	id := filepath.Base(filepath.Dir(path))
-	receipt, ok := provider.Temp.Lookup(id)
-	if !ok || filepath.Join(cwd, receipt.RelativePath) != path {
-		t.Fatalf("path %q is not a published entry in %q", path, cwd)
+	root, ok := provider.Temp.WorkspaceForPath(path)
+	if !ok || root != cwd {
+		t.Fatalf("path %q is not a managed entry in %q", path, cwd)
 	}
+	release, err := provider.Temp.AcquirePath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
 	content, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

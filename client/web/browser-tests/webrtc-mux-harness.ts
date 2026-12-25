@@ -24,12 +24,16 @@ async function runWebRTCProbe(credentials: { Target: string; Secret: string }) {
     await stream.accepted
     const payload = Uint8Array.from({ length: 65_536 }, (_, i) => i % 251)
     await stream.write(payload)
-    await stream.closeWrite()
     let count = 0
     for await (const chunk of stream) {
       if (!chunk.every((byte, index) => byte === payload[count + index])) throw new Error('Incorrect echo bytes')
       count += chunk.length
     }
+    // The Daemon has finished, so the drained session closes with these records still buffered.
+    session.goAway()
+    await stream.write(new Uint8Array(200 * 1024))
+    await stream.closeWrite()
+    await session.closed
     return { count, limit: carrier.maxRecordSize }
   } finally {
     session.close()

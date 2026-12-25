@@ -26,6 +26,19 @@ import (
 
 const dependencyTestEnvironment = "00000000-0000-4000-8000-000000000001"
 
+func openDependencyReceipt(t *testing.T, manager *temp.Manager, id string) temp.Receipt {
+	t.Helper()
+	file, receipt, release, err := manager.OpenRead(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	return receipt
+}
+
 func publishDependency(t *testing.T, manager *temp.Manager, cwd, filename string) *p.LocalTempReference {
 	t.Helper()
 	content := []byte("attachment")
@@ -235,7 +248,7 @@ func TestTempRecoveryUsesManifestIdentity(t *testing.T) {
 			if len(before.HeldTempEntries) != 1 || before.HeldTempEntries[0].EntryID != entry.EntryId {
 				t.Fatalf("missing START hold in durable image: %+v", before.HeldTempEntries)
 			}
-			published, _ := manager.Lookup(entry.EntryId)
+			published := openDependencyReceipt(t, manager, entry.EntryId)
 			switch loss {
 			case "deleted-file":
 				if err := os.Remove(filepath.Join(cwd, published.RelativePath)); err != nil {
@@ -399,8 +412,8 @@ func TestSymlinkWorkspaceForStartSteerAndHandoff(t *testing.T) {
 	manager := dependencyManager(t, t.TempDir())
 	entry := publishDependency(t, manager, logical, "linked.md")
 	history := publishDependency(t, manager, logical, "history.md")
-	historyReceipt, _ := manager.Lookup(history.EntryId)
-	entryReceipt, _ := manager.Lookup(entry.EntryId)
+	historyReceipt := openDependencyReceipt(t, manager, history.EntryId)
+	entryReceipt := openDependencyReceipt(t, manager, entry.EntryId)
 	if _, err := manager.AcquireExecutionInput(t.TempDir(), entry.EntryId, entry.Filename); err == nil {
 		t.Fatal("attachment crossed the manifest workspace boundary")
 	}

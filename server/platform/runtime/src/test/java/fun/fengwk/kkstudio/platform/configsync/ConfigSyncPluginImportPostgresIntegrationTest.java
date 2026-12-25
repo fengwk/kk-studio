@@ -36,7 +36,6 @@ import fun.fengwk.kkstudio.platform.plugin.PluginContext;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
-import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.DatabasePluginCredentialStore;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
@@ -124,8 +123,7 @@ class ConfigSyncPluginImportPostgresIntegrationTest {
                 () -> null),
             agentDependencies,
             transactionManager,
-            new NoopNotificationBus(),
-            mock(PluginHttpClient.class));
+            new NoopNotificationBus());
 
     applier =
         new ConfigSyncApplier(

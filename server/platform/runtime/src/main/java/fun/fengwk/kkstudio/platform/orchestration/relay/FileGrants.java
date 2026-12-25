@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
@@ -447,7 +448,7 @@ public final class FileGrants {
           || request.environmentId() == null
           || request.userId() == null
           || request.holderId() == null
-          || !isCanonicalUuid(request.daemonInstanceId())) {
+          || Uuids.parseCanonicalOrNull(request.daemonInstanceId()) == null) {
         throw DomainException.validation("request", "Holder absence request is incomplete");
       }
       EnvironmentId environment = new EnvironmentId(request.environmentId());
@@ -529,17 +530,6 @@ public final class FileGrants {
       lifecycleWorker.shutdownNow();
     } finally {
       lock.unlock();
-    }
-  }
-
-  private static boolean isCanonicalUuid(String value) {
-    if (value == null) {
-      return false;
-    }
-    try {
-      return UUID.fromString(value).toString().equals(value);
-    } catch (IllegalArgumentException invalid) {
-      return false;
     }
   }
 

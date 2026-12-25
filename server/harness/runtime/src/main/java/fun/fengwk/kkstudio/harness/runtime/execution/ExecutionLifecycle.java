@@ -27,7 +27,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * 本地执行物理生命周期的实现：一个两阶段执行日志、一个进程内物理句柄集合、一个退出确认器。
  *
  * <p>登记顺序固定在端口内：物理句柄 → PREPARED 原子写入并 fsync → 数据库登记事务 → 事务返回后才允许 body。取消、失权与 supersede 都不从物理集合移除；
- * 只有 body 与本地资源都结束后才写 EXIT_PROOF。排空失败、资源关闭失败或证明未落账时日志目录锁保留到 JVM 退出。
+ * 只有 body 与本地资源都结束后才写 EXIT_PROOF。关闭时仍有未结束的执行、资源关闭失败或证明未落账时，日志目录锁保留到 JVM 退出。
  *
  * <p>本实现不做任何持久化决策：PREPARED / EXIT_PROOF 由 {@link ExecutionExitJournal} 落盘，数据库登记由调用方事务完成，确认与恢复由
  * {@link ExecutionExitConfirmer} 负责。
@@ -168,15 +168,6 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
 
   @Override
   public LocalExecutionDrain awaitDrain(Duration timeout) {
-    return drain(timeout, false);
-  }
-
-  @Override
-  public LocalExecutionDrain drain(Duration timeout) {
-    return drain(timeout, true);
-  }
-
-  private LocalExecutionDrain drain(Duration timeout, boolean cancelUnfinished) {
     Objects.requireNonNull(timeout, "timeout");
     if (timeout.isNegative()) {
       throw new IllegalArgumentException("drain timeout must not be negative");
@@ -197,14 +188,6 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
           Thread.currentThread().interrupt();
           break;
         }
-      }
-      if (cancelUnfinished && !active.isEmpty()) {
-        // 同一 deadline 已到：只请求取消，不从物理集合移除，也不伪造退出。
-        for (Handle handle : active.values()) {
-          handle.requestCancel();
-        }
-        retainsJournalLock = true;
-        journal.holdUntilProcessExit();
       }
       List<UUID> unfinished = new ArrayList<>(active.keySet());
       unfinished.sort(null);

@@ -13,11 +13,19 @@ export function clip(value, limit) {
 export function callId(value) {
   return Buffer.byteLength(value ?? '') <= 256 ? value : `sha256:${createHash('sha256').update(value).digest('hex')}`;
 }
+/** Native names can be whole ACP titles such as a multi-line command; history keeps one bounded line. */
+export function boundedName(value, limit) {
+  return value.replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, limit).trimEnd().toWellFormed();
+}
+const count = value => Number.isSafeInteger(value) && value >= 0;
+
 export function toolFrame(runtime, event, previous = {}) {
   const tool = event.tool ?? previous.tool ?? 'unknown';
   const input = event.input ?? previous.input;
   const action = classifyTool(runtime ?? 'scripted', tool, input);
-  const frame = { ...previous, callId: callId(event.callId), tool, state: event.kind === 'tool_call_ended' ? 'ended' : 'started',
+  const state = event.kind === 'tool_call_ended' ? 'ended'
+    : event.kind === 'tool_call_input' ? previous.state ?? 'started' : 'started';
+  const frame = { ...previous, callId: callId(event.callId), tool: boundedName(tool, 256) || 'unknown', state,
     action: { kind: action.kind, target: action.detail, paths: action.paths, command: action.command, description: action.description } };
   if (typeof input === 'string') {
     const preview = clip(input, 32 << 10);
@@ -29,8 +37,8 @@ export function toolFrame(runtime, event, previous = {}) {
     const blocks = typeof event.content === 'string' ? [{ type: 'text', text: event.content }] : event.content ?? [];
     const text = blocks.filter(b => b.type === 'text').map(b => b.text ?? '').join('');
     frame.output = { ...clip(text, 16 << 10), bytes: Buffer.byteLength(text), images: blocks.filter(b => b.type === 'image').length, other: blocks.filter(b => !['text', 'image'].includes(b.type)).length };
-    if (Number.isSafeInteger(event.exitCode)) frame.exitCode = event.exitCode;
-    if (Array.isArray(event.fileChanges)) frame.fileChanges = event.fileChanges.slice(0, 32).map(({ path, status }) => ({ path, status }));
+    if (Number.isSafeInteger(event.exitCode)) frame.exitCode = event.exitCode | 0;
+    if (Array.isArray(event.fileChanges)) frame.fileChanges = event.fileChanges.slice(0, 32).map(({ path, kind }) => ({ path, status: kind }));
   }
   return frame;
 }
@@ -45,18 +53,19 @@ export class Metrics {
   }
   context() {
     const value = this.session.contextUsage?.()?.value;
-    if (Number.isFinite(value?.tokens)) this.steps.metrics = { ...this.steps.metrics, context: { tokens: value.tokens, ...(Number.isFinite(value.contextWindow) ? { window: value.contextWindow } : {}) } };
+    if (count(value?.tokens)) this.steps.metrics = { ...this.steps.metrics, context: { tokens: value.tokens, ...(count(value.contextWindow) ? { window: value.contextWindow } : {}) } };
   }
   event(e) {
     if (e.agentPath?.length) { if (e.kind === 'usage') this.childCostUnknown = true; return; }
     if (e.kind === 'task_started' && e.taskType === 'agent') this.childCostUnknown = true;
     if (e.kind === 'usage' && e.usage.tokens) {
       const t = e.usage.tokens, before = this.previous;
-      const delta = key => t[key] === undefined ? 0 : t[key] - (before[key] ?? 0);
+      const delta = key => t[key] === undefined ? 0 : Math.max(0, t[key] - (before[key] ?? 0));
       const usage = { input: Math.max(0, delta('input') - delta('cacheRead') - delta('cacheWrite')), output: delta('output'), cacheRead: delta('cacheRead'), cacheWrite: delta('cacheWrite') };
-      if (t.reasoning !== undefined) usage.reasoning = delta('reasoning');
+      // Reasoning is part of output, but a runtime can start reporting it after earlier output.
+      if (count(t.reasoning)) usage.reasoning = Math.min(delta('reasoning'), usage.output);
       this.previous = { ...t };
-      if (['input', 'output', 'cacheRead', 'cacheWrite'].every(key => Number.isFinite(t[key])) && !this.messageUsage && (this.runtime !== 'claude' || this.messages <= 1)) this.steps.metrics = { ...this.steps.metrics, usage };
+      if (['input', 'output', 'cacheRead', 'cacheWrite'].every(key => count(t[key])) && !this.messageUsage && (this.runtime !== 'claude' || this.messages <= 1)) this.steps.metrics = { ...this.steps.metrics, usage };
       this.context();
     }
     if (e.kind === 'turn_ended') { this.messages = 0; this.messageIds.clear(); this.messageUsage = false; }
@@ -90,9 +99,9 @@ export class Metrics {
     }
   }
   claudeUsage(u) {
-    if (!u || !['input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens'].every(key => Number.isFinite(u[key]))) return;
+    if (!u || !['input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens'].every(key => count(u[key]))) return;
     this.messageUsage = true;
-    this.steps.metrics = { ...this.steps.metrics, usage: { input: u.input_tokens, output: u.output_tokens, cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0 } };
+    this.steps.metrics = { ...this.steps.metrics, usage: { input: u.input_tokens, output: u.output_tokens, cacheRead: u.cache_read_input_tokens, cacheWrite: u.cache_creation_input_tokens } };
   }
   decode() {
     if (this.steps.firstContent !== undefined) this.steps.metrics = { ...this.steps.metrics, decodeMillis: Math.max(0, this.steps.now() - this.steps.firstContent) };

@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.view.IdeBootstrapTicketService;
+import fun.fengwk.kkstudio.ide.view.IdeBrowserSessionBinding;
 import fun.fengwk.kkstudio.ide.view.IdeGatewayConstants;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
@@ -69,6 +70,19 @@ class IdeBrowserSessionRenewalTest {
   private static final IdeBrowserUseAccess.Proof EXACT =
       new IdeBrowserUseAccess.Proof(ENV, VIEW, BROWSER_SESSION, USER, 1L);
 
+  private static IdeBrowserSessionBinding binding(long epoch) {
+    return new IdeBrowserSessionBinding(
+        IDENTITY,
+        VIEW.toString(),
+        epoch,
+        "/workspace",
+        USER,
+        null,
+        DIGEST,
+        STUDIO_ORIGIN,
+        IDE_ORIGIN);
+  }
+
   private final Clock clock = mock(Clock.class);
   private final StudioAccountService accounts = mock(StudioAccountService.class);
   private final IdeBrowserSessionRegistry sessions =
@@ -112,17 +126,7 @@ class IdeBrowserSessionRenewalTest {
                 false,
                 false,
                 null)));
-    token =
-        sessions.open(
-            IDENTITY,
-            VIEW.toString(),
-            1L,
-            "/workspace",
-            USER,
-            null,
-            DIGEST,
-            STUDIO_ORIGIN,
-            IDE_ORIGIN);
+    token = sessions.open(binding(1L));
     when(clock.instant()).thenReturn(BEFORE_EXPIRY);
   }
 
@@ -189,16 +193,7 @@ class IdeBrowserSessionRenewalTest {
             call -> {
               switch (change) {
                 case "expired" -> when(clock.instant()).thenReturn(START.plus(TTL));
-                case "cleared" -> sessions.open(
-                    IDENTITY,
-                    VIEW.toString(),
-                    2L,
-                    "/workspace",
-                    USER,
-                    null,
-                    DIGEST,
-                    STUDIO_ORIGIN,
-                    IDE_ORIGIN);
+                case "cleared" -> sessions.open(binding(2L));
                 case "replaced" -> when(transport.connectionIdentity(ENV))
                     .thenReturn(Optional.of(new DaemonConnectionIdentity(ENV, "daemon-2")));
                 case "offline" -> when(transport.connectionIdentity(ENV))

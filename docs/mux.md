@@ -2,7 +2,7 @@
 
 Mux 让多项业务共用一条连接。例如，Daemon 向 Server 发送心跳时，同一连接上可能正在中继大文件。两者各用一条逻辑流，分别控制可发送的数据量，调度器优先发送控制消息。
 
-[`server/mux`](../server/mux/pom.xml) 定义了一套自定义多路复用线协议：在**单条可靠有序连接**（WebSocket、WebRTC DataChannel 或中继流）上切分出最多 **128** 条独立流控、按优先级调度的逻辑流，并可选内置端到端 Noise 加密。Java（[`server/mux`](../server/mux/pom.xml)）、Go（[`environment/internal/mux`](../environment/internal/mux/)）与 TypeScript（[`client/web/src/platform/mux`](../client/web/src/platform/mux)）三端按本文及 Golden 测试夹具逐字节一致。
+[`server/mux`](../server/mux/pom.xml) 定义了一套自定义多路复用线协议：在**单条可靠有序连接**（WebSocket、WebRTC DataChannel 或中继流）上切分出每侧最多 **128** 条独立流控、按优先级调度的逻辑流，并可选内置端到端 Noise 加密。Java（[`server/mux`](../server/mux/pom.xml)）、Go（[`environment/internal/mux`](../environment/internal/mux/)）与 TypeScript（[`client/web/src/platform/mux`](../client/web/src/platform/mux)）三端按本文及 Golden 测试夹具逐字节一致。
 
 > **职责边界**：Mux 只负责记录定界、可选加密、开流关流、流控与优先级调度，**不解释业务语义**；某条流关闭不代表业务成功，业务结果始终由上层协议回执判定。
 
@@ -48,11 +48,13 @@ flowchart TD
 | `0x04` | `RST` | `≠ 0` | `code(4B) \| reason(≤256B UTF-8)`；立即双向中止该流 |
 | `0x05` | `WINDOW_UPDATE` | 任意 | `increment(4B)`（`1..2³¹−1`）；`streamId=0` 且 `flags=0x01` 表示同步归还批量额度 |
 | `0x06` | `PING` | `= 0` | 8 字节载荷；`flags=0x01` 为 Pong 应答原样回传 |
-| `0x07` | `GOAWAY` | `= 0` | `lastPeerStreamId(4B) \| code(4B) \| reason`；拒绝新流，优雅排空上限 **30 秒** |
+| `0x07` | `GOAWAY` | `= 0` | `lastPeerStreamId(4B) \| code(4B) \| reason`；此后双方都不再开新流，在途流继续排空 |
 | `0x08` / `0x09` | `AUTH` / `AUTH_ACK` | `= 0` | 仅在 Noise Profile 认证阶段使用 |
 
 - **12 个标准错误码**：`0 NO_ERROR`、`1 PROTOCOL_ERROR`、`2 INTERNAL_ERROR`、`3 FLOW_CONTROL_ERROR`、`4 STREAM_CLOSED`、`5 REFUSED_STREAM`、`6 CANCEL`、`7 UNAUTHORIZED`、`8 UNSUPPORTED_STREAM_TYPE`、`9 TOO_MANY_STREAMS`、`10 TIMEOUT`、`11 UNAVAILABLE`。
-- **嵌套连接排空**：端到端 Mux 正常排空后，外层 `relay` 流通过 `FIN` 关闭发送方向，保留对端尚未消费的最终回执记录；不得用 `RST` 代替正常关闭。外层流在双方 `FIN` 后释放；对端未关闭时最多等待 30 秒，再中止外层流。
+- **排空时限**：关闭连接时，在途流最多再运行 **30 秒**。端到端会话因路线被替换而退役时不限时，在途流运行到各自结束。
+- **排空后释放底层通道**：端到端会话的流全部结束后，先结束底层通道的发送方向，保证对端读完最后的回执记录：`relay` 流发 `FIN`，不得用 `RST` 代替；WebRTC 关闭 DataChannel，不得直接关闭 `PeerConnection`。对端也结束后释放底层通道，最多等待 **30 秒**。
+- **只有 `FIN` 表示数据完整**：连接中断时，未收到对端 `FIN` 的流以错误结束，不得当作已读完。
 - **可安全重开的精确边界**：只有收到 `REFUSED_STREAM`、`TOO_MANY_STREAMS`，或者流编号大于 `GOAWAY.lastPeerStreamId` 时，才能确定对端从未处理、允许重新开流；其他任何中断必须按业务回执对账，绝不由 Mux 自动重放。
 - **并发与格式守卫**：对端未关闭并发流上限 **128**（超限仅回 `RST(TOO_MANY_STREAMS)`，不关连接），待发控制帧队列上限 **1024**。已关闭流上迟到的 `DATA` 仍计入并归还连接窗口。违反帧格式、标志位或编号规则一律触发连接级 `PROTOCOL_ERROR`。
 

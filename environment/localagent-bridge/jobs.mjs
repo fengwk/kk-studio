@@ -1,4 +1,4 @@
-import { clip } from './frames.mjs';
+import { callId, clip } from './frames.mjs';
 
 const statuses = { pending: 'RUNNING', running: 'RUNNING', paused: 'RUNNING', completed: 'COMPLETED', succeeded: 'COMPLETED', failed: 'FAILED', stopped: 'CANCELLED', cancelled: 'CANCELLED', killed: 'CANCELLED', timed_out: 'TIMED_OUT' };
 export class Jobs {
@@ -61,7 +61,7 @@ export class Jobs {
     if ((!fact.background || fact.ambient) && !this.jobs.has(e.taskId)) return;
     const fields = this.jobs.has(e.taskId) ? {} : {
       kind: /agent/i.test(fact.taskType) ? 'SUBAGENT' : /shell|bash/i.test(fact.taskType) ? 'SHELL' : 'OTHER',
-      title: fact.description || e.taskId, callId: fact.toolCallId, model: fact.model,
+      title: fact.description || e.taskId, callId: callId(fact.toolCallId), model: fact.model,
     };
     if (e.description && e.kind !== 'task_started') fields.activity = e.description;
     if (e.kind === 'task_started') fields.status = 'RUNNING';
@@ -96,7 +96,7 @@ export class Jobs {
     const details = n?.type === 'tool_execution_end' ? n.result?.details : undefined;
     if (details?.job?.id && details.job.kind !== 'detached') {
       const j = details.job;
-      this.update(j.id, { kind: /agent/i.test(j.kind) ? 'SUBAGENT' : 'SHELL', title: j.summary || j.id, callId: n.toolCallId, agent: j.agentType, stoppable: false });
+      this.update(j.id, { kind: /agent/i.test(j.kind) ? 'SUBAGENT' : 'SHELL', title: j.summary || j.id, callId: callId(n.toolCallId), agent: j.agentType, stoppable: false });
     }
     for (const id of details?.endedJobIds ?? []) this.preview(id, { status: statuses[details.outcomes?.[id]] ?? 'CANCELLED' }, (statuses[details.outcomes?.[id]] ?? 'CANCELLED') !== 'CANCELLED');
     const message = n?.type === 'message_end' ? n.message : n?.type === 'entry_appended' ? n.entry : undefined;

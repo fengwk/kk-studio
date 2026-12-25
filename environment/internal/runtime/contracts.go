@@ -112,11 +112,6 @@ type CapabilityContext struct {
 // CapabilityExecutor is implemented by coding, LSP, and IDE capability providers.
 type CapabilityExecutor func(context.Context, CapabilityCall, CapabilityContext) (CapabilityResult, error)
 
-// CapabilityProvider exposes the capability map owned by a feature package.
-type CapabilityProvider interface {
-	Capabilities() map[string]CapabilityExecutor
-}
-
 // IDEService handles protocol IDE commands and grant-backed view leases without coupling runtime to the IDE package.
 type IDEService interface {
 	HandleCommand(context.Context, *protocol.IdeCommand) *protocol.IdeResult

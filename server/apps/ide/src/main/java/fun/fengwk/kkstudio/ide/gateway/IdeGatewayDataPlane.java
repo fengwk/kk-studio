@@ -7,6 +7,7 @@ import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionRegistry.BrowserProof;
+import fun.fengwk.kkstudio.ide.view.IdeBrowserSessionBinding;
 import fun.fengwk.kkstudio.ide.view.IdeGatewayConstants;
 import fun.fengwk.kkstudio.platform.account.StudioOriginPolicy;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
@@ -187,7 +188,7 @@ public class IdeGatewayDataPlane {
       HttpServletRequest request,
       HttpServletResponse response,
       IdeDataViewAuthorizer.IdeDataViewAccess access,
-      IdeBrowserSessionRegistry.Session binding,
+      IdeBrowserSessionBinding binding,
       BrowserProof proof)
       throws IOException {
     if (!workspaceQueryAllowed(access, rawPathAndQuery, request)) {

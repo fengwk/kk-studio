@@ -9,7 +9,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"io"
-	"net"
 	"os"
 	"path/filepath"
 	"testing"
@@ -174,13 +173,6 @@ func TestPeerRelayCopiesFilesAndExecutesBetweenDaemons(t *testing.T) {
 	}
 }
 
-func peerRelayOuter(t *testing.T, ctx context.Context) (*mux.Session, *mux.Session) {
-	t.Helper()
-	left, right := net.Pipe()
-	client, studio := relayTestOuter(t, ctx, left, right)
-	return client, studio
-}
-
 func peerRelayBroker(ctx context.Context, sourceStudio, targetStudio *mux.Session, done chan<- error) {
 	source, err := sourceStudio.AcceptStream(ctx)
 	if err != nil {
@@ -206,27 +198,4 @@ func peerRelayBroker(ctx context.Context, sourceStudio, targetStudio *mux.Sessio
 	}
 	done <- nil
 	copyRelayStream(ctx, source, target)
-}
-
-func copyRelayStream(ctx context.Context, left, right *mux.Stream) {
-	done := make(chan struct{}, 2)
-	pipe := func(dst, src *mux.Stream) {
-		_, _ = io.Copy(dst, src)
-		_ = dst.CloseWrite()
-		done <- struct{}{}
-	}
-	go pipe(left, right)
-	go pipe(right, left)
-	select {
-	case <-ctx.Done():
-		_ = left.Reset(mux.Cancel)
-		_ = right.Reset(mux.Cancel)
-	case <-done:
-		select {
-		case <-done:
-		case <-ctx.Done():
-			_ = left.Reset(mux.Cancel)
-			_ = right.Reset(mux.Cancel)
-		}
-	}
 }

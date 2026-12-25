@@ -34,8 +34,8 @@ import java.util.concurrent.ScheduledExecutorService;
  * ModelClaimPreparer}），再把物化请求、本地 admission、RUNNING 持久化与阻塞执行的启动交给 {@link
  * ModelExecutionLauncher}。heartbeat 在整个阻塞期间续租当前 Work lease。
  *
- * <p>崩溃或失联后 RUNNING 行的 lease 过期，由下一次 claim 按既有重试策略收敛，绝不重放可能已发出的请求。{@code markRunning} 的 READY +
- * attempt + claim 校验同时充当陈旧启动围栏：Stop / 跨实例 recovery 已获胜时绝不发出请求。
+ * <p>执行者崩溃、失联（lease 过期）或停机移交后，RUNNING 行由下一次 claim 按既有重试策略收敛，绝不重放可能已发出的请求。{@code markRunning} 的
+ * READY + attempt + claim 校验同时充当陈旧启动围栏：Stop / 跨实例 recovery 已获胜时绝不发出请求。
  */
 public final class ModelProcessor implements ModelCheckpointRequester, AutoCloseable {
 
@@ -135,10 +135,13 @@ public final class ModelProcessor implements ModelCheckpointRequester, AutoClose
     return execution != null && execution.requestCheckpoint(attempt);
   }
 
-  /** 取消全部本地 execution 并停止各自 heartbeat；不 shutdown 调用方注入的 scheduler / executor；幂等。 */
+  /**
+   * 停止准入并移交仍在运行的调用：中断本地 execution、停止各自 heartbeat 并释放 claim，本机不再写入任何结果，由接手的节点恢复。不 shutdown 调用方注入的
+   * scheduler / executor；幂等。
+   */
   @Override
   public void close() {
-    executions.close();
+    executions.handover();
   }
 
   /** 当前 JVM 是否持有任何活跃的本地 Model execution。 */

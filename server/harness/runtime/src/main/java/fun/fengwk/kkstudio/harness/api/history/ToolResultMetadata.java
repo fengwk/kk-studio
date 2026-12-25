@@ -34,7 +34,7 @@ public record ToolResultMetadata(
     String toolName) {
 
   /** Tool name 的字符上限。 */
-  private static final int TOOL_NAME_MAX_LENGTH = 256;
+  public static final int TOOL_NAME_MAX_LENGTH = 256;
 
   public ToolResultMetadata {
     assistantEntryId = Objects.requireNonNull(assistantEntryId, "assistantEntryId");

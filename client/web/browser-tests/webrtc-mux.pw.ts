@@ -36,6 +36,9 @@ test('Chromium and Go transfer a Noise Mux file over one reliable DataChannel', 
         count: 65_536,
         limit: 4096,
       })
+      const report: string[] = []
+      for (let line = await lines.next(); !line.done; line = await lines.next()) report.push(line.value)
+      expect(report).toEqual(['PASS'])
       expect((await exited)[0]).toBe(0)
     } finally {
       peer.kill()

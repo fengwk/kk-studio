@@ -31,6 +31,7 @@ import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncInventoryDTO;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncItem;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
+import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.testing.TestCatalogSources;
 
@@ -383,6 +384,106 @@ class ConfigSyncServiceTest {
         result.getCreated());
     assertEquals(List.of(withMcp), result.getCredentialsRequired());
     verify(applier, never()).apply(any(), any());
+  }
+
+  /** 预检与导入共用依赖判定：裸名称指向绑定环境的 Agent 在两条路径都以缺失引用理由拒绝并报告名称。 */
+  @Test
+  void checkImportAndImportReportMissingBareReferencesByName() {
+    var plugin = new ConfigSyncFixtures.AgentDependencyPlugin("acme.plugin");
+    var pluginRegistry = ConfigSyncFixtures.registry(plugin);
+    var agentDependencies = ConfigSyncFixtures.agentDependencies(plugin);
+    var testParser = ConfigSyncFixtures.parser(yaml, pluginRegistry);
+    var testPlanner =
+        new ConfigSyncPlanner(
+            TestCatalogSources.singleLease(toolCatalog),
+            ConfigSyncFixtures.MODEL_CONFIG_PARSER,
+            ConfigSyncFixtures.GROUP_CONFIG_CODEC,
+            agentDependencies);
+    var testService =
+        new ConfigSyncService(
+            snapshotReader,
+            new ConfigSyncGraph(ConfigSyncFixtures.GROUP_CONFIG_CODEC, agentDependencies),
+            new ConfigSyncExporter(
+                ConfigSyncFixtures.MODEL_CONFIG_PARSER,
+                ConfigSyncFixtures.GROUP_CONFIG_CODEC,
+                yaml,
+                agentDependencies,
+                pluginRegistry),
+            testParser,
+            testPlanner,
+            applier,
+            pluginRegistry,
+            outboundValidation);
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
+        .thenReturn(
+            snapshot(
+                List.of(provider("p")),
+                List.of(model("p", "m")),
+                List.of(),
+                List.of(ConfigSyncFixtures.environment("archlinux"))));
+    Map<String, Object> document =
+        ConfigSyncFixtures.mapOf(
+            "format",
+            "kk-studio-user-config-v1",
+            "agents",
+            List.of(
+                Map.of(
+                    "name",
+                    "coder",
+                    "driver",
+                    "local",
+                    "environmentName",
+                    "archlinux",
+                    "runtime",
+                    "claude"),
+                Map.of(
+                    "name",
+                    "parent",
+                    "driver",
+                    "builtin",
+                    "defaultModelName",
+                    "m",
+                    "tools",
+                    List.of(),
+                    "skills",
+                    List.of(),
+                    "subagents",
+                    List.of("coder"))),
+            "plugins",
+            List.of(
+                Map.of("pluginId", "acme.plugin", "valuesJson", "{\"promptAgentId\":\"coder\"}")));
+    String yamlText = ConfigSyncFixtures.documentYaml(document);
+    ConfigSyncImportCheckRequestDTO checkRequest = new ConfigSyncImportCheckRequestDTO();
+    checkRequest.setYaml(yamlText);
+    ConfigSyncImportRequestDTO importRequest = new ConfigSyncImportRequestDTO();
+    importRequest.setYaml(yamlText);
+    importRequest.setAllowPartial(true);
+
+    ConfigSyncImportCheckDTO check =
+        testService.checkImport(ConfigSyncFixtures.OWNER_USER_ID, checkRequest);
+    ConfigSyncImportResultDTO imported =
+        testService.importYaml(ConfigSyncFixtures.OWNER_USER_ID, importRequest);
+
+    for (List<ConfigSyncSkipped> skipped : List.of(check.getSkipped(), imported.getSkipped())) {
+      assertTrue(
+          skipped.stream()
+              .anyMatch(
+                  entry ->
+                      entry.getKind() == ConfigSyncKind.AGENTS
+                          && "parent".equals(entry.getName())
+                          && "missing subagent: coder".equals(entry.getReason())));
+      assertTrue(
+          skipped.stream()
+              .anyMatch(
+                  entry ->
+                      entry.getKind() == ConfigSyncKind.PLUGINS
+                          && "acme.plugin".equals(entry.getName())
+                          && "missing agent: coder".equals(entry.getReason())));
+    }
+    assertTrue(
+        imported
+            .getImported()
+            .contains(new ConfigSyncRef(ConfigSyncKind.AGENTS, "archlinux/coder")));
   }
 
   // An uninstalled plugin requires partial import consent even when there are no name conflicts.

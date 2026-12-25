@@ -65,10 +65,9 @@ type CodeServerSession struct {
 type ManagedViewState string
 
 const (
-	ManagedViewOpen          ManagedViewState = "OPEN"
-	ManagedViewClosing       ManagedViewState = "CLOSING"
-	ManagedViewCleanupFailed ManagedViewState = "CLEANUP_FAILED"
-	ManagedViewClosed        ManagedViewState = "CLOSED"
+	ManagedViewOpen    ManagedViewState = "OPEN"
+	ManagedViewClosing ManagedViewState = "CLOSING"
+	ManagedViewClosed  ManagedViewState = "CLOSED"
 )
 
 // ManagedViewCloseMode selects normal editor confirmation or an explicit cleanup mode.

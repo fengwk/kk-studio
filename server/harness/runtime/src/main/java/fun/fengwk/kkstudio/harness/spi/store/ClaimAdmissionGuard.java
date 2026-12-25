@@ -242,7 +242,8 @@ public final class ClaimAdmissionGuard<E extends ClaimAdmissionGuard.GuardedExec
     return closed;
   }
 
-  void close() {
+  /** 停止准入并放弃全部已登记的 execution，返回这些 execution；重复关闭返回空表。 */
+  List<E> close() {
     closed = true;
     List<E> toAbandon = new ArrayList<>();
     for (UUID id : List.copyOf(entries.keySet())) {
@@ -263,6 +264,7 @@ public final class ClaimAdmissionGuard<E extends ClaimAdmissionGuard.GuardedExec
     for (E execution : toAbandon) {
       execution.abandon();
     }
+    return toAbandon;
   }
 
   private ReentrantLock lockFor(UUID invocationId) {

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
-import { ApiError } from '@/shared/api/client'
+import { ownAgentsQuery } from '@/shared/api/agent-queries'
 import { agentService } from '@/shared/api/agent-service'
+import { dropDataOnRejection } from '@/shared/api/query-rejection'
 import { skillLibraryService } from '@/shared/api/skill-library-service'
 import { environmentService } from '@/features/environment/environment-service'
 import { queryKeys } from '@/shared/lib/query-keys'
@@ -34,26 +35,9 @@ export interface AiConsoleResourceQueryEnabled {
   skills?: boolean
 }
 
-/** A definitive failure invalidates this list, not unrelated queries or an editor's draft. */
+/** A rejected read drops only this list, not unrelated queries or an editor's draft. */
 function useCatalogList<T>(queryKey: readonly string[], enabled: boolean, read: (signal: AbortSignal) => Promise<T[]>) {
-  return useQuery({ queryKey, enabled, queryFn: async ({ client, signal }) => {
-    try {
-      return await read(signal)
-    } catch (failure) {
-      const temporary = failure instanceof ApiError && (failure.status == null
-        ? failure.code === 'network_error' || failure.code === 'timeout'
-        : failure.status === 408 || failure.status === 429 || (failure.status >= 500 && failure.status < 600))
-      if (!signal.aborted && !temporary) {
-        // Keep the observer and let React Query report the error. Resetting/removing the query
-        // would also reset its error or retry it; [] would incorrectly declare a known empty list.
-        const entry = client.getQueryCache().find({ queryKey, exact: true })
-        if (entry && entry.state.data !== undefined) {
-          entry.setState({ data: undefined, dataUpdatedAt: 0, status: 'pending', error: null })
-        }
-      }
-      throw failure
-    }
-  } })
+  return useQuery({ queryKey, enabled, queryFn: dropDataOnRejection(read) })
 }
 
 export function useAiConsoleResourceQueries(
@@ -61,7 +45,7 @@ export function useAiConsoleResourceQueries(
 ): AiConsoleResourceQueries {
   const providersQuery = useCatalogList(queryKeys.providers.list, enabled.providers, agentService.listProviders)
   const modelsQuery = useCatalogList(queryKeys.models.list, enabled.models, agentService.listModels)
-  const agentsQuery = useCatalogList(queryKeys.agents.list, enabled.agents, agentService.listAgents)
+  const agentsQuery = useQuery({ ...ownAgentsQuery, enabled: enabled.agents })
 
   const toolsQuery = useQuery({
     queryKey: queryKeys.tools.list,

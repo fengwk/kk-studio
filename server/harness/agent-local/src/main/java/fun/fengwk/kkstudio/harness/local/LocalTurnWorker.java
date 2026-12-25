@@ -116,7 +116,7 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork> {
                 turnId,
                 jobStop.requestId(),
                 executionId,
-                new LocalTurnGateway.StopJob(jobStop.jobId(), false));
+                new LocalTurnGateway.StopJob(jobStop.jobId()));
         journal.recordJobStop(claim, route, jobStop, reply);
         recheck.progressed = true;
       }

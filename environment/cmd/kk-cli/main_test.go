@@ -70,15 +70,15 @@ func TestBindDoesNotExposeCredentials(t *testing.T) {
 	}
 }
 
-// The CLI forwards the recognized operation and exact operands and prints only the handler result.
+// The CLI forwards the recognized operation with its flags as name and value operands,
+// and prints only the handler result.
 func TestExecutionCommands(t *testing.T) {
 	registry := new(executionipc.Registry)
 	id := executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: t.TempDir()}
-	handle, err := registry.Issue(id, executionipc.SpaceInspect, executionipc.MCPList)
+	handle, err := registry.Issue(id, executionipc.SpaceInspect, executionipc.SessionHistory, executionipc.SessionExport, executionipc.MCPList)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got executionipc.Request
 	request := make(chan executionipc.Request, 1)
 	server, err := executionipc.Listen(registry, func(_ context.Context, identity executionipc.Identity, req executionipc.Request) (json.RawMessage, error) {
 		if id != identity {
@@ -98,19 +98,30 @@ func TestExecutionCommands(t *testing.T) {
 	t.Setenv(executionipc.HandleEnv, handle)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	for _, tc := range []struct {
+		args []string
+		want executionipc.Request
+	}{
+		{[]string{"space", "inspect"}, executionipc.Request{Operation: executionipc.SpaceInspect, Args: []string{}}},
+		{[]string{"space", "inspect", "--cursor", "3"}, executionipc.Request{Operation: executionipc.SpaceInspect, Args: []string{"--cursor", "3"}}},
+		{[]string{"space", "inspect", "--cursor=3"}, executionipc.Request{Operation: executionipc.SpaceInspect, Args: []string{"--cursor", "3"}}},
+		{[]string{"session", "history", "--thread=t", "-cursor", "c"}, executionipc.Request{Operation: executionipc.SessionHistory, Args: []string{"--cursor", "c", "--thread", "t"}}},
+		{[]string{"session", "export", "s"}, executionipc.Request{Operation: executionipc.SessionExport, Args: []string{"s"}}},
+	} {
+		var out bytes.Buffer
+		if err := run(ctx, tc.args, &out, nil); err != nil {
+			t.Fatalf("%v: %v", tc.args, err)
+		}
+		if got := <-request; !reflect.DeepEqual(got, tc.want) || out.String() != "{\"status\":\"ok\"}\n" {
+			t.Fatalf("%v: forwarded %+v, want %+v; output %q", tc.args, got, tc.want, out.String())
+		}
+	}
+	for _, args := range [][]string{{"space", "inspect", "3"}, {"space", "inspect", "--thread", "t"}, {"session", "export", "-s"}, {"session", "export", "s", "s"}, {"env", "list", "all"}} {
+		if err := run(ctx, args, io.Discard, nil); err == nil || !strings.HasPrefix(err.Error(), "usage: kk-cli "+args[0]+" "+args[1]) {
+			t.Fatalf("%v: error = %v, want usage", args, err)
+		}
+	}
 	var out bytes.Buffer
-	args := []string{"space", "inspect", "--cursor", "3"}
-	if err := run(ctx, args, &out, nil); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case got = <-request:
-	default:
-		t.Fatal("execution command did not reach the handler")
-	}
-	if got.Operation != executionipc.SpaceInspect || !reflect.DeepEqual(got.Args, args[2:]) || out.String() != "{\"status\":\"ok\"}\n" {
-		t.Fatal("execution operation, operands, or output changed")
-	}
 	if err := run(ctx, []string{"mcp", "list"}, &out, nil); err == nil {
 		t.Fatal("expected unavailable error")
 	} else {
@@ -125,7 +136,7 @@ func TestExecutionCommands(t *testing.T) {
 		}
 	}
 	t.Setenv(executionipc.HandleEnv, "")
-	if err := run(ctx, args, io.Discard, nil); !errors.Is(err, executionipc.ErrExecutionRequired) {
+	if err := run(ctx, []string{"space", "inspect"}, io.Discard, nil); !errors.Is(err, executionipc.ErrExecutionRequired) {
 		t.Fatalf("outside an execution: %v", err)
 	}
 }

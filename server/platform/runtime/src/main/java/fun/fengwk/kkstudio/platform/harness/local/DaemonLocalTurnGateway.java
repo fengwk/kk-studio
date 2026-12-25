@@ -205,12 +205,10 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
                   .setQuestionId(answer.question())
                   .setAnswerJson(answer.json()));
     } else if (action instanceof LocalTurnGateway.StopJob stop) {
-      builder
-          .setReceiptOnly(stop.receiptOnly())
-          .setStopJob(
-              LocalTurnStopJob.newBuilder()
-                  .setExecutionId(executionId.toString())
-                  .setJobId(stop.jobId()));
+      builder.setStopJob(
+          LocalTurnStopJob.newBuilder()
+              .setExecutionId(executionId.toString())
+              .setJobId(stop.jobId()));
     } else if (action instanceof Steer steer) {
       var input =
           LocalTurnSteer.newBuilder()

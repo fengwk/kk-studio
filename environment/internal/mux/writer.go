@@ -32,6 +32,9 @@ func (s *Session) writeLoop() {
 			return
 		}
 		if err != nil {
+			if s.fatal == nil {
+				s.awaitReader()
+			}
 			if s.fatal != nil {
 				err = s.fatal
 			} else {
@@ -67,6 +70,20 @@ func (s *Session) writeLoop() {
 	}
 }
 
+// awaitReader gives the reader time to process records that arrived before a write
+// failed. A peer closes its carrier right after its final records, so the first sign
+// of that can be the failed write. The reader normally ends the session itself.
+func (s *Session) awaitReader() {
+	timer, stop := s.clock.NewTimer(s.clock.Now().Add(readerGrace))
+	defer stop()
+	s.mu.Unlock()
+	defer s.mu.Lock()
+	select {
+	case <-s.done:
+	case <-timer:
+	}
+}
+
 var tierQuantum = [3]int{8 * maxDataPayload, 4 * maxDataPayload, maxDataPayload}
 
 // nextFrame is called under the session mutex. Controls win over DATA;
@@ -87,7 +104,7 @@ func (s *Session) nextFrame() (*Frame, *dataWrite) {
 			id := nextStreamID(s.lastLocal, s.initiator)
 			if id == 0 {
 				s.retire(st, &Error{RefusedStream, "stream IDs exhausted"})
-				s.startDrain(NoError)
+				s.startDrain(NoError, true)
 				continue
 			}
 			st.id, f.StreamID, s.lastLocal = id, id, id

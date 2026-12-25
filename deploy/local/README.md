@@ -30,8 +30,8 @@ docker compose -f deploy/local/compose.yaml up -d --build --wait
 `minio-init` 成功退出（`app` 以 `service_completed_successfully` 等待它），以及 `app` 的
 `curl http://127.0.0.1:8080/actuator/health` 通过。镜像通过 BuildKit 并行多阶段构建分别产出
 前端构建产物（来自 [`client/web`](../../client/web/package.json)）与共享 IDE 静态资源，再执行
-`mvn -f server/pom.xml -Pdistribution -pl web -am -DskipTests -B -ntp package` 将前端嵌入
-`BOOT-INF/classes/static`、IDE 静态资源嵌入 `BOOT-INF/classes/ide-static`，本机不需要安装 JDK、Maven 或 npm。
+`mvn -f server/pom.xml -Pdistribution -pl web -am -DskipTests -B -ntp -Dkk-studio.frontend.dist=/build/frontend-dist -Dkk-studio.ide.static=/build/ide-static package` 将前端嵌入
+`BOOT-INF/classes/static`、IDE 静态资源嵌入 `BOOT-INF/classes/ide-static`，本机不需要安装 JDK、Maven 或 npm。这两个目录属性缺少任一个时 `-Pdistribution` 直接失败。
 
 验证并打开界面：
 

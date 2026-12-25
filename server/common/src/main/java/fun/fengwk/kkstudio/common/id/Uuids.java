@@ -14,15 +14,23 @@ public final class Uuids {
     if (value == null) {
       throw new IllegalArgumentException(field + " must not be null");
     }
-    UUID parsed;
-    try {
-      parsed = UUID.fromString(value);
-    } catch (IllegalArgumentException error) {
-      throw new IllegalArgumentException(field + " must be a canonical UUID: " + value, error);
-    }
-    if (!parsed.toString().equals(value)) {
+    UUID parsed = parseCanonicalOrNull(value);
+    if (parsed == null) {
       throw new IllegalArgumentException(field + " must be a canonical UUID: " + value);
     }
     return parsed;
+  }
+
+  /** 解析 canonical UUID（{@code UUID.fromString} 往返一致）；null、无法解析或非规范写法返回 null。 */
+  public static UUID parseCanonicalOrNull(String value) {
+    if (value == null) {
+      return null;
+    }
+    try {
+      UUID parsed = UUID.fromString(value);
+      return parsed.toString().equals(value) ? parsed : null;
+    } catch (IllegalArgumentException invalid) {
+      return null;
+    }
   }
 }

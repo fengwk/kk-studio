@@ -16,6 +16,7 @@ type interactAction struct {
 	question  string
 	input     string
 	steer     *p.LocalTurnSteer
+	answer    *QuestionAnswer
 	invoke    func(context.Context) (ControlResult, error)
 }
 
@@ -36,6 +37,9 @@ func (s *Service) interact(ctx context.Context, route Route, q *p.LocalTurnContr
 	}
 	r, ok := s.resolveInteractionTarget(q, action, out)
 	if !ok {
+		return out
+	}
+	if !s.validateInteractionAction(q, action, out) {
 		return out
 	}
 	prepared := &interactionState{hash: interactionDigest(q), owner: "steer:" + q.RequestId}
@@ -71,7 +75,8 @@ func (s *Service) interact(ctx context.Context, route Route, q *p.LocalTurnContr
 	return out
 }
 
-// parseInteractionAction validates the action fields and selects the host invocation.
+// parseInteractionAction extracts the action target and selects the host invocation.
+// Content validation runs after the target identity is confirmed.
 func (s *Service) parseInteractionAction(q *p.LocalTurnControl, out *p.LocalTurnResult) (*interactAction, bool) {
 	action := &interactAction{}
 	switch a := q.Action.(type) {
@@ -81,39 +86,49 @@ func (s *Service) parseInteractionAction(q *p.LocalTurnControl, out *p.LocalTurn
 	case *p.LocalTurnControl_Answer:
 		answer := a.Answer
 		action.execution, action.question = answer.GetExecutionId(), answer.GetQuestionId()
-		var decoded QuestionAnswer
-		if len(answer.GetAnswerJson()) > 16<<10 || json.Unmarshal([]byte(answer.GetAnswerJson()), &decoded) != nil || decoded.Kind == "" {
-			out.ErrorCode = "INVALID_ANSWER"
-			return nil, false
-		}
 		action.invoke = func(ctx context.Context) (ControlResult, error) {
-			return s.host.Answer(ctx, q.RunId, answer.QuestionId, decoded)
+			return s.host.Answer(ctx, q.RunId, answer.QuestionId, *action.answer)
 		}
 	case *p.LocalTurnControl_Steer:
 		action.steer = a.Steer
 		action.execution, action.input = a.Steer.GetExecutionId(), a.Steer.GetInput()
-		if strings.TrimSpace(action.input) == "" || len(action.input) > 16<<10 {
-			out.ErrorCode = "INVALID_INPUT"
-			return nil, false
-		}
 		action.invoke = func(ctx context.Context) (ControlResult, error) {
 			return s.host.Steer(ctx, q.RunId, q.RequestId, action.input)
 		}
 	case *p.LocalTurnControl_StopJob:
 		job := a.StopJob
 		action.execution = job.GetExecutionId()
-		if job.GetJobId() == "" || len(job.GetJobId()) > 256 {
-			out.ErrorCode = "INVALID_INPUT"
-			return nil, false
-		}
 		action.invoke = func(ctx context.Context) (ControlResult, error) { return s.host.StopJob(ctx, q.RunId, job.JobId) }
-	case *p.LocalTurnControl_NativeCommand:
-		action.execution = a.NativeCommand.GetExecutionId()
 	default:
 		out.ErrorCode = "INVALID_REQUEST"
 		return nil, false
 	}
+	out.ExecutionId = action.execution
 	return action, true
+}
+
+// validateInteractionAction rejects malformed action content after its execution identity is known.
+func (s *Service) validateInteractionAction(q *p.LocalTurnControl, action *interactAction, out *p.LocalTurnResult) bool {
+	switch a := q.Action.(type) {
+	case *p.LocalTurnControl_Answer:
+		var decoded QuestionAnswer
+		if len(a.Answer.GetAnswerJson()) > 16<<10 || json.Unmarshal([]byte(a.Answer.GetAnswerJson()), &decoded) != nil || decoded.Kind == "" {
+			out.ErrorCode = "INVALID_ANSWER"
+			return false
+		}
+		action.answer = &decoded
+	case *p.LocalTurnControl_Steer:
+		if strings.TrimSpace(action.input) == "" || len(action.input) > 16<<10 {
+			out.ErrorCode = "INVALID_INPUT"
+			return false
+		}
+	case *p.LocalTurnControl_StopJob:
+		if a.StopJob.GetJobId() == "" || len(a.StopJob.GetJobId()) > 256 {
+			out.ErrorCode = "INVALID_INPUT"
+			return false
+		}
+	}
+	return true
 }
 
 // resolveInteractionTarget checks execution ownership and snapshots the record before any delivery.
@@ -124,10 +139,6 @@ func (s *Service) resolveInteractionTarget(q *p.LocalTurnControl, action *intera
 		return nil, false
 	}
 	s.snapshot(out, r)
-	if action.invoke == nil {
-		out.ErrorCode = "UNSUPPORTED_CAPABILITY"
-		return nil, false
-	}
 	return r, true
 }
 

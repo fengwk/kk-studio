@@ -216,18 +216,6 @@ class ControlProtocolValidatorRejectionTest {
     assertRejected(
         "localTurnControl.steer.executionId must not be blank",
         localTurnControl(localAction().setSteer(LocalTurnSteer.getDefaultInstance()).build()));
-    assertRejected(
-        "localTurnControl.nativeCommand.executionId must not be blank",
-        localTurnControl(
-            localAction().setNativeCommand(LocalNativeCommand.getDefaultInstance()).build()));
-    assertRejected(
-        "localTurnControl.nativeCommand.name must not be blank",
-        localTurnControl(
-            localAction()
-                .setNativeCommand(
-                    LocalNativeCommand.newBuilder()
-                        .setExecutionId("55555555-5555-4555-8555-555555555555"))
-                .build()));
 
     LocalLaunchAuthorization invalidTimestamp =
         LocalLaunchAuthorization.newBuilder()

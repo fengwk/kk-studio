@@ -322,6 +322,7 @@ class ComfyuiPluginPostgresIntegrationTest {
                       repository,
                       new PluginCredentialRepository(jdbcClient),
                       configurationService(context),
+                      context.getBean(PluginHttpClient.class),
                       PluginCanvasFunctionCatalog::functionNames,
                       Clock.systemUTC());
 
@@ -406,8 +407,7 @@ class ComfyuiPluginPostgresIntegrationTest {
         context.getBean(PluginContextFactory.class),
         new PluginAgentDependencies(registry, repository, mock(AgentRepository.class)),
         new DataSourceTransactionManager(dataSource),
-        mock(NotificationBus.class),
-        context.getBean(PluginHttpClient.class));
+        mock(NotificationBus.class));
   }
 
   private static Class<?> autoConfiguration() {

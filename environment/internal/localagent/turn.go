@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -83,7 +82,6 @@ type State struct {
 // start does not replace the observer, start a process or send another input.
 type Turn struct {
 	fingerprint [sha256.Size]byte
-	handle      [sha256.Size]byte
 	mu          sync.Mutex
 	state       State
 	ready       chan struct{}
@@ -94,9 +92,9 @@ type Turn struct {
 	nextID      uint64
 }
 
-func newTurn(fingerprint, handle [sha256.Size]byte) *Turn {
+func newTurn(fingerprint [sha256.Size]byte) *Turn {
 	return &Turn{
-		fingerprint: fingerprint, handle: handle, state: State{StreamEpoch: rand.Text()},
+		fingerprint: fingerprint, state: State{StreamEpoch: rand.Text()},
 		ready: make(chan struct{}), logicalDone: make(chan struct{}), exitDone: make(chan struct{}),
 		outbound: make(chan []byte), pending: make(map[uint64]chan ControlResult), nextID: 1,
 	}
@@ -133,22 +131,12 @@ func (t *Turn) Snapshot() State {
 	return state
 }
 
-// HandleValid only checks this turn's bearer and lifetime. It is not an IPC or
-// authorization service; the caller still authorizes each operation.
-func (t *Turn) HandleValid(handle string) bool {
-	hash := sha256.Sum256([]byte(handle))
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.state.Terminal == nil && subtle.ConstantTimeCompare(hash[:], t.handle[:]) == 1
-}
-
 func (t *Turn) end(event Event) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.state.Terminal != nil {
 		return
 	}
-	t.handle = [sha256.Size]byte{}
 	event.Outcome = append(json.RawMessage(nil), event.Outcome...)
 	t.state.Terminal = &event
 	close(t.logicalDone)

@@ -64,7 +64,7 @@ block-beta
 - **IDE**（[`server/apps/ide`](../../server/apps/ide/pom.xml) · [编辑器视图与隔离](ide/README.md)）：把浏览器视图绑定到宿主机上的编辑器，管理访问权限、跨节点转发和回收。
 - **Plugins**（[`server/plugins`](../../server/plugins/pom.xml) · [内置插件](plugins.md)）：向 Agent 提供可调用的工具，或向画布提供函数。发行包包含哪些插件由 Web 模块的运行时依赖决定。
 
-产品之间只有 ChatSpace 直接依赖 Canvas。例如，删除画布时，ChatSpace 管目录项，Canvas 检查能否删除并释放画布资源。两者在同一事务中完成，避免只删掉一边。
+产品之间只有 ChatSpace 直接依赖 Canvas 运行时；插件只通过公开的 `canvas-spi` 契约贡献画布函数，不依赖 Platform Runtime 或 Harness Runtime。例如，删除画布时，ChatSpace 管目录项，Canvas 检查能否删除并释放画布资源。两者在同一事务中完成，避免只删掉一边。
 
 ## L3 · Platform 平台服务
 

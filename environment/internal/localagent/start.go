@@ -183,13 +183,7 @@ func (s *Service) finalizeStart(req *startAttempt, gateAllows bool) *p.LocalTurn
 	if req.probeErr != nil {
 		return s.rejectStart(req, "UNSUPPORTED_CAPABILITY")
 	}
-	active := 0
-	for _, r := range s.records {
-		if r.unconfirmed() {
-			active++
-		}
-	}
-	if active >= s.limit() || len(s.records) >= maxRecords {
+	if len(s.live) >= s.limit() || len(s.records) >= maxRecords {
 		return s.rejectStart(req, "CAPACITY")
 	}
 	if req.prepareErr != nil {

@@ -14,7 +14,7 @@ message ExecStreamGrant {
 
 // EndToEndOpen.params of an exec stream (priority 2) between Daemons; the reference is the
 // operation ID. DATA is a sequence of big-endian uint32 lengths and ExecPacket bodies. ACK
-// carries no parameters. See docs/modules/daemon.md.
+// carries no parameters.
 message ExecOpen {
   oneof request {
     ExecStart start = 2;
@@ -23,10 +23,12 @@ message ExecOpen {
   reserved "operation_id", "status";
 }
 
+// The command reads an empty stdin.
 message ExecStart {
   string workdir = 1;
   repeated string argv = 2;
-  bytes stdin = 3;
+  reserved 3;
+  reserved "stdin";
 }
 
 message ExecRenew {}

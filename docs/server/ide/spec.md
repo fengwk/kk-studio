@@ -24,7 +24,7 @@
 
 - **8 类 Protobuf 命令**（定义于 [`ide.proto`](../../../server/platform/daemon-server/src/main/protocol/ide.proto)）：`OPEN_VIEW`、`CHANGE_DIRECTORY`、`OPEN_ATTACHMENT`、`COLLAPSE_MOBILE`、`CLOSE_VIEW`、`RELEASE_CONNECTION`、`REVOKE_VIEW_ACCESS`、`LIST_VIEWS`。
 - **路径口径**：三端统一校验非空合法 Unicode、≤ **4096 码点**、禁止 C0 / DEL / C1 控制字符。
-- **扩展桥接协议**：凭 `(viewId, bindingEpoch, hostId)` 鉴权。旧 epoch 及同 epoch 最近 **256** 个退役 host 重连均返回 **`410 stale_epoch`**。单体上限 `bridgeMaxBodyBytes = 8 MiB`、`bridgeMaxSnapshotDocuments = 256`。
+- **扩展桥接协议**：本地环回 HTTP 服务凭 Bearer secret 鉴权，并按 `(viewId, bindingEpoch, hostId)` 与工作区目录核对绑定。旧 epoch 及同 epoch 最近 **256** 个退役 host 重连均返回 **410**。单体上限 `bridgeMaxBodyBytes = 8 MiB`、`bridgeMaxSnapshotDocuments = 256`。
 
 **视图管理 HTTP 接口**（统一前缀 `/api/ide/environments/{id}/views`）：
 

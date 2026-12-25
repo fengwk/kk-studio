@@ -182,19 +182,6 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
     }
   }
 
-  /** 释放一份本节点订阅；引用计数归零时删除租约行。 */
-  public void unregister(UUID threadId) {
-    Objects.requireNonNull(threadId, "threadId");
-    lock.lock();
-    try {
-      if (releaseReference(threadId)) {
-        delete(threadId);
-      }
-    } finally {
-      lock.unlock();
-    }
-  }
-
   /**
    * Stop renewal immediately; remote cleanup can run off the notification and heartbeat threads.
    */

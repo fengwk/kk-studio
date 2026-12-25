@@ -23,16 +23,13 @@ import java.util.List;
 class ExecWireGoldenTest {
   @Test
   void openAndDataMatchSharedGoVectors() throws IOException {
-    // Preserve raw argv, binary stdin/output and the presence of a real exit code.
+    // Preserve raw argv, binary output and the presence of a real exit code.
     ByteString bytes = ByteString.copyFrom(new byte[] {0, (byte) 0xff});
     List<MessageLite> vectors =
         List.of(
             ExecOpen.newBuilder()
                 .setStart(
-                    ExecStart.newBuilder()
-                        .setWorkdir("/x")
-                        .addAllArgv(List.of("echo", "x y"))
-                        .setStdin(bytes))
+                    ExecStart.newBuilder().setWorkdir("/x").addAllArgv(List.of("echo", "x y")))
                 .build(),
             ExecPacket.newBuilder().setRenew(ExecRenew.getDefaultInstance()).build(),
             ExecPacket.newBuilder().setStdout(bytes).build(),

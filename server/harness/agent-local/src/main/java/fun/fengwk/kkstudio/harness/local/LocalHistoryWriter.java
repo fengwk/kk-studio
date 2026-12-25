@@ -18,7 +18,7 @@ import java.util.function.Function;
 
 /** Writes projected facts in the caller's transaction; never schedules work. */
 public final class LocalHistoryWriter {
-  public record Result(ThreadState thread, UUID lastTurnEndId, String terminalStatus) {}
+  public record Result(ThreadState thread, String terminalStatus) {}
 
   public Result write(
       HarnessStore.Transaction tx,
@@ -68,12 +68,7 @@ public final class LocalHistoryWriter {
         if (close.outcome() == LocalStepAction.StepOutcome.FAILED) {
           writer.add(
               new AssistantErrorPayload(
-                  new AssistantError(
-                      close.errorCode() == null ? "LOCAL_TURN_FAILED" : close.errorCode(),
-                      close.errorMessage() == null
-                          ? "Local execution failed."
-                          : close.errorMessage()),
-                  null));
+                  new AssistantError(close.errorCode(), close.errorMessage()), null));
         } else {
           UUID assistant =
               writer.add(
@@ -105,14 +100,11 @@ public final class LocalHistoryWriter {
                         result.content().toolName())));
           }
         }
-        var outcome = TurnEndOutcome.valueOf(close.outcome().name());
-        writer.end(
-            outcome,
-            close.continues(),
-            outcome == TurnEndOutcome.FAILED
-                ? TurnEndReason.TURN_FAILED
-                : outcome == TurnEndOutcome.STOPPED ? stopReason : null,
-            outcome == TurnEndOutcome.STOPPED ? closeRequestId : null);
+        switch (close.outcome()) {
+          case COMPLETED -> writer.end(TurnEndOutcome.COMPLETED, close.continues(), null, null);
+          case FAILED -> writer.end(TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED, null);
+          case STOPPED -> writer.endStopped(closeRequestId, stopReason);
+        }
       } else if (action instanceof LocalStepAction.WriteReceipt receipt) {
         writer.add(
             new NotificationPayload(
@@ -138,52 +130,43 @@ public final class LocalHistoryWriter {
         String kind = finish.outcome().kind();
         if (writer.start != null) {
           boolean compact = writer.first.reason() == TurnStartReason.COMPACTION;
-          if (kind.equals("aborted") && closeRequestId != null && !compact) {
-            writer.add(
-                new AssistantErrorPayload(
-                    new AssistantError(
-                        AssistantError.CANCELLED_CODE, "The Local turn was aborted."),
-                    null));
-            writer.end(TurnEndOutcome.STOPPED, false, stopReason, closeRequestId);
-          } else {
-            if (kind.equals("completed")) {
-              if (compact) {
-                if (!writer.compacted) {
-                  writer.add(
-                      new NativeCompactionPayload(
-                          "manual", null, null, null, null, null, null, null));
-                }
-              } else {
+          if (kind.equals("completed")) {
+            if (compact) {
+              if (!writer.compacted) {
                 writer.add(
-                    new MessagePayload(
-                        new AgentMessage(
-                            AgentMessageRole.ASSISTANT, List.of(new TextMessageContent(""))),
-                        new AssistantMessageMetadata(
-                            GenerationStopReason.COMPLETE,
-                            null,
-                            null,
-                            null,
-                            null,
-                            null,
-                            null,
-                            new NativeStepMetadata(
-                                writer.runtime, null, null, null, null, null, null, false, false)),
-                        null));
+                    new NativeCompactionPayload(
+                        "manual", null, null, null, null, null, null, null));
               }
-              writer.end(TurnEndOutcome.COMPLETED, false, null, null);
-            } else if (kind.equals("aborted")) {
-              if (!compact) {
-                writer.add(
-                    new AssistantErrorPayload(
-                        new AssistantError(
-                            AssistantError.CANCELLED_CODE, "The Local turn was aborted."),
-                        null));
-              }
-              writer.end(TurnEndOutcome.CANCELLED, false, TurnEndReason.CANCELLED, null);
             } else {
-              throw new IllegalStateException(
-                  "Failed executions must close their step before Finish");
+              writer.add(
+                  new MessagePayload(
+                      new AgentMessage(
+                          AgentMessageRole.ASSISTANT, List.of(new TextMessageContent(""))),
+                      new AssistantMessageMetadata(
+                          GenerationStopReason.COMPLETE,
+                          null,
+                          null,
+                          null,
+                          null,
+                          null,
+                          null,
+                          new NativeStepMetadata(
+                              writer.runtime, null, null, null, null, null, null, false, false)),
+                      null));
             }
+            writer.end(TurnEndOutcome.COMPLETED, false, null, null);
+          } else if (kind.equals("aborted")) {
+            if (!compact) {
+              writer.add(
+                  new AssistantErrorPayload(
+                      new AssistantError(
+                          AssistantError.CANCELLED_CODE, "The Local turn was aborted."),
+                      null));
+            }
+            writer.endStopped(compact ? null : closeRequestId, stopReason);
+          } else {
+            throw new IllegalStateException(
+                "Failed executions must close their step before Finish");
           }
         }
         writer.status =
@@ -199,7 +182,7 @@ public final class LocalHistoryWriter {
       thread = thread.advanceHead(writer.head, tx.now());
       tx.threads().update(thread);
     }
-    return new Result(thread, writer.lastEnd, writer.status);
+    return new Result(thread, writer.status);
   }
 
   private static final class Batch {
@@ -240,6 +223,17 @@ public final class LocalHistoryWriter {
       commit.insertEntry(new Entry(id, run.sessionId(), head, payload, commit.now()));
       head = id;
       return id;
+    }
+
+    /**
+     * Without a stop request the native runtime aborted by itself, which history calls cancelled.
+     */
+    void endStopped(UUID request, TurnEndReason reason) {
+      if (request == null) {
+        end(TurnEndOutcome.CANCELLED, false, TurnEndReason.CANCELLED, null);
+      } else {
+        end(TurnEndOutcome.STOPPED, false, reason, request);
+      }
     }
 
     void end(TurnEndOutcome outcome, boolean continues, TurnEndReason reason, UUID request) {

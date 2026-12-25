@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.spi.store;
 
+import lombok.extern.slf4j.Slf4j;
+
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
@@ -11,9 +13,9 @@ import java.util.UUID;
 /**
  * 已认领执行骨架：Target Processor 组合复用的最小进程内执行治理。
  *
- * <p>只承担与执行后端无关的五件事：Work-only 的所有权校验、按 invocation 的准入与 execution 登记、派发前的租约
- * margin、本地取消与关闭、活跃执行查询。它不解析请求、不物化历史、不写任何 invocation 状态；只有准入检查会开启独立的 Work-only 短事务，
- * 其余持久化操作使用调用方事务。所有方法都在调用方线程上同步完成。
+ * <p>只承担与执行后端无关的六件事：Work-only 的所有权校验、按 invocation 的准入与 execution 登记、派发前的租约
+ * margin、本地取消与关闭、停机移交、活跃执行查询。它不解析请求、不物化历史、不写任何 invocation 状态；只有准入检查与停机移交会开启独立的 Work-only
+ * 短事务，其余持久化操作使用调用方事务。所有方法都在调用方线程上同步完成。
  *
  * <p>所有权协议：{@link #admit} 先用 Work-only 短事务确认 claim 真实 owned，再进入同时充当 execution registry 的 {@link
  * ClaimAdmissionGuard}；guard 在原子计算内再次复核数据库所有权。同一 claim（同 lease token）重复 / 并发投递拒绝准入；不同有效 token 若存在旧
@@ -25,6 +27,7 @@ import java.util.UUID;
  *
  * @param <E> 本 Processor 的进程内 execution 类型
  */
+@Slf4j
 public final class ClaimedExecutionSupport<E extends ClaimAdmissionGuard.GuardedExecution> {
 
   private final HarnessStore store;
@@ -92,6 +95,25 @@ public final class ClaimedExecutionSupport<E extends ClaimAdmissionGuard.Guarded
   /** 取消全部本地 execution 并停止各自 heartbeat；不 shutdown 调用方注入的 scheduler / executor；幂等。 */
   public void close() {
     guard.close();
+  }
+
+  /**
+   * 停机移交：关闭准入、放弃全部本地 execution，并释放各自的 claim，使其他节点立即可以认领。
+   *
+   * <p>先放弃再释放：execution 失权后不再写任何 durable 状态，中断产生的结果不会被当作任务结果。某个 claim 释放失败只影响它自己，由租约过期收敛。
+   */
+  public void handover() {
+    for (E execution : guard.close()) {
+      ClaimedWork claim = execution.claim();
+      try {
+        store.transaction(tx -> tx.work().release(claim));
+      } catch (RuntimeException failure) {
+        log.warn(
+            "cannot release the claim of {} during handover; it remains until lease expiry",
+            claim.target(),
+            failure);
+      }
+    }
   }
 
   /** 是否已关闭：关闭后不准入新 claim。 */

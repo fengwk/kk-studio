@@ -127,10 +127,12 @@ public class CanvasFunctionRuntimeConfiguration {
   @Bean(name = "canvasFunctionDispatcherLifecycle")
   public SmartLifecycle canvasFunctionDispatcherLifecycle(
       @Qualifier("canvasFunctionDispatcher") BoundedWorkDispatcher<ClaimedRun> dispatcher,
+      @Qualifier("canvasFunctionWorkerExecutor") ExecutorService workerExecutor,
+      CanvasFunctionWorker worker,
       NotificationBus notificationBus) {
     WorkNotifications.subscribe(
         notificationBus, List.of(CanvasFunctionWorkStore.TARGET_TYPE), dispatcher::wake);
-    return new WorkDispatcherLifecycle(true, dispatcher);
+    return new WorkDispatcherLifecycle(dispatcher, workerExecutor, worker::handover);
   }
 
   /** Function Run 的调度邮箱：{@code durable_work} 中 target type 为 CANVAS_RUN 的行。 */

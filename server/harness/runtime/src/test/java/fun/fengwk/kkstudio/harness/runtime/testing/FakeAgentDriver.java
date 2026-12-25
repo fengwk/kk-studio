@@ -59,8 +59,7 @@ public final class FakeAgentDriver implements AgentDriver {
 
   private final Supplier<TurnResolution> turnResolution;
   private String id = "fake";
-  private DriverCapabilities capabilities =
-      new DriverCapabilities(true, ManualCompaction.IDLE_SUMMARY);
+  private DriverCapabilities capabilities = new DriverCapabilities(ManualCompaction.IDLE_SUMMARY);
   private LockedDriverState state = NONE_STATE;
   private DriverApplied applied;
   private DriverStopResult stopResult = new DriverStopResult(null, List.of());

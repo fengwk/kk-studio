@@ -72,8 +72,7 @@ public class PluginConfiguration {
       PluginContextFactory contextFactory,
       PluginAgentDependencies agentDependencies,
       PlatformTransactionManager transactionManager,
-      NotificationBus notificationBus,
-      PluginHttpClient pluginHttpClient) {
+      NotificationBus notificationBus) {
     return new PluginConfigurationService(
         registry,
         configurations,
@@ -82,8 +81,7 @@ public class PluginConfiguration {
         contextFactory,
         agentDependencies,
         transactionManager,
-        notificationBus,
-        pluginHttpClient);
+        notificationBus);
   }
 
   @Bean
@@ -93,6 +91,7 @@ public class PluginConfiguration {
       PluginConfigurationRepository configurations,
       PluginCredentialRepository credentials,
       PluginConfigurationService configurationService,
+      PluginHttpClient httpClient,
       ObjectProvider<PluginFunctionNamesProjection> functionNamesProjections) {
     return new PluginManagementService(
         registry,
@@ -100,6 +99,7 @@ public class PluginConfiguration {
         configurations,
         credentials,
         configurationService,
+        httpClient,
         functionNamesProjections.getIfAvailable(() -> PluginFunctionNamesProjection.NONE),
         Clock.systemUTC());
   }

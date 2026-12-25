@@ -75,7 +75,7 @@ project 名：
 默认应用镜像 tag 为 `kk-studio-app:canvas-test`；同名旧镜像 tag 会被本次构建更新。
 脚本接受 `--with-app`、`--with-session` 与 `-h` / `--help`；`--with-session` 同时启用应用，并额外运行依赖 READY Environment 的会话 smoke；其它参数报错退出。
 
-`--with-app` 在步骤 6 之后用仓库内极小 PNG/MP4 fixture 检查应用契约：
+`--with-app` 在步骤 6 之后用仓库内极小 PNG fixture（[`server/platform/runtime/src/test/resources/fun/fengwk/kkstudio/platform/storage/media/tiny.png`](../../server/platform/runtime/src/test/resources/fun/fengwk/kkstudio/platform/storage/media/tiny.png)）与 fake Hub 的 fixture 目录（[`server/apps/canvas/runtime/src/main/resources/fun/fengwk/kkstudio/canvas/infra/function/fake`](../../server/apps/canvas/runtime/src/main/resources/fun/fengwk/kkstudio/canvas/infra/function/fake)）检查应用契约：
 
 - 全局 Blob `reserve -> checksummed create-only PUT -> complete`，验证首次写入成功、不同内容的
   重复写入被 MinIO 拒绝、original 字节不变、URL DTO 不暴露 bucket/key；
@@ -215,7 +215,7 @@ OPENCLI_API_KEY=... \
 ```
 
 [scripts/dev/verify/smoke/seedance-prepare.mjs](../../scripts/dev/verify/smoke/seedance-prepare.mjs) 硬编码 `seedance2.0fast`、
-`duration=4`、`submit=0`、`retry=0`，只验证页面准备与 checkpoint，不点击真实生成、不创建
+`duration=4`、`submit=0`、`retry=0`，只校验 Hub 返回的准备结果（`status=prepared`、`submitted=false`），不点击真实生成、不创建
 FunctionRun、不下载或导入视频。`--confirm-prepare-only` 必须是唯一参数，同时要求
 `RUN_REAL_SEEDANCE_PREPARE_SMOKE=1`、非空 `SEEDANCE_WORKSPACE_ID`、非空
 `OPENCLI_HUB_BASE_URL` 和显式调用方 `OPENCLI_API_KEY`；真实脚本仅接受显式 Key，不取外部真实 Key 或开启收费测试，

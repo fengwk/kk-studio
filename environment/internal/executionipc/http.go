@@ -53,7 +53,6 @@ type ExecRequest struct {
 	Target  string   `json:"target"`
 	Workdir string   `json:"workdir"`
 	Argv    []string `json:"argv"`
-	Stdin   []byte   `json:"stdin,omitempty"`
 }
 
 type ExecStatus string

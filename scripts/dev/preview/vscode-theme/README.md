@@ -44,7 +44,7 @@ python3 -B -m unittest scripts/dev/preview/vscode-theme/test_theme.py -v
 
 ## 受管运行时主题暂存
 
-Daemon 发行准备先按 `environment/runtime-manifest.json` 校验各平台 code-server 归档的 SHA-256，再将运行时解包到临时暂存目录。`scripts/daemon/prepare-release.sh` 调用 `build_managed.py --staged-runtime`，将主题颜色映射与该运行时自带的 `Dark Modern` 原生语法合并，写入 `lib/vscode/extensions/theme-defaults/package.json` 和 `themes/kk-studio-dark.json`，之后才打包 Daemon 发行归档。构建证据记录运行时自报版本、主题贡献、语法摘要及唯一两项 staged file 的摘要；已存在同名主题或贡献时拒绝重复应用。
+Daemon 发行准备先按 `environment/runtime-manifest.json` 校验所选平台 code-server 归档的 SHA-256，再将运行时解包到临时暂存目录。`scripts/daemon/prepare-release.sh` 调用 `build_managed.py --staged-runtime`，将主题颜色映射与该运行时自带的 `Dark Modern` 原生语法合并，写入 `lib/vscode/extensions/theme-defaults/package.json` 和 `themes/kk-studio-dark.json`，之后才打包 Daemon 发行归档。构建证据记录运行时自报版本、主题贡献、语法摘要及唯一两项 staged file 的摘要；已存在同名主题或贡献时拒绝重复应用。
 
 受管 code-server fork 原生实现启动背景、主题缓存/校验、按有效主题选择的调色板种子以及 `kk-studio.ide.workbench-ready`。主题暂存器不改写 `server-main.js`、`workbench.html` 或工作台 bundle，也不将 fork 的原生行为重新实现为 minified 注入。归档 smoke 用随包 Node 验证主题贡献及 JSON 内容、运行 code-server 的 `--version --json` 并核对运行时清单、执行随包 ripgrep；它不启动 Workbench，不能证明实际呈现、启动种子、用户/工作区主题优先级或 ready 消息行为。
 

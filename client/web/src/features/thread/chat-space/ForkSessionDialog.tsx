@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { normalizeThreadName } from '@/features/thread/thread-name'
 import { HostDirectoryField } from '@/features/chat-space/HostDirectoryField'
-import { chatSpaceKeys } from '@/features/chat-space/queries'
+import { chatSpaceEnvironmentsQuery, chatSpaceKeys } from '@/features/chat-space/queries'
 import { ApiError, apiErrorDetail, request } from '@/shared/api/client'
 import type { ChatSpaceDTO, ChatSpaceForksRequest, ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
@@ -75,10 +75,7 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
     () => [{ value: '', label: t('chatSpace.scheduleRoot') }, ...formatFolderOptions(tree.data?.groups ?? [])],
     [t, tree.data?.groups],
   )
-  const environments = useQuery({
-    queryKey: [...chatSpaceKeys.space(space.id), 'environments'],
-    queryFn: ({ signal }) => request('GET /api/chat-spaces/{spaceId}/environments', { path: { spaceId: space.id } }, { signal }),
-  })
+  const environments = useQuery(chatSpaceEnvironmentsQuery(space.id))
   const readyEnvironments = useMemo(() => (environments.data ?? []).filter(item => item.ready), [environments.data])
   const inheritedEnvironmentOffline = environmentId === placement.environmentId
     && environments.data?.some(item => item.id === placement.environmentId && !item.ready) === true

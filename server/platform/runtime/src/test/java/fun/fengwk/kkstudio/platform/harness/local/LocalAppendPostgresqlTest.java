@@ -5,9 +5,16 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import org.junit.jupiter.api.RepeatedTest;
+import org.junit.jupiter.api.RepetitionInfo;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import tools.jackson.databind.JsonNode;
@@ -38,14 +45,19 @@ import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.*;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.daemon.server.LeaseBindResult;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentChangeNotifier;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
+import fun.fengwk.kkstudio.platform.harness.response.HarnessResponseCatalog;
+import fun.fengwk.kkstudio.platform.harness.response.HarnessRuntimeResponseMapper;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessAccountEligibility;
 import fun.fengwk.kkstudio.platform.harness.store.LiveJobThreads;
 import fun.fengwk.kkstudio.platform.harness.task.HarnessAccountEligibilitySweep;
+import fun.fengwk.kkstudio.platform.harness.thread.query.UsageCostProjectionService;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -1114,6 +1126,154 @@ class LocalAppendPostgresqlTest {
             .map(content -> ((TextMessageContent) content).text())
             .toList();
     assertEquals(List.of("a\uFFFDb"), assistantTexts);
+  }
+
+  @Test
+  void projectorFailureEndsTurnWithProtocolErrorAndAbortsNative() {
+    var logger = (Logger) LoggerFactory.getLogger(LocalTurnEventWriter.class);
+    var logs = new ListAppender<ILoggingEvent>();
+    logs.start();
+    logger.addAppender(logs);
+    try {
+      frames(
+          "\"type\":\"step\",\"step\":1,\"continues\":true,\"cost\":{\"amount\":\"1e99999999999999999\",\"currency\":\"USD\"}");
+      var stored = store.readSnapshot(tx -> privateStore(tx).find(run).orElseThrow());
+      var journal = HarnessJson.STRICT_DECIMAL.readTree(stored.journal());
+      assertTrue(journal.path("abortNative").asBoolean());
+      assertTrue(
+          LocalStepCheckpoint.fromJournal(
+                  journal, stored.terminalStatus() != null, stored.nativeSessionId())
+              .ended());
+      assertEquals(1, logs.list.size());
+      var event = logs.list.getFirst();
+      assertEquals(Level.ERROR, event.getLevel());
+      assertTrue(event.getFormattedMessage().contains("step"));
+      assertFalse(event.getFormattedMessage().contains("99999999999999999"));
+      assertNotNull(event.getThrowableProxy());
+    } finally {
+      logger.detachAppender(logs);
+      logs.stop();
+    }
+  }
+
+  @Test
+  void invalidSteerReceiptQueuesTheCommandAndStopsResending() {
+    append(1);
+    var steer = journal.reserveSteer(claim, route, snapshot(""));
+    assertNotNull(steer);
+    var reply =
+        new Snapshot(
+            State.RUNNING,
+            History.COMPLETE,
+            "append",
+            0,
+            sequence,
+            "INVALID_INPUT",
+            "",
+            "",
+            null,
+            false,
+            NoStart.UNSPECIFIED);
+    assertTrue(journal.recordSteer(claim, route, steer, reply));
+    assertEquals(
+        "QUEUED",
+        store.readSnapshot(
+            tx ->
+                HarnessJson.STRICT_DECIMAL
+                    .readTree(privateStore(tx).find(run).orElseThrow().journal())
+                    .path("steerReceipts")
+                    .path("steer:1")
+                    .asString()));
+    assertNull(journal.reserveSteer(claim, route, snapshot("")));
+  }
+
+  /** 本地运行时自行中止（如 Daemon 关闭桥接进程）没有停止请求；回合记为取消并保留已产生的内容。 */
+  @ParameterizedTest
+  @ValueSource(strings = {"open step", "final step", "unanswered input"})
+  void nativeAbortWithoutAStopRequestCancelsTheTurn(String position) {
+    frames("\"type\":\"text\",\"step\":1,\"text\":\"partial\"");
+    if (!position.equals("open step")) {
+      frames("\"type\":\"step\",\"step\":1,\"continues\":false");
+    }
+    if (position.equals("unanswered input")) {
+      append(1);
+      deliver(1);
+    }
+    frames("\"type\":\"ended\",\"outcome\":{\"kind\":\"aborted\"}");
+
+    assertEquals(
+        "CANCELLED",
+        store.readSnapshot(tx -> privateStore(tx).find(run).orElseThrow().terminalStatus()));
+    var entries = history();
+    assertTrue(
+        entries.stream()
+            .anyMatch(
+                e ->
+                    e.payload() instanceof MessagePayload m
+                        && m.message().contents().contains(new TextMessageContent("partial"))));
+    var end = (TurnEndPayload) entries.getLast().payload();
+    assertEquals(TurnEndOutcome.CANCELLED, end.outcome());
+    assertEquals(TurnEndReason.CANCELLED, end.reason());
+    assertNull(end.closeRequestId());
+    if (position.equals("unanswered input")) {
+      applied(1, 2);
+    }
+    exit();
+    assertEquals(
+        ThreadRuntimeStatus.IDLE,
+        localRuntime().getThreadSnapshot(seed.threadId()).runtimeStatus());
+  }
+
+  /** 历史按请求标识查找插话；原生确认了不存在或已写入的插话时以协议错误结束回合。 */
+  @ParameterizedTest
+  @ValueSource(strings = {"steer:9", "steer:1"})
+  void unexpectedInputAcknowledgementEndsTheTurn(String requestId) {
+    append(1);
+    deliver(1);
+    frames(
+        "\"type\":\"text\",\"step\":1,\"text\":\"first\"",
+        "\"type\":\"step\",\"step\":1,\"continues\":true",
+        "\"type\":\"input\",\"requestId\":\"steer:1\"",
+        "\"type\":\"input\",\"requestId\":\"" + requestId + "\"");
+    assertEquals(
+        "FAILED",
+        store.readSnapshot(tx -> privateStore(tx).find(run).orElseThrow().terminalStatus()));
+    applied(1, 2);
+  }
+
+  /** 协议接受的帧必须能写进历史并读回；拒绝的帧以协议错误结束回合。两者都不能让同一批事件反复失败。 */
+  @RepeatedTest(24)
+  void everyFrameSequenceEndsTheTurnWithReadableHistory(RepetitionInfo repetition) {
+    var random = new Random(repetition.getCurrentRepetition());
+    if (random.nextBoolean()) {
+      append(1);
+      deliver(1);
+    }
+    var runtime = localRuntime();
+    var bodies = LocalFrameSamples.sequence(random);
+    for (int offset = 0; offset < bodies.size(); ) {
+      int end = Math.min(bodies.size(), offset + 1 + random.nextInt(4));
+      frames(bodies.subList(offset, end).toArray(String[]::new));
+      runtime.getThreadSnapshot(seed.threadId());
+      offset = end;
+    }
+    assertNotNull(
+        store.readSnapshot(tx -> privateStore(tx).find(run).orElseThrow().terminalStatus()));
+    var entries = history();
+    assertInstanceOf(TurnEndPayload.class, entries.getLast().payload());
+    var costs =
+        new UsageCostProjectionService(
+                mock(ModelRepository.class), mock(ModelRuntimeConfigParser.class))
+            .project(
+                new EntrySlice(null, entries),
+                store.readSnapshot(tx -> tx.entries().loadCurrent(entries.getLast().id())));
+    for (var entry : entries) {
+      HarnessRuntimeResponseMapper.toEntryDto(
+          entry, costs.get(entry.id()), HarnessResponseCatalog.Lookup.empty());
+    }
+    exit();
+    assertEquals(
+        ThreadRuntimeStatus.IDLE, runtime.getThreadSnapshot(seed.threadId()).runtimeStatus());
   }
 
   @Test

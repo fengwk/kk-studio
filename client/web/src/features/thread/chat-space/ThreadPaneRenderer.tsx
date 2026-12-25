@@ -34,7 +34,7 @@ import { bindTempAttachmentUpload } from '@/platform/app-events/temp-attachments
 import { hasMessageContent } from '@/features/thread/composer/composer-parts'
 import type { PaneRendererProps } from '@/features/chat-space/pane-target'
 import { chatSpaceTreeQuery } from '@/features/chat-space/chat-space-tree-query'
-import { chatSpaceKeys } from '@/features/chat-space/queries'
+import { chatSpaceEnvironmentsQuery, chatSpaceKeys } from '@/features/chat-space/queries'
 import { ApiError, isNotFoundError, request } from '@/shared/api/client'
 import type { ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { threadEnvironmentCapabilityState } from '@/features/thread/runtime/thread-environment-capabilities'
@@ -92,14 +92,11 @@ function LoadedPane(props: Props) {
     select: snapshot => sessionId == null ? null : snapshot.items.find(item => item.harnessSessionId === sessionId) ?? null,
   }).data
   const environmentId = placement?.environmentId
-  const environmentsKey = [...chatSpaceKeys.space(chatSpaceId), 'environments']
   const { data: environments } = useQuery({
-    queryKey: environmentsKey,
-    enabled: environmentId != null,
-    queryFn: ({ signal }) => request('GET /api/chat-spaces/{spaceId}/environments', { path: { spaceId: chatSpaceId } }, { signal }),
+    ...chatSpaceEnvironmentsQuery(chatSpaceId), enabled: environmentId != null,
   })
   useResourceSync(environmentId != null ? { kind: 'environments' } : null, {
-    sync: () => cache.invalidateQueries({ queryKey: environmentsKey, exact: true }),
+    sync: () => cache.invalidateQueries({ queryKey: chatSpaceKeys.environments(chatSpaceId), exact: true }),
     syncOn: name => name === 'changed',
   })
   const placedEnvironment = environments?.find(item => item.id === environmentId)

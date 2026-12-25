@@ -28,6 +28,8 @@ export interface MuxTransport {
   readonly maxRecordSize?: number
   /** Send one record. Do not resolve until another record can be submitted. */
   send(record: Uint8Array): void | Promise<void>
+  /** Ends the output of a drained session so that the peer can still read every record sent. `close` follows within 30 seconds. */
+  end?(): void
   close(): void
 }
 
@@ -253,6 +255,9 @@ export class MuxSession {
   private readonly readyState = deferred<Uint8Array>()
   /** Resolves after authentication, with the peer's AUTH_ACK payload for an initiator. */
   readonly ready = observe(this.readyState.promise)
+  private readonly drainingState = deferred<void>()
+  /** Resolves when the session stops opening streams: GOAWAY in either direction, or closure. */
+  readonly draining = this.drainingState.promise
   private readonly closedState = deferred<MuxError>()
   readonly closed = this.closedState.promise
   private readonly records = new RecordDecoder()
@@ -399,6 +404,7 @@ export class MuxSession {
       return
     }
     this.localGoAway = error
+    this.drainingState.resolve()
     this.drainDeadline = this.clock.now() + drainTimeout
     this.refusePendingOpens()
     this.enqueue({ frame: message })
@@ -541,6 +547,7 @@ export class MuxSession {
       return
     }
     this.peerGoAway = { lastId, error }
+    this.drainingState.resolve()
     this.refusePendingOpens()
     for (const stream of this.streams.values()) {
       if (stream.local && stream.id > lastId) {
@@ -791,7 +798,7 @@ export class MuxSession {
           write.resolve()
         }
       }
-      if (this.localGoAway && !this.streams.size && !this.control.length) this.finish(this.localGoAway)
+      if (this.localGoAway && !this.streams.size && !this.control.length) this.finish(this.localGoAway, true)
     } catch {
       this.finish(this.terminal ?? new MuxError(ErrorCode.INTERNAL_ERROR, 'Mux send failed'))
     } finally {
@@ -862,6 +869,7 @@ export class MuxSession {
     }
     this.phase = 'closing'
     this.terminal = error
+    this.drainingState.resolve()
     for (const stream of this.pendingOpens) this.drop(stream, error)
     for (const stream of this.streams.values()) this.drop(stream, error)
     if (this.sending) {
@@ -885,7 +893,7 @@ export class MuxSession {
     }
   }
 
-  private finish(error: MuxError): void {
+  private finish(error: MuxError, drained = false): void {
     if (this.phase === 'closed') return
     this.phase = 'closed'
     this.terminal = error
@@ -901,8 +909,14 @@ export class MuxSession {
     this.readyState.reject(error)
     for (const stream of this.pendingOpens) this.drop(stream, error)
     for (const stream of this.streams.values()) this.drop(stream, error)
+    this.drainingState.resolve()
     this.closedState.resolve(error)
-    this.transport.close()
+    if (!drained || !this.transport.end) {
+      this.transport.close()
+      return
+    }
+    this.transport.end()
+    this.clock.schedule(DRAIN_TIMEOUT, () => this.transport.close())
   }
 
   private armTimer(): void {

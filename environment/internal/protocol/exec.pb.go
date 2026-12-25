@@ -141,7 +141,7 @@ func (x *ExecStreamGrant) GetWorkdir() string {
 
 // EndToEndOpen.params of an exec stream (priority 2) between Daemons; the reference is the
 // operation ID. DATA is a sequence of big-endian uint32 lengths and ExecPacket bodies. ACK
-// carries no parameters. See docs/modules/daemon.md.
+// carries no parameters.
 type ExecOpen struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Request:
@@ -208,11 +208,11 @@ type ExecOpen_Start struct {
 
 func (*ExecOpen_Start) isExecOpen_Request() {}
 
+// The command reads an empty stdin.
 type ExecStart struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Workdir       string                 `protobuf:"bytes,1,opt,name=workdir,proto3" json:"workdir,omitempty"`
 	Argv          []string               `protobuf:"bytes,2,rep,name=argv,proto3" json:"argv,omitempty"`
-	Stdin         []byte                 `protobuf:"bytes,3,opt,name=stdin,proto3" json:"stdin,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -257,13 +257,6 @@ func (x *ExecStart) GetWorkdir() string {
 func (x *ExecStart) GetArgv() []string {
 	if x != nil {
 		return x.Argv
-	}
-	return nil
-}
-
-func (x *ExecStart) GetStdin() []byte {
-	if x != nil {
-		return x.Stdin
 	}
 	return nil
 }
@@ -483,11 +476,10 @@ const file_exec_proto_rawDesc = "" +
 	"\aworkdir\x18\x03 \x01(\tR\aworkdir\"x\n" +
 	"\bExecOpen\x12?\n" +
 	"\x05start\x18\x02 \x01(\v2'.kkstudio.environment.control.ExecStartH\x00R\x05startB\t\n" +
-	"\arequestJ\x04\b\x01\x10\x02J\x04\b\x03\x10\x04R\foperation_idR\x06status\"O\n" +
+	"\arequestJ\x04\b\x01\x10\x02J\x04\b\x03\x10\x04R\foperation_idR\x06status\"F\n" +
 	"\tExecStart\x12\x18\n" +
 	"\aworkdir\x18\x01 \x01(\tR\aworkdir\x12\x12\n" +
-	"\x04argv\x18\x02 \x03(\tR\x04argv\x12\x14\n" +
-	"\x05stdin\x18\x03 \x01(\fR\x05stdin\"\v\n" +
+	"\x04argv\x18\x02 \x03(\tR\x04argvJ\x04\b\x03\x10\x04R\x05stdin\"\v\n" +
 	"\tExecRenew\"\xd0\x01\n" +
 	"\n" +
 	"ExecPacket\x12?\n" +
