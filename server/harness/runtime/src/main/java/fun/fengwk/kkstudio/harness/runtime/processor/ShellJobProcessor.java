@@ -71,7 +71,6 @@ public final class ShellJobProcessor implements AutoCloseable {
   }
 
   private final Eligibility eligible;
-  private final ShellJobs jobs;
   private final ClaimedExecutionSupport<Execution> executions;
 
   public ShellJobProcessor(
@@ -82,8 +81,7 @@ public final class ShellJobProcessor implements AutoCloseable {
       Executor heartbeatWorker,
       LocalExecutionLifecycle lifecycle,
       ExecutionExitConfirmer confirmer,
-      Eligibility eligible,
-      ShellJobs jobs) {
+      Eligibility eligible) {
     this.store = Objects.requireNonNull(store);
     this.transport = Objects.requireNonNull(transport);
     this.leases = Objects.requireNonNull(leases);
@@ -92,7 +90,6 @@ public final class ShellJobProcessor implements AutoCloseable {
     this.heartbeatWorker = Objects.requireNonNull(heartbeatWorker);
     this.confirmer = Objects.requireNonNull(confirmer);
     this.eligible = Objects.requireNonNull(eligible);
-    this.jobs = Objects.requireNonNull(jobs);
     executions = new ClaimedExecutionSupport<>(store, WorkTargetType.JOB);
   }
 
@@ -242,7 +239,7 @@ public final class ShellJobProcessor implements AutoCloseable {
     boolean launch = job.status() == ShellJobStatus.READY;
     if (launch && (job.cancelReason() != null || !job.deadlineAt().isAfter(tx.now()))) {
       job =
-          jobs.finish(
+          ShellJobs.finish(
               tx,
               job,
               job.cancelReason() == null ? ShellJobStatus.TIMED_OUT : ShellJobStatus.CANCELLED,
@@ -427,7 +424,7 @@ public final class ShellJobProcessor implements AutoCloseable {
                 && tx.work().lockClaimed(claim).isPresent()
                 && !job.status().terminal()) {
               if (!job.deadlineAt().plus(EXIT_GRACE).isAfter(tx.now())) {
-                jobs.finish(
+                ShellJobs.finish(
                     tx,
                     job,
                     ShellJobStatus.UNKNOWN,
@@ -514,7 +511,7 @@ public final class ShellJobProcessor implements AutoCloseable {
               if (job != null
                   && tx.work().lockClaimed(claim).isPresent()
                   && !job.status().terminal()) {
-                jobs.finish(tx, recheck(tx, job), status, result);
+                ShellJobs.finish(tx, recheck(tx, job), status, result);
               }
               return null;
             });

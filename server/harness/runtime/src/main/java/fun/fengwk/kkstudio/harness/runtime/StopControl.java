@@ -77,7 +77,6 @@ final class StopControl {
   private final DriverRegistry driverRegistry;
   private final StopNodeConverger nodeConverger;
   private final Consumer<UUID> shellCanceller;
-  private final ShellJobs shellJobs = new ShellJobs(new ShellJobDelivery());
 
   StopControl(HarnessStore store, DriverRegistry driverRegistry, Consumer<UUID> shellCanceller) {
     this.shellCanceller = Objects.requireNonNull(shellCanceller);
@@ -170,7 +169,7 @@ final class StopControl {
               return "Already finished.";
             }
             tx.threads().lock(threadId).orElseThrow();
-            shellJobs.requestCancel(tx, jobId, ShellJobCancelReason.MODEL);
+            ShellJobs.requestCancel(tx, jobId, ShellJobCancelReason.MODEL);
             store.afterCommit(() -> shellCanceller.accept(jobId));
             return "Cancellation requested.";
           }
@@ -207,7 +206,7 @@ final class StopControl {
                         .isPresent();
             if (invocation != null
                 && ShellJobCancellation.cancel(
-                    tx, thread, invocation, actorId, turnId, driverRegistry, shellJobs)) {
+                    tx, thread, invocation, actorId, turnId, driverRegistry)) {
               UUID cancelled = invocation;
               if (pending) {
                 store.afterCommit(() -> shellCanceller.accept(cancelled));
@@ -675,7 +674,7 @@ final class StopControl {
           tx.shellJobs().loadUnfinished(node.thread().id()).stream()
               .sorted(Comparator.comparing(ShellJob::id, UuidOrder.COMPARATOR))
               .toList()) {
-        shellJobs.requestCancel(
+        ShellJobs.requestCancel(
             tx,
             job.id(),
             reason == TurnEndReason.ACCESS_REVOKED

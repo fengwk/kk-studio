@@ -5,9 +5,10 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.job.ShellJob;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
-import fun.fengwk.kkstudio.harness.runtime.ShellJobs;
 import fun.fengwk.kkstudio.harness.runtime.processor.ShellJobProcessorTest;
 import fun.fengwk.kkstudio.harness.runtime.processor.ShellJobSweep;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
@@ -17,7 +18,6 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /** Real PostgreSQL execution, cancellation fencing and claim handover scenarios. */
 class ShellJobProcessorPostgresTest extends ShellJobProcessorTest {
@@ -53,12 +53,12 @@ class ShellJobProcessorPostgresTest extends ShellJobProcessorTest {
                       now.minusSeconds(300)));
               return id;
             });
-    var delivered = new AtomicInteger();
-    var jobs = new ShellJobs((tx, thread, job) -> delivered.incrementAndGet());
+    UUID ownerThread =
+        store.transaction(tx -> tx.shellJobs().find(expired).orElseThrow().threadId());
     jdbc.update(
         "update durable_work set lease_token = gen_random_uuid(), lease_until = now() + interval '1 minute' where target_kind = 'JOB' and target_id = ?",
         expired);
-    new ShellJobSweep(store, jobs).sweep();
+    new ShellJobSweep(store).sweep();
     assertEquals(
         ShellJobStatus.READY,
         store.transaction(tx -> tx.shellJobs().find(expired).orElseThrow().status()));
@@ -71,24 +71,40 @@ class ShellJobProcessorPostgresTest extends ShellJobProcessorTest {
           workers.submit(
               () -> {
                 start.await();
-                new ShellJobSweep(store, jobs).sweep();
+                new ShellJobSweep(store).sweep();
                 return null;
               });
       var second =
           workers.submit(
               () -> {
                 start.await();
-                new ShellJobSweep(store, jobs).sweep();
+                new ShellJobSweep(store).sweep();
                 return null;
               });
       start.countDown();
       first.get(10, TimeUnit.SECONDS);
       second.get(10, TimeUnit.SECONDS);
     }
+    assertTrue(store.<Boolean>transaction(tx -> tx.shellJobs().find(expired).isEmpty()));
     assertEquals(
-        ShellJobStatus.TIMED_OUT,
-        store.transaction(tx -> tx.shellJobs().find(expired).orElseThrow().status()));
-    assertEquals(1, delivered.get());
+        1,
+        jdbc.queryForObject(
+            "select count(*) from harness_thread_command where thread_id = ? and idempotency_key = ? and kind = 'NOTIFICATION'",
+            Integer.class,
+            ownerThread,
+            expired));
+    assertEquals(
+        JobStatus.TIMED_OUT,
+        store.transaction(
+            tx ->
+                ((NotificationCommandPayload)
+                        tx.commands()
+                            .findByIdempotencyKey(ownerThread, expired)
+                            .orElseThrow()
+                            .payload())
+                    .notification()
+                    .job()
+                    .status()));
     assertEquals(
         0,
         jdbc.queryForObject(

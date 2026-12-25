@@ -19,8 +19,6 @@ import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
-import fun.fengwk.kkstudio.harness.runtime.ShellJobDelivery;
-import fun.fengwk.kkstudio.harness.runtime.ShellJobs;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.processor.ShellJobProcessor;
@@ -256,11 +254,6 @@ public class HarnessRuntimeConfiguration {
   }
 
   @Bean
-  public ShellJobs shellJobs() {
-    return new ShellJobs(new ShellJobDelivery());
-  }
-
-  @Bean
   public ShellJobProcessor shellJobProcessor(
       HarnessStore store,
       EnvironmentCapabilityTransport transport,
@@ -270,8 +263,7 @@ public class HarnessRuntimeConfiguration {
       LocalExecutionLifecycle lifecycle,
       ExecutionExitConfirmer confirmer,
       HarnessExecutionLookup authorization,
-      HarnessAccountEligibility accounts,
-      ShellJobs jobs) {
+      HarnessAccountEligibility accounts) {
     return new ShellJobProcessor(
         store,
         transport,
@@ -280,8 +272,7 @@ public class HarnessRuntimeConfiguration {
         heartbeatWorker,
         lifecycle,
         confirmer,
-        shellJobEligibility(authorization, accounts),
-        jobs);
+        shellJobEligibility(authorization, accounts));
   }
 
   static ShellJobProcessor.Eligibility shellJobEligibility(

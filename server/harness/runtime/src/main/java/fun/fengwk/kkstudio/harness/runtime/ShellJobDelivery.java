@@ -28,13 +28,14 @@ import java.util.stream.Collectors;
  *
  * <p>回执已投递且远端退出已确认后任务行可以删除：交付时退出已确认则在此删除，否则由退出确认事务删除。
  */
-public final class ShellJobDelivery implements ShellJobs.TerminalListener {
+final class ShellJobDelivery {
 
   private static final int MAX_TEXT_BYTES = 16 * 1024;
   private static final String TRUNCATED = "[truncated]\n";
 
-  @Override
-  public void onTerminal(HarnessStore.Transaction tx, ThreadState thread, ShellJob job) {
+  private ShellJobDelivery() {}
+
+  static void deliver(HarnessStore.Transaction tx, ThreadState thread, ShellJob job) {
     var now = tx.now();
     JobReceipt receipt = receipt(job);
     var payload =

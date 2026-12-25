@@ -16,11 +16,9 @@ import java.time.Duration;
 public final class ShellJobSweep {
   private static final Duration MARGIN = ShellJobProcessor.EXIT_GRACE.plusMinutes(1);
   private final HarnessStore store;
-  private final ShellJobs jobs;
 
-  public ShellJobSweep(HarnessStore store, ShellJobs jobs) {
+  public ShellJobSweep(HarnessStore store) {
     this.store = store;
-    this.jobs = jobs;
   }
 
   public void sweep() {
@@ -51,7 +49,7 @@ public final class ShellJobSweep {
                     && work.leaseUntil().isAfter(tx.now())) {
                   return null;
                 }
-                jobs.finish(
+                ShellJobs.finish(
                     tx,
                     job,
                     job.status() == ShellJobStatus.READY
