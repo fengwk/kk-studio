@@ -455,17 +455,6 @@ function Assert-ScheduledTasksAvailable {
     }
 }
 
-function Assert-SupportedInstallBaseline {
-    foreach ($path in @(
-        (Join-Path $script:InstallRoot "daemon.json"),
-        (Join-Path $script:InstallRoot "daemon.token")
-    )) {
-        if (Test-Path -LiteralPath $path) {
-            Throw-Failure "检测到不受支持的旧版全局 Daemon 安装（$path）；未清理或修改旧数据。请先人工确认并迁移后重试。"
-        }
-    }
-}
-
 function Initialize-HostContext {
     Assert-WindowsHost
     $script:VerifyTimeoutSeconds = Get-NonnegativeEnvironmentInteger `
@@ -1916,7 +1905,6 @@ function Remove-CardData {
 function Invoke-InstallCommon {
     param([Parameter(Mandatory = $true)][ValidateSet("install", "update")][string] $Operation)
     Initialize-HostContext
-    Assert-SupportedInstallBaseline
     Assert-Version -Value $Version
     if ($Operation -eq "install") {
         Assert-OptionSet -ForCommand "install" -Allowed $script:InstallParameterNames
@@ -2093,7 +2081,6 @@ function Invoke-Status {
 function Invoke-Uninstall {
     Assert-OptionSet -ForCommand "uninstall" -Allowed @("EnvironmentId", "DeleteCardData")
     Initialize-HostContext
-    Assert-SupportedInstallBaseline
     if (-not (Test-Path -LiteralPath $script:EnvironmentRoot -PathType Container)) {
         Write-Host "KK Studio 环境未安装受管服务。配置、凭据与用户数据均已保留。"
         return 0

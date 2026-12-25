@@ -178,14 +178,6 @@ ensure_private_root() {
   if [ ! -e "$path" ]; then mkdir -m 0700 "$path" || fail "无法创建受管目录。"; fi
   check_private_directory "$path"
 }
-reject_unsupported_baseline() {
-  local path
-  for path in "$INSTALL_ROOT/daemon.json" "$INSTALL_ROOT/daemon.token"; do
-    if [ -e "$path" ] || [ -L "$path" ]; then
-      fail "检测到不受支持的旧版全局 Daemon 安装（$path）；未清理或修改旧数据。请先人工确认并迁移后重试。"
-    fi
-  done
-}
 check_managed_paths() {
   local path
   check_private_directory "$INSTALL_ROOT"
@@ -1749,11 +1741,9 @@ main() {
   esac
   case "$ACTION" in
     install | update)
-      reject_unsupported_baseline
       cmd_install_or_update "$ACTION" ;;
     status) cmd_status ;;
     uninstall)
-      reject_unsupported_baseline
       cmd_uninstall ;;
   esac
 }

@@ -214,13 +214,9 @@ describe('Windows installer security: card isolation, credentials and task owner
     assertIncludesAll(functionBody('Invoke-Uninstall'), [
       'Assert-OptionSet -ForCommand "uninstall" -Allowed @("EnvironmentId", "DeleteCardData")',
     ])
-    assert.doesNotMatch(scriptText(), /ConfigFile|TokenFile/)
   })
 
-  it('detects unsupported global install files without deleting them and deletes card data only under the held lock', () => {
-    const baseline = functionBody('Assert-SupportedInstallBaseline')
-    assertIncludesAll(baseline, ['daemon.json', 'daemon.token', '不受支持的旧版全局 Daemon 安装', '未清理或修改旧数据'])
-    assertIncludesNone(baseline, ['Remove-Item', 'Move-Item'])
+  it('deletes card data only under the held lock', () => {
     const remove = functionBody('Remove-CardData')
     assertIncludesAll(remove, [
       'Get-ChildItem -LiteralPath $script:EnvironmentRoot -Force',
@@ -256,7 +252,7 @@ describe('Windows installer security: card isolation, credentials and task owner
       '拒绝操作非受管计划任务',
       '不要伪造所有权标记',
     ])
-    // There is no single-Action compatibility shape and path checks are not wildcard globs.
+    // Paths compare literally instead of as wildcard globs, and the task actions are read as a list.
     assert.doesNotMatch(body, /-notlike|\$Task\.Action(?!s)/u)
     // Ownership assertions never touch (or repair) the conflicting task.
     assertIncludesNone(body, ['Stop-ScheduledTask', 'Unregister-ScheduledTask', 'Remove-Item', 'Register-ScheduledTask'])

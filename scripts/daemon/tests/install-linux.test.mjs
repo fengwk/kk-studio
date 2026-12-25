@@ -553,23 +553,6 @@ exec "${realMv}" "$@"
       assert.ok(text(path.join(fixture.state, 'events')).includes(`lock hold ${envsRoot}`))
     }))
 
-  it('does not modify unsupported global-baseline files', () =>
-    withInstall(({ fixture, install }) => {
-      const config = path.join(fixture.installRoot, 'daemon.json')
-      const token = path.join(fixture.installRoot, 'daemon.token')
-      writeFileSync(config, '{"baseline":"unsupported"}\n', { mode: 0o600 })
-      writeFileSync(token, 'do-not-touch', { mode: 0o600 })
-      const beforeConfig = bytes(config)
-      const beforeToken = bytes(token)
-      const result = install()
-      assert.notEqual(result.status, 0)
-      assert.match(result.stderr, /不受支持的旧版全局 Daemon 安装/)
-      assert.deepEqual(bytes(config), beforeConfig)
-      assert.deepEqual(bytes(token), beforeToken)
-      assert.ok(!existsSync(unitPath(fixture)))
-      assert.ok(!existsSync(path.join(envRoot(fixture), 'lib')))
-    }))
-
   it('does not disable an unowned Linux unit', () =>
     withInstall(({ fixture, install, uninstall }) => {
       assert.equal(install().status, 0)
