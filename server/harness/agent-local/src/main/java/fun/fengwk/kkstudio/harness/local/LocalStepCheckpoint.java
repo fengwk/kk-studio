@@ -282,7 +282,6 @@ public record LocalStepCheckpoint(
       throw new IllegalArgumentException("Local checkpoint session requires native_session_id");
     }
     ObjectNode copy = ((ObjectNode) node).deepCopy();
-    copy.remove("nativeSessionId");
     copy.put("nativeSessionId", nativeSessionId);
     return HarnessJson.STRICT_DECIMAL.treeToValue(copy, LocalStepFrame.Session.class);
   }
