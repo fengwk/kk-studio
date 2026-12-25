@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.catalog;
 
 import static fun.fengwk.kkstudio.platform.catalog.model.ModelTestData.executable;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -16,8 +17,10 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
+import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentNameReference;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
@@ -33,9 +36,11 @@ import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupMemberDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupUpdateDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.ModelUpdateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.SingleModelCreateDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.SingleModelUpdateDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelService;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
@@ -45,8 +50,8 @@ import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -261,7 +266,6 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
     update.setExpectedVersion(group.getVersion());
     update.setGroup(group(m2.getName(), m1.getName()));
 
-    var snapshotPid = new CompletableFuture<Integer>();
     var executor = Executors.newSingleThreadExecutor();
     try {
       var tx = new TransactionTemplate(transactionManager);
@@ -274,15 +278,13 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
                     executor.submit(
                         () ->
                             tx.execute(
-                                read -> {
-                                  snapshotPid.complete(backendPid());
-                                  return snapshots.resolve(
-                                      agent.getId(),
-                                      ownerId,
-                                      agent.getVersion(),
-                                      BuiltinExecution.of(m1.getId(), "default"));
-                                }));
-                awaitModelWait(snapshotPid.orTimeout(10, TimeUnit.SECONDS).join(), writerPid);
+                                read ->
+                                    snapshots.resolve(
+                                        agent.getId(),
+                                        ownerId,
+                                        agent.getVersion(),
+                                        BuiltinExecution.of(m1.getId(), "default"))));
+                awaitBlockedBy(writerPid);
                 var committed = modelService.updateModel(ownerId, group.getName(), update);
                 assertEquals(group.getVersion() + 1, committed.getVersion());
                 return snapshot;
@@ -308,21 +310,120 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
     }
   }
 
+  /** 两个成员同时收窄输入类型时各自看不到对方的修改，必须由模型组行锁串行化，后提交者被拒绝。 */
+  @Test
+  void concurrentMemberUpdatesCannotLeaveAGroupWithoutACommonInputModality() throws Exception {
+    // 两个成员属于不同 Provider，只有模型组行锁能让它们相互等待。
+    providerService.createProvider(ownerId, provider("alpha-provider"));
+    providerService.createProvider(ownerId, provider("omega-provider"));
+    var modalities = List.of(ModelInputModality.TEXT, ModelInputModality.IMAGE);
+    modelService.createModel(ownerId, model("alpha-provider", "alpha", modalities));
+    modelService.createModel(ownerId, model("omega-provider", "omega", modalities));
+    var request = new ModelGroupCreateDTO();
+    request.setName("fallback");
+    request.setGroup(group("alpha", "omega"));
+    modelService.createModel(ownerId, request);
+
+    var executor = Executors.newSingleThreadExecutor();
+    try {
+      var omegaUpdate =
+          new TransactionTemplate(transactionManager)
+              .execute(
+                  status -> {
+                    int alphaPid = backendPid();
+                    modelService.updateModel(
+                        ownerId,
+                        "alpha",
+                        update("alpha-provider", "alpha", ModelInputModality.TEXT));
+                    var waiting =
+                        executor.submit(
+                            () ->
+                                modelService.updateModel(
+                                    ownerId,
+                                    "omega",
+                                    update("omega-provider", "omega", ModelInputModality.IMAGE)));
+                    awaitBlockedBy(alphaPid);
+                    return waiting;
+                  });
+      var rejected =
+          assertInstanceOf(
+              DomainException.class,
+              assertThrows(ExecutionException.class, () -> omegaUpdate.get(15, TimeUnit.SECONDS))
+                  .getCause());
+      assertEquals(DomainErrorCode.IN_USE, rejected.code());
+      assertEquals(List.of(ModelInputModality.TEXT), inputModalities("alpha"));
+      assertEquals(modalities, inputModalities("omega"));
+      assertEquals(List.of(ModelInputModality.TEXT), inputModalities("fallback"));
+    } finally {
+      executor.shutdownNow();
+      assertTrue(executor.awaitTermination(15, TimeUnit.SECONDS));
+    }
+  }
+
+  /** 列表先读模型再读组成员；两次读取之间删除模型组，不能让整个列表失败。 */
+  @Test
+  void listReadsModelsAndGroupMembersFromOneSnapshot() throws Exception {
+    var provider = providerService.createProvider(ownerId, provider("snapshot-provider"));
+    modelService.createModel(ownerId, model(provider.getName(), "alpha"));
+    modelService.createModel(ownerId, model(provider.getName(), "omega"));
+    var request = new ModelGroupCreateDTO();
+    request.setName("fallback");
+    request.setGroup(group("alpha", "omega"));
+    var group = modelService.createModel(ownerId, request);
+
+    var executor = Executors.newSingleThreadExecutor();
+    try {
+      var listing =
+          new TransactionTemplate(transactionManager)
+              .execute(
+                  status -> {
+                    int writerPid = backendPid();
+                    jdbc.execute("lock table model_group_member in access exclusive mode");
+                    var reading = executor.submit(() -> modelService.listModels(ownerId));
+                    awaitBlockedBy(writerPid);
+                    modelService.deleteModel(ownerId, group.getName(), group.getVersion());
+                    return reading;
+                  });
+      assertEquals(
+          List.of("alpha", "fallback", "omega"),
+          listing.get(15, TimeUnit.SECONDS).stream().map(ModelDTO::getName).toList());
+      assertEquals(
+          List.of("alpha", "omega"),
+          modelService.listModels(ownerId).stream().map(ModelDTO::getName).toList());
+    } finally {
+      executor.shutdownNow();
+      assertTrue(executor.awaitTermination(15, TimeUnit.SECONDS));
+    }
+  }
+
+  private List<ModelInputModality> inputModalities(String name) {
+    return modelService.listModels(ownerId).stream()
+        .filter(model -> model.getName().equals(name))
+        .findFirst()
+        .orElseThrow()
+        .getConfig()
+        .getAbilities()
+        .getInputModalities();
+  }
+
   private int backendPid() {
     return jdbc.queryForObject("select pg_backend_pid()", Integer.class);
   }
 
-  private void awaitModelWait(int snapshotPid, int writerPid) {
+  private void awaitBlockedBy(int holderPid) {
     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
     while (System.nanoTime() < deadline) {
       if (Boolean.TRUE.equals(
           jdbc.queryForObject(
-              "select ? = any(pg_blocking_pids(?))", Boolean.class, writerPid, snapshotPid))) {
+              "select exists(select 1 from pg_locks where not granted"
+                  + " and ? = any(pg_blocking_pids(pid)))",
+              Boolean.class,
+              holderPid))) {
         return;
       }
       Thread.onSpinWait();
     }
-    throw new AssertionError("Snapshot never waited for the writer's model lock");
+    throw new AssertionError("No session waited for the lock held by " + holderPid);
   }
 
   private static ModelGroupConfigDTO group(String first, String second) {
@@ -353,6 +454,25 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
     create.setName(name);
     executable(create);
     return create;
+  }
+
+  private ModelCreateDTO model(
+      String providerName, String name, List<ModelInputModality> modalities) {
+    ModelCreateDTO create = model(providerName, name);
+    ((SingleModelCreateDTO) create).getConfig().getAbilities().setInputModalities(modalities);
+    return create;
+  }
+
+  /** 首次修改（版本 0）把模型的输入类型收窄为一种。 */
+  private static ModelUpdateDTO update(
+      String providerName, String name, ModelInputModality modality) {
+    SingleModelUpdateDTO update = new SingleModelUpdateDTO();
+    update.setProviderName(providerName);
+    update.setName(name);
+    executable(update);
+    update.getConfig().getAbilities().setInputModalities(List.of(modality));
+    update.setExpectedVersion(0L);
+    return update;
   }
 
   private AgentCreateDTO agent(String model, String name) {

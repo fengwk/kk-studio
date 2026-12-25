@@ -17,14 +17,11 @@ import java.util.Set;
  * 的成员的最小值，没有成员声明或最小值不小于派生上下文时保持缺省。工具、推理、中途 system 消息和消息级 effort 能力均取成员交集，输入模态也取交集。组没有自身价格或
  * Variant：派生结果不携带 pricing、defaultVariant 或 variants。
  */
-public final class ModelGroupConfigDerivation {
+final class ModelGroupConfigDerivation {
 
   private ModelGroupConfigDerivation() {}
 
-  public static ModelConfigDTO derive(List<ModelConfigDTO> members) {
-    if (members == null || members.isEmpty()) {
-      throw new IllegalArgumentException("group.members must not be empty");
-    }
+  static ModelConfigDTO derive(List<ModelConfigDTO> members) {
     int context = Integer.MAX_VALUE;
     int output = Integer.MAX_VALUE;
     int declaredInput = Integer.MAX_VALUE;

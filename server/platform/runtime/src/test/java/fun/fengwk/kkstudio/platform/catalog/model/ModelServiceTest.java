@@ -1,25 +1,40 @@
 package fun.fengwk.kkstudio.platform.catalog.model;
 
+import static fun.fengwk.kkstudio.harness.model.ModelInputModality.AUDIO;
+import static fun.fengwk.kkstudio.harness.model.ModelInputModality.IMAGE;
+import static fun.fengwk.kkstudio.harness.model.ModelInputModality.TEXT;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupCooldowns;
 import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
+import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.platform.catalog.dto.ModelDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupConfigDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupMemberDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupUpdateDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.SingleModelCreateDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.SingleModelUpdateDTO;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * PostgreSQL model identity, normalized group ordering, variant references, and cooldown
@@ -88,7 +103,11 @@ class ModelServiceTest extends PostgresSpringTestSupport {
 
     List<String> originalRows = memberRows(owner, group.id());
     ModelGroupDTO before =
-        (ModelGroupDTO) modelService.toDto(owner, models.getById(owner, group.id()));
+        modelService.listModels(owner).stream()
+            .filter(ModelGroupDTO.class::isInstance)
+            .map(ModelGroupDTO.class::cast)
+            .findFirst()
+            .orElseThrow();
     var config = before.getGroup();
     config.setFallbackStatusCodes(List.of(503));
     config.setCooldownSeconds(15);
@@ -127,6 +146,85 @@ class ModelServiceTest extends PostgresSpringTestSupport {
     update.setExpectedVersion(updated.getVersion() + 1);
     modelService.updateModel(owner, group.name(), update);
     assertEquals(config.getMembers(), models.listGroupMembers(owner, group.id()));
+  }
+
+  /** 收窄成员的输入类型后，引用它的每个模型组仍须有共同输入类型；否则拒绝，且不留下任何修改。 */
+  @Test
+  void memberUpdateKeepsACommonInputModalityForEveryGroup() {
+    UUID owner = createOwner();
+    createProvider(owner, "provider");
+    modelService.createModel(owner, single("vision", TEXT, IMAGE));
+    modelService.createModel(owner, single("drawing", IMAGE, AUDIO));
+    modelService.createModel(owner, group("fallback", "vision", "drawing"));
+
+    DomainException rejected =
+        assertThrows(
+            DomainException.class,
+            () -> modelService.updateModel(owner, "vision", update("vision", TEXT)));
+    assertEquals(DomainErrorCode.IN_USE, rejected.code());
+    assertEquals(
+        "model input modalities are still required by group: fallback", rejected.getMessage());
+    assertEquals(
+        Map.of(
+            "vision", List.of(TEXT, IMAGE),
+            "drawing", List.of(IMAGE, AUDIO),
+            "fallback", List.of(IMAGE)),
+        inputModalities(owner));
+
+    assertEquals(
+        1L, modelService.updateModel(owner, "vision", update("vision", IMAGE)).getVersion());
+    assertEquals(
+        Map.of(
+            "vision", List.of(IMAGE),
+            "drawing", List.of(IMAGE, AUDIO),
+            "fallback", List.of(IMAGE)),
+        inputModalities(owner));
+  }
+
+  private Map<String, List<ModelInputModality>> inputModalities(UUID owner) {
+    return modelService.listModels(owner).stream()
+        .collect(
+            Collectors.toMap(
+                ModelDTO::getName, model -> model.getConfig().getAbilities().getInputModalities()));
+  }
+
+  private static SingleModelCreateDTO single(String name, ModelInputModality... modalities) {
+    SingleModelCreateDTO create = new SingleModelCreateDTO();
+    create.setName(name);
+    create.setProviderName("provider");
+    ModelTestData.executable(create);
+    create.getConfig().getAbilities().setInputModalities(List.of(modalities));
+    return create;
+  }
+
+  private static SingleModelUpdateDTO update(String name, ModelInputModality... modalities) {
+    SingleModelUpdateDTO update = new SingleModelUpdateDTO();
+    update.setName(name);
+    update.setProviderName("provider");
+    ModelTestData.executable(update);
+    update.getConfig().getAbilities().setInputModalities(List.of(modalities));
+    update.setExpectedVersion(0L);
+    return update;
+  }
+
+  private static ModelGroupCreateDTO group(String name, String... members) {
+    ModelGroupConfigDTO config = new ModelGroupConfigDTO();
+    config.setFallbackStatusCodes(List.of(503));
+    config.setCooldownSeconds(15);
+    config.setMembers(
+        Arrays.stream(members)
+            .map(
+                member -> {
+                  ModelGroupMemberDTO dto = new ModelGroupMemberDTO();
+                  dto.setModelName(member);
+                  dto.setVariant("default");
+                  return dto;
+                })
+            .toList());
+    ModelGroupCreateDTO create = new ModelGroupCreateDTO();
+    create.setName(name);
+    create.setGroup(config);
+    return create;
   }
 
   private List<String> memberRows(UUID owner, UUID group) {

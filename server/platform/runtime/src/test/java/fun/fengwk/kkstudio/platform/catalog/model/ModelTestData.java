@@ -18,7 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/** CRUD 测试共享的完整模型配置（不完整的模型现已被拒绝）。 */
+/** CRUD 测试共享的完整模型配置。 */
 public final class ModelTestData {
 
   public static ModelConfigDTO executableConfig() {

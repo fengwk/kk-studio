@@ -35,7 +35,9 @@ erDiagram
 | 类型 | 关键约束与行为 |
 | --- | --- |
 | **单模型（`MODEL`）** | 绑定同所有者 `Provider` 与上游 `modelId`，维护推理/工具/模态能力、有序变体（`variants` / `defaultVariant`）、提示缓存档位（可实时探测 `/capabilities`）与多档位价格规则（计价规则见 [Harness Model](../harness/model.md#用量与计价)） |
-| **模型组（`GROUP`）** | 不绑定 Provider，按位置顺序组合同所有者的 `MODEL` 成员（禁止嵌套组，并按 `(组, 成员模型, 变体)` 唯一约束禁止重复组合，允许同一单模型的不同变体入组）；策略含 `fallbackStatusCodes`（400–599）与 `cooldownSeconds`（`0` 表示仅本次切下一个成员不写冷却）。公开能力为所有成员能力的只读交集摘要 |
+| **模型组（`GROUP`）** | 不绑定 Provider，按位置顺序组合同所有者的 `MODEL` 成员（禁止嵌套组，并按 `(组, 成员模型, 变体)` 唯一约束禁止重复组合，允许同一单模型的不同变体入组）；策略含 `fallbackStatusCodes`（400–599）与 `cooldownSeconds`（`0` 表示仅本次切下一个成员不写冷却）。公开能力为所有成员能力的只读交集摘要，成员之间必须有共同输入模态 |
+
+修改单模型时，若删除仍被 Agent 或模型组引用的变体，或使任一所属模型组失去共同输入模态，返回 **`409 IN_USE`**，不保存任何修改。
 
 单模型的上游标识存于 `model.upstream_model_id`，与逻辑名称独立。两种模型均使用 `model.config jsonb`：`MODEL` 保存能力、变体与计价，`GROUP` 保存降级与冷却策略；成员只存于 `model_group_member`。删除模型组时由数据库级联清除成员及其冷却记录。
 

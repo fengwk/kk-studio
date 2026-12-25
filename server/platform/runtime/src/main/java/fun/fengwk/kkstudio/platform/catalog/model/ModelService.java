@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.catalog.model;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -71,10 +72,9 @@ public class ModelService {
     this.groupCodec = Objects.requireNonNull(groupCodec, "groupCodec");
   }
 
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public List<ModelDTO> listModels(UUID ownerUserId) {
-    return repository.listAll(ownerUserId).stream()
-        .map(model -> toDto(ownerUserId, model))
-        .toList();
+    return repository.listAll(ownerUserId).stream().map(this::toDto).toList();
   }
 
   /** Resolves draft capabilities without requiring a persisted Model. */
@@ -149,7 +149,7 @@ public class ModelService {
     if (model.kind() == ModelKind.GROUP) {
       persistMembers(ownerUserId, model.id(), mutation.group(), members);
     }
-    return toDto(ownerUserId, repository.getById(ownerUserId, model.id()));
+    return toDto(repository.getById(ownerUserId, model.id()));
   }
 
   @Transactional
@@ -212,8 +212,10 @@ public class ModelService {
     if (membersChanged) {
       persistMembers(ownerUserId, model.id(), group, members);
     }
-    Model saved = repository.getById(ownerUserId, model.id());
-    return group == null ? toDto(ownerUserId, saved) : toGroupDto(ownerUserId, saved, group);
+    if (group == null) {
+      requireUsableGroups(ownerUserId, model.id());
+    }
+    return toDto(repository.getById(ownerUserId, model.id()));
   }
 
   /** Applies an ID-based versioned update and translates persistence conflicts to domain errors. */
@@ -264,7 +266,7 @@ public class ModelService {
   }
 
   /** 将 model 行映射为公开 DTO；GROUP 的 config 是从成员派生的只读能力摘要，不承载组级价格或 Variant。 */
-  public ModelDTO toDto(UUID ownerUserId, Model model) {
+  private ModelDTO toDto(Model model) {
     if (model.kind() == ModelKind.MODEL) {
       SingleModelDTO dto = new SingleModelDTO();
       dto.setId(model.id());
@@ -272,22 +274,20 @@ public class ModelService {
       dto.setDescription(model.description());
       dto.setProviderName(model.providerName());
       dto.setModelId(model.modelId());
-      dto.setConfig(decodeConfig(model));
+      dto.setConfig(runtimeConfigParser.decode(model.configJson()));
       dto.setVersion(model.version());
       dto.setCreatedAt(model.createdAt());
       dto.setUpdatedAt(model.updatedAt());
       return dto;
     }
-    return toGroupDto(ownerUserId, model, decodeGroup(ownerUserId, model));
-  }
-
-  private ModelGroupDTO toGroupDto(UUID ownerUserId, Model model, ModelGroupConfigDTO group) {
     ModelGroupDTO dto = new ModelGroupDTO();
     dto.setId(model.id());
     dto.setName(model.name());
     dto.setDescription(model.description());
-    dto.setGroup(group);
-    dto.setConfig(deriveGroupConfig(ownerUserId, group));
+    dto.setGroup(decodeGroup(model));
+    dto.setConfig(
+        ModelGroupConfigDerivation.derive(
+            memberConfigs(repository.groupMemberConfigs(List.of(model.id())), model.id())));
     dto.setVersion(model.version());
     dto.setCreatedAt(model.createdAt());
     dto.setUpdatedAt(model.updatedAt());
@@ -343,7 +343,7 @@ public class ModelService {
 
   private Mutation lockProviderAndValidate(UUID ownerUserId, Mutation mutation) {
     Provider provider = requireProviderForUpdate(ownerUserId, mutation.providerName());
-    ModelConfigDTO config = decodeConfig(mutation.configJson());
+    ModelConfigDTO config = runtimeConfigParser.decode(mutation.configJson());
     validateVariantCapabilities(
         provider.name(), provider.providerType(), provider.baseUrl(), mutation.modelId(), config);
     return new Mutation(
@@ -386,13 +386,7 @@ public class ModelService {
         throw DomainException.validation(
             RESOURCE, path + ".modelName references an unknown model: " + member.getModelName());
       }
-      ModelConfigDTO config;
-      try {
-        config = runtimeConfigParser.decode(model.configJson());
-      } catch (IllegalArgumentException error) {
-        throw DomainException.validation(
-            RESOURCE, path + ".modelName has an invalid config: " + error.getMessage(), error);
-      }
+      ModelConfigDTO config = runtimeConfigParser.decode(model.configJson());
       boolean declared =
           config.getVariants().stream()
               .anyMatch(variant -> variant.getId().equals(member.getVariant()));
@@ -414,6 +408,26 @@ public class ModelService {
     }
   }
 
+  /** 成员修改后，引用它的每个组仍须有共同输入模态；组行锁使同组成员的并发修改依次校验。 */
+  private void requireUsableGroups(UUID ownerUserId, UUID memberId) {
+    List<Model> groups = repository.lockGroupsOf(ownerUserId, memberId);
+    Map<UUID, List<String>> configs =
+        repository.groupMemberConfigs(groups.stream().map(Model::id).toList());
+    for (Model group : groups) {
+      List<ModelConfigDTO> members = memberConfigs(configs, group.id());
+      try {
+        ModelGroupConfigDerivation.derive(members);
+      } catch (IllegalArgumentException error) {
+        throw DomainException.inUse(
+            RESOURCE, "model input modalities are still required by group: " + group.name());
+      }
+    }
+  }
+
+  private List<ModelConfigDTO> memberConfigs(Map<UUID, List<String>> configs, UUID groupId) {
+    return configs.get(groupId).stream().map(runtimeConfigParser::decode).toList();
+  }
+
   /** 更新后从 config 中删掉的 Variant；调用方据此拒绝仍被 Agent/组引用的删除。 */
   private List<String> removedVariants(String previousConfigJson, String nextConfigJson) {
     ModelConfigDTO before = runtimeConfigParser.decode(previousConfigJson);
@@ -430,33 +444,11 @@ public class ModelService {
     return removed;
   }
 
-  private ModelConfigDTO decodeConfig(Model model) {
-    if (model.configJson() == null || model.configJson().isBlank()) {
-      throw DomainException.validation(RESOURCE, "model config is required: " + model.name());
-    }
-    return runtimeConfigParser.decode(model.configJson());
-  }
-
-  private ModelConfigDTO decodeConfig(String configJson) {
-    if (configJson == null || configJson.isBlank()) {
-      throw DomainException.validation(RESOURCE, "model config is required");
-    }
-    return runtimeConfigParser.decode(configJson);
-  }
-
-  private ModelGroupConfigDTO decodeGroup(UUID ownerUserId, Model model) {
-    if (model.groupConfigJson() == null || model.groupConfigJson().isBlank()) {
-      throw DomainException.validation(RESOURCE, "model group config is required: " + model.name());
-    }
-    return decodeStoredGroup(ownerUserId, model, model.groupConfigJson());
-  }
-
   /** 持久化的组配置必须由写入路径保证合法：损坏时按内部错误处理，而不是请求错误。 */
-  private ModelGroupConfigDTO decodeStoredGroup(
-      UUID ownerUserId, Model model, String groupConfigJson) {
+  private ModelGroupConfigDTO decodeGroup(Model model) {
     try {
       return groupCodec.decode(
-          groupConfigJson, repository.listGroupMembers(ownerUserId, model.id()));
+          model.groupConfigJson(), repository.listGroupMembers(model.ownerUserId(), model.id()));
     } catch (DomainException error) {
       throw new IllegalStateException(
           "stored model group config is invalid: " + model.name(), error);
@@ -472,23 +464,6 @@ public class ModelService {
       variants.add(member.getVariant());
     }
     repository.replaceGroupMembers(ownerUserId, groupId, memberIds, variants);
-  }
-
-  private ModelConfigDTO deriveGroupConfig(UUID ownerUserId, ModelGroupConfigDTO group) {
-    List<ModelConfigDTO> members = new ArrayList<>(group.getMembers().size());
-    for (ModelGroupMemberDTO member : group.getMembers()) {
-      Model memberModel = repository.getByName(ownerUserId, member.getModelName());
-      if (memberModel == null || memberModel.kind() != ModelKind.MODEL) {
-        throw DomainException.validation(
-            RESOURCE, "group member model is missing: " + member.getModelName());
-      }
-      members.add(decodeConfig(memberModel));
-    }
-    try {
-      return ModelGroupConfigDerivation.derive(members);
-    } catch (IllegalArgumentException error) {
-      throw DomainException.validation(RESOURCE, error.getMessage(), error);
-    }
   }
 
   private static void ensureExpectedVersion(Model model, long expected) {

@@ -102,7 +102,7 @@ public class ModelRepository {
         .list();
   }
 
-  /** Batched member configurations per group for context-window projection. */
+  /** Batched member configurations per group in member order. */
   public Map<UUID, List<String>> groupMemberConfigs(Collection<UUID> groupIds) {
     if (groupIds.isEmpty()) {
       return Map.of();
@@ -114,6 +114,7 @@ public class ModelRepository {
             from model_group_member gm
             join model m on m.owner_user_id = gm.owner_user_id and m.id = gm.member_model_id
             where gm.group_model_id in (:groups)
+            order by gm.group_model_id, gm.position
             """)
         .param("groups", groupIds)
         .query(
@@ -173,6 +174,25 @@ public class ModelRepository {
         .param("owner", ownerUserId)
         .param("group", groupId)
         .param("names", names)
+        .query(ROW_MAPPER)
+        .list();
+  }
+
+  /** Locks the GROUPs containing a member; callers already hold the member's row lock. */
+  List<Model> lockGroupsOf(UUID ownerUserId, UUID memberId) {
+    return jdbcClient
+        .sql(
+            "select "
+                + COLUMNS
+                + FROM
+                + """
+                 where m.owner_user_id = :owner and m.id in (
+                     select group_model_id from model_group_member
+                     where owner_user_id = :owner and member_model_id = :member)
+                 order by m.id for update of m
+                """)
+        .param("owner", ownerUserId)
+        .param("member", memberId)
         .query(ROW_MAPPER)
         .list();
   }
