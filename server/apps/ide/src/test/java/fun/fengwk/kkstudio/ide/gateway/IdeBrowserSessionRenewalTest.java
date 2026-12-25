@@ -309,8 +309,7 @@ class IdeBrowserSessionRenewalTest {
 
   private static Optional<IdeBrowserUseAccess.Proofs> proofs(IdeBrowserUseAccess.Proof proof) {
     return Optional.of(
-        new IdeBrowserUseAccess.Proofs(
-            BROWSER_SESSION, USER, 1L, PUBLIC_KEY, LOGIN_SESSION, List.of(proof)));
+        new IdeBrowserUseAccess.Proofs(USER, PUBLIC_KEY, LOGIN_SESSION, List.of(proof)));
   }
 
   private static void assertTiming(MockHttpServletResponse response, Instant now, Instant expiresAt)

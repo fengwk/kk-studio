@@ -423,9 +423,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
         .thenReturn(
             Optional.of(
                 new Proofs(
-                    BROWSER_SESSION,
                     USER_ID,
-                    1L,
                     PUBLIC_KEY,
                     LOGIN_SESSION,
                     List.of(new Proof(ENV, VIEW, BROWSER_SESSION, USER_ID, 1L)))));

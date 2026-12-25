@@ -120,13 +120,7 @@ public class IdeBrowserUseAccess {
           new Proof(
               view.environmentId(), view.viewId(), usage.browserSessionId(), userId, bindingEpoch));
     }
-    return new Proofs(
-        usage.browserSessionId(),
-        userId,
-        usage.revision(),
-        usage.publicKey(),
-        usage.loginSessionId(),
-        proofs);
+    return new Proofs(userId, usage.publicKey(), usage.loginSessionId(), proofs);
   }
 
   private static DomainException unavailable(String message, Throwable cause) {
@@ -136,21 +130,12 @@ public class IdeBrowserUseAccess {
   }
 
   /** 一个 browserSession 当前带 epoch 的绑定列表（可能包含其它 Environment；调用方按 environment 过滤）。 */
-  public record Proofs(
-      UUID browserSessionId,
-      UUID userId,
-      long revision,
-      String publicKey,
-      UUID loginSessionId,
-      List<Proof> views) {
+  public record Proofs(UUID userId, String publicKey, UUID loginSessionId, List<Proof> views) {
 
     public Proofs {
       Objects.requireNonNull(userId, "userId");
       Objects.requireNonNull(publicKey, "publicKey");
       Objects.requireNonNull(loginSessionId, "loginSessionId");
-      if (revision <= 0) {
-        throw new IllegalArgumentException("revision must be positive");
-      }
       views = List.copyOf(views);
     }
   }
