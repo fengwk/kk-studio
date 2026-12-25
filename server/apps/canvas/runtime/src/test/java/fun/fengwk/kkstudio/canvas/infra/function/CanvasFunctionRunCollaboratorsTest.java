@@ -369,7 +369,7 @@ class CanvasFunctionRunCollaboratorsTest {
   }
 
   private static BlobFacts blobFacts(String mediaType) {
-    return new BlobFacts(BLOB, mediaType, 3L, 1L, 1L, null);
+    return new BlobFacts(mediaType, 3L, 1L, 1L, null);
   }
 
   private static JsonObject referenceArgs() {

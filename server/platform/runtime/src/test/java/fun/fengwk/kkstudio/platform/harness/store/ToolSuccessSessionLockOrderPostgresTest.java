@@ -120,7 +120,9 @@ class ToolSuccessSessionLockOrderPostgresTest extends PostgresSpringTestSupport 
             transactionManager,
             UUID::randomUUID,
             new PostgresNotificationBus(
-                dataSource, () -> Duration.ofSeconds(1), () -> Duration.ofSeconds(1)));
+                new JdbcTemplate(dataSource),
+                () -> Duration.ofSeconds(1),
+                () -> Duration.ofSeconds(1)));
     runtime =
         new HarnessRuntime(
             store,

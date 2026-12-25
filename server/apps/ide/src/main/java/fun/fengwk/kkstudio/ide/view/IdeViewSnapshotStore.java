@@ -72,10 +72,9 @@ public final class IdeViewSnapshotStore {
   }
 
   /** 一个 Daemon 进程在某个 revision 的不可变完整快照。 */
-  public record Snapshot(DaemonConnectionIdentity daemonIdentity, long revision, List<View> views) {
+  public record Snapshot(long revision, List<View> views) {
 
     public Snapshot {
-      daemonIdentity = Objects.requireNonNull(daemonIdentity, "daemonIdentity");
       if (revision < 0) {
         throw new IllegalArgumentException("revision must be non-negative");
       }
@@ -123,7 +122,7 @@ public final class IdeViewSnapshotStore {
    */
   public Acceptance accept(DaemonConnectionIdentity identity, long revision, List<View> views) {
     Objects.requireNonNull(identity, "identity");
-    Snapshot candidate = new Snapshot(identity, revision, canonical(views));
+    Snapshot candidate = new Snapshot(revision, canonical(views));
     lock.lock();
     try {
       requireCurrentGeneration(identity);

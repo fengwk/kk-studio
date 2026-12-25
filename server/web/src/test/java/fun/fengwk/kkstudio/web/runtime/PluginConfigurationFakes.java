@@ -22,7 +22,7 @@ final class PluginConfigurationFakes {
     when(repository.findAll(any(UUID.class)))
         .thenReturn(
             Arrays.stream(pluginIds)
-                .map(pluginId -> new PluginConfigurationRow(OWNER_USER_ID, pluginId, 1L, "{}"))
+                .map(pluginId -> new PluginConfigurationRow(pluginId, 1L, "{}"))
                 .toList());
     return repository;
   }

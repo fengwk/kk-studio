@@ -180,7 +180,7 @@ class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTes
             .version(1L)
             .build();
     when(catalogAgents.readCurrentAgent(id(2), id(3)))
-        .thenReturn(new AgentRuntime(agent, id(3), 1L, null, null, List.of(), null));
+        .thenReturn(new AgentRuntime(agent, id(3), null, null, List.of(), null));
     when(catalogAgents.readCurrent(id(2), id(3), null))
         .thenThrow(DomainException.conflict("AGENT_REFERENCE_UNAVAILABLE", "model unavailable"));
     when(runtime.manualCompactionAvailability(any(CompactThreadCommand.class)))

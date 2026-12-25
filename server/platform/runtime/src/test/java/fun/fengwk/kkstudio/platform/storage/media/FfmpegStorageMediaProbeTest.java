@@ -53,7 +53,7 @@ class FfmpegStorageMediaProbeTest {
     // 不存在的二进制：即使临时目录可用，探测也会在内层 try 内失败并走回退分支。
     properties.setFfprobeBinary("kk-studio-absent-ffprobe");
     byte[] content = "plain-text-payload".getBytes(StandardCharsets.UTF_8);
-    S3ObjectMetadata head = new S3ObjectMetadata(content.length, "text/plain", "etag");
+    S3ObjectMetadata head = new S3ObjectMetadata(content.length, "text/plain");
     S3StorageService storageService = mock(S3StorageService.class);
     when(storageService.readObject(eq("blobs/probe.txt"), any(ReadDeadline.class)))
         .thenReturn(new S3ObjectStream(new ByteArrayInputStream(content), head));
@@ -201,7 +201,7 @@ class FfmpegStorageMediaProbeTest {
     StorageMediaProperties properties = new StorageMediaProperties();
     properties.setTempDir(tempDir);
     properties.setFfprobeBinary(ffprobe);
-    S3ObjectMetadata head = new S3ObjectMetadata(content.length, headType, "etag");
+    S3ObjectMetadata head = new S3ObjectMetadata(content.length, headType);
     S3StorageService storageService = mock(S3StorageService.class);
     when(storageService.readObject(eq("blobs/probe"), any(ReadDeadline.class)))
         .thenReturn(new S3ObjectStream(new ByteArrayInputStream(content), head));
@@ -219,7 +219,7 @@ class FfmpegStorageMediaProbeTest {
   void expiredDeadlineFailsFastWithoutReadingS3() throws InterruptedException {
     StorageMediaProperties properties = new StorageMediaProperties();
     properties.setTempDir(tempDir);
-    S3ObjectMetadata head = new S3ObjectMetadata(10, "image/png", "etag");
+    S3ObjectMetadata head = new S3ObjectMetadata(10, "image/png");
     S3StorageService storageService = mock(S3StorageService.class);
     FfmpegStorageMediaProbe probe =
         new FfmpegStorageMediaProbe(

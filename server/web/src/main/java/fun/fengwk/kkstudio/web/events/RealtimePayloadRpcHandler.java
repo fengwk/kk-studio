@@ -26,10 +26,10 @@ public final class RealtimePayloadRpcHandler {
       throws IOException {
     Objects.requireNonNull(peerNodeId, "peerNodeId");
     Objects.requireNonNull(request, "request");
-    RealtimePayloadBuffer.Payload payload =
+    String payload =
         payloadBuffer
             .get(request.payloadId())
             .orElseThrow(() -> new NodeRpc.Failure("not_found", "realtime payload is unavailable"));
-    return new RealtimePayloadRpc.Response(payload.canonicalJson());
+    return new RealtimePayloadRpc.Response(payload);
   }
 }

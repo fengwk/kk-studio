@@ -65,7 +65,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
   public static final String PATH = "/ws/client";
 
   static final long HEARTBEAT_CHECK_INTERVAL_MILLIS = 1_000L;
-  private static final long AUTHENTICATION_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(59);
   static final int LOGIN_REQUIRED_CLOSE_CODE = 4001;
   static final int STUDIO_VERSION_CHANGED_CLOSE_CODE = 4000;
   private static final String LOGIN_REQUIRED_REASON = "NOT_AUTHENTICATED";
@@ -502,13 +501,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         .values()
         .forEach(carrier -> carrier.close(StatusCode.SERVICE_RESTART, "Service restart"));
     sendScheduler.shutdownNow();
-  }
-
-  /** 测试接缝：立即为所有连接发送一次 heartbeat。 */
-  void heartbeat() {
-    for (ClientEventConnection state : connections.values()) {
-      state.heartbeatNow();
-    }
   }
 
   void heartbeatTick() {

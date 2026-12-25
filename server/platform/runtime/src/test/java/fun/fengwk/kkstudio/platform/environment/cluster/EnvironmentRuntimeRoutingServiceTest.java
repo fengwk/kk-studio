@@ -22,7 +22,6 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.environment.update.EnvironmentUpdateService;
 
 import java.io.IOException;
-import java.net.URI;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
@@ -48,7 +47,7 @@ class EnvironmentRuntimeRoutingServiceTest {
   @Test
   void remoteRuntimeReadCallsExactOwnerAndDoesNotFallBackLocally() throws IOException {
     UUID peer = UUID.randomUUID();
-    var route = ClusterOwnerRoute.remote(peer, URI.create("https://unused.invalid"));
+    var route = ClusterOwnerRoute.remote(peer);
     var snapshot = new EnvironmentRuntimeStatusDTO();
     when(routes.runtimeRoute(ENVIRONMENT)).thenReturn(Optional.of(route));
     when(rpc.call(
@@ -72,7 +71,7 @@ class EnvironmentRuntimeRoutingServiceTest {
   @Test
   void remoteUpdatePreservesOwnerBusinessFailureWithoutRetrying() throws IOException {
     UUID peer = UUID.randomUUID();
-    var route = ClusterOwnerRoute.remote(peer, URI.create("https://unused.invalid"));
+    var route = ClusterOwnerRoute.remote(peer);
     when(routes.route(ENVIRONMENT)).thenReturn(Optional.of(route));
     when(rpc.call(
             eq(peer),
@@ -93,9 +92,7 @@ class EnvironmentRuntimeRoutingServiceTest {
   @Test
   void remoteRuntimeCallRejectsActiveTransactionBeforeNetworking() throws IOException {
     UUID peer = UUID.randomUUID();
-    when(routes.runtimeRoute(ENVIRONMENT))
-        .thenReturn(
-            Optional.of(ClusterOwnerRoute.remote(peer, URI.create("https://unused.invalid"))));
+    when(routes.runtimeRoute(ENVIRONMENT)).thenReturn(Optional.of(ClusterOwnerRoute.remote(peer)));
     TransactionSynchronizationManager.initSynchronization();
 
     assertThrows(IllegalStateException.class, () -> service.runtimeStatus(ENVIRONMENT));

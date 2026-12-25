@@ -1261,7 +1261,7 @@ class SubagentTaskRunnerTest {
             .driver("builtin")
             .version(1L)
             .build();
-    return new AgentRuntime(agent, OWNER_ID, 1L, null, null, subagents, null);
+    return new AgentRuntime(agent, OWNER_ID, null, null, subagents, null);
   }
 
   private static AgentRuntime childRuntime() {
@@ -1279,7 +1279,7 @@ class SubagentTaskRunnerTest {
             .defaultModelId(null)
             .version(1L)
             .build();
-    return new AgentRuntime(agent, OWNER_ID, 1L, null, null, List.of(), null);
+    return new AgentRuntime(agent, OWNER_ID, null, null, List.of(), null);
   }
 
   private static void stubChildIdentity(EntryCurrentState state, UUID thread, UUID agentId) {

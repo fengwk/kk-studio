@@ -15,11 +15,11 @@ import java.util.UUID;
 @Repository
 public class PluginConfigurationRepository {
 
-  private static final String COLUMNS = "owner_user_id, plugin_id, version, config";
+  private static final String SELECT_COLUMNS = "plugin_id, version, config";
+  private static final String INSERT_COLUMNS = "owner_user_id, plugin_id, version, config";
   private static final RowMapper<PluginConfigurationRow> ROW_MAPPER =
       (rs, row) ->
           new PluginConfigurationRow(
-              rs.getObject("owner_user_id", UUID.class),
               rs.getString("plugin_id"),
               rs.getLong("version"),
               JsonValues.write(JsonValues.readTree(rs.getString("config"))));
@@ -32,7 +32,9 @@ public class PluginConfigurationRepository {
 
   public List<PluginConfigurationRow> findAll(UUID ownerUserId) {
     return jdbc.sql(
-            "select " + COLUMNS + " from plugin_configuration where owner_user_id = :ownerUserId")
+            "select "
+                + SELECT_COLUMNS
+                + " from plugin_configuration where owner_user_id = :ownerUserId")
         .param("ownerUserId", ownerUserId)
         .query(ROW_MAPPER)
         .list();
@@ -41,7 +43,7 @@ public class PluginConfigurationRepository {
   public Optional<PluginConfigurationRow> find(UUID ownerUserId, String pluginId) {
     return jdbc.sql(
             "select "
-                + COLUMNS
+                + SELECT_COLUMNS
                 + " from plugin_configuration where owner_user_id = :ownerUserId and plugin_id = :pluginId")
         .param("ownerUserId", ownerUserId)
         .param("pluginId", pluginId)
@@ -53,7 +55,7 @@ public class PluginConfigurationRepository {
   public Optional<PluginConfigurationRow> lock(UUID ownerUserId, String pluginId) {
     return jdbc.sql(
             "select "
-                + COLUMNS
+                + SELECT_COLUMNS
                 + " from plugin_configuration where owner_user_id = :ownerUserId"
                 + " and plugin_id = :pluginId for update")
         .param("ownerUserId", ownerUserId)
@@ -66,7 +68,7 @@ public class PluginConfigurationRepository {
   public void insertIfMissing(UUID ownerUserId, String pluginId, String valuesJson) {
     jdbc.sql(
             "insert into plugin_configuration ("
-                + COLUMNS
+                + INSERT_COLUMNS
                 + ") values (:ownerUserId, :pluginId, 1, cast(:valuesJson as jsonb))"
                 + " on conflict (owner_user_id, plugin_id) do nothing")
         .param("ownerUserId", ownerUserId)

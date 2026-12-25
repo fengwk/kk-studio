@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 import org.postgresql.PGConnection;
 import org.postgresql.PGNotification;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
 
@@ -43,7 +44,7 @@ class PostgresqlNotificationLoopTest {
     CountDownLatch failureResync = new CountDownLatch(1);
     PostgresNotificationBus bus =
         new PostgresNotificationBus(
-            dataSource, () -> Duration.ofMillis(20), () -> Duration.ofMillis(1));
+            new JdbcTemplate(dataSource), () -> Duration.ofMillis(20), () -> Duration.ofMillis(1));
     bus.subscribe(
         TOPIC,
         ignored -> {

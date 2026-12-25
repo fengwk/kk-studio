@@ -60,21 +60,14 @@ final class ConfigSyncModelPlanning {
         // 快照中未被文件覆盖的 Model 以 DB config 为准；解码失败与写入路径一致地硬拒绝。
         availableModels.put(
             key,
-            new ModelAvailability(
-                key,
-                ModelKind.MODEL,
-                configParser.decode(model.configJson()),
-                null,
-                model.providerName()));
+            new ModelAvailability(ModelKind.MODEL, configParser.decode(model.configJson()), null));
       } else {
         availableModels.put(
             key,
             new ModelAvailability(
-                key,
                 ModelKind.GROUP,
                 null,
-                groupConfigCodec.decode(model.groupConfigJson(), model.groupMembers()),
-                null));
+                groupConfigCodec.decode(model.groupConfigJson(), model.groupMembers())));
       }
     }
     Map<String, ProviderIdentity> providerIdentities = new HashMap<>();
@@ -114,8 +107,7 @@ final class ConfigSyncModelPlanning {
             spec.config());
       }
       // 文件内同名 Model 覆盖快照：预检查按导入后将生效的配置判定。
-      availableModels.put(
-          key, new ModelAvailability(key, kind, spec.config(), spec.group(), spec.providerName()));
+      availableModels.put(key, new ModelAvailability(kind, spec.config(), spec.group()));
       candidateModels.put(key, spec);
     }
     removeUnsatisfiedGroups(availableModels, skippedModels, skipped);
@@ -216,12 +208,7 @@ final class ConfigSyncModelPlanning {
   }
 
   /** 一类 Model 在导入后将生效的形态；{@code group} 仅对 GROUP 有值，{@code config} 仅对 MODEL 有值。 */
-  record ModelAvailability(
-      String name,
-      ModelKind kind,
-      ModelConfigDTO config,
-      ModelGroupConfigDTO group,
-      String providerName) {}
+  record ModelAvailability(ModelKind kind, ModelConfigDTO config, ModelGroupConfigDTO group) {}
 
   record ModelPlan(Map<String, ModelAvailability> available, List<ModelSpec> ordered) {}
 

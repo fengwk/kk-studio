@@ -182,19 +182,17 @@ public class SubagentTaskRunner implements SubagentRunner {
                 parent.identity(),
                 prepared,
                 (snapshot, preparation) ->
-                    agentTasks
-                        .submit(
-                            task(
-                                child,
-                                request,
-                                parent,
-                                prepared,
-                                snapshot,
-                                preparation,
-                                childThreadId,
-                                requestHash,
-                                maxTurns))
-                        .accepted());
+                    agentTasks.submit(
+                        task(
+                            child,
+                            request,
+                            parent,
+                            prepared,
+                            snapshot,
+                            preparation,
+                            childThreadId,
+                            requestHash,
+                            maxTurns)));
         return new SubagentTaskAcceptance(
             accepted.session().id(),
             accepted.thread().id(),

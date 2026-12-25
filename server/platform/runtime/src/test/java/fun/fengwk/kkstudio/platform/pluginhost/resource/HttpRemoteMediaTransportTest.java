@@ -238,7 +238,10 @@ class HttpRemoteMediaTransportTest {
     resolver.enqueue(MEDIA_HOST, List.of(loopback));
     HttpRemoteMediaTransport transport =
         new HttpRemoteMediaTransport(
-            TIMEOUT, testResolver(resolver, true), new DefaultClientTlsStrategy(tls));
+            TIMEOUT,
+            testResolver(resolver, true),
+            new DefaultClientTlsStrategy(tls),
+            ProxySelector.getDefault());
     try {
       URI uri =
           URI.create("https://" + MEDIA_HOST + ":" + server.getAddress().getPort() + "/media");
@@ -398,7 +401,10 @@ class HttpRemoteMediaTransportTest {
     resolver.enqueue("localhost", List.of(InetAddress.getByName(LOOPBACK)));
     HttpRemoteMediaTransport transport =
         new HttpRemoteMediaTransport(
-            TIMEOUT, testResolver(resolver, true), new DefaultClientTlsStrategy(tls));
+            TIMEOUT,
+            testResolver(resolver, true),
+            new DefaultClientTlsStrategy(tls),
+            ProxySelector.getDefault());
     try {
       URI uri = URI.create("https://localhost:" + server.getAddress().getPort() + "/media");
 

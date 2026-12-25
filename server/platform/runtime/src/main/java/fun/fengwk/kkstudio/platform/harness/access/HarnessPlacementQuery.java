@@ -25,7 +25,7 @@ public class HarnessPlacementQuery {
 
   public record SessionTitle(UUID id, String title) {}
 
-  public record PublicThread(UUID id, UUID sessionId, UUID rootId, String title, long version) {}
+  public record PublicThread(UUID id, UUID sessionId, UUID rootId, String title) {}
 
   /** Recent user execution roots with a durable turn identity attributable to this Actor. */
   public List<UUID> recentActorThreads(UUID actorId, int limit) {
@@ -202,7 +202,7 @@ public class HarnessPlacementQuery {
     }
     return jdbc.sql(
             """
-        select id, session_id, root_thread_id as root_id, name as title, version
+        select id, session_id, root_thread_id as root_id, name as title
         from harness_thread where session_id in (:ids) and kind = 'USER' and parent_thread_id is null
         order by created_at, id
         """)

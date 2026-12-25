@@ -81,7 +81,7 @@ public class EnvironmentOwnerRoutes {
       return Optional.empty();
     }
     return ClusterOwnerRoute.parseInternalOrigin(row.internalUrl())
-        .map(origin -> ClusterOwnerRoute.remote(row.ownerNodeId(), origin));
+        .map(ignored -> ClusterOwnerRoute.remote(row.ownerNodeId()));
   }
 
   private static String routeSql(String statusFilter) {

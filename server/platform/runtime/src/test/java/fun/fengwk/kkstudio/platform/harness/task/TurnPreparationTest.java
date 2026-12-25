@@ -153,7 +153,6 @@ class TurnPreparationTest {
         .thenReturn(
             Optional.of(
                 new EnvironmentConnection(
-                    environmentId,
                     UUID.randomUUID(),
                     UUID.randomUUID(),
                     LiveEnvironmentStatus.READY,
@@ -188,7 +187,7 @@ class TurnPreparationTest {
     var configurations = mock(PluginConfigurationRepository.class);
     for (String id : List.of("usable.tool", "no-credential.tool", "canvas.only")) {
       when(configurations.find(ACTOR, id))
-          .thenReturn(Optional.of(new PluginConfigurationRow(ACTOR, id, 1, "{}")));
+          .thenReturn(Optional.of(new PluginConfigurationRow(id, 1, "{}")));
     }
     var plugins =
         new PluginCatalogRuntime(
@@ -378,7 +377,7 @@ class TurnPreparationTest {
             .useProjectSkills(true)
             .version(1L)
             .build();
-    return new AgentRuntime(agent, ACTOR, 1L, null, null, List.of(), null);
+    return new AgentRuntime(agent, ACTOR, null, null, List.of(), null);
   }
 
   private static final class TestPlugin implements Plugin {

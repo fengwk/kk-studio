@@ -160,8 +160,7 @@ class RelayGrantsTest {
         grants.issueCopyDaemon(
             EXECUTION,
             TARGET_ENV,
-            new CopyScope(
-                EXECUTION, TURN, OPERATION, "upload", "/to/file", TARGET_ENV, SOURCE_ENV));
+            new CopyScope(EXECUTION, TURN, OPERATION, "upload", "/to/file", SOURCE_ENV));
 
     assertNotNull(result);
     verify(fixture.environmentRegistry)
@@ -224,8 +223,7 @@ class RelayGrantsTest {
         grants.issueCopyDaemon(
             EXECUTION,
             TARGET_ENV,
-            new CopyScope(
-                EXECUTION, TURN, OPERATION, "upload", "/to/file", TARGET_ENV, SOURCE_ENV));
+            new CopyScope(EXECUTION, TURN, OPERATION, "upload", "/to/file", SOURCE_ENV));
 
     assertNull(result);
     verify(fixture.registry, never()).upsert(any(), any(), any(), any());

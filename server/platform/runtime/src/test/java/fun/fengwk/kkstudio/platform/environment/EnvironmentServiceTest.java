@@ -26,7 +26,6 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityR
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
-import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonLocalAgentConfiguration;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentConfigurationProblemDTO;
@@ -37,7 +36,6 @@ import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventLevel;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventType;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentStatus;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSummaryStatus;
-import fun.fengwk.kkstudio.platform.environment.gateway.EnvironmentDaemonGateway;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentEvent;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
@@ -114,8 +112,7 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class),
-            daemonGateway());
+            mock(ApplicationEventPublisher.class));
 
     EnvironmentCreateDTO create = new EnvironmentCreateDTO();
     create.setName("local-env");
@@ -148,8 +145,7 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class),
-            daemonGateway());
+            mock(ApplicationEventPublisher.class));
 
     EnvironmentCreateDTO create = new EnvironmentCreateDTO();
     create.setName("local-env");
@@ -179,7 +175,6 @@ class EnvironmentServiceTest {
 
     EnvironmentConnection conn =
         new EnvironmentConnection(
-            EnvironmentId.of(ENV_ID),
             UUID.randomUUID(),
             UUID.randomUUID(),
             LiveEnvironmentStatus.READY,
@@ -206,8 +201,7 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class),
-            daemonGateway());
+            mock(ApplicationEventPublisher.class));
 
     EnvironmentDTO single = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
     assertFalse(single.toString().contains("secret-token"));
@@ -241,7 +235,6 @@ class EnvironmentServiceTest {
 
     EnvironmentConnection emptySelection =
         new EnvironmentConnection(
-            conn.environmentId(),
             conn.ownerNodeId(),
             conn.leaseToken(),
             conn.status(),
@@ -260,7 +253,6 @@ class EnvironmentServiceTest {
 
     EnvironmentConnection unknownSelection =
         new EnvironmentConnection(
-            conn.environmentId(),
             conn.ownerNodeId(),
             conn.leaseToken(),
             conn.status(),
@@ -302,8 +294,7 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class),
-            daemonGateway());
+            mock(ApplicationEventPublisher.class));
 
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
 
@@ -342,7 +333,6 @@ class EnvironmentServiceTest {
 
     EnvironmentConnection conn =
         new EnvironmentConnection(
-            EnvironmentId.of(ENV_ID),
             UUID.randomUUID(),
             UUID.randomUUID(),
             LiveEnvironmentStatus.CONNECTING,
@@ -368,8 +358,7 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class),
-            daemonGateway());
+            mock(ApplicationEventPublisher.class));
 
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
 
@@ -383,14 +372,6 @@ class EnvironmentServiceTest {
     assertEquals("/home/dev", card.getHomeDirectory());
   }
 
-  private static EnvironmentDaemonGateway daemonGateway() {
-    EnvironmentDaemonGateway gateway = mock(EnvironmentDaemonGateway.class);
-    EnvironmentDaemonServer server = mock(EnvironmentDaemonServer.class);
-    when(gateway.server()).thenReturn(server);
-    when(server.runtimeStatus(any())).thenReturn(Optional.empty());
-    return gateway;
-  }
-
   private static EnvironmentService service(EnvironmentRepository repo) {
     SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
     when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
@@ -400,8 +381,7 @@ class EnvironmentServiceTest {
         snapshot,
         CLOCK,
         mock(StudioNoiseKeys.class),
-        mock(ApplicationEventPublisher.class),
-        daemonGateway());
+        mock(ApplicationEventPublisher.class));
   }
 
   @Test
@@ -416,7 +396,6 @@ class EnvironmentServiceTest {
     when(repo.findOwned(OWNER_ID, ENV_ID, true)).thenReturn(env);
     EnvironmentConnection active =
         new EnvironmentConnection(
-            EnvironmentId.of(ENV_ID),
             UUID.randomUUID(),
             UUID.randomUUID(),
             LiveEnvironmentStatus.READY,
@@ -437,7 +416,7 @@ class EnvironmentServiceTest {
 
     EnvironmentService service =
         new EnvironmentService(
-            repo, registry, snapshot, CLOCK, mock(StudioNoiseKeys.class), events, daemonGateway());
+            repo, registry, snapshot, CLOCK, mock(StudioNoiseKeys.class), events);
 
     DomainException online =
         assertThrows(
@@ -495,8 +474,7 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class),
-            daemonGateway());
+            mock(ApplicationEventPublisher.class));
 
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
     // 卡片只投影当前连接状态；历史事件由单独的接口返回。
@@ -516,7 +494,6 @@ class EnvironmentServiceTest {
   void ownerEnvironmentCardProjectsCapabilityConfigurationProblems() {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
     EnvironmentRegistry registry = mock(EnvironmentRegistry.class);
-    EnvironmentDaemonGateway gateway = mock(EnvironmentDaemonGateway.class);
     SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
     when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
 
@@ -536,7 +513,6 @@ class EnvironmentServiceTest {
         .thenReturn(
             Optional.of(
                 new EnvironmentConnection(
-                    connection.environmentId(),
                     connection.ownerNodeId(),
                     connection.leaseToken(),
                     connection.status(),
@@ -553,8 +529,7 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class),
-            gateway);
+            mock(ApplicationEventPublisher.class));
 
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
 
@@ -565,7 +540,6 @@ class EnvironmentServiceTest {
     assertEquals("lsp.servers.go.command", card.getConfigurationProblems().get(0).getField());
     assertThrows(
         DomainException.class, () -> service.get(UUID.randomUUID(), EnvironmentId.of(ENV_ID)));
-    verifyNoInteractions(gateway);
   }
 
   /** 测试意图：事件端点按时间正序返回同一连接行的保留事件窗口，未知 Environment 抛 404 语义错误。 */
@@ -605,8 +579,7 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class),
-            daemonGateway());
+            mock(ApplicationEventPublisher.class));
 
     List<EnvironmentEventDTO> events = service.listEvents(OWNER_ID, EnvironmentId.of(ENV_ID));
     assertEquals(2, events.size());
@@ -635,8 +608,7 @@ class EnvironmentServiceTest {
             mock(SystemSettingsSnapshot.class),
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class),
-            daemonGateway());
+            mock(ApplicationEventPublisher.class));
     DaemonConfigDTO config = daemonConfig();
     DaemonLocalAgentConfiguration localAgent = new DaemonLocalAgentConfiguration();
     localAgent.setMaxConcurrentSessions(129);
@@ -680,8 +652,7 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class),
-            daemonGateway());
+            mock(ApplicationEventPublisher.class));
 
     assertThrows(DomainException.class, () -> service.create(OWNER_ID, null));
 
@@ -708,8 +679,7 @@ class EnvironmentServiceTest {
             mock(SystemSettingsSnapshot.class),
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class),
-            daemonGateway());
+            mock(ApplicationEventPublisher.class));
 
     assertThrows(DomainException.class, () -> service.get(OWNER_ID, EnvironmentId.of(ENV_ID)));
   }
@@ -726,8 +696,7 @@ class EnvironmentServiceTest {
             mock(SystemSettingsSnapshot.class),
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class),
-            daemonGateway());
+            mock(ApplicationEventPublisher.class));
 
     assertThrows(
         DomainException.class, () -> service.delete(OWNER_ID, EnvironmentId.of(ENV_ID), 0L));
@@ -749,7 +718,6 @@ class EnvironmentServiceTest {
         .thenReturn(
             Optional.of(
                 new EnvironmentConnection(
-                    EnvironmentId.of(ENV_ID),
                     UUID.randomUUID(),
                     UUID.randomUUID(),
                     LiveEnvironmentStatus.READY,
@@ -774,8 +742,7 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class),
-            daemonGateway());
+            mock(ApplicationEventPublisher.class));
 
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
 
@@ -803,8 +770,7 @@ class EnvironmentServiceTest {
             snapshot,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class),
-            daemonGateway());
+            mock(ApplicationEventPublisher.class));
 
     // 心跳窗口（默认 60s）先到：截止时间取 lastSeen + heartbeatTimeout，而不是更晚的租约。
     when(registry.find(EnvironmentId.of(ENV_ID)))
@@ -873,7 +839,6 @@ class EnvironmentServiceTest {
 
   private static EnvironmentConnection connection(List<EnvironmentEvent> events) {
     return new EnvironmentConnection(
-        EnvironmentId.of(ENV_ID),
         UUID.randomUUID(),
         UUID.randomUUID(),
         LiveEnvironmentStatus.READY,
@@ -895,7 +860,6 @@ class EnvironmentServiceTest {
   private static EnvironmentConnection connectionAt(
       LiveEnvironmentStatus status, Instant lastSeenAt, Instant leaseUntil) {
     return new EnvironmentConnection(
-        EnvironmentId.of(ENV_ID),
         UUID.randomUUID(),
         UUID.randomUUID(),
         status,

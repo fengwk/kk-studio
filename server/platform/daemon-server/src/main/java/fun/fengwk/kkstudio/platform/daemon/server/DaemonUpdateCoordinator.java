@@ -5,7 +5,6 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityB
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateCommand;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdatePhase;
-import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Update;
@@ -130,14 +129,10 @@ final class DaemonUpdateCoordinator {
           default -> throw new IllegalArgumentException(
               "unrecognized update phase: " + result.getPhase());
         };
-    String message =
-        result.hasMessage() && !result.getMessage().isBlank() ? result.getMessage() : null;
-    DaemonUpdateResult domainResult =
-        new DaemonUpdateResult(result.getOperationId(), phase, message);
     deferred.add(
         () -> {
           try {
-            updateListener.onUpdateResult(environmentId, domainResult);
+            updateListener.onUpdateResult(environmentId, phase);
           } catch (RuntimeException error) {
             DaemonFailures.log(DaemonConnectionSession.class, "update result notification", error);
           }

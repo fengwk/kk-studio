@@ -8,10 +8,6 @@ package fun.fengwk.kkstudio.platform.plugin;
  */
 public class PluginRenewalNotSentException extends PluginCredentialException {
 
-  public PluginRenewalNotSentException(String message) {
-    super(message);
-  }
-
   public PluginRenewalNotSentException(String message, Throwable cause) {
     super(message, cause);
   }

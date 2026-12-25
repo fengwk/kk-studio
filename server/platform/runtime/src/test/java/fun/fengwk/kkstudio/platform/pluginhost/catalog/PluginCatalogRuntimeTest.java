@@ -482,11 +482,7 @@ class PluginCatalogRuntimeTest {
     doAnswer(
             invocation ->
                 Optional.of(
-                    new PluginConfigurationRow(
-                        invocation.getArgument(0),
-                        invocation.getArgument(1),
-                        revision.get(),
-                        "{}")))
+                    new PluginConfigurationRow(invocation.getArgument(1), revision.get(), "{}")))
         .when(repository)
         .find(any(UUID.class), anyString());
 
@@ -775,8 +771,7 @@ class PluginCatalogRuntimeTest {
 
   private void stored(UUID owner, String pluginId, long revision) {
     configurations.put(
-        new ConfigKey(owner, pluginId),
-        new PluginConfigurationRow(owner, pluginId, revision, "{}"));
+        new ConfigKey(owner, pluginId), new PluginConfigurationRow(pluginId, revision, "{}"));
   }
 
   private record ConfigKey(UUID ownerUserId, String pluginId) {}

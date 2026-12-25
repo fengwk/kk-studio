@@ -7,10 +7,6 @@ package fun.fengwk.kkstudio.platform.plugin;
  */
 public class PluginAuthRejectedException extends PluginCredentialException {
 
-  public PluginAuthRejectedException(String message) {
-    super(message);
-  }
-
   public PluginAuthRejectedException(String message, Throwable cause) {
     super(message, cause);
   }

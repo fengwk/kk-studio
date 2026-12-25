@@ -15,7 +15,6 @@ import fun.fengwk.kkstudio.platform.cluster.ClusterProperties;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentTestFixtures;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 
-import java.net.URI;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -151,7 +150,6 @@ class EnvironmentOwnerRoutesPostgresIntegrationTest extends PostgresSchemaSuppor
     assertTrue(route.isPresent());
     assertFalse(route.get().local());
     assertEquals(NODE_B, route.get().nodeInstanceId());
-    assertEquals(URI.create(NODE_B_URL), route.get().internalUrl());
   }
 
   @Test

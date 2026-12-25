@@ -129,7 +129,6 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
     assertNotNull(acquired.leaseToken());
 
     EnvironmentConnection env = registry1.find(DEV).orElseThrow();
-    assertEquals(DEV, env.environmentId());
     assertEquals(node1, env.ownerNodeId());
     assertEquals(acquired.leaseToken(), env.leaseToken());
     assertEquals(acquired.routeGeneration(), registry1.routeGeneration(DEV).orElseThrow());
@@ -347,9 +346,8 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
         List.of(
             new DaemonCapabilityConfigurationStatus(
                 "lsp",
-                7L,
                 new DaemonCapabilityConfigurationError(8L, "INVALID_COMMAND", "lsp.command")),
-            new DaemonCapabilityConfigurationStatus("mcp", 7L, null));
+            new DaemonCapabilityConfigurationStatus("mcp", null));
     assertTrue(registry1.updateCapabilityConfigurationProblems(DEV, lease, statuses));
 
     var sharedProblems = registry2.find(DEV).orElseThrow().configurationProblems();

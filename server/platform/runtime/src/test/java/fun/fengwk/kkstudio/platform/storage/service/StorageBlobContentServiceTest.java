@@ -135,7 +135,7 @@ class StorageBlobContentServiceTest {
         };
     when(blobManager.retain(blobId)).thenReturn(activeBlob(blobId, maxBytes, "text/plain"));
     when(s3StorageService.readObject(eq(StorageObjectKeys.blobOriginal(blobId)), any()))
-        .thenReturn(new S3ObjectStream(source, new S3ObjectMetadata(maxBytes, "text/plain", null)));
+        .thenReturn(new S3ObjectStream(source, new S3ObjectMetadata(maxBytes, "text/plain")));
 
     IllegalArgumentException error =
         assertThrows(
@@ -159,7 +159,7 @@ class StorageBlobContentServiceTest {
 
   private static S3ObjectStream stream(byte[] bytes, String contentType) {
     return new S3ObjectStream(
-        new ByteArrayInputStream(bytes), new S3ObjectMetadata(bytes.length, contentType, null));
+        new ByteArrayInputStream(bytes), new S3ObjectMetadata(bytes.length, contentType));
   }
 
   /** 测试意图：流的获取、消费与关闭均在事务外；关闭后才 release，不缓存整对象。 */
@@ -179,7 +179,7 @@ class StorageBlobContentServiceTest {
           }
         };
     when(s3StorageService.readObject(eq(StorageObjectKeys.blobOriginal(blobId)), any()))
-        .thenReturn(new S3ObjectStream(stream, new S3ObjectMetadata(3, "text/plain", null)));
+        .thenReturn(new S3ObjectStream(stream, new S3ObjectMetadata(3, "text/plain")));
     when(blobManager.release(blobId))
         .thenAnswer(
             invocation -> {
@@ -220,7 +220,7 @@ class StorageBlobContentServiceTest {
           }
         };
     when(s3StorageService.readObject(eq(StorageObjectKeys.blobOriginal(blobId)), any()))
-        .thenReturn(new S3ObjectStream(stream, new S3ObjectMetadata(1, "text/plain", null)));
+        .thenReturn(new S3ObjectStream(stream, new S3ObjectMetadata(1, "text/plain")));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -273,8 +273,7 @@ class StorageBlobContentServiceTest {
     when(s3StorageService.readObject(eq(StorageObjectKeys.blobOriginal(blobId)), any()))
         .thenReturn(
             new S3ObjectStream(
-                new ByteArrayInputStream(new byte[] {1}),
-                new S3ObjectMetadata(1, "text/plain", null)));
+                new ByteArrayInputStream(new byte[] {1}), new S3ObjectMetadata(1, "text/plain")));
     when(blobManager.release(blobId)).thenReturn(false);
     assertTrue(
         assertThrows(
@@ -302,7 +301,7 @@ class StorageBlobContentServiceTest {
         };
     when(blobManager.retain(blobId)).thenReturn(activeBlob(blobId, 4L, "text/plain"));
     when(s3StorageService.readObject(eq(StorageObjectKeys.blobOriginal(blobId)), any()))
-        .thenReturn(new S3ObjectStream(source, new S3ObjectMetadata(100L, "text/plain", null)));
+        .thenReturn(new S3ObjectStream(source, new S3ObjectMetadata(100L, "text/plain")));
 
     IllegalArgumentException error =
         assertThrows(
@@ -324,7 +323,7 @@ class StorageBlobContentServiceTest {
     when(blobManager.retain(blobId)).thenReturn(activeBlob(blobId, 1_000L, "text/plain"));
     when(s3StorageService.readObject(eq(StorageObjectKeys.blobOriginal(blobId)), eq(deadline)))
         // abort 后 fake 返回 EOF，必须确认截止时间仍优先于 EOF 的成功判定。
-        .thenReturn(new S3ObjectStream(source, new S3ObjectMetadata(1_000L, "text/plain", null)));
+        .thenReturn(new S3ObjectStream(source, new S3ObjectMetadata(1_000L, "text/plain")));
     long startedAt = System.nanoTime();
 
     assertThrows(
@@ -354,7 +353,7 @@ class StorageBlobContentServiceTest {
     when(blobManager.retain(blobId)).thenReturn(blob);
     StallingAbortableInputStream source = StallingAbortableInputStream.stallingAfter(8);
     when(s3StorageService.readObject(eq(StorageObjectKeys.blobOriginal(blobId)), any()))
-        .thenReturn(new S3ObjectStream(source, new S3ObjectMetadata(4096, "text/plain", null)));
+        .thenReturn(new S3ObjectStream(source, new S3ObjectMetadata(4096, "text/plain")));
 
     long startedAt = System.nanoTime();
     StorageReadTimeoutException failure =

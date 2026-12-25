@@ -40,11 +40,6 @@ public class CanvasDocuments {
         Objects.requireNonNull(canvasId, "canvasId"), validateTitle(title));
   }
 
-  @Transactional
-  public void rename(UUID canvasId, String title) {
-    canvasStore.renameDocument(canvasId, validateTitle(title));
-  }
-
   /** Renames a placed Canvas using the same document revision coordinate as content edits. */
   @Transactional
   public void rename(UUID canvasId, String title, long expectedRevision) {

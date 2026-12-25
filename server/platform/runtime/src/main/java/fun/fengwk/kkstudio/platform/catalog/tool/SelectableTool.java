@@ -20,9 +20,4 @@ public record SelectableTool(ToolContribution contribution, ToolProviderDTO prov
     Objects.requireNonNull(contribution, "contribution");
     Objects.requireNonNull(provider, "provider");
   }
-
-  /** 模型可见工具名。 */
-  public String name() {
-    return contribution.definition().descriptor().name();
-  }
 }

@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.environment.registry;
 
-import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentConfigurationProblemDTO;
 
@@ -17,7 +16,6 @@ import java.util.UUID;
  * + lease token 围栏）。{@code enabledCapabilities} 为 {@code null} 表示选择未知，空列表表示明确选择零项。
  */
 public record EnvironmentConnection(
-    EnvironmentId environmentId,
     UUID ownerNodeId,
     UUID leaseToken,
     LiveEnvironmentStatus status,
@@ -29,7 +27,6 @@ public record EnvironmentConnection(
     List<EnvironmentConfigurationProblemDTO> configurationProblems) {
 
   public EnvironmentConnection(
-      EnvironmentId environmentId,
       UUID ownerNodeId,
       UUID leaseToken,
       LiveEnvironmentStatus status,
@@ -39,7 +36,6 @@ public record EnvironmentConnection(
       Instant leaseUntil,
       List<String> enabledCapabilities) {
     this(
-        environmentId,
         ownerNodeId,
         leaseToken,
         status,
@@ -55,7 +51,6 @@ public record EnvironmentConnection(
   public static final int MAX_RECENT_EVENTS = 200;
 
   public EnvironmentConnection {
-    environmentId = Objects.requireNonNull(environmentId, "environmentId");
     ownerNodeId = Objects.requireNonNull(ownerNodeId, "ownerNodeId");
     leaseToken = Objects.requireNonNull(leaseToken, "leaseToken");
     status = Objects.requireNonNull(status, "status");

@@ -290,7 +290,7 @@ final class CapabilityConfigurationDelivery {
   }
 
   /** 逐能力配置状态，按能力名排序；调用方持有 stateLock。 */
-  List<DaemonCapabilityConfigurationStatus> capabilityStatuses() {
+  private List<DaemonCapabilityConfigurationStatus> capabilityStatuses() {
     return capabilityConfigurationStates.entrySet().stream()
         .sorted(Map.Entry.comparingByKey())
         .map(entry -> entry.getValue().status(entry.getKey()))

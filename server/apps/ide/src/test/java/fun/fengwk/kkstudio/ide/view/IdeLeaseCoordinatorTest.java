@@ -77,8 +77,7 @@ class IdeLeaseCoordinatorTest {
     when(fixture.browserUse.authenticatedBoundProofs(EVENT_NODE, CONNECTION, BROWSER_SESSION))
         .thenReturn(
             Optional.of(
-                new IdeBrowserUseAccess.Proofs(
-                    BROWSER_SESSION, USER, 3L, PUBLIC_KEY, LOGIN_SESSION, List.of(proof))));
+                new IdeBrowserUseAccess.Proofs(USER, PUBLIC_KEY, LOGIN_SESSION, List.of(proof))));
 
     fixture.coordinator.onEnvironmentReady(ENV);
 
@@ -94,8 +93,7 @@ class IdeLeaseCoordinatorTest {
     when(fixture.browserUse.authenticatedBoundProofs(EVENT_NODE, CONNECTION, BROWSER_SESSION))
         .thenReturn(
             Optional.of(
-                new IdeBrowserUseAccess.Proofs(
-                    BROWSER_SESSION, USER, 3L, PUBLIC_KEY, LOGIN_SESSION, List.of(proof))));
+                new IdeBrowserUseAccess.Proofs(USER, PUBLIC_KEY, LOGIN_SESSION, List.of(proof))));
     when(fixture.access.canUseEnv(USER, ENV.value(), CHAT_SPACE)).thenReturn(false);
 
     fixture.coordinator.onEnvironmentReady(ENV);
@@ -152,7 +150,7 @@ class IdeLeaseCoordinatorTest {
     private Fixture() {
       when(transport.connectionIdentity(ENV)).thenReturn(Optional.of(DAEMON));
       when(transport.readyIdeIdentities()).thenReturn(List.of(DAEMON));
-      when(views.leaseSnapshot(DAEMON)).thenReturn(new Snapshot(DAEMON, 1L, List.of(view)));
+      when(views.leaseSnapshot(DAEMON)).thenReturn(new Snapshot(1L, List.of(view)));
       when(views.boundUser(DAEMON, VIEW, 7L)).thenReturn(USER);
       when(views.confirmProvenUser(DAEMON, view, USER)).thenReturn(view);
       when(views.isCurrentOpenBinding(DAEMON, view)).thenReturn(true);

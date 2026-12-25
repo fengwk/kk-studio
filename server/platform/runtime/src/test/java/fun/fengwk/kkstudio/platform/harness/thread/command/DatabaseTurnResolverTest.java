@@ -2092,7 +2092,7 @@ class DatabaseTurnResolverTest {
     private AgentRuntime runtime() {
       Model model = hasModel ? currentModel() : null;
       UUID owner = ownerMismatch ? UUID.randomUUID() : OWNER_ID;
-      return new AgentRuntime(agent(), owner, 1L, model, variant, List.copyOf(subagents), null);
+      return new AgentRuntime(agent(), owner, model, variant, List.copyOf(subagents), null);
     }
 
     private Model currentModel() {
@@ -2234,7 +2234,7 @@ class DatabaseTurnResolverTest {
     private void stubOverride(ExecutionSelection override, Model model, String effectiveVariant) {
       AgentRuntime overridden =
           new AgentRuntime(
-              agent(), OWNER_ID, 1L, model, effectiveVariant, List.copyOf(subagents), override);
+              agent(), OWNER_ID, model, effectiveVariant, List.copyOf(subagents), override);
       when(runtimes.readCurrent(AGENT_ID, OWNER_ID, override)).thenReturn(overridden);
     }
 

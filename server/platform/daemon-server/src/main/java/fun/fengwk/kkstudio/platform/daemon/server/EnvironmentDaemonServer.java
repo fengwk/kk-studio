@@ -30,7 +30,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Recover;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Settings;
 
-import java.lang.System.Logger;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -57,8 +56,6 @@ public final class EnvironmentDaemonServer
         EnvironmentLocalTurnClients,
         EnvironmentCapabilityTransport {
 
-  private static final Logger LOG = System.getLogger(EnvironmentDaemonServer.class.getName());
-
   private final DaemonLeaseStore leaseStore;
   private final EnvironmentSessionListener sessionListener;
   private final EnvironmentUpdateListener updateListener;
@@ -82,29 +79,6 @@ public final class EnvironmentDaemonServer
   private final ConfigSyncCoordinator configSyncs = new ConfigSyncCoordinator();
   private final DaemonAdmissionCoordinator admissions;
   private final AtomicLong connectionGenerations = new AtomicLong();
-
-  public EnvironmentDaemonServer(
-      DaemonLeaseStore leaseStore,
-      EnvironmentConfigSource configSource,
-      EnvironmentSessionListener sessionListener,
-      EnvironmentUpdateListener updateListener,
-      DaemonResourceTicketService ticketService,
-      Supplier<EnvironmentServerSettings> settings,
-      Executor configExecutor,
-      ExecutionExitReceiptLookup exitReceiptLookup,
-      Clock clock) {
-    this(
-        leaseStore,
-        configSource,
-        sessionListener,
-        updateListener,
-        ticketService,
-        settings,
-        configExecutor,
-        exitReceiptLookup,
-        clock,
-        null);
-  }
 
   /** Creates a server with an execution-scoped CLI call handler. */
   public EnvironmentDaemonServer(
@@ -663,10 +637,6 @@ public final class EnvironmentDaemonServer
     updateCoordinator.endUpdate(environmentId, operationId);
   }
 
-  public boolean isUpdating(EnvironmentId environmentId) {
-    return updateCoordinator.isUpdating(environmentId);
-  }
-
   public int activeInvocationCount(EnvironmentId environmentId) {
     return invocationTracker.activeInvocationCount(environmentId);
   }
@@ -693,7 +663,7 @@ public final class EnvironmentDaemonServer
     ideCoordinator.abandonIde(invocationId);
   }
 
-  public int activeIdeCount() {
+  int activeIdeCount() {
     return ideCoordinator.activeIdeCount();
   }
 

@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.platform.environment.registry;
 
 import org.springframework.jdbc.core.RowMapper;
 
-import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadataCodec;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentConfigurationProblemDTO;
@@ -36,7 +35,6 @@ final class EnvironmentConnectionRows {
   }
 
   private EnvironmentConnection mapRow(ResultSet rs, int rowNum) throws SQLException {
-    EnvironmentId id = EnvironmentId.of((UUID) rs.getObject("environment_id"));
     UUID owner = (UUID) rs.getObject("cluster_node_id");
     UUID leaseToken = (UUID) rs.getObject("lease_token");
     LiveEnvironmentStatus status = LiveEnvironmentStatus.valueOf(rs.getString("status"));
@@ -53,7 +51,6 @@ final class EnvironmentConnectionRows {
     List<EnvironmentConfigurationProblemDTO> configurationProblems =
         stateCodec.decodeConfigurationProblems(rs.getString("capability_configuration_problems"));
     return new EnvironmentConnection(
-        id,
         owner,
         leaseToken,
         status,

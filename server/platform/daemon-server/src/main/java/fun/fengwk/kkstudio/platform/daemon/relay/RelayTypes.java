@@ -48,19 +48,6 @@ public final class RelayTypes {
     }
   }
 
-  /** Execution metadata used to verify a scoped exec grant against its ledger entry. */
-  public record ExecScope(UUID executionId, UUID turnId, UUID operationId, String workdir) {
-    public ExecScope {
-      Objects.requireNonNull(executionId, "executionId");
-      Objects.requireNonNull(turnId, "turnId");
-      Objects.requireNonNull(operationId, "operationId");
-      Objects.requireNonNull(workdir, "workdir");
-      if (workdir.isBlank()) {
-        throw new IllegalArgumentException("Invalid exec grant mode");
-      }
-    }
-  }
-
   /** File scope for one endpoint of a registered Environment copy operation. */
   public record CopyScope(
       UUID executionId,
@@ -68,7 +55,6 @@ public final class RelayTypes {
       UUID operationId,
       String mode,
       String path,
-      UUID endpointId,
       UUID otherEndpointId) {
     public CopyScope {
       Objects.requireNonNull(executionId, "executionId");
@@ -76,11 +62,7 @@ public final class RelayTypes {
       Objects.requireNonNull(operationId, "operationId");
       Objects.requireNonNull(mode, "mode");
       Objects.requireNonNull(path, "path");
-      Objects.requireNonNull(endpointId, "endpointId");
       Objects.requireNonNull(otherEndpointId, "otherEndpointId");
-      if (endpointId.equals(otherEndpointId)) {
-        throw new IllegalArgumentException("Copy endpoints must be distinct");
-      }
       if (!mode.equals("read") && !mode.equals("upload")) {
         throw new IllegalArgumentException("Invalid copy grant mode");
       }

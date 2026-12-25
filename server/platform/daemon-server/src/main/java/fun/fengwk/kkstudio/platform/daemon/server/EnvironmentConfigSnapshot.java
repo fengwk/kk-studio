@@ -23,8 +23,4 @@ public record EnvironmentConfigSnapshot(
       throw new IllegalArgumentException("version must be non-negative");
     }
   }
-
-  public EnvironmentConfigSnapshot(long version, DaemonConfiguration config) {
-    this(version, config, Map.of());
-  }
 }

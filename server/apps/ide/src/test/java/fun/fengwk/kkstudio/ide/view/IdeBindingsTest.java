@@ -349,7 +349,7 @@ class IdeBindingsTest {
     public Optional<Proofs> authenticatedBoundProofs(
         UUID eventNode, UUID connection, UUID browserSession) {
       onProof.run();
-      return Optional.of(new Proofs(browserSession, USER, 1, PUBLIC_KEY, LOGIN_SESSION, List.of()));
+      return Optional.of(new Proofs(USER, PUBLIC_KEY, LOGIN_SESSION, List.of()));
     }
 
     private StubBrowserUse() {

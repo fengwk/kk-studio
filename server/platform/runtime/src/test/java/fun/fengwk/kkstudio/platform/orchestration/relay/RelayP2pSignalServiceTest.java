@@ -25,7 +25,6 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
-import java.net.URI;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -184,7 +183,7 @@ class RelayP2pSignalServiceTest {
     UUID environment = UUID.randomUUID();
     UUID instance = UUID.randomUUID();
     UUID signalId = UUID.randomUUID();
-    var route = ClusterOwnerRoute.remote(targetNode, URI.create("https://owner.example"));
+    var route = ClusterOwnerRoute.remote(targetNode);
     var routes = mock(EnvironmentOwnerRoutes.class);
     when(routes.route(new EnvironmentId(environment))).thenReturn(Optional.of(route));
     var rpc = mock(NodeRpc.class);

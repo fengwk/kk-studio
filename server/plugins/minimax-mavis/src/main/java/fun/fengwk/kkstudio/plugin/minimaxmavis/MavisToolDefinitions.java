@@ -83,7 +83,6 @@ public final class MavisToolDefinitions {
     } catch (IllegalArgumentException error) {
       throw new IllegalStateException("invalid input schema in tool resource: " + context, error);
     }
-    return new MavisToolDefinition(
-        capability, capability.toolName(), description.textValue(), inputSchema);
+    return new MavisToolDefinition(capability.toolName(), description.textValue(), inputSchema);
   }
 }

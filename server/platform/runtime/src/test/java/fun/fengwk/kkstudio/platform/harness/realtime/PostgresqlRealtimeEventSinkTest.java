@@ -70,10 +70,8 @@ class PostgresqlRealtimeEventSinkTest {
             codec.decode(bus.payloads.getFirst()));
     assertEquals(ORIGIN, notification.originNodeId());
     assertEquals(event.threadId(), notification.threadId());
-    RealtimePayloadBuffer.Payload stored =
-        payloadBuffer.get(notification.payloadId()).orElseThrow();
-    assertEquals(event.threadId(), stored.threadId());
-    assertEquals(canonical, stored.canonicalJson());
+    String stored = payloadBuffer.get(notification.payloadId()).orElseThrow();
+    assertEquals(canonical, stored);
     assertTrue(
         bus.payloads.getFirst().getBytes(StandardCharsets.UTF_8).length
             <= PostgresqlRealtimeEventSink.MAX_NOTIFICATION_BYTES);
@@ -217,8 +215,7 @@ class PostgresqlRealtimeEventSinkTest {
             RealtimeNotificationCodec.Envelope.Reference.class, codec.decode(bus.payloads.get(1)));
     assertEquals(oversized.threadId(), second.threadId());
     assertEquals(
-        codec.encodeEventPayload(oversized),
-        payloadBuffer.get(second.payloadId()).orElseThrow().canonicalJson());
+        codec.encodeEventPayload(oversized), payloadBuffer.get(second.payloadId()).orElseThrow());
   }
 
   /** Event-count overflow divides the notification list into bounded ordered publishAll calls. */

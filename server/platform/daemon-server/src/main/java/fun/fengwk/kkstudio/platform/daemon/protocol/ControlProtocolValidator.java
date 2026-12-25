@@ -24,7 +24,6 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityI
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateCommand;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateProgress;
-import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateResult;
 import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
 
 import java.nio.charset.StandardCharsets;
@@ -1074,7 +1073,7 @@ public final class ControlProtocolValidator {
           true,
           result.getMessage(),
           "updateResult.message",
-          DaemonUpdateResult.MAX_MESSAGE_CHARS,
+          ControlProtocolFields.MAX_UPDATE_MESSAGE_CHARS,
           true);
       if (result.getMessage().codePoints().anyMatch(Character::isISOControl)) {
         throw new ControlProtocolException(

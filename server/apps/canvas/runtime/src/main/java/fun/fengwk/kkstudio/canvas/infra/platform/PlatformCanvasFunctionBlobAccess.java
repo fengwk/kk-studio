@@ -38,7 +38,6 @@ public final class PlatformCanvasFunctionBlobAccess {
     }
     return Optional.of(
         new BlobFacts(
-            blob.getId(),
             blob.getMediaType(),
             blob.getSizeBytes(),
             blob.getWidth(),

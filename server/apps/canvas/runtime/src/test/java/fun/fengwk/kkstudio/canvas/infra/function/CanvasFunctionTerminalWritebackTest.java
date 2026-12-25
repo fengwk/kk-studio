@@ -205,7 +205,7 @@ class CanvasFunctionTerminalWritebackTest extends CanvasFunctionRuntimeTestSuppo
                 frozen, claim.leaseToken(), frozen.outputResourceIds()));
     CanvasResource target =
         materializeTarget(canvasId, nodeId, frozen.requestId(), frozen.output(0));
-    blobAccess.put(new BlobFacts(target.blobId(), "video/mp4", 3L, null, null, 1_000L));
+    blobAccess.put(target.blobId(), new BlobFacts("video/mp4", 3L, null, null, 1_000L));
     assertThrows(
         IllegalArgumentException.class,
         () ->

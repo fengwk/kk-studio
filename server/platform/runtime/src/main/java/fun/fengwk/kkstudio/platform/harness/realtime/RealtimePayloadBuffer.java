@@ -111,7 +111,7 @@ public final class RealtimePayloadBuffer implements AutoCloseable {
   }
 
   /** 读取未过期 payload；过期条目在读取时移除并返回空。 */
-  public synchronized Optional<Payload> get(UUID payloadId) {
+  public synchronized Optional<String> get(UUID payloadId) {
     Objects.requireNonNull(payloadId, "payloadId");
     if (closed) {
       return Optional.empty();
@@ -121,7 +121,7 @@ public final class RealtimePayloadBuffer implements AutoCloseable {
     if (entry == null) {
       return Optional.empty();
     }
-    return Optional.of(new Payload(payloadId, entry.threadId, entry.canonicalJson));
+    return Optional.of(entry.canonicalJson);
   }
 
   synchronized int size() {
@@ -176,14 +176,5 @@ public final class RealtimePayloadBuffer implements AutoCloseable {
   }
 
   /** 一条可回拉的 canonical event；内容不进入日志。 */
-  public record Payload(UUID payloadId, UUID threadId, String canonicalJson) {
-
-    public Payload {
-      Objects.requireNonNull(payloadId, "payloadId");
-      Objects.requireNonNull(threadId, "threadId");
-      Objects.requireNonNull(canonicalJson, "canonicalJson");
-    }
-  }
-
   private record Entry(UUID threadId, String canonicalJson, long byteSize, long expiresAtMillis) {}
 }

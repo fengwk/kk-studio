@@ -190,7 +190,8 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
             () -> daemonSettings,
             configExecutor,
             exitReceiptLookup,
-            Clock.systemUTC());
+            Clock.systemUTC(),
+            null);
     this.serverNode2 =
         new EnvironmentDaemonServer(
             registryNode2,
@@ -201,7 +202,8 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
             () -> daemonSettings,
             configExecutor,
             exitReceiptLookup,
-            Clock.systemUTC());
+            Clock.systemUTC(),
+            null);
   }
 
   private static DaemonAdmission admit(

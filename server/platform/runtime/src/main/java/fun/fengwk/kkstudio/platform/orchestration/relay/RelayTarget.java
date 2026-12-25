@@ -84,15 +84,10 @@ final class RelayTarget {
 
   record RelayAuthorization(Daemon target, UUID actor, AdmissionFailure failure) {}
 
-  record AdmissionResult(
-      MuxStream stream, AdmissionFailure failure, RelayAdmission admission, Runnable release)
+  record AdmissionResult(MuxStream stream, AdmissionFailure failure, Runnable release)
       implements MuxTransport {
     AdmissionResult(MuxStream stream, AdmissionFailure failure) {
-      this(stream, failure, null, () -> {});
-    }
-
-    AdmissionResult(MuxStream stream, AdmissionFailure failure, RelayAdmission admission) {
-      this(stream, failure, admission, () -> {});
+      this(stream, failure, () -> {});
     }
 
     @Override
@@ -160,7 +155,7 @@ final class RelayTarget {
     }
     activeRelays.put(stream, request);
     AdmissionResult result =
-        new AdmissionResult(stream, null, request, () -> activeRelays.remove(stream, request));
+        new AdmissionResult(stream, null, () -> activeRelays.remove(stream, request));
     RelayAuthorization current;
     try {
       current = authorizeRelay(request);

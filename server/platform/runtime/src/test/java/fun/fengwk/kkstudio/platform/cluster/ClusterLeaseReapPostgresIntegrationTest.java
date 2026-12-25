@@ -263,7 +263,6 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
     assertTrue(route.isPresent());
     assertFalse(route.get().local());
     assertEquals(nodeB, route.get().nodeInstanceId());
-    assertEquals(URI.create("https://node-b.internal:8443"), route.get().internalUrl());
     assertTrue(ownerRoutesA.runtimeRoute(ENVIRONMENT).isPresent());
     assertEquals(
         Optional.of(URI.create("https://node-b.internal:8443")),

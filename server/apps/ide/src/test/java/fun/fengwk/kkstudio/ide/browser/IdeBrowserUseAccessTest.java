@@ -74,10 +74,8 @@ class IdeBrowserUseAccessTest {
         gateway.authenticatedBoundProofs(LOCAL_NODE, CONNECTION, DOCUMENT).orElseThrow();
     assertEquals(proofs, authenticated);
 
-    assertEquals(DOCUMENT, proofs.browserSessionId());
     assertEquals(USER, proofs.userId());
     assertEquals(LOGIN_SESSION, proofs.loginSessionId());
-    assertEquals(4L, proofs.revision());
     assertEquals(
         List.of(new IdeBrowserUseAccess.Proof(ENV, VIEW, DOCUMENT, USER, 7L)), proofs.views());
     verifyNoMoreInteractions(nodes);
@@ -87,12 +85,10 @@ class IdeBrowserUseAccessTest {
   void proofsRequireAuthenticatedUserAndLoginSession() {
     assertThrows(
         NullPointerException.class,
-        () ->
-            new IdeBrowserUseAccess.Proofs(
-                DOCUMENT, null, 1L, "A".repeat(43), LOGIN_SESSION, List.of()));
+        () -> new IdeBrowserUseAccess.Proofs(null, "A".repeat(43), LOGIN_SESSION, List.of()));
     assertThrows(
         NullPointerException.class,
-        () -> new IdeBrowserUseAccess.Proofs(DOCUMENT, USER, 1L, "A".repeat(43), null, List.of()));
+        () -> new IdeBrowserUseAccess.Proofs(USER, "A".repeat(43), null, List.of()));
   }
 
   @Test

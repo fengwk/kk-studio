@@ -34,34 +34,32 @@ public class AgentTaskService {
   }
 
   /** 提交任务：同一事务内创建（或续用）Thread、接受首批输入并登记票据。 直接提交给运行时，保留 subagent 等内部创建屏障。 */
-  public AgentTaskHandle submit(AgentTaskRequest request) {
+  public AcceptedCommands submit(AgentTaskRequest request) {
     Objects.requireNonNull(request, "request");
     return submitToRuntime(requireRuntime(), request);
   }
 
-  private AgentTaskHandle submitToRuntime(HarnessRuntime runtime, AgentTaskRequest request) {
+  private AcceptedCommands submitToRuntime(HarnessRuntime runtime, AgentTaskRequest request) {
     boolean child = request.parentThreadId() != null;
-    AcceptedCommands accepted =
-        runtime.spawn(
-            new SpawnRequest(
-                request.threadId(),
-                request.sessionId(),
-                request.settings(),
-                request.commands(),
-                request.parentThreadId(),
-                child ? request.expectedParentHeadEntryId() : null,
-                request.continuation(),
-                request.yoloEnabled(),
-                ThreadConstraints.NONE,
-                request.kind(),
-                child ? JoinDelivery.NOTIFY_PARENT : JoinDelivery.RECEIPT_ONLY,
-                request.budget(),
-                request.ticketId(),
-                request.requestHash(),
-                request.title(),
-                request.toolCallId()),
-            request.preflight());
-    return new AgentTaskHandle(accepted.thread().id(), request.ticketId(), accepted);
+    return runtime.spawn(
+        new SpawnRequest(
+            request.threadId(),
+            request.sessionId(),
+            request.settings(),
+            request.commands(),
+            request.parentThreadId(),
+            child ? request.expectedParentHeadEntryId() : null,
+            request.continuation(),
+            request.yoloEnabled(),
+            ThreadConstraints.NONE,
+            request.kind(),
+            child ? JoinDelivery.NOTIFY_PARENT : JoinDelivery.RECEIPT_ONLY,
+            request.budget(),
+            request.ticketId(),
+            request.requestHash(),
+            request.title(),
+            request.toolCallId()),
+        request.preflight());
   }
 
   /** 票据的冻结结果回执；任务不存在或尚未结束返回空。 */

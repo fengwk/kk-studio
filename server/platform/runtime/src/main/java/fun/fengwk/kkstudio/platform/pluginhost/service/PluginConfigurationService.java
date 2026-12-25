@@ -106,7 +106,7 @@ public final class PluginConfigurationService {
     PluginConfigurationRow snapshot =
         configurations
             .find(ownerUserId, pluginId)
-            .orElse(new PluginConfigurationRow(ownerUserId, pluginId, 1L, defaults));
+            .orElse(new PluginConfigurationRow(pluginId, 1L, defaults));
     if (snapshot.version() != expectedVersion) {
       throw conflict(expectedVersion, snapshot.version());
     }

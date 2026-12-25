@@ -47,7 +47,6 @@ import fun.fengwk.kkstudio.platform.orchestration.relay.RelayRouterTest.MuxPair;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
-import java.net.URI;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -284,8 +283,7 @@ public final class NodeRelayWssAssertions {
     var admission =
         new RelayTarget.RelayAdmission(environment.value(), daemon.instanceId(), USER, null, null);
 
-    var wrongOwner =
-        ClusterOwnerRoute.remote(UUID.randomUUID(), URI.create("https://not-local.example"));
+    var wrongOwner = ClusterOwnerRoute.remote(UUID.randomUUID());
     when(nodes.route(environment)).thenReturn(Optional.of(wrongOwner));
     assertNull(client.openAdmission(ownerRoute, admission));
 

@@ -13,12 +13,6 @@ public class PluginCredentialUnavailableException extends PluginCredentialExcept
     this.reason = Objects.requireNonNull(reason, "reason");
   }
 
-  public PluginCredentialUnavailableException(
-      PluginCredentialUnavailableReason reason, String message, Throwable cause) {
-    super(message, cause);
-    this.reason = Objects.requireNonNull(reason, "reason");
-  }
-
   public PluginCredentialUnavailableReason reason() {
     return reason;
   }

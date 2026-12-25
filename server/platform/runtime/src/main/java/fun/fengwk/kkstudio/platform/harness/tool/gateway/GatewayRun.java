@@ -1,9 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.contributor.api.Tool;
-import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolExecutionRequest;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolOutcome;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
@@ -23,9 +21,6 @@ final class GatewayRun extends AbstractToolRun {
 
   private final Tool tool;
   private final ToolExecutionRequest request;
-  private final HarnessCatalog harnessCatalog;
-  private final ToolContribution contribution;
-  private final ToolBinding binding;
   private final RuntimeToolCatalogSource.Lease catalogLease;
   private final ConcurrencyAdmission.Lease admissionLease;
 
@@ -33,7 +28,6 @@ final class GatewayRun extends AbstractToolRun {
       Tool tool,
       ToolExecutionRequest request,
       ToolResultFinalizer finalizer,
-      ToolContribution contribution,
       ToolBinding binding,
       RuntimeToolCatalogSource.Lease catalogLease,
       ConcurrencyAdmission.Lease admissionLease) {
@@ -41,9 +35,6 @@ final class GatewayRun extends AbstractToolRun {
     this.tool = Objects.requireNonNull(tool, "tool");
     this.request = Objects.requireNonNull(request, "request");
     this.catalogLease = Objects.requireNonNull(catalogLease, "catalogLease");
-    this.harnessCatalog = catalogLease.harnessCatalog();
-    this.contribution = Objects.requireNonNull(contribution, "contribution");
-    this.binding = Objects.requireNonNull(binding, "binding");
     this.admissionLease = Objects.requireNonNull(admissionLease, "admissionLease");
   }
 

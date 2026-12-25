@@ -171,10 +171,6 @@ public final class TempRelayAuthorization {
       this.operationId = operationId;
     }
 
-    public UUID operationId() {
-      return operationId;
-    }
-
     public String cwd() {
       return binding.cwd();
     }

@@ -116,7 +116,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
 
   private static final String FIND_SQL =
       """
-      select environment_id, cluster_node_id, lease_token,
+      select cluster_node_id, lease_token,
              case when %s then status else 'OFFLINE' end as status,
              ready_metadata, recent_events, last_seen_at, lease_until,
              enabled_capabilities, capability_configuration_problems

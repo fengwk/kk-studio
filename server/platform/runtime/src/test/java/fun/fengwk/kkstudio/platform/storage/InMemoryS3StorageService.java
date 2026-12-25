@@ -172,7 +172,6 @@ public class InMemoryS3StorageService extends S3StorageService {
     return new S3ObjectMetadata(
         bytes.length,
         contentTypes.get(key),
-        "fake-etag",
         withChecksum ? Base64.getEncoder().encodeToString(sha256(bytes)) : null);
   }
 

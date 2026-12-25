@@ -59,6 +59,6 @@ final class CapabilityConfigurationState {
   }
 
   DaemonCapabilityConfigurationStatus status(String capability) {
-    return new DaemonCapabilityConfigurationStatus(capability, appliedVersion, error);
+    return new DaemonCapabilityConfigurationStatus(capability, error);
   }
 }

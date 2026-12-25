@@ -2,12 +2,11 @@ package fun.fengwk.kkstudio.platform.daemon.server;
 
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.ENVIRONMENT_ID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.protobuf.ByteString;
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationError;
 import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationStatus;
 import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeStatus;
 import fun.fengwk.kkstudio.platform.daemon.protocol.CapabilityConfigResult;
@@ -17,12 +16,13 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.FakeControlChannel;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.Fixture;
 
+import java.util.List;
 import java.util.Map;
 
 class EnvironmentDaemonServerCapabilityConfigTest {
 
   @Test
-  void sendsEnabledConfigAfterAppliedAndTracksApplyThenFailedAttemptSeparately() {
+  void sendsEnabledConfigAfterAppliedAndPublishesFailureWithField() {
     Fixture fixture = new Fixture();
     ByteString payload = ByteString.copyFromUtf8("{\"enabled\":true}");
     fixture.configs.put(
@@ -39,7 +39,7 @@ class EnvironmentDaemonServerCapabilityConfigTest {
         EnvironmentDaemonServerTestSupport.readyEnvelope(
             1L, new DaemonRuntimeStatus("1.0.9", null)));
     assertEquals(0L, channel.countOf(MessageType.CAPABILITY_CONFIG));
-    assertTrue(session.applyCapabilities(channel, Fixture.enabledCapabilities()));
+    session.applyCapabilities(channel, Fixture.enabledCapabilities());
 
     Envelope initial =
         channel.envelopes().stream()
@@ -50,10 +50,10 @@ class EnvironmentDaemonServerCapabilityConfigTest {
     assertEquals(0L, initial.getCapabilityConfig().getVersion());
     assertEquals(payload, initial.getCapabilityConfig().getPayload());
 
-    fixture.receive(channel, result("file", 0L, ""));
-    DaemonCapabilityConfigurationStatus applied = capabilityStatus(fixture);
-    assertEquals(0L, applied.appliedVersion());
-    assertNull(applied.error());
+    fixture.receive(channel, result("file", 0L, "", ""));
+    assertEquals(
+        List.of(new DaemonCapabilityConfigurationStatus("file", null)),
+        fixture.leaseStore.persistedCapabilityStatuses);
 
     ByteString nextPayload = ByteString.copyFromUtf8("{\"enabled\":false}");
     fixture.configs.put(
@@ -72,13 +72,12 @@ class EnvironmentDaemonServerCapabilityConfigTest {
     assertEquals(1L, changed.getCapabilityConfig().getVersion());
     assertEquals(nextPayload, changed.getCapabilityConfig().getPayload());
 
-    fixture.receive(channel, result("file", 1L, "INVALID_CONFIG"));
-    DaemonCapabilityConfigurationStatus failed = capabilityStatus(fixture);
+    fixture.receive(channel, result("file", 1L, "INVALID_CONFIG", "file.mode"));
     assertEquals(
-        0L, failed.appliedVersion(), "failure must preserve the previous applied revision");
-    assertEquals(1L, failed.error().version());
-    assertEquals("INVALID_CONFIG", failed.error().code());
-    assertEquals(failed, fixture.leaseStore.persistedCapabilityStatuses.getFirst());
+        List.of(
+            new DaemonCapabilityConfigurationStatus(
+                "file", new DaemonCapabilityConfigurationError(1L, "INVALID_CONFIG", "file.mode"))),
+        fixture.leaseStore.persistedCapabilityStatuses);
   }
 
   @Test
@@ -100,16 +99,17 @@ class EnvironmentDaemonServerCapabilityConfigTest {
             Map.of("file", ByteString.copyFromUtf8("v2"))));
     fixture.server.environmentChanged(ENVIRONMENT_ID);
 
-    fixture.receive(channel, result("file", 1L, ""));
-    DaemonCapabilityConfigurationStatus earlierSuccess = capabilityStatus(fixture);
-    assertEquals(1L, earlierSuccess.appliedVersion());
-    assertNull(earlierSuccess.error());
+    fixture.receive(channel, result("file", 1L, "", ""));
+    assertEquals(
+        List.of(new DaemonCapabilityConfigurationStatus("file", null)),
+        fixture.leaseStore.persistedCapabilityStatuses);
 
-    fixture.receive(channel, result("file", 2L, "INVALID_CONFIG"));
-    DaemonCapabilityConfigurationStatus newerFailure = capabilityStatus(fixture);
-    assertEquals(1L, newerFailure.appliedVersion());
-    assertEquals(2L, newerFailure.error().version());
-    assertEquals("INVALID_CONFIG", newerFailure.error().code());
+    fixture.receive(channel, result("file", 2L, "INVALID_CONFIG", ""));
+    assertEquals(
+        List.of(
+            new DaemonCapabilityConfigurationStatus(
+                "file", new DaemonCapabilityConfigurationError(2L, "INVALID_CONFIG", null))),
+        fixture.leaseStore.persistedCapabilityStatuses);
   }
 
   @Test
@@ -130,11 +130,11 @@ class EnvironmentDaemonServerCapabilityConfigTest {
             DaemonConfiguration.newBuilder().setBashExecutable("/bin/bash").build(),
             Map.of("file", ByteString.copyFromUtf8("v3"))));
     fixture.server.environmentChanged(ENVIRONMENT_ID);
-    fixture.receive(channel, result("file", 2L, "INVALID_CONFIG"));
+    fixture.receive(channel, result("file", 2L, "INVALID_CONFIG", ""));
 
-    DaemonCapabilityConfigurationStatus status = capabilityStatus(fixture);
-    assertNull(status.appliedVersion());
-    assertNull(status.error());
+    assertEquals(
+        List.of(new DaemonCapabilityConfigurationStatus("file", null)),
+        fixture.leaseStore.persistedCapabilityStatuses);
   }
 
   @Test
@@ -147,16 +147,21 @@ class EnvironmentDaemonServerCapabilityConfigTest {
             DaemonConfiguration.getDefaultInstance(),
             Map.of("file", ByteString.copyFromUtf8("v0"))));
     FakeControlChannel first = fixture.connectReady("capability-config-reconnect");
-    fixture.receive(first, result("file", 0L, ""));
-    assertEquals(0L, capabilityStatus(fixture).appliedVersion());
+    fixture.receive(first, result("file", 0L, "INVALID_CONFIG", ""));
+    assertEquals(
+        List.of(
+            new DaemonCapabilityConfigurationStatus(
+                "file", new DaemonCapabilityConfigurationError(0L, "INVALID_CONFIG", null))),
+        fixture.leaseStore.persistedCapabilityStatuses);
 
     FakeControlChannel second = fixture.connectReady("capability-config-reconnect");
-    assertNull(capabilityStatus(fixture).appliedVersion());
-    assertNull(capabilityStatus(fixture).error());
+    assertEquals(
+        List.of(new DaemonCapabilityConfigurationStatus("file", null)),
+        fixture.leaseStore.persistedCapabilityStatuses);
     assertEquals(1L, second.countOf(MessageType.CAPABILITY_CONFIG));
   }
 
-  private static Envelope result(String capability, long version, String code) {
+  private static Envelope result(String capability, long version, String code, String field) {
     return Envelope.newBuilder()
         .setMessageType(MessageType.CAPABILITY_CONFIG_RESULT)
         .setEnvironmentId(ENVIRONMENT_ID.value().toString())
@@ -164,17 +169,8 @@ class EnvironmentDaemonServerCapabilityConfigTest {
             CapabilityConfigResult.newBuilder()
                 .setCapability(capability)
                 .setVersion(version)
-                .setCode(code))
+                .setCode(code)
+                .setField(field))
         .build();
-  }
-
-  private static DaemonCapabilityConfigurationStatus capabilityStatus(Fixture fixture) {
-    return fixture
-        .server
-        .runtimeStatus(ENVIRONMENT_ID)
-        .orElseThrow()
-        .status()
-        .capabilityConfigurations()
-        .getFirst();
   }
 }

@@ -35,7 +35,6 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeStatus;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateCommand;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdatePhase;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateProgress;
-import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateResult;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
@@ -254,10 +253,7 @@ class EnvironmentUpdateServiceTest {
     EnvironmentUpdateStartDTO started = service.startUpdate(ENV);
     assertEquals(EnvironmentUpdateCommandStatus.SENT_UNCONFIRMED, started.getCommandStatus());
 
-    service.onUpdateResult(
-        ENV,
-        new DaemonUpdateResult(
-            UUID.randomUUID().toString(), DaemonUpdatePhase.FAILED, "checksum mismatch"));
+    service.onUpdateResult(ENV, DaemonUpdatePhase.FAILED);
 
     ArgumentCaptor<EnvironmentEvent> event = ArgumentCaptor.forClass(EnvironmentEvent.class);
     verify(registry).recordEvent(eq(ENV), any(), event.capture());
@@ -271,9 +267,7 @@ class EnvironmentUpdateServiceTest {
   void preparedReceiptIsBoundedAndCreatesNoEventOrTaskState() {
     service.startUpdate(ENV);
 
-    service.onUpdateResult(
-        ENV,
-        new DaemonUpdateResult(UUID.randomUUID().toString(), DaemonUpdatePhase.PREPARED, null));
+    service.onUpdateResult(ENV, DaemonUpdatePhase.PREPARED);
 
     verify(registry, never()).recordEvent(any(), any(), any());
   }
@@ -335,7 +329,6 @@ class EnvironmentUpdateServiceTest {
       String daemonVersion, DaemonOperatingSystem operatingSystem, String architecture) {
     boolean windows = operatingSystem == DaemonOperatingSystem.WINDOWS;
     return new EnvironmentConnection(
-        ENV,
         UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
         UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"),
         LiveEnvironmentStatus.READY,

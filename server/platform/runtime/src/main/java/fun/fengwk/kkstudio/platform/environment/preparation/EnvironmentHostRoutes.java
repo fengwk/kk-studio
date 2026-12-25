@@ -58,7 +58,7 @@ public final class EnvironmentHostRoutes {
     try {
       return nodes
           .liveInternalOrigin(owner)
-          .map(origin -> ClusterOwnerRoute.remote(owner, origin))
+          .map(ignored -> ClusterOwnerRoute.remote(owner))
           .orElseThrow(
               () -> EnvironmentHostQueries.unavailable("Current Environment owner is unavailable"));
     } catch (DataAccessException error) {

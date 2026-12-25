@@ -245,7 +245,7 @@ class PluginManagementServiceTest {
             + "\"temperature\":1.230000,"
             + "\"weight\":1E+1000}";
     when(configurations.find(OWNER_USER_ID, STATIC_ID))
-        .thenReturn(Optional.of(new PluginConfigurationRow(OWNER_USER_ID, STATIC_ID, 2L, exact)));
+        .thenReturn(Optional.of(new PluginConfigurationRow(STATIC_ID, 2L, exact)));
 
     PluginDTO dto = service.getPlugin(OWNER_USER_ID, STATIC_ID);
 
@@ -581,14 +581,13 @@ class PluginManagementServiceTest {
 
   private void stored(String pluginId, long revision) {
     when(configurations.find(OWNER_USER_ID, pluginId))
-        .thenReturn(
-            Optional.of(new PluginConfigurationRow(OWNER_USER_ID, pluginId, revision, "{}")));
+        .thenReturn(Optional.of(new PluginConfigurationRow(pluginId, revision, "{}")));
     when(configurations.findAll(OWNER_USER_ID))
         .thenReturn(
             List.of(
-                new PluginConfigurationRow(OWNER_USER_ID, STATIC_ID, 2L, "{}"),
-                new PluginConfigurationRow(OWNER_USER_ID, DEEPLINK_ID, 1L, "{}"),
-                new PluginConfigurationRow(OWNER_USER_ID, NONE_ID, 1L, "{}")));
+                new PluginConfigurationRow(STATIC_ID, 2L, "{}"),
+                new PluginConfigurationRow(DEEPLINK_ID, 1L, "{}"),
+                new PluginConfigurationRow(NONE_ID, 1L, "{}")));
   }
 
   private PluginAuthAttemptRow claim(String region) {

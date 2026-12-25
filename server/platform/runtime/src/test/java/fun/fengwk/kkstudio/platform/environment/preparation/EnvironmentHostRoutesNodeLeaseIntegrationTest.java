@@ -20,7 +20,6 @@ import fun.fengwk.kkstudio.platform.environment.EnvironmentTestFixtures;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 
-import java.net.URI;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -81,7 +80,6 @@ class EnvironmentHostRoutesNodeLeaseIntegrationTest extends PostgresSchemaSuppor
     ClusterOwnerRoute remote = routes.route(stamp);
     assertFalse(remote.local());
     assertEquals(NODE_B, remote.nodeInstanceId());
-    assertEquals(URI.create(NODE_B_URL), remote.internalUrl());
 
     jdbc.sql("update environment_connection set cluster_node_id = ? where environment_id = ?")
         .params(NODE_A, ENV.value())

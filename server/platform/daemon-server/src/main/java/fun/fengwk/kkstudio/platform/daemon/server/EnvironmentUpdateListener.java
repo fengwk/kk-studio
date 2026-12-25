@@ -1,7 +1,7 @@
 package fun.fengwk.kkstudio.platform.daemon.server;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateResult;
+import fun.fengwk.kkstudio.platform.daemon.DaemonUpdatePhase;
 
 /**
  * 受管更新回执窄端口：核心把 Daemon 上报的阶段回执转交宿主消费。
@@ -11,5 +11,5 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateResult;
 public interface EnvironmentUpdateListener {
 
   /** 收到某 Environment 的一次更新阶段回执。 */
-  void onUpdateResult(EnvironmentId environmentId, DaemonUpdateResult result);
+  void onUpdateResult(EnvironmentId environmentId, DaemonUpdatePhase phase);
 }

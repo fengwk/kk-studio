@@ -24,15 +24,10 @@ final class DaemonIdeCoordinator {
 
   private static final class PendingIdeCall {
     private final DaemonConnectionSession session;
-    private final EnvironmentId environmentId;
-    private final UUID invocationId;
     private final CompletableFuture<IdeResult> reply = new CompletableFuture<>();
 
-    private PendingIdeCall(
-        DaemonConnectionSession session, EnvironmentId environmentId, UUID invocationId) {
+    private PendingIdeCall(DaemonConnectionSession session) {
       this.session = session;
-      this.environmentId = environmentId;
-      this.invocationId = invocationId;
     }
   }
 
@@ -64,7 +59,7 @@ final class DaemonIdeCoordinator {
     }
 
     UUID invocationId = UUID.randomUUID();
-    PendingIdeCall pending = new PendingIdeCall(session, environmentId, invocationId);
+    PendingIdeCall pending = new PendingIdeCall(session);
     DaemonOfferResult outcome;
     RuntimeException sendFailure = null;
     session.stateLock().lock();

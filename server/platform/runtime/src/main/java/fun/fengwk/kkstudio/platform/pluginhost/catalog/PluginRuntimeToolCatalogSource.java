@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.pluginhost.catalog;
 
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
 import fun.fengwk.kkstudio.platform.catalog.tool.FrozenRuntimeToolCatalog;
 import fun.fengwk.kkstudio.platform.catalog.tool.FrozenToolBindingVerifier;
@@ -53,12 +52,6 @@ public final class PluginRuntimeToolCatalogSource implements RuntimeToolCatalogS
       this.snapshot = snapshotLease.snapshot();
       this.catalog =
           FrozenRuntimeToolCatalog.freeze(snapshot.harnessCatalog(), snapshot.providers());
-    }
-
-    @Override
-    public HarnessCatalog harnessCatalog() {
-      requireOpen();
-      return snapshot.harnessCatalog();
     }
 
     @Override

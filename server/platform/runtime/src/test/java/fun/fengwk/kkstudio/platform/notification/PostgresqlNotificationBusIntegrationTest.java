@@ -83,7 +83,7 @@ class PostgresqlNotificationBusIntegrationTest {
     transactionTemplate = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
     bus =
         new PostgresNotificationBus(
-            dataSource, () -> Duration.ofMillis(20), () -> Duration.ofMillis(20));
+            new JdbcTemplate(dataSource), () -> Duration.ofMillis(20), () -> Duration.ofMillis(20));
   }
 
   @AfterEach

@@ -233,17 +233,6 @@ final class ClientEventConnection {
     }
   }
 
-  void heartbeatNow() {
-    subscriptions.lockClose();
-    try {
-      if (!closed) {
-        enqueueHeartbeat();
-      }
-    } finally {
-      subscriptions.unlockClose();
-    }
-  }
-
   private void enqueueHeartbeat() {
     if (!sender.enqueue(codec.heartbeat())) {
       failBackpressure();

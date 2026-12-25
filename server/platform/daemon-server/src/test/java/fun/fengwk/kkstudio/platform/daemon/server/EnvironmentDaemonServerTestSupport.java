@@ -20,8 +20,8 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonPresignedPut;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeSnapshot;
 import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeStatus;
+import fun.fengwk.kkstudio.platform.daemon.DaemonUpdatePhase;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateProgress;
-import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateResult;
 import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
 import fun.fengwk.kkstudio.platform.daemon.localturn.AgentTurnSubscription;
 import fun.fengwk.kkstudio.platform.daemon.localturn.EnvironmentAgentTurnStreams;
@@ -515,7 +515,7 @@ final class EnvironmentDaemonServerTestSupport {
     final List<EnvironmentId> capabilitiesAppliedNotifications = new ArrayList<>();
     final List<Set<String>> appliedCapabilities = new ArrayList<>();
     final List<EnvironmentId> updateResultEnvironments = new ArrayList<>();
-    final List<DaemonUpdateResult> updateResults = new ArrayList<>();
+    final List<DaemonUpdatePhase> updatePhases = new ArrayList<>();
     final AtomicReference<EnvironmentServerSettings> settings =
         new AtomicReference<>(defaultSettings());
     final Map<EnvironmentId, EnvironmentConfigSnapshot> configs = new ConcurrentHashMap<>();
@@ -580,7 +580,7 @@ final class EnvironmentDaemonServerTestSupport {
                   throwUnchecked(updateNotificationFailure);
                 }
                 updateResultEnvironments.add(environmentId);
-                updateResults.add(result);
+                updatePhases.add(result);
               },
               ticketService,
               () -> {
@@ -609,7 +609,9 @@ final class EnvironmentDaemonServerTestSupport {
 
     static EnvironmentConfigSnapshot configSnapshot(EnvironmentId environmentId, long version) {
       return new EnvironmentConfigSnapshot(
-          version, DaemonConfiguration.newBuilder().setBashExecutable("/bin/bash").build());
+          version,
+          DaemonConfiguration.newBuilder().setBashExecutable("/bin/bash").build(),
+          Map.of());
     }
 
     private static EnvironmentServerSettings defaultSettings() {
@@ -785,27 +787,27 @@ final class EnvironmentDaemonServerTestSupport {
         throw new IllegalStateException("database unavailable");
       }
       if (rejected) {
-        return new LeaseBindResult.Rejected("route rejected");
+        return new LeaseBindResult.Rejected();
       }
       if (retryLater) {
-        return new LeaseBindResult.RetryLater("route retry later");
+        return new LeaseBindResult.RetryLater();
       }
       if (!TOKEN.equals(registrationToken) && !OTHER_TOKEN.equals(registrationToken)) {
-        return new LeaseBindResult.Rejected("invalid registration token");
+        return new LeaseBindResult.Rejected();
       }
       if ((TOKEN.equals(registrationToken)
               && !ENVIRONMENT_ID.equals(environmentId)
               && !environmentId.equals(additionalEnvironmentId))
           || (OTHER_TOKEN.equals(registrationToken)
               && !OTHER_ENVIRONMENT_ID.equals(environmentId))) {
-        return new LeaseBindResult.Rejected("registration scope mismatch");
+        return new LeaseBindResult.Rejected();
       }
       if (!ROUTE_GENERATION.equals(expectedGeneration)) {
-        return new LeaseBindResult.Rejected("stale route generation");
+        return new LeaseBindResult.Rejected();
       }
       UUID leaseToken = UUID.randomUUID();
       if (activeLeaseTokens.putIfAbsent(environmentId, leaseToken) != null) {
-        return new LeaseBindResult.RetryLater("route actively held");
+        return new LeaseBindResult.RetryLater();
       }
       acquired = true;
       return new LeaseBindResult.Acquired(leaseToken, ROUTE_GENERATION);

@@ -56,7 +56,9 @@ class StorageDaemonResourceTicketServiceTest {
     assertEquals("PUT", ticket.presignedPut().method());
     assertEquals("https://storage.example.test/upload", ticket.presignedPut().url());
     assertEquals(Map.of("x-amz-checksum-sha256", "checksum"), ticket.presignedPut().headers());
-    assertEquals(Instant.parse("2026-07-28T10:01:00Z"), ticket.presignedPut().expiresAt());
+    assertEquals(
+        Instant.parse("2026-07-28T10:01:00Z").toEpochMilli(),
+        ticket.presignedPut().expiresAtEpochMs());
 
     ArgumentCaptor<StorageUploadReserveRequestDTO> requestCaptor =
         ArgumentCaptor.forClass(StorageUploadReserveRequestDTO.class);

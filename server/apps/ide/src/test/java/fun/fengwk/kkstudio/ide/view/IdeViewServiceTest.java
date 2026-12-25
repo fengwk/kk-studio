@@ -1932,9 +1932,7 @@ class IdeViewServiceTest {
       }
       return Optional.of(
           new Proofs(
-              browserSessionId,
               owner,
-              1L,
               "A".repeat(43),
               UUID.randomUUID(),
               List.of(new Proof(ENV, VIEW, browserSessionId, owner, 7L))));

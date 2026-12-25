@@ -6,10 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
-import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
-import fun.fengwk.kkstudio.platform.harness.task.CurrentEnvironmentContext;
+import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -18,62 +18,30 @@ class AgentTurnContextTest {
 
   @Test
   void rejectsMissingFactsAndCopiesCollections() {
-    CurrentEnvironmentContext environment = CurrentEnvironmentContext.none();
+    assertThrows(
+        NullPointerException.class,
+        () -> new AgentTurnContext(null, List.of(), Map.of("system", "instruction")));
     assertThrows(
         NullPointerException.class,
         () ->
             new AgentTurnContext(
-                null,
-                List.of(),
-                List.of(),
-                environment,
-                List.of(),
-                List.of(),
-                Map.of("system", "instruction")));
+                List.of(new SubagentBinding("helper", "Assists")), null, Map.of("system", "i")));
     assertThrows(
-        NullPointerException.class,
-        () ->
-            new AgentTurnContext(
-                agent(),
-                null,
-                List.of(),
-                environment,
-                List.of(),
-                List.of(),
-                Map.of("system", "instruction")));
-    assertThrows(
-        NullPointerException.class,
-        () ->
-            new AgentTurnContext(
-                agent(),
-                List.of(),
-                List.of(),
-                null,
-                List.of(),
-                List.of(),
-                Map.of("system", "instruction")));
+        NullPointerException.class, () -> new AgentTurnContext(List.of(), List.of(), null));
 
     SubagentBinding subagent = new SubagentBinding("helper", "Assists with delegated work");
     List<SubagentBinding> subagents = new ArrayList<>(List.of(subagent));
-    AgentTurnContext context =
-        new AgentTurnContext(
-            agent(),
-            List.of(),
-            List.of(),
-            environment,
-            subagents,
-            new ArrayList<>(),
-            Map.of("system", "instruction"));
+    List<ToolBinding> tools = new ArrayList<>();
+    Map<String, String> sections = new HashMap<>(Map.of("system", "instruction"));
+    AgentTurnContext context = new AgentTurnContext(subagents, tools, sections);
     subagents.clear();
+    sections.put("extra", "x");
     assertThrows(UnsupportedOperationException.class, () -> context.subagentBindings().clear());
+    assertThrows(UnsupportedOperationException.class, () -> context.toolBindings().add(null));
+    assertThrows(UnsupportedOperationException.class, () -> context.systemSections().put("k", "v"));
 
     assertEquals(List.of(subagent), context.subagentBindings());
     assertEquals(List.of(), context.toolBindings());
     assertEquals(Map.of("system", "instruction"), context.systemSections());
-    assertEquals("assistant", context.agent().name());
-  }
-
-  private static Agent agent() {
-    return Agent.builder().name("assistant").build();
   }
 }

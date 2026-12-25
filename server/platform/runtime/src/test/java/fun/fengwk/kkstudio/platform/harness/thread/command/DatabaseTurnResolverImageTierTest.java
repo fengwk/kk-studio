@@ -37,7 +37,6 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser.ParsedAgentModelConfig;
-import fun.fengwk.kkstudio.platform.harness.task.CurrentEnvironmentContext;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
@@ -106,7 +105,7 @@ class DatabaseTurnResolverImageTierTest {
             .build();
     AgentRuntimeReader agentRuntimes = mock(AgentRuntimeReader.class);
     when(agentRuntimes.readCurrent(AGENT_ID, ACTOR_ID, null))
-        .thenReturn(new AgentRuntime(agent, ACTOR_ID, 1L, model, "default", List.of(), null));
+        .thenReturn(new AgentRuntime(agent, ACTOR_ID, model, "default", List.of(), null));
     AgentAccessQuery access = mock(AgentAccessQuery.class);
     when(access.providerType(ACTOR_ID, PROVIDER_ID)).thenReturn(ProviderType.OPENAI.wireValue());
 
@@ -142,21 +141,7 @@ class DatabaseTurnResolverImageTierTest {
   }
 
   private static AgentTurnContext context() {
-    Agent agent =
-        Agent.builder()
-            .id(AGENT_ID)
-            .ownerUserId(ACTOR_ID)
-            .name("assistant")
-            .driver(BuiltinExecution.DRIVER)
-            .build();
-    return new AgentTurnContext(
-        agent,
-        List.of(),
-        List.of(),
-        CurrentEnvironmentContext.none(),
-        List.of(),
-        List.of(),
-        Map.of("system", "system"));
+    return new AgentTurnContext(List.of(), List.of(), Map.of("system", "system"));
   }
 
   private static EntryPath acceptedPath() {

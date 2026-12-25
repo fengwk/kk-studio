@@ -63,10 +63,6 @@ public class OfficialDaemonReleaseProvider implements DaemonReleaseProvider {
     this(feed, PlatformBuildInfo.version(), Clock.systemUTC());
   }
 
-  public OfficialDaemonReleaseProvider(OfficialReleaseFeed feed, Clock clock) {
-    this(feed, PlatformBuildInfo.version(), clock);
-  }
-
   OfficialDaemonReleaseProvider(OfficialReleaseFeed feed, String targetVersion) {
     this(feed, targetVersion, Clock.systemUTC());
   }

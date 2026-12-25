@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.platform.daemon;
 
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
 
-import java.time.Instant;
 import java.util.Map;
 import java.util.Objects;
 
@@ -72,10 +71,5 @@ public record DaemonPresignedPut(
     } catch (IllegalArgumentException error) {
       throw new IllegalArgumentException(name + " must be valid Unicode", error);
     }
-  }
-
-  /** 签名过期时刻；仅供读取方换算展示。 */
-  public Instant expiresAt() {
-    return Instant.ofEpochMilli(expiresAtEpochMs);
   }
 }

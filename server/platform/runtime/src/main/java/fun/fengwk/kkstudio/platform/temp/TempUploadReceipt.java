@@ -79,8 +79,7 @@ public record TempUploadReceipt(Registration registration, UUID consumedBySessio
           filename,
           mediaType,
           sizeBytes,
-          sha256,
-          expiresAt);
+          sha256);
     }
   }
 
@@ -92,8 +91,7 @@ public record TempUploadReceipt(Registration registration, UUID consumedBySessio
       String filename,
       String mediaType,
       long sizeBytes,
-      String sha256,
-      Instant expiresAt) {}
+      String sha256) {}
 
   private static void requireHash(String value) {
     if (value == null || !SHA256.matcher(value).matches()) {

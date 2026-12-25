@@ -108,7 +108,7 @@ public class ModelRepository {
     return jdbcClient
         .sql(
             """
-            select gm.group_model_id, gm.member_model_id, m.name, gm.variant, m.kind, m.config
+            select gm.group_model_id, m.name, gm.variant, m.kind, m.config
             from model_group_member gm
             join model m on m.owner_user_id = gm.owner_user_id and m.id = gm.member_model_id
             where gm.group_model_id in (:groups)
@@ -119,7 +119,6 @@ public class ModelRepository {
             (rs, rowNum) ->
                 new GroupMemberRow(
                     rs.getObject("group_model_id", UUID.class),
-                    rs.getObject("member_model_id", UUID.class),
                     rs.getString("name"),
                     rs.getString("variant"),
                     ModelKind.valueOf(rs.getString("kind")),
@@ -128,7 +127,7 @@ public class ModelRepository {
   }
 
   public record GroupMemberRow(
-      UUID groupId, UUID memberId, String name, String variant, ModelKind kind, String config) {}
+      UUID groupId, String name, String variant, ModelKind kind, String config) {}
 
   public Model getById(UUID ownerUserId, UUID id) {
     return findById(ownerUserId, id, "");

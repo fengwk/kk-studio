@@ -16,7 +16,6 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateArtifact;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateCommand;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdatePhase;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateProgress;
-import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateResult;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentUpdateListener;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
@@ -182,10 +181,10 @@ public class EnvironmentUpdateService implements EnvironmentUpdateListener {
   }
 
   @Override
-  public void onUpdateResult(EnvironmentId environmentId, DaemonUpdateResult result) {
+  public void onUpdateResult(EnvironmentId environmentId, DaemonUpdatePhase phase) {
     Objects.requireNonNull(environmentId, "environmentId");
-    Objects.requireNonNull(result, "result");
-    if (result.phase() != DaemonUpdatePhase.FAILED) {
+    Objects.requireNonNull(phase, "phase");
+    if (phase != DaemonUpdatePhase.FAILED) {
       return;
     }
     // 回执只是接收事实：失败统一收敛为一条去敏、有界运维事件，不建立任务状态。

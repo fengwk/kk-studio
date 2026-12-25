@@ -348,6 +348,6 @@ class HarnessTurnSubmissionServiceTest {
             .driver("builtin")
             .version(version)
             .build();
-    return new AgentRuntime(agent, ACTOR, version, null, null, List.of(), null);
+    return new AgentRuntime(agent, ACTOR, null, null, List.of(), null);
   }
 }

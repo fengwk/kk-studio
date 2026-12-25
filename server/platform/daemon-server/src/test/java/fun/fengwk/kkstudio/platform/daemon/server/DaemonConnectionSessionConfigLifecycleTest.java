@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSup
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.Fixture;
 
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.logging.Handler;
 import java.util.logging.Level;
@@ -84,7 +85,9 @@ class DaemonConnectionSessionConfigLifecycleTest {
     fixture.configs.put(
         ENVIRONMENT_ID,
         new EnvironmentConfigSnapshot(
-            3L, DaemonConfiguration.newBuilder().setBashExecutable(" /opt/secret-token ").build()));
+            3L,
+            DaemonConfiguration.newBuilder().setBashExecutable(" /opt/secret-token ").build(),
+            Map.of()));
 
     try (ConfigLog log = new ConfigLog()) {
       fixture.server.environmentChanged(ENVIRONMENT_ID);

@@ -60,47 +60,47 @@ class ToolResultFinalizerTest {
 
   @Test
   void countPhysicalLinesMatchesSpec() {
-    assertEquals(0, ToolResultFinalizer.countPhysicalLines(null));
-    assertEquals(0, ToolResultFinalizer.countPhysicalLines(""));
-    assertEquals(1, ToolResultFinalizer.countPhysicalLines("hello"));
-    assertEquals(1, ToolResultFinalizer.countPhysicalLines("hello\n"));
-    assertEquals(1, ToolResultFinalizer.countPhysicalLines("hello\r\n"));
-    assertEquals(2, ToolResultFinalizer.countPhysicalLines("hello\nworld"));
-    assertEquals(2, ToolResultFinalizer.countPhysicalLines("hello\r\nworld\r\n"));
-    assertEquals(1, ToolResultFinalizer.countPhysicalLines("\n"));
-    assertEquals(2, ToolResultFinalizer.countPhysicalLines("\n\n"));
-    assertEquals(3, ToolResultFinalizer.countPhysicalLines("a\nb\nc"));
+    assertEquals(0, TerminalTextMetrics.countPhysicalLines(null));
+    assertEquals(0, TerminalTextMetrics.countPhysicalLines(""));
+    assertEquals(1, TerminalTextMetrics.countPhysicalLines("hello"));
+    assertEquals(1, TerminalTextMetrics.countPhysicalLines("hello\n"));
+    assertEquals(1, TerminalTextMetrics.countPhysicalLines("hello\r\n"));
+    assertEquals(2, TerminalTextMetrics.countPhysicalLines("hello\nworld"));
+    assertEquals(2, TerminalTextMetrics.countPhysicalLines("hello\r\nworld\r\n"));
+    assertEquals(1, TerminalTextMetrics.countPhysicalLines("\n"));
+    assertEquals(2, TerminalTextMetrics.countPhysicalLines("\n\n"));
+    assertEquals(3, TerminalTextMetrics.countPhysicalLines("a\nb\nc"));
   }
 
   @Test
   void extractRawPreviewIsUtf8AndLineSafeWithoutMarker() {
-    assertEquals("", ToolResultFinalizer.extractRawPreview(null));
-    assertEquals("", ToolResultFinalizer.extractRawPreview(""));
+    assertEquals("", TerminalTextMetrics.extractRawPreview(null));
+    assertEquals("", TerminalTextMetrics.extractRawPreview(""));
 
     // 小文本原样返回
     String small = "hello world\nline 2";
-    assertEquals(small, ToolResultFinalizer.extractRawPreview(small));
+    assertEquals(small, TerminalTextMetrics.extractRawPreview(small));
 
     // 超过 20 行：截断在第 20 行，不开启第 21 行
     StringBuilder thirtyLines = new StringBuilder();
     for (int i = 1; i <= 30; i++) {
       thirtyLines.append("line ").append(i).append("\n");
     }
-    String previewLines = ToolResultFinalizer.extractRawPreview(thirtyLines.toString());
-    assertEquals(20, ToolResultFinalizer.countPhysicalLines(previewLines));
+    String previewLines = TerminalTextMetrics.extractRawPreview(thirtyLines.toString());
+    assertEquals(20, TerminalTextMetrics.countPhysicalLines(previewLines));
     assertTrue(previewLines.endsWith("line 20\n"));
     assertFalse(previewLines.contains("line 21"));
 
     // 超过 2048 字节：截断在 2048 字节内且不截断 code point
     String longLine = "a".repeat(3000);
-    String previewBytes = ToolResultFinalizer.extractRawPreview(longLine);
+    String previewBytes = TerminalTextMetrics.extractRawPreview(longLine);
     assertEquals(ToolResultFinalizer.TRUNCATED_PREVIEW_MAX_UTF8_BYTES, previewBytes.length());
     assertFalse(previewBytes.contains("..."));
 
     // 包含 4-byte emoji 且边界在 emoji 中间时，不会产生破碎码点
     int budget = ToolResultFinalizer.TRUNCATED_PREVIEW_MAX_UTF8_BYTES;
     String emojiText = "a".repeat(budget - 1) + "\uD83D\uDE00" + "tail".repeat(100);
-    String previewEmoji = ToolResultFinalizer.extractRawPreview(emojiText);
+    String previewEmoji = TerminalTextMetrics.extractRawPreview(emojiText);
     assertEquals("a".repeat(budget - 1), previewEmoji);
     byte[] emojiBytes = previewEmoji.getBytes(StandardCharsets.UTF_8);
     assertTrue(emojiBytes.length <= budget);
@@ -242,7 +242,7 @@ class ToolResultFinalizerTest {
     assertNotNull(resource.textMetadata());
     assertEquals(largeText.length(), resource.textMetadata().totalBytes());
     assertEquals(1, resource.textMetadata().totalLines());
-    assertEquals(ToolResultFinalizer.extractRawPreview(largeText), resource.preview());
+    assertEquals(TerminalTextMetrics.extractRawPreview(largeText), resource.preview());
   }
 
   @Test
@@ -651,7 +651,7 @@ class ToolResultFinalizerTest {
         payload.getBytes(StandardCharsets.UTF_8).length
             < ToolResultFinalizer.READ_INLINE_MAX_UTF8_BYTES);
     assertTrue(
-        ToolResultFinalizer.countPhysicalLines(payload)
+        TerminalTextMetrics.countPhysicalLines(payload)
             <= ToolResultFinalizer.READ_INLINE_MAX_LINES);
 
     ToolResultFinalizer.Outcome.Success success =
@@ -711,7 +711,7 @@ class ToolResultFinalizerTest {
     ResourceResultContent byteResource =
         assertInstanceOf(ResourceResultContent.class, byteSuccess.result().contents().getFirst());
     assertEquals("read-result.txt", byteResource.resource().name());
-    assertEquals(ToolResultFinalizer.extractRawPreview(oversized), byteResource.preview());
+    assertEquals(TerminalTextMetrics.extractRawPreview(oversized), byteResource.preview());
 
     // 物理行超限：2021 行（字节远小于 320 KiB）
     RecordingStager lineStore = new RecordingStager();

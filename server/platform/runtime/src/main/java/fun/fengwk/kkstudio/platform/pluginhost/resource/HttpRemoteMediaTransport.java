@@ -59,14 +59,7 @@ final class HttpRemoteMediaTransport implements RemoteMediaTransport {
     this(connectTimeout, destinationResolver, null, ProxySelector.getDefault());
   }
 
-  /** 测试装配：可注入只面向本地测试服务器的 TLS 策略；生产使用系统默认信任与主机名校验。 */
-  HttpRemoteMediaTransport(
-      Duration connectTimeout,
-      OutboundDestinationResolver destinationResolver,
-      TlsSocketStrategy tlsStrategy) {
-    this(connectTimeout, destinationResolver, tlsStrategy, ProxySelector.getDefault());
-  }
-
+  /** 测试装配：可注入只面向本地测试服务器的 TLS 策略与代理；生产使用系统默认信任与主机名校验。 */
   HttpRemoteMediaTransport(
       Duration connectTimeout,
       OutboundDestinationResolver destinationResolver,

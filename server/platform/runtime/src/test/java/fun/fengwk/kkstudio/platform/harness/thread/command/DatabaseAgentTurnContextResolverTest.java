@@ -107,7 +107,6 @@ class DatabaseAgentTurnContextResolverTest {
     var context =
         resolver.resolve(
             THREAD_ID, ROOT_SESSION_ID, mock(EntryPath.class), identity(), runtime, preparation);
-    assertEquals(List.of("local-a", "cloud"), context.subagents());
     assertEquals(
         List.of("local-a", "cloud"),
         context.subagentBindings().stream().map(b -> b.name()).toList());
@@ -132,7 +131,6 @@ class DatabaseAgentTurnContextResolverTest {
             unavailableRuntime,
             preparation);
     assertTrue(context.subagentBindings().isEmpty());
-    assertTrue(context.subagents().isEmpty());
     assertTrue(context.toolBindings().isEmpty());
     assertFalse(prompt(context).contains("<available_subagents>"));
   }
@@ -189,7 +187,6 @@ class DatabaseAgentTurnContextResolverTest {
                     .version(7L)
                     .build(),
                 new UUID(0L, 555L),
-                7L,
                 null,
                 null,
                 List.of(),
@@ -332,7 +329,7 @@ class DatabaseAgentTurnContextResolverTest {
             .tools(tools)
             .version(7L)
             .build();
-    return new AgentRuntime(agent, OWNER_ID, 7L, null, null, subagents, null);
+    return new AgentRuntime(agent, OWNER_ID, null, null, subagents, null);
   }
 
   private static CurrentEnvironmentContext environment() {

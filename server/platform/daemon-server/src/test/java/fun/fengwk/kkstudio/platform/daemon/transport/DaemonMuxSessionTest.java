@@ -61,7 +61,6 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPairGenerator;
-import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -583,7 +582,7 @@ class DaemonMuxSessionTest {
       revoke = closeTransport;
       admissionAttempts++;
       if (retry) {
-        return new DaemonAdmission.RetryLater(Duration.ofSeconds(5));
+        return new DaemonAdmission.RetryLater();
       }
       return reject ? new DaemonAdmission.Rejected() : admitted;
     }

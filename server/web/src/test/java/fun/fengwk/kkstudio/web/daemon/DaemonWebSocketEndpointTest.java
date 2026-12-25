@@ -59,6 +59,7 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -103,7 +104,9 @@ class DaemonWebSocketEndpointTest {
     leaseStore = new FakeLeaseStore(INITIAL_GENERATION, VALID_TOKEN);
     EnvironmentConfigSource configSource =
         ignored ->
-            Optional.of(new EnvironmentConfigSnapshot(1, DaemonConfiguration.getDefaultInstance()));
+            Optional.of(
+                new EnvironmentConfigSnapshot(
+                    1, DaemonConfiguration.getDefaultInstance(), Map.of()));
     EnvironmentSessionListener sessionListener = ignored -> leaseStore.ready.countDown();
     EnvironmentUpdateListener updateListener = (environmentId, result) -> {};
     DaemonResourceTicketService ticketService = mock(DaemonResourceTicketService.class);
@@ -121,7 +124,8 @@ class DaemonWebSocketEndpointTest {
             () -> settings,
             configExecutor,
             receiptLookup,
-            Clock.systemUTC());
+            Clock.systemUTC(),
+            null);
 
     timers = Executors.newSingleThreadScheduledExecutor();
     controller =
@@ -511,7 +515,7 @@ class DaemonWebSocketEndpointTest {
       if (archived
           || !validToken.equals(registrationToken)
           || !generation.get().equals(expectedGeneration)) {
-        return new LeaseBindResult.Rejected("test registration rejected");
+        return new LeaseBindResult.Rejected();
       }
       UUID leaseToken = UUID.randomUUID();
       activeLeaseToken.set(leaseToken);

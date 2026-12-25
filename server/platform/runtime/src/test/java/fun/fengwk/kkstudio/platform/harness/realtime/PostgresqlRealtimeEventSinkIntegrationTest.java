@@ -175,7 +175,7 @@ class PostgresqlRealtimeEventSinkIntegrationTest {
     assertEquals(oversized.threadId(), reference.threadId());
     assertEquals(
         codec.encodeEventPayload(oversized),
-        payloadBuffer.get(reference.payloadId()).orElseThrow().canonicalJson());
+        payloadBuffer.get(reference.payloadId()).orElseThrow());
     RealtimeNotificationCodec.Envelope.Event lastEvent =
         assertInstanceOf(RealtimeNotificationCodec.Envelope.Event.class, received.get(2));
     assertEquals(last, lastEvent.event());
