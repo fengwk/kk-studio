@@ -34,7 +34,6 @@ function provider(id: string, name: string): ProviderDTO {
     name,
     description: null,
     providerType: 'openai',
-    promptCacheRetentions: ['NONE', 'SHORT', 'LONG'],
     baseUrl: null,
     credential: { configured: true },
     modelCallTimeoutMillis: '1800000',

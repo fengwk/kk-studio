@@ -733,9 +733,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     var key = UUID.randomUUID();
     var trigger = once("2099-01-01");
     var draft = draft("scheduled input", trigger, continueTarget());
-    var fromPreview = schedules.preview(actor, space, trigger, "UTC");
-    assertEquals(List.of(Instant.parse("2099-01-01T12:00:00Z")), fromPreview);
     var created = schedules.create(actor, space, key, draft);
+    assertEquals(Instant.parse("2099-01-01T12:00:00Z"), created.nextDueAt());
 
     assertEquals(created, schedules.create(actor, space, key, draft));
     assertEquals(
@@ -747,7 +746,6 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                         actor, space, key, draft("different", trigger, continueTarget())))
             .reason());
     assertEquals(List.of(created), schedules.list(actor, space));
-    assertEquals(fromPreview.getFirst(), created.nextDueAt());
   }
 
   /** Metadata edits preserve an existing due time; timing edits and resume recompute it. */
@@ -1000,7 +998,19 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         "INVALID_SCHEDULE",
         assertThrows(
                 DomainException.class,
-                () -> schedules.preview(actor, space, once("2099-01-01"), "no/such-zone"))
+                () ->
+                    schedules.create(
+                        actor,
+                        space,
+                        UUID.randomUUID(),
+                        new ChatSpaceScheduleDraftDTO(
+                            "Bad zone",
+                            "input",
+                            true,
+                            once("2099-01-01"),
+                            "no/such-zone",
+                            agent,
+                            continueTarget())))
             .reason());
     assertEquals(
         "INVALID_SCHEDULE",
@@ -1012,6 +1022,18 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             UUID.randomUUID(),
             new ChatSpaceScheduleDraftDTO(
                 "Elapsed", "input", false, once("2000-01-01"), "UTC", agent, continueTarget()));
+    assertEquals(
+        "INVALID_SCHEDULE",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    schedules.patch(
+                        actor,
+                        space,
+                        elapsed.id(),
+                        new ChatSpaceSchedulePatchDTO(
+                            "1", null, null, null, null, "no/such-zone", null, null)))
+            .reason());
     assertEquals(
         "INVALID_SCHEDULE",
         assertThrows(

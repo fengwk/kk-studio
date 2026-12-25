@@ -41,7 +41,6 @@ import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentConfigurationProb
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDTO;
 import fun.fengwk.kkstudio.platform.environment.http.EnvironmentController;
-import fun.fengwk.kkstudio.platform.environment.http.EnvironmentSummaryController;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.web.HttpBoundaryConfiguration;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
@@ -59,7 +58,6 @@ class EnvironmentControllerTest {
   private static final UUID ENV_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
   private EnvironmentService environmentService;
   private MockMvc mockMvc;
-  private MockMvc summaryMvc;
 
   @BeforeEach
   void setUp() {
@@ -80,24 +78,6 @@ class EnvironmentControllerTest {
                 new HttpBoundaryConfiguration.CanonicalUuidBinding(),
                 new ProblemAdvice(new MessageService()))
             .build();
-    summaryMvc =
-        MockMvcBuilders.standaloneSetup(new EnvironmentSummaryController(environmentService))
-            .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
-            .build();
-  }
-
-  @Test
-  void summaryRemainsOwnerScopedForSignedInUsers() throws Exception {
-    when(environmentService.list(OWNER)).thenReturn(List.of());
-
-    summaryMvc
-        .perform(
-            get("/api/platform/environment-summaries")
-                .requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, principal()))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.length()").value(0));
-
-    verify(environmentService).list(OWNER);
   }
 
   @Test

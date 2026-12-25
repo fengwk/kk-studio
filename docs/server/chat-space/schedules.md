@@ -9,7 +9,6 @@
   - `REPEAT`：频率可选 `DAILY`（每天）、`WEEKDAYS`（周一至周五）、`WEEKLY`（每周）、`HOURLY`（每小时）或 `CRON`（5 段 Cron 表达式），按排期声明的 IANA 时区（如 `Asia/Shanghai`）计算本地触发时间。
 - **夏令时（DST）确定性映射**：跳过不存在的本地时刻；时钟回拨时，同一本地时刻只取第一次对应的时间。
 - **故障补偿窗口（`catchUpMinutes`）**：节点重启或短暂故障恢复后，若错过的最近一次触发点距当前时间不超过 `catchUpMinutes`（范围 `0–1440` 分钟，省略时默认 `10` 分钟，`0` 不补跑已错过的触发点），仍按原逻辑触发点补跑一次。
-- **无副作用预览**：`POST /api/chat-spaces/{spaceId}/schedules/preview` 按给定触发器与时区返回未来触发预览时间，不写数据库。
 
 ## 三类目标模式
 
@@ -49,7 +48,6 @@
 | 路径 | 方法 | 说明 |
 | --- | --- | --- |
 | `/` | `GET` / `POST` | 列出空间排期；新建排期（必填规范小写 `Idempotency-Key`） |
-| `/preview` | `POST` | 预览未来触发时刻（不落库） |
 | `/{id}` | `PATCH` / `DELETE` | 局部编辑或启停排期（请求体 `expectedVersion` CAS）；删除排期（查询参数 `expectedVersion` CAS） |
 | `/{id}/runs` | `GET` / `POST` | 按 `before` 游标分页查运行历史；立即手动触发一次（必填 `Idempotency-Key`） |
 

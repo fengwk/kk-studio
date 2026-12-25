@@ -205,7 +205,6 @@ const SAMPLE_PROVIDER: ProviderDTO = {
   name: 'openai',
   description: 'OpenAI 官方 API 服务提供方',
   providerType: 'openai',
-  promptCacheRetentions: ['NONE', 'SHORT', 'LONG'],
   baseUrl: 'https://api.openai.com/v1',
   credential: { configured: true },
   modelCallTimeoutMillis: '60000',
@@ -587,7 +586,6 @@ const FORM_PROVIDER: ProviderDTO = {
   name: 'demo-provider',
   description: null,
   baseUrl: 'https://api.example.com/v1',
-  promptCacheRetentions: ['NONE'],
 }
 
 function ResourceFormsHarness() {

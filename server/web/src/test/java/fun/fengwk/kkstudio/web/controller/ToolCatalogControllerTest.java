@@ -30,7 +30,7 @@ class ToolCatalogControllerTest extends WebPostgresTestSupport {
 
   @Test
   void exposesOnlySelectableToolMetadataByName() throws Exception {
-    // 工具条目的唯一身份是模型可见 name，对外暴露确切字段集合（name、description、environmentSupport、provider），
+    // 工具条目的唯一身份是模型可见 name，对外暴露确切字段集合（name、description、provider），
     // 不泄露内部身份与实现字段。
     MvcResult result =
         mockMvc
@@ -54,9 +54,7 @@ class ToolCatalogControllerTest extends WebPostgresTestSupport {
     }
 
     assertNotNull(readEntry, "expected catalog entry for 'read'");
-    assertEquals(
-        Set.of("name", "description", "environmentSupport", "provider"),
-        Set.copyOf(readEntry.propertyNames()));
+    assertEquals(Set.of("name", "description", "provider"), Set.copyOf(readEntry.propertyNames()));
     assertEquals("builtin", readEntry.path("provider").path("id").asText());
     assertEquals("Built-in", readEntry.path("provider").path("name").asText());
   }

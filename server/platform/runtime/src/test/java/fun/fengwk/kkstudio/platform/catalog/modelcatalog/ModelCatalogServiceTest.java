@@ -54,7 +54,6 @@ class ModelCatalogServiceTest {
 
     ModelCatalogPageDTO first = service.page(null, null, 20);
     assertEquals(List.of("d1", "d2", "d3", "g1", "g2"), modelIds(first));
-    assertEquals(START, first.getFetchedAt());
     assertFalse(first.isLoading());
     assertNull(first.getError());
     assertEquals(1, calls.get());
@@ -65,7 +64,7 @@ class ModelCatalogServiceTest {
     clock.advance(Duration.ofHours(6));
     ModelCatalogPageDTO refreshed = service.page(null, null, 20);
     assertEquals(2, calls.get(), "six-hour boundary is expired");
-    assertEquals(clock.instant(), refreshed.getFetchedAt());
+    assertEquals(List.of("d1", "d2", "d3", "g1", "g2"), modelIds(refreshed));
   }
 
   @Test
@@ -101,7 +100,7 @@ class ModelCatalogServiceTest {
   }
 
   @Test
-  void failedRefreshKeepsPreviousSnapshotAndRealFetchedAt() {
+  void failedRefreshKeepsPreviousSnapshotAndOriginalExpiry() {
     AtomicInteger calls = new AtomicInteger();
     ModelCatalogService service =
         service(
@@ -113,17 +112,22 @@ class ModelCatalogServiceTest {
             });
 
     ModelCatalogPageDTO first = service.page(null, null, 20);
-    Instant fetchedAt = first.getFetchedAt();
     List<String> ids = modelIds(first);
 
     clock.advance(Duration.ofHours(6).plusSeconds(1));
     ModelCatalogPageDTO failed = service.page(null, null, 20);
 
     assertEquals(ids, modelIds(failed));
-    assertEquals(fetchedAt, failed.getFetchedAt());
     assertTrue(failed.getError().contains("upstream boom"));
     assertFalse(failed.isLoading());
     assertEquals(2, calls.get());
+
+    // 失败未更新缓存时间：当前距首次成功拉取约 11 小时（超过 6 小时 TTL，而距失败时刻仅 5 小时），必须再次请求上游。
+    clock.advance(Duration.ofHours(5));
+    ModelCatalogPageDTO retried = service.page(null, null, 20);
+    assertEquals(3, calls.get(), "failed refresh must not extend the snapshot TTL");
+    assertNull(retried.getError());
+    assertEquals(ids, modelIds(retried));
   }
 
   @Test

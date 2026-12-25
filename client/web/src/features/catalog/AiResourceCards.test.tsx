@@ -84,7 +84,6 @@ function provider(overrides: Partial<ProviderDTO> = {}): ProviderDTO {
     name: 'minimax',
     description: null,
     providerType: 'openai',
-    promptCacheRetentions: ['NONE', 'SHORT', 'LONG'],
     baseUrl: 'https://api.example.test',
     credential: { configured: true },
     modelCallTimeoutMillis: '180000',

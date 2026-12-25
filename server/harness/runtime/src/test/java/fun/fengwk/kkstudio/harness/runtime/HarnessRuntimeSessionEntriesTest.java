@@ -3,15 +3,11 @@ package fun.fengwk.kkstudio.harness.runtime;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T1;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T2;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T5;
-import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.assistantEntry;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedBaseline;
-import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedOpenTurn;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.turnStartEntry;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessageEntry;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,7 +15,6 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
-import fun.fengwk.kkstudio.harness.api.history.SessionEntryPage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
@@ -33,9 +28,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
-/**
- * getThreadSessionEntries：返回 Session 全树（含非当前 head 的历史分支），且不改变 snapshot 的 root-to-head 投影与 version。
- */
+/** Thread 快照只投影当前 head 路径，Session 全量 Entry 保留在存储中；Session 线程查询只返回用户线程。 */
 class HarnessRuntimeSessionEntriesTest {
 
   private InMemoryHarnessStore store;
@@ -48,7 +41,7 @@ class HarnessRuntimeSessionEntriesTest {
   }
 
   @Test
-  void snapshotStaysOnActivePathWhileSessionEntriesIncludeInactiveSiblings() {
+  void snapshotStaysOnActivePathWhileInactiveSiblingsRemainStored() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
     UUID activeTurnStartId =
         store.transaction(
@@ -86,12 +79,13 @@ class HarnessRuntimeSessionEntriesTest {
         List.of(baseline.rootEntryId(), activeTurnStartId, activeUserId),
         snapshot.entrySlice().entries().stream().map(Entry::id).toList());
 
-    List<Entry> entries =
-        runtime.listSessionEntryPage(baseline.sessionId(), null, Integer.MAX_VALUE).entries();
+    List<Entry> stored =
+        store.transaction(
+            tx -> tx.entries().loadPageBySession(baseline.sessionId(), null, Integer.MAX_VALUE));
     assertEquals(
         List.of(baseline.rootEntryId(), activeTurnStartId, inactiveTurnStartId, activeUserId),
-        entries.stream().map(Entry::id).toList());
-    assertThrows(UnsupportedOperationException.class, () -> entries.add(null));
+        stored.stream().map(Entry::id).toList());
+    assertThrows(UnsupportedOperationException.class, () -> stored.add(null));
     assertEquals(
         1L,
         store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow()).version());
@@ -131,82 +125,10 @@ class HarnessRuntimeSessionEntriesTest {
   }
 
   @Test
-  void missingSessionIsNotFoundAndDoesNotMutateStore() {
+  void missingSessionThreadQueryIsNotFound() {
     DomainException error =
-        assertThrows(
-            DomainException.class,
-            () -> runtime.listSessionEntryPage(TestIds.id(999), null, Integer.MAX_VALUE).entries());
+        assertThrows(DomainException.class, () -> runtime.listThreadsBySession(TestIds.id(999)));
     assertEquals(DomainErrorCode.NOT_FOUND, error.code());
     assertEquals("session", error.resource());
-    assertEquals(
-        DomainErrorCode.NOT_FOUND,
-        assertThrows(DomainException.class, () -> runtime.listThreadsBySession(TestIds.id(999)))
-            .code());
-  }
-
-  @Test
-  void sessionEntryQueryDoesNotBumpVersion() {
-    HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    runtime.listSessionEntryPage(baseline.sessionId(), null, Integer.MAX_VALUE).entries();
-    runtime.listSessionEntryPage(baseline.sessionId(), null, Integer.MAX_VALUE).entries();
-    ThreadState thread =
-        store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow());
-    assertEquals(0L, thread.version());
-  }
-
-  @Test
-  void paginatedSessionEntriesAdvanceByCreationKeysetAndKeepParentsBeforeChildren() {
-    HarnessRuntimeTestSupport.TurnBaseline baseline = seedOpenTurn(store);
-    UUID userId =
-        store.transaction(
-            tx -> {
-              UUID id = tx.nextId();
-              tx.entries()
-                  .insert(
-                      userMessageEntry(id, baseline.sessionId(), baseline.turnStartEntryId(), T2));
-              return id;
-            });
-    UUID assistantId =
-        store.transaction(
-            tx -> {
-              UUID id = tx.nextId();
-              tx.entries().insert(assistantEntry(id, baseline.sessionId(), userId, T2));
-              return id;
-            });
-
-    SessionEntryPage first = runtime.listSessionEntryPage(baseline.sessionId(), null, 2);
-    assertEquals(
-        List.of(baseline.rootEntryId(), baseline.turnStartEntryId()),
-        first.entries().stream().map(Entry::id).toList());
-    assertTrue(first.hasMore());
-
-    SessionEntryPage second =
-        runtime.listSessionEntryPage(baseline.sessionId(), first.entries().getLast().id(), 2);
-    assertEquals(List.of(userId, assistantId), second.entries().stream().map(Entry::id).toList());
-    assertFalse(second.hasMore());
-
-    SessionEntryPage exhausted =
-        runtime.listSessionEntryPage(baseline.sessionId(), second.entries().getLast().id(), 2);
-    assertTrue(exhausted.entries().isEmpty());
-    assertFalse(exhausted.hasMore());
-
-    assertEquals(
-        DomainErrorCode.NOT_FOUND,
-        assertThrows(
-                DomainException.class, () -> runtime.listSessionEntryPage(TestIds.id(999), null, 2))
-            .code());
-    assertEquals(
-        DomainErrorCode.VALIDATION,
-        assertThrows(
-                DomainException.class,
-                () -> runtime.listSessionEntryPage(baseline.sessionId(), TestIds.id(999), 2))
-            .code());
-    assertEquals(
-        DomainErrorCode.VALIDATION,
-        assertThrows(
-                DomainException.class,
-                () -> runtime.listSessionEntryPage(baseline.sessionId(), null, 0))
-            .code());
-    assertThrows(NullPointerException.class, () -> runtime.listSessionEntryPage(null, null, 2));
   }
 }

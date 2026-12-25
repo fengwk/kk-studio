@@ -4,7 +4,6 @@ import { routeApplicationEvents } from './application-events-mux'
 import type {
   ChatSpaceBranchCreateDTO,
   ChatSpaceEnvironmentDTO,
-  EnvironmentSummaryDTO,
   ChatSpaceForksRequest,
   HarnessBranchSettingsDTO,
   HarnessThreadSnapshotDTO,
@@ -159,12 +158,6 @@ async function mockHistorySpace(context: BrowserContext) {
     if (path === `/api/chat-spaces/${SPACE_ID}/agents` && method === 'GET') return json([
       { id: AGENT_ID, name: 'assistant', driver: 'builtin', description: null, runtime: null, ownerId: USER_ID, sharedInSpace: false },
     ])
-    if (path === '/api/platform/environment-summaries' && method === 'GET') {
-      const summaries: EnvironmentSummaryDTO[] = [
-        { id: ENVIRONMENT_ID, name: 'Test environment', status: 'READY', ready: true, capabilities: [] },
-      ]
-      return json(summaries)
-    }
     if (path === '/api/platform/models' && method === 'GET') return json([
       {
         id: TEST_MODEL_ID, type: 'MODEL', name: 'Test model', providerName: 'test', modelId: 'test/model',

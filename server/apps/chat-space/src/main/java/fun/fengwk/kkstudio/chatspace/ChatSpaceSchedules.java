@@ -59,12 +59,6 @@ public class ChatSpaceSchedules {
     return repository.list(spaceId);
   }
 
-  @Transactional(readOnly = true)
-  public List<Instant> preview(UUID actor, UUID spaceId, ScheduleTriggerDTO trigger, String zone) {
-    spaces.requireMember(actor, spaceId);
-    return ChatSpaceScheduleRules.next(trigger, zone, repository.now(), 3);
-  }
-
   @Transactional(isolation = Isolation.READ_COMMITTED)
   public ChatSpaceScheduleDTO create(
       UUID actor, UUID spaceId, UUID requestKey, ChatSpaceScheduleDraftDTO draft) {
@@ -83,9 +77,9 @@ public class ChatSpaceSchedules {
       }
       return repository.find(spaceId, id, false).orElseThrow();
     }
-    List<Instant> initialTimes =
-        ChatSpaceScheduleRules.next(draft.trigger(), draft.timeZone(), repository.now(), 1);
-    Instant due = draft.enabled() ? ChatSpaceScheduleRules.requireNext(initialTimes) : null;
+    Instant initialNext =
+        ChatSpaceScheduleRules.next(draft.trigger(), draft.timeZone(), repository.now());
+    Instant due = draft.enabled() ? ChatSpaceScheduleRules.requireNext(initialNext) : null;
     var result =
         new ChatSpaceScheduleDTO(
             id,
@@ -182,14 +176,14 @@ public class ChatSpaceSchedules {
       throw ChatSpaceScheduleRules.invalid();
     }
     boolean timingChanged = !trigger.equals(locked.trigger()) || !zone.equals(locked.timeZone());
-    List<Instant> nextTimes = ChatSpaceScheduleRules.next(trigger, zone, repository.now(), 1);
+    Instant nextTime = ChatSpaceScheduleRules.next(trigger, zone, repository.now());
     Instant due;
     if (!enabled) {
       due = null;
     } else if (!timingChanged && locked.enabled() && locked.nextDueAt() != null) {
       due = locked.nextDueAt();
     } else {
-      due = ChatSpaceScheduleRules.requireNext(nextTimes);
+      due = ChatSpaceScheduleRules.requireNext(nextTime);
     }
     var updated =
         new ChatSpaceScheduleDTO(

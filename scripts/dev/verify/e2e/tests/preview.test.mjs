@@ -23,7 +23,7 @@ test('seed case reads the flat Agent contract and checks its UUID-based Model re
   }).map(([name, providerType], i) => ({
     id: id(20 + i), name, description: 'fixture', providerType, credential: { configured: false },
     modelCallTimeoutMillis: null, modelCallIdleTimeoutMillis: null, modelHttpRetryStatusCodes: null,
-    promptCacheRetentions: ['NONE', 'SHORT'], version: '0', createdAt: 0, updatedAt: 0,
+    version: '0', createdAt: 0, updatedAt: 0,
   }))
   const ctx = {
     vars: {},

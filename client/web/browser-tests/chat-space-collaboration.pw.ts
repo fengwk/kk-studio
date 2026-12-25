@@ -1,7 +1,7 @@
 import { expect, test, type Page } from './fixture'
 import type { BrowserContext, Locator, TestInfo } from '@playwright/test'
 import { routeApplicationEvents } from './application-events-mux'
-import type { ChatSpaceEnvironmentDTO, EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
+import type { ChatSpaceEnvironmentDTO } from '@/shared/api/generated/contracts'
 import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtures'
 
 import { checks, identity, locales } from './workbench-review/checks'
@@ -180,13 +180,6 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
       state.shared = true
       await route.fulfill({ status: 204 })
       notifySubscribers(state, 'chat-space', SPACE_ID)
-      return
-    }
-    if (path === `/api/platform/environment-summaries` && method === 'GET') {
-      const environmentId = account.id === OWNER_ID ? OWNER_ENVIRONMENT_ID : MEMBER_ENVIRONMENT_ID
-      const name = account.id === OWNER_ID ? OWNER_ENVIRONMENT : MEMBER_ENVIRONMENT
-      const summaries: EnvironmentSummaryDTO[] = [{ id: environmentId, name, ready: true, status: 'READY', capabilities: [] }]
-      await route.fulfill({ json: summaries })
       return
     }
     if (method === 'GET' && ['/api/platform/models', '/api/platform/providers', '/api/platform/tools'].includes(path)) {

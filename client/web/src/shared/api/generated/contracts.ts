@@ -743,17 +743,6 @@ export interface ChatSpaceSchedulePatchDTO {
   target?: ChatSpaceScheduleTargetDTO | null
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSchedulePreviewDTO */
-export interface ChatSpaceSchedulePreviewDTO {
-  next: number[]
-}
-
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSchedulePreviewRequestDTO */
-export interface ChatSpaceSchedulePreviewRequestDTO {
-  trigger: ScheduleTriggerDTO
-  timeZone: string
-}
-
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunDTO */
 export interface ChatSpaceScheduleRunDTO {
   id: string
@@ -1317,28 +1306,6 @@ export const ENVIRONMENT_STATUS_VALUES: readonly EnvironmentStatus[] = [
   'OFFLINE',
 ]
 
-/** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSummaryDTO */
-export interface EnvironmentSummaryDTO {
-  id: string
-  name: string
-  status: EnvironmentStatus
-  ready: boolean
-  statusExpiresAt?: number | null
-  capabilities: EnvironmentCapabilityDTO[]
-}
-
-/** Java：fun.fengwk.kkstudio.harness.tool.EnvironmentSupport */
-export type EnvironmentSupport =
-  | 'NONE'
-  | 'ROUTED'
-  | 'REQUIRED'
-
-export const ENVIRONMENT_SUPPORT_VALUES: readonly EnvironmentSupport[] = [
-  'NONE',
-  'ROUTED',
-  'REQUIRED',
-]
-
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateCommandStatus */
 export type EnvironmentUpdateCommandStatus =
   | 'CURRENT'
@@ -1669,12 +1636,6 @@ export interface HarnessSessionEntryDTO {
   payload: unknown
   createdAt: number
   usageCost: HarnessUsageCostDTO | null
-}
-
-/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessSessionEntryPageDTO */
-export interface HarnessSessionEntryPageDTO {
-  items: HarnessSessionEntryDTO[]
-  nextCursor: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessStoppedThreadReceiptDTO */
@@ -2201,7 +2162,6 @@ export interface ModelCatalogLimitDTO {
 /** Java：fun.fengwk.kkstudio.platform.catalog.dto.ModelCatalogPageDTO */
 export interface ModelCatalogPageDTO {
   generation: string
-  fetchedAt?: number | null
   loading: boolean
   error?: string | null
   items: ModelCatalogCandidateDTO[]
@@ -2604,7 +2564,6 @@ export interface ProviderDTO {
   modelCallTimeoutMillis: string
   modelCallIdleTimeoutMillis: string
   modelHttpRetryStatusCodes: number[] | null
-  promptCacheRetentions: PromptCacheRetention[]
   version: string
   createdAt: number
   updatedAt: number
@@ -3124,7 +3083,6 @@ export const THREAD_RUNTIME_STATUS_VALUES: readonly ThreadRuntimeStatus[] = [
 export interface ToolCatalogEntryDTO {
   name: string
   description: string
-  environmentSupport?: EnvironmentSupport | null
   provider: ToolProviderDTO
 }
 
@@ -3364,11 +3322,6 @@ export interface ApiRoutes {
     query: { cursor?: string; limit?: number; rootThreadId?: string }
     response: InteractionPageDTO
   }
-  'GET /api/harness/sessions/{sessionId}/entries': {
-    path: { sessionId: string }
-    query: { cursor?: string; limit?: number }
-    response: HarnessSessionEntryPageDTO
-  }
   'GET /api/harness/sessions/{sessionId}/entries/{entryId}/system/{section}': {
     path: { entryId: string; section: string; sessionId: string }
     response: HarnessSystemSectionDTO
@@ -3392,10 +3345,6 @@ export interface ApiRoutes {
     path: { threadId: string }
     query: { agentId: string }
     response: HarnessLocalModelsDTO
-  }
-  'GET /api/harness/threads/{threadId}/local-turns/{runId}/question': {
-    path: { runId: string; threadId: string }
-    response: unknown
   }
   'GET /api/harness/threads/{threadId}/tree': {
     path: { threadId: string }
@@ -3421,9 +3370,6 @@ export interface ApiRoutes {
   'GET /api/platform/agents/{id}': {
     path: { id: string }
     response: AgentDTO
-  }
-  'GET /api/platform/environment-summaries': {
-    response: EnvironmentSummaryDTO[]
   }
   'GET /api/platform/environments': {
     response: EnvironmentDTO[]
@@ -3470,10 +3416,6 @@ export interface ApiRoutes {
   'GET /api/platform/models/capabilities': {
     query: { modelId: string; providerName: string }
     response: ModelCapabilitiesDTO
-  }
-  'GET /api/platform/models/{*name}': {
-    path: { name: string }
-    response: ModelDTO
   }
   'GET /api/platform/providers': {
     response: ProviderDTO[]
@@ -3594,11 +3536,6 @@ export interface ApiRoutes {
     path: { spaceId: string }
     body: ChatSpaceScheduleDraftDTO
     response: ChatSpaceScheduleDTO
-  }
-  'POST /api/chat-spaces/{spaceId}/schedules/preview': {
-    path: { spaceId: string }
-    body: ChatSpaceSchedulePreviewRequestDTO
-    response: ChatSpaceSchedulePreviewDTO
   }
   'POST /api/chat-spaces/{spaceId}/schedules/{id}/runs': {
     path: { id: string; spaceId: string }

@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.chatspace;
 
+import org.jspecify.annotations.Nullable;
+
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -8,7 +10,6 @@ import fun.fengwk.kkstudio.harness.api.session.Names;
 
 import java.time.DateTimeException;
 import java.time.Instant;
-import java.util.List;
 import java.util.UUID;
 
 /** Validation, timing and change notification rules shared by schedule management and execution. */
@@ -17,19 +18,19 @@ final class ChatSpaceScheduleRules {
 
   private ChatSpaceScheduleRules() {}
 
-  static List<Instant> next(ScheduleTriggerDTO trigger, String zone, Instant after, int limit) {
+  static @Nullable Instant next(ScheduleTriggerDTO trigger, String zone, Instant after) {
     try {
-      return ScheduleTiming.next(trigger, zone, after, limit);
+      return ScheduleTiming.next(trigger, zone, after, 1).stream().findFirst().orElse(null);
     } catch (DateTimeException | IllegalArgumentException error) {
       throw invalid();
     }
   }
 
-  static Instant requireNext(List<Instant> times) {
-    if (times.isEmpty()) {
+  static Instant requireNext(@Nullable Instant time) {
+    if (time == null) {
       throw invalid();
     }
-    return times.getFirst();
+    return time;
   }
 
   static String title(String value) {

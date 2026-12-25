@@ -3,8 +3,6 @@ package fun.fengwk.kkstudio.platform.catalog.tool;
 import org.springframework.stereotype.Service;
 
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
-import fun.fengwk.kkstudio.harness.contributor.api.ToolRequirements;
-import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.platform.catalog.dto.ToolCatalogEntryDTO;
 
@@ -36,12 +34,9 @@ public class ToolCatalogQueryService {
   private static ToolCatalogEntryDTO toDto(SelectableTool selectable) {
     ToolContribution contribution = selectable.contribution();
     ToolDescriptor descriptor = contribution.definition().descriptor();
-    ToolRequirements requirements = contribution.requirements();
     ToolCatalogEntryDTO dto = new ToolCatalogEntryDTO();
     dto.setName(descriptor.name());
     dto.setDescription(descriptor.description());
-    dto.setEnvironmentSupport(
-        requirements == null ? EnvironmentSupport.NONE : requirements.environmentSupport());
     dto.setProvider(selectable.provider());
     return dto;
   }

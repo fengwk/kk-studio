@@ -332,7 +332,6 @@ function provider(): ProviderDTO {
     name: 'stub',
     description: 'Local provider',
     providerType: 'openai',
-    promptCacheRetentions: ['NONE', 'SHORT', 'LONG'],
     baseUrl: 'http://stub.local/v1',
     credential: { configured: true },
     modelCallTimeoutMillis: '1800000',

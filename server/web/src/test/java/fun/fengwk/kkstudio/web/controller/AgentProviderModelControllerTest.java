@@ -684,9 +684,9 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
                 .content(idBasedProviderBody.toString()))
         .andExpect(status().isBadRequest());
 
-    // Only Models expose a GET by name; no endpoint interprets the numeric segment as a DB ID.
+    // Neither Models nor Providers expose a GET by name; numeric segments are not DB IDs.
     mockMvc.perform(get("/api/platform/providers/1")).andExpect(status().isMethodNotAllowed());
-    mockMvc.perform(get("/api/platform/models/1")).andExpect(status().isNotFound());
+    mockMvc.perform(get("/api/platform/models/1")).andExpect(status().isMethodNotAllowed());
     mockMvc.perform(get("/api/platform/agents/1")).andExpect(status().isBadRequest());
     mockMvc
         .perform(

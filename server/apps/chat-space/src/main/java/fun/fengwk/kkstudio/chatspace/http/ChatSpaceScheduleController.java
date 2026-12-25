@@ -17,8 +17,6 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceSchedules;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDraftDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSchedulePatchDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSchedulePreviewDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSchedulePreviewRequestDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunPageDTO;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
@@ -41,15 +39,6 @@ public class ChatSpaceScheduleController {
   @GetMapping
   public List<ChatSpaceScheduleDTO> list(StudioPrincipal actor, @PathVariable UUID spaceId) {
     return schedules.list(actor.userId(), spaceId);
-  }
-
-  @PostMapping("/preview")
-  public ChatSpaceSchedulePreviewDTO preview(
-      StudioPrincipal actor,
-      @PathVariable UUID spaceId,
-      @RequestBody ChatSpaceSchedulePreviewRequestDTO request) {
-    return new ChatSpaceSchedulePreviewDTO(
-        schedules.preview(actor.userId(), spaceId, request.trigger(), request.timeZone()));
   }
 
   @PostMapping

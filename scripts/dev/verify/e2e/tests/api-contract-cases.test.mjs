@@ -131,7 +131,6 @@ test('tool catalog case accepts its public fields and rejects extra fields', asy
   const entries = [{
     name: 'task',
     description: 'fixture',
-    environmentSupport: 'NONE',
     provider: { kind: 'BUILTIN', id: 'builtin', name: 'Built-in' },
   }]
   const run = (tools) => getCase('catalog.internal_tools_hidden').run({

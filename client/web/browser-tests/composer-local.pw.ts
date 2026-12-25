@@ -6,7 +6,6 @@ import type {
   ChatSpaceForksCreated,
   ChatSpaceForksRequest,
   ChatSpaceTreeDTO,
-  EnvironmentSummaryDTO,
   InteractionPageDTO,
   ModelDTO,
   StudioAccountDTO,
@@ -84,13 +83,6 @@ const localAgent: AgentDTO = {
   version: '1',
   createdAt: 1767225600000,
   updatedAt: 1767225600000,
-}
-const environmentSummary: EnvironmentSummaryDTO = {
-  id: SOURCE_ENVIRONMENT_ID,
-  name: 'Local source environment',
-  status: 'OFFLINE',
-  ready: false,
-  capabilities: [],
 }
 const threadTree: ChatSpaceTreeDTO = {
   treeVersion: '1',
@@ -174,10 +166,6 @@ test('renders the active Local turn and forks a completed turn to an online envi
     }
     if (method === 'GET' && pathname === '/api/harness/interactions') {
       await route.fulfill({ json: emptyInteractions })
-      return
-    }
-    if (method === 'GET' && pathname === '/api/platform/environment-summaries') {
-      await route.fulfill({ json: [environmentSummary] })
       return
     }
     if (method === 'GET' && pathname === '/api/platform/agents') {

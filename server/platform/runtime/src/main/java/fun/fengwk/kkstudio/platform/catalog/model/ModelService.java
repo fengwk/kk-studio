@@ -77,15 +77,6 @@ public class ModelService {
         .toList();
   }
 
-  public ModelDTO getModel(UUID ownerUserId, String modelName) {
-    String name = canonicalName(modelName);
-    Model model = repository.getByName(ownerUserId, name);
-    if (model == null) {
-      throw DomainException.notFound(RESOURCE);
-    }
-    return toDto(ownerUserId, model);
-  }
-
   /** Resolves draft capabilities without requiring a persisted Model. */
   public ModelCapabilitiesDTO capabilities(UUID ownerUserId, String providerName, String modelId) {
     Provider provider = providerRepository.getByName(ownerUserId, providerName);

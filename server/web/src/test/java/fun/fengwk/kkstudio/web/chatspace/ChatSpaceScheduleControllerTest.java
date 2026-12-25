@@ -82,8 +82,6 @@ class ChatSpaceScheduleControllerTest {
   @BeforeEach
   void setUp() {
     when(schedules.list(ACTOR_ID, SPACE_ID)).thenReturn(List.of(schedule));
-    when(schedules.preview(ACTOR_ID, SPACE_ID, dailyTrigger(), "UTC"))
-        .thenReturn(List.of(DUE, DUE.plusSeconds(86400), DUE.plusSeconds(172800)));
     when(schedules.create(ACTOR_ID, SPACE_ID, KEY, draft())).thenReturn(schedule);
     when(schedules.patch(ACTOR_ID, SPACE_ID, SCHEDULE_ID, patchRequest())).thenReturn(schedule);
     when(schedules.runs(ACTOR_ID, SPACE_ID, SCHEDULE_ID, "cursor-1"))
@@ -108,26 +106,14 @@ class ChatSpaceScheduleControllerTest {
             .build();
   }
 
-  /** Exercises both read routes and verifies the preview request's trigger and zone mapping. */
   @Test
-  void listAndPreviewReturnSchedulesAndUpcomingTimes() throws Exception {
+  void listReturnsSchedules() throws Exception {
     mvc.perform(get(path("")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].id").value(SCHEDULE_ID.toString()))
         .andExpect(jsonPath("$[0].version").value(7));
 
-    mvc.perform(
-            post(path("/preview"))
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(
-                    """
-                    {"trigger":{"type":"REPEAT","frequency":"DAILY","time":"09:00"},"timeZone":"UTC"}
-                    """))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.next.length()").value(3));
-
     verify(schedules).list(ACTOR_ID, SPACE_ID);
-    verify(schedules).preview(ACTOR_ID, SPACE_ID, dailyTrigger(), "UTC");
   }
 
   /** Covers mutation routes, including UUID idempotency keys and the canonical version token. */

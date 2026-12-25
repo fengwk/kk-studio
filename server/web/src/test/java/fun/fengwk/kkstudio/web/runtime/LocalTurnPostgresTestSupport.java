@@ -215,9 +215,7 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
               HttpResponse.BodyHandlers.ofString());
       assertEquals(403, denied.statusCode(), denied.body());
     }
-    for (String route :
-        List.of(
-            "/api/harness/threads/" + thread, "/api/harness/sessions/" + session + "/entries")) {
+    for (String route : List.of("/api/harness/threads/" + thread)) {
       var snapshot =
           http.send(
               HttpRequest.newBuilder(URI.create(origin() + route))

@@ -4,7 +4,6 @@ import { APPLICATION_EVENTS_WEBSOCKET_URL, createApplicationEventsMuxPeer } from
 import { decodeServerMessage } from '@/platform/app-events/protocol'
 import type {
   ChatSpaceEnvironmentDTO,
-  EnvironmentSummaryDTO,
   HarnessBranchSettingsDTO,
   HarnessThreadSnapshotDTO,
 } from '@/shared/api/generated/contracts'
@@ -336,23 +335,6 @@ async function mockChatSpace(
       spaceReads.push(path)
       return json([{ id: SHARED_AGENT_ID, name: otherAgentName, driver: 'local', description: null,
         environmentId: OTHER_ENVIRONMENT_ID, runtime: 'claude', ownerId: SHARING_OWNER_ID, sharedInSpace: true }])
-    }
-    if (path === '/api/platform/environment-summaries' && method === 'GET') {
-      const crossSpaceSummary: EnvironmentSummaryDTO | null = crossSpace
-        ? { id: OTHER_ENVIRONMENT_ID, name: 'Space B environment', status: 'READY', ready: false, statusExpiresAt: 1, capabilities: [] }
-        : null
-      const currentSummary: EnvironmentSummaryDTO = {
-        id: sharedEnvironment ? PERSONAL_ENVIRONMENT_ID : ENVIRONMENT_ID,
-        name: ENVIRONMENT_NAME,
-        status: 'READY',
-        ready: true,
-        capabilities: [],
-      }
-      const summaries: EnvironmentSummaryDTO[] = [
-        ...(crossSpaceSummary == null ? [] : [crossSpaceSummary]),
-        currentSummary,
-      ]
-      return json(summaries)
     }
     if (path === '/api/platform/models' && method === 'GET') {
       return json([

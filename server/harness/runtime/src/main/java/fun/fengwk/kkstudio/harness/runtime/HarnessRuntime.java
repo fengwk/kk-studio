@@ -25,7 +25,6 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
-import fun.fengwk.kkstudio.harness.api.history.SessionEntryPage;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.interaction.EnvironmentToolWait;
@@ -79,7 +78,7 @@ import java.util.function.Predicate;
  * <p>本类实现 {@link #acceptCommands}（NEW_SESSION / NEW_THREAD / THREAD 单原语）、{@link #stopTurn}、{@link
  * #submitTurnToolInput}、{@link #decideTurnToolApproval}、{@link #setThreadYolo}、{@link
  * #renameSession}、{@link #manualCompactionAvailability}、{@link #compactThread}、{@link
- * #getThreadSnapshot}、 {@link #listThreadsBySession} 与 {@link #listSessionEntryPage}。
+ * #getThreadSnapshot} 与 {@link #listThreadsBySession}。
  *
  * <p>Thread 控制请求值类型位于 {@code harness.api.thread}。
  */
@@ -813,36 +812,6 @@ public final class HarnessRuntime implements JobOperations {
             throw DomainException.notFound("entry", "entry does not exist in the session");
           }
           return tx.entries().loadPath(entryId);
-        });
-  }
-
-  /**
-   * 在单个短事务内按存储追加顺序读取一页 Session Entry（含非当前 head 路径上的历史分支）。
-   *
-   * <p>{@code afterEntryId} 可为 null；非 null 时必须属于该 Session。Session 不存在抛 NotFound，游标非法或 limit
-   * 非正抛校验错误。父节点先于子节点写入，因此分页不会让子节点先于父节点出现。
-   */
-  public SessionEntryPage listSessionEntryPage(UUID sessionId, UUID afterEntryId, int limit) {
-    Objects.requireNonNull(sessionId, "sessionId");
-    if (limit <= 0) {
-      throw DomainException.validation("limit", "limit must be positive");
-    }
-    int probeSize = limit == Integer.MAX_VALUE ? limit : limit + 1;
-    return store.transaction(
-        tx -> {
-          if (tx.sessions().find(sessionId).isEmpty()) {
-            throw DomainException.notFound("session", "session " + sessionId + " does not exist");
-          }
-          if (afterEntryId != null
-              && tx.entries()
-                  .find(afterEntryId)
-                  .filter(entry -> entry.sessionId().equals(sessionId))
-                  .isEmpty()) {
-            throw DomainException.validation("afterEntryId", "cursor must belong to the session");
-          }
-          List<Entry> rows = tx.entries().loadPageBySession(sessionId, afterEntryId, probeSize);
-          boolean hasMore = rows.size() > limit;
-          return new SessionEntryPage(hasMore ? rows.subList(0, limit) : rows, hasMore);
         });
   }
 

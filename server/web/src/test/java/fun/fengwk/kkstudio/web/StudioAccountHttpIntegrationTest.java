@@ -338,8 +338,6 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
     for (String route : new String[] {"providers", "agents", "models"}) {
       mvc.perform(get("/api/platform/" + route).cookie(userCookie)).andExpect(status().isOk());
     }
-    mvc.perform(get("/api/platform/environment-summaries").cookie(userCookie))
-        .andExpect(status().isOk());
     JsonNode userNode = mapper.readTree(user.getResponse().getContentAsString());
     String id = userNode.get("id").asText();
     mvc.perform(

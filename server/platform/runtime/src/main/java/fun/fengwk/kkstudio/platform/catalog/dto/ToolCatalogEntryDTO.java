@@ -1,9 +1,6 @@
 package fun.fengwk.kkstudio.platform.catalog.dto;
 
 import lombok.Data;
-import org.jspecify.annotations.Nullable;
-
-import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
 
 /** 可离线选择的工具 catalog 条目。 */
 @Data
@@ -14,9 +11,6 @@ public class ToolCatalogEntryDTO {
 
   /** 工具描述（非空白）。 */
   private String description;
-
-  /** Tool 与 Environment 的关系。 */
-  private @Nullable EnvironmentSupport environmentSupport;
 
   /** 工具提供者；目录条目必然来自某个 provider。 */
   private ToolProviderDTO provider;

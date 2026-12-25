@@ -29,10 +29,9 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
-import java.util.Objects;
 import java.util.UUID;
 
-/** Reads and durably answers a native Local turn question. */
+/** Durably answers a native Local turn question. */
 @Service
 public class LocalQuestionService {
   private static final int MAX_ANSWER_BYTES = 16 * 1024;
@@ -51,30 +50,6 @@ public class LocalQuestionService {
     this.authorization = authorization;
     this.transactions = new TransactionTemplate(transactionManager);
     this.transactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
-  }
-
-  public JsonNode get(StudioPrincipal actor, UUID threadId, UUID runId) {
-    TurnIdentity identity = activeIdentity(threadId, runId);
-    UUID rootId =
-        runtime.findRootThreadId(threadId).orElseThrow(() -> DomainException.notFound("thread"));
-    return Objects.requireNonNull(
-        transactions.execute(
-            status ->
-                store.transaction(
-                    tx -> {
-                      authorization.lockActive(actor.userId(), rootId, identity);
-                      tx.threads()
-                          .lock(threadId)
-                          .orElseThrow(() -> DomainException.notFound("thread"));
-                      LocalTurnStore turns = tx.driverStorage("local", LocalTurnStore.class);
-                      LocalTurnStore.Turn turn = turns.lock(runId).orElseThrow(() -> inactive());
-                      requireOpen(turn, threadId);
-                      JsonNode question = journal(turn.journal()).path("question");
-                      if (!isQuestionFrame(question)) {
-                        throw inactive();
-                      }
-                      return question.deepCopy();
-                    })));
   }
 
   public LocalAnswerReceiptDTO answer(
@@ -165,14 +140,6 @@ public class LocalQuestionService {
                 }));
   }
 
-  private TurnIdentity activeIdentity(UUID threadId, UUID runId) {
-    var frozen = frozenTurn(threadId, runId);
-    return runtime
-        .findActiveThreadTurn(threadId)
-        .filter(identity -> identity.equals(frozen.identity()))
-        .orElseThrow(() -> inactive());
-  }
-
   private FrozenTurn frozenTurn(UUID threadId, UUID runId) {
     LocalTurnStore.Turn turn =
         store.readSnapshot(
@@ -228,14 +195,6 @@ public class LocalQuestionService {
     return DomainException.conflict(
         "LOCAL_QUESTION_ALREADY_ANSWERED",
         "The Local question already has a conflicting answer request");
-  }
-
-  private static void requireOpen(LocalTurnStore.Turn turn, UUID threadId) {
-    if (!turn.threadId().equals(threadId)
-        || turn.endEntryId() != null
-        || turn.environmentId() == null) {
-      throw inactive();
-    }
   }
 
   private static boolean isQuestionFrame(JsonNode frame) {

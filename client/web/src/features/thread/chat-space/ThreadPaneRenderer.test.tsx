@@ -12,7 +12,7 @@ import { chatSpaceKeys } from '@/features/chat-space/queries'
 import { agentService } from '@/shared/api/agent-service'
 import { ApiError } from '@/shared/api/client'
 import * as apiClient from '@/shared/api/client'
-import type { ChatSpaceEnvironmentDTO, ChatSpaceTreeDTO, EnvironmentSummaryDTO, HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
+import type { ChatSpaceEnvironmentDTO, ChatSpaceTreeDTO, HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
 import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtures'
 import { harnessService } from '@/shared/api/harness-service'
 import { interactionService } from '@/shared/api/interaction-service'
@@ -217,10 +217,6 @@ describe('ThreadPaneRenderer', () => {
     const personal = testChatSpaceEnvironment({
       id: 'personal', name: sameName ? 'Workshop' : 'My own environment', ownerId: 'u-test',
     })
-    const personalSummary: EnvironmentSummaryDTO = {
-      id: personal.id, name: personal.name, status: personal.status, ready: personal.ready,
-      capabilities: personal.capabilities,
-    }
     // The workbench caches the directory's WebSocket baseline before opening the pane.
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
       treeVersion: '1', groups: [], items: [{ id: SESSION, kind: 'SESSION', position: 0, sessionTitle: 'My Session',
@@ -229,7 +225,6 @@ describe('ThreadPaneRenderer', () => {
     vi.mocked(fetch).mockImplementation(async (url) => {
       const json = (value: unknown) => new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } })
       if (url === '/api/chat-spaces/space/environments') return json(missing ? [personal] : [personal, placed])
-      if (url === '/api/platform/environment-summaries') return json([personalSummary])
       throw new Error(`Unexpected request: ${String(url)}`)
     })
 
@@ -370,7 +365,7 @@ describe('ThreadPaneRenderer', () => {
       if (endpoint === 'GET /api/harness/builtin/threads/{threadId}/request-summary') return {
         messages: [{ role: 'USER', contentCount: 1 }],
       }
-      if (endpoint === 'GET /api/chat-spaces/{spaceId}/agents' || endpoint === 'GET /api/platform/environment-summaries') return []
+      if (endpoint === 'GET /api/chat-spaces/{spaceId}/agents') return []
       if (endpoint === 'POST /api/chat-spaces/{spaceId}/forks') {
         forkCallCount += 1
         if (forkCallCount === 1) throw new Error('fork outcome unknown')
