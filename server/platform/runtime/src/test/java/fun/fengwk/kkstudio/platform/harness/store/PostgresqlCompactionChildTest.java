@@ -32,7 +32,6 @@ import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -880,8 +879,8 @@ class PostgresqlCompactionChildTest {
 
   /** 存储/生命周期夹具检查：脚本化 resolver 与 gateway 覆盖提交和后续消费，不作为生产手动压缩链验收。 */
   @ParameterizedTest
-  @CsvSource({"false, false", "true, false", "true, true"})
-  void userRequestCompactionMaintainsSummary(boolean stopped, boolean updateSettings) {
+  @CsvSource({"false", "true"})
+  void userRequestCompactionMaintainsSummary(boolean stopped) {
     ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(store, OVER_THRESHOLD_USAGE);
     UUID parentId = baseline.threadId();
     ThreadExecutionControl expectedControl =
@@ -922,23 +921,6 @@ class PostgresqlCompactionChildTest {
     processNext(childThreadId);
     UUID childModelId = openChildModel(childThreadId);
     String summary = "maintenance summary";
-    if (updateSettings) {
-      // 设置 Work 若在摘要结算前到达，不能吞掉设置，也不能提前打开父模型回合。
-      ThreadState parent = snapshot(parentId).thread();
-      runtime.acceptCommands(
-          new AcceptCommandsCommand(
-              new AcceptCommandsTarget.Thread(
-                  parentId, parent.headEntryId(), parent.nextCommandSequence()),
-              List.of(
-                  new NewThreadCommand(
-                      new SetExecutionCommandPayload(branchSettings().execution()),
-                      UUID.randomUUID(),
-                      ThreadCommandPayloadJsonCodec.requestHash(
-                          new SetExecutionCommandPayload(branchSettings().execution()))))),
-          AcceptancePreflight.IDENTITY);
-      processNext(parentId);
-      assertEquals(1, queuedCommandCount(parentId));
-    }
     runModelSuccess(childModelId, summary);
     processNext(childThreadId);
     assertTrue(findJoin(joinInvocationId).matched());
@@ -955,9 +937,6 @@ class PostgresqlCompactionChildTest {
         assertInstanceOf(CompactionPayload.class, summaryEntry.payload());
     assertEquals(summary, summaryPayload.summaryText());
 
-    if (updateSettings) {
-      processNext(parentId);
-    }
     // 维护成功不续作：父回到静止，不再请求 Work，也没有第二次模型准入。
     ThreadSnapshot settledSnapshot = snapshot(parentId);
     assertEquals(ThreadRuntimeStatus.IDLE, settledSnapshot.runtimeStatus());
@@ -1547,42 +1526,8 @@ class PostgresqlCompactionChildTest {
         resumeReason = conflict.reason();
       }
 
-      ThreadSnapshot ownerBeforeSettings = snapshot(ownerThreadId);
-      NewThreadCommand settingsCommand =
-          new NewThreadCommand(
-              new SetExecutionCommandPayload(branchSettings().execution()),
-              UUID.randomUUID(),
-              ThreadCommandPayloadJsonCodec.requestHash(
-                  new SetExecutionCommandPayload(branchSettings().execution())));
-      AcceptCommandsCommand settingsRequest =
-          new AcceptCommandsCommand(
-              new AcceptCommandsTarget.Thread(
-                  ownerThreadId,
-                  ownerBeforeSettings.thread().headEntryId(),
-                  ownerBeforeSettings.thread().nextCommandSequence()),
-              List.of(settingsCommand));
-      boolean settingsAccepted = false;
-      Throwable settingsAcceptFailure = null;
-      try {
-        stoppingRuntime.acceptCommands(settingsRequest, AcceptancePreflight.IDENTITY);
-        settingsAccepted = true;
-      } catch (Throwable failure) {
-        settingsAcceptFailure = failure;
-      }
-      boolean ownerSettingsWorkProcessed = false;
-      Throwable settingsProcessFailure = null;
-      if (settingsAccepted) {
-        try {
-          ownerSettingsWorkProcessed = processThreadWorkUntil(ownerThreadId);
-        } catch (Throwable failure) {
-          settingsProcessFailure = failure;
-        }
-      }
-      ThreadSnapshot ownerAfterSettings = snapshot(ownerThreadId);
-      boolean ownerStillStopped =
-          ownerAfterSettings.thread().executionControl() == ThreadExecutionControl.STOPPED;
-      boolean ownerWorkAfterSettings = hasWork(WorkTargetType.THREAD, ownerThreadId);
-      long ownerVersionAfterSettings = ownerAfterSettings.thread().version();
+      ThreadState ownerBeforeExit = snapshot(ownerThreadId).thread();
+      long ownerVersionBeforeExit = ownerBeforeExit.version();
 
       holdingGateway.release();
       boolean executionExited = executionThread.join(Duration.ofSeconds(5));
@@ -1611,13 +1556,9 @@ class PostgresqlCompactionChildTest {
 
       String observedResumeReason = resumeReason;
       boolean observedResumeAcceptedWhileHeld = resumeAcceptedWhileHeld;
-      boolean observedSettingsAccepted = settingsAccepted;
       boolean observedResumeAcceptedAfterExit = resumeAcceptedAfterExit;
       ThreadExecutionControl observedControlAfterResume = controlAfterResume;
-      Throwable observedSettingsAcceptFailure = settingsAcceptFailure;
-      Throwable observedSettingsProcessFailure = settingsProcessFailure;
       Throwable observedResumeAfterExitFailure = resumeAfterExitFailure;
-      boolean observedOwnerSettingsWorkProcessed = ownerSettingsWorkProcessed;
 
       assertAll(
           () -> assertTrue(stopInterruptedBody, "Stop must interrupt the held model body"),
@@ -1643,18 +1584,7 @@ class PostgresqlCompactionChildTest {
           () -> assertEquals(0, incompleteChildJoinsHeld),
           () -> assertEquals(HarnessConflictReason.EXIT_UNCONFIRMED.name(), observedResumeReason),
           () -> assertFalse(observedResumeAcceptedWhileHeld),
-          () -> assertTrue(observedSettingsAccepted),
-          () ->
-              assertNull(
-                  observedSettingsAcceptFailure,
-                  () -> "SET accept failed: " + observedSettingsAcceptFailure),
-          () ->
-              assertNull(
-                  observedSettingsProcessFailure,
-                  () -> "SET processing failed: " + observedSettingsProcessFailure),
-          () -> assertTrue(observedOwnerSettingsWorkProcessed),
-          () -> assertTrue(ownerStillStopped),
-          () -> assertFalse(ownerWorkAfterSettings),
+          () -> assertTrue(ownerBeforeExit.executionControl().isStopped()),
           () -> assertTrue(executionExited),
           () ->
               assertTrue(
@@ -1670,7 +1600,7 @@ class PostgresqlCompactionChildTest {
           () -> assertFalse(ownerWorkAfterExit),
           () ->
               assertEquals(
-                  ownerVersionAfterSettings + 1,
+                  ownerVersionBeforeExit + 1,
                   ownerVersionAfterExit,
                   "settling the held summary must advance the owner version cursor exactly once"),
           () -> assertTrue(observedResumeAcceptedAfterExit),

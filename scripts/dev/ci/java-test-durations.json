@@ -415,7 +415,6 @@
   "fun.fengwk.kkstudio.harness.runtime.thread.ThreadConstraintsTest": 0.005,
   "fun.fengwk.kkstudio.harness.runtime.thread.ThreadExecutionControlTest": 0.01,
   "fun.fengwk.kkstudio.harness.runtime.thread.ThreadStateTest": 0.04,
-  "fun.fengwk.kkstudio.harness.runtime.thread.command.CommandHarvestReducerTest": 0.023,
   "fun.fengwk.kkstudio.harness.runtime.thread.command.NewThreadCommandTest": 0.024,
   "fun.fengwk.kkstudio.harness.runtime.thread.command.ThreadCommandPayloadTest": 0.025,
   "fun.fengwk.kkstudio.harness.runtime.thread.command.ThreadCommandTest": 0.036,

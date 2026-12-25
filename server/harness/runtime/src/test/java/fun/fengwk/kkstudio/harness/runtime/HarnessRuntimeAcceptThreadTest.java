@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.runtime;
 
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T0;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T5;
+import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.notificationCommand;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.runtime;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedOpenTurn;
@@ -12,7 +13,6 @@ import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.user
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -26,17 +26,14 @@ import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AttachmentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
@@ -57,8 +54,8 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * acceptCommands 的 THREAD target：cursor 原子接受、ordered exact replay（hash / partial / order）、
- * SET_EXECUTION 静止 admission 与 batch shape（steering vs user batch）。
+ * acceptCommands 的 THREAD target：cursor 原子接受、ordered exact replay（hash / partial / order）、 batch
+ * shape（steering vs user batch）与 cursor-bound 批次游标约束。
  */
 class HarnessRuntimeAcceptThreadTest {
 
@@ -142,7 +139,7 @@ class HarnessRuntimeAcceptThreadTest {
         store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow());
     assertEquals(2L, advanced.nextCommandSequence());
 
-    // SET 前缀混合批次仍是 cursor-bound：stale sequence 确定性拒绝且零写入。
+    // 通知 + 消息混合批次仍是 cursor-bound：stale sequence 确定性拒绝且零写入。
     DomainException error =
         assertThrows(
             DomainException.class,
@@ -153,7 +150,7 @@ class HarnessRuntimeAcceptThreadTest {
                         baseline.rootEntryId(),
                         9,
                         List.of(
-                            setExecutionCommand(TestIds.id(2)),
+                            notificationCommand(TestIds.id(2)),
                             userMessageCommand(TestIds.id(3), "next"))),
                     AcceptancePreflight.IDENTITY));
     assertConflict(HarnessConflictReason.STALE_COMMAND_CURSOR, error);
@@ -189,7 +186,7 @@ class HarnessRuntimeAcceptThreadTest {
                 new AcceptCommandsCommand(
                     new AcceptCommandsTarget.Thread(baseline.threadId(), null, null),
                     List.of(
-                        setExecutionCommand(TestIds.id(3)),
+                        notificationCommand(TestIds.id(3)),
                         userMessageCommand(TestIds.id(4), "x"))),
                 AcceptancePreflight.IDENTITY));
   }
@@ -197,9 +194,9 @@ class HarnessRuntimeAcceptThreadTest {
   @Test
   void exactOrderedReplayReturnsExistingCommands() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    // THREAD user batch 只能含恰一条 user-like：多命令 batch 用 SET_* 前缀 + 单条 user 构造。
+    // THREAD user batch 只能含恰一条 user-like：多命令 batch 用通知 + 单条 user 构造。
     List<NewThreadCommand> batch =
-        List.of(setExecutionCommand(TestIds.id(9)), userMessageCommand(TestIds.id(1), "a"));
+        List.of(notificationCommand(TestIds.id(9)), userMessageCommand(TestIds.id(1), "a"));
     AcceptedCommands first =
         runtime.acceptCommands(
             thread(baseline.threadId(), baseline.rootEntryId(), 1, batch),
@@ -317,7 +314,7 @@ class HarnessRuntimeAcceptThreadTest {
   void orderedReplayRequiresFirstSequenceToMatchExpectedNext() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
     List<NewThreadCommand> batch =
-        List.of(setExecutionCommand(TestIds.id(9)), userMessageCommand(TestIds.id(1), "a"));
+        List.of(notificationCommand(TestIds.id(9)), userMessageCommand(TestIds.id(1), "a"));
     runtime.acceptCommands(
         thread(baseline.threadId(), baseline.rootEntryId(), 1, batch),
         AcceptancePreflight.IDENTITY);
@@ -340,7 +337,7 @@ class HarnessRuntimeAcceptThreadTest {
             baseline.threadId(),
             baseline.rootEntryId(),
             1,
-            List.of(setExecutionCommand(TestIds.id(9)), userMessageCommand(TestIds.id(1), "a"))),
+            List.of(notificationCommand(TestIds.id(9)), userMessageCommand(TestIds.id(1), "a"))),
         AcceptancePreflight.IDENTITY);
 
     DomainException partial =
@@ -353,7 +350,7 @@ class HarnessRuntimeAcceptThreadTest {
                         baseline.rootEntryId(),
                         1,
                         List.of(
-                            setExecutionCommand(TestIds.id(9)),
+                            notificationCommand(TestIds.id(9)),
                             userMessageCommand(TestIds.id(1), "a"),
                             userMessageCommand(TestIds.id(2), "b"))),
                     AcceptancePreflight.IDENTITY));
@@ -369,18 +366,18 @@ class HarnessRuntimeAcceptThreadTest {
                         baseline.rootEntryId(),
                         1,
                         List.of(
-                            setExecutionCommand(TestIds.id(9)),
+                            notificationCommand(TestIds.id(9)),
                             userMessageCommand(TestIds.id(1), "DIFFERENT"))),
                     AcceptancePreflight.IDENTITY));
     assertConflict(HarnessConflictReason.IDEMPOTENCY_KEY_REUSED, reused);
   }
 
   /**
-   * SET_EXECUTION 无 quiescent admission：live Model / THREAD Work 期间接受 {@code SET_EXECUTION + 恰一条
-   * user message}，只入队 / 推进 cursor，不改当前 open Turn（SET_* 由 Reducer 于下一个 INPUT 边界收割）。
+   * 游标约束批次无 quiescent admission：live Model / THREAD Work 期间接受 {@code notification + 恰一条 user
+   * message}，只入队 / 推进 cursor，不改当前 open Turn。
    */
   @Test
-  void setExecutionDuringLiveOrWorkIsAcceptedAndOnlyAdvancesCursor() {
+  void cursorBoundBatchDuringLiveOrWorkIsAcceptedAndOnlyAdvancesCursor() {
     // 场景一：Driver generation 活动（当前 open Turn 在跑）+ THREAD Work 行 —— 接受且只推进 cursor。
     HarnessRuntimeTestSupport.TurnBaseline live = seedOpenTurn(store);
     seedThreadWork(store, live.threadId());
@@ -400,7 +397,7 @@ class HarnessRuntimeAcceptThreadTest {
                 live.turnStartEntryId(),
                 1,
                 List.of(
-                    setExecutionCommand(TestIds.id(1)), userMessageCommand(TestIds.id(2), "hi"))),
+                    notificationCommand(TestIds.id(1)), userMessageCommand(TestIds.id(2), "hi"))),
             AcceptancePreflight.IDENTITY);
     assertFalse(liveResult.replayed());
     assertEquals(
@@ -423,7 +420,7 @@ class HarnessRuntimeAcceptThreadTest {
                 idle.rootEntryId(),
                 1,
                 List.of(
-                    setExecutionCommand(TestIds.id(3)), userMessageCommand(TestIds.id(4), "hi"))),
+                    notificationCommand(TestIds.id(3)), userMessageCommand(TestIds.id(4), "hi"))),
             AcceptancePreflight.IDENTITY);
     assertFalse(idleResult.replayed());
     // 只入队 + 推进 cursor：version +1、nextSeq 1->3、head 不变。
@@ -467,7 +464,7 @@ class HarnessRuntimeAcceptThreadTest {
     assertFalse(reminderOnly.replayed());
     assertEquals(ThreadCommandState.QUEUED, reminderOnly.acceptedCommands().getFirst().state());
 
-    // 非法（IAE）：SET_* 出现在 user-like 之后。
+    // 非法：非 user-like 通知出现在 user-like 之后，末尾不是 user-like。
     assertThrows(
         DomainException.class,
         () ->
@@ -478,7 +475,7 @@ class HarnessRuntimeAcceptThreadTest {
                     2,
                     List.of(
                         userMessageCommand(TestIds.id(5), "hi"),
-                        setExecutionCommand(TestIds.id(4)))),
+                        notificationCommand(TestIds.id(4)))),
                 AcceptancePreflight.IDENTITY));
   }
 
@@ -532,14 +529,6 @@ class HarnessRuntimeAcceptThreadTest {
             }));
   }
 
-  private static NewThreadCommand setExecutionCommand(UUID idempotencyKey) {
-    return new NewThreadCommand(
-        new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")),
-        idempotencyKey,
-        ThreadCommandPayloadJsonCodec.requestHash(
-            new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}"))));
-  }
-
   private static ThreadCommand durable(UUID threadId, long sequence, NewThreadCommand request) {
     return new ThreadCommand(
         threadId,
@@ -557,61 +546,6 @@ class HarnessRuntimeAcceptThreadTest {
     return Ticket.task(invocationId, null, null, "a".repeat(64), "assistant", 3, 3, 1, 1);
   }
 
-  /** 纯设置 batch 在 STOPPED 既有 Thread 上被接受：不复活为 RUNNABLE、不打开 INPUT turn / 不启动模型，仅入队等待下一 INPUT 边界收割。 */
-  @Test
-  void acceptsSettingsOnlyBatchWithoutResumingStoppedThreadOrOpeningTurn() {
-    HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    runtime.stopRoot(baseline.threadId());
-    ThreadState stopped =
-        store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow());
-    assertTrue(stopped.executionControl().isStopped());
-
-    AcceptedCommands result =
-        runtime.acceptCommands(
-            thread(
-                baseline.threadId(),
-                stopped.headEntryId(),
-                stopped.nextCommandSequence(),
-                List.of(setExecutionCommand(TestIds.id(1)))),
-            AcceptancePreflight.IDENTITY);
-
-    assertFalse(result.replayed());
-    assertEquals(1, result.acceptedCommands().size());
-    assertTrue(result.thread().executionControl().isStopped());
-    ThreadState after =
-        store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow());
-    assertTrue(after.executionControl().isStopped());
-    // 未打开 INPUT turn：head 不变，设置命令仅入队等待下一个 INPUT。
-    assertEquals(stopped.headEntryId(), after.headEntryId());
-    assertEquals(stopped.nextCommandSequence() + 1, after.nextCommandSequence());
-    List<ThreadCommand> queued = runtime.getThreadSnapshot(baseline.threadId()).queuedCommands();
-    assertEquals(1, queued.size());
-    assertEquals(ThreadCommandState.QUEUED, queued.getFirst().state());
-    // 纯设置不单独调用模型：STOPPED 线程仍无 active ModelInvocation。
-    assertNull(runtime.getThreadSnapshot(baseline.threadId()).generation());
-  }
-
-  /** RUNNABLE 既有 Thread 上的纯设置 batch 同样只入队、不打开 INPUT turn、不推进 head。 */
-  @Test
-  void settingsOnlyBatchOnRunnableThreadDoesNotOpenTurn() {
-    HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    AcceptedCommands result =
-        runtime.acceptCommands(
-            thread(
-                baseline.threadId(),
-                baseline.rootEntryId(),
-                1,
-                List.of(setExecutionCommand(TestIds.id(1)))),
-            AcceptancePreflight.IDENTITY);
-    assertFalse(result.replayed());
-    ThreadState after =
-        store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow());
-    assertEquals(baseline.rootEntryId(), after.headEntryId());
-    assertEquals(1L, after.version());
-    assertEquals(ThreadExecutionControl.RUNNABLE, after.executionControl());
-    assertEquals(1, runtime.getThreadSnapshot(baseline.threadId()).queuedCommands().size());
-  }
-
   /** Join 交付只追加 NOTIFICATION：既有 Thread 的 Join 接受必须携带真实末尾任务输入。 */
   @Test
   void rejectsJoinAcceptanceWithoutTrailingTaskInput() {
@@ -627,7 +561,7 @@ class HarnessRuntimeAcceptThreadTest {
                         baseline.threadId(),
                         baseline.rootEntryId(),
                         1,
-                        List.of(setExecutionCommand(TestIds.id(1)))),
+                        List.of(notificationCommand(TestIds.id(1)))),
                     join,
                     AcceptancePreflight.IDENTITY));
     assertTrue(error.getMessage().contains("batches must end with exactly one user-like input"));
@@ -635,38 +569,11 @@ class HarnessRuntimeAcceptThreadTest {
     assertTrue(runtime.findJoin(join.invocationId()).isEmpty());
   }
 
-  /** 既有 Thread 的 SET_EXECUTION 不得切换 Driver，即使目标 Driver 已安装且 settings 合法。 */
-  @Test
-  void existingThreadRejectsDriverChange() {
-    HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    DomainException error =
-        assertThrows(
-            DomainException.class,
-            () ->
-                runtime.acceptCommands(
-                    thread(
-                        baseline.threadId(),
-                        baseline.rootEntryId(),
-                        1,
-                        List.of(
-                            new NewThreadCommand(
-                                new SetExecutionCommandPayload(
-                                    new ExecutionSelection("builtin", "{}")),
-                                TestIds.id(1),
-                                ThreadCommandPayloadJsonCodec.requestHash(
-                                    new SetExecutionCommandPayload(
-                                        new ExecutionSelection("builtin", "{}")))),
-                            userMessageCommand(TestIds.id(2), "hello"))),
-                    AcceptancePreflight.IDENTITY));
-    assertTrue(error.getMessage().contains("driver cannot be changed on an existing thread"));
-    assertEquals(DomainErrorCode.VALIDATION, error.code());
-  }
-
   /** durable 命令 sequence 不连续时 ordered replay 拒绝，不返回部分或跨越 gap 的接受事实。 */
   @Test
   void orderedReplayRejectsNonContiguousDurableSequences() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    NewThreadCommand first = setExecutionCommand(TestIds.id(1));
+    NewThreadCommand first = notificationCommand(TestIds.id(1));
     NewThreadCommand second = userMessageCommand(TestIds.id(2), "hello");
     store.transaction(
         tx -> {

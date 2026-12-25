@@ -31,7 +31,7 @@
 
 ## 分支状态与命令邮箱
 
-分支的命令邮箱接收用户消息、定制消息、执行设置（`SET_EXECUTION`）和内部通知。`THREAD` 后台任务串行处理，设置本身不触发模型；续写只消费排队的设置，消息和通知留给下一次输入处理。停止、审批、问卷提交和切换免审批走专用控制接口，**无需排在当前工具之后**。
+分支的命令邮箱接收用户消息（`USER_MESSAGE`）、定制消息（`CUSTOM_MESSAGE`）和系统通知（`NOTIFICATION`）。`THREAD` 后台任务串行处理；输入回合消费排队的消息与通知，本轮分支设置取 Start 输入携带的设置，未携带时沿用当前分支设置；续写不消费排队的命令，消息和通知留给下一次输入处理。停止、审批、问卷提交和切换免审批走专用控制接口，**无需排在当前工具之后**。
 
 排队与已取消的命令保留正文，停止回执据此退回未发送的输入。应用命令时，写入历史并在同一事务中清空命令正文。重试按原请求指纹和提交者判定；已应用的输入通过 `applied_entry_id` 找到对应的 `TURN_START`，从中读取原回合身份，不从当前分支头推断。
 
@@ -158,9 +158,9 @@ Builtin 摘要压缩让后续模型请求读取摘要和保留段，原历史仍
 
 [运行时源码](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness) 以 `HarnessRuntime` 提供会话管理、命令、控制与查询，操作被拒时可查[冲突原因](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/HarnessConflictReason.java)。`api` 定义快照和值对象，`tool` 放工具描述与参数归一化，`codec` 只依赖这些值类型做严格 JSON 编解码，`spi` 是 Runtime 对 Driver 与存储暴露的端口，`contributor.api` 与 `contributor.builtin` 在其之上；内置工具实现属于 `contributor.builtin`，由 `HarnessCatalog` 冻结后经平台 `RuntimeToolCatalog` 查找，`runtime` 不直接依赖内置工具实现。`runtime` 通过 `HarnessStore`、`WorkStore` 等接口使用平台存储与调度能力。`tool`、`contributor` 和 `prompt` 不得导入 `runtime.*`。
 
-本地 Driver 的未结束运行独占步骤规划：THREAD Work 检测到存活运行后完成本次 claim，不消费输入或设置，不创建续写步骤；运行结束后仍按物理退出围栏等待 Daemon 确认。
+本地 Driver 的未结束运行独占步骤规划：THREAD Work 检测到存活运行后完成本次 claim，不消费排队的消息或通知，不创建续写步骤；运行结束后仍按物理退出围栏等待 Daemon 确认。
 
-`ExecutionActivity.read` 在同一事务中读取活动步骤、续写、输入、owner 压缩、未完成子 Join、存活 shell 任务、Driver 存活运行和退出记录，统一供快照、状态列表、执行树、输入控制、Join 终态冻结及删除准入使用。Join 冻结前重新读取本事务最新 ThreadState；嵌套子任务尚未完成时不冻结父 Join。通知可位于步骤输入段或两个步骤之间；输入需求只按命令及接纳水位判断，不因历史中出现通知再次唤醒，原生程序已消费的本地通知不构成新的 KK 输入。自有步骤尚未关闭时，即使 Driver 已清理私有状态，也保留活动身份以允许 Stop 收尾。此评估优先报告活动步骤；STOPPED 的未完成子任务或未确认退出为 `EXIT_PENDING`，否则保留维护压缩的 `RUNNING`；未停止且只剩后台任务时为 `WAITING`，先于残留退出记录。只有 `IDLE` 表示已收敛。定时输入按整棵执行树检查收敛，并额外等待排队的控制命令归约，避免越过设置变更。身份从自有步骤、续写步骤、Driver 运行锚点、排队用户消息、最近关闭的自有步骤依次解析；STOPPED 或 IDLE 不返回身份，没有执行身份的内部线程允许为空。
+`ExecutionActivity.read` 在同一事务中读取活动步骤、续写、输入、owner 压缩、未完成子 Join、存活 shell 任务、Driver 存活运行和退出记录，统一供快照、状态列表、执行树、输入控制、Join 终态冻结及删除准入使用。Join 冻结前重新读取本事务最新 ThreadState；嵌套子任务尚未完成时不冻结父 Join。通知可位于步骤输入段或两个步骤之间；输入需求只按命令及接纳水位判断，不因历史中出现通知再次唤醒，原生程序已消费的本地通知不构成新的 KK 输入。自有步骤尚未关闭时，即使 Driver 已清理私有状态，也保留活动身份以允许 Stop 收尾。此评估优先报告活动步骤；STOPPED 的未完成子任务或未确认退出为 `EXIT_PENDING`，否则保留维护压缩的 `RUNNING`；未停止且只剩后台任务时为 `WAITING`，先于残留退出记录。只有 `IDLE` 表示已收敛。定时输入按整棵执行树检查收敛，并要求每个 Thread 邮箱中没有排队命令（含不唤醒模型的回执通知）。身份从自有步骤、续写步骤、Driver 运行锚点、排队用户消息、最近关闭的自有步骤依次解析；STOPPED 或 IDLE 不返回身份，没有执行身份的内部线程允许为空。
 
 Driver 可通过 `liveExecution` 返回运行 ID、首个 `TURN_START` 锚点、等待标记及任务列表，身份只从历史锚点读取。本地 Driver 仅返回未停止线程上没有 `journal.stop` 标记的未结束运行。宿主内 kk-cli 的本地来源权限按此运行 ID 校验，身份从运行的首个步骤锚点解析，不要求该锚点等于当前打开步骤；跨步骤和后台等待不切换执行身份，停止或撤权后立即失效。其自身及以它为父的退出记录不阻塞该活动评估；快照与 `job_list` 通过 `LiveJobs` 合并 Driver 原生任务、子任务与后台 shell。
 

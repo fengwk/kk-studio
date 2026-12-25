@@ -8,7 +8,6 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -35,37 +34,9 @@ class ThreadCommandPayloadJsonCodecTest {
         List.of(
             new UserMessageCommandPayload(user("hello")),
             new CustomMessageCommandPayload(user("custom")),
-            new CustomMessageCommandPayload(user("compaction"), identity()),
-            new SetExecutionCommandPayload(EXECUTION));
+            new CustomMessageCommandPayload(user("compaction"), identity()));
     for (ThreadCommandPayload payload : payloads) {
       assertEquals(payload, codec.decode(payload.type(), codec.encode(payload)));
-    }
-  }
-
-  @Test
-  void encodesExecutionWithoutTypeDiscriminator() {
-    assertEquals(
-        "{\"execution\":{\"driver\":\"builtin\",\"settings\":{}}}",
-        codec.encode(new SetExecutionCommandPayload(EXECUTION)));
-  }
-
-  @Test
-  void decodesStrictExecutionPayload() {
-    assertEquals(
-        new SetExecutionCommandPayload(EXECUTION),
-        codec.decode(
-            ThreadCommandType.SET_EXECUTION,
-            "{\"execution\":{\"driver\":\"builtin\",\"settings\":{}}}"));
-    for (String json :
-        List.of(
-            "{}",
-            "{\"execution\":{\"driver\":\"builtin\"}}",
-            "{\"execution\":{\"driver\":\" builtin\",\"settings\":{}}}",
-            "{\"execution\":{\"driver\":\"builtin\",\"settings\":{},\"extra\":1}}",
-            "{\"execution\":{\"driver\":\"builtin\",\"settings\":{}}} {}")) {
-      assertThrows(
-          IllegalArgumentException.class,
-          () -> codec.decode(ThreadCommandType.SET_EXECUTION, json));
     }
   }
 
@@ -84,16 +55,17 @@ class ThreadCommandPayloadJsonCodecTest {
 
   @Test
   void rejectsWrongTypeDispatchAndMalformedInputs() {
-    String executionJson = codec.encode(new SetExecutionCommandPayload(EXECUTION));
     assertThrows(
         IllegalArgumentException.class,
-        () -> codec.decode(ThreadCommandType.USER_MESSAGE, executionJson));
+        () ->
+            codec.decode(
+                ThreadCommandType.USER_MESSAGE,
+                "{\"execution\":{\"driver\":\"builtin\",\"settings\":{}}}"));
     assertThrows(
-        IllegalArgumentException.class,
-        () -> codec.decode(ThreadCommandType.SET_EXECUTION, "null"));
+        IllegalArgumentException.class, () -> codec.decode(ThreadCommandType.NOTIFICATION, "null"));
     assertThrows(NullPointerException.class, () -> codec.decode(null, "{}"));
     assertThrows(
-        NullPointerException.class, () -> codec.decode(ThreadCommandType.SET_EXECUTION, null));
+        NullPointerException.class, () -> codec.decode(ThreadCommandType.NOTIFICATION, null));
   }
 
   /** 命令中的 identity 沿用严格边界：未知字段与错误类型都是 IllegalArgumentException。 */

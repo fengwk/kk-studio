@@ -20,9 +20,6 @@ import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.ToolApprovalCommand;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
@@ -31,7 +28,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApprovalDecision;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
-import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
@@ -301,7 +297,7 @@ class HarnessRuntimeStopConcurrencyTest {
                               new AcceptCommandsTarget.Thread(
                                   baseline.threadId(), baseline.rootEntryId(), 1),
                               List.of(
-                                  setExecutionCommand(TestIds.id(10)),
+                                  HarnessRuntimeTestSupport.notificationCommand(TestIds.id(10)),
                                   userMessageCommand(TestIds.id(1), "a"))),
                           AcceptancePreflight.IDENTITY)));
       Future<Attempt> second =
@@ -314,7 +310,7 @@ class HarnessRuntimeStopConcurrencyTest {
                               new AcceptCommandsTarget.Thread(
                                   baseline.threadId(), baseline.rootEntryId(), 1),
                               List.of(
-                                  setExecutionCommand(TestIds.id(11)),
+                                  HarnessRuntimeTestSupport.notificationCommand(TestIds.id(11)),
                                   userMessageCommand(TestIds.id(2), "b"))),
                           AcceptancePreflight.IDENTITY)));
       Attempt one = first.get();
@@ -329,14 +325,6 @@ class HarnessRuntimeStopConcurrencyTest {
     } finally {
       pool.shutdownNow();
     }
-  }
-
-  private static NewThreadCommand setExecutionCommand(UUID idempotencyKey) {
-    return new NewThreadCommand(
-        new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")),
-        idempotencyKey,
-        ThreadCommandPayloadJsonCodec.requestHash(
-            new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}"))));
   }
 
   private static HarnessRuntime runtime(InMemoryHarnessStore store) {

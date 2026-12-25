@@ -138,7 +138,7 @@ final class OwnerTurnSettlement {
                 now));
     ThreadState advanced = thread.advanceHead(turnEndId, now);
     tx.threads().update(advanced);
-    requestNextWork(tx, claim, advanced, start.trigger(), turnEndId, outcome, continueModel, now);
+    requestNextWork(tx, claim, advanced, turnEndId, outcome, continueModel, now);
   }
 
   /** 把票据结果折成一个结果 payload：取消 / 失败落 AssistantError，成功落压缩评估结果。 */
@@ -197,12 +197,11 @@ final class OwnerTurnSettlement {
         outcome == TurnEndOutcome.STOPPED ? join.invocationId() : null);
   }
 
-  /** 结算后仅任务内压缩可机械续作；维护期间另行排队的设置在关闭回合后单独应用。 */
+  /** 结算后按排队需求或机械续作请求下一次 THREAD 工作。 */
   private void requestNextWork(
       HarnessStore.Transaction tx,
       ClaimedWork claim,
       ThreadState advanced,
-      CompactionTrigger trigger,
       UUID turnEndId,
       TurnEndOutcome outcome,
       boolean continueModel,
@@ -210,15 +209,11 @@ final class OwnerTurnSettlement {
     boolean stopped = advanced.executionControl().isStopped();
     List<ThreadCommand> queued = tx.commands().loadQueued(advanced.id());
     boolean hasQueuedDemand = ThreadInputDemand.hasQueuedDemand(queued);
-    boolean deferredSettings =
-        trigger == CompactionTrigger.USER_REQUEST
-            && queued.stream().anyMatch(command -> command.type().isSetting());
     EntryPath endPath = tx.entries().loadPath(turnEndId);
     boolean compactionCancelled = outcome == TurnEndOutcome.STOPPED;
     boolean mechanicalWake = !stopped && outcome == TurnEndOutcome.COMPLETED && continueModel;
     boolean requestThread =
-        deferredSettings
-            || (!compactionCancelled && ((hasQueuedDemand && !stopped) || mechanicalWake));
+        !compactionCancelled && ((hasQueuedDemand && !stopped) || mechanicalWake);
     if (mechanicalWake) {
       ThreadLifecycleCoordinator.remindSoftBudgetIfDue(tx, advanced, endPath, now);
     }

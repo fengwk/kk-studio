@@ -667,7 +667,6 @@ create table harness_thread_command (
         kind in (
             'USER_MESSAGE',
             'CUSTOM_MESSAGE',
-            'SET_EXECUTION',
             'NOTIFICATION'
         )
     ),

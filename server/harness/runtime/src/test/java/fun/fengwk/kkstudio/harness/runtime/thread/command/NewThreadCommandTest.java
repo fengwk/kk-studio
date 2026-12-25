@@ -8,9 +8,7 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AttachmentMessageContent;
@@ -46,10 +44,6 @@ class NewThreadCommandTest {
         "db7757bb8c2563ed5fb21aaae55c4b139a51ea63fe2cb691ec49ff0d6d9ee601",
         ThreadCommandPayloadJsonCodec.requestHash(
             new CustomMessageCommandPayload(AgentMessage.user("compact now"))));
-    assertEquals(
-        "17d42f769d6fb77ffefe2d692db6dad2aa4463182007b34b2ffb6d86e922c703",
-        ThreadCommandPayloadJsonCodec.requestHash(
-            new SetExecutionCommandPayload(new ExecutionSelection("builtin", "{}"))));
   }
 
   /** preflight 把 ATTACHMENT 物化为 RESOURCE：幂等键保留，durable payload 自身 hash 与 raw 不同。 */

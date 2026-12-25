@@ -32,13 +32,6 @@ class BranchSettingsTest {
   }
 
   @Test
-  void copiesExecutionSelection() {
-    BranchSettings base = new BranchSettings(AGENT_ID, EXECUTION);
-    ExecutionSelection replacement = new ExecutionSelection("remote", "{}");
-    assertEquals(new BranchSettings(AGENT_ID, replacement), base.withExecution(replacement));
-  }
-
-  @Test
   void acceptsNullExecutionAndRejectsNullAgent() {
     assertNull(new BranchSettings(AGENT_ID, null).execution());
     assertThrows(NullPointerException.class, () -> new BranchSettings(null, EXECUTION));

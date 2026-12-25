@@ -11,9 +11,9 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProces
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.plainRequest;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.requestThreadWork;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedBaseline;
-import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedChildCommand;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedClosedTurn;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedCommand;
+import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedCommandWithIdentity;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.successResponse;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.thread;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.threadState;
@@ -33,7 +33,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -45,12 +44,10 @@ import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
-import fun.fengwk.kkstudio.harness.api.history.EntryType;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
-import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
@@ -64,7 +61,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
@@ -89,6 +85,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** ThreadProcessor continuation / input planning 与同事务 resolve 提交、reschedule：每个 claim 恰执行一个动作。 */
 class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
@@ -236,20 +233,11 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     assertEquals(1, fixture.resolver.calls);
   }
 
-  /**
-   * 测试意图：INPUT 全快照有序消费 setup 前缀、USER、CUSTOM（每条恰好一次，包含消息之后的 settings）；无 queued 消息时仍启动 CONTINUATION。
-   */
+  /** 已关闭 turn 存在排队用户消息时以 INPUT 消费，无排队输入时保持普通 CONTINUATION。 */
   @Test
-  void continuationDueConsumesOrderedPrefixExactlyOnceAndKeepsPlainContinuation() {
+  void continuationDueConsumesQueuedInputAndKeepsPlainContinuation() {
     Fixture fixture = fixture();
     var baseline = seedClosedTurn(fixture.store, true);
-    UUID modelCommand =
-        seedCommand(
-            fixture.store,
-            baseline.threadId(),
-            new SetExecutionCommandPayload(
-                BuiltinExecution.of(
-                    UUID.nameUUIDFromBytes("model-b".getBytes(StandardCharsets.UTF_8)), "v2")));
     UUID userCommand =
         seedCommand(
             fixture.store,
@@ -258,19 +246,11 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     requestThreadWork(fixture.store, baseline.threadId());
     fixture.resolver.autoConsistent = true;
 
-    // claim1：安全边界先应用 SET_MODEL，append SETTINGS 快照并标记命令 applied（不调度模型）。
-    assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
-    // claim2：INPUT 消费 USER 后续输入。
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
 
     EntryPath path = path(fixture.store, baseline.threadId());
-    assertEquals(EntryType.SETTINGS, path.entries().get(5).payload().type());
-    TurnStartPayload input = (TurnStartPayload) path.entries().get(7).payload();
+    TurnStartPayload input = (TurnStartPayload) path.entries().get(6).payload();
     assertEquals(TurnStartReason.INPUT, input.reason());
-    assertEquals(builtinModelId("model-b"), builtinExecution(input.settings()).modelName());
-    assertEquals(
-        ThreadCommandState.APPLIED,
-        command(fixture.store, baseline.threadId(), modelCommand).state());
     assertEquals(
         ThreadCommandState.APPLIED,
         command(fixture.store, baseline.threadId(), userCommand).state());
@@ -305,220 +285,45 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     assertEquals(TurnStartReason.CONTINUATION, continuation.reason());
   }
 
-  /** 测试意图：SET_EXECUTION 排在 USER 之后时仍在安全边界应用，保持消息水位；重复设置按序归约，随后 INPUT 继承最终值。 */
+  /** 用户输入未携带新设置时，INPUT 回合沿用当前分支设置提交。 */
   @Test
-  void interleavedSettingsApplyBeforeInputAndPreserveInternalOrder() {
+  void inputCommitsWithCurrentBranchSettings() {
     Fixture fixture = fixture();
     var baseline = seedBaseline(fixture.store);
     UUID userCommand =
         seedCommand(
             fixture.store, baseline.threadId(), new UserMessageCommandPayload(userMessage("hi")));
-    UUID laterExecutionCommand =
-        seedCommand(
-            fixture.store,
-            baseline.threadId(),
-            new SetExecutionCommandPayload(
-                BuiltinExecution.of(
-                    UUID.nameUUIDFromBytes("model-a".getBytes(StandardCharsets.UTF_8)), "v1")));
-    seedCommand(
-        fixture.store,
-        baseline.threadId(),
-        new SetExecutionCommandPayload(
-            BuiltinExecution.of(
-                UUID.nameUUIDFromBytes("model-a".getBytes(StandardCharsets.UTF_8)), "v1")));
-    seedCommand(
-        fixture.store,
-        baseline.threadId(),
-        new SetExecutionCommandPayload(
-            BuiltinExecution.of(
-                UUID.nameUUIDFromBytes("model-b".getBytes(StandardCharsets.UTF_8)), "v2")));
-    requestThreadWork(fixture.store, baseline.threadId());
-    fixture.resolver.autoConsistent = true;
-
-    // Settings are reduced at the safe boundary, but cannot rewrite the already-admitted input
-    // identity.
-    assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
-
-    EntryPath settled = path(fixture.store, baseline.threadId());
-    // ROOT + SETTINGS：没有任何 turn，也没有消费 USER。
-    assertEquals(2, settled.entries().size());
-    assertEquals(EntryType.SETTINGS, settled.entries().get(1).payload().type());
-    BranchSettings applied = ((SettingsPayload) settled.entries().get(1).payload()).settings();
-    assertEquals(builtinModelId("model-b"), builtinExecution(applied).modelName());
-    assertEquals(
-        ThreadCommandState.QUEUED,
-        command(fixture.store, baseline.threadId(), userCommand).state());
-    assertEquals(
-        ThreadCommandState.APPLIED,
-        command(fixture.store, baseline.threadId(), laterExecutionCommand).state());
-
-    // claim2: INPUT consumes the admitted message with its original frozen execution selection.
-    assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
-    TurnStartPayload input =
-        (TurnStartPayload) path(fixture.store, baseline.threadId()).entries().get(3).payload();
-    assertEquals(TurnStartReason.INPUT, input.reason());
-    assertEquals(builtinModelId("model"), builtinExecution(input.settings()).modelName());
-    assertEquals(
-        ThreadCommandState.APPLIED,
-        command(fixture.store, baseline.threadId(), userCommand).state());
-    assertEquals(1, fixture.resolver.calls);
-  }
-
-  @Test
-  void continuationConsumesOnlyOrdinaryConfigCommandsAndAppliesSettings() {
-    Fixture fixture = fixture();
-    var baseline = seedClosedTurn(fixture.store, true);
-    UUID modelCommand =
-        seedCommand(
-            fixture.store,
-            baseline.threadId(),
-            new SetExecutionCommandPayload(
-                BuiltinExecution.of(
-                    UUID.nameUUIDFromBytes("model-b".getBytes(StandardCharsets.UTF_8)), "v2")));
-    UUID userCommand =
-        seedCommand(
-            fixture.store, baseline.threadId(), new UserMessageCommandPayload(userMessage("hi")));
-    requestThreadWork(fixture.store, baseline.threadId());
-    // Settings updates apply to the branch before the admitted input is planned.
-    fixture.resolver.autoConsistent = true;
-
-    // claim1：安全边界先应用 SET_MODEL（append SETTINGS 快照，不调度模型）；claim2：INPUT 消费 USER。
-    assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
-    assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
-
-    EntryPath path = path(fixture.store, baseline.threadId());
-    TurnStartPayload turnStart = (TurnStartPayload) path.entries().get(7).payload();
-    assertEquals(TurnStartReason.INPUT, turnStart.reason());
-    assertEquals(builtinModelId("model-b"), builtinExecution(turnStart.settings()).modelName());
-    assertEquals("v2", builtinExecution(turnStart.settings()).variant());
-    assertEquals(
-        ThreadCommandState.APPLIED,
-        command(fixture.store, baseline.threadId(), modelCommand).state());
-    assertEquals(
-        ThreadCommandState.APPLIED,
-        command(fixture.store, baseline.threadId(), userCommand).state());
-    assertEquals(
-        path.entries().get(5).id(),
-        command(fixture.store, baseline.threadId(), modelCommand).appliedEntryId());
-    assertEquals(1, fixture.resolver.calls);
-  }
-
-  /** 测试意图：无 continuation / 无 message 时 standalone SET_* 仍被安全边界应用为 SETTINGS 快照，但不创建 turn、不调度模型。 */
-  @Test
-  void configOnlyWithoutContinuationCreatesNoTurnAndNeverCallsResolver() {
-    Fixture fixture = fixture();
-    var baseline = seedBaseline(fixture.store);
-    UUID configCommand =
-        seedCommand(
-            fixture.store,
-            baseline.threadId(),
-            new SetExecutionCommandPayload(
-                BuiltinExecution.of(
-                    UUID.nameUUIDFromBytes("model-b".getBytes(StandardCharsets.UTF_8)), "v2")));
-    requestThreadWork(fixture.store, baseline.threadId());
-
-    // claim1：应用 SET_MODEL 为 SETTINGS 快照；claim2：无 continuation / 无 message，quiesce。
-    assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
-    assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
-    EntryPath path = path(fixture.store, baseline.threadId());
-    assertEquals(2, path.entries().size());
-    assertEquals(EntryType.SETTINGS, path.entries().get(1).payload().type());
-    assertEquals(builtinModelId("model-b"), builtinExecution(path.baseSettings()).modelName());
-    assertEquals(0, fixture.resolver.calls);
-    assertEquals(
-        ThreadCommandState.APPLIED,
-        command(fixture.store, baseline.threadId(), configCommand).state());
-  }
-
-  /**
-   * Later SETTINGS entries do not replace the continuation identity's frozen execution selection.
-   */
-  @Test
-  void continuationAppliesSettingsWithoutInjectingMessages() {
-    Fixture fixture = fixture();
-    var baseline = seedClosedTurn(fixture.store, true);
-    UUID modelCommand =
-        seedCommand(
-            fixture.store,
-            baseline.threadId(),
-            new SetExecutionCommandPayload(
-                BuiltinExecution.of(
-                    UUID.nameUUIDFromBytes("model-b".getBytes(StandardCharsets.UTF_8)), "v2")));
     requestThreadWork(fixture.store, baseline.threadId());
     fixture.resolver.autoConsistent = true;
 
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
-    assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
 
     EntryPath path = path(fixture.store, baseline.threadId());
-    // 关闭的原 turn 5 条 Entry + SETTINGS 快照 + TURN_START(CONTINUATION)。
-    assertEquals(8, path.entries().size());
-    assertEquals(EntryType.SETTINGS, path.entries().get(5).payload().type());
-    TurnStartPayload turnStart = (TurnStartPayload) path.entries().get(7).payload();
-    assertEquals(TurnStartReason.CONTINUATION, turnStart.reason());
-    assertEquals(builtinModelId("model-b"), builtinExecution(turnStart.settings()).modelName());
-    assertEquals("v2", builtinExecution(turnStart.settings()).variant());
-    assertEquals(turnStart, path.head().payload());
-    // SET_MODEL 已被安全边界消费并记录在 SETTINGS 快照上；无 deferred user demand。
-    assertEquals(
-        ThreadCommandState.APPLIED,
-        command(fixture.store, baseline.threadId(), modelCommand).state());
-    assertEquals(
-        path.entries().get(5).id(),
-        command(fixture.store, baseline.threadId(), modelCommand).appliedEntryId());
-  }
-
-  @Test
-  void inputCommitsWithFrozenSelectionAfterSettingsApply() {
-    Fixture fixture = fixture();
-    var baseline = seedBaseline(fixture.store);
-    UUID userCommand =
-        seedCommand(
-            fixture.store, baseline.threadId(), new UserMessageCommandPayload(userMessage("hi")));
-    UUID modelCommand =
-        seedCommand(
-            fixture.store,
-            baseline.threadId(),
-            new SetExecutionCommandPayload(
-                BuiltinExecution.of(
-                    UUID.nameUUIDFromBytes("model-b".getBytes(StandardCharsets.UTF_8)), "v2")));
-    requestThreadWork(fixture.store, baseline.threadId());
-    fixture.resolver.autoConsistent = true;
-
-    // The admitted user turn freezes model; a later SETTINGS command applies to following turns.
-    assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
-    assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
-
-    EntryPath path = path(fixture.store, baseline.threadId());
-    // ROOT + SETTINGS snapshot + SYSTEM baseline + TURN_START(INPUT) + USER message.
-    assertEquals(5, path.entries().size());
-    assertEquals(EntryType.SETTINGS, path.entries().get(1).payload().type());
-    SystemPayload system = (SystemPayload) path.entries().get(2).payload();
+    // ROOT + SYSTEM baseline + TURN_START(INPUT) + USER message.
+    assertEquals(4, path.entries().size());
+    SystemPayload system = (SystemPayload) path.entries().get(1).payload();
     assertTrue(system.baseline());
     assertEquals(Map.of("system", "Test system instruction."), system.sections());
-    TurnStartPayload turnStart = (TurnStartPayload) path.entries().get(3).payload();
+    TurnStartPayload turnStart = (TurnStartPayload) path.entries().get(2).payload();
     assertEquals(TurnStartReason.INPUT, turnStart.reason());
     assertEquals(builtinModelId("model"), builtinExecution(turnStart.settings()).modelName());
-    MessagePayload userPayload = (MessagePayload) path.entries().get(4).payload();
+    MessagePayload userPayload = (MessagePayload) path.entries().get(3).payload();
     assertEquals(AgentMessageRole.USER, userPayload.message().role());
     assertEquals("hi", ((TextMessageContent) userPayload.message().contents().get(0)).text());
     assertEquals(
         ThreadCommandState.APPLIED,
-        command(fixture.store, baseline.threadId(), modelCommand).state());
-    assertEquals(
-        ThreadCommandState.APPLIED,
         command(fixture.store, baseline.threadId(), userCommand).state());
     assertEquals(
-        path.entries().get(4).id(), thread(fixture.store, baseline.threadId()).headEntryId());
+        path.entries().get(3).id(), thread(fixture.store, baseline.threadId()).headEntryId());
     // ModelInvocation：requestHead == candidate head，turnStart 指向新 TURN_START，MODEL Work 已请求。
     ModelInvocation invocation =
         inTx(
                 fixture,
                 tx ->
                     builtin(fixture.store, tx)
-                        .findModelInvocationByTurn(baseline.threadId(), path.entries().get(3).id()))
+                        .findModelInvocationByTurn(baseline.threadId(), path.entries().get(2).id()))
             .orElseThrow();
-    assertEquals(path.entries().get(4).id(), invocation.requestHeadEntryId());
+    assertEquals(path.entries().get(3).id(), invocation.requestHeadEntryId());
     assertNotNull(work(fixture.store, new WorkTarget(BuiltinWorkType.MODEL, invocation.id())));
     assertNull(work(fixture.store, new WorkTarget(WorkTargetType.THREAD, baseline.threadId())));
     assertEquals(1, fixture.resolver.calls);
@@ -916,7 +721,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
   }
 
   @Test
-  void driverAllowsQueuedInputHarvestControlsQueuedUserAndSettingsHarvest() {
+  void driverAllowsQueuedInputHarvestControlsQueuedUserHarvest() {
     Fixture fixture = fixture();
     TurnResolution resolution =
         new TurnResolution.Rejected(new AssistantError("FAILED", "fake turn ended"));
@@ -935,6 +740,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
             UUID.nameUUIDFromBytes("fake-agent".getBytes(StandardCharsets.UTF_8)),
             new ExecutionSelection(fakeDriver.id(), "{}"));
 
+    var ownerIdentity = new AtomicReference<TurnIdentity>();
     var baseline =
         fixture.store.transaction(
             tx -> {
@@ -995,20 +801,23 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                               startEntryId, TurnEndOutcome.COMPLETED, false, null, null),
                           NOW));
               tx.threads().insert(threadState(threadId, sessionId, endEntryId, NOW));
+              ownerIdentity.set(identity);
               return new Baseline(sessionId, rootEntryId, threadId);
             });
 
-    // 排队一个 USER 消息与一个设置命令
+    // 排队两条携带本 Thread 身份的 USER 消息
     UUID userCommand =
-        seedChildCommand(
+        seedCommandWithIdentity(
             fixture.store,
             baseline.threadId(),
-            new UserMessageCommandPayload(userMessage("hello fake driver")));
-    UUID settingsCommand =
-        seedCommand(
+            new UserMessageCommandPayload(userMessage("hello fake driver")),
+            ownerIdentity.get());
+    UUID secondUserCommand =
+        seedCommandWithIdentity(
             fixture.store,
             baseline.threadId(),
-            new SetExecutionCommandPayload(new ExecutionSelection(fakeDriver.id(), "{\"opt\":1}")));
+            new UserMessageCommandPayload(userMessage("second user message")),
+            ownerIdentity.get());
     requestThreadWork(fixture.store, baseline.threadId());
 
     // 1. 存活 Driver 执行存在：处理 work 后命令不被收割，head 不变
@@ -1023,7 +832,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
         command(fixture.store, baseline.threadId(), userCommand).state());
     assertEquals(
         ThreadCommandState.QUEUED,
-        command(fixture.store, baseline.threadId(), settingsCommand).state());
+        command(fixture.store, baseline.threadId(), secondUserCommand).state());
 
     // 2. 清除存活 Driver 执行，再次请求并处理
     fakeDriver.withLiveExecution(false);
@@ -1034,8 +843,11 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     // 命令被收割，head 推进
     EntryPath pathAfterSecond = path(fixture.store, baseline.threadId());
     assertTrue(pathAfterSecond.entries().size() > 1);
-    assertFalse(
-        command(fixture.store, baseline.threadId(), settingsCommand).state()
-            == ThreadCommandState.QUEUED);
+    assertEquals(
+        ThreadCommandState.APPLIED,
+        command(fixture.store, baseline.threadId(), userCommand).state());
+    assertEquals(
+        ThreadCommandState.APPLIED,
+        command(fixture.store, baseline.threadId(), secondUserCommand).state());
   }
 }

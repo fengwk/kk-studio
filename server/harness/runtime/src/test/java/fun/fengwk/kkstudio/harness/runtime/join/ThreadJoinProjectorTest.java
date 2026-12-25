@@ -11,7 +11,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -1493,7 +1492,7 @@ class ThreadJoinProjectorTest {
               new ThreadCommand(
                   childThreadId,
                   1L,
-                  new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")),
+                  new CustomMessageCommandPayload(AgentMessage.user("custom command")),
                   id(965),
                   VALID_HASH,
                   null,

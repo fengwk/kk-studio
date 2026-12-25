@@ -4,10 +4,8 @@ import lombok.extern.slf4j.Slf4j;
 
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
@@ -16,7 +14,6 @@ import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
-import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -36,7 +33,6 @@ import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContext;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContextProbe;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadInputDemand;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadLifecycleCoordinator;
-import fun.fengwk.kkstudio.harness.runtime.thread.command.CommandHarvestReducer;
 import fun.fengwk.kkstudio.harness.spi.TurnResolveTransientException;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverActivity;
@@ -51,7 +47,6 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -132,7 +127,6 @@ public final class ThreadProcessor {
   private final CompactionGate compactionGate;
   private final TurnCommitter turnCommitter;
   private final OwnerTurnSettlement ownerTurnSettlement;
-  private final CommandHarvestReducer settingsReducer = new CommandHarvestReducer();
   private final ThreadAdmissionGuard admissionGuard = new ThreadAdmissionGuard();
   private final ThreadContextProbe threadContextProbe;
 
@@ -246,11 +240,6 @@ public final class ThreadProcessor {
       WorkClaims.complete(tx, claim);
       return;
     }
-    // 安全边界先应用全部分支设置并追加 SETTINGS 快照。
-    // STOPPED 线程只结算设置，不恢复执行；存在 open turn 时保留冻结请求。
-    if (path.openTurnStart().isEmpty() && applyPendingSettings(tx, claim, thread, path, now)) {
-      return;
-    }
     if (openTurn.isEmpty()
         && !thread.executionControl().isStopped()
         && !ThreadInputDemand.hasInputDemand(tx, thread)
@@ -269,9 +258,7 @@ public final class ThreadProcessor {
     switch (context) {
       case ThreadContext.GenerationTerminalPending pending -> {
         // 锁序 Thread -> Commands -> Driver：判断 pre-existing queued message 必须在 lock Driver 前加载。
-        boolean hasQueuedMessage =
-            tx.commands().loadQueued(thread.id()).stream()
-                .anyMatch(command -> command.type().isMessage() || command.type().isNotification());
+        boolean hasQueuedMessage = !tx.commands().loadQueued(thread.id()).isEmpty();
         AgentDriver driver = TurnDrivers.driver(currentState, thread.id(), driverRegistry);
         if (driver == null) {
           throw new IllegalStateException("thread has no executable driver identity");
@@ -340,60 +327,6 @@ public final class ThreadProcessor {
     }
   }
 
-  /**
-   * 安全边界上应用 queued 的全部 standalone 设置（SET_EXECUTION）：从整段 queued snapshot 按原序 提取这些命令，归约成完整 {@link
-   * BranchSettings} 快照并 append 一个 {@link SettingsPayload} Entry，标记命令 applied（指向该 SETTINGS Entry）后推进
-   * head。绝不打开 / 关闭 Turn、绝不发起 Driver generation，也绝不 resume STOPPED Thread——只有显式新输入才会 恢复 RUNNABLE。
-   *
-   * <p>从整段 snapshot 提取而非前导前缀：{@code [USER, SET_MODEL]} 这类交错必须让设置先于任何 input / 压缩生效，同时保留设置内部
-   * 相对顺序；其它输入仍 queued 且输入水位不前进，随后的 INPUT / CONTINUATION 按原序消费，绝不跳过尚未处理的输入。
-   *
-   * <p>返回 false 表示没有可应用的设置，调用方继续正常分类。
-   */
-  private boolean applyPendingSettings(
-      HarnessStore.Transaction tx,
-      ClaimedWork claim,
-      ThreadState thread,
-      EntryPath path,
-      Instant now) {
-    List<ThreadCommand> queued = tx.commands().loadQueued(thread.id());
-    List<ThreadCommand> settings = new ArrayList<>();
-    for (ThreadCommand command : queued) {
-      if (isStandaloneSetting(command.type())) {
-        settings.add(command);
-      }
-    }
-    if (settings.isEmpty()) {
-      return false;
-    }
-    BranchSettings applied = settingsReducer.reduce(thread.id(), path.baseSettings(), settings);
-    UUID settingsEntryId = tx.nextId();
-    tx.entries()
-        .insert(
-            new Entry(
-                settingsEntryId,
-                thread.sessionId(),
-                path.head().id(),
-                new SettingsPayload(applied, thread.id()),
-                now));
-    List<ThreadCommand> consumed = new ArrayList<>(settings.size());
-    for (ThreadCommand command : settings) {
-      consumed.add(command.markApplied(settingsEntryId));
-    }
-    tx.commands().update(consumed);
-    tx.threads().update(thread.advanceHead(settingsEntryId, now));
-    // final fence 最后执行：损失抛内部信号整事务回滚，绝无带 mutation 的 LOST 提交。
-    if (tx.work().lockClaimed(claim).isEmpty()) {
-      throw new ClaimLostSignal();
-    }
-    // STOPPED 上只落 durable 设置，不唤醒：显式新输入才是恢复 RUNNABLE 的唯一入口。
-    if (!thread.executionControl().isStopped()) {
-      tx.work().request(new WorkTarget(WorkTargetType.THREAD, thread.id()));
-    }
-    tx.work().complete(claim);
-    return true;
-  }
-
   /** Record non-waking receipts only at a closed-step boundary, without starting a model. */
   private boolean applyPassiveNotifications(
       HarnessStore.Transaction tx,
@@ -423,11 +356,6 @@ public final class ThreadProcessor {
     tx.work().request(new WorkTarget(WorkTargetType.THREAD, thread.id()));
     tx.work().complete(claim);
     return true;
-  }
-
-  /** standalone 设置即 branch settings。 */
-  private static boolean isStandaloneSetting(ThreadCommandType type) {
-    return type.isSetting();
   }
 
   /**

@@ -4,8 +4,7 @@
  * <p>{@link fun.fengwk.kkstudio.harness.codec.AgentMessageJsonCodec} 定义 {@link
  * fun.fengwk.kkstudio.harness.api.session.AgentMessage} 与 durable 内容记录的 JSON 形态，同时提供 request
  * 形态（允许瞬时 attachment）。{@link fun.fengwk.kkstudio.harness.codec.ExecutionSelectionJsonCodec} 定义
- * branch settings 与 SET_EXECUTION command 共用的 {@link
- * fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection} 形态。{@link
+ * branch settings 使用的 {@link fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection} 形态。{@link
  * fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec} 在两者之上定义 typed Thread command
  * payload 的 durable/request 形态，并以 canonical 信封计算 request hash。{@link
  * fun.fengwk.kkstudio.harness.codec.RealtimeEventJsonCodec} 定义 {@link

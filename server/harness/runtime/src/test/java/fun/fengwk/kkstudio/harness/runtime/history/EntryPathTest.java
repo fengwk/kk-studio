@@ -335,8 +335,9 @@ class EntryPathTest {
     // baseSettings() 必须返回最新 ROOT/TURN_START 的完整快照，不回看更早的非 null environment/agent。
     BranchSettings rootSettings = settings("root-agent");
     BranchSettings firstTurn =
-        settings("first-agent")
-            .withExecution(new ExecutionSelection("fake", "{\"model\":\"custom\"}"));
+        new BranchSettings(
+            settings("first-agent").agentId(),
+            new ExecutionSelection("fake", "{\"model\":\"custom\"}"));
     BranchSettings latestTurn = settings("latest-agent");
     Entry root = root(rootSettings);
     Entry start1 = turnStart(id(2L), id(1L), TurnStartReason.INPUT, firstTurn);
@@ -362,7 +363,7 @@ class EntryPathTest {
   void compactionTurnSettingsNeverChangeBranchProjection() {
     BranchSettings live = settings("live");
     BranchSettings compactionOnly =
-        settings("poison").withExecution(new ExecutionSelection("summary", "{}"));
+        new BranchSettings(settings("poison").agentId(), new ExecutionSelection("summary", "{}"));
     Entry root = root(settings("root"));
     Entry start = turnStart(id(2L), id(1L), TurnStartReason.INPUT, live);
     Entry user = userMessage(id(3L), id(2L));

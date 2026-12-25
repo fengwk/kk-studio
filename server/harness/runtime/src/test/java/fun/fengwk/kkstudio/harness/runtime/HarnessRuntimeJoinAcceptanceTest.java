@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T0;
+import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.notificationCommand;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.settings;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessageCommand;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessagePayload;
@@ -27,11 +28,9 @@ import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
@@ -77,14 +76,6 @@ class HarnessRuntimeJoinAcceptanceTest {
         settings(),
         Ticket.task(TestIds.id(session + 50_000), null, null, HASH, "assistant", 3, 3, 2, 3),
         AcceptancePreflight.IDENTITY);
-  }
-
-  private static NewThreadCommand setExecutionCommand(UUID idempotencyKey) {
-    return new NewThreadCommand(
-        new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")),
-        idempotencyKey,
-        ThreadCommandPayloadJsonCodec.requestHash(
-            new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}"))));
   }
 
   private static Ticket request(int invocation, UUID parent, UUID head) {
@@ -230,9 +221,9 @@ class HarnessRuntimeJoinAcceptanceTest {
     assertEquals(ThreadExecutionControl.RUNNABLE, parent.executionControl());
     assertEquals(3L, parent.nextCommandSequence());
 
-    // 父线程接纳新的 cursor-bound 批次（SET 前缀 + 真实用户输入），落在 seq 3/4。
+    // 父线程接纳新的 cursor-bound 批次（通知命令 + 真实用户输入），落在 seq 3/4。
     NewThreadCommand userCmd = userMessageCommand(TestIds.id(52), "next prompt");
-    List<NewThreadCommand> batch = List.of(setExecutionCommand(TestIds.id(57)), userCmd);
+    List<NewThreadCommand> batch = List.of(notificationCommand(TestIds.id(57)), userCmd);
     AcceptedCommands accepted =
         runtime.acceptCommands(
             new AcceptCommandsCommand(
@@ -284,9 +275,9 @@ class HarnessRuntimeJoinAcceptanceTest {
     UUID threadId = root.thread().id();
     UUID head = root.thread().headEntryId();
 
-    // 连续写入两批 SET_EXECUTION + 用户命令：seq 2/3 与 seq 4/5。SET 前缀使这些批次保持 cursor-bound。
+    // 连续写入两批 通知 + 用户命令：seq 2/3 与 seq 4/5。多命令批次保持 cursor-bound。
     NewThreadCommand cmd2 = userMessageCommand(TestIds.id(52), "cmd 2");
-    List<NewThreadCommand> batch2 = List.of(setExecutionCommand(TestIds.id(55)), cmd2);
+    List<NewThreadCommand> batch2 = List.of(notificationCommand(TestIds.id(55)), cmd2);
     AcceptedCommands acc2 =
         runtime.acceptCommands(
             new AcceptCommandsCommand(new AcceptCommandsTarget.Thread(threadId, head, 2L), batch2),
@@ -298,7 +289,7 @@ class HarnessRuntimeJoinAcceptanceTest {
         runtime.acceptCommands(
             new AcceptCommandsCommand(
                 new AcceptCommandsTarget.Thread(threadId, head, 4L),
-                List.of(setExecutionCommand(TestIds.id(56)), cmd3)),
+                List.of(notificationCommand(TestIds.id(56)), cmd3)),
             AcceptancePreflight.IDENTITY);
     assertEquals(4L, acc3.acceptedCommands().getFirst().sequence());
 
@@ -1057,32 +1048,11 @@ class HarnessRuntimeJoinAcceptanceTest {
   void spawnRejectsInvalidBatchShapesBeforeAnyWrite() {
     NewThreadCommand first = userMessageCommand(TestIds.id(5001), "first");
     NewThreadCommand second = userMessageCommand(TestIds.id(5002), "second");
-    NewThreadCommand setting =
-        new NewThreadCommand(
-            new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")),
-            TestIds.id(5003),
-            ThreadCommandPayloadJsonCodec.requestHash(
-                new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}"))));
-    NewThreadCommand setExecution =
-        new NewThreadCommand(
-            new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")),
-            TestIds.id(5004),
-            ThreadCommandPayloadJsonCodec.requestHash(
-                new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}"))));
+    NewThreadCommand notice = notificationCommand(TestIds.id(5003));
 
     assertSpawnRejected(List.of(first, second));
-    assertSpawnRejected(List.of(setting));
-    assertSpawnRejected(List.of(setting, setExecution, first));
-    assertSpawnRejected(
-        List.of(
-            setting,
-            new NewThreadCommand(
-                new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")),
-                TestIds.id(5005),
-                ThreadCommandPayloadJsonCodec.requestHash(
-                    new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")))),
-            first));
-    assertSpawnRejected(List.of(first, setting));
+    assertSpawnRejected(List.of(notice));
+    assertSpawnRejected(List.of(first, notice));
   }
 
   private void assertSpawnRejected(List<NewThreadCommand> commands) {

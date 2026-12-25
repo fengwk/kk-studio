@@ -13,9 +13,4 @@ public record BranchSettings(UUID agentId, @Nullable ExecutionSelection executio
   public BranchSettings {
     agentId = Objects.requireNonNull(agentId, "agentId");
   }
-
-  /** Returns settings with the model override atomically replaced. */
-  public BranchSettings withExecution(ExecutionSelection value) {
-    return new BranchSettings(agentId, Objects.requireNonNull(value, "execution"));
-  }
 }

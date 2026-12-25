@@ -110,9 +110,6 @@ final class AcceptCommandsControl {
     }
     AcceptCommandsValidation.validateThreadBatchAdmission(target, thread, cursorFreeBatch);
     AcceptCommandsValidation.validateBatchShape("Thread", commands, false);
-    BranchSettings currentSettings = tx.entries().loadBranchSettings(thread.headEntryId());
-    AcceptCommandsValidation.validateExecutionCommandsOnThread(
-        currentSettings, commands, driverRegistry);
     // 票据请求（带父）由统一 spawn 在写前校验为恰一条末尾 user-like；此处保留既有 THREAD target 的形状规则。
     SpawnTickets.admit(tx, ticket, false);
     Instant now = tx.now();

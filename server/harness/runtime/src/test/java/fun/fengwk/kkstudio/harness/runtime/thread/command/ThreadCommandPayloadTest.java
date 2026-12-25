@@ -8,11 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -25,19 +23,13 @@ import java.util.UUID;
 /** 类型化 command payload 的 role、字段与 canonical 值不变量。 */
 class ThreadCommandPayloadTest {
 
-  private static final ExecutionSelection EXECUTION = new ExecutionSelection("fake", "{}");
-
   @Test
   void everyPayloadReportsItsCommandType() {
     assertEquals(
-        List.of(
-            ThreadCommandType.USER_MESSAGE,
-            ThreadCommandType.CUSTOM_MESSAGE,
-            ThreadCommandType.SET_EXECUTION),
+        List.of(ThreadCommandType.USER_MESSAGE, ThreadCommandType.CUSTOM_MESSAGE),
         List.of(
                 new UserMessageCommandPayload(user("hello")),
-                new CustomMessageCommandPayload(user("custom")),
-                new SetExecutionCommandPayload(EXECUTION))
+                new CustomMessageCommandPayload(user("custom")))
             .stream()
             .map(ThreadCommandPayload::type)
             .toList());
@@ -95,22 +87,12 @@ class ThreadCommandPayloadTest {
         () -> new UserMessageCommandPayload(user("append"), null, turnId, null, null));
   }
 
-  /** SET_EXECUTION 保存完整的 execution selection，缺失选择必须拒绝。 */
+  /** 用户消息与定制消息是会话消息类型。 */
   @Test
-  void settingPayloadsEnforceCanonicalValuesAndAtomicExecution() {
-    assertEquals(EXECUTION, new SetExecutionCommandPayload(EXECUTION).execution());
-    assertThrows(NullPointerException.class, () -> new SetExecutionCommandPayload(null));
-  }
-
-  /** 消息类命令是 user-like 终止输入，绝不是 SET_* prefix 设置命令。 */
-  @Test
-  void classifiesMessageAndSettingCommandTypes() {
+  void classifiesMessageCommandTypes() {
     assertTrue(ThreadCommandType.USER_MESSAGE.isMessage());
     assertTrue(ThreadCommandType.CUSTOM_MESSAGE.isMessage());
-    assertFalse(ThreadCommandType.SET_EXECUTION.isMessage());
-    assertFalse(ThreadCommandType.USER_MESSAGE.isSetting());
-    assertFalse(ThreadCommandType.CUSTOM_MESSAGE.isSetting());
-    assertTrue(ThreadCommandType.SET_EXECUTION.isSetting());
+    assertFalse(ThreadCommandType.NOTIFICATION.isMessage());
   }
 
   private static AgentMessage user(String text) {

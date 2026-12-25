@@ -16,12 +16,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.StopResult;
-import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
@@ -32,6 +31,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
@@ -71,12 +71,12 @@ class HarnessRuntimeStopContinuationTest {
           tx.threads().update(thread.setRootYolo(threadId, T5));
           return null;
         });
-    // 配置 Command 本会被 CONTINUATION 计划应用进 TURN_START settings；Stop 必须取消它而不是应用。
+    // 排队的用户消息不会被 CONTINUATION 消费；Stop 必须取消它而不是留待后续输入。
     seedQueuedCommand(
         store,
         threadId,
         1L,
-        new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")),
+        new UserMessageCommandPayload(AgentMessage.user("cancelled while continuing")),
         TestIds.id(1));
     seedThreadWork(store, threadId);
 
@@ -97,7 +97,7 @@ class HarnessRuntimeStopContinuationTest {
     assertTrue(turnStart.payload() instanceof TurnStartPayload);
     TurnStartPayload startPayload = (TurnStartPayload) turnStart.payload();
     assertEquals(TurnStartReason.CONTINUATION, startPayload.reason());
-    // baseSettings 原样进入新的 TURN_START：queued config 未被应用。
+    // baseSettings 原样进入新的 TURN_START。
     assertEquals(settings(), startPayload.settings());
     assertEquals(chain.turnEndEntryId(), turnStart.parentEntryId());
     assertTrue(barrier.payload() instanceof AssistantErrorPayload);

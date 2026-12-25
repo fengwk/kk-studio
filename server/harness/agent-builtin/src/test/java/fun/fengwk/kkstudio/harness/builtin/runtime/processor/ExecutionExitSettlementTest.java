@@ -20,7 +20,6 @@ import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
@@ -28,7 +27,9 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
+import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
@@ -41,7 +42,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
-import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.FakeRun;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.Fixture;
@@ -69,7 +69,6 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.HashSet;
 import java.util.List;
@@ -413,23 +412,21 @@ class ExecutionExitSettlementTest {
       assertEquals(DomainErrorCode.CONFLICT, rejected.code());
       assertEquals(HarnessConflictReason.EXIT_UNCONFIRMED.name(), rejected.reason());
       ThreadState current = runtime.getThreadSnapshot(parentId).thread();
+      NotificationCommandPayload notice =
+          new NotificationCommandPayload(
+              new NotificationPayload(
+                  TestIds.id(93),
+                  NotificationKind.TASK_BUDGET,
+                  parentId,
+                  null,
+                  new TaskBudget(1, 5)));
       runtime.acceptCommands(
           new AcceptCommandsCommand(
               new AcceptCommandsTarget.Thread(
                   parentId, current.headEntryId(), current.nextCommandSequence()),
               List.of(
                   new NewThreadCommand(
-                      new SetExecutionCommandPayload(
-                          BuiltinExecution.of(
-                              UUID.nameUUIDFromBytes("test-model".getBytes(StandardCharsets.UTF_8)),
-                              "default")),
-                      TestIds.id(92),
-                      ThreadCommandPayloadJsonCodec.requestHash(
-                          new SetExecutionCommandPayload(
-                              BuiltinExecution.of(
-                                  UUID.nameUUIDFromBytes(
-                                      "test-model".getBytes(StandardCharsets.UTF_8)),
-                                  "default")))))),
+                      notice, TestIds.id(92), ThreadCommandPayloadJsonCodec.requestHash(notice)))),
           AcceptancePreflight.IDENTITY);
       assertEquals(
           ThreadExecutionControl.STOPPED,

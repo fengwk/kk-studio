@@ -16,13 +16,12 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
+import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
@@ -63,11 +62,15 @@ class StopReceiptsTest {
                         null,
                         null),
                     null)));
-    ThreadCommand setting =
-        command(4L, new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")));
+    ThreadCommand budgetNotification =
+        command(
+            4L,
+            new NotificationCommandPayload(
+                new NotificationPayload(
+                    id(13L), NotificationKind.TASK_BUDGET, id(14L), null, new TaskBudget(3, 10))));
 
     List<CancelledThreadInput> inputs =
-        StopReceipts.cancelledInputs(List.of(user, custom, notification, setting));
+        StopReceipts.cancelledInputs(List.of(user, custom, notification, budgetNotification));
 
     assertEquals(List.of(1L), inputs.stream().map(CancelledThreadInput::sequence).toList());
     assertTrue(inputs.get(0).payload() instanceof UserMessageCommandPayload);

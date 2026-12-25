@@ -14,7 +14,6 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionBranchContract;
@@ -105,14 +104,12 @@ class TurnPlanBuilderCompactionTest {
             baseline.threadId(),
             seedCommand(
                 store, baseline.threadId(), new UserMessageCommandPayload(userMessage("later"))));
-    ThreadCommand setting =
+    ThreadCommand extraMessage =
         command(
             store,
             baseline.threadId(),
             seedCommand(
-                store,
-                baseline.threadId(),
-                new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}"))));
+                store, baseline.threadId(), new UserMessageCommandPayload(userMessage("more"))));
     CompactionPreparation preparation =
         new CompactionPreparation(CompactionTrigger.THRESHOLD, baseline.rootEntryId());
 
@@ -121,11 +118,11 @@ class TurnPlanBuilderCompactionTest {
             baseline.threadId(),
             sourcePath,
             TurnStartReason.COMPACTION,
-            List.of(message, setting),
+            List.of(message, extraMessage),
             preparation);
 
     assertEquals(List.of(), plan.consumedCommands());
-    assertEquals(List.of(message, setting), plan.plannedCommands());
+    assertEquals(List.of(message, extraMessage), plan.plannedCommands());
     assertEquals(1, plan.candidateEntries().size());
     TurnStartPayload start = (TurnStartPayload) plan.candidateEntries().getFirst().payload();
     assertEquals(TurnStartReason.COMPACTION, start.reason());
@@ -133,7 +130,7 @@ class TurnPlanBuilderCompactionTest {
     assertEquals(preparation.cutEntryId(), start.compaction().cutEntryId());
   }
 
-  /** 测试意图：压缩分支首轮只消费固定内部指令，不消费同一批次排队的设置命令。 */
+  /** 测试意图：压缩分支首轮只消费固定内部指令，不消费同一批次排队的用户消息。 */
   @Test
   void compactionBranchInputConsumesOnlyTheInternalInstruction() {
     InMemoryHarnessStore store = new InMemoryHarnessStore();
@@ -146,25 +143,23 @@ class TurnPlanBuilderCompactionTest {
             store,
             baseline.threadId(),
             seedCommand(store, baseline.threadId(), new CustomMessageCommandPayload(instruction)));
-    ThreadCommand setting =
+    ThreadCommand queuedUser =
         command(
             store,
             baseline.threadId(),
             seedCommand(
-                store,
-                baseline.threadId(),
-                new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}"))));
+                store, baseline.threadId(), new UserMessageCommandPayload(userMessage("later"))));
 
     TurnPlan plan =
         build(
             baseline.threadId(),
             sourcePath,
             TurnStartReason.COMPACTION_BRANCH_INPUT,
-            List.of(custom, setting),
+            List.of(custom, queuedUser),
             null);
 
     assertEquals(List.of(custom), plan.consumedCommands());
-    assertEquals(List.of(custom, setting), plan.plannedCommands());
+    assertEquals(List.of(custom, queuedUser), plan.plannedCommands());
     assertEquals(2, plan.candidateEntries().size());
     assertNull(((TurnStartPayload) plan.candidateEntries().getFirst().payload()).compaction());
     CustomMessagePayload frozen = (CustomMessagePayload) plan.candidateEntries().get(1).payload();

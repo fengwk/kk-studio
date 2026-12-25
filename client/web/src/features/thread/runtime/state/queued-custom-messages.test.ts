@@ -96,11 +96,10 @@ describe('extractQueuedCustomMessages', () => {
     expect(result[0]?.text).toBe('仍在队列中')
   })
 
-  it('不将 USER_MESSAGE、NOTIFICATION 或设置命令当作待处理补充要求', () => {
+  it('不将 USER_MESSAGE 或 NOTIFICATION 当作待处理补充要求', () => {
     const commands: HarnessThreadCommandDTO[] = [
       createCommand({ sequence: '1', type: 'USER_MESSAGE' }),
       createCommand({ sequence: '2', type: 'NOTIFICATION' }),
-      createCommand({ sequence: '3', type: 'SET_EXECUTION' }),
       createCommand({ sequence: '4', type: 'CUSTOM_MESSAGE' }),
     ]
 
