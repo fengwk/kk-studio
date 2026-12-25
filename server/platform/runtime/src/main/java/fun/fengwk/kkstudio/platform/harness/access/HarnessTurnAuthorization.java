@@ -274,8 +274,7 @@ public class HarnessTurnAuthorization {
     Grant current =
         lockStart(
             parent.actorId(), rootThreadId, rootAgentId(parent), parent.spaceId(), edges, false);
-    if (!current.spaceId().equals(parent.spaceId())
-        || !current.agentOwnerId().equals(parent.agent().ownerId())
+    if (!current.agentOwnerId().equals(parent.agent().ownerId())
         || !Objects.equals(current.placement(), parent.placement())) {
       throw DomainException.conflict(
           "TURN_AUTHORIZATION_CHANGED", "Parent turn authorization changed");
