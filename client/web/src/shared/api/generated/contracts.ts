@@ -743,17 +743,6 @@ export interface ChatSpaceSchedulePatchDTO {
   target?: ChatSpaceScheduleTargetDTO | null
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSchedulePreviewDTO */
-export interface ChatSpaceSchedulePreviewDTO {
-  next: number[]
-}
-
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSchedulePreviewRequestDTO */
-export interface ChatSpaceSchedulePreviewRequestDTO {
-  trigger: ScheduleTriggerDTO
-  timeZone: string
-}
-
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunDTO */
 export interface ChatSpaceScheduleRunDTO {
   id: string
@@ -3566,11 +3555,6 @@ export interface ApiRoutes {
     path: { spaceId: string }
     body: ChatSpaceScheduleDraftDTO
     response: ChatSpaceScheduleDTO
-  }
-  'POST /api/chat-spaces/{spaceId}/schedules/preview': {
-    path: { spaceId: string }
-    body: ChatSpaceSchedulePreviewRequestDTO
-    response: ChatSpaceSchedulePreviewDTO
   }
   'POST /api/chat-spaces/{spaceId}/schedules/{id}/runs': {
     path: { id: string; spaceId: string }

@@ -588,9 +588,7 @@ public class ChatSpaceScheduleDispatcher {
   }
 
   private Instant following(ChatSpaceScheduleDTO schedule, Instant after) {
-    return ChatSpaceScheduleRules.next(schedule.trigger(), schedule.timeZone(), after, 1).stream()
-        .findFirst()
-        .orElse(null);
+    return ChatSpaceScheduleRules.next(schedule.trigger(), schedule.timeZone(), after);
   }
 
   private static ChatSpaceScheduleRunDTO runRecord(
