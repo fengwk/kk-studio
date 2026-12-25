@@ -3,8 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useApplicationEventConnectionState } from '@/platform/app-events'
 import { useResourceSync } from '@/platform/app-events/useResourceSync'
 import { createUuid, isCanonicalUuid } from '@/shared/lib/uuid'
-import { chatSpaceKeys } from '@/features/chat-space/queries'
-import { listChatSpaceEnvironments } from '@/features/chat-space/chat-space-api'
+import { chatSpaceEnvironmentsQuery, chatSpaceKeys } from '@/features/chat-space/queries'
 import { useEnvironmentStatusRecheck } from '@/features/environment/useEnvironmentStatusRecheck'
 import { IdeBrowserContext, IdeWorkspaceContext, type VsCodeTarget } from './ide-workspace-context'
 import { loadIdeSession } from './ide-session-state'
@@ -44,11 +43,10 @@ function SpaceIdeWorkspace({ children, userId, chatSpaceId, verifyingAccess = fa
     suspend: () => void
     restore: () => void
   } | null>(null)
-  const queryKey = useMemo(() => [...chatSpaceKeys.space(chatSpaceId), 'environments'], [chatSpaceId])
-  const query = useQuery({ queryKey, queryFn: ({ signal }) => listChatSpaceEnvironments(chatSpaceId, signal) })
+  const query = useQuery(chatSpaceEnvironmentsQuery(chatSpaceId))
   const invalidate = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey })
-  }, [queryClient, queryKey])
+    void queryClient.invalidateQueries({ queryKey: chatSpaceKeys.environments(chatSpaceId) })
+  }, [queryClient, chatSpaceId])
   useResourceSync({ kind: 'environments' }, { sync: invalidate, syncOn: (name) => name === 'changed' })
   useResourceSync({ kind: 'chat-space', id: chatSpaceId }, { sync: invalidate, syncOn: (name) => name === 'changed' })
   const environments = useMemo(() => [...(query.data ?? [])].sort((a, b) => a.name.localeCompare(b.name)), [query.data])

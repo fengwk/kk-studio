@@ -99,7 +99,7 @@ it('reconciles retained environments when access verification ends during a fail
     heartbeatIntervalMillis: '20000',
   }))
 
-  const environmentsKey = [...chatSpaceKeys.space(CHAT_SPACE), 'environments']
+  const environmentsKey = chatSpaceKeys.environments(CHAT_SPACE)
   vi.mocked(listChatSpaceEnvironments).mockRejectedValueOnce(new Error('offline'))
   await act(async () => {
     await client.refetchQueries({ queryKey: environmentsKey })

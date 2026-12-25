@@ -16,11 +16,11 @@ import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { Menu } from '@/shared/ui/overlays/Menu'
 import { EnvironmentList, SpaceAssetOwnership } from './ide/EnvironmentList'
 import type { IdePaneLocation, PaneOpenTarget } from '@/features/chat-space/pane-target'
-import { chatSpaceKeys } from '@/features/chat-space/queries'
+import { chatSpaceAgentsQuery, chatSpaceEnvironmentsQuery, chatSpaceKeys } from '@/features/chat-space/queries'
 import { SidebarSection } from '@/features/chat-space/SidebarSection'
 import { useSpaceWrite } from '@/features/chat-space/useSpaceWrite'
 import { useAgentSharingSkills } from '@/features/chat-space/useAgentSharingSkills'
-import { listChatSpaceAgents, listChatSpaceEnvironments, shareChatSpaceAgent, shareChatSpaceEnvironment, unshareChatSpaceAgent, unshareChatSpaceEnvironment } from '@/features/chat-space/chat-space-api'
+import { shareChatSpaceAgent, shareChatSpaceEnvironment, unshareChatSpaceAgent, unshareChatSpaceEnvironment } from '@/features/chat-space/chat-space-api'
 
 export function SpaceEnvironments({ spaceId, userId, open, paneLocation }: {
   spaceId: string
@@ -30,14 +30,12 @@ export function SpaceEnvironments({ spaceId, userId, open, paneLocation }: {
 }) {
   const { t } = useI18n()
   const client = useQueryClient()
-  const environmentsKey = [...chatSpaceKeys.space(spaceId), 'environments']
-  const environments = useQuery({ queryKey: environmentsKey,
-    queryFn: ({ signal }) => listChatSpaceEnvironments(spaceId, signal) })
-  const agents = useQuery({ queryKey: chatSpaceKeys.agents(spaceId), queryFn: ({ signal }) => listChatSpaceAgents(spaceId, signal) })
+  const environments = useQuery(chatSpaceEnvironmentsQuery(spaceId))
+  const agents = useQuery(chatSpaceAgentsQuery(spaceId))
   const sharePromptId = useId()
   const [target, setTarget] = useState<{ id: string; name: string; kind: 'environment' | 'agent'; driver?: string }>()
   useResourceSync(open ? null : { kind: 'environments' }, {
-    sync: () => client.invalidateQueries({ queryKey: environmentsKey }), syncOn: name => name === 'changed',
+    sync: () => client.invalidateQueries({ queryKey: chatSpaceKeys.environments(spaceId) }), syncOn: name => name === 'changed',
   })
   const skills = useAgentSharingSkills(target?.kind === 'agent' ? target.id : undefined)
   const [receipt, setReceipt] = useState<{ name: string; shared: boolean }>()

@@ -19,10 +19,10 @@ import type { ThreadProjection } from '@/features/thread/runtime/useThreadProjec
 import {
   useAgentThreadController,
 } from '@/features/thread/runtime/controllers/useAgentThreadController'
-import { chatSpaceKeys } from '@/features/chat-space/queries'
-import { ApiError, request } from '@/shared/api/client'
+import { chatSpaceAgentsQuery, chatSpaceEnvironmentsQuery } from '@/features/chat-space/queries'
+import { ownAgentsQuery } from '@/shared/api/agent-queries'
+import { ApiError } from '@/shared/api/client'
 import { agentSelectOptions } from '@/shared/lib/agent-groups'
-import { agentService } from '@/shared/api/agent-service'
 import { harnessService } from '@/shared/api/harness-service'
 import { errorDetailMessage } from '@/shared/lib/user-facing-error'
 import { translate, useI18n } from '@/shared/i18n'
@@ -88,26 +88,12 @@ export function useBoundBranchPanel({
   const [yoloPending, setYoloPending] = useState(false)
   const boundThreadIdRef = useRef<string | null>(null)
   const { user } = useAccount()
-  const agentIdentities = useQuery({
-    queryKey: ['thread-agent-identities', user?.id],
-    queryFn: () => agentService.listAgents(),
-    enabled: user != null,
-  })
+  const ownAgents = useQuery({ ...ownAgentsQuery, enabled: user != null })
   const { t } = useI18n()
-  const spaceAgents = useQuery({
-    queryKey: chatSpaceKeys.agents(spaceId),
-    queryFn: ({ signal }) => request('GET /api/chat-spaces/{spaceId}/agents', { path: { spaceId } }, { signal }),
-    enabled: user != null,
-  })
-  const environments = useQuery({
-    queryKey: [...chatSpaceKeys.space(spaceId), 'environments'],
-    queryFn: ({ signal }) => request(
-      'GET /api/chat-spaces/{spaceId}/environments', { path: { spaceId } }, { signal },
-    ),
-    enabled: user != null,
-  })
+  const spaceAgents = useQuery({ ...chatSpaceAgentsQuery(spaceId), enabled: user != null })
+  const environments = useQuery({ ...chatSpaceEnvironmentsQuery(spaceId), enabled: user != null })
   const agents = useMemo<ThreadAgentOption[]>(() => {
-    const own = agentIdentities.data ?? []
+    const own = ownAgents.data ?? []
     const ownIds = new Set(own.map(({ id }) => id))
     return [
       ...own.map(agent => ({
@@ -137,7 +123,7 @@ export function useBoundBranchPanel({
         effort: null,
       })),
     ]
-  }, [agentIdentities.data, spaceAgents.data, user?.id])
+  }, [ownAgents.data, spaceAgents.data, user?.id])
   // YOLO 直接控制面的权威 Thread 状态（version + yolo policy）：来自 /yolo 成功
   // 响应，或非回退的 snapshot。后续每次 CAS 都基于它，而不是可能滞后的
   // controller snapshot —— 连续切换不会因 version 过期而互相踩踏。
@@ -467,8 +453,8 @@ export function useBoundBranchPanel({
     },
     selectedAgent,
     // 自有目录决定归属与默认模型；不在其中的 Agent 还要等空间列表。
-    selectedAgentResolved: agentIdentities.data != null && (selectedAgent != null || spaceAgents.data != null),
-    agentOptionsLoaded: agentIdentities.data != null && (spaceId == null || spaceAgents.data != null),
+    selectedAgentResolved: ownAgents.data != null && (selectedAgent != null || spaceAgents.data != null),
+    agentOptionsLoaded: ownAgents.data != null && spaceAgents.data != null,
     agentOptions: agentSelectOptions(
       agents.filter((agent) => {
         if (agent.driver !== 'local' || !environmentId) return true

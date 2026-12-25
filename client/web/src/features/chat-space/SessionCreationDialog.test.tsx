@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { agentService } from '@/shared/api/agent-service'
 import type { AgentDTO } from '@/shared/api/generated/contracts'
+import { queryKeys } from '@/shared/lib/query-keys'
 import { SessionCreationDialog } from './SessionCreationDialog'
 import * as api from './chat-space-api'
 import { chatSpaceKeys } from './queries'
@@ -82,9 +83,9 @@ describe('SessionCreationDialog', () => {
     fireEvent.change(cwd, { target: { value: '/work/proj' } })
     await screen.findByRole('option', { name: 'project' })
     fireEvent.keyDown(cwd, { key: 'Escape' })
-    const environmentsKey = [...chatSpaceKeys.space('room'), 'environments']
+    const environmentsKey = chatSpaceKeys.environments('room')
     act(() => {
-      client.setQueryData(['catalog-agents', 'me'], [otherAgent, personal])
+      client.setQueryData(queryKeys.agents.list, [otherAgent, personal])
       client.setQueryData(environmentsKey, [otherHost, environment])
     })
     fireEvent.click(agent)

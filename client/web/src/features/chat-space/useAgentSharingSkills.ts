@@ -1,18 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
-import { agentService } from '@/shared/api/agent-service'
+import { ownAgentsQuery } from '@/shared/api/agent-queries'
 import type { AgentDTO } from '@/shared/api/generated/contracts'
-import { queryKeys } from '@/shared/lib/query-keys'
 
 /**
  * 共享自有 Agent 前需要告知的技能事实。空间目录不含技能选择，因此读取个人 Agent 目录；
  * `ready` 为 false 时结论未知，调用方不得提交共享。
  */
 export function useAgentSharingSkills(agentId: string | undefined) {
-  const catalog = useQuery({
-    queryKey: queryKeys.agents.list,
-    enabled: agentId != null,
-    queryFn: ({ signal }) => agentService.listAgents(signal),
-  })
+  const catalog = useQuery({ ...ownAgentsQuery, enabled: agentId != null })
   return {
     ready: catalog.isSuccess && !catalog.isFetching,
     failed: catalog.isError,

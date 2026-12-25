@@ -3,7 +3,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { agentService } from '@/shared/api/agent-service'
+import { ApiError } from '@/shared/api/client'
 import type { ChatSpaceEnvironmentDTO } from '@/shared/api/generated/contracts'
+import { queryKeys } from '@/shared/lib/query-keys'
 import * as api from './chat-space-api'
 import { chatSpaceKeys } from './queries'
 import { useSpacePlacementOptions } from './useSpacePlacementOptions'
@@ -100,11 +102,11 @@ it('keeps loaded placement choices when a background refetch fails', async () =>
   vi.spyOn(agentService, 'listAgents').mockRejectedValue(new Error('offline'))
   await act(async () => {
     await client.refetchQueries({ queryKey: chatSpaceKeys.agents('room') })
-    await client.refetchQueries({ queryKey: ['catalog-agents', 'me'] })
-    await client.refetchQueries({ queryKey: [...chatSpaceKeys.space('room'), 'environments'] })
+    await client.refetchQueries({ queryKey: queryKeys.agents.list })
+    await client.refetchQueries({ queryKey: chatSpaceKeys.environments('room') })
   })
   await waitFor(() => expect(client.getQueryCache()
-    .find({ queryKey: ['catalog-agents', 'me'] })?.state.status).toBe('error'))
+    .find({ queryKey: queryKeys.agents.list })?.state.status).toBe('error'))
 
   expect(result.current.agents.status).toBe('success')
   expect(result.current.environments.status).toBe('success')
@@ -113,4 +115,25 @@ it('keeps loaded placement choices when a background refetch fails', async () =>
   expect(result.current.agents.options.map(item => item.value).sort()).toEqual(['personal', 'shared'])
   expect(result.current.agents.environmentByAgent).toBeInstanceOf(Map)
   expect(result.current.environments.options.map(item => item.value)).toEqual(['env-a'])
+})
+
+it('drops placement choices once the server rejects access to their lists', async () => {
+  vi.spyOn(api, 'listChatSpaceEnvironments').mockResolvedValue([
+    { id: 'env-a', name: 'A', ownerId: 'me', sharedInSpace: false, status: 'READY', ready: true, capabilities: [] },
+  ])
+  vi.spyOn(api, 'listChatSpaceAgents').mockResolvedValue([
+    { id: 'shared', name: 'Shared', driver: 'builtin', ownerId: 'other', sharedInSpace: true },
+  ])
+  vi.spyOn(agentService, 'listAgents').mockResolvedValue([])
+  const { result, client } = setup()
+  await waitFor(() => expect(result.current.agents.options.map(item => item.value)).toEqual(['shared']))
+  await waitFor(() => expect(result.current.environments.options.map(item => item.value)).toEqual(['env-a']))
+
+  vi.spyOn(api, 'listChatSpaceEnvironments').mockRejectedValue(new ApiError('not found', 404))
+  vi.spyOn(api, 'listChatSpaceAgents').mockRejectedValue(new ApiError('forbidden', 403))
+  await act(async () => { await client.refetchQueries() })
+
+  await waitFor(() => expect(result.current.agents).toEqual({ status: 'error', options: [] }))
+  expect(result.current.environments).toEqual({ status: 'error', options: [] })
+  expect(result.current.failed).toBe(true)
 })
