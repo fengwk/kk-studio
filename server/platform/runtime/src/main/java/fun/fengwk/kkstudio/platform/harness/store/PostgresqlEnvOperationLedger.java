@@ -5,6 +5,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.ActiveExecutionQuery;
@@ -467,7 +468,7 @@ public final class PostgresqlEnvOperationLedger {
     if (parent == null
         || parent.kind() != ExecutionExitKind.TOOL
         || invocation == null
-        || !"shell".equals(invocation.call().toolName())
+        || !BuiltinTools.SHELL.equals(invocation.call().toolName())
         || !source.environmentId().equals(invocation.requiredEnvironmentId())) {
       return null;
     }

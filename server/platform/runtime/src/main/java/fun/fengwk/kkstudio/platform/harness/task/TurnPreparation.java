@@ -8,6 +8,7 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.text.NullCharacters;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity.Placement;
+import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.LocalRuntimeIds;
@@ -206,7 +207,7 @@ public class TurnPreparation {
         if (placement == null || selected.purpose() == Purpose.COMPACTION) {
           yield new Prepared(selected, null, null, null, cwdStamp, null);
         }
-        boolean shell = agent.agent().tools().contains("shell");
+        boolean shell = agent.agent().tools().contains(BuiltinTools.SHELL);
         var context = collaboration(selected, shell);
         var stamp = hostStamp(placement, cwdStamp, "AGENT_CONTEXT_UNAVAILABLE");
         skills.sync(stamp, agent.agent().skillIds(), false);

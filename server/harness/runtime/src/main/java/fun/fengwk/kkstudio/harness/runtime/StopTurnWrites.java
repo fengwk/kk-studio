@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
@@ -332,7 +333,7 @@ final class StopTurnWrites {
       ToolInvocation terminal =
           switch (sibling.status()) {
             case WAITING_APPROVAL, WAITING_INPUT, READY -> sibling.cancel(cancelledError, now);
-            case RUNNING -> sibling.call().toolName().equals("task")
+            case RUNNING -> BuiltinTools.TASK.equals(sibling.call().toolName())
                 ? sibling.cancel(cancelledError, now)
                 : sibling.unknown(unknownError, now);
             case SUCCEEDED, FAILED, CANCELLED, UNKNOWN -> sibling;

@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.task;
 
+import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
+
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -9,8 +11,6 @@ import java.util.List;
  */
 public final class AgentTools {
 
-  public static final String TASK = "task";
-  public static final String SHELL = "shell";
   public static final String JOB_LIST = "job_list";
   public static final String JOB_CANCEL = "job_cancel";
 
@@ -20,7 +20,7 @@ public final class AgentTools {
   public static List<String> configured(List<String> configuredTools, boolean hasSubagents) {
     List<String> result = new ArrayList<>(configuredTools.size());
     for (String tool : configuredTools) {
-      if (TASK.equals(tool) && !hasSubagents) {
+      if (BuiltinTools.TASK.equals(tool) && !hasSubagents) {
         continue;
       }
       result.add(tool);
@@ -34,7 +34,7 @@ public final class AgentTools {
     for (String tool : configured(configuredTools, hasSubagents)) {
       names.add(tool);
     }
-    if (names.contains(TASK) || names.contains(SHELL)) {
+    if (names.contains(BuiltinTools.TASK) || names.contains(BuiltinTools.SHELL)) {
       names.add(JOB_LIST);
       names.add(JOB_CANCEL);
     }

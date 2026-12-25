@@ -6,6 +6,7 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.api.SpawnQuotaExceededException;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
+import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.contributor.api.Tool;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolExecutionRequest;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolHistoryRenderer;
@@ -32,8 +33,6 @@ import java.util.function.Consumer;
  */
 public final class TaskTool implements Tool {
 
-  public static final String NAME = "task";
-
   /** 并发额度满：没有创建子执行，模型可在之后的批次重试。 */
   private static final String QUOTA_EXCEEDED =
       "Task not started: the subagent concurrency limit is reached; start it again after another task finishes.";
@@ -45,9 +44,9 @@ public final class TaskTool implements Tool {
 
   private static final ToolDescriptor DESCRIPTOR =
       new ToolDescriptor(
-          NAME,
+          BuiltinTools.TASK,
           SubagentPrompts.taskToolDescription(),
-          "task",
+          BuiltinTools.TASK,
           SubagentPrompts.taskInputSchema(),
           ToolSideEffect.NON_IDEMPOTENT,
           Duration.ZERO);

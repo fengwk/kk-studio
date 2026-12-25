@@ -5,6 +5,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverCommits;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
@@ -105,7 +106,7 @@ public final class ActiveExecutionQuery {
         || tool.status() != ToolInvocationStatus.RUNNING
         || tool.attempt() != source.attempt()
         || !tool.threadId().equals(source.threadId())
-        || !"shell".equals(tool.call().toolName())
+        || !BuiltinTools.SHELL.equals(tool.call().toolName())
         || !source.environmentId().equals(tool.requiredEnvironmentId())) {
       return null;
     }

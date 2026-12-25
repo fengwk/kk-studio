@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
+import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.contributor.api.Tool;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolRequirements;
@@ -98,7 +99,7 @@ class BuiltinHarnessContributorConfigurationTest {
     HarnessCatalog catalog = HarnessCatalog.from(List.of(contributor));
     assertEquals(
         ToolVisibility.SELECTABLE,
-        catalog.findTool(TaskTool.NAME).orElseThrow().definition().visibility());
+        catalog.findTool(BuiltinTools.TASK).orElseThrow().definition().visibility());
     assertEquals(
         ToolVisibility.INTERNAL,
         catalog.findTool("compact").orElseThrow().definition().visibility());

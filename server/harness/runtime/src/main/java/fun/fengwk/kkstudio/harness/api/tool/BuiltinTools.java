@@ -20,5 +20,11 @@ public final class BuiltinTools {
   /** 会话压缩工具。 */
   public static final String COMPACT = "compact";
 
+  /** 后台 shell 工具。 */
+  public static final String SHELL = "shell";
+
+  /** 子代理委派工具。 */
+  public static final String TASK = "task";
+
   private BuiltinTools() {}
 }
