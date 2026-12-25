@@ -287,7 +287,7 @@ public final class ToolExecutionGateway implements ToolGateway {
                     "Correct the tool arguments, then call the tool again")));
       }
       return new ToolGateway.Admitted(
-          new GatewayRun(tool, toolRequest, finalizer, contribution, binding, catalogLease, lease));
+          new GatewayRun(tool, toolRequest, finalizer, binding, catalogLease, lease));
     } catch (RuntimeException | Error failure) {
       AdmissionLeases.releaseAfterFailure(catalogLease, lease, failure);
       throw failure;
