@@ -1,16 +1,15 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
 import fun.fengwk.kkstudio.harness.api.join.TaskAppendReceipt;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.thread.ExecutionActivity;
-import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.nio.charset.StandardCharsets;
@@ -89,15 +88,11 @@ final class TaskAppends {
     var payload =
         new UserMessageCommandPayload(
             AgentMessage.user(request.prompt()), identity, identity.turnId(), null, null);
-    AcceptCommandsControl.acceptOnLockedThread(
-        tx,
-        child,
-        new AcceptCommandsTarget.Thread(child.id(), null, null),
-        List.of(new NewThreadCommand(payload, key, request.requestHash())),
-        AcceptancePreflight.IDENTITY,
-        null,
-        identity.actorId(),
-        drivers);
+    if (child.kind() == ThreadKind.COMPACTION) {
+      throw DomainException.validation("threadId", "COMPACTION threads do not accept input");
+    }
+    ThreadInputs.accept(
+        tx, child, payload, key, request.requestHash(), identity.actorId(), false, tx.now());
     return Optional.of(
         new TaskAppendReceipt(job.invocationId(), child.id(), child.sessionId(), false));
   }

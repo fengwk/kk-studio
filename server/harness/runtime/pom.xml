@@ -98,11 +98,11 @@
                                         <include>fun.fengwk.kkstudio.harness.runtime.thread.ThreadContextProbe</include>
                                         <include>fun.fengwk.kkstudio.harness.api.tool.ToolBinding</include>
                                         <include>fun.fengwk.kkstudio.harness.codec.ToolBindingJsonCodec</include>
-                                        <include>fun.fengwk.kkstudio.harness.runtime.AcceptCommandsControl</include>
+                                        <include>fun.fengwk.kkstudio.harness.runtime.ThreadInputs</include>
                                         <include>fun.fengwk.kkstudio.harness.runtime.ThreadCreations</include>
                                         <include>fun.fengwk.kkstudio.harness.runtime.ThreadTreeLocking</include>
-                                        <include>fun.fengwk.kkstudio.harness.runtime.AcceptCommandsReplay</include>
-                                        <include>fun.fengwk.kkstudio.harness.runtime.AcceptCommandsValidation</include>
+                                        <include>fun.fengwk.kkstudio.harness.runtime.TurnAdmission</include>
+                                        <include>fun.fengwk.kkstudio.harness.runtime.TaskAppends</include>
                                         <include>fun.fengwk.kkstudio.harness.runtime.AgentSpawner</include>
                                         <include>fun.fengwk.kkstudio.harness.api.SpawnRequest</include>
                                         <include>fun.fengwk.kkstudio.harness.api.SpawnRequest.Continuation</include>

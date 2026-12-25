@@ -19,7 +19,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
@@ -117,7 +116,7 @@ class PostgresqlSubagentContinuationTest {
   private record Delegation(
       UUID parentSessionId,
       UUID parentThreadId,
-      AcceptedCommands child,
+      ThreadState child,
       TurnIdentity identity,
       UUID firstJoin) {}
 
@@ -134,7 +133,7 @@ class PostgresqlSubagentContinuationTest {
     UUID parentThreadId = parent.threadId();
     UUID parentSessionId = parent.sessionId();
     UUID invocation = UUID.randomUUID();
-    AcceptedCommands child =
+    ThreadState child =
         SpawnTestSupport.acceptAndJoin(
             runtime,
             new Child(
@@ -145,11 +144,11 @@ class PostgresqlSubagentContinuationTest {
             branchSettings(parent.identity()),
             joinRequest(invocation, parentThreadId),
             subagentInputPreflight(parent.identity()));
-    assertNotEquals(parentSessionId, child.session().id());
-    assertEquals(parentThreadId, child.thread().parentThreadId());
-    processNext(child.thread().id());
-    startModel(child.thread().id());
-    assertEquals(ThreadRuntimeStatus.RUNNING, snapshot(child.thread().id()).runtimeStatus());
+    assertNotEquals(parentSessionId, child.sessionId());
+    assertEquals(parentThreadId, child.parentThreadId());
+    processNext(child.id());
+    startModel(child.id());
+    assertEquals(ThreadRuntimeStatus.RUNNING, snapshot(child.id()).runtimeStatus());
     assertFalse(hasThreadWork(parentThreadId));
     return new Delegation(parentSessionId, parentThreadId, child, parent.identity(), invocation);
   }
@@ -157,7 +156,7 @@ class PostgresqlSubagentContinuationTest {
   @Test
   void runningChildAppendKeepsIdentityAndGenerationWithoutCreatingAnotherJoin() {
     Delegation delegation = runningChild();
-    UUID childId = delegation.child().thread().id();
+    UUID childId = delegation.child().id();
     ThreadSnapshot running = snapshot(childId);
     SubagentTaskRequest request =
         new SubagentTaskRequest(
@@ -186,7 +185,7 @@ class PostgresqlSubagentContinuationTest {
   @Test
   void appliedChildAppendReplaysExactRequestAndRejectsChangedRequest() {
     Delegation delegation = runningChild();
-    UUID childId = delegation.child().thread().id();
+    UUID childId = delegation.child().id();
     SubagentTaskRequest request =
         new SubagentTaskRequest(
             UUID.randomUUID(),
@@ -235,7 +234,7 @@ class PostgresqlSubagentContinuationTest {
   @Test
   void stopAndAppendRaceHasExactlyOneLinearization() throws Exception {
     Delegation delegation = runningChild();
-    UUID childId = delegation.child().thread().id();
+    UUID childId = delegation.child().id();
     SubagentTaskRequest append =
         new SubagentTaskRequest(
             UUID.randomUUID(),
@@ -289,7 +288,7 @@ class PostgresqlSubagentContinuationTest {
   void forkDoesNotTakeRunningChildOrItsReceipt() {
     Delegation delegation = runningChild();
     UUID parentId = delegation.parentThreadId();
-    UUID childId = delegation.child().thread().id();
+    UUID childId = delegation.child().id();
     ThreadSnapshot running = snapshot(childId);
     var source = seedThreadBaseline(store);
     runtime.stopRoot(source.threadId());
@@ -401,8 +400,10 @@ class PostgresqlSubagentContinuationTest {
       CustomMessageCommandPayload message = (CustomMessageCommandPayload) draft.payload();
       accepted.set(
           accepted.size() - 1,
-          draft.withPayload(
-              new UserMessageCommandPayload(message.message(), identity, null, null, null)));
+          new NewThreadCommand(
+              new UserMessageCommandPayload(message.message(), identity, null, null, null),
+              draft.idempotencyKey(),
+              draft.requestHash()));
       return List.copyOf(accepted);
     };
   }

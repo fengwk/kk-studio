@@ -14,7 +14,7 @@ import java.util.List;
  * <p>应用 use-case 用它把瞬时 ATTACHMENT 内容物化为 durable RESOURCE（同一外事务内锁定 READY upload、写入 session blob
  * ref、retain blob、删除已消费 upload）；任何失败向上传播使整个接受事务回滚。实现不得自行开启新事务。
  *
- * <p>它是外部物化端口：Runtime 只以调用参数的形式接收（{@code HarnessRuntime#acceptCommands} 与 {@code
+ * <p>它是外部物化端口：Runtime 只以调用参数的形式接收（{@code HarnessRuntime#submitTurn} 与 {@code
  * HarnessRuntime#spawn}），既不持有实现，也不把它放进 Harness 的请求值对象。
  */
 @FunctionalInterface

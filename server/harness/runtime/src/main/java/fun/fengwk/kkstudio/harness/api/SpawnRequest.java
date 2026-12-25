@@ -94,7 +94,7 @@ public record SpawnRequest(
     Objects.requireNonNull(ticketId, "ticketId");
     commands = requireCommandBatch(commands);
     if (kind == ThreadKind.USER) {
-      throw new IllegalArgumentException("user-created threads are accepted via acceptCommands");
+      throw new IllegalArgumentException("user-created threads are accepted via submitTurn");
     }
     requestHash = Sha256.requireHex(requestHash, "requestHash");
     if ((continuation == null) == (sessionId == null)) {

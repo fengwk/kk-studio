@@ -1,14 +1,15 @@
 package fun.fengwk.kkstudio.harness.runtime.store.testing;
 
-import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
@@ -105,7 +106,7 @@ public final class SpawnTestSupport {
     return StoreTestSupport.branchSettings();
   }
 
-  public static AcceptedCommands acceptAndJoin(
+  public static ThreadState acceptAndJoin(
       HarnessRuntime runtime,
       Child source,
       BranchSettings settings,
@@ -117,31 +118,36 @@ public final class SpawnTestSupport {
         (session, commands, copied) ->
             preflight.prepare(session, commands, copied).stream()
                 .map(
-                    command ->
-                        command.payload() instanceof UserMessageCommandPayload message
-                                && message.identity() == null
-                            ? command.withPayload(
-                                new UserMessageCommandPayload(
-                                    message.message(),
-                                    TurnControlCommands.identity(
-                                        command.idempotencyKey(),
-                                        source.thread(),
-                                        source.thread(),
-                                        settings),
-                                    null,
-                                    null,
-                                    null))
-                            : command)
+                    command -> {
+                      ThreadCommandPayload payload = command.payload();
+                      if (payload instanceof UserMessageCommandPayload message
+                          && message.identity() == null) {
+                        return new NewThreadCommand(
+                            new UserMessageCommandPayload(
+                                message.message(),
+                                TurnControlCommands.identity(
+                                    command.idempotencyKey(),
+                                    source.thread(),
+                                    source.thread(),
+                                    settings),
+                                null,
+                                null,
+                                null),
+                            command.idempotencyKey(),
+                            command.requestHash());
+                      }
+                      return command;
+                    })
                 .toList());
   }
 
-  public static AcceptedCommands acceptAndJoin(
+  public static ThreadState acceptAndJoin(
       HarnessRuntime runtime, Child source, Ticket ticket, AcceptancePreflight preflight) {
     return acceptAndJoin(runtime, source, defaultSettings(), ticket, preflight);
   }
 
   /** Accepts a ticketed input on an existing Thread through spawn continuation. */
-  public static AcceptedCommands acceptAndJoin(
+  public static ThreadState acceptAndJoin(
       HarnessRuntime runtime,
       UUID threadId,
       List<NewThreadCommand> commands,

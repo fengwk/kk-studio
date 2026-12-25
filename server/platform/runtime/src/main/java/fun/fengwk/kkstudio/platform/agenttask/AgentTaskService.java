@@ -4,7 +4,6 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
@@ -16,7 +15,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * 平台的 Agent 任务入口：子代理 task 工具与插件 Prompt 任务都经由它创建 Thread、接受首批输入并登记结果票据，之后按 Thread 停止与读取票据结果。
+ * 平台的 Agent 任务入口：子代理 task 工具与插件 Prompt 任务都经由它创建 Thread、接受输入并登记结果票据，之后按 Thread 停止与读取票据结果。
  *
  * <p>提交委托运行时的统一创建原语 {@link HarnessRuntime#spawn}，并加入调用方已有的事务。有父 Thread 的任务根据内部 {@code async}
  * 选择通知交付或同步工具结果交付，并计入并发额度；无父任务以 {@code RECEIPT_ONLY} 只留回执。读取结果只投影票据已冻结的回执，绝不据子 Thread 当前 head 推测。
@@ -33,15 +32,15 @@ public class AgentTaskService {
     this.runtimes = Objects.requireNonNull(runtimes, "runtimes");
   }
 
-  /** 提交任务：同一事务内创建（或续用）Thread、接受首批输入并登记票据。 直接提交给运行时，保留 subagent 等内部创建屏障。 */
-  public AcceptedCommands submit(AgentTaskRequest request) {
+  /** 提交任务：同一事务内创建（或续用）Thread、接受输入并登记票据。 直接提交给运行时，保留 subagent 等内部创建屏障。 */
+  public void submit(AgentTaskRequest request) {
     Objects.requireNonNull(request, "request");
-    return submitToRuntime(requireRuntime(), request);
+    submitToRuntime(requireRuntime(), request);
   }
 
-  private AcceptedCommands submitToRuntime(HarnessRuntime runtime, AgentTaskRequest request) {
+  private void submitToRuntime(HarnessRuntime runtime, AgentTaskRequest request) {
     boolean child = request.parentThreadId() != null;
-    return runtime.spawn(
+    runtime.spawn(
         new SpawnRequest(
             request.threadId(),
             request.sessionId(),

@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.platform.harness.task;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
@@ -47,7 +46,7 @@ import java.util.function.Supplier;
  * hash、命令幂等键）。深度/并发额度、父子归属复核、匹配与交付全部由 Runtime 在树锁内裁决，平台不持有第二套权威状态，也不写入自己的 task 表。
  *
  * <p>幂等由 join 的 {@code invocationId} 承担：入场与每次重试都先重读既有 join，命中且与本次请求一致时直接回放已接受的子身份，绝不重新构造命令
- * batch。这样并发重复调用（含目标 settings 期间变化）不会退化成「部分重放」错误，也不会因为重新物化默认 {@code maxTurns} 而改写原回执。
+ * batch。这样并发重复调用（含目标 settings 期间变化）不会退化成幂等键冲突，也不会因为重新物化默认 {@code maxTurns} 而改写原回执。
  *
  * <p>Runtime 的业务拒绝统一收敛为 {@link SubagentTaskRejectedException}（tool 得到明确失败而不是
  * NullPointerException）；Runtime 不可用时同样给出明确错误。
@@ -147,7 +146,7 @@ public class SubagentTaskRunner implements SubagentRunner {
   }
 
   /**
-   * 接受循环：每轮先重读 join，再构造命令 batch 并原子提交。
+   * 接受循环：每轮先重读 join，再构造命令并原子提交。
    *
    * <p>重读使并发同 invocation 的重复调用稳定回放已接受结果；cursor 冲突（子线程被其他输入推进）用重新读取的快照重试。重试耗尽后仍以最终一次 join
    * 重读为准，只有确实不存在匹配 join 时才向上报 rejected。
@@ -176,27 +175,30 @@ public class SubagentTaskRunner implements SubagentRunner {
         }
         ThreadSnapshot child =
             request.resumeThreadId() == null ? null : requireChild(runtime, parent, childThreadId);
-        AcceptedCommands accepted =
-            admission.commit(
-                parent.rootThreadId(),
-                parent.identity(),
-                prepared,
-                (snapshot, preparation) ->
-                    agentTasks.submit(
-                        task(
-                            child,
-                            request,
-                            parent,
-                            prepared,
-                            snapshot,
-                            preparation,
-                            childThreadId,
-                            requestHash,
-                            maxTurns)));
+        admission.commit(
+            parent.rootThreadId(),
+            parent.identity(),
+            prepared,
+            (snapshot, preparation) ->
+                agentTasks.submit(
+                    task(
+                        child,
+                        request,
+                        parent,
+                        prepared,
+                        snapshot,
+                        preparation,
+                        childThreadId,
+                        requestHash,
+                        maxTurns)));
+        UUID childSessionId =
+            child != null
+                ? child.thread().sessionId()
+                : derive(request.invocationId(), CHILD_SESSION_NAMESPACE);
         return new SubagentTaskAcceptance(
-            accepted.session().id(),
-            accepted.thread().id(),
-            accepted.replayed(),
+            childSessionId,
+            childThreadId,
+            false,
             request.invocationId(),
             request.title() != null
                 ? request.title()
@@ -366,18 +368,15 @@ public class SubagentTaskRunner implements SubagentRunner {
               delegationPath,
               acceptedHead.get(),
               parent.identity().authorizationEpoch());
-      var durable = new ArrayList<>(commands);
-      var source = durable.getLast();
-      durable.set(
-          durable.size() - 1,
-          source.withPayload(
-              new UserMessageCommandPayload(
-                  AgentMessage.user(request.prompt()),
-                  identity,
-                  null,
-                  new BranchSettings(snapshot.agentId(), null),
-                  preparationJson)));
-      return List.copyOf(durable);
+      ThreadCommandPayload payload =
+          new UserMessageCommandPayload(
+              AgentMessage.user(request.prompt()),
+              identity,
+              null,
+              new BranchSettings(snapshot.agentId(), null),
+              preparationJson);
+      NewThreadCommand source = commands.getFirst();
+      return List.of(new NewThreadCommand(payload, source.idempotencyKey(), source.requestHash()));
     };
   }
 

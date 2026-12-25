@@ -117,7 +117,7 @@ class HarnessRuntimeAcceptThreadTest {
           NewThreadCommand command = commands.getFirst();
           UserMessageCommandPayload user = (UserMessageCommandPayload) command.payload();
           return List.of(
-              command.withPayload(
+              new NewThreadCommand(
                   new UserMessageCommandPayload(
                       new AgentMessage(
                           AgentMessageRole.USER,
@@ -127,7 +127,9 @@ class HarnessRuntimeAcceptThreadTest {
                       user.identity(),
                       user.appendToTurnId(),
                       user.settings(),
-                      user.preparationJson())));
+                      user.preparationJson()),
+                  command.idempotencyKey(),
+                  command.requestHash()));
         };
 
     TurnReceipt first = runtime.submitTurn(turn, materialize);

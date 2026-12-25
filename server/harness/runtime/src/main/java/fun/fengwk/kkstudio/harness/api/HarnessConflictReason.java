@@ -4,7 +4,7 @@ package fun.fengwk.kkstudio.harness.api;
 public enum HarnessConflictReason {
   /** 受 version 守护的请求与当前 Thread version 不匹配。 */
   STALE_VERSION,
-  /** 新 command batch 的 head / next-command-sequence 游标已过期。 */
+  /** 输入准入的 head / next-command-sequence 游标已过期。 */
   STALE_COMMAND_CURSOR,
   /** The head proposed for a new turn is no longer current. */
   TURN_HEAD_CHANGED,
@@ -14,10 +14,6 @@ public enum HarnessConflictReason {
   TURN_TARGET_INACTIVE,
   /** 同一 idempotencyKey 携带了不同 payload。 */
   IDEMPOTENCY_KEY_REUSED,
-  /** 仅 batch 的一部分 command 已存在。 */
-  PARTIAL_COMMAND_REPLAY,
-  /** 已存在的 command sequence 与请求顺序不连续。 */
-  COMMAND_REPLAY_ORDER_MISMATCH,
   /** 预分配的 threadId 已关联到不同的创建请求或 Session。 */
   THREAD_ID_REUSED,
   /** Stop 幂等键已被其他关闭操作使用。 */

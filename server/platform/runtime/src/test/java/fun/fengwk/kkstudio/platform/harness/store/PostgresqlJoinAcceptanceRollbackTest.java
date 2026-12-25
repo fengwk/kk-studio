@@ -9,7 +9,6 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T2;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -20,7 +19,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import fun.fengwk.kkstudio.common.id.UuidOrder;
-import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
@@ -228,7 +226,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
     // 允许 1 个未匹配 join 的配额
     Ticket join1 =
         joinRequest(join1InvocationId, baseline.threadId(), baseline.rootEntryId(), 5, 1);
-    AcceptedCommands first =
+    ThreadState first =
         SpawnTestSupport.acceptAndJoin(
             runtime,
             newSessionChild(child1SessionId, child1ThreadId, baseline.threadId(), "task 1"),
@@ -346,7 +344,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
 
     try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
       // 线程 1：执行 spawn，在 preflight 内通知持锁并等待
-      Future<AcceptedCommands> future1 =
+      Future<ThreadState> future1 =
           executor.submit(
               () ->
                   SpawnTestSupport.acceptAndJoin(
@@ -371,7 +369,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
       assertTrue(tx1HoldingLock.await(10, TimeUnit.SECONDS));
 
       // 线程 2：尝试在同一个父树下执行 spawn，内部 lockTreeAndAncestors 必须被 PG 阻塞
-      Future<AcceptedCommands> future2 =
+      Future<ThreadState> future2 =
           executor.submit(
               () -> {
                 tx2Started.countDown();
@@ -392,8 +390,8 @@ class PostgresqlJoinAcceptanceRollbackTest {
 
       // 允许线程 1 提交
       tx1CanCommit.countDown();
-      AcceptedCommands accepted1 = future1.get(10, TimeUnit.SECONDS);
-      AcceptedCommands accepted2 = future2.get(10, TimeUnit.SECONDS);
+      ThreadState accepted1 = future1.get(10, TimeUnit.SECONDS);
+      ThreadState accepted2 = future2.get(10, TimeUnit.SECONDS);
 
       assertNotNull(accepted1);
       assertNotNull(accepted2);
@@ -468,7 +466,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
     CountDownLatch tx2Started = new CountDownLatch(1);
 
     try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
-      Future<AcceptedCommands> first =
+      Future<ThreadState> first =
           executor.submit(
               () ->
                   SpawnTestSupport.acceptAndJoin(
@@ -482,7 +480,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
                       }));
       assertTrue(tx1HoldingTreeLock.await(10, TimeUnit.SECONDS));
 
-      Future<AcceptedCommands> second =
+      Future<ThreadState> second =
           executor.submit(
               () -> {
                 tx2Started.countDown();
@@ -496,12 +494,12 @@ class PostgresqlJoinAcceptanceRollbackTest {
           "identical replay must block on the parent tree advisory lock");
 
       tx1CanCommit.countDown();
-      AcceptedCommands acceptedFirst = first.get(10, TimeUnit.SECONDS);
-      AcceptedCommands acceptedSecond = second.get(10, TimeUnit.SECONDS);
+      ThreadState acceptedFirst = first.get(10, TimeUnit.SECONDS);
+      ThreadState acceptedSecond = second.get(10, TimeUnit.SECONDS);
 
-      assertFalse(acceptedFirst.replayed());
-      assertTrue(acceptedSecond.replayed());
-      assertEquals(childThreadId, acceptedSecond.thread().id());
+      assertEquals(acceptedFirst, acceptedSecond);
+      assertEquals(childThreadId, acceptedSecond.id());
+      assertEquals(2L, acceptedSecond.nextCommandSequence());
     }
 
     assertSingleRow("harness_session", "id", childSessionId);
@@ -531,7 +529,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
     CountDownLatch tx2Started = new CountDownLatch(1);
 
     try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
-      Future<AcceptedCommands> first =
+      Future<ThreadState> first =
           executor.submit(
               () ->
                   SpawnTestSupport.acceptAndJoin(
@@ -545,7 +543,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
                       }));
       assertTrue(tx1HoldingTreeLock.await(10, TimeUnit.SECONDS));
 
-      Future<AcceptedCommands> second =
+      Future<ThreadState> second =
           executor.submit(
               () -> {
                 tx2Started.countDown();
@@ -559,8 +557,9 @@ class PostgresqlJoinAcceptanceRollbackTest {
           "identical root replay must block on the root thread's tree advisory lock");
 
       tx1CanCommit.countDown();
-      assertFalse(first.get(10, TimeUnit.SECONDS).replayed());
-      assertTrue(second.get(10, TimeUnit.SECONDS).replayed());
+      ThreadState firstThread = first.get(10, TimeUnit.SECONDS);
+      ThreadState secondThread = second.get(10, TimeUnit.SECONDS);
+      assertEquals(firstThread, secondThread);
     }
 
     assertSingleRow("harness_session", "id", sessionId);
@@ -625,7 +624,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
     UUID joinInvocationId = UUID.randomUUID();
 
     // 1. 正常接受子任务
-    AcceptedCommands accepted =
+    ThreadState accepted =
         SpawnTestSupport.acceptAndJoin(
             runtime,
             newSessionChild(
@@ -811,7 +810,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
     CountDownLatch tx2Started = new CountDownLatch(1);
 
     try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
-      Future<AcceptedCommands> first =
+      Future<ThreadState> first =
           executor.submit(
               () ->
                   SpawnTestSupport.acceptAndJoin(
@@ -825,7 +824,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
                       }));
       assertTrue(tx1HoldingAdmission.await(10, TimeUnit.SECONDS));
 
-      Future<AcceptedCommands> second =
+      Future<ThreadState> second =
           executor.submit(
               () -> {
                 tx2Started.countDown();
@@ -839,7 +838,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
           "concurrent child admission on another root must block on the global join admission lock");
 
       tx1CanCommit.countDown();
-      assertFalse(first.get(10, TimeUnit.SECONDS).replayed());
+      assertEquals(childAThreadId, first.get(10, TimeUnit.SECONDS).id());
       ExecutionException rejected =
           assertThrows(ExecutionException.class, () -> second.get(10, TimeUnit.SECONDS));
       assertInstanceOf(IllegalArgumentException.class, rejected.getCause());
@@ -865,9 +864,9 @@ class PostgresqlJoinAcceptanceRollbackTest {
     assertEquals(0, incompleteSubagentJoins());
 
     // 同一请求在额度释放后成功创建
-    AcceptedCommands retried =
+    ThreadState retried =
         SpawnTestSupport.acceptAndJoin(runtime, requestB, joinB, AcceptancePreflight.IDENTITY);
-    assertFalse(retried.replayed());
+    assertEquals(2L, retried.nextCommandSequence());
     assertSingleRow("harness_session", "id", childBSessionId);
     assertSingleRow("harness_thread", "id", childBThreadId);
     assertSingleRow("harness_thread_command", "thread_id", childBThreadId);
@@ -875,9 +874,9 @@ class PostgresqlJoinAcceptanceRollbackTest {
     assertEquals(1, incompleteSubagentJoins());
 
     // exact replay 命中既有 Join，不重复占额度
-    AcceptedCommands replayed =
+    ThreadState replayed =
         SpawnTestSupport.acceptAndJoin(runtime, requestB, joinB, AcceptancePreflight.IDENTITY);
-    assertTrue(replayed.replayed());
+    assertEquals(retried, replayed);
     assertEquals(1, incompleteSubagentJoins());
   }
 

@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.harness.runtime;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.UuidOrder;
-import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
@@ -44,8 +43,8 @@ final class ThreadCreations {
 
   private ThreadCreations() {}
 
-  /** Creates a Session, ROOT Entry, Thread, and its initial command batch. */
-  static AcceptedCommands createSessionWithThread(
+  /** Creates a Session, ROOT Entry, Thread, and its initial command. */
+  static ThreadState createSessionWithThread(
       HarnessStore.Transaction tx,
       UUID sessionId,
       UUID threadId,
@@ -57,11 +56,11 @@ final class ThreadCreations {
       ThreadKind kind,
       ThreadConstraints constraints,
       String creationRequestHash,
-      List<NewThreadCommand> commands,
+      NewThreadCommand command,
       UUID submittedBy,
       AcceptancePreflight preflight) {
     Instant now = tx.now();
-    Session session = new Session(sessionId, initialSessionName(commands, sessionId), now);
+    Session session = new Session(sessionId, initialSessionName(command, sessionId), now);
     tx.sessions().insert(session);
     UUID rootEntryId = tx.nextId();
     tx.entries()
@@ -85,12 +84,21 @@ final class ThreadCreations {
             now,
             now);
     tx.threads().insert(thread);
-    return AcceptCommandsControl.acceptNewCommandsOnThread(
-        tx, thread, commands, preflight, now, rootSettings, submittedBy);
+    NewThreadCommand prepared = prepareSingle(preflight, session, command);
+    ThreadInputs.accept(
+        tx,
+        thread,
+        prepared.payload(),
+        prepared.idempotencyKey(),
+        prepared.requestHash(),
+        submittedBy,
+        false,
+        now);
+    return tx.threads().find(threadId).orElseThrow();
   }
 
   /** Creates a ticketed COMPACTION branch sharing its owner's Session and closed-cut prefix. */
-  static AcceptedCommands createSameSessionBranchWithThread(
+  static ThreadState createSameSessionBranchWithThread(
       HarnessStore.Transaction tx,
       SpawnRequest request,
       String creationRequestHash,
@@ -128,7 +136,7 @@ final class ThreadCreations {
     if (!cutEntry.sessionId().equals(request.sessionId())) {
       throw new IllegalArgumentException("compaction cut entry belongs to a different Session");
     }
-    AcceptCommandsValidation.requireLegalForkBoundary(cutEntry);
+    requireLegalForkBoundary(cutEntry);
     boolean cutOnParentPath =
         tx.entries().loadPath(parent.headEntryId()).entries().stream()
             .anyMatch(entry -> entry.id().equals(branch.startEntryId()));
@@ -164,8 +172,18 @@ final class ThreadCreations {
             now,
             now);
     tx.threads().insert(thread);
-    return AcceptCommandsControl.acceptNewCommandsOnThread(
-        tx, thread, request.commands(), preflight, now, request.settings(), null);
+    NewThreadCommand prepared =
+        prepareSingle(preflight, session(tx, thread), request.commands().getFirst());
+    ThreadInputs.accept(
+        tx,
+        thread,
+        prepared.payload(),
+        prepared.idempotencyKey(),
+        prepared.requestHash(),
+        null,
+        false,
+        now);
+    return tx.threads().find(request.threadId()).orElseThrow();
   }
 
   static ThreadState insertIdleRoot(
@@ -248,9 +266,8 @@ final class ThreadCreations {
   }
 
   /** Derives the initial Session name from the trailing user-like command's first nonblank text. */
-  static String initialSessionName(List<NewThreadCommand> commands, UUID sessionId) {
-    NewThreadCommand trailing = commands.get(commands.size() - 1);
-    AgentMessage message = userMessage(trailing);
+  static String initialSessionName(NewThreadCommand command, UUID sessionId) {
+    AgentMessage message = userMessage(command);
     for (AgentMessageContent content : message.contents()) {
       if (content instanceof TextMessageContent text) {
         String name = Names.sessionNameFromUserText(text.text());
@@ -260,6 +277,33 @@ final class ThreadCreations {
       }
     }
     return Names.defaultSessionName(sessionId);
+  }
+
+  static NewThreadCommand prepareSingle(
+      AcceptancePreflight preflight, Session session, NewThreadCommand command) {
+    List<NewThreadCommand> prepared = preflight.prepare(session, List.of(command), List.of());
+    if (prepared == null
+        || prepared.size() != 1
+        || prepared.getFirst() == null
+        || !prepared.getFirst().idempotencyKey().equals(command.idempotencyKey())
+        || !prepared.getFirst().requestHash().equals(command.requestHash())) {
+      throw new IllegalStateException(
+          "command preflight must preserve the single command identity and hash");
+    }
+    return prepared.getFirst();
+  }
+
+  private static Session session(HarnessStore.Transaction tx, ThreadState thread) {
+    return tx.sessions().find(thread.sessionId()).orElseThrow();
+  }
+
+  /** Requires a closed ROOT or TURN_END fork boundary. */
+  private static void requireLegalForkBoundary(Entry startEntry) {
+    if (startEntry.payload().type().isRoot() || startEntry.payload() instanceof TurnEndPayload) {
+      return;
+    }
+    throw DomainException.validation(
+        "startEntry", "start entry " + startEntry.id() + " is not a legal fork boundary");
   }
 
   private static AgentMessage userMessage(NewThreadCommand command) {

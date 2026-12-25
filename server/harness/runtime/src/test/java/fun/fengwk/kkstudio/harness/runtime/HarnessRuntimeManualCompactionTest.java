@@ -80,6 +80,7 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SessionFirstThreadLockStore;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadLifecycleCoordinator;
@@ -1280,8 +1281,8 @@ class HarnessRuntimeManualCompactionTest {
           ThreadState thread = tx.threads().lock(baseline.threadId()).orElseThrow();
           tx.threads()
               .update(
-                  thread.reserveCommandSequencesAndSetControl(
-                      1, ThreadExecutionControl.STOPPED, NOW));
+                  StoreTestSupport.withReservedSequences(
+                      thread, 1, ThreadExecutionControl.STOPPED, NOW));
         });
     return baseline;
   }

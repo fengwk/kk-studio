@@ -316,10 +316,12 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
               anchor.headEntryId(),
               anchor.authorizationEpoch());
       AgentMessage message = durableMessage(session.id(), systemText, contents);
+      NewThreadCommand source = commands.getFirst();
       return List.of(
-          commands
-              .getFirst()
-              .withPayload(new UserMessageCommandPayload(message, identity, null, null, null)));
+          new NewThreadCommand(
+              new UserMessageCommandPayload(message, identity, null, null, null),
+              source.idempotencyKey(),
+              source.requestHash()));
     };
   }
 

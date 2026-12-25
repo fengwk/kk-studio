@@ -187,7 +187,7 @@ class SpawnRequestTest {
 
   @Test
   void rejectsUserTrigger() {
-    // 用户创建的 Thread 只能走 acceptCommands；spawn 不接受 USER 来源。
+    // 用户创建的 Thread 只能走 submitTurn；spawn 不接受 USER 来源。
     IllegalArgumentException error =
         assertThrows(
             IllegalArgumentException.class,
@@ -203,7 +203,7 @@ class SpawnRequestTest {
                     SpawnRequest.Budget.unlimited(),
                     List.of(command(20, "user")),
                     HASH));
-    assertEquals("user-created threads are accepted via acceptCommands", error.getMessage());
+    assertEquals("user-created threads are accepted via submitTurn", error.getMessage());
   }
 
   @Test

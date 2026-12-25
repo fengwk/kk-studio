@@ -17,7 +17,6 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 
-import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
@@ -70,11 +69,9 @@ class AgentTaskServiceTest {
 
   @Test
   void rootTaskSpawnsAsAReceiptOnlyPluginRun() {
-    AcceptedCommands accepted = accepted(UUID.randomUUID());
-    when(runtime.spawn(any(), any())).thenReturn(accepted);
     AgentTaskRequest request = request(null, null, null);
 
-    AcceptedCommands handle = service.submit(request);
+    service.submit(request);
 
     ArgumentCaptor<SpawnRequest> spawn = ArgumentCaptor.forClass(SpawnRequest.class);
     ArgumentCaptor<AcceptancePreflight> preflight =
@@ -90,13 +87,10 @@ class AgentTaskServiceTest {
     assertEquals(request.requestHash(), spawned.requestHash());
     // 物化端口不在值对象里：同一个 preflight 以调用参数原样传给运行时。
     assertSame(request.preflight(), preflight.getValue());
-    assertSame(accepted, handle);
   }
 
   @Test
   void childTaskNotifiesItsParent() {
-    AcceptedCommands accepted = accepted(UUID.randomUUID());
-    when(runtime.spawn(any(), any())).thenReturn(accepted);
     UUID parentId = UUID.randomUUID();
     UUID parentHead = UUID.randomUUID();
 
@@ -183,17 +177,6 @@ class AgentTaskServiceTest {
         HASH,
         "Agent execution",
         null);
-  }
-
-  private static AcceptedCommands accepted(UUID threadId) {
-    AcceptedCommands accepted = mock(AcceptedCommands.class);
-    ThreadState thread = thread(threadId);
-    when(accepted.thread()).thenReturn(thread);
-    return accepted;
-  }
-
-  private static ThreadState thread(UUID threadId) {
-    return thread(threadId, 0L);
   }
 
   private static ThreadState thread(UUID threadId, long version) {

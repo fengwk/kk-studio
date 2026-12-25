@@ -30,7 +30,6 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.SpawnQuotaExceededException;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
@@ -77,7 +76,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.BiFunction;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
 
 /**
  * 平台侧 task 委派接受的回归基线：权限校验、稳定身份、幂等回放、忙碌子线程追加与错误收敛。
@@ -119,13 +119,15 @@ class SubagentTaskRunnerTest {
   private SubagentTaskRunner runner(SubagentConfig config) {
     when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
     doAnswer(
-            invocation ->
-                ((BiFunction<AgentRuntime, String, ?>) invocation.getArgument(3))
-                    .apply(
-                        ((SubagentTurnAdmission.Prepared) invocation.getArgument(2))
-                            .selection()
-                            .snapshot(),
-                        "{}"))
+            invocation -> {
+              ((BiConsumer<AgentRuntime, String>) invocation.getArgument(3))
+                  .accept(
+                      ((SubagentTurnAdmission.Prepared) invocation.getArgument(2))
+                          .selection()
+                          .snapshot(),
+                      "{}");
+              return null;
+            })
         .when(admission)
         .commit(any(), any(), any(), any());
     return new SubagentTaskRunner(
@@ -240,16 +242,8 @@ class SubagentTaskRunnerTest {
     verify(admission, never()).prepare(any(), any(), any(), any(), any());
   }
 
-  private static AcceptedCommands accepted(UUID sessionId, UUID threadId, boolean replayed) {
-    AcceptedCommands accepted = mock(AcceptedCommands.class);
-    Session session = mock(Session.class);
-    when(session.id()).thenReturn(sessionId);
-    ThreadState thread = mock(ThreadState.class);
-    when(thread.id()).thenReturn(threadId);
-    when(accepted.session()).thenReturn(session);
-    when(accepted.thread()).thenReturn(thread);
-    when(accepted.replayed()).thenReturn(replayed);
-    return accepted;
+  private static ThreadState accepted() {
+    return mock(ThreadState.class);
   }
 
   @Test
@@ -303,21 +297,20 @@ class SubagentTaskRunnerTest {
     AgentRuntime frozen = childRuntime();
     when(turnPreparation.freeze(prepared, candidate)).thenReturn("{}");
     when(agents.resolve(TARGET_AGENT_ID, null)).thenReturn(frozen);
-    assertEquals(
-        frozen,
-        admission.commit(
-            parentThreadId,
-            parent,
-            admission.prepare(parentThreadId, parent, TARGET_AGENT_ID, AGENT, target),
-            (agent, preparation) -> agent));
+    var acceptedAgent = new AtomicReference<AgentRuntime>();
+    admission.commit(
+        parentThreadId,
+        parent,
+        admission.prepare(parentThreadId, parent, TARGET_AGENT_ID, AGENT, target),
+        (agent, preparation) -> acceptedAgent.set(agent));
+    assertEquals(frozen, acceptedAgent.get());
     var selected = admission.prepare(parentThreadId, parent, TARGET_AGENT_ID, AGENT, target);
     AgentRuntime moved = childRuntime(LocalAgentDriver.ID, UUID.randomUUID());
     when(agents.resolve(TARGET_AGENT_ID, null)).thenReturn(moved);
     var mismatch =
         assertThrows(
             DomainException.class,
-            () ->
-                admission.commit(parentThreadId, parent, selected, (agent, preparation) -> agent));
+            () -> admission.commit(parentThreadId, parent, selected, (agent, preparation) -> {}));
     assertEquals("LOCAL_ENVIRONMENT_MISMATCH", mismatch.reason());
   }
 
@@ -356,7 +349,7 @@ class SubagentTaskRunnerTest {
   void localSubagentDoesNotInheritDefaultBudget() {
     stubParent(List.of(AGENT));
     stubLocalChild();
-    var accepted = accepted(UUID.randomUUID(), UUID.randomUUID(), false);
+    var accepted = accepted();
     when(runtime.spawn(any(), any())).thenReturn(accepted);
     runner(config()).accept(request(null, null));
     ArgumentCaptor<SpawnRequest> spawn = ArgumentCaptor.forClass(SpawnRequest.class);
@@ -370,7 +363,7 @@ class SubagentTaskRunnerTest {
     UUID sessionId = UUID.randomUUID();
     UUID childThreadId =
         SubagentTaskRunner.derive(invocationId, "kk-studio/harness/subagent/thread/");
-    AcceptedCommands accepted = accepted(sessionId, childThreadId, false);
+    ThreadState accepted = accepted();
     when(runtime.spawn(any(), any())).thenReturn(accepted);
     when(runtime.findJoin(invocationId)).thenReturn(Optional.empty());
 
@@ -401,10 +394,10 @@ class SubagentTaskRunnerTest {
   @Test
   void newDelegationAcceptsAtomicallyWithStableIdentityAndAdmissionLimits() {
     stubParent(List.of(AGENT));
-    UUID sessionId = UUID.randomUUID();
+    UUID sessionId = SubagentTaskRunner.derive(invocationId, "kk-studio/harness/subagent/session/");
     UUID childThreadId =
         SubagentTaskRunner.derive(invocationId, "kk-studio/harness/subagent/thread/");
-    AcceptedCommands accepted = accepted(sessionId, childThreadId, false);
+    ThreadState accepted = accepted();
     when(runtime.spawn(any(), any())).thenReturn(accepted);
 
     SubagentTaskAcceptance acceptance = acceptAsync(runner(config()), request(null, null));
@@ -463,7 +456,7 @@ class SubagentTaskRunnerTest {
     UUID sessionId = UUID.randomUUID();
     UUID childThreadId =
         SubagentTaskRunner.derive(invocationId, "kk-studio/harness/subagent/thread/");
-    AcceptedCommands accepted = accepted(sessionId, childThreadId, false);
+    ThreadState accepted = accepted();
     when(runtime.spawn(any(), any())).thenReturn(accepted);
 
     acceptAsync(runner(config()), request(null, null));
@@ -486,7 +479,7 @@ class SubagentTaskRunnerTest {
   @Test
   void explicitMaxTurnsIsFrozenAndCommandKeysAreDeterministic() {
     stubParent(List.of(AGENT));
-    AcceptedCommands accepted = accepted(UUID.randomUUID(), UUID.randomUUID(), false);
+    ThreadState accepted = accepted();
     when(runtime.spawn(any(), any())).thenReturn(accepted);
 
     acceptAsync(runner(config()), request(7, null));
@@ -681,7 +674,7 @@ class SubagentTaskRunnerTest {
             new BranchSettings(
                 UUID.nameUUIDFromBytes("old-agent-name".getBytes(StandardCharsets.UTF_8)),
                 BuiltinExecution.of(MODEL_ID, "v1")));
-    AcceptedCommands accepted = accepted(UUID.randomUUID(), childThreadId, false);
+    ThreadState accepted = accepted();
     when(runtime.getThreadSnapshot(childThreadId)).thenReturn(child);
     when(runtime.spawn(any(), any())).thenReturn(accepted);
 
@@ -734,7 +727,7 @@ class SubagentTaskRunnerTest {
     UUID secondHead = UUID.randomUUID();
     ThreadSnapshot staleChild = child(childThreadId, parentThreadId, firstHead, 9L);
     ThreadSnapshot freshChild = child(childThreadId, parentThreadId, secondHead, 12L);
-    AcceptedCommands accepted = accepted(UUID.randomUUID(), childThreadId, false);
+    ThreadState accepted = accepted();
     when(runtime.getThreadSnapshot(childThreadId)).thenReturn(staleChild).thenReturn(freshChild);
     when(runtime.spawn(any(), any()))
         .thenThrow(DomainException.conflict("STALE_COMMAND_CURSOR", "stale"))
@@ -758,7 +751,7 @@ class SubagentTaskRunnerTest {
     when(runtime.getThreadSnapshot(childThreadId)).thenReturn(child);
     when(runtime.spawn(any(), any()))
         .thenThrow(DomainException.conflict("STALE_COMMAND_CURSOR", "stale"))
-        .thenReturn(accepted(UUID.randomUUID(), childThreadId, false));
+        .thenReturn(accepted());
     assertEquals(
         childThreadId, acceptAsync(runner(config()), request(null, childThreadId)).childThreadId());
     verify(runtime, times(2)).spawn(any(), any());

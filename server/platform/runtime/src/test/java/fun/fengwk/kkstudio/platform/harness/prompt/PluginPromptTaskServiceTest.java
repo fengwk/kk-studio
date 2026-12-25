@@ -26,7 +26,6 @@ import org.springframework.transaction.TransactionStatus;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
@@ -138,14 +137,7 @@ class PluginPromptTaskServiceTest {
     ObjectProvider<HarnessRuntime> runtimes = mock(ObjectProvider.class);
     when(runtimes.getIfAvailable()).thenReturn(runtime);
     // AgentTaskService 只把统一 spawn 的接受结果包装为句柄：测试用窄 mock 表达接受事实。
-    AcceptedCommands accepted = mock(AcceptedCommands.class);
-    Session acceptedSession = mock(Session.class);
-    ThreadState acceptedThread = mock(ThreadState.class);
-    when(acceptedSession.id()).thenReturn(SESSION_ID);
-    when(acceptedThread.id()).thenReturn(UUID.randomUUID());
-    when(accepted.session()).thenReturn(acceptedSession);
-    when(accepted.thread()).thenReturn(acceptedThread);
-    when(runtime.spawn(any(SpawnRequest.class), any())).thenReturn(accepted);
+    when(runtime.spawn(any(SpawnRequest.class), any())).thenReturn(mock(ThreadState.class));
     Agent agent =
         Agent.builder()
             .id(AGENT_ID)

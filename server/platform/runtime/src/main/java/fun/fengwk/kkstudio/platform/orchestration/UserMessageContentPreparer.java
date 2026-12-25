@@ -106,13 +106,15 @@ public final class UserMessageContentPreparer {
                     + " additional image(s) from this message before saving it to history."));
       }
       prepared.add(
-          command.withPayload(
+          new NewThreadCommand(
               new UserMessageCommandPayload(
                   new AgentMessage(AgentMessageRole.USER, contents),
                   user.identity(),
                   user.appendToTurnId(),
                   user.settings(),
-                  user.preparationJson())));
+                  user.preparationJson()),
+              command.idempotencyKey(),
+              command.requestHash()));
     }
     return List.copyOf(prepared);
   }

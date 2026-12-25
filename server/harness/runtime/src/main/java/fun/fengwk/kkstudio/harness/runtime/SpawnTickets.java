@@ -1,11 +1,9 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.SpawnQuotaExceededException;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
-import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -19,8 +17,8 @@ import java.util.UUID;
 /**
  * 任务票据（Join）的唯一准入与登记路径：{@link AgentSpawner} 的新建与续用两条路径共用，调用方已持有规范锁序下的全部锁。
  *
- * <p>精确重放返回原票据；新准入先拒绝子 Thread 上未完成的 {@code SETTLE_OWNER_TURN}，再按父状态、父子配额、执行树深度、全局配额裁决。
- * 登记在源命令写入之后插入票据；已有未冻结票据时只接受追加，不替换票据。
+ * <p>精确重放核对原票据；新准入先拒绝子 Thread 上未完成的 {@code SETTLE_OWNER_TURN}，再按父状态、父子配额、执行树深度、全局配额裁决。
+ * 登记在源命令写入之后插入票据。
  */
 final class SpawnTickets {
 
@@ -113,32 +111,12 @@ final class SpawnTickets {
     return delivery == JoinDelivery.NOTIFY_PARENT;
   }
 
-  /** 把票据登记到刚接受的源命令上；{@code ticket} 为空时原样返回。 */
-  static AcceptedCommands attach(
-      HarnessStore.Transaction tx, AcceptedCommands accepted, SpawnRequest ticket) {
-    if (ticket == null) {
-      return accepted;
+  /** 在刚写入的源命令上登记新票据。 */
+  static void register(
+      HarnessStore.Transaction tx, SpawnRequest ticket, UUID childThreadId, long sourceSequence) {
+    if (tx.joins().find(ticket.ticketId()).isPresent()) {
+      throw new IllegalArgumentException("join invocation identity reused");
     }
-    ThreadJoin existing = tx.joins().find(ticket.ticketId()).orElse(null);
-    if (existing != null) {
-      if (!accepted.replayed()
-          || !existing.childThreadId().equals(accepted.thread().id())
-          || !Objects.equals(existing.parentThreadId(), ticket.parentThreadId())
-          || !existing.requestHash().equals(ticket.requestHash())
-          || !existing.title().equals(ticket.title())
-          || !Objects.equals(existing.toolCallId(), ticket.toolCallId())
-          || !Objects.equals(existing.maxTurns(), ticket.budget().maxTurns())
-          || existing.delivery() != ticket.delivery()
-          || accepted.acceptedCommands().stream()
-              .noneMatch(cmd -> cmd.sequence() == existing.sourceCommandSequence())) {
-        throw new IllegalArgumentException("join invocation identity reused");
-      }
-      return accepted;
-    }
-    if (accepted.replayed()) {
-      throw new IllegalArgumentException("source commands replayed without their join");
-    }
-    ThreadCommand source = accepted.acceptedCommands().get(accepted.acceptedCommands().size() - 1);
     Instant now = tx.now();
     tx.joins()
         .insert(
@@ -146,8 +124,8 @@ final class SpawnTickets {
                 ticket.ticketId(),
                 ticket.requestHash(),
                 ticket.parentThreadId(),
-                accepted.thread().id(),
-                source.sequence(),
+                childThreadId,
+                sourceSequence,
                 ticket.budget().maxTurns(),
                 0,
                 null,
@@ -157,9 +135,27 @@ final class SpawnTickets {
                 now,
                 ticket.delivery(),
                 ticket.title() == null
-                    ? tx.joins().loadByChild(ticket.threadId()).getLast().title()
+                    ? tx.joins().loadByChild(childThreadId).getLast().title()
                     : ticket.title(),
                 ticket.toolCallId()));
-    return accepted;
+  }
+
+  /** 重放源命令时核对其原票据一致，不新建或改写票据。 */
+  static void verifyReplay(
+      HarnessStore.Transaction tx, SpawnRequest ticket, UUID childThreadId, long sourceSequence) {
+    ThreadJoin existing = tx.joins().find(ticket.ticketId()).orElse(null);
+    if (existing == null) {
+      throw new IllegalArgumentException("source command replayed without its join");
+    }
+    if (!existing.childThreadId().equals(childThreadId)
+        || !Objects.equals(existing.parentThreadId(), ticket.parentThreadId())
+        || !existing.requestHash().equals(ticket.requestHash())
+        || !Objects.equals(existing.title(), ticket.title())
+        || !Objects.equals(existing.toolCallId(), ticket.toolCallId())
+        || !Objects.equals(existing.maxTurns(), ticket.budget().maxTurns())
+        || existing.delivery() != ticket.delivery()
+        || existing.sourceCommandSequence() != sourceSequence) {
+      throw new IllegalArgumentException("join invocation identity reused");
+    }
   }
 }

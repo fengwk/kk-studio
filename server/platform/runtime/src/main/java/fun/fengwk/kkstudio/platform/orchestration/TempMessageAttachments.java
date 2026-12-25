@@ -64,8 +64,10 @@ final class TempMessageAttachments {
                                   ? resolved.get(receipt.receiptId())
                                   : content)
                       .toList();
-              return command.withPayload(
-                  new UserMessageCommandPayload(new AgentMessage(user.message().role(), contents)));
+              return new NewThreadCommand(
+                  new UserMessageCommandPayload(new AgentMessage(user.message().role(), contents)),
+                  command.idempotencyKey(),
+                  command.requestHash());
             })
         .toList();
   }

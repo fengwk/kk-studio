@@ -58,6 +58,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
@@ -1126,8 +1127,8 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
           var target = tx.threads().lock(child).orElseThrow();
           tx.threads()
               .update(
-                  target.reserveCommandSequencesAndSetControl(
-                      1, ThreadExecutionControl.STOPPED, tx.now()));
+                  StoreTestSupport.withReservedSequences(
+                      target, 1, ThreadExecutionControl.STOPPED, tx.now()));
           return null;
         });
     JsonNode stopping = nextJobStatus(collector, "STOPPING");

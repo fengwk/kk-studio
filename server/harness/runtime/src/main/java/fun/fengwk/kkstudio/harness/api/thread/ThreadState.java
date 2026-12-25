@@ -158,26 +158,12 @@ public record ThreadState(
   }
 
   /**
-   * 在一次原子步骤中预留 {@code count} 条 Command sequence 并设置执行控制：仅显式新 USER_MESSAGE/CUSTOM_MESSAGE 输入可把
-   * STOPPED 的目标 Thread 恢复为 RUNNABLE，且必须在与命令写入同一 version 中完成；{@code count} 必须为正。
+   * Reserves one input on a Thread and marks it RUNNABLE; clearYolo is only allowed on execution
+   * roots.
    */
-  public ThreadState reserveCommandSequencesAndSetControl(
-      int count, ThreadExecutionControl executionControl, Instant now) {
-    if (count <= 0) {
-      throw new IllegalArgumentException("count must be positive");
-    }
-    return copy(
-        headEntryId,
-        Objects.requireNonNull(executionControl, "executionControl"),
-        inputThroughSequence,
-        Math.addExact(nextCommandSequence, (long) count),
-        now);
-  }
-
-  /** Reserves one input on an execution root; a handoff clears YOLO in the same version. */
-  public ThreadState acceptTurnInput(boolean clearYolo, Instant now) {
-    if (parentThreadId != null) {
-      throw new IllegalArgumentException("explicit turn input requires the execution root");
+  public ThreadState acceptInput(boolean clearYolo, Instant now) {
+    if (clearYolo && parentThreadId != null) {
+      throw new IllegalArgumentException("only an execution root can clear YOLO");
     }
     return copy(
         headEntryId,

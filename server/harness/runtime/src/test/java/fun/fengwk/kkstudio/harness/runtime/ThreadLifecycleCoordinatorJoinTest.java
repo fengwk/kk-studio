@@ -39,6 +39,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadLifecycleCoordinator;
@@ -221,8 +222,8 @@ class ThreadLifecycleCoordinatorJoinTest {
           var stale = tx.threads().find(childId).orElseThrow();
           tx.threads()
               .update(
-                  stale.reserveCommandSequencesAndSetControl(
-                      1, ThreadExecutionControl.STOPPED, T1));
+                  StoreTestSupport.withReservedSequences(
+                      stale, 1, ThreadExecutionControl.STOPPED, T1));
           // 故意传入写前对象；收敛必须读取本事务刚写入的停止状态，而非被排队输入阻塞。
           ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
               tx,

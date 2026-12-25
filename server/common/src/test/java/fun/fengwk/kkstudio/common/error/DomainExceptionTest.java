@@ -121,9 +121,9 @@ class DomainExceptionTest {
     details.put("cursor", 42L);
     details.put("action", "REPLAY");
     DomainException withErrors =
-        DomainException.conflict("PARTIAL_COMMAND_REPLAY", "replay incomplete", details);
+        DomainException.conflict("IDEMPOTENCY_KEY_REUSED", "replay incomplete", details);
     assertEquals(DomainErrorCode.CONFLICT, withErrors.code());
-    assertEquals("PARTIAL_COMMAND_REPLAY", withErrors.reason());
+    assertEquals("IDEMPOTENCY_KEY_REUSED", withErrors.reason());
     assertEquals(42L, withErrors.errors().get("cursor"));
     assertEquals("REPLAY", withErrors.errors().get("action"));
 

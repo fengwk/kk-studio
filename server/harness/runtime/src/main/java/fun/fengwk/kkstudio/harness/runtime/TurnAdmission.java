@@ -23,8 +23,6 @@ import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.thread.ExecutionActivity;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
-import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
-import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -155,8 +153,14 @@ final class TurnAdmission {
     var session = tx.sessions().find(root.sessionId()).orElseThrow();
     var request = List.of(new NewThreadCommand(input, command.idempotencyKey(), digest));
     var prepared = preflight.prepare(session, request, List.of());
-    AcceptCommandsValidation.requirePreflightShape(request, prepared);
-    var preparedMessage = (UserMessageCommandPayload) prepared.getFirst().payload();
+    if (prepared == null
+        || prepared.size() != 1
+        || !(prepared.getFirst().payload() instanceof UserMessageCommandPayload preparedMessage)
+        || !prepared.getFirst().idempotencyKey().equals(command.idempotencyKey())
+        || !prepared.getFirst().requestHash().equals(digest)) {
+      throw new IllegalStateException(
+          "command preflight must return the single user message with its original identity");
+    }
     String preparationJson =
         command instanceof TurnCommand.Start start ? start.preparationJson() : null;
     BranchSettings settings =
@@ -166,21 +170,16 @@ final class TurnAdmission {
     var durable =
         new UserMessageCommandPayload(
             preparedMessage.message(), identity, appendTo, settings, preparationJson);
-    var accepted =
-        new ThreadCommand(
-            root.id(),
-            root.nextCommandSequence(),
+    ThreadCommand accepted =
+        ThreadInputs.accept(
+            tx,
+            root,
             durable,
             command.idempotencyKey(),
             digest,
-            null,
-            null,
-            null,
-            now,
-            identity.actorId());
-    tx.commands().insert(List.of(accepted));
-    tx.threads().update(root.acceptTurnInput(clearYolo, now));
-    tx.work().request(new WorkTarget(WorkTargetType.THREAD, root.id()));
+            identity.actorId(),
+            clearYolo,
+            now);
     return receipt(tx, root, accepted);
   }
 

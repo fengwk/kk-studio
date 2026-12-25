@@ -6,7 +6,6 @@ import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.sett
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userCustomMessageCommand;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessageCommand;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -14,7 +13,6 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
@@ -69,13 +67,11 @@ class ExecutionExitResumeTest {
           tx.exits().confirm(stored, ExecutionExitState.STUDIO_EXITED, T0.plusMillis(1));
           return null;
         });
-    AcceptedCommands accepted =
+    ThreadState accepted =
         runtime.spawn(
             continuation(childId, stopped, resume, TestIds.id(30)), AcceptancePreflight.IDENTITY);
-    assertFalse(accepted.replayed());
-    assertEquals(
-        ThreadExecutionControl.RUNNABLE,
-        runtime.findThreadState(childId).orElseThrow().executionControl());
+    assertEquals(2L, accepted.nextCommandSequence());
+    assertEquals(ThreadExecutionControl.RUNNABLE, accepted.executionControl());
   }
 
   @Test
@@ -119,22 +115,18 @@ class ExecutionExitResumeTest {
     ThreadState initial = runtime.findThreadState(childId).orElseThrow();
     NewThreadCommand original = userCustomMessageCommand(TestIds.id(20), "custom steer");
     SpawnRequest accept = continuation(childId, initial, original, TestIds.id(32));
-    AcceptedCommands accepted = runtime.spawn(accept, AcceptancePreflight.IDENTITY);
-    assertFalse(accepted.replayed());
-    assertEquals(1L, accepted.acceptedCommands().getFirst().sequence());
+    ThreadState accepted = runtime.spawn(accept, AcceptancePreflight.IDENTITY);
+    assertEquals(2L, accepted.nextCommandSequence());
 
     setStopped(store, childId);
     registerUnconfirmed(store, childId, TestIds.id(21));
     ThreadState stopped = runtime.findThreadState(childId).orElseThrow();
 
-    AcceptedCommands replay = runtime.spawn(accept, AcceptancePreflight.IDENTITY);
-    assertTrue(replay.replayed());
-    assertEquals(1, replay.acceptedCommands().size());
-    assertEquals(1L, replay.acceptedCommands().getFirst().sequence());
-    assertEquals(original.idempotencyKey(), replay.acceptedCommands().getFirst().idempotencyKey());
-    ThreadState after = runtime.findThreadState(childId).orElseThrow();
-    assertEquals(ThreadExecutionControl.STOPPED, after.executionControl());
-    assertEquals(stopped.version(), after.version());
+    ThreadState replay = runtime.spawn(accept, AcceptancePreflight.IDENTITY);
+    assertEquals(stopped, replay);
+    var queued = store.transaction(tx -> tx.commands().listQueued(childId));
+    assertEquals(1, queued.size());
+    assertEquals(original.idempotencyKey(), queued.getFirst().idempotencyKey());
   }
 
   private static SpawnRequest continuation(

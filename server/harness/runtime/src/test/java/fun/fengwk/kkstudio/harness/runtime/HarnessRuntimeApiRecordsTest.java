@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.harness.runtime;
 
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T0;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.settings;
-import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessageCommand;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessagePayload;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -13,13 +12,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
-import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.StopResult;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
@@ -161,149 +156,6 @@ class HarnessRuntimeApiRecordsTest {
         () -> new CompactThreadResult(thread, turnId, null, childThreadId));
   }
 
-  @Test
-  void acceptCommandsThreadTargetValidatesItsShape() {
-    // THREAD cursor 可省略（纯 USER_MESSAGE 按邮箱尾部入队）但必须成对；非空 sequence 必须为正。
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new AcceptCommandsTarget.Thread(TestIds.id(1), TestIds.id(2), 0));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new AcceptCommandsTarget.Thread(TestIds.id(1), TestIds.id(2), null));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new AcceptCommandsTarget.Thread(TestIds.id(1), null, 1L));
-    assertThrows(
-        NullPointerException.class, () -> new AcceptCommandsTarget.Thread(null, TestIds.id(2), 1));
-    AcceptCommandsTarget.Thread cursorless =
-        new AcceptCommandsTarget.Thread(TestIds.id(1), null, null);
-    assertFalse(cursorless.hasCursor());
-    AcceptCommandsTarget.Thread cursor =
-        new AcceptCommandsTarget.Thread(TestIds.id(1), TestIds.id(2), 1L);
-    assertTrue(cursor.hasCursor());
-  }
-
-  @Test
-  void acceptCommandsCommandRequiresATargetAndCommandBatch() {
-    assertThrows(
-        NullPointerException.class,
-        () -> new AcceptCommandsCommand(null, List.of(userMessageCommand(TestIds.id(1), "a"))));
-    // 空命令 batch 被拒。
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new AcceptCommandsCommand(
-                new AcceptCommandsTarget.Thread(TestIds.id(1), TestIds.id(2), 5), List.of()));
-    // 重复 idempotencyKey 被拒。
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new AcceptCommandsCommand(
-                new AcceptCommandsTarget.Thread(TestIds.id(1), TestIds.id(2), 5),
-                List.of(
-                    userMessageCommand(TestIds.id(1), "a"),
-                    userMessageCommand(TestIds.id(1), "b"))));
-    // 防御性拷贝：外部 List 变更不影响已构造 command。
-    List<NewThreadCommand> mutable =
-        new ArrayList<>(List.of(userMessageCommand(TestIds.id(1), "a")));
-    AcceptCommandsCommand command =
-        new AcceptCommandsCommand(
-            new AcceptCommandsTarget.Thread(TestIds.id(1), TestIds.id(2), 5), mutable);
-    mutable.clear();
-    assertEquals(1, command.commands().size());
-    AcceptCommandsTarget.Thread target = (AcceptCommandsTarget.Thread) command.target();
-    assertEquals(5L, target.expectedNextCommandSequence());
-    assertEquals(TestIds.id(2), target.expectedHeadEntryId());
-  }
-
-  @Test
-  void acceptedCommandsValidatesConsistencyAndCopiesCommands() {
-    Session session = new Session(TestIds.id(1), "session-00000000000000000000000000000001", T0);
-    Entry root = new Entry(TestIds.id(2), TestIds.id(1), null, new RootPayload(settings()), T0);
-    ThreadState thread =
-        HarnessRuntimeTestSupport.thread(TestIds.id(3), TestIds.id(1), TestIds.id(2));
-    ThreadCommand inserted =
-        new ThreadCommand(
-            thread.id(),
-            1,
-            userMessagePayload("a"),
-            TestIds.id(1),
-            ThreadCommandPayloadJsonCodec.requestHash(userMessagePayload("a")),
-            null,
-            null,
-            null,
-            T0);
-    List<ThreadCommand> commands = new ArrayList<>(List.of(inserted));
-    AcceptedCommands result = new AcceptedCommands(session, root, thread, commands, false);
-    commands.clear();
-    // 防御性拷贝：外部 List 变更不影响结果。
-    assertEquals(1, result.acceptedCommands().size());
-    assertEquals(session, result.session());
-    assertEquals(root, result.rootEntry());
-    assertEquals(thread, result.thread());
-    assertThrows(
-        NullPointerException.class,
-        () -> new AcceptedCommands(null, root, thread, List.of(inserted), false));
-    assertThrows(
-        NullPointerException.class,
-        () -> new AcceptedCommands(session, null, thread, List.of(inserted), false));
-    assertThrows(
-        NullPointerException.class,
-        () -> new AcceptedCommands(session, root, null, List.of(inserted), false));
-    // 空 acceptedCommands 被拒。
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new AcceptedCommands(session, root, thread, List.of(), false));
-    // 不属于返回 thread 的 command 被拒。
-    ThreadCommand foreign =
-        new ThreadCommand(
-            TestIds.id(99),
-            1,
-            userMessagePayload("a"),
-            TestIds.id(1),
-            ThreadCommandPayloadJsonCodec.requestHash(userMessagePayload("a")),
-            null,
-            null,
-            null,
-            T0);
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new AcceptedCommands(session, root, thread, List.of(foreign), false));
-    // root 必须属于结果 session。
-    Session other = new Session(TestIds.id(50), "session-00000000000000000000000000000050", T0);
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new AcceptedCommands(other, root, thread, List.of(inserted), false));
-    // root 必须是 ROOT payload（非 ROOT entry 被拒）。
-    Entry nonRoot =
-        HarnessRuntimeTestSupport.userMessageEntry(TestIds.id(5), TestIds.id(1), TestIds.id(2), T0);
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new AcceptedCommands(session, nonRoot, thread, List.of(inserted), false));
-    // thread 必须属于结果 session。
-    ThreadState foreignSessionThread =
-        HarnessRuntimeTestSupport.thread(TestIds.id(3), TestIds.id(51), TestIds.id(2));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new AcceptedCommands(session, root, foreignSessionThread, List.of(inserted), false));
-    // acceptedCommands sequence 必须严格递增。
-    ThreadCommand later =
-        new ThreadCommand(
-            thread.id(),
-            5,
-            userMessagePayload("later"),
-            TestIds.id(2),
-            ThreadCommandPayloadJsonCodec.requestHash(userMessagePayload("later")),
-            null,
-            null,
-            null,
-            T0);
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new AcceptedCommands(session, root, thread, List.of(later, inserted), false));
-  }
-
-  /** CancelledThreadInput：sequence 必须为正，identity 与 payload 非空。 */
   @Test
   void cancelledThreadInputValidatesShape() {
     ThreadCommandPayload payload = userMessagePayload("hi");
