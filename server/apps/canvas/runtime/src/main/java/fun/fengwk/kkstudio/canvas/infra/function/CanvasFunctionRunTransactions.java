@@ -548,6 +548,9 @@ public class CanvasFunctionRunTransactions {
       stopRevoked(document, current, frozen);
       return true;
     }
+    if (frozen.submitState() == CanvasFunctionSubmitState.PENDING) {
+      stopLinkedPromptTask(current);
+    }
     CanvasFunctionFrozenRun failed =
         stateCodec.transition(frozen, frozen.submitState(), "FAILED", frozen.adapterState());
     CanvasFunctionRun terminal =

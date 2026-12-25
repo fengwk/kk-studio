@@ -5,9 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.verify;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.canvas.CanvasFunctionRun;
@@ -18,6 +22,7 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmitState;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.ClaimedRun;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -397,6 +402,37 @@ class CanvasFunctionSubmitRecoveryTest extends CanvasFunctionRuntimeTestSupport 
     assertEquals("safe failure", failed.error());
     assertTrue(pinRepository.findByRun(canvasId, nodeId, failed.requestId()).isEmpty());
     assertEquals(4L, version(canvasId));
+  }
+
+  @Test
+  void failIfRunningDuringPreparationStopsLinkedPromptTaskBeforeFailingAndReleasingPins() {
+    UUID canvasId = addDocument();
+    UUID nodeId = addFunctionNode(canvasId, "output", configWithoutReferences());
+    ClaimedRun claim = claimStartedRun(canvasId, nodeId, REQUEST_1, UUID.randomUUID());
+    doAnswer(
+            invocation -> {
+              assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
+              CanvasFunctionRun observed = runRepository.findByNodeId(nodeId).orElseThrow();
+              assertEquals(CanvasFunctionRunStatus.RUNNING, observed.status());
+              assertEquals(CanvasFunctionSubmitState.PENDING, decode(observed).submitState());
+              return null;
+            })
+        .when(promptTasks)
+        .stop(any(PluginPromptTaskOrigin.class));
+
+    Boolean failedOk =
+        transactions.execute(
+            status ->
+                runtimeTransactions.failIfRunning(
+                    nodeId, claim.requestId(), claim.leaseToken(), "preparation boom"));
+    assertEquals(Boolean.TRUE, failedOk);
+
+    CanvasFunctionRun failed = runRepository.findByNodeId(nodeId).orElseThrow();
+    assertEquals(CanvasFunctionRunStatus.FAILED, failed.status());
+    assertEquals("preparation boom", failed.error());
+    assertEquals(CanvasFunctionSubmitState.PENDING, decode(failed).submitState());
+    assertTrue(pinRepository.findByRun(canvasId, nodeId, failed.requestId()).isEmpty());
+    verify(promptTasks).stop(new PluginPromptTaskOrigin(nodeId, claim.requestId()));
   }
 
   /** checkpoint 在 document 或 Function node 消失后必须内部取消，绝不重建已删除聚合。 */

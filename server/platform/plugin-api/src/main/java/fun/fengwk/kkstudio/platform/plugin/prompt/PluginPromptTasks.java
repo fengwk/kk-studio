@@ -16,6 +16,9 @@ public interface PluginPromptTasks {
   /**
    * 与接受事务原子提交一次新任务的源 Prompt，返回可持久化的任务句柄。
    *
+   * <p>同一 {@code origin}
+   * 至多接受一个任务；任务已存在时直接返回原句柄，不再比较内容或重复创建。来源锁内判定已接受时，本次调用重新暂存的媒体不会被消费，由上传行的过期清理回收。
+   *
    * <p>宿主通过已接受的 Canvas Function operation 确定 Actor，并在该 Actor 的目录中解析 {@code agentId}；插件不能声明 Actor
    * 身份。
    *
@@ -33,7 +36,8 @@ public interface PluginPromptTasks {
   /**
    * 等待任务终态并返回最终 Assistant 文本。
    *
-   * <p>超时或 {@code continueWaiting} 不成立时停止本任务后失败，绝不会把未落定的结果当成成功。
+   * <p>超时时停止本任务后失败，绝不会把未落定的结果当成成功。{@code continueWaiting}
+   * 不成立时只结束观察并失败，不停止任务，由调用方的终止事务或后续接手方负责其生命周期。
    */
   String await(
       PluginPromptTaskOrigin origin,
