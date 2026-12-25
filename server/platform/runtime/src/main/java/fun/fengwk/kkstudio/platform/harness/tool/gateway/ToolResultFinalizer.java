@@ -183,16 +183,6 @@ public final class ToolResultFinalizer {
     return FileTool.READ_NAME.equals(toolName) ? READ_INLINE_MAX_LINES : INLINE_MAX_LINES;
   }
 
-  /** 严格计算物理行数：空文本为 0；否则为 LF 数量加上未以 LF 结尾时的最后一行。 */
-  public static long countPhysicalLines(String text) {
-    return TerminalTextMetrics.countPhysicalLines(text);
-  }
-
-  /** 提取 UTF-8 安全且不拆行/码点的 raw preview 前缀（&le; 2 KiB 且 &le; 20 物理行）。 只保留前缀，无 tail，无截断标记。 */
-  public static String extractRawPreview(String text) {
-    return TerminalTextMetrics.extractRawPreview(text);
-  }
-
   private static boolean sameContentFacts(
       ResourceRef expected, ResourceRef actual, int maxOutputBytes) {
     return actual != null
