@@ -175,7 +175,7 @@ registerCase({
         [
           'id', 'name', 'description', 'providerType', ...(hasBaseUrl ? ['baseUrl'] : []), 'credential',
           'modelCallTimeoutMillis', 'modelCallIdleTimeoutMillis', 'modelHttpRetryStatusCodes',
-          'promptCacheRetentions', 'version', 'createdAt', 'updatedAt',
+          'version', 'createdAt', 'updatedAt',
         ],
         'ProviderDTO',
       )
@@ -188,14 +188,14 @@ registerCase({
   id: 'catalog.internal_tools_hidden',
   level: 'L1',
   title: '内部 HOST Tool 与插件工具不进入 Agent 可选目录',
-  docs: 'GET /api/platform/tools 返回可选工具（含 task，不含内部 job_list 或独立插件工具）；每条目录项精确为 name/description/environmentSupport/provider，provider 精确为 kind/id/name',
+  docs: 'GET /api/platform/tools 返回可选工具（含 task，不含内部 job_list 或独立插件工具）；每条目录项精确为 name/description/provider，provider 精确为 kind/id/name',
   async run(ctx) {
     const tools = (await ctx.call('GET', '/api/platform/tools')).json
     assert(Array.isArray(tools), JSON.stringify(tools))
     const names = tools.map((tool) => String(tool.name))
     assert(names.includes('task') && !names.includes('job_list'), `incorrect tool visibility: ${JSON.stringify(names)}`)
     for (const tool of tools) {
-      assertExactFields(tool, ['name', 'description', 'environmentSupport', 'provider'], 'Tool catalog entry')
+      assertExactFields(tool, ['name', 'description', 'provider'], 'Tool catalog entry')
       assertExactFields(tool.provider, ['kind', 'id', 'name'], 'Tool catalog entry provider')
       assert(tool.provider.kind === 'BUILTIN', 'default stack must not expose independent plugin tools')
     }

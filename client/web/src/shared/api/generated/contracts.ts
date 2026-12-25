@@ -1306,18 +1306,6 @@ export const ENVIRONMENT_STATUS_VALUES: readonly EnvironmentStatus[] = [
   'OFFLINE',
 ]
 
-/** Java：fun.fengwk.kkstudio.harness.tool.EnvironmentSupport */
-export type EnvironmentSupport =
-  | 'NONE'
-  | 'ROUTED'
-  | 'REQUIRED'
-
-export const ENVIRONMENT_SUPPORT_VALUES: readonly EnvironmentSupport[] = [
-  'NONE',
-  'ROUTED',
-  'REQUIRED',
-]
-
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateCommandStatus */
 export type EnvironmentUpdateCommandStatus =
   | 'CURRENT'
@@ -2174,7 +2162,6 @@ export interface ModelCatalogLimitDTO {
 /** Java：fun.fengwk.kkstudio.platform.catalog.dto.ModelCatalogPageDTO */
 export interface ModelCatalogPageDTO {
   generation: string
-  fetchedAt?: number | null
   loading: boolean
   error?: string | null
   items: ModelCatalogCandidateDTO[]
@@ -2577,7 +2564,6 @@ export interface ProviderDTO {
   modelCallTimeoutMillis: string
   modelCallIdleTimeoutMillis: string
   modelHttpRetryStatusCodes: number[] | null
-  promptCacheRetentions: PromptCacheRetention[]
   version: string
   createdAt: number
   updatedAt: number
@@ -3097,7 +3083,6 @@ export const THREAD_RUNTIME_STATUS_VALUES: readonly ThreadRuntimeStatus[] = [
 export interface ToolCatalogEntryDTO {
   name: string
   description: string
-  environmentSupport?: EnvironmentSupport | null
   provider: ToolProviderDTO
 }
 

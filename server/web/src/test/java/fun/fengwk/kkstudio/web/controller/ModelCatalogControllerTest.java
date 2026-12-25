@@ -22,7 +22,6 @@ import fun.fengwk.kkstudio.platform.catalog.http.ModelCatalogController;
 import fun.fengwk.kkstudio.platform.catalog.modelcatalog.ModelCatalogService;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 
-import java.time.Instant;
 import java.util.List;
 
 /** 模型目录候选 API 的查询/刷新契约与页面字段透传。 */
@@ -92,7 +91,6 @@ class ModelCatalogControllerTest {
 
     ModelCatalogPageDTO page = new ModelCatalogPageDTO();
     page.setGeneration(7L);
-    page.setFetchedAt(Instant.parse("2026-01-01T00:00:00Z"));
     page.setLoading(loading);
     page.setItems(List.of(candidate));
     page.setNextCursor("next");

@@ -6,7 +6,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
-import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderModelDiscovery;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderCreateDTO;
@@ -21,7 +20,6 @@ import fun.fengwk.kkstudio.platform.catalog.support.AgentEditableSupport;
 import fun.fengwk.kkstudio.platform.secret.SecretConfiguredDTO;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
-import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -343,10 +341,6 @@ public class ProviderService {
     dto.setModelCallTimeoutMillis(timeoutPolicy.modelCallTimeout().toMillis());
     dto.setModelCallIdleTimeoutMillis(timeoutPolicy.modelCallIdleTimeout().toMillis());
     dto.setModelHttpRetryStatusCodes(provider.httpRetryStatusCodes());
-    dto.setPromptCacheRetentions(
-        provider.providerType().promptCacheRetentions().stream()
-            .sorted(Comparator.comparingInt(PromptCacheRetention::ordinal))
-            .toList());
     dto.setVersion(provider.version());
     dto.setCreatedAt(provider.createdAt());
     dto.setUpdatedAt(provider.updatedAt());

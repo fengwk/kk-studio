@@ -85,7 +85,6 @@ describe('AiConsolePanels', () => {
               name: 'minimax',
               description: null,
               providerType: 'openai',
-              promptCacheRetentions: ['NONE', 'SHORT', 'LONG'],
               baseUrl: null,
               credential: { configured: true },
               modelCallTimeoutMillis: '1',

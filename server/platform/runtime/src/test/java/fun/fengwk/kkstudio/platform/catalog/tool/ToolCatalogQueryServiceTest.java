@@ -20,7 +20,6 @@ import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolRequirements;
 import fun.fengwk.kkstudio.harness.contributor.builtin.BuiltinHarnessContributor;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
-import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
@@ -63,7 +62,6 @@ class ToolCatalogQueryServiceTest {
     assertEquals(2, dtos.size());
     assertEquals("read", dtos.get(0).getName());
     assertEquals("read files", dtos.get(0).getDescription());
-    assertEquals(EnvironmentSupport.NONE, dtos.get(0).getEnvironmentSupport());
     assertEquals(
         new ToolProviderDTO(ToolProviderKind.BUILTIN, "builtin", "Built-in"),
         dtos.get(0).getProvider());

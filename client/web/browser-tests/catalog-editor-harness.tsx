@@ -26,7 +26,6 @@ const SAMPLE_PROVIDER: ProviderDTO = {
   name: 'openai',
   description: 'OpenAI 兼容端点',
   providerType: 'openai',
-  promptCacheRetentions: ['NONE', 'SHORT', 'LONG'],
   baseUrl: 'https://api.example.com/v1',
   credential: { configured: true },
   modelCallTimeoutMillis: '1800000',

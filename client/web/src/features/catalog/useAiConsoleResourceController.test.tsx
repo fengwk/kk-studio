@@ -70,7 +70,6 @@ describe('useAiConsoleResourceController', () => {
             : { configured: data.credential.operation === 'SET' },
         modelCallTimeoutMillis: String(data.modelCallTimeoutMillis),
         modelCallIdleTimeoutMillis: String(data.modelCallIdleTimeoutMillis),
-        promptCacheRetentions: currentProvider.promptCacheRetentions,
         modelHttpRetryStatusCodes: data.modelHttpRetryStatusCodes !== undefined ? data.modelHttpRetryStatusCodes : currentProvider.modelHttpRetryStatusCodes,
       }
       currentModel = { ...currentModel, providerName: currentProvider.name }
@@ -639,7 +638,6 @@ function provider(): ProviderDTO {
     name: 'stub',
     description: 'Local deterministic provider',
     providerType: 'openai',
-    promptCacheRetentions: ['NONE', 'SHORT', 'LONG'],
     baseUrl: 'http://stub.local/v1',
     credential: { configured: true },
     modelCallTimeoutMillis: '1800000',

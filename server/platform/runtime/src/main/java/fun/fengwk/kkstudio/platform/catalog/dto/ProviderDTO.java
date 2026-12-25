@@ -4,7 +4,6 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Data;
 import org.jspecify.annotations.Nullable;
 
-import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.platform.secret.SecretConfiguredDTO;
 
@@ -43,9 +42,6 @@ public class ProviderDTO {
   /** HTTP 重试白名单覆盖：null 表示继承系统名单，空数组表示不自动重试任何 HTTP 错误。 */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   private @Nullable List<Integer> modelHttpRetryStatusCodes;
-
-  /** 只读支持的提示缓存留存档位（由 providerType 派生）。 */
-  private List<PromptCacheRetention> promptCacheRetentions;
 
   /** 非负版本号；客户端每次更新时必须回传。 */
   private Long version;

@@ -14,7 +14,6 @@ export const FIXTURE_PROVIDER: ProviderDTO = {
   name: 'acme',
   description: 'Offline fixture provider',
   providerType: 'openai',
-  promptCacheRetentions: ['NONE', 'SHORT', 'LONG'],
   baseUrl: 'https://fixture.example/v1',
   credential: { configured: true },
   modelCallTimeoutMillis: '1800000',
@@ -191,7 +190,6 @@ const FIXTURE_CANDIDATES: ModelCatalogCandidateDTO[] = [
 
 export const FIXTURE_DEFAULTS_PAGE: ModelCatalogPageDTO = {
   generation: 'fixture-generation-1',
-  fetchedAt: 1792454400,
   loading: false,
   error: null,
   items: FIXTURE_CANDIDATES,

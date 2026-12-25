@@ -44,7 +44,7 @@ async function mockServer(page: Page, initial: typeof admin | null = admin) {
       const provider: ProviderDTO = { ...body, credential: { configured: body.credential?.operation === 'SET' },
         id: '00000000-0000-4000-8000-000000000001', version: '1', createdAt: 0, updatedAt: 0,
         modelHttpRetryStatusCodes: body.modelHttpRetryStatusCodes ?? null,
-        modelCallTimeoutMillis: '1800000', modelCallIdleTimeoutMillis: '120000', promptCacheRetentions: ['NONE'] }
+        modelCallTimeoutMillis: '1800000', modelCallIdleTimeoutMillis: '120000' }
       providers.push(provider)
       return route.fulfill({ json: provider })
     }

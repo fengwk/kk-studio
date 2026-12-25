@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicLong;
 /**
  * 6 小时内存缓存与 single-flight 的模型目录服务。
  *
- * <p>刷新失败保留上次成功候选和真实 fetchedAt，只记录错误；成功才更新时间。
+ * <p>刷新失败保留上次成功候选及其过期时间，只记录错误；成功才更新缓存时间。
  */
 @Slf4j
 @Component
@@ -139,7 +139,6 @@ public class ModelCatalogService {
     int to = Math.min(from + size, filtered.size());
     ModelCatalogPageDTO page = new ModelCatalogPageDTO();
     page.setGeneration(state.generation);
-    page.setFetchedAt(state.fetchedAt);
     page.setLoading(state.loading);
     page.setError(state.error);
     page.setItems(List.copyOf(filtered.subList(from, to)));

@@ -29,7 +29,6 @@ export function ModelFormDemo() {
             name: 'openai',
             description: null,
             providerType: 'openai',
-            promptCacheRetentions: ['NONE', 'SHORT', 'LONG'],
             baseUrl: null,
             credential: { configured: true },
             modelCallTimeoutMillis: '1800000',
