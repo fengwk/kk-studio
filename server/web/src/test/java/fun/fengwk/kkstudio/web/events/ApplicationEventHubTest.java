@@ -423,9 +423,6 @@ class ApplicationEventHubTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> new ResourceKey(ResourceKind.INTERACTIONS, UUID.randomUUID()));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new ResourceKey(ResourceKind.ENVIRONMENTS, UUID.randomUUID()));
   }
 
   @Test

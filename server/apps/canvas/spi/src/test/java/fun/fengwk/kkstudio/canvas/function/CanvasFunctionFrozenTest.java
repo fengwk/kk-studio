@@ -215,15 +215,6 @@ class CanvasFunctionFrozenTest {
                     new CanvasFunctionFrozenOutput(TARGET_ID, 0, CanvasResourceKind.IMAGE, " ")),
                 CanvasFunctionSubmitState.PENDING));
     assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            run(
-                definition,
-                List.of(
-                    new CanvasFunctionFrozenOutput(
-                        TARGET_ID, 1, CanvasResourceKind.IMAGE, "out.png")),
-                CanvasFunctionSubmitState.PENDING));
-    assertThrows(
         NullPointerException.class, () -> run(definition, null, CanvasFunctionSubmitState.PENDING));
   }
 

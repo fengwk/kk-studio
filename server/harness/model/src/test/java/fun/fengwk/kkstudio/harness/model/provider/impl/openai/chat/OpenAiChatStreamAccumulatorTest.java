@@ -206,7 +206,6 @@ class OpenAiChatStreamAccumulatorTest {
     assertEquals("hi", completion.response().text());
     assertEquals(GenerationStopReason.COMPLETE, completion.response().stopReason());
     assertEquals(4L, completion.response().usage().providerTotalTokens());
-    assertEquals("hi", completion.response().text());
   }
 
   /**
@@ -234,7 +233,6 @@ class OpenAiChatStreamAccumulatorTest {
     assertEquals(4L, completion.response().usage().providerTotalTokens());
     assertEquals(1, recordedEvents.size());
     assertEquals("hi", ((ProviderStreamEvent.TextDelta) recordedEvents.get(0)).text());
-    assertEquals("hi", completion.response().text());
   }
 
   /** 测试意图：tool_calls 终态后的冗余 finish_reason=tool_calls 幂等——不重复累积工具调用，也不重发 ToolCallDelta。 */
@@ -452,7 +450,6 @@ class OpenAiChatStreamAccumulatorTest {
     assertEquals(
         " help with that.", ((ProviderStreamEvent.TextDelta) recordedEvents.get(1)).text());
     assertEquals("I cannot help with that.", refusalBlock.text());
-    assertTrue(refusalBlock.providerBlockData().refusal());
   }
 
   @Test

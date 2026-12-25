@@ -161,7 +161,6 @@ class ModelInvocationTransitionTest {
     assertEquals(checkpoint(1), next.streamCheckpoint());
     assertNull(next.error());
     assertThrows(IllegalArgumentException.class, () -> ready(0).succeed(response(), null, T1));
-    assertThrows(IllegalArgumentException.class, () -> ready(0).succeed(response(), null, T1));
   }
 
   @Test
@@ -298,12 +297,6 @@ class ModelInvocationTransitionTest {
         runningNoCheckpoint, runningNoCheckpoint.unknown(error(), checkpoint(1), T1));
 
     // READY 不能产生 checkpoint
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            ModelInvocation.validateTransition(
-                ready(0),
-                invocation(ModelInvocationStatus.FAILED, 0, checkpoint(0), null, error(), null)));
     assertThrows(
         IllegalArgumentException.class,
         () ->

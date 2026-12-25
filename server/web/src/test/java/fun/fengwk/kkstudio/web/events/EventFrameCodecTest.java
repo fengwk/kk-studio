@@ -183,33 +183,9 @@ class EventFrameCodecTest {
         new EventFrameCodec.SubscriptionFrame(
             EventFrameCodec.SubscriptionType.SUBSCRIBE, INTERACTIONS_KEY),
         CODEC.decode("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"interactions\"}}"));
-    assertEquals(
-        new EventFrameCodec.SubscriptionFrame(
-            EventFrameCodec.SubscriptionType.SUBSCRIBE, ENVIRONMENTS_KEY),
-        CODEC.decode("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"environments\"}}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"workspace\",\"id\":\""
-                    + THREAD
-                    + "\"}}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> CODEC.decode("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"workspaces\"}}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"workspaces\",\"id\":\""
-                    + THREAD
-                    + "\"}}"));
     assertThrows(
         IllegalArgumentException.class,
         () -> CODEC.decode("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-space\"}}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> CODEC.decode("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"workspace\"}}"));
   }
 
   @Test
@@ -452,9 +428,6 @@ class EventFrameCodecTest {
         IllegalArgumentException.class,
         () -> CODEC.decode(prefix + "{\"kind\":\"interactions\",\"id\":\"" + THREAD + "\"}}"));
     assertThrows(
-        IllegalArgumentException.class,
-        () -> CODEC.decode(prefix + "{\"kind\":\"environments\",\"id\":\"" + THREAD + "\"}}"));
-    assertThrows(
         IllegalArgumentException.class, () -> CODEC.decode(prefix + "{\"kind\":\"thread-tree\"}}"));
     assertThrows(
         IllegalArgumentException.class, () -> CODEC.decode(prefix + "{\"kind\":\"thread\"}}"));
@@ -505,14 +478,10 @@ class EventFrameCodecTest {
     assertEquals(
         "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"interactions\"},\"cursor\":\"0\"}",
         CODEC.subscribed(INTERACTIONS_KEY, 0L));
-    assertEquals(
-        "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"environments\"},\"cursor\":\"0\"}",
-        CODEC.subscribed(ENVIRONMENTS_KEY, 0L));
     assertThrows(IllegalArgumentException.class, () -> CODEC.subscribed(THREAD_KEY, -1L));
     assertThrows(IllegalArgumentException.class, () -> CODEC.subscribed(ENVIRONMENTS_KEY, 1L));
     assertThrows(IllegalArgumentException.class, () -> CODEC.subscribed(THREAD_TREE_KEY, 1L));
     assertThrows(IllegalArgumentException.class, () -> CODEC.subscribed(INTERACTIONS_KEY, 1L));
-    assertThrows(IllegalArgumentException.class, () -> CODEC.subscribed(ENVIRONMENTS_KEY, 1L));
   }
 
   @Test

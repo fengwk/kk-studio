@@ -533,16 +533,6 @@ class EntryPathTest {
                     compactionStart(id(2L), id(1L), settings("turn")),
                     assistantMessage(id(3L), id(2L)),
                     turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.COMPLETED, null, null))));
-    // COMPACTION turn 不能以普通 ASSISTANT 结果完成。
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new EntryPath(
-                List.of(
-                    root,
-                    compactionStart(id(2L), id(1L), settings("turn")),
-                    assistantMessage(id(3L), id(2L)),
-                    turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.COMPLETED, null, null))));
   }
 
   @Test

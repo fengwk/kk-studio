@@ -700,11 +700,11 @@ class StandardComfyuiClientTest {
 
     ObjectNode workflow = new ObjectMapper().createObjectNode().putObject("92");
     assertEquals("p1", bearer.submit(workflow, "client-1"));
-    assertEquals("Bearer secret", authorization.get());
+    assertEquals("Bearer secret", authorization.getAndSet(null));
     bearer.upload("a.mp4", "video/mp4", 1L, new ByteArrayInputStream(new byte[] {1}), CANVAS);
-    assertEquals("Bearer secret", authorization.get());
+    assertEquals("Bearer secret", authorization.getAndSet(null));
     assertTrue(bearer.cancelPending("pending-id"));
-    assertEquals("Bearer secret", authorization.get());
+    assertEquals("Bearer secret", authorization.getAndSet(null));
     try (InputStream download =
         bearer.download(new H3OutputDescriptor("result file.mp4", "video/out", "output"))) {
       download.readAllBytes();
@@ -874,6 +874,7 @@ class StandardComfyuiClientTest {
   }
 
   private void upload(HttpExchange exchange) throws IOException {
+    authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
     byte[] body = exchange.getRequestBody().readAllBytes();
     uploadBody.set(body);
     uploadContentLength.set(exchange.getRequestHeaders().getFirst("Content-Length"));
@@ -996,6 +997,7 @@ class StandardComfyuiClientTest {
           "{\"queue_running\":[[\"0\",\"running-id\"]],\"queue_pending\":[[\"1\",\"pending-id\"]]}");
       return;
     }
+    authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
     queueDeleteBody.set(
         new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
     json(exchange, queueDeleteStatus.get(), "{}");

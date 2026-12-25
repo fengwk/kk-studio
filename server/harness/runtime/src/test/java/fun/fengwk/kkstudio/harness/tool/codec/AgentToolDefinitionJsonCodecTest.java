@@ -66,7 +66,6 @@ class AgentToolDefinitionJsonCodecTest {
 
     assertThrows(NullPointerException.class, () -> codec.encodeNode(null).toString());
     assertThrows(NullPointerException.class, () -> codec.decodeNode(null));
-    assertThrows(NullPointerException.class, () -> codec.decodeNode(null));
     assertThrows(IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree("")));
     assertThrows(
         IllegalArgumentException.class, () -> codec.decodeNode(JsonValues.readTree("null")));

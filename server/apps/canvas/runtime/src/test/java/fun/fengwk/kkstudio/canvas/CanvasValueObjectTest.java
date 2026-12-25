@@ -158,7 +158,6 @@ class CanvasValueObjectTest {
     assertEquals(NODE, node.id());
     assertEquals("node", node.name());
     assertEquals(CANVAS, node.canvasId());
-    assertEquals(NODE, node.id());
     assertThrows(
         NullPointerException.class, () -> new NodeRecord(NODE, CANVAS, null, null, null, null));
     assertThrows(IllegalArgumentException.class, () -> CanvasPatch.receipt(-1L));
