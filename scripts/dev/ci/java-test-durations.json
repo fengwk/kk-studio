@@ -623,7 +623,6 @@
   "fun.fengwk.kkstudio.platform.harness.response.HarnessRuntimeResponseMapperResultTest": 0.032,
   "fun.fengwk.kkstudio.platform.harness.response.HarnessRuntimeResponseMapperSnapshotTest": 0.149,
   "fun.fengwk.kkstudio.platform.harness.response.HarnessRuntimeResponseMapperThreadTest": 0.097,
-  "fun.fengwk.kkstudio.platform.harness.http.HarnessSessionHistoryControllerTest": 0.091,
   "fun.fengwk.kkstudio.platform.harness.http.HarnessThreadStreamCatchupControllerTest": 0.025,
   "fun.fengwk.kkstudio.platform.harness.http.HarnessTurnSubmissionServiceTest": 0.585,
   "fun.fengwk.kkstudio.platform.harness.http.InteractionControllerTest": 0.193,
