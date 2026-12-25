@@ -23,7 +23,6 @@ import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentStatus;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSummaryStatus;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.McpSecretUpdateDTO;
-import fun.fengwk.kkstudio.platform.environment.gateway.EnvironmentDaemonGateway;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentEvent;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentReadyRoute;
@@ -51,7 +50,6 @@ public class EnvironmentService {
 
   private final EnvironmentRepository repository;
   private final EnvironmentRegistry registry;
-  private final EnvironmentDaemonGateway daemonGateway;
   private final SystemSettingsSnapshot snapshot;
   private final Clock clock;
   private final StudioNoiseKeys noiseKeys;
@@ -63,11 +61,9 @@ public class EnvironmentService {
       SystemSettingsSnapshot snapshot,
       Clock clock,
       StudioNoiseKeys noiseKeys,
-      ApplicationEventPublisher events,
-      EnvironmentDaemonGateway daemonGateway) {
+      ApplicationEventPublisher events) {
     this.repository = repository;
     this.registry = registry;
-    this.daemonGateway = daemonGateway;
     this.snapshot = snapshot;
     this.clock = clock;
     this.noiseKeys = noiseKeys;
