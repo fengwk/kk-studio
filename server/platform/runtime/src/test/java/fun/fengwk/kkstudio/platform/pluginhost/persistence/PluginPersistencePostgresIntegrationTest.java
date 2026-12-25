@@ -365,8 +365,7 @@ class PluginPersistencePostgresIntegrationTest {
         contexts,
         mock(PluginAgentDependencies.class),
         new DataSourceTransactionManager(dataSource),
-        notificationBus,
-        mock(PluginHttpClient.class));
+        notificationBus);
   }
 
   private enum CredentialChange {
@@ -1172,8 +1171,7 @@ class PluginPersistencePostgresIntegrationTest {
               contexts,
               mock(PluginAgentDependencies.class),
               new DataSourceTransactionManager(dataSource),
-              notifications,
-              mock(PluginHttpClient.class));
+              notifications);
       service =
           new PluginManagementService(
               registry,
@@ -1181,6 +1179,7 @@ class PluginPersistencePostgresIntegrationTest {
               configurations,
               credentials,
               writes,
+              mock(PluginHttpClient.class),
               PluginFunctionNamesProjection.NONE,
               clock);
     }

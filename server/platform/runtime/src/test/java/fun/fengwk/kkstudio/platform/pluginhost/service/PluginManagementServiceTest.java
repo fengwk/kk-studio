@@ -8,9 +8,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.AfterEach;
@@ -33,6 +35,8 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStatus;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.DestinationException;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginFunctionNamesProjection;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthKindDTO;
@@ -47,6 +51,7 @@ import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginCredentialRow;
 import fun.fengwk.kkstudio.platform.pluginhost.testing.TestPluginFixtures;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
+import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -57,6 +62,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /** {@link PluginManagementService} 的安全投影、认证协议与连接检查。 */
 class PluginManagementServiceTest {
@@ -72,6 +78,7 @@ class PluginManagementServiceTest {
   private final PluginCredentialRepository credentials = mock(PluginCredentialRepository.class);
   private final PluginConfigurationService configurationService =
       mock(PluginConfigurationService.class);
+  private final PluginHttpClient httpClient = mock(PluginHttpClient.class);
   private final PluginAuthHandler authHandler = mock(PluginAuthHandler.class);
   private final PluginConnectionCheck connectionCheck = mock(PluginConnectionCheck.class);
 
@@ -85,6 +92,7 @@ class PluginManagementServiceTest {
               .map(FakeFunction::name)
               .toList();
 
+  private Supplier<Set<URI>> destinations = Set::of;
   private PluginCatalogRuntime runtime;
   private PluginManagementService service;
 
@@ -118,6 +126,7 @@ class PluginManagementServiceTest {
             configurations,
             credentials,
             configurationService,
+            httpClient,
             FUNCTION_NAMES,
             Clock.fixed(NOW, ZoneOffset.UTC));
   }
@@ -191,6 +200,7 @@ class PluginManagementServiceTest {
             configurations,
             credentials,
             configurationService,
+            httpClient,
             FUNCTION_NAMES,
             Clock.fixed(NOW, ZoneOffset.UTC));
 
@@ -216,6 +226,7 @@ class PluginManagementServiceTest {
             configurations,
             credentials,
             configurationService,
+            httpClient,
             FUNCTION_NAMES,
             Clock.fixed(NOW, ZoneOffset.UTC));
 
@@ -276,6 +287,7 @@ class PluginManagementServiceTest {
             configurations,
             credentials,
             configurationService,
+            httpClient,
             FUNCTION_NAMES,
             Clock.fixed(NOW, ZoneOffset.UTC));
 
@@ -307,6 +319,7 @@ class PluginManagementServiceTest {
             configurations,
             credentials,
             configurationService,
+            httpClient,
             FUNCTION_NAMES,
             Clock.fixed(NOW, ZoneOffset.UTC));
 
@@ -358,6 +371,52 @@ class PluginManagementServiceTest {
                   service.updateConfiguration(OWNER_USER_ID, STATIC_ID, 2L, "{}", invalid, false));
       assertFalse(error.toString().contains(secret));
     }
+  }
+
+  /** 保存前检查插件声明的出站目标；策略拒绝时只返回安全诊断，不进入写入口。 */
+  @Test
+  void rejectsDisallowedDestinationBeforeSaving() throws Exception {
+    URI destination = URI.create("https://a.example");
+    destinations = () -> Set.of(destination);
+    DestinationException blocked = new DestinationException("destination blocked");
+    blocked.addSuppressed(new IllegalStateException(destination.toString()));
+    doThrow(blocked).when(httpClient).validate(destination);
+
+    DomainException failure =
+        assertThrows(
+            DomainException.class,
+            () -> service.updateConfiguration(OWNER_USER_ID, STATIC_ID, 2L, "{}", Map.of(), false));
+
+    assertEquals(DomainErrorCode.VALIDATION, failure.code());
+    assertEquals(
+        "static.plugin destination rejected by outbound policy: destination blocked",
+        failure.getMessage());
+    assertNull(failure.getCause());
+    verifyNoInteractions(configurationService);
+  }
+
+  /** 与 schema 不符的普通值、插件拒绝的目标字段都在检查目标之前拒绝，错误不回显提交内容。 */
+  @Test
+  void rejectsInvalidValuesBeforeCheckingDestinations() {
+    DomainException mismatch =
+        assertThrows(
+            DomainException.class,
+            () ->
+                service.updateConfiguration(
+                    OWNER_USER_ID, STATIC_ID, 2L, "{\"unknown\":\"marker\"}", Map.of(), false));
+    assertEquals("valuesJson must match the plugin schema", mismatch.getMessage());
+
+    destinations =
+        () -> {
+          throw new IllegalArgumentException("destination field is invalid");
+        };
+    DomainException rejected =
+        assertThrows(
+            DomainException.class,
+            () -> service.updateConfiguration(OWNER_USER_ID, STATIC_ID, 2L, "{}", Map.of(), false));
+    assertEquals("plugin rejected the configuration", rejected.getMessage());
+    assertEquals(DomainErrorCode.VALIDATION, rejected.code());
+    verifyNoInteractions(httpClient, configurationService);
   }
 
   /** prepare 校验插件登录信息，并将公开句柄摘要交给配置写入口持久化。 */
@@ -504,6 +563,7 @@ class PluginManagementServiceTest {
               configurations,
               credentials,
               configurationService,
+              httpClient,
               FUNCTION_NAMES,
               Clock.fixed(NOW, ZoneOffset.UTC));
 
@@ -578,6 +638,11 @@ class PluginManagementServiceTest {
     @Override
     public PluginAuthSpec authenticationSpec() {
       return new PluginAuthSpec.StaticKey("apiKey", Set.of());
+    }
+
+    @Override
+    public Set<URI> outboundDestinations(PluginConfig config) {
+      return destinations.get();
     }
 
     @Override

@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.common.schema.SchemaJsonCodec;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthHandler;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
+import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfigSchema;
 import fun.fengwk.kkstudio.platform.plugin.PluginConnectionCheck;
 import fun.fengwk.kkstudio.platform.plugin.PluginConnectionCheckResult;
@@ -19,6 +20,8 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStatus;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.plugin.PluginTool;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.DestinationException;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogSnapshot;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginFunctionNamesProjection;
@@ -38,6 +41,7 @@ import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginCredentialRepos
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginCredentialRow;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
+import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -70,6 +74,7 @@ public final class PluginManagementService {
   private final PluginConfigurationRepository configurations;
   private final PluginCredentialRepository credentials;
   private final PluginConfigurationService configurationService;
+  private final PluginHttpClient httpClient;
   private final PluginFunctionNamesProjection functionNamesProjection;
   private final Clock clock;
 
@@ -79,6 +84,7 @@ public final class PluginManagementService {
       PluginConfigurationRepository configurations,
       PluginCredentialRepository credentials,
       PluginConfigurationService configurationService,
+      PluginHttpClient httpClient,
       PluginFunctionNamesProjection functionNamesProjection,
       Clock clock) {
     this.registry = Objects.requireNonNull(registry, "registry");
@@ -87,6 +93,7 @@ public final class PluginManagementService {
     this.credentials = Objects.requireNonNull(credentials, "credentials");
     this.configurationService =
         Objects.requireNonNull(configurationService, "configurationService");
+    this.httpClient = Objects.requireNonNull(httpClient, "httpClient");
     this.functionNamesProjection =
         Objects.requireNonNull(functionNamesProjection, "functionNamesProjection");
     this.clock = Objects.requireNonNull(clock, "clock");
@@ -112,14 +119,33 @@ public final class PluginManagementService {
       boolean confirmCredentialReset) {
     Objects.requireNonNull(ownerUserId, "ownerUserId");
     Plugin plugin = requirePlugin(pluginId);
+    Map<String, SecretUpdate> patch = canonicalPatch(secretPatch);
+    requireAllowedDestinations(plugin, expectedVersion, valuesJson);
     configurationService.configure(
-        ownerUserId,
-        pluginId,
-        expectedVersion,
-        valuesJson,
-        canonicalPatch(secretPatch),
-        confirmCredentialReset);
+        ownerUserId, pluginId, expectedVersion, valuesJson, patch, confirmCredentialReset);
     return describe(ownerUserId, plugin);
+  }
+
+  /** 检查插件声明的出站目标。解析域名可能很慢，因此在保存事务之外完成；每次实际请求仍会重新检查。 */
+  private void requireAllowedDestinations(Plugin plugin, long expectedVersion, String valuesJson) {
+    String values = PluginConfigurationService.resolveValues(plugin, valuesJson);
+    Set<URI> destinations;
+    try {
+      destinations = plugin.outboundDestinations(new PluginConfig(expectedVersion, values));
+    } catch (IllegalArgumentException error) {
+      throw DomainException.validation(RESOURCE, "plugin rejected the configuration");
+    }
+    for (URI destination : destinations) {
+      try {
+        httpClient.validate(destination);
+      } catch (DestinationException error) {
+        throw DomainException.validation(
+            RESOURCE,
+            plugin.descriptor().name()
+                + " destination rejected by outbound policy: "
+                + error.getMessage());
+      }
+    }
   }
 
   /** 秘密补丁的字段名必须是规范的已声明字段名；操作与值由 {@link SecretUpdate} 自身约束，错误不得包含秘密值。 */

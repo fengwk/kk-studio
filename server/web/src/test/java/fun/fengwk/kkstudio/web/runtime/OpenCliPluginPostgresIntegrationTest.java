@@ -1036,8 +1036,7 @@ class OpenCliPluginPostgresIntegrationTest {
         context.getBean(PluginContextFactory.class),
         new PluginAgentDependencies(registry, configurationRepository, mock(AgentRepository.class)),
         transactionManager,
-        mock(NotificationBus.class),
-        context.getBean(PluginHttpClient.class));
+        mock(NotificationBus.class));
   }
 
   private PluginManagementService managementService(
@@ -1050,6 +1049,7 @@ class OpenCliPluginPostgresIntegrationTest {
         configurationRepository,
         credentialRepository,
         configuration,
+        mock(PluginHttpClient.class),
         PluginCanvasFunctionCatalog::functionNames,
         Clock.systemUTC());
   }

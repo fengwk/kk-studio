@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.doAnswer;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
@@ -16,6 +17,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -29,12 +32,14 @@ import fun.fengwk.kkstudio.platform.configsync.ConfigSyncPlanner;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncSnapshot;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncSnapshotReader;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncYaml;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginManagementService;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -65,6 +70,7 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
   @Autowired private PluginManagementService pluginManagementService;
   @Autowired private PluginConfigurationRepository pluginConfigurationRepository;
   @Autowired private SystemSettingsSnapshot systemSettingsSnapshot;
+  @MockitoSpyBean private PluginHttpClient pluginHttpClient;
 
   /** 无所有者配置行的已安装插件不能进入 Config Sync inventory 或 export。 */
   @Test
@@ -217,6 +223,33 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     } finally {
       systemSettingsSnapshot.replace(settings);
     }
+  }
+
+  /** 检查目标要解析域名，只在导入事务开始前做一次；事务内不能占着导入锁和数据库连接等待解析。 */
+  @Test
+  void importChecksDestinationsOnlyBeforeTheWriteTransaction() throws Exception {
+    String pluginId = "opencli";
+    ObjectNode values =
+        (ObjectNode)
+            objectMapper.readTree(
+                getData("/api/me/plugins/" + pluginId).at("/configuration/valuesJson").asText());
+    values.put("baseUrl", "https://hub.example.com");
+    values.put("enabled", true);
+    List<Boolean> checkedInsideTransaction = new ArrayList<>();
+    doAnswer(
+            call -> {
+              checkedInsideTransaction.add(
+                  TransactionSynchronizationManager.isActualTransactionActive());
+              return null;
+            })
+        .when(pluginHttpClient)
+        .validate(URI.create("https://hub.example.com"));
+
+    JsonNode result =
+        postData("/api/me/config-sync/import", Map.of("yaml", pluginYaml(pluginId, values)));
+
+    assertEquals(List.of("plugins/" + pluginId), references(result.path("imported")));
+    assertEquals(List.of(false), checkedInsideTransaction);
   }
 
   /** An enabled OpenCLI configuration still requires baseUrl before outbound validation. */
