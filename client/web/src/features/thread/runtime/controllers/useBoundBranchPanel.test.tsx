@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AccountContext } from '@/features/account/account-context'
 import { useBoundBranchPanel } from '@/features/thread/runtime/controllers/useBoundBranchPanel'
 import { useThreadProjection, type ThreadProjection } from '@/features/thread/runtime/useThreadProjection'
+import { resolveDisplayModel } from '@/features/thread/runtime/thread-panel/thread-display-model'
 import type { ComposerPart } from '@/features/thread/composer/composer-parts'
 
 function useTestBoundBranchPanel({
@@ -1166,6 +1167,32 @@ describe('useBoundBranchPanel', () => {
       agentId: 'agent-shared',
       contents: [{ type: 'TEXT', text: 'hello world' }],
     })
+  })
+
+  it('keeps the selected Agent and model label when the Agent directory refetch fails', async () => {
+    const client = createClient()
+    const { result } = renderHook(() => useTestBoundBranchPanel({ threadId: THREAD_ID }), {
+      wrapper: clientWrapper(client),
+    })
+    const models = [{ id: 'model-minimax', name: 'MiniMax' }] as never
+    const modelLabel = () => resolveDisplayModel({
+      activeTurn: false,
+      threadSettings: branchSettings(),
+      draft: result.current.draft,
+      selectedAgent: result.current.selectedAgent,
+      selectedAgentResolved: result.current.selectedAgentResolved,
+      models,
+      agentDefaultLabel: 'd',
+    }).modelLabel
+    await waitFor(() => expect(modelLabel()).toContain('MiniMax'))
+    vi.mocked(agentService.listAgents).mockRejectedValue(new Error('offline'))
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['thread-agent-identities'] })
+    })
+    await waitFor(() => expect(client.getQueryCache()
+      .findAll({ queryKey: ['thread-agent-identities'] })[0]!.state.status).toBe('error'))
+    expect(result.current.selectedAgent?.id).toBe('agent-assistant')
+    expect(modelLabel()).toContain('MiniMax')
   })
 
   it('does not submit a turn while the Agent is deleted', async () => {
