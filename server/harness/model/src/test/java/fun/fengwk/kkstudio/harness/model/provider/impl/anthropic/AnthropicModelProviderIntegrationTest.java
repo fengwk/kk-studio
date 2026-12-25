@@ -36,6 +36,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 
@@ -178,28 +179,8 @@ class AnthropicModelProviderIntegrationTest {
                     ProviderMessageRole.USER, List.of(new ProviderTextBlock("Hi")))),
             List.of(),
             ProviderCacheControl.none());
-
-    List<ProviderStreamEvent> events = new CopyOnWriteArrayList<>();
-    AtomicReference<ProviderCompletion> completionRef = new AtomicReference<>();
-    CountDownLatch completionLatch = new CountDownLatch(1);
-
-    modelProvider.stream(
-        request,
-        new ProviderStreamHandler() {
-          @Override
-          public void onEvent(ProviderStreamEvent event) {
-            events.add(event);
-          }
-
-          @Override
-          public void onComplete(ProviderCompletion completion) {
-            completionRef.set(completion);
-            completionLatch.countDown();
-          }
-
-          @Override
-          public void onError(ProviderException error) {}
-        });
+    RecordingStreamHandler recordingHandler = new RecordingStreamHandler();
+    modelProvider.stream(request, recordingHandler);
 
     assertTrue(serverReceivedLatch.await(5, TimeUnit.SECONDS), "server should receive request");
     assertEquals("sk-ant-test-key", receivedAuthHeader.get());
@@ -208,8 +189,7 @@ class AnthropicModelProviderIntegrationTest {
     assertNull(receivedBetaHeader.get());
     assertEquals("/v1/messages", receivedPath.get());
 
-    assertTrue(completionLatch.await(5, TimeUnit.SECONDS), "stream should complete");
-    ProviderCompletion completion = completionRef.get();
+    ProviderCompletion completion = recordingHandler.completions().get(0);
     assertNotNull(completion);
     assertEquals("Hello World", completion.response().text());
     assertEquals(GenerationStopReason.COMPLETE, completion.response().stopReason());
@@ -324,28 +304,10 @@ class AnthropicModelProviderIntegrationTest {
                     ProviderMessageRole.USER, List.of(new ProviderTextBlock("Hi")))),
             List.of(),
             ProviderCacheControl.none());
+    RecordingStreamHandler recordingHandler = new RecordingStreamHandler();
+    modelProvider.stream(request, recordingHandler);
 
-    AtomicReference<ProviderException> errorRef = new AtomicReference<>();
-    CountDownLatch errorLatch = new CountDownLatch(1);
-
-    modelProvider.stream(
-        request,
-        new ProviderStreamHandler() {
-          @Override
-          public void onEvent(ProviderStreamEvent event) {}
-
-          @Override
-          public void onComplete(ProviderCompletion completion) {}
-
-          @Override
-          public void onError(ProviderException error) {
-            errorRef.set(error);
-            errorLatch.countDown();
-          }
-        });
-
-    assertTrue(errorLatch.await(5, TimeUnit.SECONDS), "stream should report error");
-    ProviderException error = errorRef.get();
+    ProviderException error = recordingHandler.errors().get(0);
     assertNotNull(error);
     assertEquals(ProviderErrorKind.AUTHENTICATION, error.kind());
     assertEquals("HTTP 401: " + AnthropicErrorMapper.MSG_AUTH, error.getMessage());
@@ -504,9 +466,6 @@ class AnthropicModelProviderIntegrationTest {
 
   @Test
   void handlesMalformedEventAndPrematureEof() throws Exception {
-    CountDownLatch errorLatch = new CountDownLatch(1);
-    AtomicReference<ProviderException> caughtError = new AtomicReference<>();
-
     server.createContext(
         "/v1/messages",
         exchange -> {
@@ -548,25 +507,11 @@ class AnthropicModelProviderIntegrationTest {
             List.of(),
             ProviderCacheControl.none());
 
-    modelProvider.stream(
-        request,
-        new ProviderStreamHandler() {
-          @Override
-          public void onEvent(ProviderStreamEvent event) {}
+    RecordingStreamHandler recordingHandler = new RecordingStreamHandler();
+    modelProvider.stream(request, recordingHandler);
 
-          @Override
-          public void onComplete(ProviderCompletion completion) {}
-
-          @Override
-          public void onError(ProviderException error) {
-            caughtError.set(error);
-            errorLatch.countDown();
-          }
-        });
-
-    assertTrue(errorLatch.await(5, TimeUnit.SECONDS));
-    assertNotNull(caughtError.get());
-    assertEquals(ProviderErrorKind.INVALID_RESPONSE, caughtError.get().kind());
+    assertFalse(recordingHandler.errors().isEmpty());
+    assertEquals(ProviderErrorKind.INVALID_RESPONSE, recordingHandler.errors().get(0).kind());
   }
 
   /** 意图：本地 HTTP 捕获三轮真实编码，流响应的签名 replay 与工具结果经过编码器，增长超过 lookback 仍保留上轮端点。 */
@@ -688,31 +633,11 @@ class AnthropicModelProviderIntegrationTest {
 
   private static ProviderCompletion complete(
       AnthropicModelProvider provider, ProviderRequest request) throws InterruptedException {
-    CountDownLatch done = new CountDownLatch(1);
-    AtomicReference<ProviderCompletion> completion = new AtomicReference<>();
-    AtomicReference<ProviderException> failure = new AtomicReference<>();
-    provider.stream(
-        request,
-        new ProviderStreamHandler() {
-          @Override
-          public void onEvent(ProviderStreamEvent event) {}
-
-          @Override
-          public void onComplete(ProviderCompletion value) {
-            completion.set(value);
-            done.countDown();
-          }
-
-          @Override
-          public void onError(ProviderException error) {
-            failure.set(error);
-            done.countDown();
-          }
-        });
-    assertTrue(done.await(5, TimeUnit.SECONDS), "local stream must terminate");
-    assertNull(failure.get());
-    assertNotNull(completion.get());
-    return completion.get();
+    RecordingStreamHandler recordingHandler = new RecordingStreamHandler();
+    provider.stream(request, recordingHandler);
+    assertTrue(recordingHandler.errors().isEmpty());
+    assertFalse(recordingHandler.completions().isEmpty());
+    return recordingHandler.completions().get(0);
   }
 
   private static int markerCount(JsonNode node) {

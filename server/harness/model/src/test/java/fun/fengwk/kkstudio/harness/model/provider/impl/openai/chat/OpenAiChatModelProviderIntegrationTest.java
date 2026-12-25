@@ -38,6 +38,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseLimits;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
@@ -178,36 +179,19 @@ class OpenAiChatModelProviderIntegrationTest {
             List.of(userMsg1),
             List.of(tool),
             ProviderCacheControl.none());
+    RecordingStreamHandler recordingHandler = new RecordingStreamHandler();
+    provider.stream(req1, recordingHandler);
 
-    CountDownLatch latch1 = new CountDownLatch(1);
-    AtomicReference<ProviderCompletion> comp1 = new AtomicReference<>();
-    provider.stream(
-        req1,
-        new ProviderStreamHandler() {
-          @Override
-          public void onEvent(ProviderStreamEvent event) {}
-
-          @Override
-          public void onComplete(ProviderCompletion completion) {
-            comp1.set(completion);
-            latch1.countDown();
-          }
-
-          @Override
-          public void onError(ProviderException error) {
-            latch1.countDown();
-          }
-        });
-
-    assertTrue(latch1.await(5, TimeUnit.SECONDS));
-    assertNotNull(comp1.get());
-    assertEquals(1, comp1.get().response().toolCalls().size());
-    ProviderToolCall toolCall = comp1.get().response().toolCalls().get(0);
+    assertFalse(recordingHandler.completions().isEmpty());
+    assertEquals(1, recordingHandler.completions().get(0).response().toolCalls().size());
+    ProviderToolCall toolCall = recordingHandler.completions().get(0).response().toolCalls().get(0);
     assertEquals("call_weather_tokyo", toolCall.id());
 
     // Turn 2
     ProviderMessage asstMsg =
-        new ProviderMessage(ProviderMessageRole.ASSISTANT, comp1.get().response().blocks());
+        new ProviderMessage(
+            ProviderMessageRole.ASSISTANT,
+            recordingHandler.completions().get(0).response().blocks());
     ProviderMessage toolMsg =
         new ProviderMessage(
             ProviderMessageRole.TOOL,
@@ -227,31 +211,15 @@ class OpenAiChatModelProviderIntegrationTest {
             List.of(userMsg1, asstMsg, toolMsg),
             List.of(tool),
             ProviderCacheControl.none());
+    RecordingStreamHandler recordingHandler2 = new RecordingStreamHandler();
+    provider.stream(req2, recordingHandler2);
 
-    CountDownLatch latch2 = new CountDownLatch(1);
-    AtomicReference<ProviderCompletion> comp2 = new AtomicReference<>();
-    provider.stream(
-        req2,
-        new ProviderStreamHandler() {
-          @Override
-          public void onEvent(ProviderStreamEvent event) {}
-
-          @Override
-          public void onComplete(ProviderCompletion completion) {
-            comp2.set(completion);
-            latch2.countDown();
-          }
-
-          @Override
-          public void onError(ProviderException error) {
-            latch2.countDown();
-          }
-        });
-
-    assertTrue(latch2.await(5, TimeUnit.SECONDS));
-    assertNotNull(comp2.get());
-    assertEquals("Weather in Tokyo is sunny.", comp2.get().response().text());
-    assertEquals(GenerationStopReason.COMPLETE, comp2.get().response().stopReason());
+    assertFalse(recordingHandler2.completions().isEmpty());
+    assertEquals(
+        "Weather in Tokyo is sunny.", recordingHandler2.completions().get(0).response().text());
+    assertEquals(
+        GenerationStopReason.COMPLETE,
+        recordingHandler2.completions().get(0).response().stopReason());
   }
 
   @Test
@@ -272,10 +240,6 @@ class OpenAiChatModelProviderIntegrationTest {
 
     OpenAiChatProviderAdapter adapter = new OpenAiChatProviderAdapter(transport, "sk-invalid");
     ModelProvider provider = adapter.create(descriptor);
-
-    CountDownLatch latch = new CountDownLatch(1);
-    AtomicReference<ProviderException> errorRef = new AtomicReference<>();
-
     ProviderRequest request =
         new ProviderRequest(
             modelDesc,
@@ -288,25 +252,11 @@ class OpenAiChatModelProviderIntegrationTest {
             List.of(),
             ProviderCacheControl.none());
 
-    provider.stream(
-        request,
-        new ProviderStreamHandler() {
-          @Override
-          public void onEvent(ProviderStreamEvent event) {}
+    RecordingStreamHandler recordingHandler = new RecordingStreamHandler();
+    provider.stream(request, recordingHandler);
 
-          @Override
-          public void onComplete(ProviderCompletion completion) {}
-
-          @Override
-          public void onError(ProviderException error) {
-            errorRef.set(error);
-            latch.countDown();
-          }
-        });
-
-    assertTrue(latch.await(5, TimeUnit.SECONDS));
-    assertNotNull(errorRef.get());
-    assertEquals(ProviderErrorKind.AUTHENTICATION, errorRef.get().kind());
+    assertFalse(recordingHandler.errors().isEmpty());
+    assertEquals(ProviderErrorKind.AUTHENTICATION, recordingHandler.errors().get(0).kind());
   }
 
   /**
@@ -332,40 +282,12 @@ class OpenAiChatModelProviderIntegrationTest {
         });
 
     ModelProvider provider = new OpenAiChatProviderAdapter(transport, "sk-test").create(descriptor);
-    AtomicInteger errors = new AtomicInteger(0);
-    AtomicInteger completes = new AtomicInteger(0);
-    AtomicReference<ProviderException> caught = new AtomicReference<>();
-    CountDownLatch firstTerminal = new CountDownLatch(1);
-    // 终态计数为 2：只允许一次终态，出现第二次即释放
-    CountDownLatch duplicateTerminal = new CountDownLatch(2);
+    RecordingStreamHandler recordingHandler = new RecordingStreamHandler();
+    provider.stream(simpleRequest(), recordingHandler);
 
-    provider.stream(
-        simpleRequest(),
-        new ProviderStreamHandler() {
-          @Override
-          public void onEvent(ProviderStreamEvent event) {}
-
-          @Override
-          public void onComplete(ProviderCompletion completion) {
-            completes.incrementAndGet();
-            firstTerminal.countDown();
-            duplicateTerminal.countDown();
-          }
-
-          @Override
-          public void onError(ProviderException error) {
-            errors.incrementAndGet();
-            caught.set(error);
-            firstTerminal.countDown();
-            duplicateTerminal.countDown();
-          }
-        });
-
-    assertTrue(firstTerminal.await(5, TimeUnit.SECONDS));
-    assertFalse(duplicateTerminal.await(500, TimeUnit.MILLISECONDS));
-    assertEquals(1, errors.get());
-    assertEquals(0, completes.get());
-    assertEquals(ProviderErrorKind.INVALID_RESPONSE, caught.get().kind());
+    assertEquals(1, recordingHandler.errors().size());
+    assertEquals(0, recordingHandler.completions().size());
+    assertEquals(ProviderErrorKind.INVALID_RESPONSE, recordingHandler.errors().get(0).kind());
   }
 
   /**
@@ -387,51 +309,22 @@ class OpenAiChatModelProviderIntegrationTest {
         });
 
     ModelProvider provider = new OpenAiChatProviderAdapter(transport, "sk-test").create(descriptor);
-    AtomicInteger errors = new AtomicInteger(0);
-    AtomicInteger completes = new AtomicInteger(0);
-    List<ProviderStreamEvent> deltas = new ArrayList<>();
-    AtomicReference<ProviderCompletion> completionRef = new AtomicReference<>();
-    AtomicReference<ProviderException> caught = new AtomicReference<>();
-    CountDownLatch firstTerminal = new CountDownLatch(1);
-    // 终态计数为 2：只允许一次终态，出现第二次即释放
-    CountDownLatch duplicateTerminal = new CountDownLatch(2);
+    RecordingStreamHandler recordingHandler = new RecordingStreamHandler();
+    provider.stream(simpleRequest(), recordingHandler);
 
-    provider.stream(
-        simpleRequest(),
-        new ProviderStreamHandler() {
-          @Override
-          public void onEvent(ProviderStreamEvent event) {
-            deltas.add(event);
-          }
-
-          @Override
-          public void onComplete(ProviderCompletion completion) {
-            completes.incrementAndGet();
-            completionRef.set(completion);
-            firstTerminal.countDown();
-            duplicateTerminal.countDown();
-          }
-
-          @Override
-          public void onError(ProviderException error) {
-            errors.incrementAndGet();
-            caught.set(error);
-            firstTerminal.countDown();
-            duplicateTerminal.countDown();
-          }
-        });
-
-    assertTrue(firstTerminal.await(5, TimeUnit.SECONDS));
-    assertFalse(duplicateTerminal.await(500, TimeUnit.MILLISECONDS));
-    assertEquals(0, errors.get(), () -> "unexpected error: " + caught.get());
-    assertEquals(1, completes.get());
-    ProviderCompletion completion = completionRef.get();
+    assertEquals(
+        0,
+        recordingHandler.errors().size(),
+        () -> "unexpected error: " + recordingHandler.errors().get(0));
+    assertEquals(1, recordingHandler.completions().size());
+    ProviderCompletion completion = recordingHandler.completions().get(0);
     assertNotNull(completion);
     assertEquals("Hello world", completion.response().text());
     assertEquals(GenerationStopReason.COMPLETE, completion.response().stopReason());
     assertEquals(11L, completion.response().usage().providerTotalTokens());
-    assertEquals(1, deltas.size());
-    assertEquals("Hello world", ((ProviderStreamEvent.TextDelta) deltas.get(0)).text());
+    assertEquals(1, recordingHandler.events().size());
+    assertEquals(
+        "Hello world", ((ProviderStreamEvent.TextDelta) recordingHandler.events().get(0)).text());
   }
 
   /**
@@ -806,32 +699,12 @@ class OpenAiChatModelProviderIntegrationTest {
 
   private ProviderCompletion executeStream(ModelProvider provider, ProviderRequest request)
       throws Exception {
-    CountDownLatch latch = new CountDownLatch(1);
-    AtomicReference<ProviderCompletion> comp = new AtomicReference<>();
-    AtomicReference<ProviderException> err = new AtomicReference<>();
-    provider.stream(
-        request,
-        new ProviderStreamHandler() {
-          @Override
-          public void onEvent(ProviderStreamEvent event) {}
-
-          @Override
-          public void onComplete(ProviderCompletion completion) {
-            comp.set(completion);
-            latch.countDown();
-          }
-
-          @Override
-          public void onError(ProviderException error) {
-            err.set(error);
-            latch.countDown();
-          }
-        });
-    assertTrue(latch.await(5, TimeUnit.SECONDS), "stream must complete within timeout");
-    if (err.get() != null) {
-      throw err.get();
+    RecordingStreamHandler recordingHandler = new RecordingStreamHandler();
+    provider.stream(request, recordingHandler);
+    if (!recordingHandler.errors().isEmpty()) {
+      throw recordingHandler.errors().get(0);
     }
-    assertNotNull(comp.get(), "completion must not be null");
-    return comp.get();
+    assertFalse(recordingHandler.completions().isEmpty(), "completion must not be null");
+    return recordingHandler.completions().get(0);
   }
 }

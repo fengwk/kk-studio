@@ -33,8 +33,8 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
-import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesRequestEncoder;
-import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesStreamAccumulator;
+import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedProvider;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.ServerSentEvent;
 
 import java.time.Duration;
 import java.util.List;
@@ -76,13 +76,9 @@ class OpenAiResponsesEmptyReasoningReplayRepairTest {
         ProviderCacheControl.none());
   }
 
-  private ProviderResponse accumulate(String responseEvent) throws Exception {
-    ProviderDescriptor descriptor = descriptor();
-    ProviderRequest request = request(List.of());
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(request, descriptor, event -> {});
-    accumulator.processEvent(MAPPER.readTree(responseEvent));
-    return accumulator.finish().response();
+  private ProviderResponse accumulate(String responseEvent) {
+    return ScriptedProvider.respond(
+        descriptor(), request(List.of()), new ServerSentEvent(null, responseEvent));
   }
 
   /**
@@ -149,10 +145,7 @@ class OpenAiResponsesEmptyReasoningReplayRepairTest {
                     ProviderMessageProjector.ProjectedMessage.of(durable.message())));
     JsonNode encoded =
         MAPPER
-            .readTree(
-                new OpenAiResponsesRequestEncoder()
-                    .encode(request(projected), descriptor())
-                    .bodyUtf8Bytes())
+            .readTree(ScriptedProvider.requestBody(descriptor(), request(projected)))
             .get("input");
     JsonNode expectedOutput = MAPPER.readTree(event).path("response").path("output");
     assertEquals(3, encoded.size());

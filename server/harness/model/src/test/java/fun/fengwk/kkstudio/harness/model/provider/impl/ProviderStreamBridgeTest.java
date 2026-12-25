@@ -315,16 +315,4 @@ class ProviderStreamBridgeTest {
             "tier1");
     return new ProviderCompletion(response);
   }
-
-  private static class NoopHandler implements ProviderStreamHandler {
-
-    @Override
-    public void onEvent(ProviderStreamEvent event) {}
-
-    @Override
-    public void onComplete(ProviderCompletion completion) {}
-
-    @Override
-    public void onError(ProviderException error) {}
-  }
 }

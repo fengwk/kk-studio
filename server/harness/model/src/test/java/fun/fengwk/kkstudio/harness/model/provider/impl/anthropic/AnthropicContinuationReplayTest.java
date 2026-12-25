@@ -29,11 +29,10 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderMessageRole;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderOpaqueBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayFormat;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderStreamBridge;
+import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
 
 import java.io.IOException;
 import java.time.Duration;
@@ -277,7 +276,7 @@ class AnthropicContinuationReplayTest {
 
   private AnthropicStreamAccumulator accumulator(ProviderRequest request) {
     return new AnthropicStreamAccumulator(
-        request, descriptor, new ProviderStreamBridge(new NoopHandler()));
+        request, descriptor, new ProviderStreamBridge(new RecordingStreamHandler()));
   }
 
   private static JsonNode wire(AnthropicEncodedRequest encoded) throws IOException {
@@ -317,17 +316,5 @@ class AnthropicContinuationReplayTest {
         false,
         false,
         false);
-  }
-
-  private static final class NoopHandler implements ProviderStreamHandler {
-
-    @Override
-    public void onEvent(ProviderStreamEvent event) {}
-
-    @Override
-    public void onComplete(ProviderCompletion completion) {}
-
-    @Override
-    public void onError(ProviderException error) {}
   }
 }

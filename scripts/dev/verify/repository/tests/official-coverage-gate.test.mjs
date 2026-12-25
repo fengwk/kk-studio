@@ -13,6 +13,7 @@ import { indexMainSources, isExactClassName } from './support/jacoco-source-inde
 
 const REPOSITORY_ROOT = repositoryRoot()
 const RUNTIME_MODULE = 'server/harness/runtime'
+const MODEL_MODULE = 'server/harness/model'
 const BUILTIN_MODULE = 'server/harness/agent-builtin'
 
 /** 关键类及从中拆出的协作者按物理源码归属维护：runtime 26 项，builtin 12 项。 */
@@ -294,10 +295,13 @@ test('nested types use the dotted JaCoCo class names', () => {
   assert.ok(classes.has('fun.fengwk.kkstudio.harness.api.history.TurnIdentity.AgentRef'))
 })
 
-test('runtime and builtin publish test-jars for distinct test support', () => {
+test('runtime, model and builtin publish test-jars for test support', () => {
   const runtimePom = readFileSync(path.join(REPOSITORY_ROOT, RUNTIME_MODULE, 'pom.xml'), 'utf8')
+  const modelPom = readFileSync(path.join(REPOSITORY_ROOT, MODEL_MODULE, 'pom.xml'), 'utf8')
   const builtinPom = readFileSync(path.join(REPOSITORY_ROOT, BUILTIN_MODULE, 'pom.xml'), 'utf8')
   assert.match(runtimePom, /<goal>\s*test-jar\s*<\/goal>/u)
+  assert.match(modelPom, /<id>\s*provider-test-support\s*<\/id>/u)
+  assert.match(modelPom, /<goal>\s*test-jar\s*<\/goal>/u)
   assert.match(builtinPom, /<id>\s*builtin-test-support\s*<\/id>/u)
   assert.match(builtinPom, /<goal>\s*test-jar\s*<\/goal>/u)
 })

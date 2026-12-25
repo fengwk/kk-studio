@@ -44,9 +44,8 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
-import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesEncodedRequest;
-import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesRequestEncoder;
-import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesStreamAccumulator;
+import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedProvider;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.ServerSentEvent;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -102,26 +101,27 @@ class OpenAiResponsesDurableReplayTest {
 
   private JsonNode replayDurableReasoningItem(String itemJson) throws Exception {
     ProviderDescriptor descriptor = createDescriptor();
-    OpenAiResponsesRequestEncoder encoder = new OpenAiResponsesRequestEncoder();
     ProviderRequest firstRequest =
         request(
             List.of(
                 new ProviderMessage(
                     ProviderMessageRole.USER, List.of(new ProviderTextBlock("first")))));
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(firstRequest, descriptor, event -> {});
-    accumulator.processEvent(
-        MAPPER.readTree("{\"type\":\"response.created\",\"response\":{\"id\":\"resp_summary\"}}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_summary\","
-                + "\"status\":\"completed\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1},"
-                + "\"output\":["
-                + itemJson
-                + "]}}"));
+    ProviderResponse response =
+        ScriptedProvider.respond(
+            descriptor,
+            firstRequest,
+            new ServerSentEvent(
+                null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_summary\"}}"),
+            new ServerSentEvent(
+                null,
+                "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_summary\","
+                    + "\"status\":\"completed\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1},"
+                    + "\"output\":["
+                    + itemJson
+                    + "]}}"));
 
     List<AgentMessageContent> durableContents = new ArrayList<>();
-    for (ProviderContentBlock block : accumulator.finish().response().blocks()) {
+    for (ProviderContentBlock block : response.blocks()) {
       if (block instanceof ProviderThinkingBlock thinking) {
         durableContents.add(
             new ThinkingMessageContent(thinking.thinking(), thinking.providerBlockData()));
@@ -148,7 +148,7 @@ class OpenAiResponsesDurableReplayTest {
                         new AgentMessage(
                             AgentMessageRole.USER, List.of(new TextMessageContent("next"))))));
     return MAPPER
-        .readTree(encoder.encode(request(projected), descriptor).bodyUtf8Bytes())
+        .readTree(ScriptedProvider.requestBody(descriptor, request(projected)))
         .path("input")
         .get(1);
   }
@@ -178,30 +178,29 @@ class OpenAiResponsesDurableReplayTest {
   @Test
   void encryptedReasoningSurvivesDurableRoundTripAndReplay() throws Exception {
     ProviderDescriptor descriptor = createDescriptor();
-    OpenAiResponsesRequestEncoder encoder = new OpenAiResponsesRequestEncoder();
     ProviderRequest firstRequest =
         request(
             List.of(
                 new ProviderMessage(
                     ProviderMessageRole.USER, List.of(new ProviderTextBlock("call the tool")))));
-    OpenAiResponsesEncodedRequest first = encoder.encode(firstRequest, descriptor);
-
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(firstRequest, descriptor, event -> {});
-    accumulator.processEvent(
-        MAPPER.readTree("{\"type\":\"response.created\",\"response\":{\"id\":\"resp_durable\"}}"));
-    // 私有推理文本草稿：只用于流式草稿，绝不允许进入 durable thinking 或 replay summary。
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.reasoning_text.delta\",\"output_index\":0,\"delta\":\"private"
-                + " draft\"}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            "{\"type\":\"response.reasoning_summary_text.delta\",\"output_index\":0,\"summary_index\":0,\"delta\":\"Check"
-                + " the weather\"}"));
-    accumulator.processEvent(
-        MAPPER.readTree(
-            """
+    ProviderResponse response =
+        ScriptedProvider.respond(
+            descriptor,
+            firstRequest,
+            new ServerSentEvent(
+                null, "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_durable\"}}"),
+            // 私有推理文本草稿：只用于流式草稿，绝不允许进入 durable thinking 或 replay summary。
+            new ServerSentEvent(
+                null,
+                "{\"type\":\"response.reasoning_text.delta\",\"output_index\":0,\"delta\":\"private"
+                    + " draft\"}"),
+            new ServerSentEvent(
+                null,
+                "{\"type\":\"response.reasoning_summary_text.delta\",\"output_index\":0,\"summary_index\":0,\"delta\":\"Check"
+                    + " the weather\"}"),
+            new ServerSentEvent(
+                null,
+                """
             {"type":"response.completed","response":{"id":"resp_durable","status":"completed","usage":{"input_tokens":10,"output_tokens":5},"output":[
               {"id":"rs_durable","type":"reasoning","encrypted_content":"enc_blob_durable",
                "summary":[{"type":"summary_text","text":"Check the weather"}]},
@@ -209,8 +208,6 @@ class OpenAiResponsesDurableReplayTest {
                "arguments":"{\\"q\\":\\"Paris\\"}"}
             ]}}
             """));
-
-    ProviderResponse response = accumulator.finish().response();
     assertEquals("Check the weather", response.thinking());
     assertFalse(
         response.thinking().contains("private draft"),
@@ -269,8 +266,8 @@ class OpenAiResponsesDurableReplayTest {
                     ProviderMessageProjector.ProjectedMessage.of(durableAssistant),
                     ProviderMessageProjector.ProjectedMessage.of(durableToolResult)));
 
-    OpenAiResponsesEncodedRequest second = encoder.encode(request(projected), descriptor);
-    JsonNode input = MAPPER.readTree(second.bodyUtf8Bytes()).get("input");
+    byte[] secondBody = ScriptedProvider.requestBody(descriptor, request(projected));
+    JsonNode input = MAPPER.readTree(secondBody).get("input");
 
     // input 移位：user(0) → reasoning(1) → function_call(2) → function_call_output(3)
     assertEquals(4, input.size());
@@ -284,7 +281,7 @@ class OpenAiResponsesDurableReplayTest {
     assertEquals("function_call_output", input.get(3).path("type").asString(""));
     assertEquals("sunny", input.get(3).path("output").asString(""));
     assertFalse(
-        MAPPER.readTree(second.bodyUtf8Bytes()).toString().contains("private draft"),
+        MAPPER.readTree(secondBody).toString().contains("private draft"),
         "private reasoning text must never reach the wire replay");
   }
 
@@ -294,7 +291,6 @@ class OpenAiResponsesDurableReplayTest {
   @Test
   void durableHistoryWithoutNativeBlocksFallsBackToSemanticEncoding() throws Exception {
     ProviderDescriptor descriptor = createDescriptor();
-    OpenAiResponsesRequestEncoder encoder = new OpenAiResponsesRequestEncoder();
 
     // 只有当前请求绑定的 native 工具名才保持 provider 原生结构，否则回放与 native tool 结果都会被降级
     List<ProviderMessage> projected =
@@ -325,9 +321,7 @@ class OpenAiResponsesDurableReplayTest {
                                     "{}"))))));
 
     JsonNode input =
-        MAPPER
-            .readTree(encoder.encode(request(projected), descriptor).bodyUtf8Bytes())
-            .get("input");
+        MAPPER.readTree(ScriptedProvider.requestBody(descriptor, request(projected))).get("input");
 
     assertEquals(4, input.size());
     assertEquals("user", input.get(0).path("role").asString(""));
@@ -343,29 +337,29 @@ class OpenAiResponsesDurableReplayTest {
   @Test
   void unknownMessageContentPartSurvivesDurableCodecAndReplay() throws Exception {
     ProviderDescriptor descriptor = createDescriptor();
-    OpenAiResponsesRequestEncoder encoder = new OpenAiResponsesRequestEncoder();
     ProviderRequest firstRequest =
         request(
             List.of(
                 new ProviderMessage(
                     ProviderMessageRole.USER, List.of(new ProviderTextBlock("generate report")))));
-    OpenAiResponsesStreamAccumulator accumulator =
-        new OpenAiResponsesStreamAccumulator(firstRequest, descriptor, event -> {});
-    accumulator.processEvent(
-        MAPPER.readTree(
-            """
-            {"type":"response.completed","response":{"id":"resp_msg_part","status":"completed",
-             "usage":{"input_tokens":6,"output_tokens":4},"output":[
-              {"id":"msg_part","type":"message","role":"assistant","status":"completed","content":[
-                {"type":"output_text","text":"See attachment.","annotations":[]},
-                {"type":"container_file_citation","container_id":"cntr_1","file_id":"cfile_9"}
-              ]}
-            ]}}
-            """));
+    ProviderResponse response =
+        ScriptedProvider.respond(
+            descriptor,
+            firstRequest,
+            new ServerSentEvent(
+                null,
+                """
+                {"type":"response.completed","response":{"id":"resp_msg_part","status":"completed",
+                 "usage":{"input_tokens":6,"output_tokens":4},"output":[
+                  {"id":"msg_part","type":"message","role":"assistant","status":"completed","content":[
+                    {"type":"output_text","text":"See attachment.","annotations":[]},
+                    {"type":"container_file_citation","container_id":"cntr_1","file_id":"cfile_9"}
+                  ]}
+                ]}}
+                """));
 
     MessagePayload payload =
-        new BuiltinHistoryPayloadMapper()
-            .assistantPayload(accumulator.finish().response(), List.of(), null, null, null);
+        new BuiltinHistoryPayloadMapper().assistantPayload(response, List.of(), null, null, null);
     HistoryEntryPayloadJsonCodec codec = new HistoryEntryPayloadJsonCodec();
     MessagePayload durable =
         (MessagePayload) codec.decode(EntryType.MESSAGE, codec.encode(payload));
@@ -380,9 +374,7 @@ class OpenAiResponsesDurableReplayTest {
                     ProviderMessageProjector.ProjectedMessage.of(durable.message()),
                     ProviderMessageProjector.ProjectedMessage.of(AgentMessage.user("next"))));
     JsonNode input =
-        MAPPER
-            .readTree(encoder.encode(request(projected), descriptor).bodyUtf8Bytes())
-            .path("input");
+        MAPPER.readTree(ScriptedProvider.requestBody(descriptor, request(projected))).path("input");
 
     assertEquals(3, input.size());
     JsonNode replayedMessage = input.get(1);

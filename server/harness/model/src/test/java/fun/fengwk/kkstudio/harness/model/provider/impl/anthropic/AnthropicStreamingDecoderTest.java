@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.model.provider.impl.anthropic;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -36,13 +37,13 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayFormat;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderStreamBridge;
+import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 
@@ -52,10 +53,8 @@ import java.net.InetSocketAddress;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -129,8 +128,8 @@ class AnthropicStreamingDecoderTest {
    */
   @Test
   void should_deserialize_content_with_unknown_type() {
-    List<ProviderStreamEvent> events = new ArrayList<>();
-    ProviderStreamBridge bridge = new ProviderStreamBridge(new RecordingHandler(events));
+    RecordingStreamHandler handler = new RecordingStreamHandler();
+    ProviderStreamBridge bridge = new ProviderStreamBridge(handler);
 
     ProviderRequest request = sampleRequest();
     ProviderDescriptor descriptor = sampleDescriptor("http://127.0.0.1:" + port);
@@ -193,8 +192,8 @@ class AnthropicStreamingDecoderTest {
   /** 测试意图：未知 block 收到不可安全组装的 delta 时，解析器必须显式失败而不是把 delta 猜测性合并进 raw block， 也不允许静默丢弃该 delta。 */
   @Test
   void should_reject_unassemblable_delta_for_unknown_block_instead_of_merging() {
-    List<ProviderStreamEvent> events = new ArrayList<>();
-    ProviderStreamBridge bridge = new ProviderStreamBridge(new RecordingHandler(events));
+    RecordingStreamHandler handler = new RecordingStreamHandler();
+    ProviderStreamBridge bridge = new ProviderStreamBridge(handler);
 
     ProviderRequest request = sampleRequest();
     ProviderDescriptor descriptor = sampleDescriptor("http://127.0.0.1:" + port);
@@ -225,8 +224,8 @@ class AnthropicStreamingDecoderTest {
    */
   @Test
   void shouldStreamCreateMessageResponse() {
-    List<ProviderStreamEvent> events = new ArrayList<>();
-    ProviderStreamBridge bridge = new ProviderStreamBridge(new RecordingHandler(events));
+    RecordingStreamHandler handler = new RecordingStreamHandler();
+    ProviderStreamBridge bridge = new ProviderStreamBridge(handler);
 
     ProviderRequest request = sampleRequest();
     ProviderDescriptor descriptor = sampleDescriptor("http://127.0.0.1:" + port);
@@ -311,31 +310,31 @@ class AnthropicStreamingDecoderTest {
 
     // 校验事件流
     assertTrue(
-        events.stream()
+        handler.events().stream()
             .anyMatch(
                 e ->
                     e instanceof ProviderStreamEvent.ThinkingDelta td
                         && "Plan: ".equals(td.text())));
     assertTrue(
-        events.stream()
+        handler.events().stream()
             .anyMatch(
                 e ->
                     e instanceof ProviderStreamEvent.ThinkingDelta td
                         && "call weather API.".equals(td.text())));
     assertTrue(
-        events.stream()
+        handler.events().stream()
             .anyMatch(
                 e ->
                     e instanceof ProviderStreamEvent.TextDelta td
                         && "I will check ".equals(td.text())));
     assertTrue(
-        events.stream()
+        handler.events().stream()
             .anyMatch(
                 e ->
                     e instanceof ProviderStreamEvent.TextDelta td
                         && "the weather.".equals(td.text())));
     assertTrue(
-        events.stream()
+        handler.events().stream()
             .anyMatch(
                 e ->
                     e instanceof ProviderStreamEvent.ToolCallDelta td
@@ -390,7 +389,7 @@ class AnthropicStreamingDecoderTest {
 
     AnthropicStreamAccumulator validAccumulator =
         new AnthropicStreamAccumulator(
-            request, descriptor, new ProviderStreamBridge(new NoopHandler()));
+            request, descriptor, new ProviderStreamBridge(new RecordingStreamHandler()));
 
     validAccumulator.handleEvent(
         "message_start",
@@ -435,7 +434,7 @@ class AnthropicStreamingDecoderTest {
 
     AnthropicStreamAccumulator invalidAccumulator =
         new AnthropicStreamAccumulator(
-            request, descriptor, new ProviderStreamBridge(new NoopHandler()));
+            request, descriptor, new ProviderStreamBridge(new RecordingStreamHandler()));
 
     invalidAccumulator.handleEvent(
         "message_start",
@@ -548,29 +547,10 @@ class AnthropicStreamingDecoderTest {
     AnthropicModelProvider provider = (AnthropicModelProvider) adapter.create(descriptor);
 
     ProviderRequest request = sampleRequest();
-    CountDownLatch completeLatch = new CountDownLatch(1);
-    AtomicReference<ProviderCompletion> completionRef = new AtomicReference<>();
-
-    provider.stream(
-        request,
-        new ProviderStreamHandler() {
-          @Override
-          public void onEvent(ProviderStreamEvent event) {}
-
-          @Override
-          public void onComplete(ProviderCompletion completion) {
-            completionRef.set(completion);
-            completeLatch.countDown();
-          }
-
-          @Override
-          public void onError(ProviderException error) {
-            completeLatch.countDown();
-          }
-        });
+    RecordingStreamHandler recordingHandler = new RecordingStreamHandler();
+    provider.stream(request, recordingHandler);
 
     assertTrue(serverLatch.await(5, TimeUnit.SECONDS));
-    assertTrue(completeLatch.await(5, TimeUnit.SECONDS));
 
     // 校验规范化后的请求路径与去敏结果
     assertEquals("/custom/v1/messages", capturedPath.get());
@@ -589,9 +569,11 @@ class AnthropicStreamingDecoderTest {
     assertEquals(1, bodyJson.path("messages").size());
 
     // 校验客户端正常收敛
-    assertNotNull(completionRef.get());
-    assertEquals(GenerationStopReason.COMPLETE, completionRef.get().response().stopReason());
-    assertEquals("HTTP OK", completionRef.get().response().text());
+    assertFalse(recordingHandler.completions().isEmpty());
+    assertEquals(
+        GenerationStopReason.COMPLETE,
+        recordingHandler.completions().get(0).response().stopReason());
+    assertEquals("HTTP OK", recordingHandler.completions().get(0).response().text());
   }
 
   /**
@@ -600,8 +582,8 @@ class AnthropicStreamingDecoderTest {
    */
   @Test
   void shouldIgnoreDoneSentinelAndUnknownEventFrames() {
-    List<ProviderStreamEvent> events = new ArrayList<>();
-    ProviderStreamBridge bridge = new ProviderStreamBridge(new RecordingHandler(events));
+    RecordingStreamHandler handler = new RecordingStreamHandler();
+    ProviderStreamBridge bridge = new ProviderStreamBridge(handler);
 
     ProviderRequest request = sampleRequest();
     ProviderDescriptor descriptor = sampleDescriptor("http://127.0.0.1:" + port);
@@ -647,8 +629,8 @@ class AnthropicStreamingDecoderTest {
    */
   @Test
   void shouldHandleInterleavedParallelToolCalls() {
-    List<ProviderStreamEvent> events = new CopyOnWriteArrayList<>();
-    ProviderStreamBridge bridge = new ProviderStreamBridge(new RecordingHandler(events));
+    RecordingStreamHandler handler = new RecordingStreamHandler();
+    ProviderStreamBridge bridge = new ProviderStreamBridge(handler);
 
     ProviderRequest request = sampleRequest();
     ProviderDescriptor descriptor = sampleDescriptor("http://127.0.0.1:" + port);
@@ -708,7 +690,7 @@ class AnthropicStreamingDecoderTest {
 
     // 精确断言所有 6 个本地 ToolCallDelta 事件，不按 id 过滤
     List<ProviderStreamEvent.ToolCallDelta> toolDeltas =
-        events.stream()
+        handler.events().stream()
             .filter(e -> e instanceof ProviderStreamEvent.ToolCallDelta)
             .map(e -> (ProviderStreamEvent.ToolCallDelta) e)
             .toList();
@@ -805,35 +787,5 @@ class AnthropicStreamingDecoderTest {
         ProviderType.ANTHROPIC,
         baseUrl,
         new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10)));
-  }
-
-  private static final class RecordingHandler implements ProviderStreamHandler {
-    private final List<ProviderStreamEvent> target;
-
-    private RecordingHandler(List<ProviderStreamEvent> target) {
-      this.target = target;
-    }
-
-    @Override
-    public void onEvent(ProviderStreamEvent event) {
-      target.add(event);
-    }
-
-    @Override
-    public void onComplete(ProviderCompletion completion) {}
-
-    @Override
-    public void onError(ProviderException error) {}
-  }
-
-  private static final class NoopHandler implements ProviderStreamHandler {
-    @Override
-    public void onEvent(ProviderStreamEvent event) {}
-
-    @Override
-    public void onComplete(ProviderCompletion completion) {}
-
-    @Override
-    public void onError(ProviderException error) {}
   }
 }

@@ -29,7 +29,9 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderStreamBridge;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderTestFixtures;
+import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
 
 import java.time.Duration;
 import java.util.List;
@@ -88,7 +90,9 @@ class OpenAiResponsesPrecisionRegressionTest {
   void streamAndReplayPreserveOpaqueItemNumberPrecision() throws Exception {
     OpenAiResponsesStreamAccumulator accumulator =
         new OpenAiResponsesStreamAccumulator(
-            request(List.of(), List.of()), descriptor, event -> {});
+            request(List.of(), List.of()),
+            descriptor,
+            new ProviderStreamBridge(new RecordingStreamHandler()));
     feedSseFrames(accumulator, "fixtures/precision/opaque-item-precision-frames.json");
 
     ProviderCompletion completion = accumulator.finish();
@@ -119,7 +123,9 @@ class OpenAiResponsesPrecisionRegressionTest {
   void wideOutputIndexItemsDoNotOverwriteEachOther() throws Exception {
     OpenAiResponsesStreamAccumulator accumulator =
         new OpenAiResponsesStreamAccumulator(
-            request(List.of(), List.of()), descriptor, event -> {});
+            request(List.of(), List.of()),
+            descriptor,
+            new ProviderStreamBridge(new RecordingStreamHandler()));
     feedSseFrames(accumulator, "fixtures/precision/wide-output-index-items.json");
 
     ProviderCompletion completion = accumulator.finish();
@@ -153,7 +159,9 @@ class OpenAiResponsesPrecisionRegressionTest {
   void nullIdAndServiceTierFallBackToProtocolDefaults() throws Exception {
     OpenAiResponsesStreamAccumulator accumulator =
         new OpenAiResponsesStreamAccumulator(
-            request(List.of(), List.of()), descriptor, event -> {});
+            request(List.of(), List.of()),
+            descriptor,
+            new ProviderStreamBridge(new RecordingStreamHandler()));
     feedSseFrames(accumulator, "fixtures/precision/null-id-frames.json");
 
     ProviderCompletion completion = accumulator.finish();

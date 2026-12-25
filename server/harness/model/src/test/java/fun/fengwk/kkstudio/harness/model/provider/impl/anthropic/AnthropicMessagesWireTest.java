@@ -28,6 +28,7 @@ import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
 import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl.PrefixReuse;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderBlockData;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDocumentBlock;
@@ -36,6 +37,8 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderImageBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessage;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessageRole;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderOpaqueBlock;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayFormat;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
@@ -45,6 +48,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.model.provider.impl.RequestBodySizeGuard;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
 
@@ -162,7 +166,6 @@ class AnthropicMessagesWireTest {
     provider.stream(request, handler);
 
     assertTrue(serverLatch.await(5, TimeUnit.SECONDS), "mock server should receive HTTP request");
-    assertTrue(handler.await(5, TimeUnit.SECONDS), "streaming call should complete");
 
     RecordedRequest req = recorded.get();
     assertNotNull(req);
@@ -195,7 +198,6 @@ class AnthropicMessagesWireTest {
     RecordingStreamHandler handler = new RecordingStreamHandler();
     provider.stream(request, handler);
 
-    assertTrue(handler.await(5, TimeUnit.SECONDS), "stream should finish");
     assertNotNull(handler.completion.get());
     assertEquals("Hello, world!", handler.completion.get().response().text());
     assertEquals(GenerationStopReason.COMPLETE, handler.completion.get().response().stopReason());
@@ -230,7 +232,6 @@ class AnthropicMessagesWireTest {
     RecordingStreamHandler handler = new RecordingStreamHandler();
     provider.stream(request, handler);
 
-    assertTrue(handler.await(5, TimeUnit.SECONDS), "handler should receive error");
     RecordedRequest req = recorded.get();
     assertNotNull(req);
     assertNull(
@@ -792,7 +793,6 @@ class AnthropicMessagesWireTest {
     RecordingStreamHandler handler1 = new RecordingStreamHandler();
     provider.stream(request1, handler1);
 
-    assertTrue(handler1.await(5, TimeUnit.SECONDS), "turn 1 should complete");
     ProviderCompletion comp1 = handler1.completion.get();
     assertNotNull(comp1);
     assertEquals(1, comp1.response().toolCalls().size());
@@ -832,7 +832,6 @@ class AnthropicMessagesWireTest {
     RecordingStreamHandler handler2 = new RecordingStreamHandler();
     provider.stream(request2, handler2);
 
-    assertTrue(handler2.await(5, TimeUnit.SECONDS), "turn 2 should complete");
     ProviderCompletion comp2 = handler2.completion.get();
     assertNotNull(comp2);
     assertEquals("The weather in Tokyo is sunny and 22C.", comp2.response().text());
@@ -1019,6 +1018,7 @@ class AnthropicMessagesWireTest {
     Instant expiresAt = Instant.parse("2026-08-01T00:05:00Z");
     AnthropicRequestEncoder fixedEncoder =
         new AnthropicRequestEncoder(
+            RequestBodySizeGuard.DEFAULT,
             Clock.fixed(expiresAt.plusSeconds(secondsPastExpiry), ZoneOffset.UTC));
     ProviderMessage assistant =
         new ProviderMessage(
@@ -1040,6 +1040,60 @@ class AnthropicMessagesWireTest {
     assertFalse(root.at("/messages/0/content/0").has("cache_control"));
     assertEquals(reuse, root.at("/messages/1/content/0").has("cache_control"));
     assertEquals(!reuse, root.at("/messages/2/content/0").has("cache_control"));
+  }
+
+  /** compaction 清空被摘要前缀的缓存端点：下标指向压缩后消息时只标该消息，指向已移除消息时不带标记。 */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void compactionPrefixReuseOnlyMarksPostCompactionTarget(boolean targetAfterCompaction)
+      throws Exception {
+    ProviderDescriptor descriptor =
+        new ProviderDescriptor(
+            "anthropic-prefix",
+            ProviderType.ANTHROPIC,
+            "https://api.anthropic.com/v1",
+            ModelCallTimeoutPolicy.DEFAULT);
+    Instant expiresAt = Instant.parse("2026-08-01T00:05:00Z");
+    AnthropicRequestEncoder fixedEncoder =
+        new AnthropicRequestEncoder(
+            RequestBodySizeGuard.DEFAULT, Clock.fixed(expiresAt.minusSeconds(30), ZoneOffset.UTC));
+    ProviderOpaqueBlock compaction =
+        new ProviderOpaqueBlock(
+            "compaction",
+            new ProviderBlockData(
+                ProviderReplayFormat.ANTHROPIC_MESSAGES,
+                descriptor.affinity("claude-3-5-sonnet"),
+                mapper.createObjectNode().put("content", "summary")));
+    ProviderMessage compactionAssistant =
+        new ProviderMessage(ProviderMessageRole.ASSISTANT, List.of(compaction));
+    List<ProviderMessage> messages =
+        List.of(
+            userTextMsg("summarized question"), compactionAssistant, userTextMsg("after question"));
+    int prefixIndex = targetAfterCompaction ? 2 : 0;
+    ProviderCacheControl cacheControl =
+        new ProviderCacheControl(
+            PromptCacheRetention.SHORT, "session-1", new PrefixReuse(prefixIndex, 300L, expiresAt));
+    ProviderRequest request =
+        requestWithInstruction("System prompt", messages, List.of(), cacheControl);
+
+    JsonNode root = mapper.readTree(fixedEncoder.encode(request, descriptor).bodyUtf8Bytes());
+    JsonNode wireMessages = root.path("messages");
+    assertEquals(2, wireMessages.size());
+    assertEquals("compaction", wireMessages.get(0).path("content").get(0).path("type").asString());
+    assertEquals(targetAfterCompaction ? 1 : 0, root.findValues("cache_control").size());
+    if (targetAfterCompaction) {
+      JsonNode target = wireMessages.get(1).path("content").get(0);
+      assertEquals("after question", target.path("text").asString());
+      assertEquals("ephemeral", target.path("cache_control").path("type").asString());
+    }
+
+    AnthropicWireMessages.Result wire =
+        AnthropicWireMessages.encode(messages, descriptor, request.model().modelId(), prefixIndex);
+    if (targetAfterCompaction) {
+      assertNotNull(wire.prefixEndpoint());
+    } else {
+      assertNull(wire.prefixEndpoint());
+    }
   }
 
   /** 验证 retention 非 NONE 时唯一的顶层 system 块固定携带 ephemeral 标记，SHORT 不带 ttl。 */
@@ -1235,7 +1289,6 @@ class AnthropicMessagesWireTest {
     RecordingStreamHandler handler = new RecordingStreamHandler();
     provider.stream(request, handler);
 
-    assertTrue(handler.await(5, TimeUnit.SECONDS));
     ProviderCompletion comp = handler.completion.get();
     assertNotNull(comp);
     assertEquals("Hello Anthropic!", comp.response().text());
@@ -1288,7 +1341,6 @@ class AnthropicMessagesWireTest {
 
     AtomicBoolean gotFirstEvent = new AtomicBoolean(false);
     AtomicBoolean postCancelCallbackTriggered = new AtomicBoolean(false);
-    CountDownLatch testDoneLatch = new CountDownLatch(1);
 
     provider.stream(
         request,
@@ -1307,13 +1359,11 @@ class AnthropicMessagesWireTest {
           @Override
           public void onComplete(ProviderCompletion completion) {
             postCancelCallbackTriggered.set(true);
-            testDoneLatch.countDown();
           }
 
           @Override
           public void onError(ProviderException error) {
             postCancelCallbackTriggered.set(true);
-            testDoneLatch.countDown();
           }
         });
 
@@ -1347,7 +1397,6 @@ class AnthropicMessagesWireTest {
     RecordingStreamHandler handler = new RecordingStreamHandler();
     provider.stream(request, handler);
 
-    assertTrue(handler.await(5, TimeUnit.SECONDS), "timeout should trigger error");
     assertNotNull(handler.error.get());
     assertEquals(ProviderErrorKind.TRANSIENT, handler.error.get().kind());
     assertTrue(handler.error.get().getMessage().contains("timed out"));
@@ -1376,7 +1425,6 @@ class AnthropicMessagesWireTest {
     RecordingStreamHandler handler = new RecordingStreamHandler();
     provider.stream(request, handler);
 
-    assertTrue(handler.await(5, TimeUnit.SECONDS));
     assertNotNull(handler.error.get());
     assertEquals(ProviderErrorKind.TRANSIENT, handler.error.get().kind());
   }
@@ -1692,7 +1740,6 @@ class AnthropicMessagesWireTest {
     final List<ProviderStreamEvent> events = new CopyOnWriteArrayList<>();
     final AtomicReference<ProviderCompletion> completion = new AtomicReference<>();
     final AtomicReference<ProviderException> error = new AtomicReference<>();
-    final CountDownLatch latch = new CountDownLatch(1);
     final Set<Thread> callbackThreads = Collections.synchronizedSet(new HashSet<>());
 
     @Override
@@ -1705,18 +1752,12 @@ class AnthropicMessagesWireTest {
     public void onComplete(ProviderCompletion completion) {
       callbackThreads.add(Thread.currentThread());
       this.completion.set(completion);
-      latch.countDown();
     }
 
     @Override
     public void onError(ProviderException error) {
       callbackThreads.add(Thread.currentThread());
       this.error.set(error);
-      latch.countDown();
-    }
-
-    boolean await(long timeout, TimeUnit unit) throws InterruptedException {
-      return latch.await(timeout, unit);
     }
   }
 }

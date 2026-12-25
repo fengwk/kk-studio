@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.builtin.provider;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
@@ -22,7 +21,6 @@ import fun.fengwk.kkstudio.harness.model.ModelVariant;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderContentBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderJsonBlock;
@@ -32,11 +30,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
-import fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.gemini.GeminiProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesProviderAdapter;
-import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
+import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedProvider;
 
 import java.time.Duration;
 import java.util.List;
@@ -45,14 +39,13 @@ import java.util.Set;
 /**
  * 四协议历史保真的生产路径夹具：assistant JSON 诊断的合法文本投影，以及 bindings/environment 变化后的跨协议语义回退。
  *
- * <p>全部通过四个公开 adapter 的 请求编码器 观察最终 wire；数据为合成标记，不触碰网络 （transport 仅用于构造 adapter），也不回显任何真实历史或凭据。
+ * <p>全部通过四个真实 provider 实际发出的请求体观察最终 wire；数据为合成标记，不触碰网络，也不回显任何真实历史或凭据。
  */
 class AssistantHistoryFallbackWireTest {
 
   private static final ObjectMapper MAPPER = JsonMapper.builder().build();
   private static final String JSON_DIAGNOSTIC = "{\"synthetic\":\"tool_call_diagnostic\"}";
   private static final String TEXT = "synthetic assistant answer";
-  private static final String API_KEY = "synthetic-api-key";
   private static final ModelCallTimeoutPolicy TIMEOUT_POLICY =
       new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10));
 
@@ -64,27 +57,19 @@ class AssistantHistoryFallbackWireTest {
   void assistantJsonDiagnosticProjectsAsLegalTextAcrossFourProtocols() throws Exception {
     List<ProviderContentBlock> contents = List.of(new ProviderJsonBlock(JSON_DIAGNOSTIC));
 
-    JsonNode chatWire =
-        encode(chatAdapter(), assistantRequest(chatModel(), contents), chatDescriptor());
+    JsonNode chatWire = encode(chatDescriptor(), assistantRequest(chatModel(), contents));
     JsonNode chatAssistant = itemWithRole(chatWire.path("messages"), "assistant");
     assertTrue(chatAssistant.path("content").asString("").contains(JSON_DIAGNOSTIC));
 
     JsonNode responsesInput =
-        encode(
-                responsesAdapter(),
-                assistantRequest(responsesModel(), contents),
-                responsesDescriptor())
-            .path("input");
+        encode(responsesDescriptor(), assistantRequest(responsesModel(), contents)).path("input");
     JsonNode responsesText = itemOfType(responsesInput, "message").path("content").get(0);
     assertEquals("output_text", responsesText.path("type").asString(""));
     assertTrue(responsesText.path("text").asString("").contains(JSON_DIAGNOSTIC));
 
     JsonNode geminiParts =
         itemWithRole(
-                encode(
-                        geminiAdapter(),
-                        assistantRequest(geminiModel(), contents),
-                        geminiDescriptor())
+                encode(geminiDescriptor(), assistantRequest(geminiModel(), contents))
                     .path("contents"),
                 "model")
             .path("parts");
@@ -93,10 +78,7 @@ class AssistantHistoryFallbackWireTest {
 
     JsonNode anthropicContent =
         itemWithRole(
-                encode(
-                        anthropicAdapter(),
-                        assistantRequest(anthropicModel(), contents),
-                        anthropicDescriptor())
+                encode(anthropicDescriptor(), assistantRequest(anthropicModel(), contents))
                     .path("messages"),
                 "assistant")
             .path("content");
@@ -143,13 +125,13 @@ class AssistantHistoryFallbackWireTest {
         ((ProviderToolCallBlock) projected.get(0).contents().get(1)).toolCall().id());
 
     assertProjectedWireContainsHistoricalCalls(
-        encode(chatAdapter(), request(chatModel(), projected), chatDescriptor()));
+        encode(chatDescriptor(), request(chatModel(), projected)));
     assertProjectedWireContainsHistoricalCalls(
-        encode(responsesAdapter(), request(responsesModel(), projected), responsesDescriptor()));
+        encode(responsesDescriptor(), request(responsesModel(), projected)));
     assertProjectedWireContainsHistoricalCalls(
-        encode(geminiAdapter(), request(geminiModel(), projected), geminiDescriptor()));
+        encode(geminiDescriptor(), request(geminiModel(), projected)));
     assertProjectedWireContainsHistoricalCalls(
-        encode(anthropicAdapter(), request(anthropicModel(), projected), anthropicDescriptor()));
+        encode(anthropicDescriptor(), request(anthropicModel(), projected)));
   }
 
   private static void assertProjectedWireContainsHistoricalCalls(JsonNode wire) {
@@ -159,26 +141,6 @@ class AssistantHistoryFallbackWireTest {
     assertTrue(text.contains("call-unbound"), "historical tool-call identity must be preserved");
     assertTrue(text.contains("bash"), "historical tool name must be preserved");
     assertTrue(text.contains("ls"), "historical tool arguments must be preserved");
-  }
-
-  private static HttpSseTransport transport() {
-    return mock(HttpSseTransport.class);
-  }
-
-  private ProviderAdapter chatAdapter() {
-    return new OpenAiChatProviderAdapter(transport(), API_KEY);
-  }
-
-  private ProviderAdapter responsesAdapter() {
-    return new OpenAiResponsesProviderAdapter(transport(), API_KEY);
-  }
-
-  private ProviderAdapter anthropicAdapter() {
-    return new AnthropicProviderAdapter(transport(), API_KEY);
-  }
-
-  private ProviderAdapter geminiAdapter() {
-    return new GeminiProviderAdapter(transport(), API_KEY);
   }
 
   private static ModelDescriptor chatModel() {
@@ -245,10 +207,9 @@ class AssistantHistoryFallbackWireTest {
         ProviderCacheControl.none());
   }
 
-  private static JsonNode encode(
-      ProviderAdapter adapter, ProviderRequest request, ProviderDescriptor descriptor)
+  private static JsonNode encode(ProviderDescriptor descriptor, ProviderRequest request)
       throws Exception {
-    return MAPPER.readTree(ProviderRequestEncodingSupport.encode(adapter, request, descriptor));
+    return MAPPER.readTree(ScriptedProvider.requestBody(descriptor, request));
   }
 
   private static JsonNode itemOfType(JsonNode array, String type) {

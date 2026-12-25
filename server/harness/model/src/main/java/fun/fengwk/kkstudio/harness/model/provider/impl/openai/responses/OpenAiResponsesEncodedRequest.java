@@ -3,9 +3,9 @@ package fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses;
 import java.util.Objects;
 
 /** 编码后的 OpenAI Responses 请求载荷。 */
-public record OpenAiResponsesEncodedRequest(byte[] bodyUtf8Bytes) {
+record OpenAiResponsesEncodedRequest(byte[] bodyUtf8Bytes) {
 
-  public OpenAiResponsesEncodedRequest {
+  OpenAiResponsesEncodedRequest {
     Objects.requireNonNull(bodyUtf8Bytes, "bodyUtf8Bytes");
     bodyUtf8Bytes = bodyUtf8Bytes.clone();
   }

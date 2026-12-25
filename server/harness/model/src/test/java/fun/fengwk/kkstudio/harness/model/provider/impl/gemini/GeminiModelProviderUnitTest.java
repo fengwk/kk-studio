@@ -11,10 +11,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
+import fun.fengwk.kkstudio.harness.model.ProviderProtocolOptions;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
@@ -32,6 +36,8 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
+import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedProvider;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseLimits;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
@@ -56,6 +62,8 @@ import java.util.function.Predicate;
 
 /** GeminiModelProvider 生命周期调度与传输层交互单元测试。 */
 class GeminiModelProviderUnitTest {
+
+  private static final ObjectMapper MAPPER = JsonMapper.builder().build();
 
   private ProviderDescriptor descriptor;
   private ProviderRequest request;
@@ -112,6 +120,32 @@ class GeminiModelProviderUnitTest {
     if (sched != null) {
       sched.shutdownNow();
     }
+  }
+
+  /** variant 原生 generationConfig.temperature 进入实际发出的请求体。 */
+  @Test
+  void nativeOptionsReachSentRequestBody() throws Exception {
+    ScriptedSseTransport scripted = ScriptedSseTransport.events();
+    GeminiProviderAdapter adapter = new GeminiProviderAdapter(scripted, "sk-test");
+    ProviderRequest custom =
+        new ProviderRequest(
+            request.model(),
+            new ModelVariant(
+                "default",
+                null,
+                PromptCacheRetention.NONE,
+                new ProviderProtocolOptions("{\"generationConfig\":{\"temperature\":0.2}}")),
+            request.outputTokens(),
+            request.systemInstruction(),
+            request.messages(),
+            request.tools(),
+            ProviderCacheControl.none());
+
+    adapter.create(descriptor).stream(custom, new RecordingStreamHandler());
+
+    assertEquals(1, scripted.requests().size());
+    JsonNode body = MAPPER.readTree(ScriptedProvider.bodyBytes(scripted.requests().get(0)));
+    assertEquals(0.2, body.path("generationConfig").path("temperature").asDouble(), 0.0001);
   }
 
   /** 验证 toString() 行为。 */

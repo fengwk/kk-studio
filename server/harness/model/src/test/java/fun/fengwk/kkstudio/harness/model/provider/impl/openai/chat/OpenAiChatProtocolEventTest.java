@@ -47,11 +47,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -145,7 +143,6 @@ class OpenAiChatProtocolEventTest {
     List<String> rawTypes = Collections.synchronizedList(new ArrayList<>());
     List<String> rawData = Collections.synchronizedList(new ArrayList<>());
     AtomicReference<ProviderCompletion> completionRef = new AtomicReference<>();
-    CountDownLatch latch = new CountDownLatch(1);
 
     provider().stream(
         request(),
@@ -165,16 +162,12 @@ class OpenAiChatProtocolEventTest {
           @Override
           public void onComplete(ProviderCompletion completion) {
             completionRef.set(completion);
-            latch.countDown();
           }
 
           @Override
-          public void onError(ProviderException error) {
-            latch.countDown();
-          }
+          public void onError(ProviderException error) {}
         });
 
-    assertTrue(latch.await(5, TimeUnit.SECONDS));
     assertNotNull(completionRef.get());
     assertEquals("Hello", completionRef.get().response().text());
     assertEquals(GenerationStopReason.COMPLETE, completionRef.get().response().stopReason());
@@ -220,7 +213,6 @@ class OpenAiChatProtocolEventTest {
     List<String> timeline = Collections.synchronizedList(new ArrayList<>());
     AtomicReference<ProviderException> errorRef = new AtomicReference<>();
     AtomicReference<ProviderCompletion> completionRef = new AtomicReference<>();
-    CountDownLatch latch = new CountDownLatch(1);
 
     provider().stream(
         request(),
@@ -238,17 +230,14 @@ class OpenAiChatProtocolEventTest {
           @Override
           public void onComplete(ProviderCompletion completion) {
             completionRef.set(completion);
-            latch.countDown();
           }
 
           @Override
           public void onError(ProviderException error) {
             errorRef.set(error);
-            latch.countDown();
           }
         });
 
-    assertTrue(latch.await(5, TimeUnit.SECONDS));
     assertNull(completionRef.get());
     assertNotNull(errorRef.get());
     assertEquals(ProviderErrorKind.INVALID_REQUEST, errorRef.get().kind());
@@ -277,7 +266,6 @@ class OpenAiChatProtocolEventTest {
 
     List<String> rawTypes = Collections.synchronizedList(new ArrayList<>());
     AtomicReference<ProviderCompletion> completionRef = new AtomicReference<>();
-    CountDownLatch latch = new CountDownLatch(1);
 
     provider().stream(
         request(),
@@ -293,16 +281,12 @@ class OpenAiChatProtocolEventTest {
           @Override
           public void onComplete(ProviderCompletion completion) {
             completionRef.set(completion);
-            latch.countDown();
           }
 
           @Override
-          public void onError(ProviderException error) {
-            latch.countDown();
-          }
+          public void onError(ProviderException error) {}
         });
 
-    assertTrue(latch.await(5, TimeUnit.SECONDS));
     assertNotNull(completionRef.get());
     assertEquals("ok", completionRef.get().response().text());
     assertEquals(
@@ -324,7 +308,6 @@ class OpenAiChatProtocolEventTest {
 
     List<String> rawTypes = Collections.synchronizedList(new ArrayList<>());
     AtomicReference<ProviderException> errorRef = new AtomicReference<>();
-    CountDownLatch latch = new CountDownLatch(1);
 
     provider().stream(
         request(),
@@ -338,18 +321,14 @@ class OpenAiChatProtocolEventTest {
           }
 
           @Override
-          public void onComplete(ProviderCompletion completion) {
-            latch.countDown();
-          }
+          public void onComplete(ProviderCompletion completion) {}
 
           @Override
           public void onError(ProviderException error) {
             errorRef.set(error);
-            latch.countDown();
           }
         });
 
-    assertTrue(latch.await(5, TimeUnit.SECONDS));
     assertNotNull(errorRef.get());
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, errorRef.get().kind());
     // 非法 payload 不能阻止该帧的 raw 回调

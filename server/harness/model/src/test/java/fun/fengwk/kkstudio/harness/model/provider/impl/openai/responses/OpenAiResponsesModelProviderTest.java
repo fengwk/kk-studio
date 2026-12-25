@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
+import fun.fengwk.kkstudio.harness.model.ProviderProtocolOptions;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
@@ -37,6 +38,9 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.model.provider.impl.RecordingStreamHandler;
+import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedProvider;
+import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseLimits;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpSseTransport;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpRequestSender;
@@ -46,17 +50,13 @@ import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportExcept
 
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Flow;
 import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 
@@ -162,37 +162,6 @@ class OpenAiResponsesModelProviderTest {
     };
   }
 
-  /** 直接读取 transport 收到的请求，将单个缓冲区转为 JDK BodySubscriber 接收的批次。 */
-  private static JsonNode requestBody(HttpRequest request) throws Exception {
-    var body = HttpResponse.BodySubscribers.ofByteArray();
-    request
-        .bodyPublisher()
-        .orElseThrow()
-        .subscribe(
-            new Flow.Subscriber<>() {
-              @Override
-              public void onSubscribe(Flow.Subscription subscription) {
-                body.onSubscribe(subscription);
-              }
-
-              @Override
-              public void onNext(ByteBuffer buffer) {
-                body.onNext(List.of(buffer));
-              }
-
-              @Override
-              public void onError(Throwable error) {
-                body.onError(error);
-              }
-
-              @Override
-              public void onComplete() {
-                body.onComplete();
-              }
-            });
-    return MAPPER.readTree(body.getBody().toCompletableFuture().get(5, TimeUnit.SECONDS));
-  }
-
   private ProviderDescriptor createDescriptor() {
     return new ProviderDescriptor(
         "openai_test",
@@ -226,6 +195,37 @@ class OpenAiResponsesModelProviderTest {
   }
 
   /** 验证带有 apiKey 时注入 Bearer 鉴权头，且请求端点、方法与 Content-Type 符合 Responses 规范。 */
+  /** 原生选项与缓存 key 进入实际发出的请求体（Responses 缓存标记为 prompt_cache_key）。 */
+  @Test
+  void nativeOptionsAndCacheKeyReachSentRequestBody() throws Exception {
+    ScriptedSseTransport scripted = ScriptedSseTransport.events();
+    OpenAiResponsesProviderAdapter adapter =
+        new OpenAiResponsesProviderAdapter(scripted, "sk-test");
+    String cacheKey = "00000000-0000-0000-0000-000000000001";
+    ProviderDescriptor descriptor = createDescriptor();
+    ProviderRequest base = createRequest();
+    ProviderRequest request =
+        new ProviderRequest(
+            base.model(),
+            new ModelVariant(
+                "default",
+                null,
+                PromptCacheRetention.SHORT,
+                new ProviderProtocolOptions("{\"temperature\":0.2}")),
+            base.outputTokens(),
+            base.systemInstruction(),
+            base.messages(),
+            base.tools(),
+            ProviderCacheControl.session(PromptCacheRetention.SHORT, cacheKey));
+
+    adapter.create(descriptor).stream(request, new RecordingStreamHandler());
+
+    assertEquals(1, scripted.requests().size());
+    JsonNode body = MAPPER.readTree(ScriptedProvider.bodyBytes(scripted.requests().get(0)));
+    assertEquals(0.2, body.path("temperature").asDouble(), 0.0001);
+    assertEquals(cacheKey, body.path("prompt_cache_key").asString());
+  }
+
   @Test
   void test_authenticatedRequestAssembly() {
     AtomicReference<HttpRequest> capturedRequest = new AtomicReference<>();
@@ -271,7 +271,7 @@ class OpenAiResponsesModelProviderTest {
     assertNotNull(req);
     assertEquals(sessionId, req.headers().firstValue("session-id").orElse(""));
     assertEquals(sessionId, req.headers().firstValue("x-client-request-id").orElse(""));
-    JsonNode body = requestBody(req);
+    JsonNode body = MAPPER.readTree(ScriptedProvider.bodyBytes(req));
     assertEquals(sessionId, body.path("prompt_cache_key").asString(""));
     assertFalse(body.has("prompt_cache_retention"));
   }
@@ -309,7 +309,7 @@ class OpenAiResponsesModelProviderTest {
     assertNotNull(req);
     assertEquals("long-session", req.headers().firstValue("session-id").orElse(""));
     assertEquals("long-session", req.headers().firstValue("x-client-request-id").orElse(""));
-    JsonNode body = requestBody(req);
+    JsonNode body = MAPPER.readTree(ScriptedProvider.bodyBytes(req));
     assertEquals("12h", body.path("prompt_cache_options").path("ttl").asString(""));
     assertEquals("long-session", body.path("prompt_cache_key").asString(""));
 

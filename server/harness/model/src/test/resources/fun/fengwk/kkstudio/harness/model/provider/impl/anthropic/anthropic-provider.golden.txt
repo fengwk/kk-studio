@@ -15,6 +15,6 @@ event ToolCallDelta
 event ToolCallDelta
 event ToolCallDelta
 == stream stream-cache-breakdown-mismatch
-finishError INVALID_RESPONSE cache_creation tokens breakdown mismatch
+error INVALID_RESPONSE cache_creation tokens breakdown mismatch
 == stream stream-blocked
 {"blocks":[],"stopReason":"FILTERED","usage":{"inputTokens":3,"outputTokens":0,"cacheReadTokens":0,"cacheWriteTokens":0,"cacheWriteByTtl":{},"reasoningTokens":null,"providerTotalTokens":null},"requestId":"msg_3","serviceTier":null,"toolCallDiagnostics":[],"decodeDurationMillis":null}

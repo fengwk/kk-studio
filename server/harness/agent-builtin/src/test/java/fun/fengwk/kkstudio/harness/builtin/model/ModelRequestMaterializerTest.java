@@ -89,7 +89,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
-import fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicRequestEncoder;
+import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedProvider;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionBranchPrompts;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionPrompts;
 import fun.fengwk.kkstudio.harness.runtime.compaction.TokenEstimator;
@@ -100,10 +100,8 @@ import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
 import java.nio.charset.StandardCharsets;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -299,7 +297,6 @@ class ModelRequestMaterializerTest {
             ProviderType.ANTHROPIC,
             "http://127.0.0.1",
             ModelCallTimeoutPolicy.DEFAULT);
-    AnthropicRequestEncoder encoder = new AnthropicRequestEncoder();
     List<Entry> entries = new ArrayList<>();
     entries.add(entry(1, 0, new RootPayload(SETTINGS)));
     entries.add(
@@ -317,7 +314,7 @@ class ModelRequestMaterializerTest {
       appendHistory(entries, user("Question " + turn));
       ProviderRequest request = MATERIALIZER.materialize(new EntryPath(entries), spec);
       JsonNode wire =
-          HarnessJson.STRICT_DECIMAL.readTree(encoder.encode(request, provider).bodyUtf8Bytes());
+          HarnessJson.STRICT_DECIMAL.readTree(ScriptedProvider.requestBody(provider, request));
       assertEquals("Agent\n\nEnvironment\n\nHarness\n\nPaths", request.systemInstruction());
       assertEquals(2 * turn + 1, wire.path("messages").size());
       assertTrue(wire.path("system").get(0).has("cache_control"));
@@ -890,17 +887,9 @@ class ModelRequestMaterializerTest {
     assertEquals(
         new PrefixReuse(targetSurvives ? 2 : 0, 300L, requestedAt.plusSeconds(300)),
         request.cacheControl().prefixReuse());
-    AnthropicRequestEncoder encoder =
-        new AnthropicRequestEncoder(Clock.fixed(branchAt, ZoneOffset.UTC));
-    JsonNode wire =
-        HarnessJson.STRICT_DECIMAL.readTree(encoder.encode(request, provider).bodyUtf8Bytes());
-    assertEquals("compaction", wire.at("/messages/0/content/0/type").asString());
-    assertEquals(targetSurvives ? 1 : 0, wire.findValues("cache_control").size());
-    if (targetSurvives) {
-      JsonNode target = wire.at("/messages/1/content/0");
-      assertEquals("old question", target.path("text").asString());
-      assertEquals("ephemeral", target.at("/cache_control/type").asString());
-    }
+    PrefixReuse prefixReuse = request.cacheControl().prefixReuse();
+    ProviderMessage target = request.messages().get(prefixReuse.messageIndex());
+    assertEquals("old question", textOf(target));
   }
 
   /** 证据不完整、归属错误、时间倒序或分支开始时已到期，都不生成候选。 */
@@ -1509,8 +1498,7 @@ class ModelRequestMaterializerTest {
             "https://api.anthropic.com/v1",
             ModelCallTimeoutPolicy.DEFAULT);
     JsonNode wire =
-        HarnessJson.STRICT_DECIMAL.readTree(
-            new AnthropicRequestEncoder().encode(request, provider).bodyUtf8Bytes());
+        HarnessJson.STRICT_DECIMAL.readTree(ScriptedProvider.requestBody(provider, request));
     assertTrue(wire.path("messages").size() >= 8);
   }
 

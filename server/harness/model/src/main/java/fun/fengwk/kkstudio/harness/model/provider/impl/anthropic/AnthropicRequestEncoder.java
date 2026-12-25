@@ -37,7 +37,7 @@ import java.util.Objects;
  * 一致性，再原位回放全部原生事实（含 {@code thinking} 的 signature、{@code redacted_thinking}、未知 block 与官方附加字段）。
  * payload 以 {@code compaction} block 开头时代表历史已被摘要，校验通过后清空已编码消息使该消息成为首条消息。
  */
-public final class AnthropicRequestEncoder {
+final class AnthropicRequestEncoder {
 
   private static final ObjectMapper OBJECT_MAPPER = HarnessJson.STRICT_DECIMAL;
 
@@ -53,12 +53,8 @@ public final class AnthropicRequestEncoder {
   private final RequestBodySizeGuard bodySizeGuard;
   private final Clock clock;
 
-  public AnthropicRequestEncoder() {
-    this(Clock.systemUTC());
-  }
-
-  public AnthropicRequestEncoder(Clock clock) {
-    this(RequestBodySizeGuard.DEFAULT, clock);
+  AnthropicRequestEncoder() {
+    this(RequestBodySizeGuard.DEFAULT, Clock.systemUTC());
   }
 
   AnthropicRequestEncoder(RequestBodySizeGuard bodySizeGuard, Clock clock) {
@@ -66,7 +62,7 @@ public final class AnthropicRequestEncoder {
     this.clock = Objects.requireNonNull(clock, "clock");
   }
 
-  public AnthropicEncodedRequest encode(ProviderRequest request, ProviderDescriptor descriptor) {
+  AnthropicEncodedRequest encode(ProviderRequest request, ProviderDescriptor descriptor) {
     Objects.requireNonNull(request, "request");
     Objects.requireNonNull(descriptor, "descriptor");
 
