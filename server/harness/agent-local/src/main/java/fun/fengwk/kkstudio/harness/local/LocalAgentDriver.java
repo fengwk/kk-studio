@@ -6,6 +6,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
+import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability.DisabledReason;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
@@ -48,7 +49,6 @@ import fun.fengwk.kkstudio.harness.spi.driver.DriverWork;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverWorkRequest;
 import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
-import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 
 import java.nio.charset.StandardCharsets;

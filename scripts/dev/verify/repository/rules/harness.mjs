@@ -21,7 +21,6 @@ const harnessPublicPrefixes = [
 ]
 const harnessPublicValueImports = new Set([
   'fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry',
-  'fun.fengwk.kkstudio.harness.spi.store.UuidOrder',
 ])
 const harnessBuiltinPublicPrefixes = [
   'fun.fengwk.kkstudio.harness.builtin.driver.',
@@ -71,10 +70,7 @@ export function checkHarnessPackageAccess(context) {
         continue
       }
       if (imported.startsWith('fun.fengwk.kkstudio.harness.spi.store.')) {
-        if (
-          imported === 'fun.fengwk.kkstudio.harness.spi.store.UuidOrder' ||
-          harnessStoreAllowed(relativePath)
-        ) {
+        if (harnessStoreAllowed(relativePath)) {
           continue
         }
         context.addError(

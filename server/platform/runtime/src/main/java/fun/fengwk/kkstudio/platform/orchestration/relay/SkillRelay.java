@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxSession;
@@ -488,13 +489,13 @@ public class SkillRelay implements EnvironmentSkillSync {
         wanted.stream()
             .map(allowed::get)
             .filter(asset -> !matches(asset, before.get(asset.id())))
-            .sorted(Comparator.comparing(asset -> asset.id().toString()))
+            .sorted(Comparator.comparing(Asset::id, UuidOrder.COMPARATOR))
             .toList();
     SkillSyncPlan.Builder plan = SkillSyncPlan.newBuilder();
     before.keySet().stream()
         .filter(allowed::containsKey)
+        .sorted(UuidOrder.COMPARATOR)
         .map(UUID::toString)
-        .sorted()
         .forEach(plan::addRetainIds);
     for (Asset asset : install) {
       requireValidPackage(asset);

@@ -11,11 +11,9 @@ import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
-import fun.fengwk.kkstudio.harness.model.limits.AudioRequestLimits;
 import fun.fengwk.kkstudio.harness.model.limits.DocumentRequestLimits;
 import fun.fengwk.kkstudio.harness.model.limits.ImageRequestLimits;
 import fun.fengwk.kkstudio.harness.model.limits.RequestLimits;
-import fun.fengwk.kkstudio.harness.model.limits.VideoRequestLimits;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -53,12 +51,12 @@ class PreparedProviderRequestTest {
 
     assertArrayEquals(body, prepared.body());
     assertEquals(body.length, prepared.bodyBytes());
-    assertMediaLimit(request, new ImageRequestLimits(3L, null, null, null, null, null, null));
+    assertMediaLimit(request, new ImageRequestLimits(7L, null, null));
     PreparedProviderRequest nestedDocument =
         PreparedProviderRequest.prepare(
             request,
             body,
-            limits(null, ImageRequestLimits.UNKNOWN, new DocumentRequestLimits(2L, null, null)));
+            limits(null, ImageRequestLimits.UNKNOWN, new DocumentRequestLimits(2L, null)));
     assertEquals(
         ProviderErrorKind.MEDIA_LIMIT, nestedDocument.limitViolation().orElseThrow().kind());
     // 未知限制不做任何本地拒绝。
@@ -90,17 +88,14 @@ class PreparedProviderRequestTest {
                     new ProviderImageBlock("image/png", IMAGE),
                     new ProviderImageBlock("image/png", IMAGE))));
 
-    assertMediaLimit(twoImages, new ImageRequestLimits(null, null, null, 1, null, null, null));
-    // 单张 RAW 4 字节、BASE64 8 字节：两种口径分别检查。
-    assertMediaLimit(twoImages, new ImageRequestLimits(3L, null, null, null, null, null, null));
-    assertMediaLimit(twoImages, new ImageRequestLimits(null, 7L, null, null, null, null, null));
+    assertMediaLimit(twoImages, new ImageRequestLimits(null, null, 1));
+    // 单张 BASE64 8 字节；单张与合计均按 BASE64 字节计。
+    assertMediaLimit(twoImages, new ImageRequestLimits(7L, null, null));
     // 合计按 BASE64 字节：2 × 8 = 16。
-    assertMediaLimit(twoImages, new ImageRequestLimits(null, null, 15L, null, null, null, null));
+    assertMediaLimit(twoImages, new ImageRequestLimits(null, 15L, null));
     assertTrue(
         PreparedProviderRequest.prepare(
-                twoImages,
-                new byte[1],
-                limits(null, new ImageRequestLimits(4L, 8L, 16L, 2, null, null, null), null))
+                twoImages, new byte[1], limits(null, new ImageRequestLimits(8L, 16L, 2), null))
             .limitViolation()
             .isEmpty());
   }
@@ -119,13 +114,13 @@ class PreparedProviderRequestTest {
         PreparedProviderRequest.prepare(
             twoDocuments,
             new byte[1],
-            limits(null, ImageRequestLimits.UNKNOWN, new DocumentRequestLimits(2L, null, null)));
+            limits(null, ImageRequestLimits.UNKNOWN, new DocumentRequestLimits(2L, null)));
     assertEquals(ProviderErrorKind.MEDIA_LIMIT, single.limitViolation().get().kind());
     PreparedProviderRequest total =
         PreparedProviderRequest.prepare(
             twoDocuments,
             new byte[1],
-            limits(null, ImageRequestLimits.UNKNOWN, new DocumentRequestLimits(null, 5L, null)));
+            limits(null, ImageRequestLimits.UNKNOWN, new DocumentRequestLimits(null, 5L)));
     assertEquals(ProviderErrorKind.MEDIA_LIMIT, total.limitViolation().get().kind());
   }
 
@@ -137,13 +132,7 @@ class PreparedProviderRequestTest {
 
   private static RequestLimits limits(
       Long bodyMaxBytes, ImageRequestLimits image, DocumentRequestLimits document) {
-    return new RequestLimits(
-        bodyMaxBytes,
-        image,
-        document,
-        AudioRequestLimits.UNKNOWN,
-        VideoRequestLimits.UNKNOWN,
-        null);
+    return new RequestLimits(bodyMaxBytes, image, document);
   }
 
   private static ProviderRequest request(ProviderMessage... messages) {

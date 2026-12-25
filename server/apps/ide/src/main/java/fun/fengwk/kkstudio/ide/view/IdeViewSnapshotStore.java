@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.ide.view;
 import org.jspecify.annotations.Nullable;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.daemon.IdeCurrentGeneration;
 import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
@@ -177,7 +178,7 @@ public final class IdeViewSnapshotStore {
       }
       ordered.add(view);
     }
-    ordered.sort(Comparator.comparing(view -> view.viewId().toString()));
+    ordered.sort(Comparator.comparing(View::viewId, UuidOrder.COMPARATOR));
     return List.copyOf(ordered);
   }
 

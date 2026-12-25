@@ -41,7 +41,7 @@ class ToolCatalogControllerTest extends WebPostgresTestSupport {
             .andExpect(jsonPath("$[?(@.name == 'read')].provider.kind").value("BUILTIN"))
             .andExpect(jsonPath("$[?(@.name == 'task')].name").value("task"))
             .andExpect(jsonPath("$[?(@.name == 'task')].provider.kind").value("BUILTIN"))
-            .andExpect(jsonPath("$[?(@.name == 'compact')]").doesNotExist())
+            .andExpect(jsonPath("$[?(@.name == 'job_list')]").doesNotExist())
             .andReturn();
 
     JsonNode root = jsonMapper.readTree(result.getResponse().getContentAsString());

@@ -204,7 +204,7 @@ class RequestSummaryServiceTest {
                 TurnStartReason.COMPACTION,
                 settings,
                 id(1),
-                CompactionStart.pending(CompactionTrigger.MANUAL, normalEnd.id()),
+                CompactionStart.pending(CompactionTrigger.THRESHOLD, normalEnd.id()),
                 compactionIdentity),
             root.createdAt());
     var modelId = id(901);

@@ -22,19 +22,19 @@ import java.util.Set;
 public final class ToolArgumentCanonicalizer {
   private static final Set<String> PATH_TOOLS =
       Set.of(
-          "read",
-          "write",
-          "edit",
-          "grep",
-          "find",
-          "lsp_goto_definition",
-          "lsp_workspace_symbols",
-          "lsp_java_decompile");
+          BuiltinTools.READ,
+          BuiltinTools.WRITE,
+          BuiltinTools.EDIT,
+          BuiltinTools.GREP,
+          BuiltinTools.FIND,
+          BuiltinTools.LSP_GOTO_DEFINITION,
+          BuiltinTools.LSP_WORKSPACE_SYMBOLS,
+          BuiltinTools.LSP_JAVA_DECOMPILE);
 
   private ToolArgumentCanonicalizer() {}
 
   public static InputSchema modelSchema(String name, InputSchema schema) {
-    if (!PATH_TOOLS.contains(name) && !"shell".equals(name)) {
+    if (!PATH_TOOLS.contains(name) && !BuiltinTools.SHELL.equals(name)) {
       return schema;
     }
     var properties = new LinkedHashMap<>(schema.properties());
@@ -46,13 +46,13 @@ public final class ToolArgumentCanonicalizer {
       properties.put(
           "path", new StringSchema("File or directory path, absolute or relative to workdir."));
     }
-    if ("lsp_java_decompile".equals(name)) {
+    if (BuiltinTools.LSP_JAVA_DECOMPILE.equals(name)) {
       properties.put(
           "target",
           new StringSchema(
               "A jdt:// URI or output line containing one, a file:// URI, or an absolute or workdir-relative .class path."));
     }
-    if ("shell".equals(name)) {
+    if (BuiltinTools.SHELL.equals(name)) {
       properties.put(
           "background",
           new BooleanSchema("Start a managed background command; defaults to false."));
@@ -61,7 +61,7 @@ public final class ToolArgumentCanonicalizer {
     }
     var required = new LinkedHashSet<>(schema.required());
     required.remove("workdir");
-    if ("grep".equals(name) || "find".equals(name)) {
+    if (BuiltinTools.GREP.equals(name) || BuiltinTools.FIND.equals(name)) {
       required.remove("path");
     }
     return new InputSchema(
@@ -74,8 +74,8 @@ public final class ToolArgumentCanonicalizer {
     }
     boolean builtin = BuiltinTools.CONTRIBUTOR_ID.equals(binding.contributor().contributorId());
     boolean pathTool = builtin && PATH_TOOLS.contains(raw.toolName());
-    boolean shell = builtin && "shell".equals(raw.toolName());
-    boolean task = builtin && "task".equals(raw.toolName());
+    boolean shell = builtin && BuiltinTools.SHELL.equals(raw.toolName());
+    boolean task = builtin && BuiltinTools.TASK.equals(raw.toolName());
     InputSchema schema = binding.descriptor().inputSchema();
     ObjectNode args = (ObjectNode) JsonValues.readTree(raw.argumentsJson());
     if (schema.properties().containsKey("path") && !args.has("path")) {
@@ -125,11 +125,12 @@ public final class ToolArgumentCanonicalizer {
       if (pathTool) {
         if (args.has("path")) {
           args.put("path", resolve(cwd, args.path("path").asText()));
-        } else if (("grep".equals(raw.toolName()) || "find".equals(raw.toolName()))
+        } else if ((BuiltinTools.GREP.equals(raw.toolName())
+                || BuiltinTools.FIND.equals(raw.toolName()))
             && cwd != null) {
           args.put("path", cwd);
         }
-        if ("lsp_java_decompile".equals(raw.toolName()) && args.has("target")) {
+        if (BuiltinTools.LSP_JAVA_DECOMPILE.equals(raw.toolName()) && args.has("target")) {
           String target = args.path("target").asText();
           if (!target.contains("jdt://")) {
             args.put("target", resolve(cwd, target));

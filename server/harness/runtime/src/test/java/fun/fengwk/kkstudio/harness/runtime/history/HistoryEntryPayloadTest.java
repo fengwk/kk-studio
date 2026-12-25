@@ -248,7 +248,7 @@ class HistoryEntryPayloadTest {
                 TurnStartReason.INPUT,
                 SETTINGS,
                 OWNER_THREAD_ID,
-                CompactionStart.pending(CompactionTrigger.MANUAL, OWNER_THREAD_ID),
+                CompactionStart.pending(CompactionTrigger.THRESHOLD, OWNER_THREAD_ID),
                 null));
     TurnIdentity mismatch =
         new TurnIdentity(

@@ -1,13 +1,12 @@
-package fun.fengwk.kkstudio.harness.spi.store;
+package fun.fengwk.kkstudio.common.id;
 
 import java.util.Comparator;
 import java.util.UUID;
 
 /**
- * Harness 各存储实现共享的确定性 UUID 排序。
+ * 与 PostgreSQL {@code uuid} 列一致的确定性 UUID 排序。
  *
- * <p>按 16 字节大端序（mostSignificantBits 再 leastSignificantBits，均按无符号比较），与 PostgreSQL {@code uuid} 列的
- * byte-wise 排序一致；in-memory 与 PostgreSQL store 必须统一使用本排序保证锁顺序与候选选取一致。
+ * <p>按 16 字节大端序（mostSignificantBits 再 leastSignificantBits，均按无符号比较）。用于跨存储一致的锁顺序与确定性候选排序。
  */
 public final class UuidOrder {
 

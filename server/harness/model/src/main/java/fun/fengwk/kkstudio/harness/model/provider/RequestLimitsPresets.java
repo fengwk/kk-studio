@@ -1,10 +1,8 @@
 package fun.fengwk.kkstudio.harness.model.provider;
 
-import fun.fengwk.kkstudio.harness.model.limits.AudioRequestLimits;
 import fun.fengwk.kkstudio.harness.model.limits.DocumentRequestLimits;
 import fun.fengwk.kkstudio.harness.model.limits.ImageRequestLimits;
 import fun.fengwk.kkstudio.harness.model.limits.RequestLimits;
-import fun.fengwk.kkstudio.harness.model.limits.VideoRequestLimits;
 
 import java.net.URI;
 import java.util.Locale;
@@ -29,15 +27,6 @@ public final class RequestLimitsPresets {
   /** Anthropic 直连：200k 窗口模型单请求 100 张（更大窗口的模型 600 张）。请求不携带窗口大小，统一取更严的 100 张。 */
   private static final int CLAUDE_IMAGE_MAX_COUNT = 100;
 
-  /** Anthropic 直连：图片边长 ≤ 8000 px。 */
-  private static final int CLAUDE_IMAGE_MAX_SIDE = 8000;
-
-  /** Anthropic 直连：一个请求超过 20 张图片时每张边长 ≤ 3000 px。 */
-  private static final int CLAUDE_IMAGE_MANY_THRESHOLD = 20;
-
-  /** Anthropic 直连：超过 20 张后的每张边长上限。 */
-  private static final int CLAUDE_IMAGE_MANY_MAX_SIDE = 3000;
-
   /** OpenAI 官方：payload 512,000,000 bytes（仅图片载荷，不推广为通用 body 限制）。 */
   private static final long OPENAI_IMAGE_TOTAL_BYTES = 512_000_000L;
 
@@ -59,18 +48,8 @@ public final class RequestLimitsPresets {
   private static final RequestLimits CLAUDE_DIRECT =
       new RequestLimits(
           CLAUDE_BODY_MAX_BYTES,
-          new ImageRequestLimits(
-              null,
-              CLAUDE_IMAGE_SINGLE_ENCODED_BYTES,
-              null,
-              CLAUDE_IMAGE_MAX_COUNT,
-              CLAUDE_IMAGE_MAX_SIDE,
-              CLAUDE_IMAGE_MANY_THRESHOLD,
-              CLAUDE_IMAGE_MANY_MAX_SIDE),
-          DocumentRequestLimits.UNKNOWN,
-          AudioRequestLimits.UNKNOWN,
-          VideoRequestLimits.UNKNOWN,
-          null);
+          new ImageRequestLimits(CLAUDE_IMAGE_SINGLE_ENCODED_BYTES, null, CLAUDE_IMAGE_MAX_COUNT),
+          DocumentRequestLimits.UNKNOWN);
 
   // 依据：https://developers.openai.com/api/docs/guides/images-vision,
   // https://developers.openai.com/api/docs/guides/file-inputs
@@ -79,25 +58,15 @@ public final class RequestLimitsPresets {
       new RequestLimits(
           // Images and vision 的 512 MB 只约束图片载荷，不推广为通用 body 限制
           null,
-          new ImageRequestLimits(
-              null, null, OPENAI_IMAGE_TOTAL_BYTES, OPENAI_IMAGE_MAX_COUNT, null, null, null),
-          new DocumentRequestLimits(
-              OPENAI_FILE_SINGLE_RAW_BYTES, OPENAI_FILE_TOTAL_RAW_BYTES, null),
-          AudioRequestLimits.UNKNOWN,
-          VideoRequestLimits.UNKNOWN,
-          null);
+          new ImageRequestLimits(null, OPENAI_IMAGE_TOTAL_BYTES, OPENAI_IMAGE_MAX_COUNT),
+          new DocumentRequestLimits(OPENAI_FILE_SINGLE_RAW_BYTES, OPENAI_FILE_TOTAL_RAW_BYTES));
 
   // 依据：https://ai.google.dev/gemini-api/docs/image-understanding,
   // https://ai.google.dev/gemini-api/docs/file-input-methods
   // 核对时间：2026-11-10
   private static final RequestLimits GEMINI_INLINE =
       new RequestLimits(
-          GEMINI_BODY_MAX_BYTES,
-          ImageRequestLimits.UNKNOWN,
-          DocumentRequestLimits.UNKNOWN,
-          AudioRequestLimits.UNKNOWN,
-          VideoRequestLimits.UNKNOWN,
-          null);
+          GEMINI_BODY_MAX_BYTES, ImageRequestLimits.UNKNOWN, DocumentRequestLimits.UNKNOWN);
 
   private RequestLimitsPresets() {}
 
@@ -123,13 +92,7 @@ public final class RequestLimitsPresets {
 
   /** 全未知快照：代理、私有网关等非官方端点唯一合法结果。 */
   public static RequestLimits unknown() {
-    return new RequestLimits(
-        null,
-        ImageRequestLimits.UNKNOWN,
-        DocumentRequestLimits.UNKNOWN,
-        AudioRequestLimits.UNKNOWN,
-        VideoRequestLimits.UNKNOWN,
-        null);
+    return new RequestLimits(null, ImageRequestLimits.UNKNOWN, DocumentRequestLimits.UNKNOWN);
   }
 
   private static boolean officialHost(String endpoint, String expectedHost) {

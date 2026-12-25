@@ -362,8 +362,8 @@ describe('compaction summary projection', () => {
       ...(reason === 'COMPACTION'
         ? {
             compaction: {
-              mode: 'MANUAL',
-              trigger: 'MANUAL',
+              mode: 'SUMMARY',
+              trigger: 'THRESHOLD',
               outputBudget: 4096,
               cutEntryId,
               childThreadId: 'child-thread-1',

@@ -90,7 +90,7 @@ class TurnPlanBuilderCompactionTest {
                 sourcePath,
                 TurnStartReason.INPUT,
                 List.of(message),
-                new CompactionPreparation(CompactionTrigger.MANUAL, baseline.rootEntryId())));
+                new CompactionPreparation(CompactionTrigger.THRESHOLD, baseline.rootEntryId())));
   }
 
   /** 测试意图：压缩回合把全部 queued Command 留给后续回合，只把冻结的切分事实写入 TURN_START。 */
@@ -114,7 +114,7 @@ class TurnPlanBuilderCompactionTest {
                 baseline.threadId(),
                 new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}"))));
     CompactionPreparation preparation =
-        new CompactionPreparation(CompactionTrigger.MANUAL, baseline.rootEntryId());
+        new CompactionPreparation(CompactionTrigger.THRESHOLD, baseline.rootEntryId());
 
     TurnPlan plan =
         build(
@@ -129,7 +129,7 @@ class TurnPlanBuilderCompactionTest {
     assertEquals(1, plan.candidateEntries().size());
     TurnStartPayload start = (TurnStartPayload) plan.candidateEntries().getFirst().payload();
     assertEquals(TurnStartReason.COMPACTION, start.reason());
-    assertEquals(CompactionTrigger.MANUAL, start.compaction().trigger());
+    assertEquals(CompactionTrigger.THRESHOLD, start.compaction().trigger());
     assertEquals(preparation.cutEntryId(), start.compaction().cutEntryId());
   }
 

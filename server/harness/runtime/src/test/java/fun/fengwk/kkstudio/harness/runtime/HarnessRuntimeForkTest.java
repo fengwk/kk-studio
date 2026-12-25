@@ -245,7 +245,7 @@ class HarnessRuntimeForkTest {
                 TurnStartReason.COMPACTION,
                 settings,
                 sourceThread,
-                CompactionStart.pending(CompactionTrigger.MANUAL, answer.id()),
+                CompactionStart.pending(CompactionTrigger.THRESHOLD, answer.id()),
                 null),
             T0);
     var summary =

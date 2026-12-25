@@ -6,6 +6,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.platform.catalog.ProviderService;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentNameReference;
@@ -29,6 +30,7 @@ import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginConfigurationService;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -116,7 +118,7 @@ public class ConfigSyncApplier {
       existingById.put(candidate.id(), candidate);
     }
     List<Agent> existing = new ArrayList<>(existingById.values());
-    existing.sort((left, right) -> left.id().toString().compareTo(right.id().toString()));
+    existing.sort(Comparator.comparing(Agent::id, UuidOrder.COMPARATOR));
     for (Agent candidate : existing) {
       Agent locked = agentRepository.getByIdForUpdate(ownerUserId, candidate.id());
       if (locked == null || locked.deleted()) {

@@ -363,7 +363,7 @@ class LocalNativeBindingTest {
                 TurnStartReason.COMPACTION,
                 settings,
                 id(1),
-                CompactionStart.pending(CompactionTrigger.MANUAL, rootId),
+                CompactionStart.pending(CompactionTrigger.THRESHOLD, rootId),
                 identity),
             Instant.EPOCH);
     ThreadState thread =

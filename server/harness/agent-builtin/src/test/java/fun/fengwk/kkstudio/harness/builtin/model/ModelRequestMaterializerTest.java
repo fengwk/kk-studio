@@ -1386,7 +1386,7 @@ class ModelRequestMaterializerTest {
     entries.add(
         entry(13, 12, new TurnEndPayload(id(10L), TurnEndOutcome.COMPLETED, false, null, null)));
     // First compaction cut at end of Turn A (id(5))
-    CompactionStart firstCompaction = CompactionStart.pending(CompactionTrigger.MANUAL, id(5L));
+    CompactionStart firstCompaction = CompactionStart.pending(CompactionTrigger.THRESHOLD, id(5L));
     entries.add(entry(14, 13, resolvedStart(TurnStartReason.COMPACTION, firstCompaction)));
     entries.add(entry(15, 14, new CompactionPayload("summary-of-A", null)));
     entries.add(

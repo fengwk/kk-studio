@@ -6,6 +6,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery.SelectedSkill;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
@@ -48,7 +49,7 @@ public class EnvironmentSkillPlan implements SkillPlanSource {
     var packages =
         blobs.getByIds(selected.values().stream().map(SelectedSkill::blobId).distinct().toList());
     return selected.values().stream()
-        .sorted(Comparator.comparing(skill -> skill.id().toString()))
+        .sorted(Comparator.comparing(SelectedSkill::id, UuidOrder.COMPARATOR))
         .map(
             skill -> {
               var blob = packages.get(skill.blobId());

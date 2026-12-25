@@ -102,7 +102,7 @@ class ToolCatalogQueryServiceTest {
     assertEquals(
         new ToolProviderDTO(ToolProviderKind.BUILTIN, "builtin", BuiltinHarnessContributor.NAME),
         byName.get("task").getProvider());
-    assertNull(byName.get("compact"), "internal tools never appear on the selectable surface");
+    assertNull(byName.get("job_list"), "internal tools never appear on the selectable surface");
   }
 
   @Test

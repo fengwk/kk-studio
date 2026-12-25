@@ -102,7 +102,7 @@ class BuiltinHarnessContributorConfigurationTest {
         catalog.findTool(BuiltinTools.TASK).orElseThrow().definition().visibility());
     assertEquals(
         ToolVisibility.INTERNAL,
-        catalog.findTool("compact").orElseThrow().definition().visibility());
+        catalog.findTool("job_list").orElseThrow().definition().visibility());
     assertEquals(
         ToolVisibility.SELECTABLE,
         catalog.findTool(FileTool.READ_NAME).orElseThrow().definition().visibility());

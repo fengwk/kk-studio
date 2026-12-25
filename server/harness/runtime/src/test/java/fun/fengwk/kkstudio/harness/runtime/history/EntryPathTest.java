@@ -469,9 +469,9 @@ class EntryPathTest {
     new EntryPath(List.of(root, start, assistant, end));
   }
 
-  // 只有用户发起的摘要维护不会续跑；历史和内置工具的 MANUAL 仍必须续跑。
+  // 只有用户发起的摘要维护不会续跑；自动压缩仍必须续跑。
   @ParameterizedTest
-  @CsvSource({"THRESHOLD, true", "OVERFLOW, true", "MANUAL, true", "USER_REQUEST, false"})
+  @CsvSource({"THRESHOLD, true", "OVERFLOW, true", "USER_REQUEST, false"})
   void completedCompactionMustMatchTriggerContinuation(
       CompactionTrigger trigger, boolean continueModel) {
     Entry root = root(settings("root"));

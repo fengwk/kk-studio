@@ -15,16 +15,14 @@ import java.util.Optional;
  * <p>适配器先把请求编码为最终 UTF-8 body，再用本类计量 body 字节与每个内联媒体的 RAW/BASE64 字节，并按端点 {@link RequestLimits}
  * 做发送前检查。HTTP 发送的正是 {@link #body()} 这份字节，计量与发送不会出现两次编码。
  *
- * <p>只检查已知限制：未知项缺省，依赖上游拒绝后的错误分类。图片边长需要像素事实，由媒体选择在物化前保证，不在此处解析图片。
+ * <p>只检查已知限制：未知项缺省，依赖上游拒绝后的错误分类。
  */
 public final class PreparedProviderRequest {
 
   /** 媒体种类。 */
   public enum MediaKind {
     IMAGE,
-    DOCUMENT,
-    AUDIO,
-    VIDEO
+    DOCUMENT
   }
 
   /**
@@ -109,9 +107,6 @@ public final class PreparedProviderRequest {
     }
     long totalEncoded = 0;
     for (MediaFact fact : images) {
-      if (image.singleRawBytes() != null && fact.rawBytes() > image.singleRawBytes()) {
-        return media("image " + fact.rawBytes() + " bytes exceeds " + image.singleRawBytes());
-      }
       if (image.singleEncodedBytes() != null && fact.encodedBytes() > image.singleEncodedBytes()) {
         return media(
             "image base64 " + fact.encodedBytes() + " bytes exceeds " + image.singleEncodedBytes());
@@ -156,11 +151,9 @@ public final class PreparedProviderRequest {
         case ProviderImageBlock image -> media.add(fact(MediaKind.IMAGE, image.source()));
         case ProviderDocumentBlock document -> media.add(
             fact(MediaKind.DOCUMENT, document.source()));
-        case ProviderAudioBlock audio -> media.add(fact(MediaKind.AUDIO, audio.source()));
-        case ProviderVideoBlock video -> media.add(fact(MediaKind.VIDEO, video.source()));
         case ProviderToolResultBlock result -> collectMedia(result.contents(), media);
         default -> {
-          // 文本、思考、工具调用等不是内联媒体。
+          // 文本、思考、工具调用、音频与视频等不参与内联限额计量。
         }
       }
     }

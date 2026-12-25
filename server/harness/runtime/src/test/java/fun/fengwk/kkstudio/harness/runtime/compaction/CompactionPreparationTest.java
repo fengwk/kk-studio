@@ -15,10 +15,11 @@ class CompactionPreparationTest {
 
   @Test
   void pendingStartContainsTriggerAndCutPoint() {
-    CompactionPreparation preparation = new CompactionPreparation(CompactionTrigger.MANUAL, id(4L));
+    CompactionPreparation preparation =
+        new CompactionPreparation(CompactionTrigger.THRESHOLD, id(4L));
 
     assertEquals(
-        CompactionStart.pending(CompactionTrigger.MANUAL, id(4L)), preparation.pendingStart());
+        CompactionStart.pending(CompactionTrigger.THRESHOLD, id(4L)), preparation.pendingStart());
   }
 
   @Test
@@ -26,6 +27,6 @@ class CompactionPreparationTest {
     assertThrows(NullPointerException.class, () -> new CompactionPreparation(null, id(4L)));
     assertThrows(
         NullPointerException.class,
-        () -> new CompactionPreparation(CompactionTrigger.MANUAL, null));
+        () -> new CompactionPreparation(CompactionTrigger.THRESHOLD, null));
   }
 }

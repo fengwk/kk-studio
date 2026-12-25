@@ -397,7 +397,6 @@
   "fun.fengwk.kkstudio.harness.runtime.join.ThreadJoinProjectorTest": 0.095,
   "fun.fengwk.kkstudio.harness.runtime.join.ThreadJoinReceiptTest": 0.009,
   "fun.fengwk.kkstudio.harness.runtime.join.ThreadJoinTest": 0.071,
-  "fun.fengwk.kkstudio.harness.runtime.processor.CompactionGateTest": 0.044,
   "fun.fengwk.kkstudio.harness.runtime.processor.OwnerTurnSettlementTest": 0.029,
   "fun.fengwk.kkstudio.harness.runtime.processor.ThreadAdmissionGuardTest": 0.005,
   "fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfigTest": 0.005,

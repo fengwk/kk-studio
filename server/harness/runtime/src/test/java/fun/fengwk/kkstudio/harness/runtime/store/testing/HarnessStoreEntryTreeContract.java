@@ -1104,7 +1104,7 @@ public abstract class HarnessStoreEntryTreeContract {
                               TurnStartReason.COMPACTION,
                               compactionSettings,
                               StoreTestSupport.OWNER_THREAD_ID,
-                              CompactionStart.pending(CompactionTrigger.MANUAL, inputTurnEnd),
+                              CompactionStart.pending(CompactionTrigger.THRESHOLD, inputTurnEnd),
                               null),
                           T2));
               return id;
@@ -1193,7 +1193,7 @@ public abstract class HarnessStoreEntryTreeContract {
                           TurnStartReason.COMPACTION,
                           branchSettings(),
                           StoreTestSupport.OWNER_THREAD_ID,
-                          CompactionStart.pending(CompactionTrigger.MANUAL, parentId),
+                          CompactionStart.pending(CompactionTrigger.THRESHOLD, parentId),
                           null),
                       createdAt));
           tx.entries()

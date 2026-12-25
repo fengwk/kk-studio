@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
@@ -15,7 +16,6 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 
 import java.time.Instant;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -267,8 +267,7 @@ public class ChatSpaceService {
 
   private boolean lockMemberAccounts(UUID actor, UUID target) {
     boolean enabled = false;
-    for (UUID id :
-        Stream.of(actor, target).distinct().sorted(Comparator.comparing(UUID::toString)).toList()) {
+    for (UUID id : Stream.of(actor, target).distinct().sorted(UuidOrder.COMPARATOR).toList()) {
       boolean current = users.shareEnabled(id);
       if (id.equals(actor) && !current) {
         throw notFound();
