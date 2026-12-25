@@ -78,7 +78,7 @@ class RelayRouterTest {
       var admission =
           new RelayTarget.RelayAdmission(
               target.environmentId(), target.instanceId(), userId, null, null);
-      var admitted = new RelayTarget.AdmissionResult(targetStream, null, admission);
+      var admitted = new RelayTarget.AdmissionResult(targetStream, null);
       when(destination.openAcknowledged(admission)).thenReturn(admitted);
       RelayRouter router =
           new RelayRouter(grants, connections, nodes, remote, destination, p2pSignals);
