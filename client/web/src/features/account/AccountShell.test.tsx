@@ -347,4 +347,29 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
     fireEvent.keyDown(document, { key: 'Escape' })
   })
+
+  it('UsersPage keeps the list through a failed reload and hides it once access is denied', async () => {
+    let failure = new ApiError('temporarily unavailable', 503)
+    let listed = false
+    mockedRequest.mockImplementation((async () => {
+      if (listed) throw failure
+      listed = true
+      return USER_LIST
+    }) as unknown as typeof request)
+    const { queryClient } = renderWithQuery(
+      <AccountContext.Provider value={{ user: ADMIN_ACCOUNT, refresh: async () => {}, signOut: async () => {} }}>
+        <UsersPage />
+      </AccountContext.Provider>,
+    )
+    expect(await screen.findByText('bob')).toBeInTheDocument()
+
+    await act(() => queryClient.refetchQueries())
+    expect(await screen.findByText('temporarily unavailable')).toBeInTheDocument()
+    expect(screen.getByText('bob')).toBeInTheDocument()
+
+    failure = new ApiError('administrators only', 403)
+    await act(() => queryClient.refetchQueries())
+    expect(await screen.findByText('administrators only')).toBeInTheDocument()
+    expect(screen.queryByText('bob')).toBeNull()
+  })
 })

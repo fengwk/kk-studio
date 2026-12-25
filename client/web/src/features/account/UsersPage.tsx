@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Pencil } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { ApiError, request } from '@/shared/api/client'
+import { dropDataOnRejection } from '@/shared/api/query-rejection'
 import type { StudioRole, StudioUserDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
@@ -22,7 +23,8 @@ import './UsersPage.css'
 export function UsersPage() {
   const { t } = useI18n()
   const { user, refresh } = useAccount()
-  const users = useQuery({ queryKey: ['studio-users'], queryFn: () => request('GET /api/users', {}) })
+  const users = useQuery({ queryKey: ['studio-users'],
+    queryFn: dropDataOnRejection(signal => request('GET /api/users', {}, { signal })) })
   const [editor, setEditor] = useState<{ item?: StudioUserDTO } | null>(null)
   const create = t('users.create')
   return <>
