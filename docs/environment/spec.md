@@ -18,10 +18,11 @@
 | **Execution IPC** | 256 位随机内存 bearer；`POST /v1/call` 请求 ≤ **1 MiB**、响应 ≤ **4 MiB**、断连授权宽限 **15 秒** |
 | **宿主 MCP 与 `toolcli`** | 单服务连接/列表/调用共享超时默认 **120 秒**；`@path` / `--args` ≤ **1 MiB**；文本直出 ≤ **64 KiB**；大返回值落盘至 `<cwd>/.kk-studio/temp/<environmentId>/<entryId>/` |
 | **文件、审批与 Journal** | 写/编前 review ≤ **1 MiB**（超限落盘前拒绝）；工具内联输出 ≤ **50 KiB**（preview head 4 KiB / tail 8 KiB）；调用记录 journal ≤ **1024** 项（未 ACK 退出记录不驱逐，满载拒新调用） |
+| **文件读取与检索** | 目录响应 ≤ **48 KiB**；`fs.find-files` 默认 **1000**、`fs.grep` 默认 **100**，两者上限 **100000**；多行 `grep` 单文件 ≤ **64 MiB** |
 | **Agent 上下文（`agent.context`）** | `skillIds` 最多 128 个不同的规范小写 UUID，`useProjectSkills` 必填。`skillsOnly=true` 跳过所有规则。全局和项目规则单文件 ≤ 32 KiB，总 `detailsJson` ≤ 1 MiB |
 | **原生进程监管** | macOS 辅助进程每 **200 ms** 通过 `sysctl` 采样登记后代（两次采样间脱离原 session 的双重 fork 不保证可观察） |
 | **受管 Temp 配额** | 清单存于 `temp-manifest/`；每卡跨目录总配额 **2 GiB**（含预留与 `.part`）；发布 **72 小时**后停发新读租约；启动及每 **30 分钟**回收；墓碑保留 **7 天**；跨环境复制超时 **30 分钟** |
-| **LocalAgent 账本** | 按本地运行 ID 持久化 `local-turns/<runId>.json`：最多 **128** 条记录、未 ACK 正文预算 **1 MiB**、单记录硬上限 **4 MiB**、非活跃保留 **24 小时**；单条工具输出入库裁剪 ≤ **4 KiB** 文本且不存图片 base64；`ATTACH(seal_if_unstarted)` 区分 `DEFINITIVE_REJECTION` / `SEALED` / `PRE_PROCESS_FAILURE` |
+| **LocalAgent 账本** | 按本地运行 ID 持久化 `local-turns/<runId>.json`：最多 **128** 条记录、未 ACK 正文预算 **1 MiB**、单记录硬上限 **4 MiB**、非活跃保留 **24 小时**；单条工具输出入库裁剪 ≤ **16 KiB** 文本且不存图片 base64；`ATTACH(seal_if_unstarted)` 区分 `DEFINITIVE_REJECTION` / `SEALED` / `PRE_PROCESS_FAILURE` |
 
 ## 技能同步与发现
 
@@ -77,7 +78,7 @@ Server 在登记后台 shell 时，计入 READY 和 RUNNING：每 Thread 最多 
 
 ## 文件检索参数与完整性
 
-`fs.grep` 的内容模式为 `pattern`，文件过滤为 `include`；`fs.find-files` 的文件模式为 `pattern`，不接受旧参数名。文件模式匹配规则不变。目录搜索未检查的文件与无法读取的目录在结果末尾 `Not searched` 按原因计数，各列最多 10 个路径，二进制仅给数量。`grep` 达到 `limit` 提示可能仍有匹配；`find` 确认结果数超过 `limit` 时提示截断，可缩小范围或提高上限；超时保留已收集结果并标记不完整。
+`fs.grep` 的内容模式为 `pattern`，文件过滤为 `include`；`fs.find-files` 的文件模式为 `pattern`，不接受旧参数名。文件模式按 doublestar 匹配，不含 `/` 的模式匹配任意深度的文件名，去掉前导 `./`，前导 `!` 表示排除。目录搜索未检查的文件与无法读取的目录在结果末尾 `Not searched` 按原因计数，各列最多 10 个路径，二进制仅给数量。`grep` 达到 `limit` 提示可能仍有匹配；`find` 确认结果数超过 `limit` 时提示截断，可缩小范围或提高上限；超时保留已收集结果并标记不完整。
 
 ## 文件修改与 LSP 位置
 

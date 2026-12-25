@@ -56,6 +56,7 @@ block-beta
     H6["card"]
     H7["config"]
     H8["protocol"]
+    H9["skillstore"]
   end
 
   block:l1["L1 · 零内部依赖基础库"]
