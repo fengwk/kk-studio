@@ -112,6 +112,13 @@ func (w *webSocketCarrier) Write(p []byte) (int, error) {
 
 func (w *webSocketCarrier) Close() error { return w.conn.CloseNow() }
 
+// halfCloser is a carrier that can end its output while the peer still reads it.
+type halfCloser interface {
+	CloseWrite() error
+	// Context is canceled once both directions have ended.
+	Context() context.Context
+}
+
 type wire struct {
 	conn          io.ReadWriteCloser
 	send, recv    *noise.CipherState

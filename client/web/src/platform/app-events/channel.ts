@@ -134,7 +134,6 @@ export function createApplicationEventMuxChannel(
     if (closed) return
     try {
       session = muxOverWebSocket(socket, { profile: 'plaintext', initiator: true })
-      void session.closed.catch(() => {})
       const activeStream = session.openStream('events', new Uint8Array(), 1)
       stream = activeStream
       const activeSession = session

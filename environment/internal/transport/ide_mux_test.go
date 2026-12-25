@@ -288,7 +288,6 @@ func assertMuxGrantLifecycle(t *testing.T, ctx context.Context, session *mux.Ses
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stream.Close()
 	if ack, err := stream.WaitOpen(ctx); err != nil || len(ack) != 0 {
 		t.Fatalf("grant control OPEN_ACK = %x, error %v", ack, err)
 	}
@@ -371,11 +370,12 @@ func assertMuxGrantLifecycle(t *testing.T, ctx context.Context, session *mux.Ses
 			}
 		}
 	}
-	if err := stream.CloseWrite(); err != nil {
-		t.Fatal(err)
-	}
+	// Java closes the session once it reads this side's FIN, so its own FIN must arrive first.
 	if _, err := stream.Read(make([]byte, 1)); err != io.EOF {
 		t.Fatalf("grant control read after Java FIN = %v, want EOF", err)
+	}
+	if err := stream.CloseWrite(); err != nil {
+		t.Fatal(err)
 	}
 }
 

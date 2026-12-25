@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { decodeFrame, encodeFrame, encodeRecord, ErrorCode, FrameType, MAX_DATA_PAYLOAD_SIZE } from './frame'
 import type { Frame } from './frame'
 import { NoiseHandshake } from './noise'
-import { MuxSession } from './session'
+import { MuxError, MuxSession } from './session'
 import type { MuxClock, MuxIncomingStream, MuxSessionOptions } from './session'
 
 class Clock implements MuxClock {
@@ -51,11 +51,12 @@ afterEach(() => {
 
 function endpoint(options: MuxSessionOptions, deliver?: (value: Uint8Array) => void | Promise<void>) {
   const sent: Uint8Array[] = []
+  const end = vi.fn()
   const close = vi.fn()
-  const session = new MuxSession({ send(value) { sent.push(value); return deliver?.(value) }, close },
+  const session = new MuxSession({ send(value) { sent.push(value); return deliver?.(value) }, end, close },
     { clock: new Clock(), ...options })
   sessions.push(session)
-  return { sent, close, session, frames: () => sent.map(fromRecord) }
+  return { sent, end, close, session, frames: () => sent.map(fromRecord) }
 }
 
 function pair(onStream: (stream: MuxIncomingStream) => void, options: { clock?: Clock; block?: () => Promise<void> } = {}) {
@@ -442,6 +443,57 @@ it('GOAWAY refuses streams past its last accepted ID, lets earlier streams drain
   expect(server.close).not.toHaveBeenCalled()
   clock.advance(1)
   expect(await server.session.closed).toMatchObject({ code: ErrorCode.NO_ERROR })
+  expect(server.close).toHaveBeenCalledOnce()
+  expect(server.end).not.toHaveBeenCalled()
+})
+
+it('ends the output of a drained carrier and closes it 30 seconds later', async () => {
+  const clock = new Clock()
+  const { client } = pair(stream => { stream.accept(); void stream.closeWrite() }, { clock })
+  const stream = client.session.openStream('last')
+  await stream.accepted
+  client.session.goAway()
+  await finishMicrotasks()
+  expect(client.end).not.toHaveBeenCalled()
+  await stream.closeWrite()
+  expect(await client.session.closed).toMatchObject({ code: ErrorCode.NO_ERROR })
+  expect(client.end).toHaveBeenCalledOnce()
+  clock.advance(29_999)
+  expect(client.close).not.toHaveBeenCalled()
+  clock.advance(1)
+  expect(client.close).toHaveBeenCalledOnce()
+})
+
+it.each([
+  ['a local GOAWAY', ({ client }: ReturnType<typeof pair>) => client.session.goAway()],
+  ['a peer GOAWAY', ({ server }: ReturnType<typeof pair>) => server.session.goAway()],
+  ['closure', ({ client }: ReturnType<typeof pair>) => client.session.close()],
+])('is draining after %s', async (_, stop) => {
+  const sessions = pair(stream => stream.accept())
+  const stream = sessions.client.session.openStream('running')
+  await stream.accepted
+  const draining = vi.fn()
+  void sessions.client.session.draining.then(draining)
+  await finishMicrotasks()
+  expect(draining).not.toHaveBeenCalled()
+  stop(sessions)
+  await finishMicrotasks()
+  expect(draining).toHaveBeenCalledOnce()
+  expect(() => sessions.client.session.openStream('new')).toThrow(MuxError)
+})
+
+it('is draining from a protocol error on, although a stalled send delays closure', async () => {
+  const peer = endpoint({ profile: 'plaintext', initiator: true }, () => new Promise(() => {}))
+  peer.session.openStream('stalled')
+  await finishMicrotasks()
+  const draining = vi.fn()
+  const closed = vi.fn()
+  void peer.session.draining.then(draining)
+  void peer.session.closed.then(closed)
+  peer.session.receive(record(control(FrameType.FIN, 3)))
+  await finishMicrotasks()
+  expect(draining).toHaveBeenCalledOnce()
+  expect(closed).not.toHaveBeenCalled()
 })
 
 it('counts only submitted OPEN_ACKs in GOAWAY and refuses later OPENs', async () => {

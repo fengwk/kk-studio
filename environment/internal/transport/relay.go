@@ -79,7 +79,7 @@ func (c *ControlConnection) currentPeer(key []byte) (*mux.Session, peerRoute) {
 	c.grantMu.Lock()
 	defer c.grantMu.Unlock()
 	conn := c.currentPeers[string(key)]
-	if conn.session == nil || sessionClosed(conn.session) {
+	if conn.session == nil || sessionDraining(conn.session) {
 		return nil, ""
 	}
 	return conn.session, conn.route
@@ -106,7 +106,7 @@ func (c *ControlConnection) registerPeer(session *mux.Session, key []byte, route
 	}
 	c.allPeers[session] = id
 	go c.servePeer(session, id)
-	if current.session != nil && !sessionClosed(current.session) {
+	if current.session != nil && !sessionDraining(current.session) {
 		if current.route == peerRelay && route == peerRelay && !current.outbound && !outbound {
 			// Each admitted relay carrier owns an independent peer session. Keep the
 			// selected session for peer routing, but let concurrent relay sessions serve streams.
@@ -114,10 +114,10 @@ func (c *ControlConnection) registerPeer(session *mux.Session, key []byte, route
 		}
 		preferOutbound := bytes.Compare(c.localKey.Public, key) < 0
 		if current.route == peerP2P && route == peerRelay || current.route == route && (current.outbound == preferOutbound || outbound != preferOutbound) {
-			_ = session.GoAway(mux.NoError)
+			_ = session.Retire()
 			return current.session
 		}
-		_ = current.session.GoAway(mux.NoError)
+		_ = current.session.Retire()
 	}
 	c.currentPeers[id] = peerConnection{session: session, route: route, outbound: outbound}
 	return session
@@ -129,7 +129,7 @@ func (c *ControlConnection) releasePeer(key []byte) {
 	id := string(key)
 	if peer := c.currentPeers[id]; peer.session != nil {
 		delete(c.currentPeers, id)
-		_ = peer.session.GoAway(mux.NoError)
+		_ = peer.session.Retire()
 	}
 }
 

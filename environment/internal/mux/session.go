@@ -21,6 +21,7 @@ const (
 	pingInterval        = 15 * time.Second
 	idleTimeout         = 45 * time.Second
 	drainTimeout        = 30 * time.Second
+	readerGrace         = time.Second
 )
 
 // Session multiplexes streams on one carrier. One reader handles incoming
@@ -34,7 +35,7 @@ type Session struct {
 	peerStatic, authAck []byte
 
 	mu                 sync.Mutex
-	done               chan struct{}
+	done, draining     chan struct{}
 	changed            chan struct{}
 	deadlineChanged    chan struct{}
 	err, fatal         error
@@ -67,21 +68,21 @@ func newSession(w wire, clock Clock, initiator bool, peer, ack []byte) *Session 
 	now := clock.Now()
 	s := &Session{
 		wire: w, clock: clock, initiator: initiator, peerStatic: peer, authAck: ack,
-		done: make(chan struct{}), deadlineChanged: make(chan struct{}, 1),
+		done: make(chan struct{}), draining: make(chan struct{}), deadlineChanged: make(chan struct{}, 1),
 		lastRecv: now, lastSend: now, streams: make(map[uint32]*Stream),
 		updates: make(map[creditKey]*Frame), connSend: initialConnWindow, connRecv: initialConnWindow,
 		batchSend: initialBatchWindow, batchRecv: initialBatchWindow,
 	}
 	go func() {
 		<-s.done
-		if carrier, ok := w.conn.(*Stream); ok && s.Err() == io.EOF {
-			// A drained nested session must deliver its final records before the
-			// outer stream is retired. RST would discard those unread records.
-			if carrier.CloseWrite() == nil {
-				timer := time.AfterFunc(drainTimeout, func() { _ = carrier.Close() })
-				context.AfterFunc(carrier.Context(), func() { timer.Stop() })
-				return
+		if carrier, ok := w.conn.(halfCloser); ok && s.Err() == io.EOF && carrier.CloseWrite() == nil {
+			// Close would discard the final records the peer has not read yet.
+			timer := time.NewTimer(drainTimeout)
+			select {
+			case <-carrier.Context().Done():
+			case <-timer.C:
 			}
+			timer.Stop()
 		}
 		_ = w.conn.Close()
 	}()
@@ -99,6 +100,10 @@ func (s *Session) AuthAck() []byte { return append([]byte(nil), s.authAck...) }
 
 // Done is closed when the session terminates. Err then returns its cause.
 func (s *Session) Done() <-chan struct{} { return s.done }
+
+// Draining is closed when the session stops opening streams: after GOAWAY in
+// either direction or on termination. Existing streams may still be running.
+func (s *Session) Draining() <-chan struct{} { return s.draining }
 
 func (s *Session) Err() error {
 	s.mu.Lock()
@@ -122,7 +127,19 @@ func (s *Session) GoAway(code Code) error {
 	if err := s.active(); err != nil {
 		return err
 	}
-	s.startDrain(code)
+	s.startDrain(code, true)
+	return s.err
+}
+
+// Retire stops opening and accepting new streams once another route serves the
+// peer. Unlike GoAway it has no time limit: existing streams run to their own end.
+func (s *Session) Retire() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.active(); err != nil {
+		return err
+	}
+	s.startDrain(NoError, false)
 	return s.err
 }
 
@@ -146,7 +163,7 @@ func (s *Session) OpenStream(ctx context.Context, name string, params []byte, pr
 		return nil, &Error{RefusedStream, "session is draining"}
 	}
 	if nextStreamID(s.lastLocal, s.initiator) == 0 {
-		s.startDrain(NoError)
+		s.startDrain(NoError, true)
 		return nil, &Error{RefusedStream, "stream IDs exhausted"}
 	}
 	if s.localCount >= maxStreams {
@@ -250,12 +267,25 @@ func (s *Session) carrierError(err error) error {
 	return err
 }
 
+func (s *Session) stopOpening(err error) {
+	select {
+	case <-s.draining:
+	default:
+		close(s.draining)
+	}
+	s.cancelQueuedOpens(err)
+}
+
 func (s *Session) finish(err error) {
 	if s.err != nil {
 		return
 	}
 	s.err = err
-	s.cancelQueuedOpens(err)
+	if err == io.EOF {
+		// Only the peer's FIN completes a stream. The carrier cut these off.
+		err = io.ErrUnexpectedEOF
+	}
+	s.stopOpening(err)
 	for _, st := range s.streams {
 		s.retire(st, err)
 	}
@@ -307,13 +337,15 @@ func (s *Session) credit(id uint32, flags uint8, n int) bool {
 	return true
 }
 
-func (s *Session) startDrain(code Code) {
+func (s *Session) startDrain(code Code, limited bool) {
+	if limited && s.stoppingAt.IsZero() {
+		s.setStopTime(s.clock.Now().Add(drainTimeout))
+	}
 	if s.sentGoAway {
 		return
 	}
 	s.sentGoAway = true
-	s.cancelQueuedOpens(&Error{RefusedStream, "session is draining"})
-	s.setStopTime(s.clock.Now().Add(drainTimeout))
+	s.stopOpening(&Error{RefusedStream, "session is draining"})
 	if !s.enqueue(goAwayFrame(0, code)) {
 		return
 	}
@@ -332,7 +364,7 @@ func (s *Session) failProtocol(err *Error) {
 		return
 	}
 	s.fatal = err
-	s.cancelQueuedOpens(err)
+	s.stopOpening(err)
 	for _, st := range s.streams {
 		s.retire(st, err)
 	}
@@ -587,7 +619,7 @@ func (s *Session) receiveGoAway(f Frame) error {
 		return protocolError("invalid GOAWAY stream ID")
 	}
 	s.receivedGoAway, s.peerCutoff = true, id
-	s.cancelQueuedOpens(&Error{RefusedStream, "peer is draining"})
+	s.stopOpening(&Error{RefusedStream, "peer is draining"})
 	if problem := decodeError(f.Payload[4:]); problem.Code != NoError {
 		s.peerGoAwayError = problem
 	}

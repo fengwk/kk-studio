@@ -3,6 +3,7 @@ package transport
 import (
 	"bytes"
 	"context"
+	"io"
 	"net"
 	"testing"
 	"time"
@@ -131,5 +132,35 @@ func grantTestMuxPair(t *testing.T, ctx context.Context, clientKey, serverKey no
 		_ = client.Close()
 		t.Fatal(ctx.Err())
 		return nil, nil
+	}
+}
+
+func peerRelayOuter(t *testing.T, ctx context.Context) (*mux.Session, *mux.Session) {
+	t.Helper()
+	left, right := net.Pipe()
+	client, studio := relayTestOuter(t, ctx, left, right)
+	return client, studio
+}
+
+func copyRelayStream(ctx context.Context, left, right *mux.Stream) {
+	done := make(chan struct{}, 2)
+	pipe := func(dst, src *mux.Stream) {
+		_, _ = io.Copy(dst, src)
+		_ = dst.CloseWrite()
+		done <- struct{}{}
+	}
+	go pipe(left, right)
+	go pipe(right, left)
+	select {
+	case <-ctx.Done():
+		_ = left.Reset(mux.Cancel)
+		_ = right.Reset(mux.Cancel)
+	case <-done:
+		select {
+		case <-done:
+		case <-ctx.Done():
+			_ = left.Reset(mux.Cancel)
+			_ = right.Reset(mux.Cancel)
+		}
 	}
 }

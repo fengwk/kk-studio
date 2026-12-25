@@ -31,6 +31,8 @@ type webRTCCarrier struct {
 	drain          chan struct{}
 	done           chan struct{}
 	closed         chan struct{}
+	ended          context.Context // the peer has read everything and closed the channel too
+	end            context.CancelFunc
 	closeOnce      sync.Once
 	closeErr       error
 	channel        atomic.Pointer[webrtc.DataChannel] // published before handoff to Mux
@@ -55,8 +57,9 @@ func newWebRTCCarrierWithUDPMux(stunURLs []string, receiveLimit uint32, udpMux i
 		return nil, err
 	}
 	input, incoming := io.Pipe()
+	ended, end := context.WithCancel(context.Background())
 	c := &webRTCCarrier{
-		peer: peer, input: input, incoming: incoming,
+		peer: peer, input: input, incoming: incoming, ended: ended, end: end,
 		opened: make(chan *webrtc.DataChannel, 1), drain: make(chan struct{}, 1), done: make(chan struct{}), closed: make(chan struct{}),
 	}
 	peer.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
@@ -69,7 +72,11 @@ func newWebRTCCarrierWithUDPMux(stunURLs []string, receiveLimit uint32, udpMux i
 
 func (c *webRTCCarrier) bind(channel *webrtc.DataChannel) {
 	channel.OnError(func(error) { c.requestClose() })
-	channel.OnClose(func() { c.requestClose() })
+	channel.OnClose(func() {
+		// Every record has been handed over, but the last one may still be in use.
+		_ = c.incoming.Close()
+		c.end()
+	})
 	channel.SetBufferedAmountLowThreshold(webRTCBufferedAmount)
 	channel.OnBufferedAmountLow(func() {
 		select {
@@ -229,6 +236,15 @@ func (c *webRTCCarrier) Write(record []byte) (int, error) {
 	return len(record), nil
 }
 
+// CloseWrite closes the channel after its queued records. The peer closes its own
+// side once it has read them all, which cancels Context.
+func (c *webRTCCarrier) CloseWrite() error {
+	_ = c.input.Close() // incoming records must not block the peer's close
+	return c.channel.Load().Close()
+}
+
+func (c *webRTCCarrier) Context() context.Context { return c.ended }
+
 func (c *webRTCCarrier) Close() error {
 	c.startClose(true)
 	<-c.closed
@@ -250,6 +266,7 @@ func (c *webRTCCarrier) startClose(drain bool) {
 
 func (c *webRTCCarrier) closeResources(drain bool) {
 	defer close(c.closed)
+	defer c.end()
 	_ = c.input.Close()
 	_ = c.incoming.Close()
 	if drain {
