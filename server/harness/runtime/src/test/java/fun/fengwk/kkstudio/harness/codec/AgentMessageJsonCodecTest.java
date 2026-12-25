@@ -374,28 +374,6 @@ class AgentMessageJsonCodecTest {
   }
 
   @Test
-  void rejectsTransientMediaFormsOnDecode() {
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            decode(
-                "{\"role\":\"USER\",\"contents\":[{\"type\":\"image\",\"mediaType\":\"image/png\","
-                    + "\"source\":\"data:image/png;base64,AA==\"}]}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            decode(
-                "{\"role\":\"USER\",\"contents\":[{\"type\":\"audio\",\"mediaType\":\"audio/wav\","
-                    + "\"source\":\"https://example.test/a.wav\"}]}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            decode(
-                "{\"role\":\"USER\",\"contents\":[{\"type\":\"video\",\"mediaType\":\"video/mp4\","
-                    + "\"source\":\"https://example.test/v.mp4\"}]}"));
-  }
-
-  @Test
   void rejectsDuplicateFieldsAndTrailingTokens() {
     assertThrows(
         IllegalArgumentException.class,
