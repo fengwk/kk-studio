@@ -766,9 +766,14 @@ class NodeMuxConnectionsJettyTest {
         a.connections.open(
             NODE_B, "rpc", 1, RPC_ECHO.name().getBytes(StandardCharsets.US_ASCII), OPEN_TIMEOUT)) {
       stream.mux().awaitAcknowledgment();
-      MuxMessages.write(stream.mux().output(), packet, 128);
-      stream.mux().output().close();
-      assertThrows(IOException.class, () -> stream.mux().input().read());
+      // The peer may reset as soon as it reads the length prefix, so any later step can fail first.
+      assertThrows(
+          IOException.class,
+          () -> {
+            MuxMessages.write(stream.mux().output(), packet, 128);
+            stream.mux().output().close();
+            stream.mux().input().read();
+          });
     }
   }
 
