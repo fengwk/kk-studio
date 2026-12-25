@@ -101,12 +101,6 @@ public class PostgresqlCanvasStore {
         .collect(Collectors.toMap(CanvasDocumentDO::getId, CanvasDocumentDO::getTitle));
   }
 
-  public void renameDocument(UUID canvasId, String title) {
-    if (documentStore.rename(canvasId, title) == 0) {
-      throw DomainException.notFound("canvas");
-    }
-  }
-
   /** CAS-protected title update; the caller owns the document row lock and advances revision. */
   public boolean renameDocument(UUID canvasId, String title, long expectedRevision) {
     return documentStore.rename(canvasId, title, expectedRevision) == 1;
